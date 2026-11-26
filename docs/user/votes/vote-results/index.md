@@ -72,9 +72,17 @@ The buttons at the top right depend on the vote's status:
 
 Some votes rank their options instead of counting one choice. On an Instant Runoff or Meek STV vote, every option is listed by name, and the Results tab explains the voting method at the top.
 
-Each option shows how many voters ranked it and how many placed it at each rank (**Rank 1**, **Rank 2**, and so on), with a percentage. If no one has ranked yet, it says **No rankings recorded yet.**
+Under **Rank distribution**, every option on the ballot is listed in ballot order, so the list doesn't reshuffle as figures refresh. A note explains that this is how voters ranked the options, not the final result. Each option shows how many voters ranked it and how many placed it at each rank (**Rank 1**, **Rank 2**, and so on, through the last rank), with its share of the ballots that ranked that option. A rank nobody gave an option shows 0. If no one has ranked an option yet, it says **No rankings recorded yet.**
 
-The outcome is hidden while voting is open. After the vote ends and its final results load, each ranked question starts with it:
+Select **View exact rank counts** below the bars to expand a table of options by rank (**1st**, **2nd**, and so on), with the number of voters who ranked each option at each position. On a narrow screen, scroll the table sideways; the option names stay in view.
+
+The outcome is hidden while voting is open. Until it can be shown, each ranked question starts with a status note instead:
+
+- **Voting in progress** while the vote is open: final results will be available once voting has ended.
+- **Finalizing results** after voting has ended, until the final totals are confirmed.
+- **Not open yet** for a vote that hasn't opened.
+
+After the vote ends and its final results load, the status note is replaced by the outcome:
 
 - A banner names the winner, says the options are tied, or says **No winner could be determined.** Instant runoff explains that the winner had a majority of continuing ballots in the final round. Meek STV names the options elected using proportional counting.
 - **Standings** list every option in finishing order (**1st**, **2nd**, and so on). The winner is marked **Winner**, or **Tied** when several share first place. Instant-runoff standings show the round each option was knocked out (**Eliminated in round 2**). Meek STV standings show **Elected in round 3**, or **Not elected**.
