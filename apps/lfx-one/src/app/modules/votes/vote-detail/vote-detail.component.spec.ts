@@ -430,13 +430,28 @@ describe('VoteDetailComponent', () => {
       expect(element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent).toContain('Voting in progress');
     });
 
-    it('marks an ended ranked vote as ended so it reads as finalizing until final results load (#6305)', async () => {
+    it('marks an ended ranked vote as ended, and shows the outcome instead of a status once final results load (#6305)', async () => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED })));
       const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
       const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
 
       expect(ranked.isEnded()).toBe(true);
       expect(ranked.isDraft()).toBe(false);
+      expect(ranked.showOutcome()).toBe(true);
+      expect(element(fixture, 'lfx-vote-ranked-question-results')?.textContent).not.toContain('Finalizing results');
+      expect(element(fixture, 'lfx-vote-ranked-question-results')?.textContent).not.toContain('Voting in progress');
+    });
+
+    it('marks a draft ranked vote as a draft so it reads as not open, never in progress (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.DISABLED })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.isDraft()).toBe(true);
+      expect(ranked.isEnded()).toBe(false);
+      const status = element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent ?? '';
+      expect(status).toContain('Not open yet');
+      expect(status).not.toContain('Voting in progress');
     });
 
     it('renders a Condorcet IRV vote with the Condorcet results, never the ranked distributions (#5969)', async () => {

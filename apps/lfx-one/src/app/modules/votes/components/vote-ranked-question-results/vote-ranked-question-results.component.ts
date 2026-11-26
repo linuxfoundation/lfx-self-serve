@@ -3,7 +3,7 @@
 
 import { Component, computed, input, output, Signal } from '@angular/core';
 import { VOTE_RANKED_OUTCOME_EXPLANATIONS } from '@lfx-one/shared/constants';
-import { RankCountsTable, RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
+import { RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
 import { joinNames } from '@lfx-one/shared/utils';
 import { OrdinalPipe } from '@pipes/ordinal.pipe';
 
@@ -47,8 +47,6 @@ export class VoteRankedQuestionResultsComponent {
   protected readonly standingRows: Signal<RankedStandingRow[]> = computed(() =>
     this.question().standings.map((row) => ({ ...row, rankText: this.ordinal(row.rank), statusText: this.standingLabel(row) }))
   );
-  /** Options by rank position for the exact rank counts table (#6305). */
-  protected readonly rankCountsTable: Signal<RankCountsTable> = this.initRankCountsTable();
 
   // === Protected Methods ===
   protected onViewVoters(choiceId: string): void {
@@ -82,21 +80,6 @@ export class VoteRankedQuestionResultsComponent {
       const majority =
         rounds > 0 ? VOTE_RANKED_OUTCOME_EXPLANATIONS.irvMajorityRound.replace('{round}', String(rounds)) : VOTE_RANKED_OUTCOME_EXPLANATIONS.irvMajority;
       return { lead: '', names, tail: ` is the winner, with ${majority}` };
-    });
-  }
-
-  private initRankCountsTable(): Signal<RankCountsTable> {
-    return computed(() => {
-      const rows = this.question().choiceDistributions;
-      const ranks = [...new Set(rows.flatMap((row) => row.rankCounts.map((rc) => rc.rank)))].sort((a, b) => a - b);
-      return {
-        ranks,
-        rows: rows.map((row) => ({
-          choiceId: row.choiceId,
-          choiceText: row.choiceText,
-          counts: ranks.map((rank) => row.rankCounts.find((rc) => rc.rank === rank)?.count ?? 0),
-        })),
-      };
     });
   }
 

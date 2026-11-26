@@ -189,9 +189,9 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
     const textOf = (choiceId: string): string => choiceTextById.get(choiceId) || choiceId;
 
     const rankedVotes = pr.ranked_choice_votes ?? [];
-    const choiceDistributions = buildChoiceDistributions(questionChoices, rankedVotes, textOf);
+    const { ranks, choiceDistributions } = buildChoiceDistributions(questionChoices, rankedVotes, textOf);
 
-    const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, choiceDistributions };
+    const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, ranks, choiceDistributions };
     const outcome = rankedVotes.length > 0 ? buildRankedOutcome(pr, pollType, textOf) : null;
     if (!outcome) return { ...view, outcome: null, standings: [], irvRounds: null };
 
@@ -242,15 +242,16 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
  * Rank distribution rows in ballot order (#6305), like PCC's Candidate Rank Summary
  * @description Rows are the question's configured choices, then any ranked choice it does not list, in payload order,
  * because upstream's `ranked_choice_votes` order is not stable between reads. Every row counts each rank from 1 to the
- * number of rows (or the highest rank reported), zero where nobody ranked it there, because `rank_counts` can omit
- * ranks. Percentages are of the ballots ranking that choice. No ranked votes yields no rows.
+ * number of rows, zero where nobody ranked it there, because `rank_counts` can omit ranks. A reported rank beyond
+ * that adds only its own column, never the gap up to it, so an out-of-range rank cannot grow the view unboundedly.
+ * Percentages are of the ballots ranking that choice. No ranked votes yields no ranks and no rows.
  */
 function buildChoiceDistributions(
   questionChoices: { choice_id: string }[],
   rankedVotes: RankedChoiceVoteResult[],
   textOf: (choiceId: string) => string
-): RankedChoiceDistribution[] {
-  if (!rankedVotes.length) return [];
+): { ranks: number[]; choiceDistributions: RankedChoiceDistribution[] } {
+  if (!rankedVotes.length) return { ranks: [], choiceDistributions: [] };
 
   const countsById = new Map<string, Map<number, number>>();
   for (const rcv of rankedVotes) {
@@ -262,10 +263,11 @@ function buildChoiceDistributions(
   }
 
   const choiceIds = [...new Set([...questionChoices.map((choice) => choice.choice_id), ...rankedVotes.map((rcv) => rcv.choice_id)])];
-  const highestRank = Math.max(choiceIds.length, ...[...countsById.values()].flatMap((counts) => [...counts.keys()]));
-  const ranks = Array.from({ length: highestRank }, (_, index) => index + 1);
+  const reportedRanks = [...countsById.values()].flatMap((counts) => [...counts.keys()]);
+  const extraRanks = [...new Set(reportedRanks.filter((rank) => rank > choiceIds.length))].sort((a, b) => a - b);
+  const ranks = [...Array.from({ length: choiceIds.length }, (_, index) => index + 1), ...extraRanks];
 
-  return choiceIds.map((choiceId) => {
+  const choiceDistributions = choiceIds.map((choiceId) => {
     const counts = countsById.get(choiceId);
     const totalRanked = ranks.reduce((sum, rank) => sum + (counts?.get(rank) ?? 0), 0);
     return {
@@ -278,6 +280,7 @@ function buildChoiceDistributions(
       }),
     };
   });
+  return { ranks, choiceDistributions };
 }
 
 /**

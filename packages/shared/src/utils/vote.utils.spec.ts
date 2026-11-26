@@ -1324,6 +1324,7 @@ describe('buildRankedQuestionViews', () => {
     const [view] = buildRankedQuestionViews(resultsWith([rankedQuestion()]), PollType.CONDORCET_IRV);
     expect(view.questionId).toBe('q1');
     expect(view.prompt).toBe('Rank the candidates');
+    expect(view.ranks).toEqual([1, 2]);
     expect(view.choiceDistributions).toEqual([
       {
         choiceId: 'c1',
@@ -1380,8 +1381,36 @@ describe('buildRankedQuestionViews', () => {
       resultsWith([rankedQuestion({ ranked_choice_votes: [{ choice_id: 'c1', rank_counts: [{ rank: 3, count: 1 }] }] })]),
       PollType.INSTANT_RUNOFF_VOTE
     );
+    expect(view.ranks).toEqual([1, 2, 3]);
     expect(view.choiceDistributions[0].rankCounts.map((rc) => rc.rank)).toEqual([1, 2, 3]);
     expect(view.choiceDistributions[0].rankCounts[2]).toEqual({ rank: 3, count: 1, percentage: 100 });
+  });
+
+  it('adds only the reported out-of-range rank, never the gap up to it, so the view stays bounded (#6305)', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([
+        rankedQuestion({
+          ranked_choice_votes: [
+            { choice_id: 'c1', rank_counts: [{ rank: 1, count: 1 }] },
+            { choice_id: 'c2', rank_counts: [{ rank: 1_000_000_000, count: 1 }] },
+          ],
+        }),
+      ]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.ranks).toEqual([1, 2, 1_000_000_000]);
+    expect(view.choiceDistributions.map((row) => row.rankCounts.map((rc) => [rc.rank, rc.count]))).toEqual([
+      [
+        [1, 1],
+        [2, 0],
+        [1_000_000_000, 0],
+      ],
+      [
+        [1, 0],
+        [2, 0],
+        [1_000_000_000, 1],
+      ],
+    ]);
   });
 
   it('keeps the question choice text when winner info lists only the winner (lfx-self-serve-ops#2005)', () => {
@@ -1415,6 +1444,7 @@ describe('buildRankedQuestionViews', () => {
     const question = rankedQuestion();
     delete question.ranked_choice_votes;
     const [view] = buildRankedQuestionViews(resultsWith([question]), PollType.CONDORCET_IRV);
+    expect(view.ranks).toEqual([]);
     expect(view.choiceDistributions).toEqual([]);
     expect(view.outcome).toBeNull();
     expect(view.standings).toEqual([]);
@@ -1752,7 +1782,7 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', choiceDistributions: [], outcome, standings, irvRounds: null };
+    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -1874,6 +1904,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
       choiceId,
       choiceText: choiceId,

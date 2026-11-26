@@ -11,6 +11,7 @@ function question(overrides: Partial<RankedQuestionView> = {}): RankedQuestionVi
   return {
     questionId: 'q1',
     prompt: 'Rank the candidates',
+    ranks: [1, 2],
     choiceDistributions: [
       {
         choiceId: 'c1',
@@ -21,7 +22,15 @@ function question(overrides: Partial<RankedQuestionView> = {}): RankedQuestionVi
           { rank: 2, count: 1, percentage: 25 },
         ],
       },
-      { choiceId: 'c2', choiceText: 'Candidate Two', totalRanked: 1, rankCounts: [] },
+      {
+        choiceId: 'c2',
+        choiceText: 'Candidate Two',
+        totalRanked: 0,
+        rankCounts: [
+          { rank: 1, count: 0, percentage: 0 },
+          { rank: 2, count: 0, percentage: 0 },
+        ],
+      },
     ],
     outcome: null,
     standings: [],
@@ -96,7 +105,7 @@ describe('VoteRankedQuestionResultsComponent', () => {
       expect(c1).toContain(squash('Rank 1 3 75%'));
       expect(c1).toContain(squash('Rank 2 1 25%'));
       expect(el.querySelector<HTMLElement>('[data-testid="vote-results-ranked-choice-c1"] .bg-blue-500')?.style.width).toBe('75%');
-      expect(text(el.querySelector('[data-testid="vote-results-ranked-choice-c2"]'))).toContain(squash('Candidate Two 1 voter'));
+      expect(text(el.querySelector('[data-testid="vote-results-ranked-choice-c2"]'))).toContain(squash('Candidate Two 0 voters'));
     });
 
     it('shows the empty states without a round-summary placeholder', () => {
@@ -274,7 +283,7 @@ describe('VoteRankedQuestionResultsComponent', () => {
       expect(text(el)).toContain(squash('Rank distribution Preference distribution, not the final result.'));
     });
 
-    it('lists exact counts for every option and rank in a collapsed table, zero where missing', () => {
+    it('lists exact counts for every option at each of the question ranks in a collapsed table', () => {
       const el = render(question());
       const details = rankCounts(el);
 
@@ -285,7 +294,7 @@ describe('VoteRankedQuestionResultsComponent', () => {
     });
 
     it('shows no exact rank counts without any ranks', () => {
-      const el = render(question({ choiceDistributions: [] }));
+      const el = render(question({ ranks: [], choiceDistributions: [] }));
 
       expect(rankCounts(el)).toBeNull();
     });
