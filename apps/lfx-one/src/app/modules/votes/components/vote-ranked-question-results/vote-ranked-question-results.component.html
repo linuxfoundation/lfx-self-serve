@@ -12,6 +12,28 @@
     {{ q.prompt }}
   </h4>
 
+  <!-- Before final results there is no outcome to show, so say why instead of leaving only the rank bars (#6305). -->
+  @if (!showOutcome()) {
+    <div
+      role="status"
+      class="rounded-md border border-blue-200 bg-blue-50 p-3 flex items-start gap-3"
+      [attr.data-testid]="isCreator() ? 'vote-results-ranked-status-' + q.questionId : null">
+      <i class="fa-light fa-clock text-blue-700 mt-0.5 flex-shrink-0" aria-hidden="true"></i>
+      <div class="flex min-w-0 flex-col gap-1 text-sm">
+        @if (isDraft()) {
+          <p class="font-semibold text-gray-900">Not open yet</p>
+          <p class="text-slate-700">Voting has not opened yet. Results will be available once voting begins.</p>
+        } @else if (isEnded()) {
+          <p class="font-semibold text-gray-900">Finalizing results</p>
+          <p class="text-slate-700">Voting has ended. The final outcome will appear once the final totals are confirmed.</p>
+        } @else {
+          <p class="font-semibold text-gray-900">Voting in progress</p>
+          <p class="text-slate-700">The vote is currently in progress. Final results will be available once voting has ended.</p>
+        }
+      </div>
+    </div>
+  }
+
   @if (showOutcome() && q.outcome; as outcome) {
     @if (outcomeCopy(); as copy) {
       <div
@@ -76,8 +98,16 @@
     @if (q.irvRounds; as irvRounds) {
       <lfx-vote-irv-rounds [rounds]="irvRounds" [testIds]="isCreator()" />
     }
+  }
 
-    <h5 class="text-sm font-semibold text-gray-900">Rank distribution</h5>
+  @if (q.choiceDistributions.length > 0) {
+    <div class="flex flex-col gap-1">
+      <h5 class="text-sm font-semibold text-gray-900">Rank distribution</h5>
+      <p class="text-sm text-slate-600">
+        Preference distribution, not the final result. Each bar shows the share of ballots that ranked that option at each position. Ballots omitting the option
+        and abstentions are not included.
+      </p>
+    </div>
   }
 
   <div class="flex flex-col gap-3">
@@ -88,7 +118,7 @@
           <span class="text-xs text-slate-500">{{ row.totalRanked }} {{ row.totalRanked === 1 ? 'voter' : 'voters' }}</span>
         </div>
 
-        @if (row.rankCounts.length > 0) {
+        @if (row.totalRanked > 0 && row.rankCounts.length > 0) {
           <div class="flex flex-col gap-1 min-w-0 overflow-x-auto">
             @for (rc of row.rankCounts; track rc.rank) {
               <div class="flex items-center gap-2 text-xs">
@@ -124,4 +154,47 @@
       }
     }
   </div>
+
+  @if (q.choiceDistributions.length > 0 && rankCountsTable().ranks.length > 0) {
+    <!-- PCC's Candidate Rank Summary, collapsed like the Condorcet IRV results' exact rank counts (#6305). -->
+    <details class="group rounded-lg border border-gray-200" [attr.data-testid]="isCreator() ? 'vote-results-ranked-rank-counts-' + q.questionId : null">
+      <summary
+        class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        [attr.data-testid]="isCreator() ? 'vote-results-ranked-rank-counts-toggle-' + q.questionId : null">
+        View exact rank counts
+        <i class="fa-light fa-chevron-down ml-auto transition-transform group-open:rotate-180" aria-hidden="true"></i>
+      </summary>
+      <div
+        class="relative overflow-x-auto border-t border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+        tabindex="0"
+        role="region"
+        aria-label="Exact rank counts">
+        <table class="w-full border-collapse text-sm">
+          <caption class="sr-only">
+            Number of voters who ranked each option at each position
+          </caption>
+          <thead>
+            <tr class="bg-gray-50">
+              <th scope="col" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Options</th>
+              @for (rank of rankCountsTable().ranks; track rank) {
+                <th scope="col" class="px-3 py-2 text-left font-medium text-gray-600">{{ rank | ordinal }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rankCountsTable().rows; track row.choiceId) {
+              <tr class="border-t border-gray-100">
+                <th scope="row" class="sticky left-0 z-10 bg-white px-3 py-2 text-left font-semibold text-gray-900">
+                  <span class="block w-32 break-words whitespace-normal sm:w-40">{{ row.choiceText }}</span>
+                </th>
+                @for (count of row.counts; track $index) {
+                  <td class="px-3 py-2 text-gray-700">{{ count }}</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  }
 </div>

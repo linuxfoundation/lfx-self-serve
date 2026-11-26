@@ -3,19 +3,20 @@
 
 import { Component, computed, input, output, Signal } from '@angular/core';
 import { VOTE_RANKED_OUTCOME_EXPLANATIONS } from '@lfx-one/shared/constants';
-import { RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
+import { RankCountsTable, RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
 import { joinNames } from '@lfx-one/shared/utils';
+import { OrdinalPipe } from '@pipes/ordinal.pipe';
 
 import { VoteIrvRoundsComponent } from '../vote-irv-rounds/vote-irv-rounds.component';
 
 /**
  * Ranked-choice breakdown for one question: the final outcome banner, standings and, for an instant-runoff outcome, the
- * round-by-round count (when `showOutcome`), then the rank distribution. `creator` adds test ids and empty states;
- * `voter` renders the same content without them.
+ * round-by-round count (when `showOutcome`), or else a not-open, in-progress or finalizing status (#6305); then the rank
+ * distribution and its exact rank counts. `creator` adds test ids and empty states; `voter` renders the same content without them.
  */
 @Component({
   selector: 'lfx-vote-ranked-question-results',
-  imports: [VoteIrvRoundsComponent],
+  imports: [OrdinalPipe, VoteIrvRoundsComponent],
   templateUrl: './vote-ranked-question-results.component.html',
   host: { class: 'contents' },
 })
@@ -29,6 +30,10 @@ export class VoteRankedQuestionResultsComponent {
   public readonly showVoterLinks = input<boolean>(false);
   /** Render the final outcome banner and standings — callers pass true only for ended, final results. */
   public readonly showOutcome = input<boolean>(false);
+  /** Voting has ended; without `showOutcome` the final totals are still being confirmed (#6305). */
+  public readonly isEnded = input<boolean>(false);
+  /** Drafts have not opened, so they must not be described as voting in progress (#6305). */
+  public readonly isDraft = input<boolean>(false);
 
   // === Outputs ===
   /** `<question_id>:<choice_id>` of the choice whose first-choice voters were asked for. */
@@ -42,6 +47,8 @@ export class VoteRankedQuestionResultsComponent {
   protected readonly standingRows: Signal<RankedStandingRow[]> = computed(() =>
     this.question().standings.map((row) => ({ ...row, rankText: this.ordinal(row.rank), statusText: this.standingLabel(row) }))
   );
+  /** Options by rank position for the exact rank counts table (#6305). */
+  protected readonly rankCountsTable: Signal<RankCountsTable> = this.initRankCountsTable();
 
   // === Protected Methods ===
   protected onViewVoters(choiceId: string): void {
@@ -75,6 +82,21 @@ export class VoteRankedQuestionResultsComponent {
       const majority =
         rounds > 0 ? VOTE_RANKED_OUTCOME_EXPLANATIONS.irvMajorityRound.replace('{round}', String(rounds)) : VOTE_RANKED_OUTCOME_EXPLANATIONS.irvMajority;
       return { lead: '', names, tail: ` is the winner, with ${majority}` };
+    });
+  }
+
+  private initRankCountsTable(): Signal<RankCountsTable> {
+    return computed(() => {
+      const rows = this.question().choiceDistributions;
+      const ranks = [...new Set(rows.flatMap((row) => row.rankCounts.map((rc) => rc.rank)))].sort((a, b) => a - b);
+      return {
+        ranks,
+        rows: rows.map((row) => ({
+          choiceId: row.choiceId,
+          choiceText: row.choiceText,
+          counts: ranks.map((rank) => row.rankCounts.find((rc) => rc.rank === rank)?.count ?? 0),
+        })),
+      };
     });
   }
 

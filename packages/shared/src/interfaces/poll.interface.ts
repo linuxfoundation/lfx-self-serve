@@ -1735,6 +1735,19 @@ export interface RankedChoiceDistribution {
   rankCounts: RankCountDistribution[];
 }
 
+/** One option's row in a ranked question's exact rank counts table (#6305): `counts[i]` is the count at `ranks[i]`. */
+export interface RankCountsTableRow {
+  choiceId: string;
+  choiceText: string;
+  counts: number[];
+}
+
+/** Exact rank counts for a ranked question (#6305), PCC's Candidate Rank Summary: options by rank position. */
+export interface RankCountsTable {
+  ranks: number[];
+  rows: RankCountsTableRow[];
+}
+
 /**
  * Final outcome of a ranked-choice question, built by `buildRankedQuestionViews` from `ranked_choice_winner_info`
  * @description `kind` is the counting method that decided it: `condorcet` (a Condorcet winner beat every other choice),

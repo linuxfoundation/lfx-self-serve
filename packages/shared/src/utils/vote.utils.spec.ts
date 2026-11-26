@@ -1334,8 +1334,54 @@ describe('buildRankedQuestionViews', () => {
           { rank: 2, count: 1, percentage: 25 },
         ],
       },
-      { choiceId: 'c2', choiceText: 'Candidate Two', totalRanked: 0, rankCounts: [] },
+      {
+        choiceId: 'c2',
+        choiceText: 'Candidate Two',
+        totalRanked: 0,
+        rankCounts: [
+          { rank: 1, count: 0, percentage: 0 },
+          { rank: 2, count: 0, percentage: 0 },
+        ],
+      },
     ]);
+  });
+
+  it('lists every option in ballot order with a count for each rank (#6305)', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([
+        rankedQuestion({
+          question: {
+            question_id: 'q1',
+            prompt: 'Rank the candidates',
+            type: 'single_choice',
+            choices: ['c1', 'c2', 'c3'].map((id) => ({ choice_id: id, choice_text: `Candidate ${id}` })),
+          },
+          // Payload order is unstable, ranks can be missing, and an option nobody ranked can be absent.
+          ranked_choice_votes: [
+            { choice_id: 'c3', rank_counts: [{ rank: 3, count: 2 }] },
+            { choice_id: 'c1', rank_counts: [{ rank: 1, count: 2 }] },
+          ],
+        }),
+      ]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.choiceDistributions.map((row) => row.choiceId)).toEqual(['c1', 'c2', 'c3']);
+    expect(view.choiceDistributions.map((row) => row.rankCounts.map((rc) => rc.count))).toEqual([
+      [2, 0, 0],
+      [0, 0, 0],
+      [0, 0, 2],
+    ]);
+    expect(view.choiceDistributions[2].rankCounts[2]).toEqual({ rank: 3, count: 2, percentage: 100 });
+    expect(view.choiceDistributions[1].totalRanked).toBe(0);
+  });
+
+  it('keeps ranks reported beyond the number of options', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([rankedQuestion({ ranked_choice_votes: [{ choice_id: 'c1', rank_counts: [{ rank: 3, count: 1 }] }] })]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.choiceDistributions[0].rankCounts.map((rc) => rc.rank)).toEqual([1, 2, 3]);
+    expect(view.choiceDistributions[0].rankCounts[2]).toEqual({ rank: 3, count: 1, percentage: 100 });
   });
 
   it('keeps the question choice text when winner info lists only the winner (lfx-self-serve-ops#2005)', () => {
@@ -1361,7 +1407,7 @@ describe('buildRankedQuestionViews', () => {
       ]),
       PollType.INSTANT_RUNOFF_VOTE
     );
-    expect(view.choiceDistributions.map((d) => d.choiceText)).toEqual(['Candidate One', 'Late Candidate', 'c4']);
+    expect(view.choiceDistributions.map((d) => d.choiceText)).toEqual(['Candidate One', 'Candidate Two', 'Late Candidate', 'c4']);
     expect(view.outcome?.winnerTexts).toEqual(['Late Candidate']);
   });
 
