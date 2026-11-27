@@ -3,8 +3,8 @@ title: Votes
 description: Create votes, cast your ballot, and view results for project governance decisions in LFX Self Serve.
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
-tags: [votes, governance, decisions, elections]
-last_updated: 2026-11-20
+tags: [votes, governance, decisions, elections, filter, voting-type]
+last_updated: 2026-11-27
 intercom_collection: Votes
 ---
 
@@ -29,6 +29,12 @@ To manage votes for a specific context, switch to your **Project** or **Foundati
 
 In the Project and Foundation lenses, selecting the current status tab again keeps your current page, unless a closing-soon shortcut is selected. Selecting a different status returns to the first page and loads matching votes.
 
+### Filter by voting type
+
+Every Votes list (the **Me** lens, the Project and Foundation dashboards, and a group's **Votes** tab) has an **All Voting Types** filter to the right of **All Groups**. On a small screen the filters stack under the search box. Choose **Plurality vote**, **Majority vote**, **Ranked choice (Condorcet IRV)**, **Instant runoff vote** or **Meek STV** to see only votes that use that method. Older votes saved without a voting method count as **Plurality vote**. A vote with a method LFX doesn't recognize appears only under **All Voting Types**.
+
+The voting type combines with search, **Group** and the status tab, covers every matching vote rather than only the visible page, and returns the list to its first page. The status-tab counts follow the voting type too. The summary cells above the tabs don't: they keep their totals for the whole context. Selecting a summary cell keeps your voting type. Choose **All Voting Types** to remove only this filter; **Reset filters** clears it with the other filters. The filter only narrows the list: it doesn't change which votes you can see or what you can do with them.
+
 ### Project and Foundation summaries
 
 Two summary cells appear above the status tabs:
@@ -38,9 +44,9 @@ Two summary cells appear above the status tabs:
 
 Active status is matched without regard to letter case in both summaries and their matching lists, including legacy votes with inconsistent status casing. These votes retain the same actions as other active votes.
 
-Both counts respect **Group**, cover every matching vote rather than only the visible page, and ignore search, status tabs, and pagination. A Foundation summary uses that foundation's selected context; it does not combine descendant projects.
+Both counts respect **Group**, cover every matching vote rather than only the visible page, and ignore search, voting type, status tabs, and pagination. A Foundation summary uses that foundation's selected context; it does not combine descendant projects.
 
-Select **Votes Closing in the Next 7 Days** to switch to **Active** and show only closing-soon votes. Select it again to clear only the shortcut and keep **Active** selected. Select **Active Votes** to clear closing-only mode and show active votes from page one, even if Active was already selected. Search, Group, and rows per page are preserved. Selecting any status tab clears closing-only mode; **Reset filters** clears it and the table filters and selects **All**. Empty filtered lists retain the controls and Reset action.
+Select **Votes Closing in the Next 7 Days** to switch to **Active** and show only closing-soon votes. Select it again to clear only the shortcut and keep **Active** selected. Select **Active Votes** to clear closing-only mode and show active votes from page one, even if Active was already selected. Search, Group, voting type, and rows per page are preserved. Selecting any status tab clears closing-only mode; **Reset filters** clears it and the table filters and selects **All**. Empty filtered lists retain the controls and Reset action.
 
 While the summary loads, counts show dashes and the cells are disabled. A successful empty scope shows zero. A failed summary shows unavailable counts and **Unable to load vote summary** with **Retry**; the list remains usable, and Retry reloads only the summary.
 
@@ -53,7 +59,7 @@ Changing context or Group, refreshing the list, or returning after creating/edit
 When a list has no votes, the message names the situation:
 
 - With only a status tab selected, the message names that status — for example **No active votes**, **No draft votes**, or **No ended votes yet**. On **Active**, select **All** to see votes with other statuses.
-- When a search, Group, foundation or project filter, or a summary shortcut is also applied, **No votes match your filters** appears instead. It does not mean that no votes exist with the selected status.
+- When a search, Group, voting type, foundation or project filter, or a summary shortcut is also applied, **No votes match your filters** appears instead. It does not mean that no votes exist with the selected status.
 - On **All** with no other filters, **No votes yet** appears. In the Project and Foundation lenses, only users who can create votes are offered **Create Vote**; other users are told that votes for the project or foundation will appear there.
 
 Search ignores leading and trailing spaces, so a search of only spaces does not filter the list. **Reset filters** clears every filter and selects **All**.
@@ -77,9 +83,9 @@ Two summary cells above the table help you find approaching deadlines and outsta
 - **Votes Closing in the Next 7 Days** counts active votes with a deadline after the current time and within seven days, including votes you have already responded to. **Next** shows the nearest matching deadline.
 - **Need Your Vote** counts active votes explicitly awaiting your response, regardless of their deadline. **Earliest deadline** shows the earliest valid deadline among those votes. An overdue vote still marked active can appear here.
 
-Counts describe the returned personal feed within your selected foundation, project, and group, not just the visible page. Search, status tabs, and summary selection do not change these totals. Dates use your local timezone; the time snapshot refreshes when votes load successfully or you select a summary cell, not continuously while the page is idle.
+Counts describe the returned personal feed within your selected foundation, project, and group, not just the visible page. Search, voting type, status tabs, and summary selection do not change these totals. Dates use your local timezone; the time snapshot refreshes when votes load successfully or you select a summary cell, not continuously while the page is idle.
 
-Select a cell to filter the table and switch to **Active**. Select the same cell again to clear only the summary filter, leaving **Active** selected; select the other cell to switch filters. Search, group, foundation, project, and rows per page are preserved, and the table returns to its first page. Selecting any status tab, including **Active** again, clears the summary filter.
+Select a cell to filter the table and switch to **Active**. Select the same cell again to clear only the summary filter, leaving **Active** selected; select the other cell to switch filters. Search, group, voting type, foundation, project, and rows per page are preserved, and the table returns to its first page. Selecting any status tab, including **Active** again, clears the summary filter.
 
 If your filters have no matches, the empty list keeps the controls available. **Reset filters** clears the summary and table filters and selects **All**. If a scope change removes the selected group, only that group selection is cleared.
 
