@@ -419,6 +419,54 @@ describe('VoteDetailComponent', () => {
       expect(element(fixture, 'lfx-vote-option-results')).toBeNull();
     });
 
+    describe.each([PollType.INSTANT_RUNOFF_VOTE, PollType.MEEK_STV])('%s with no substantive rankings', (pollType) => {
+      it.each([0, 3])('renders every option and zero exact counts for a named vote with %s abstentions (#6305)', async (numAbstained) => {
+        voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: pollType, pseudo_anonymity: false })));
+        const results = makeMethodResults();
+        results.num_votes_cast = numAbstained;
+        results.num_abstained = numAbstained;
+        results.poll_results[0].ranked_choice_votes = [];
+        voteService.getVoteResults.mockReturnValue(of(results));
+        const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+
+        const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+        expect(ranked.question().outcome).toBeNull();
+        expect(ranked.question().standings).toEqual([]);
+        expect(ranked.question().irvRounds).toBeNull();
+        for (const choiceId of ['choice-yes', 'choice-no']) {
+          const row = testId(fixture, `vote-results-ranked-choice-${choiceId}`)!;
+          expect(row.textContent).toContain('0 voters');
+          expect(row.textContent).toContain('No rankings recorded yet.');
+        }
+        const details = testId(fixture, 'vote-results-ranked-rank-counts-question-1') as HTMLDetailsElement;
+        expect(details).not.toBeNull();
+        expect(details.open).toBe(false);
+        expect(details.querySelector('summary')?.textContent).toContain('View exact rank counts');
+        expect(Array.from(details.querySelectorAll('thead th'), (cell) => cell.textContent?.trim())).toEqual(['Options', '1st', '2nd']);
+        expect(
+          Array.from(details.querySelectorAll('tbody tr'), (row) => Array.from(row.querySelectorAll('th, td'), (cell) => cell.textContent?.trim()))
+        ).toEqual([
+          ['Yes', '0', '0'],
+          ['No', '0', '0'],
+        ]);
+        expect(element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent).toContain('Voting in progress');
+        expect(element(fixture, 'lfx-vote-ranked-question-results button')).toBeNull();
+      });
+
+      it('does not render zero-count rows or the exact table when results are held (#6305)', async () => {
+        voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: pollType, pseudo_anonymity: true })));
+        const results = makeMethodResults();
+        results.poll_results[0].ranked_choice_votes = [];
+        results.results_held = true;
+        voteService.getVoteResults.mockReturnValue(of(results));
+        const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+
+        expect(testId(fixture, 'vote-detail-results-held')).not.toBeNull();
+        expect(element(fixture, 'lfx-vote-ranked-question-results')).toBeNull();
+        expect(testId(fixture, 'vote-results-ranked-rank-counts-question-1')).toBeNull();
+      });
+    });
+
     it('passes the active vote status to the ranked results so they read as in progress (#6305)', async () => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE })));
       const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);

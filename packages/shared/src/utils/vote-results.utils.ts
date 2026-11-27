@@ -244,15 +244,13 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
  * because upstream's `ranked_choice_votes` order is not stable between reads. Every row counts each rank from 1 to the
  * number of rows, zero where nobody ranked it there, because `rank_counts` can omit ranks. A reported rank beyond
  * that adds only its own column, never the gap up to it, so an out-of-range rank cannot grow the view unboundedly.
- * Percentages are of the ballots ranking that choice. No ranked votes yields no ranks and no rows.
+ * Percentages are of the ballots ranking that choice. Configured choices keep their zero-count rows even without ranked votes.
  */
 function buildChoiceDistributions(
   questionChoices: { choice_id: string }[],
   rankedVotes: RankedChoiceVoteResult[],
   textOf: (choiceId: string) => string
 ): { ranks: number[]; choiceDistributions: RankedChoiceDistribution[] } {
-  if (!rankedVotes.length) return { ranks: [], choiceDistributions: [] };
-
   const countsById = new Map<string, Map<number, number>>();
   for (const rcv of rankedVotes) {
     const counts = countsById.get(rcv.choice_id) ?? new Map<number, number>();

@@ -1440,15 +1440,40 @@ describe('buildRankedQuestionViews', () => {
     expect(view.outcome?.winnerTexts).toEqual(['Late Candidate']);
   });
 
-  it('treats missing ranked votes as no distributions and no outcome', () => {
-    const question = rankedQuestion();
-    delete question.ranked_choice_votes;
-    const [view] = buildRankedQuestionViews(resultsWith([question]), PollType.CONDORCET_IRV);
-    expect(view.ranks).toEqual([]);
-    expect(view.choiceDistributions).toEqual([]);
-    expect(view.outcome).toBeNull();
-    expect(view.standings).toEqual([]);
-    expect(view.irvRounds).toBeNull();
+  describe.each([PollType.INSTANT_RUNOFF_VOTE, PollType.MEEK_STV, PollType.CONDORCET_IRV])('%s without rankings', (pollType) => {
+    it.each(['empty', 'absent'])('keeps configured choices and zero counts when ranked rows are %s (#6305)', (rows) => {
+      const question = rankedQuestion({ ranked_choice_votes: [] });
+      if (rows === 'absent') delete question.ranked_choice_votes;
+      const [view] = buildRankedQuestionViews(resultsWith([question]), pollType);
+
+      expect(view.ranks).toEqual([1, 2]);
+      expect(view.choiceDistributions).toEqual(
+        question.question.choices!.map((choice) => ({
+          choiceId: choice.choice_id,
+          choiceText: choice.choice_text,
+          totalRanked: 0,
+          rankCounts: [
+            { rank: 1, count: 0, percentage: 0 },
+            { rank: 2, count: 0, percentage: 0 },
+          ],
+        }))
+      );
+      expect(view.outcome).toBeNull();
+      expect(view.standings).toEqual([]);
+      expect(view.irvRounds).toBeNull();
+    });
+
+    it('keeps the empty question state when there are no configured choices or ranked rows', () => {
+      const question = rankedQuestion({ ranked_choice_votes: [] });
+      question.question.choices = [];
+      const [view] = buildRankedQuestionViews(resultsWith([question]), pollType);
+
+      expect(view.ranks).toEqual([]);
+      expect(view.choiceDistributions).toEqual([]);
+      expect(view.outcome).toBeNull();
+      expect(view.standings).toEqual([]);
+      expect(view.irvRounds).toBeNull();
+    });
   });
 
   it('builds no outcome for a poll type that is not ranked', () => {
