@@ -90,12 +90,34 @@
     </table>
   </div>
 
-  <ol class="flex flex-col gap-2 text-sm text-slate-700">
-    @for (line of stepLines(); track line.roundNumber) {
-      <li class="break-words" [attr.data-testid]="testIds() ? 'vote-irv-rounds-step-' + line.roundNumber : null">
-        <span class="font-semibold text-gray-900">Round {{ line.roundNumber }}:</span>
-        {{ line.text }}
-      </li>
-    }
-  </ol>
+  <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3" [attr.data-testid]="testIds() ? 'vote-irv-rounds-definitions' : null">
+    <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
+      <dt class="font-semibold text-gray-900">Continuing ballots</dt>
+      <dd class="text-slate-600">Ballots still counted for an option in this round. Percentages use this total.</dd>
+    </div>
+    <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
+      <dt class="font-semibold text-gray-900">Exhausted ballots</dt>
+      <dd class="text-slate-600">Running total of ballots with no ranked options left in the race. These are not abstentions.</dd>
+    </div>
+    <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
+      <dt class="font-semibold text-gray-900">Majority needed</dt>
+      <dd class="text-slate-600">Votes needed to win this round: more than half of continuing ballots. This is not a participation quorum.</dd>
+    </div>
+  </dl>
+
+  @if (stepLines().length > 0) {
+    <div class="flex flex-col gap-2">
+      <h6 class="text-sm font-semibold text-gray-900">How each round was decided</h6>
+      <ol class="flex flex-col gap-2 text-sm text-slate-700">
+        @for (line of stepLines(); track line.roundNumber) {
+          <li
+            class="rounded-md border border-gray-200 border-l-4 p-3 flex flex-col gap-1 break-words"
+            [attr.data-testid]="testIds() ? 'vote-irv-rounds-step-' + line.roundNumber : null">
+            <span class="font-semibold text-gray-900">Round {{ line.roundNumber }}:</span>
+            {{ line.text }}
+          </li>
+        }
+      </ol>
+    </div>
+  }
 </section>
