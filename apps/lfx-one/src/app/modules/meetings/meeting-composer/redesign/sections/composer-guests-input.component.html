@@ -21,7 +21,7 @@
                 type="button"
                 class="min-w-0 cursor-pointer truncate rounded-[4px] focus-visible:shadow-focus focus-visible:outline-none"
                 [attr.aria-label]="'Edit invalid email ' + chip.email"
-                title="Invalid email"
+                [attr.title]="'Invalid email: ' + chip.email"
                 (click)="onEditChip(chip)"
                 data-testid="composer-guests-input-chip-edit">
                 {{ chip.label }}

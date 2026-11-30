@@ -13,7 +13,7 @@ import { SearchService } from '@services/search.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, NEVER, of } from 'rxjs';
+import { BehaviorSubject, NEVER, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../../meeting-composer-form.service';
@@ -158,6 +158,32 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect([first.email, second.email]).toEqual(['grace@acme.example', 'sam@acme.example']);
     expect([second.first_name, second.last_name]).toEqual(['Sam', 'Guest']);
     expect(text(`composer-guest-subline-${first.tempId}`)).toBe('grace@acme.example · LFX member');
+  });
+
+  it('sends nameless guests through the manual dialog one at a time, prefilled', async () => {
+    const closes = [new Subject<undefined>(), new Subject<undefined>()];
+    dialogOpen.mockReturnValueOnce({ onClose: closes[0] }).mockReturnValueOnce({ onClose: closes[1] });
+    const bare = (email: string): ComposerGuestChip => ({
+      kind: 'email',
+      email,
+      first_name: '',
+      last_name: '',
+      job_title: null,
+      org_name: null,
+      username: null,
+      label: email,
+      initials: '',
+    });
+
+    fixture.componentInstance['onGuestsAdd']([bare('one@acme.example'), bare('two@acme.example')]);
+
+    expect(formService.guests()).toEqual([]);
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+    expect(dialogOpen.mock.calls[0][1].data.prefill.email).toBe('one@acme.example');
+
+    closes[0].next(undefined);
+    expect(dialogOpen).toHaveBeenCalledTimes(2);
+    expect(dialogOpen.mock.calls[1][1].data.prefill.email).toBe('two@acme.example');
   });
 
   it('names the group a guest came through', async () => {

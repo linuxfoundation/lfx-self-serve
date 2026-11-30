@@ -61,7 +61,7 @@ export class ComposerGuestsComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   /** Adds and removes are otherwise silent rows changing below; it re-announces a repeated message, which a bound region would not. */
-  private readonly liveAnnouncer = inject(LiveAnnouncer);
+  protected readonly liveAnnouncer = inject(LiveAnnouncer);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   protected readonly formService = inject(MeetingComposerFormService);
@@ -457,7 +457,7 @@ export class ComposerGuestsComponent {
     this.truncatedGroupChips.set(updateTruncatedKeys(this.truncatedGroupChips(), trackId, event.currentTarget as HTMLElement));
   }
 
-  protected addDirectGuest(formValue: Record<string, unknown>): MeetingRegistrantWithState | null {
+  protected addDirectGuest(formValue: Record<string, unknown>, announce = true): MeetingRegistrantWithState | null {
     const email = (formValue['email'] as string | null) ?? '';
 
     if (email && this.invitedEmails().has(email.toLowerCase())) {
@@ -484,8 +484,29 @@ export class ComposerGuestsComponent {
     this.formService.updateGuests((current) => [guest, ...current]);
     // Undo restores the list as it was before the removals, so it would drop this guest again.
     this.removalBatch.set(null);
-    void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
+    if (announce) {
+      void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
+    }
     return guest;
+  }
+
+  /** Opens the manual guest dialog, adding the guest it returns; `onClosed` runs however it closes. */
+  protected openManualDialog(prefill: Record<string, unknown> | null, onClosed?: () => void): void {
+    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
+      header: 'Add guest manually',
+      width: 'min(560px, 94vw)',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      data: { prefill },
+    }) as DynamicDialogRef;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
+      if (result?.guest) {
+        this.addDirectGuest(result.guest);
+      }
+      onClosed?.();
+    });
   }
 
   /**
@@ -568,23 +589,6 @@ export class ComposerGuestsComponent {
     }
 
     return guest.occurrence_id ? 'This occurrence' : 'All occurrences';
-  }
-
-  private openManualDialog(prefill: Record<string, unknown> | null): void {
-    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
-      header: 'Add guest manually',
-      width: 'min(560px, 94vw)',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { prefill },
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
-      if (result?.guest) {
-        this.addDirectGuest(result.guest);
-      }
-    });
   }
 
   /** Whether the list is still exactly as the batch's latest removal left it, under the same groups. */

@@ -51,13 +51,26 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
   protected readonly countLabel: Signal<string> = this.initCountLabel();
   protected readonly showFilter: Signal<boolean> = computed(() => this.guestCount() > COMPOSER_GUEST_FILTER_THRESHOLD || this.guestFilter() !== '');
 
-  /** Adds the field's guests through the same path as a single pick, keeping the field's order at the top of the list. */
+  /**
+   * Adds the field's guests through the same path as a single pick, keeping the field's order at the top of the list.
+   * @description The registrant create needs both names, so a guest without them goes through the manual dialog prefilled, one at a time.
+   */
   protected onGuestsAdd(chips: ComposerGuestChip[]): void {
-    // Each add goes to the top, so the last chip goes first.
-    for (const chip of [...chips].reverse()) {
-      const { email, first_name, last_name, job_title, org_name, username } = chip;
-      this.addDirectGuest({ email, first_name, last_name, job_title, org_name, username });
+    const guests = chips.map((chip) => ({
+      email: chip.email,
+      first_name: chip.first_name,
+      last_name: chip.last_name,
+      job_title: chip.job_title,
+      org_name: chip.org_name,
+      username: chip.username,
+    }));
+    const named = guests.filter((guest) => guest.first_name.trim() && guest.last_name.trim());
+    // Each add goes to the top, so the last guest goes first.
+    const added = [...named].reverse().filter((guest) => this.addDirectGuest(guest, named.length === 1));
+    if (added.length > 1) {
+      void this.liveAnnouncer.announce(`${added.length} guests added to the guest list.`, 'polite');
     }
+    this.askForNames(guests.filter((guest) => !named.includes(guest)));
   }
 
   protected onFilterChange(value: string): void {
@@ -91,5 +104,12 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
       }
       return `${count} ${count === 1 ? 'person' : 'people'} invited`;
     });
+  }
+
+  private askForNames(queue: Record<string, unknown>[]): void {
+    const [next, ...rest] = queue;
+    if (next) {
+      this.openManualDialog(next, () => this.askForNames(rest));
+    }
   }
 }
