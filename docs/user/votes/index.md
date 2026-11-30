@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type]
-last_updated: 2026-11-27
+last_updated: 2026-11-30
 intercom_collection: Votes
 ---
 
@@ -33,7 +33,9 @@ In the Project and Foundation lenses, selecting the current status tab again kee
 
 Every Votes list (the **Me** lens, the Project and Foundation dashboards, and a group's **Votes** tab) has an **All Voting Types** filter to the right of **All Groups**. On a small screen the filters stack under the search box. Choose **Plurality vote**, **Majority vote**, **Ranked choice (Condorcet IRV)**, **Instant runoff vote** or **Meek STV** to see only votes that use that method. Older votes saved without a voting method count as **Plurality vote**. A vote with a method LFX doesn't recognize appears only under **All Voting Types**.
 
-The voting type combines with search, **Group** and the status tab, covers every matching vote rather than only the visible page, and returns the list to its first page. The status-tab counts follow the voting type too. The summary cells above the tabs don't: they keep their totals for the whole context. Selecting a summary cell keeps your voting type. Choose **All Voting Types** to remove only this filter; **Reset filters** clears it with the other filters. The filter only narrows the list: it doesn't change which votes you can see or what you can do with them.
+The voting type combines with search, **Group** and the status tab, and changing it returns the list to its first page. On the Project and Foundation dashboards it filters the complete indexed set of votes you can access, before pagination. In **Me**, it filters your returned personal feed before pagination. A group's **Votes** tab filters only its loaded feed, currently the first 100 votes in the list's sort order; a matching vote outside that feed won't appear.
+
+On the dashboards, the status-tab counts follow the voting type. The summary cells above the tabs don't: they keep their totals for the whole context. Selecting a summary cell keeps your voting type. Group tabs don't show these status counts or summary cells. Choose **All Voting Types** to remove only this filter; **Reset filters** clears it with the other filters. The filter only narrows the list: it doesn't change which votes you can see or what you can do with them.
 
 ### Project and Foundation summaries
 
