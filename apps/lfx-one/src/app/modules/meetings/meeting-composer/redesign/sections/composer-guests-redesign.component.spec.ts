@@ -4,7 +4,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
-import type { ComposerGuestChip, MeetingRegistrantWithState, MeetingSelfGuest } from '@lfx-one/shared/interfaces';
+import type { CommitteeMember, ComposerGuestChip, MeetingRegistrantWithState, MeetingSelfGuest } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
@@ -307,11 +307,21 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(el('composer-guests-people')?.hidden).toBe(false);
   });
 
-  it("lets a group's Add all invite its removed members again", () => {
-    formService.suppressGuestEmail('ada@acme.example');
-    fixture.componentInstance['groupPicker']()?.restoreMembers.emit(['ADA@acme.example']);
+  it("brings a group's removed member back on Add all", async () => {
+    const member = { email: 'ada@acme.example', first_name: 'Ada', last_name: 'Byron' } as CommitteeMember;
+    formService.setGuests([guest({ type: 'committee', committee_name: 'TSC' })]);
+    await render();
+    click('composer-guest-remove-registrant-1');
+    await render();
+    expect(el('composer-guest-row-registrant-1')).toBeNull();
 
-    expect(formService.suppressedGuestEmails().size).toBe(0);
+    const picker = fixture.componentInstance['groupPicker']();
+    picker?.restoreMembers.emit(['ada@acme.example']);
+    picker?.committeeMembersChange.emit([member]);
+    await render();
+
+    expect(el('composer-guest-row-registrant-1')).not.toBeNull();
+    expect(formService.guests()[0].state).toBe('existing');
   });
 
   it('scopes the section to the occurrence when editing one', async () => {

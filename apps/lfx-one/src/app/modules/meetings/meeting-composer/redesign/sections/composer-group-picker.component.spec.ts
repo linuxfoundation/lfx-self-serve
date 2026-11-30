@@ -158,6 +158,12 @@ describe('ComposerGroupPickerComponent', () => {
     expect(el('composer-group-voting')?.textContent).toContain('Voting status: Observer, Voting Rep');
     expect(committeesValue().find((committee) => committee.uid === TSC.uid)?.allowed_voting_statuses?.length).toBe(2);
 
+    ['Alternate Voting Rep', 'Emeritus'].forEach((status) => click(`composer-group-voting-${status}`));
+    await render();
+    expect(fixture.componentInstance['votingStatusesControl'].value).toEqual([]);
+    expect(el('composer-group-voting')?.textContent).toContain('Voting status: All');
+
+    click('composer-group-voting-Observer');
     click('composer-group-voting-all');
     await render();
     expect(fixture.componentInstance['votingStatusesControl'].value).toEqual([]);
@@ -202,6 +208,22 @@ describe('ComposerGroupPickerComponent', () => {
     fixture.componentInstance.restoreMembers.subscribe((emails) => restored.push(emails));
     click(`meeting-committee-add-all-${TSC.uid}`);
     expect(restored).toEqual([['grace@acme.example']]);
+
+    fixture.componentRef.setInput('invitedEmails', null);
+    await render();
+    expect(el(`meeting-committee-add-all-${TSC.uid}`)).toBeNull();
+  });
+
+  it('offers no Add all while a group roster failed to load', async () => {
+    const members = TestBed.inject(CommitteeService).getCommitteeMembers as ReturnType<typeof vi.fn>;
+    members.mockReturnValue(throwError(() => new Error('down')));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await mount({ selected: [{ uid: TSC.uid }] });
+    fixture.componentRef.setInput('invitedEmails', new Set<string>());
+    await render();
+
+    expect(el('meeting-committee-members-error')).not.toBeNull();
+    expect(el(`meeting-committee-add-all-${TSC.uid}`)).toBeNull();
   });
 
   it('shows the group of a group-scoped create locked, without a picker', async () => {

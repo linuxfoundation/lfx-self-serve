@@ -39,8 +39,8 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
-  /** Emails of every guest still invited, to tell which group members were removed. */
-  public readonly invitedEmails = input<ReadonlySet<string>>(new Set());
+  /** Emails of every guest still invited, to tell which group members were removed; `null` while the list is unknown. */
+  public readonly invitedEmails = input<ReadonlySet<string> | null>(null);
   /** A group's removed members to invite again; the roster is re-emitted right after. */
   public readonly restoreMembers = output<string[]>();
 
@@ -88,7 +88,9 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
 
   protected onToggleVotingStatus(value: string): void {
     const current = this.votingStatusesControl.value ?? [];
-    this.votingStatusesControl.setValue(current.includes(value) ? current.filter((status) => status !== value) : [...current, value]);
+    const next = current.includes(value) ? current.filter((status) => status !== value) : [...current, value];
+    // Every status ticked reads as All, so it is stored as no filter, as All is.
+    this.votingStatusesControl.setValue(next.length === this.votingStatusOptions.length ? [] : next);
   }
 
   protected onPickRemoval(value: string): void {
@@ -97,6 +99,10 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
 
   /** Invites a partial group's removed members again. */
   protected onAddAll(row: ComposerGroupRow): void {
+    // The same gate as the roster stream: a partial or stale roster would queue other groups' guests for deletion.
+    if (!this.membersResolved || this.membersFetchError()) {
+      return;
+    }
     this.restoreMembers.emit(row.missing ?? []);
     this.committeeMembersChange.emit(this.filteredCommitteeMembers());
   }
@@ -155,6 +161,9 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
       const rows = context ? [toRow(context.uid, context.name)] : this.selectedCommitteeChips().map((chip) => toRow(chip.uid, chip.name ?? chip.uid));
       const members = this.filteredCommitteeMembers();
       const invited = this.invitedEmails();
+      if (!invited || this.membersFetchError()) {
+        return rows;
+      }
       return rows.map((row) => {
         const roster = composerGroupRoster(members, row.name, invited);
         if (roster.missing.length === 0) {

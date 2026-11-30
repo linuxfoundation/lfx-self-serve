@@ -52,8 +52,10 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
   protected readonly activeTab = signal('people');
   protected readonly rows: Signal<ComposerRedesignGuestRow[]> = this.initRows();
   protected readonly tabs: Signal<UiTabItem[]> = this.initTabs();
-  protected readonly invitedGuestEmails: Signal<ReadonlySet<string>> = computed(
-    () => new Set(this.visibleGuests().map((guest) => guest.email?.toLowerCase() ?? ''))
+  protected readonly invitedGuestEmails: Signal<ReadonlySet<string> | null> = computed(() =>
+    this.formService.guestsLoading() || this.formService.guestsLoadFailed()
+      ? null
+      : new Set(this.visibleGuests().map((guest) => guest.email?.toLowerCase() ?? ''))
   );
   protected readonly showFilter: Signal<boolean> = computed(() => this.guestCount() > COMPOSER_GUEST_FILTER_THRESHOLD || this.guestFilter() !== '');
 
