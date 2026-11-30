@@ -13,9 +13,9 @@ const ANONYMOUS_FLAG_CONTEXT = { key: 'anonymous-meeting-visitor', anonymous: tr
 /**
  * Evaluates the flags an SSR render needs before Angular picks a route.
  * @description `/meetings/:id` (and `/meetings/not-found`), the `/project/meetings` and `/foundation/meetings` lists and the
- * public `/projects/:slug/calendar` ask for the meetings redesign; `/profile` and `/account` pages ask for the profile redesign (#6067), for
- * signed-in viewers only, since the flag needs a session. The public `/u/:username` page needs no flag (#6423). Every other render gets none. A signed-out meetings visitor is evaluated as an
- * anonymous context. `user` must already carry the impersonation override, so the context matches the one
+ * public `/projects/:slug/calendar` ask for the meetings redesign; `/profile` and `/account` pages ask for the profile
+ * redesign (#6067), for signed-in viewers only, since the flag needs a session. The public `/u/:username` page needs no
+ * flag (#6423). Every other render gets none. A signed-out meetings visitor is evaluated as an anonymous context. `user` must already carry the impersonation override, so the context matches the one
  * `FeatureFlagService` builds in the browser from the same user.
  */
 export async function resolveSsrFlags(req: Request, user: User | null): Promise<ServerRequestFlags> {

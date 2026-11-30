@@ -15,8 +15,6 @@ export interface PublicProfile {
   /** Long-form bio / about section (HTML or markdown). */
   About?: string;
   technical_contribution?: PublicProfileTechnicalContribution;
-  training_activities?: PublicProfileTraining[] | null;
-  certification_activities?: PublicProfileCertification[];
   badges?: PublicProfileBadge[];
 }
 
@@ -85,22 +83,6 @@ export interface PublicProfileProject extends PublicProfileContributionCounts {
   Name?: string;
   Slug?: string;
   years: PublicProfileYearContribution[];
-}
-
-// Backed by the upstream `Activity` struct (shared with PublicProfileTraining) — PascalCase keys,
-// all `omitempty`. The raw S3 artifact is consumed without transformation, so the casing must match.
-export interface PublicProfileCertification {
-  Name?: string;
-  StartDate?: string;
-  EndDate?: string;
-  Type?: string;
-}
-
-export interface PublicProfileTraining {
-  Name?: string;
-  Type?: string;
-  StartDate?: string;
-  EndDate?: string;
 }
 
 // Upstream Badge (user-service preference.Badge): both fields carry `omitempty`, so each may be

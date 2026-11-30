@@ -13,8 +13,9 @@ import { FeatureFlagService } from '../services/feature-flag.service';
 export const PROFILE_REDESIGN_KEY = makeStateKey<boolean>('profileRedesign');
 
 /**
- * Whether the profile redesign is on, for chrome such as the navbar (#6067). It follows the recorded answer when there is one, so SSR and hydration agree; otherwise the browser's flag once
- * `hydrated` is true, so the first client render still matches a server render that had no answer.
+ * Whether the profile redesign is on, for chrome such as the navbar (#6067). It follows the recorded answer when there is
+ * one, so SSR and hydration agree; otherwise the browser's flag once `hydrated` is true, so the first client render still
+ * matches a server render that had no answer.
  */
 export function injectProfileRedesignEnabled(hydrated: Signal<boolean>): Signal<boolean> {
   const decided = inject(TransferState).get(PROFILE_REDESIGN_KEY, null);

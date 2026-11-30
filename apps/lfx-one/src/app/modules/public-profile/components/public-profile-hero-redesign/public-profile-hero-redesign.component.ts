@@ -9,7 +9,7 @@ import { isValidUrl, resolveAffiliationCompany } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 
 /**
- * The public profile hero under the profile redesign (#6089): no card chrome, a cover the avatar overlaps, the name with
+ * The public profile hero (#6089): no card chrome, a cover the avatar overlaps, the name with
  * GitHub and LinkedIn icon links, "{Title} at {Company}" and the bio.
  */
 @Component({

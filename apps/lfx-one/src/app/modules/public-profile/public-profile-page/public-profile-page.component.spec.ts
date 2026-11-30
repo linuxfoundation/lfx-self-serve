@@ -20,8 +20,6 @@ const PROFILE: PublicProfile = {
   basic: { Name: 'Ada Lovelace', Title: 'Engineer' },
   badges: [{ Image: 'https://images.example/badge.png', Url: 'https://www.credly.example/badges/b1' }],
   technical_contribution: { projects: [] },
-  certification_activities: [{ Name: 'Kubernetes Admin' }],
-  training_activities: [{ Name: 'Intro to Linux' }],
 } as PublicProfile;
 
 describe('PublicProfilePageComponent', () => {
