@@ -4,7 +4,7 @@ description: How to view a group's tabs, edit a group, manage members and applic
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, manage, members, governance, csv, import]
-last_updated: 2026-11-30
+last_updated: 2026-11-25
 intercom_collection: Committees
 ---
 
@@ -60,16 +60,6 @@ To change only the name, type, parent, join mode, features, or chat channel, you
 The roster shows **Name**, **Email** (hidden from visitors), **Company**, and, when the group has voting, **Role** and **Voting Status**. When engagement metrics are turned on for your account, **Meetings** and **Engagement** columns appear for people with access to them. The last column is **Permission**.
 
 The Members tab loads the complete roster before enabling **Add Member** and **Import Members**. If loading fails, a persistent error offers **Retry**, and those actions stay unavailable instead of treating a partial or failed load as an empty group. A successful empty roster still offers **Add the first member**. If Retry repeatedly reaches the safe loading limit for a very large group, contact support. The separate **Invite Someone** flow for members whose roster is hidden is unchanged.
-
-### Members that need attention
-
-Some members' details don't meet the group's rules, for example a member with no member company on a group that has **Business Email Required** or **Enable Voting** on. Managers see these members flagged on the Members tab:
-
-- Each flagged member has a warning tag under their name: **Member company missing**, **Company isn't a member company**, or **Voting status not set**.
-- A filter next to the role, voting status and company filters shows only flagged members (**Needs attention**) or only members with one kind of problem.
-- The group's page shows a banner with the number of members that need attention. **Show members** opens the Members tab with the **Needs attention** filter applied.
-
-To fix a member, open **Edit** from their actions menu. The dialog lists the member's problems as soon as it opens and highlights the fields to change, such as **Company** or **Voting Status**. Search for and select their member company. If it isn't listed, you can add it with its website, but the member stays flagged until the company is set up as a member company — contact LF support to arrange that. A tag clears once the member's details meet the group's rules, which can take a moment after you save.
 
 ### Pending invitations
 

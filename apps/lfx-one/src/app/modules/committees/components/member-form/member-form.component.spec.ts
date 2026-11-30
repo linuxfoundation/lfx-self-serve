@@ -79,7 +79,7 @@ describe('MemberFormComponent data issues (ops#2098)', () => {
   };
 
   it('lists the member issues and marks the affected fields touched on open', () => {
-    const { component } = setup({ isEditing: true, member: flagged, committee });
+    const { component } = setup({ isEditing: true, dataIssuesEnabled: true, member: flagged, committee });
 
     expect(component.dataIssues.map(({ issue }) => issue)).toEqual(['organization_missing', 'voting_status_missing']);
     expect(component.hasCompanyIssue).toBe(true);
@@ -92,6 +92,7 @@ describe('MemberFormComponent data issues (ops#2098)', () => {
   it('flags a saved company that is not a member company', () => {
     const { component } = setup({
       isEditing: true,
+      dataIssuesEnabled: true,
       member: { ...flagged, organization: { name: 'Example Co', website: 'https://example.com' }, data_issues: ['organization_not_member'] },
       committee,
     });
@@ -105,9 +106,19 @@ describe('MemberFormComponent data issues (ops#2098)', () => {
   });
 
   it('shows nothing when committee-service reports no data_issues', () => {
-    const { component } = setup({ isEditing: true, member: { ...flagged, data_issues: undefined }, committee });
+    const { component } = setup({ isEditing: true, dataIssuesEnabled: true, member: { ...flagged, data_issues: undefined }, committee });
 
     expect(component.dataIssues).toEqual([]);
     expect(component.form().get('organization')!.touched).toBe(false);
+  });
+
+  it.each([undefined, false])('shows no issues, hints or touched fields when the flag is %s', (dataIssuesEnabled) => {
+    const { component } = setup({ isEditing: true, dataIssuesEnabled, member: flagged, committee });
+
+    expect(component.dataIssues).toEqual([]);
+    expect(component.hasCompanyIssue).toBe(false);
+    expect(component.companyNotMember()).toBe(false);
+    expect(component.form().get('organization')!.touched).toBe(false);
+    expect(component.form().get('voting_status')!.touched).toBe(false);
   });
 });

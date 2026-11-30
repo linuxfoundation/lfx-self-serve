@@ -6,7 +6,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import { VOTE_INVITATION_COUNT_REFRESH_MS, PROFILE_GROUP_LINK_STATE } from '@lfx-one/shared/constants';
+import { COMMITTEE_MEMBER_DATA_ISSUES_FLAG, VOTE_INVITATION_COUNT_REFRESH_MS, PROFILE_GROUP_LINK_STATE } from '@lfx-one/shared/constants';
 import { PollStatus } from '@lfx-one/shared/enums';
 import type { Committee, CommitteeMember, CommitteeTab, Meeting, Vote } from '@lfx-one/shared/interfaces';
 import { getGroupCommands } from '@lfx-one/shared/utils';
@@ -40,6 +40,7 @@ describe('CommitteeViewComponent', () => {
   let getMeetingsByCommittee: ReturnType<typeof vi.fn>;
   let getCommitteeMembers: ReturnType<typeof vi.fn>;
   let getCommitteeMemberDataIssueCount: ReturnType<typeof vi.fn>;
+  let enabledFlags: Set<string>;
   let currentCommittee: Committee;
   let getCommittee: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
@@ -58,6 +59,7 @@ describe('CommitteeViewComponent', () => {
     getMeetingsByCommittee = vi.fn(() => of([meeting]));
     getCommitteeMembers = vi.fn(() => of([]));
     getCommitteeMemberDataIssueCount = vi.fn(() => of(0));
+    enabledFlags = new Set();
     currentCommittee = committee;
     getCommittee = vi.fn(() => of(currentCommittee));
     routeParams = new BehaviorSubject(convertToParamMap({ id: committee.uid }));
@@ -135,7 +137,7 @@ describe('CommitteeViewComponent', () => {
           useValue: { pendingCommitteeUids: signal(new Set<string>()), markPending: vi.fn(), clearPending: vi.fn() },
         },
         { provide: InvitationAcceptFlowService, useValue: { resolveCurrentEmployer: vi.fn(() => of(null)) } },
-        { provide: FeatureFlagService, useValue: { providerReady: signal(true), getBooleanFlag: () => signal(false) } },
+        { provide: FeatureFlagService, useValue: { providerReady: signal(true), getBooleanFlag: (key: string) => signal(enabledFlags.has(key)) } },
       ],
     });
 
@@ -333,6 +335,23 @@ describe('CommitteeViewComponent', () => {
   });
 
   describe('member data-issue banner (ops#2098)', () => {
+    beforeEach(() => {
+      enabledFlags.add(COMMITTEE_MEMBER_DATA_ISSUES_FLAG);
+    });
+
+    it('never asks for the count, and shows no banner, while the flag is off', () => {
+      enabledFlags.clear();
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
+
+      const component = createComponent();
+      flush();
+
+      expect(getCommitteeMemberDataIssueCount).not.toHaveBeenCalled();
+      expect(component.memberDataIssueCount()).toBe(0);
+      expect(component.memberDataIssuesEnabled()).toBe(false);
+    });
+
     it('loads the data-issue count for a writer and words the banner', () => {
       currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
       getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
