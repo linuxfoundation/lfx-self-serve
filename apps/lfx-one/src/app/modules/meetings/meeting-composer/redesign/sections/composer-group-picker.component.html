@@ -51,22 +51,6 @@
             </lfx-ui-button>
           </div>
         </lfx-ui-note>
-      } @else {
-        <lfx-ui-multi-select
-          [label]="'Select ' + committeeLabelSingularLower + '(s)'"
-          [formControl]="committeesControl"
-          data-testid="meeting-committee-multi-select">
-          @for (option of optionRows(); track option.uid) {
-            <lfx-ui-option [value]="option.uid" [label]="option.name">
-              <span class="flex min-w-0 flex-col">
-                <span class="break-words text-[13px] font-medium leading-[18px] text-gray-900">{{ option.name }}</span>
-                @if (option.meta) {
-                  <span class="break-words text-[12px] leading-[16px] text-gray-500">{{ option.meta }}</span>
-                }
-              </span>
-            </lfx-ui-option>
-          }
-        </lfx-ui-multi-select>
       }
     }
 

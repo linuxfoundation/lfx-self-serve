@@ -22,6 +22,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
+import { FormControl, FormGroup } from '@angular/forms';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../meeting-composer-form.service';
@@ -83,7 +84,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
         provideHttpClientTesting(),
         provideNoopAnimations(),
         MessageService,
-        { provide: CommitteeService, useValue: { getCommittees: vi.fn(() => of([])) } },
+        { provide: CommitteeService, useValue: { getCommittees: vi.fn(() => of([])), getCommitteesByProjectOrThrow: () => of([]) } },
         {
           provide: MeetingService,
           useValue: {
@@ -91,6 +92,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
             getMeetingAttachments: vi.fn(() => of([])),
             getMeetingRegistrants: vi.fn(() => of([])),
             getMeetingDetail: vi.fn(() => of(null)),
+            createRegistrantFormGroup: () => new FormGroup({ email: new FormControl(''), first_name: new FormControl(''), last_name: new FormControl('') }),
             deleteMeeting,
             cancelOccurrence,
           },
@@ -105,7 +107,10 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
           },
         },
         { provide: UiToastService, useValue: toast },
-        { provide: UserService, useValue: { user: signal(null), refreshUserMeetings: vi.fn(), refreshUserPastMeetings: vi.fn() } },
+        {
+          provide: UserService,
+          useValue: { user: signal(null), refreshUserMeetings: vi.fn(), refreshUserPastMeetings: vi.fn(), getMeetingSelfGuest: () => of(null) },
+        },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
         { provide: PersonaService, useValue: { currentPersona: signal('maintainer') } },
         { provide: ProjectService, useValue: {} },
@@ -634,5 +639,41 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
 
       expect(composer.context()).toEqual({ mode: 'edit', meetingUid: 'meeting-1', projectUid: 'project-1', section: 'date-schedule' });
     });
+
+    it('leaves the attendees bar off a single-occurrence Guests step', async () => {
+      await openEdit(
+        {
+          recurrence: { type: 2, repeat_interval: 1 } as Meeting['recurrence'],
+          occurrences: [{ occurrence_id: '1894114800', start_time: '2030-01-09T15:00:00Z', duration: 60 }],
+        },
+        '1894114800'
+      );
+      composer.setSection('guests');
+      await flush();
+
+      expect(query('composer-guests')).not.toBeNull();
+      expect(query('feature-show_meeting_attendees')).toBeNull();
+    });
+  });
+
+  it('pins the attendees bar under the Guests step only, with the lock note for board meetings', async () => {
+    composer.open({ mode: 'create', projectUid: 'project-1' });
+    await flush();
+    expect(query('feature-show_meeting_attendees')).toBeNull();
+
+    composer.setSection('guests');
+    await flush();
+    expect(query('meeting-composer-body')?.className).toContain('pb-[28px]');
+    expect(query('meeting-composer-body')?.contains(query('feature-show_meeting_attendees'))).toBe(false);
+    expect(query('feature-note-show_meeting_attendees')).toBeNull();
+
+    const before = formService.form().get('show_meeting_attendees')?.value;
+    query('toggle-show_meeting_attendees')?.querySelector<HTMLElement>('input, button')?.click();
+    await flush();
+    expect(formService.form().get('show_meeting_attendees')?.value).toBe(!before);
+
+    formService.form().get('meeting_type')?.setValue('Board');
+    await flush();
+    expect(query('feature-note-show_meeting_attendees')).not.toBeNull();
   });
 });
