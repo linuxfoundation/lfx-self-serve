@@ -8,6 +8,7 @@ import { Meeting, MeetingDetailsState, MeetingHomeRow, MeetingJoinLink, PublicMe
 import { MeetingService } from '@services/meeting.service';
 import { MeetingRsvpService } from '@services/meeting-rsvp.service';
 import { UserService } from '@services/user.service';
+import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { of, Subject, throwError } from 'rxjs';
@@ -376,5 +377,13 @@ describe('MeetingDetailsScheduleComponent', () => {
     expect(text(fixture, 'meeting-details-schedule-ended')).toBe('This meeting has ended.');
     expect(query(fixture, 'meeting-details-schedule-join')).toBeNull();
     expect(query(fixture, 'meeting-details-schedule-register')).toBeNull();
+  });
+
+  it('leaves the ended note out of a drawer', async () => {
+    state.set('ended');
+    TestBed.overrideProvider(UiDrawerContext, { useValue: new UiDrawerContext() });
+    const fixture = await render();
+
+    expect(query(fixture, 'meeting-details-schedule-ended')).toBeNull();
   });
 });

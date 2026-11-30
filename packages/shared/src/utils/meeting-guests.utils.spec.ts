@@ -108,6 +108,14 @@ describe('buildRegistrantGuestRows', () => {
     expect(byUid.get('r-4')).toMatchObject({ you: true, name: 'Dee Lane (You)', initials: 'DL' });
   });
 
+  it('marks the meeting owner as organizer even when the organizers list leaves them out', () => {
+    const owner = { username: 'zed', email: 'ORG@acme.example', name: 'Zed Lane' };
+    const rows = buildRegistrantGuestRows(registrants, { organizers: [], committees, owner }, viewer, true);
+
+    expect(rows.find((row) => row.uid === 'r-1')?.role).toBe('organizer');
+    expect(rows.find((row) => row.uid === 'r-2')?.role).toBe('host');
+  });
+
   it('leaves statuses out when RSVPs are not collected', () => {
     const rows = buildRegistrantGuestRows(registrants, { organizers: [], committees: [] }, viewer, false);
     expect(rows.every((row) => row.status === null && row.statusBadge === null)).toBe(true);

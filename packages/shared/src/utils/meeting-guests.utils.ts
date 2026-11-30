@@ -29,21 +29,32 @@ import {
 } from '../constants/meeting-guests.constants';
 import { avatarInitials, registrantDisplayName } from './avatar.utils';
 import { isHttpUrl } from './project-application.utils';
-import { buildMeetingOrganizerKeys, isUnresolvableParticipantName, resolveMeetingGuestRole } from './meeting.utils';
+import { buildMeetingOrganizerKeys, isUnresolvableParticipantName, resolveMeetingGuestRole, resolveMeetingOrganizer } from './meeting.utils';
 import { getRegistrantAttendanceStatus } from './rsvp-calculator.util';
 
 const RSVP_TO_STATUS = { accepted: 'yes', maybe: 'maybe', declined: 'no', pending: 'pending' } as const;
 const ROLE_ORDER = Object.keys(MEETING_GUEST_ROLE_LABELS) as MeetingGuestRoleKey[];
 const STATUS_ORDER: Record<MeetingGuestStatusKey, number> = { yes: 0, maybe: 1, pending: 2, no: 3, attended: 0, absent: 1 };
 
+/** Keys of the listed organizers plus the owner or creator the details header names as organizer. */
+function guestOrganizerKeys(meeting: Pick<Meeting, 'organizers' | 'owner' | 'created_by'>): Set<string> {
+  const keys = buildMeetingOrganizerKeys(meeting.organizers);
+  const primary = resolveMeetingOrganizer(meeting);
+  for (const key of [primary?.username, primary?.email]) {
+    const normalized = key?.trim().toLowerCase();
+    if (normalized) keys.add(normalized);
+  }
+  return keys;
+}
+
 /** Guest rows from upcoming registrants; `rsvpEnabled` false leaves every status null. A committee not on the meeting counts as direct. */
 export function buildRegistrantGuestRows(
   registrants: MeetingRegistrant[],
-  meeting: Pick<Meeting, 'organizers' | 'committees'>,
+  meeting: Pick<Meeting, 'organizers' | 'committees' | 'owner' | 'created_by'>,
   viewer: MeetingGuestViewer,
   rsvpEnabled: boolean
 ): MeetingGuestRow[] {
-  const organizerKeys = buildMeetingOrganizerKeys(meeting.organizers);
+  const organizerKeys = guestOrganizerKeys(meeting);
   const known = meetingGroupUids(meeting.committees);
   return sortMeetingGuestRows(registrants, (registrant) => {
     const status = rsvpEnabled ? RSVP_TO_STATUS[getRegistrantAttendanceStatus(registrant)] : null;
@@ -79,11 +90,11 @@ export function getMeetingGuestRowActions(row: MeetingGuestRow, organizer: boole
 /** Participant rows of an ended meeting; groups are every meeting committee the email belongs to, and a Voting Rep status wins. */
 export function buildParticipantGuestRows(
   participants: PastMeetingParticipant[],
-  meeting: Pick<Meeting, 'organizers' | 'committees'>,
+  meeting: Pick<Meeting, 'organizers' | 'committees' | 'owner' | 'created_by'>,
   viewer: MeetingGuestViewer,
   committeeMembers: CommitteeMember[]
 ): MeetingGuestRow[] {
-  const organizerKeys = buildMeetingOrganizerKeys(meeting.organizers);
+  const organizerKeys = guestOrganizerKeys(meeting);
   const known = meetingGroupUids(meeting.committees);
   const membersByEmail = new Map<string, CommitteeMember[]>();
   for (const member of committeeMembers) {
