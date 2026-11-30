@@ -1839,6 +1839,12 @@ export interface TranscriptCue {
   text: string;
 }
 
+/** A transcript cue with its speaker's photo resolved once, for the transcript dialog. */
+export interface TranscriptCueRow extends TranscriptCue {
+  /** Photo URL from the matching participant, or empty for initials. */
+  photo: string;
+}
+
 /**
  * Summary data for a past meeting
  * @description Contains the AI-generated summary content and metadata

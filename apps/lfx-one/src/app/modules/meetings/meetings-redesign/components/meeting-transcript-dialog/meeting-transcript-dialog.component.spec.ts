@@ -89,6 +89,10 @@ describe('MeetingTranscriptDialogComponent', () => {
     const alpha = { first_name: 'Alpha', last_name: 'Tester', avatar_url: 'https://example.com/alpha.png' } as PastMeetingParticipant;
     const withPhoto = await render(of({ content: VTT }), {}, of([alpha]));
     expect(query(withPhoto, 'ui-avatar-image')?.getAttribute('src')).toBe('https://example.com/alpha.png');
+    expect(withPhoto.componentInstance['cueRows']()).toEqual([
+      expect.objectContaining({ speaker: 'Alpha Tester', photo: 'https://example.com/alpha.png' }),
+      expect.objectContaining({ speaker: '', photo: '' }),
+    ]);
 
     TestBed.resetTestingModule();
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);

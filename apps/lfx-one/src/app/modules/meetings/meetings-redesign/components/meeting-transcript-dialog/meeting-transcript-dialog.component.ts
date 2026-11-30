@@ -4,7 +4,7 @@
 import { DIALOG_DATA } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MeetingTranscriptDialogData, TranscriptCue } from '@lfx-one/shared/interfaces';
+import { MeetingTranscriptDialogData, TranscriptCue, TranscriptCueRow } from '@lfx-one/shared/interfaces';
 import { getTranscriptSpeakerPhoto, getTranscriptSpeakerPhotos, parseTranscriptVtt } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
@@ -36,13 +36,11 @@ export class MeetingTranscriptDialogComponent {
   /** Undefined while loading, `'error'` after a failed load. */
   protected readonly cues: Signal<TranscriptCue[] | 'error' | undefined> = this.initCues();
   private readonly speakerPhotos: Signal<Map<string, string>> = this.initSpeakerPhotos();
+  /** The cues with each speaker's photo resolved once, not per change detection. */
+  protected readonly cueRows: Signal<TranscriptCueRow[] | 'error' | undefined> = this.initCueRows();
 
   protected retry(): void {
     this.reload.update((count) => count + 1);
-  }
-
-  protected speakerPhoto(speaker: string): string {
-    return getTranscriptSpeakerPhoto(this.speakerPhotos(), speaker);
   }
 
   private initCues(): Signal<TranscriptCue[] | 'error' | undefined> {
@@ -59,6 +57,15 @@ export class MeetingTranscriptDialogComponent {
       )
     );
     return toSignal(cues$, { initialValue: undefined });
+  }
+
+  private initCueRows(): Signal<TranscriptCueRow[] | 'error' | undefined> {
+    return computed(() => {
+      const cues = this.cues();
+      if (!Array.isArray(cues)) return cues;
+      const photos = this.speakerPhotos();
+      return cues.map((cue) => ({ ...cue, photo: getTranscriptSpeakerPhoto(photos, cue.speaker) }));
+    });
   }
 
   private initSpeakerPhotos(): Signal<Map<string, string>> {
