@@ -13,9 +13,10 @@ import { filter, finalize, map, Observable, shareReplay, take } from 'rxjs';
 
 /**
  * Whether the user holds a `writer` grant on a foundation-level and/or non-foundation project —
- * the same authorization `writerGuard` enforces. The only consumer is {@link LensService}, which
- * OR's these into its allowed-lens set (LFXV2-2754): a `writer` grant is authority over that
- * project, so the lens that reaches it must be available regardless of which persona was detected.
+ * the same authorization `writerGuard` enforces. {@link LensService} OR's these into its allowed-lens
+ * set (LFXV2-2754): a `writer` grant is authority over that project, so the lens that reaches it must
+ * be available regardless of which persona was detected. `SidebarNavService` also reads them, plus
+ * `summaryResolved`, `lookupFailed` and `retrySummary`, for the foundation menu.
  *
  * Gated on `UserService.authenticated()` (LFXV2-3266) — on public/anonymous routes (e.g. a
  * `/meetings/:id` invite page) there's no session, so both calls would just 401. `authenticated`
