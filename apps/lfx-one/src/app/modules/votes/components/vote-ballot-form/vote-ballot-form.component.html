@@ -76,7 +76,7 @@
                       <button
                         type="button"
                         (click)="toggleRankedChoice(question.question_id, choice.choice_id)"
-                        [disabled]="abstain() || submitting()"
+                        [disabled]="rankingLocked()"
                         class="flex items-center justify-center min-w-[44px] min-h-[44px] flex-shrink-0 text-slate-500 hover:text-slate-700 disabled:opacity-30 disabled:pointer-events-none"
                         [attr.data-testid]="'vote-link-rank-remove-' + choice.choice_id"
                         [attr.aria-label]="'Remove ' + choice.choice_text + ' from ranking'">
@@ -96,7 +96,7 @@
                     label="Rank all options"
                     size="small"
                     severity="secondary"
-                    [disabled]="abstain() || submitting()"
+                    [disabled]="rankingLocked()"
                     (onClick)="rankAllChoices(question.question_id)"
                     [attr.data-testid]="'vote-link-rank-all-' + question.question_id" />
                 }
@@ -108,7 +108,7 @@
                         label="Add to ranking"
                         size="small"
                         severity="secondary"
-                        [disabled]="abstain() || submitting()"
+                        [disabled]="rankingLocked()"
                         [ariaLabel]="'Add ' + choice.choice_text + ' to ranking'"
                         (onClick)="toggleRankedChoice(question.question_id, choice.choice_id)"
                         [attr.data-testid]="'vote-link-rank-add-' + choice.choice_id" />
