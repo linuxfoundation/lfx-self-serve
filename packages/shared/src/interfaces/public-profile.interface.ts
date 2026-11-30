@@ -41,7 +41,6 @@ export interface PublicProfileBasic {
    * uploaded through this app, which LogoURL (a separate, batch-generated artifact) does not.
    */
   avatarUrl?: string;
-  TwitterID?: string;
   LinkedInID?: string;
   GithubID?: string;
   Title?: string;

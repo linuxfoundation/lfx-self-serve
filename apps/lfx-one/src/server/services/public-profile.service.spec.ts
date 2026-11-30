@@ -109,6 +109,7 @@ describe('projectPublicProfile', () => {
         Name: 'Jane',
         Title: 'Engineer',
         Username: 'jane-secret',
+        TwitterID: 'jane-x-handle',
         Identities: [{ Username: '  ' }, { Username: 'jane-gh', Avatar: 'https://avatar.example/jane.png' }, { Username: 'jane-twitter' }],
       },
       About: 'Hello',
@@ -167,6 +168,7 @@ describe('projectPublicProfile', () => {
     expect(projected).not.toHaveProperty('certification_activities');
     expect(projected).not.toHaveProperty('training_activities');
     expect(wire).not.toContain('jane-secret'); // basic.Username
+    expect(wire).not.toContain('jane-x-handle'); // basic.TwitterID: no X link on the page
     expect(wire).not.toContain('jane-twitter'); // only the first non-empty identity username projected
     expect(wire).not.toContain('avatar.example'); // Identities[].Avatar
     expect(wire).not.toContain('affiliations');

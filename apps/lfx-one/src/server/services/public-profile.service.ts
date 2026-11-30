@@ -86,7 +86,6 @@ function projectBasic(value: unknown, username?: string): PublicProfileBasic | u
     Name: pickString(basic['Name']),
     LogoURL: pickString(basic['LogoURL']),
     avatarUrl: (username && safeDeriveAvatarUrl(username)) || undefined,
-    TwitterID: pickString(basic['TwitterID']),
     LinkedInID: pickString(basic['LinkedInID']),
     GithubID: pickString(basic['GithubID']),
     Title: pickString(basic['Title']),
