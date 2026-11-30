@@ -1876,6 +1876,8 @@ export interface IrvRoundStepLine {
 export interface RankedQuestionView {
   questionId: string;
   prompt: string;
+  /** Rank positions 1..N, one per option, then any reported rank beyond N (#6305); every distribution row has one count per rank, in this order */
+  ranks: number[];
   choiceDistributions: RankedChoiceDistribution[];
   /** Final outcome, or null when the payload has no ranked votes */
   outcome: RankedOutcome | null;

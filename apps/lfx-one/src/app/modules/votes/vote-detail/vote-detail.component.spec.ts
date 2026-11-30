@@ -419,6 +419,85 @@ describe('VoteDetailComponent', () => {
       expect(element(fixture, 'lfx-vote-option-results')).toBeNull();
     });
 
+    it('renders every option and zero exact counts for a named vote without rankings (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, pseudo_anonymity: false })));
+      const results = makeMethodResults();
+      results.poll_results[0].ranked_choice_votes = [];
+      voteService.getVoteResults.mockReturnValue(of(results));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+      expect(ranked.question().outcome).toBeNull();
+      expect(ranked.question().standings).toEqual([]);
+      expect(ranked.question().irvRounds).toBeNull();
+      for (const choiceId of ['choice-yes', 'choice-no']) {
+        const row = testId(fixture, `vote-results-ranked-choice-${choiceId}`)!;
+        expect(row.textContent).toContain('0 voters');
+        expect(row.textContent).toContain('No rankings recorded yet.');
+      }
+      const details = testId(fixture, 'vote-results-ranked-rank-counts-question-1') as HTMLDetailsElement;
+      expect(details).not.toBeNull();
+      expect(details.open).toBe(false);
+      expect(details.querySelector('summary')?.textContent).toContain('View exact rank counts');
+      expect(Array.from(details.querySelectorAll('thead th'), (cell) => cell.textContent?.trim())).toEqual(['Options', '1st', '2nd']);
+      expect(Array.from(details.querySelectorAll('tbody tr'), (row) => Array.from(row.querySelectorAll('th, td'), (cell) => cell.textContent?.trim()))).toEqual(
+        [
+          ['Yes', '0', '0'],
+          ['No', '0', '0'],
+        ]
+      );
+      expect(element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent).toContain('Voting in progress');
+      expect(element(fixture, 'lfx-vote-ranked-question-results button')).toBeNull();
+    });
+
+    it('does not render zero-count rows or the exact table when results are held (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, pseudo_anonymity: true })));
+      const results = makeMethodResults();
+      results.poll_results[0].ranked_choice_votes = [];
+      results.results_held = true;
+      voteService.getVoteResults.mockReturnValue(of(results));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+
+      expect(testId(fixture, 'vote-detail-results-held')).not.toBeNull();
+      expect(element(fixture, 'lfx-vote-ranked-question-results')).toBeNull();
+      expect(testId(fixture, 'vote-results-ranked-rank-counts-question-1')).toBeNull();
+    });
+
+    it('passes the active vote status to the ranked results so they read as in progress (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.showOutcome()).toBe(false);
+      expect(ranked.isEnded()).toBe(false);
+      expect(ranked.isDraft()).toBe(false);
+      expect(element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent).toContain('Voting in progress');
+    });
+
+    it('marks an ended ranked vote as ended, and shows the outcome instead of a status once final results load (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.isEnded()).toBe(true);
+      expect(ranked.isDraft()).toBe(false);
+      expect(ranked.showOutcome()).toBe(true);
+      expect(element(fixture, 'lfx-vote-ranked-question-results')?.textContent).not.toContain('Finalizing results');
+      expect(element(fixture, 'lfx-vote-ranked-question-results')?.textContent).not.toContain('Voting in progress');
+    });
+
+    it('marks a draft ranked vote as a draft so it reads as not open, never in progress (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.DISABLED })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.isDraft()).toBe(true);
+      expect(ranked.isEnded()).toBe(false);
+      const status = element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent ?? '';
+      expect(status).toContain('Not open yet');
+      expect(status).not.toContain('Voting in progress');
+    });
+
     it('renders a Condorcet IRV vote with the Condorcet results, never the ranked distributions (#5969)', async () => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV })));
       const fixture = await setup();

@@ -1,0 +1,42 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<details class="group rounded-lg border border-gray-200" [attr.data-testid]="detailsTestId()">
+  <summary
+    class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+    [attr.data-testid]="toggleTestId()">
+    View exact rank counts
+    <i class="fa-light fa-chevron-down ml-auto transition-transform group-open:rotate-180" aria-hidden="true"></i>
+  </summary>
+  <div
+    class="relative overflow-x-auto border-t border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+    tabindex="0"
+    role="region"
+    aria-label="Exact rank counts">
+    <table class="w-full border-collapse text-sm">
+      <caption class="sr-only">
+        Number of voters who ranked each option at each position
+      </caption>
+      <thead>
+        <tr class="bg-gray-50">
+          <th scope="col" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Options</th>
+          @for (rank of ranks(); track rank) {
+            <th scope="col" class="px-3 py-2 text-left font-medium text-gray-600">{{ rank | ordinal }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.candidate.choiceId) {
+          <tr class="border-t border-gray-100">
+            <th scope="row" class="sticky left-0 z-10 bg-white px-3 py-2 text-left font-semibold text-gray-900">
+              <span class="block w-32 break-words whitespace-normal sm:w-40">{{ row.candidate.choiceText }}</span>
+            </th>
+            @for (count of row.counts; track $index) {
+              <td class="px-3 py-2 text-gray-700">{{ count }}</td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</details>

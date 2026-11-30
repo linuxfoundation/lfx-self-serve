@@ -283,6 +283,8 @@
               [variant]="audience()"
               [showVoterLinks]="showNamedBallotLinks()"
               [showOutcome]="showRankedOutcome()"
+              [isEnded]="isEnded()"
+              [isDraft]="!isActive() && !isEnded()"
               (viewVoters)="onViewVoters($event)" />
           }
         }
