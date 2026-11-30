@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters]
-last_updated: 2026-11-27
+last_updated: 2026-11-30
 intercom_collection: Votes
 ---
 
@@ -81,6 +81,8 @@ The outcome is hidden while voting is open. Until it can be shown, each ranked q
 - **Voting in progress** while the vote is open: final results will be available once voting has ended.
 - **Finalizing results** after voting has ended, until the final totals are confirmed.
 - **Not open yet** for a vote that hasn't opened.
+
+If the final results load without any rankings for a question, its note says **Final results** and **Voting has ended. No rankings were recorded for this question.** The exact-count table stays available with zeros; no winner or standings are invented.
 
 After the vote ends and its final results load, the status note is replaced by the outcome:
 

@@ -20,7 +20,9 @@ function fulfillJson(route: Route, body: unknown): Promise<void> {
   return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function stubResults(page: Page, status: string, pollType: string): Promise<void> {
+async function stubResults(page: Page, status: string, pollType: string): Promise<() => void> {
+  let currentStatus = status === 'ended' ? 'active' : status;
+  let holdFinalResults = false;
   const choices = [
     { choice_id: 'choice-a', choice_text: 'Candidate A' },
     { choice_id: 'choice-b', choice_text: 'Candidate B' },
@@ -31,7 +33,7 @@ async function stubResults(page: Page, status: string, pollType: string): Promis
       fulfillJson(route, {
         uid: VOTE_UID,
         name: 'Synthetic ranked election',
-        status,
+        status: currentStatus,
         poll_type: pollType,
         pseudo_anonymity: false,
         writer: true,
@@ -47,12 +49,13 @@ async function stubResults(page: Page, status: string, pollType: string): Promis
     (url) => url.pathname === `/api/projects/${PROJECT_UID}`,
     (route) => fulfillJson(route, { uid: PROJECT_UID, slug: 'synthetic-ranked-project', name: 'Synthetic Ranked Project', writer: true })
   );
-  await page.route(`**/api/votes/${VOTE_UID}/results`, (route) =>
-    fulfillJson(route, {
+  await page.route(`**/api/votes/${VOTE_UID}/results`, async (route) => {
+    // Retain the initial active totals while the post-close result request is still pending.
+    if (holdFinalResults) return;
+    await fulfillJson(route, {
       num_recipients: 2,
       num_votes_cast: 0,
       num_abstained: 0,
-      // No poll_end_time: an ended vote is still awaiting final confirmed results.
       comment_results: [],
       poll_results: [
         {
@@ -60,9 +63,13 @@ async function stubResults(page: Page, status: string, pollType: string): Promis
           ranked_choice_votes: [],
         },
       ],
-    })
-  );
+    });
+  });
   await page.route(`**/api/votes/${VOTE_UID}/voters`, (route) => fulfillJson(route, []));
+  return () => {
+    currentStatus = 'ended';
+    holdFinalResults = true;
+  };
 }
 
 /** Navigate inside the SPA so page routes intercept BFF reads rather than SSR requests. */
@@ -83,8 +90,15 @@ for (const state of [
   { status: 'ended', heading: 'Finalizing results', pollType: 'meek_stv' },
 ]) {
   test(`shows ${state.heading} and zero-filled options before the final outcome`, async ({ page, baseURL }) => {
-    await stubResults(page, state.status, state.pollType);
+    const closeVote = await stubResults(page, state.status, state.pollType);
     await openResults(page, new URL(baseURL!).origin);
+    if (state.status === 'ended') {
+      await expect(page.getByTestId('vote-results-ranked-status-question-1')).toContainText('Voting in progress', { timeout: 30_000 });
+      closeVote();
+      const finalRead = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/votes/${VOTE_UID}/results`);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await finalRead;
+    }
     await expect(page.getByTestId('vote-results-ranked-status-question-1')).toContainText(state.heading, { timeout: 30_000 });
     await expect(page.getByTestId('vote-results-ranked-outcome-question-1')).toHaveCount(0);
     for (const choiceId of ['choice-a', 'choice-b']) {

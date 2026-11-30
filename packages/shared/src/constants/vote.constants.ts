@@ -77,6 +77,7 @@ export const VOTE_RANKED_STATUS_COPY = {
   draft: { heading: 'Not open yet', message: 'Voting has not opened yet. Results will be available once voting begins.' },
   finalizing: { heading: 'Finalizing results', message: 'Voting has ended. The final outcome will appear once the final totals are confirmed.' },
   active: { heading: 'Voting in progress', message: 'The vote is currently in progress. Final results will be available once voting has ended.' },
+  finalEmpty: { heading: 'Final results', message: 'Voting has ended. No rankings were recorded for this question.' },
 } as const;
 
 /**

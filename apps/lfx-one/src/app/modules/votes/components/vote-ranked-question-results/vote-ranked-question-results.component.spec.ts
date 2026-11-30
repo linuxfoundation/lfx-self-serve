@@ -277,6 +277,27 @@ describe('VoteRankedQuestionResultsComponent', () => {
       expect(el.querySelector('[data-testid="vote-results-ranked-outcome-q1"]')).not.toBeNull();
     });
 
+    for (const variant of ['creator', 'voter'] as const) {
+      it(`labels released results without rankings as final for ${variant}`, () => {
+        fixture.componentRef.setInput('isEnded', true);
+        const empty = question({
+          choiceDistributions: question().choiceDistributions.map((row) => ({
+            ...row,
+            totalRanked: 0,
+            rankCounts: row.rankCounts.map((rank) => ({ ...rank, count: 0, percentage: 0 })),
+          })),
+        });
+        const el = render(empty, variant, true);
+
+        expect(text(el.querySelector('[role="status"]'))).toBe(squash('Final results Voting has ended. No rankings were recorded for this question.'));
+        expect(text(el)).not.toContain(squash('Finalizing results'));
+        expect(text(el)).not.toContain('Standings');
+        expect(el.querySelector('.fa-trophy')).toBeNull();
+        expect([...el.querySelectorAll('tbody tr')].map((row) => text(row))).toEqual([squash('Candidate One 0 0'), squash('Candidate Two 0 0')]);
+        if (variant === 'voter') expect(el.querySelector('[data-testid]')).toBeNull();
+      });
+    }
+
     it('explains that the rank distribution is not the final result', () => {
       const el = render(question());
 
