@@ -26,7 +26,7 @@ import {
 import {
   Committee,
   CommitteeMember,
-  CommitteeMemberDataIssue,
+  CommitteeMemberDataIssueView,
   CommitteePermissionLevel,
   CommitteeUser,
   CreateCommitteeMemberRequest,
@@ -80,9 +80,10 @@ export class MemberFormComponent {
   // Wizard mode: returns data instead of calling API (used when committee doesn't exist yet)
   public readonly wizardMode: boolean;
   // Data issues committee-service reports for the member being edited (ops#2098) — shown on open.
-  public readonly dataIssues: { issue: CommitteeMemberDataIssue; label: string; fix: string }[];
+  public readonly dataIssues: CommitteeMemberDataIssueView[];
   public readonly hasCompanyIssue: boolean;
-  public readonly companyNotMember: boolean;
+  // The saved company isn't a member company; cleared once the user picks a different one.
+  public readonly companyNotMember = signal(false);
   public readonly companyNotListedNote = COMMITTEE_MEMBER_COMPANY_NOT_LISTED_NOTE;
 
   // Member options
@@ -103,7 +104,9 @@ export class MemberFormComponent {
     this.wizardMode = this.config.data?.wizardMode || false;
     this.dataIssues = this.isEditing && this.member ? this.buildDataIssues(this.member) : [];
     this.hasCompanyIssue = this.dataIssues.some(({ issue }) => issue === 'organization_missing' || issue === 'organization_not_member');
-    this.companyNotMember = this.dataIssues.some(({ issue }) => issue === 'organization_not_member');
+    const savedCompanyNotMember = this.dataIssues.some(({ issue }) => issue === 'organization_not_member');
+    const savedCompanyName = (this.member?.organization?.name ?? '').trim();
+    this.companyNotMember.set(savedCompanyNotMember);
 
     // Surface a legacy voting status (excluded from the form options) as a display-only option
     this.votingStatusOptions = this.buildVotingStatusOptions();
@@ -122,6 +125,7 @@ export class MemberFormComponent {
       .valueChanges.pipe(takeUntilDestroyed())
       .subscribe((name) => {
         const normalizedName = (name ?? '').trim();
+        this.companyNotMember.set(savedCompanyNotMember && normalizedName === savedCompanyName);
         if (!normalizedName || normalizedName !== this.resolvedOrganizationName) {
           this.form().patchValue({ organization_id: null }, { emitEvent: false });
         }
@@ -353,7 +357,7 @@ export class MemberFormComponent {
     return 'member';
   }
 
-  private buildDataIssues(member: CommitteeMember): { issue: CommitteeMemberDataIssue; label: string; fix: string }[] {
+  private buildDataIssues(member: CommitteeMember): CommitteeMemberDataIssueView[] {
     return getCommitteeMemberDataIssues(member).map((issue) => ({
       issue,
       label: COMMITTEE_MEMBER_DATA_ISSUE_LABELS[issue],

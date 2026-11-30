@@ -130,7 +130,7 @@
       @if (form().get('organization')?.errors?.['required'] && form().get('organization')?.touched) {
         <p class="mt-1 text-xs text-red-600">Company is required for this group</p>
       }
-      @if (companyNotMember) {
+      @if (companyNotMember()) {
         <p class="mt-1 text-xs text-amber-700" data-testid="member-form-company-not-member">This company isn't a member company — select the correct one.</p>
       }
     </div>

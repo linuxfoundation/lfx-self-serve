@@ -462,13 +462,13 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
 
   describe('member requirement warning (ops#2098)', () => {
     const MEMBERS = [
-      { uid: 'complete', organization: { id: '0014100000Te1AbAAJ', name: 'Example Co' }, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } },
+      { uid: 'complete', organization: { id: '0014100000AcmeAAAA', name: 'Example Co' }, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } },
       {
         uid: 'no-company',
         organization: { name: 'Name Only Co', website: 'https://name-only.example' },
         voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
       },
-      { uid: 'no-status', organization: { id: '0014100000Te1AbAAJ', name: 'Example Co' }, voting: null },
+      { uid: 'no-status', organization: { id: '0014100000AcmeAAAA', name: 'Example Co' }, voting: null },
     ] as unknown as CommitteeMember[];
 
     beforeEach(async () => {

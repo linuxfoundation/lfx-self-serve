@@ -12,6 +12,14 @@ import type { CommitteeInvite, CommitteePermissionLevel, CreateCommitteeInviteRe
  */
 export type CommitteeMemberDataIssue = 'organization_missing' | 'organization_not_member' | 'voting_status_missing';
 
+/** A member data issue with its display copy, as shown in the Members table and member edit dialog. */
+export interface CommitteeMemberDataIssueView {
+  issue: CommitteeMemberDataIssue;
+  label: string;
+  /** What to do about the issue; set where the fix guidance is shown (member edit dialog). */
+  fix?: string;
+}
+
 /** Committee settings that make a member's company or voting status required. */
 export type CommitteeMemberRequirementFlags = { enable_voting?: boolean; business_email_required?: boolean };
 

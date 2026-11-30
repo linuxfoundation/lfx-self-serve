@@ -637,7 +637,7 @@ describe('getCommitteeMemberDataIssues', () => {
 });
 
 describe('getMemberSettingsIssues', () => {
-  const memberCompany = { id: '0014100000Te1AbAAJ', name: 'Example Company', website: 'https://company.example' };
+  const memberCompany = { id: '0014100000AcmeAAAA', name: 'Example Company', website: 'https://company.example' };
   const observer = { status: CommitteeMemberVotingStatus.OBSERVER };
 
   it.each([
@@ -668,11 +668,11 @@ describe('countMembersNonCompliantWithSettings', () => {
   const members = [
     member({
       uid: 'complete',
-      organization: { id: '0014100000Te1AbAAJ', name: 'Example Company' },
+      organization: { id: '0014100000AcmeAAAA', name: 'Example Company' },
       voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
     }),
     member({ uid: 'no-company', organization: undefined, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } }),
-    member({ uid: 'no-status', organization: { id: '0014100000Te1AbAAJ', name: 'Example Company' }, voting: null }),
+    member({ uid: 'no-status', organization: { id: '0014100000AcmeAAAA', name: 'Example Company' }, voting: null }),
   ];
 
   it('counts members missing a company when business email turns on', () => {
