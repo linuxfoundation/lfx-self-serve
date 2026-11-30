@@ -26,7 +26,7 @@ import { DocumentService } from '@services/document.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, EMPTY, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, EMPTY, NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeViewComponent } from './committee-view.component';
@@ -343,6 +343,21 @@ describe('CommitteeViewComponent', () => {
       expect(getCommitteeMemberDataIssueCount).toHaveBeenCalledWith(committee.uid);
       expect(component.memberDataIssueCount()).toBe(3);
       expect(component.memberDataIssueBannerText()).toBe("3 members need attention — their details don't meet this group's rules.");
+    });
+
+    it('clears the previous count while a new count request is in flight', () => {
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
+
+      const component = createComponent();
+      flush();
+      expect(component.memberDataIssueCount()).toBe(3);
+
+      getCommitteeMemberDataIssueCount.mockReturnValue(NEVER);
+      component.membersRefresh.update((n) => n + 1);
+      flush();
+
+      expect(component.memberDataIssueCount()).toBe(0);
     });
 
     it('uses the singular for one member', () => {

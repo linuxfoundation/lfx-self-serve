@@ -99,6 +99,7 @@ import {
   merge,
   Observable,
   of,
+  startWith,
   switchMap,
   take,
   tap,
@@ -1671,8 +1672,11 @@ export class CommitteeViewComponent {
   private initializeMemberDataIssueCount(): Signal<number> {
     return toSignal(
       combineLatest([toObservable(this.committee), toObservable(this.membersRefresh)]).pipe(
+        // startWith(0) clears the previous group's count while the new one loads, since this view is reused across /groups/:id.
         switchMap(([committee]) =>
-          committee?.uid && canManageCommitteeMembers(committee) ? this.committeeService.getCommitteeMemberDataIssueCount(committee.uid) : of(0)
+          committee?.uid && canManageCommitteeMembers(committee)
+            ? this.committeeService.getCommitteeMemberDataIssueCount(committee.uid).pipe(startWith(0))
+            : of(0)
         )
       ),
       { initialValue: 0 }
