@@ -53,6 +53,7 @@ import { MeetingsHomeDialogsService } from '../../meetings-redesign/services/mee
   selector: 'lfx-public-calendar-meeting-modal',
   imports: [LinkifyPipe, UiBadgeComponent, UiButtonComponent, UiModalComponent, UiNoteComponent],
   templateUrl: './public-calendar-meeting-modal.component.html',
+  styleUrl: './public-calendar-meeting-modal.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PublicCalendarMeetingModalComponent {

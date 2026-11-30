@@ -1325,6 +1325,7 @@ describe('buildRankedQuestionViews', () => {
     const [view] = buildRankedQuestionViews(resultsWith([rankedQuestion()]), PollType.CONDORCET_IRV);
     expect(view.questionId).toBe('q1');
     expect(view.prompt).toBe('Rank the candidates');
+    expect(view.ranks).toEqual([1, 2]);
     expect(view.choiceDistributions).toEqual([
       {
         choiceId: 'c1',
@@ -1335,7 +1336,81 @@ describe('buildRankedQuestionViews', () => {
           { rank: 2, count: 1, percentage: 25 },
         ],
       },
-      { choiceId: 'c2', choiceText: 'Candidate Two', totalRanked: 0, rankCounts: [] },
+      {
+        choiceId: 'c2',
+        choiceText: 'Candidate Two',
+        totalRanked: 0,
+        rankCounts: [
+          { rank: 1, count: 0, percentage: 0 },
+          { rank: 2, count: 0, percentage: 0 },
+        ],
+      },
+    ]);
+  });
+
+  it('lists every option in ballot order with a count for each rank (#6305)', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([
+        rankedQuestion({
+          question: {
+            question_id: 'q1',
+            prompt: 'Rank the candidates',
+            type: 'single_choice',
+            choices: ['c1', 'c2', 'c3'].map((id) => ({ choice_id: id, choice_text: `Candidate ${id}` })),
+          },
+          // Payload order is unstable, ranks can be missing, and an option nobody ranked can be absent.
+          ranked_choice_votes: [
+            { choice_id: 'c3', rank_counts: [{ rank: 3, count: 2 }] },
+            { choice_id: 'c1', rank_counts: [{ rank: 1, count: 2 }] },
+          ],
+        }),
+      ]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.choiceDistributions.map((row) => row.choiceId)).toEqual(['c1', 'c2', 'c3']);
+    expect(view.choiceDistributions.map((row) => row.rankCounts.map((rc) => rc.count))).toEqual([
+      [2, 0, 0],
+      [0, 0, 0],
+      [0, 0, 2],
+    ]);
+    expect(view.choiceDistributions[2].rankCounts[2]).toEqual({ rank: 3, count: 2, percentage: 100 });
+    expect(view.choiceDistributions[1].totalRanked).toBe(0);
+  });
+
+  it('keeps ranks reported beyond the number of options', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([rankedQuestion({ ranked_choice_votes: [{ choice_id: 'c1', rank_counts: [{ rank: 3, count: 1 }] }] })]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.ranks).toEqual([1, 2, 3]);
+    expect(view.choiceDistributions[0].rankCounts.map((rc) => rc.rank)).toEqual([1, 2, 3]);
+    expect(view.choiceDistributions[0].rankCounts[2]).toEqual({ rank: 3, count: 1, percentage: 100 });
+  });
+
+  it('adds only the reported out-of-range rank, never the gap up to it, so the view stays bounded (#6305)', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([
+        rankedQuestion({
+          ranked_choice_votes: [
+            { choice_id: 'c1', rank_counts: [{ rank: 1, count: 1 }] },
+            { choice_id: 'c2', rank_counts: [{ rank: 1_000_000_000, count: 1 }] },
+          ],
+        }),
+      ]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.ranks).toEqual([1, 2, 1_000_000_000]);
+    expect(view.choiceDistributions.map((row) => row.rankCounts.map((rc) => [rc.rank, rc.count]))).toEqual([
+      [
+        [1, 1],
+        [2, 0],
+        [1_000_000_000, 0],
+      ],
+      [
+        [1, 0],
+        [2, 0],
+        [1_000_000_000, 1],
+      ],
     ]);
   });
 
@@ -1362,18 +1437,44 @@ describe('buildRankedQuestionViews', () => {
       ]),
       PollType.INSTANT_RUNOFF_VOTE
     );
-    expect(view.choiceDistributions.map((d) => d.choiceText)).toEqual(['Candidate One', 'Late Candidate', 'c4']);
+    expect(view.choiceDistributions.map((d) => d.choiceText)).toEqual(['Candidate One', 'Candidate Two', 'Late Candidate', 'c4']);
     expect(view.outcome?.winnerTexts).toEqual(['Late Candidate']);
   });
 
-  it('treats missing ranked votes as no distributions and no outcome', () => {
-    const question = rankedQuestion();
-    delete question.ranked_choice_votes;
-    const [view] = buildRankedQuestionViews(resultsWith([question]), PollType.CONDORCET_IRV);
-    expect(view.choiceDistributions).toEqual([]);
-    expect(view.outcome).toBeNull();
-    expect(view.standings).toEqual([]);
-    expect(view.irvRounds).toBeNull();
+  describe.each([PollType.INSTANT_RUNOFF_VOTE, PollType.MEEK_STV, PollType.CONDORCET_IRV])('%s without rankings', (pollType) => {
+    it.each(['empty', 'absent'])('keeps configured choices and zero counts when ranked rows are %s (#6305)', (rows) => {
+      const question = rankedQuestion({ ranked_choice_votes: [] });
+      if (rows === 'absent') delete question.ranked_choice_votes;
+      const [view] = buildRankedQuestionViews(resultsWith([question]), pollType);
+
+      expect(view.ranks).toEqual([1, 2]);
+      expect(view.choiceDistributions).toEqual(
+        question.question.choices!.map((choice) => ({
+          choiceId: choice.choice_id,
+          choiceText: choice.choice_text,
+          totalRanked: 0,
+          rankCounts: [
+            { rank: 1, count: 0, percentage: 0 },
+            { rank: 2, count: 0, percentage: 0 },
+          ],
+        }))
+      );
+      expect(view.outcome).toBeNull();
+      expect(view.standings).toEqual([]);
+      expect(view.irvRounds).toBeNull();
+    });
+
+    it('keeps the empty question state when there are no configured choices or ranked rows', () => {
+      const question = rankedQuestion({ ranked_choice_votes: [] });
+      question.question.choices = [];
+      const [view] = buildRankedQuestionViews(resultsWith([question]), pollType);
+
+      expect(view.ranks).toEqual([]);
+      expect(view.choiceDistributions).toEqual([]);
+      expect(view.outcome).toBeNull();
+      expect(view.standings).toEqual([]);
+      expect(view.irvRounds).toBeNull();
+    });
   });
 
   it('builds no outcome for a poll type that is not ranked', () => {
@@ -1707,7 +1808,7 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', choiceDistributions: [], outcome, standings, irvRounds: null };
+    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -1829,6 +1930,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
       choiceId,
       choiceText: choiceId,

@@ -5,6 +5,7 @@ import { ArtifactVisibility, MeetingType, MeetingVisibility, CancelOnCommitteeRe
 import type {
   AttachmentCategory,
   CardSelectorOption,
+  ComposerAccessIcon,
   MeetingTypeConfig,
   MeetingComposerPreviewFeature,
   MeetingComposerSectionId,
@@ -229,6 +230,18 @@ export const MEETING_JOIN_RESTRICTION_OPTIONS: CardSelectorOption<boolean>[] = [
     },
   },
 ];
+
+/** Icon chips of the redesigned composer's visibility tiles, by visibility. */
+export const MEETING_COMPOSER_VISIBILITY_ICONS: Record<MeetingVisibility, ComposerAccessIcon> = {
+  [MeetingVisibility.PUBLIC]: { icon: 'fa-light fa-globe', checkedIcon: 'fa-solid fa-globe', tone: 'success' },
+  [MeetingVisibility.PRIVATE]: { icon: 'fa-light fa-lock', checkedIcon: 'fa-solid fa-lock', tone: 'neutral' },
+};
+
+/** Icon chips of the redesigned composer's join restriction tiles, by the `restricted` value as a string. */
+export const MEETING_COMPOSER_JOIN_ICONS: Record<string, ComposerAccessIcon> = {
+  false: { icon: 'fa-light fa-link', checkedIcon: 'fa-solid fa-link', tone: 'accent' },
+  true: { icon: 'fa-light fa-shield-halved', checkedIcon: 'fa-solid fa-shield-halved', tone: 'danger' },
+};
 
 /**
  * Meeting type color mappings

@@ -108,6 +108,19 @@ describe('PublicCalendarMeetingModalComponent', () => {
     expect(services.getPublicMeeting).not.toHaveBeenCalled();
   });
 
+  it('marks a meeting in progress with the pulsing live dot and offers to join', async () => {
+    const started = new Date(Date.now() - 10 * 60_000).toISOString();
+    const source = meeting({ start_time: started, occurrences: [{ occurrence_id: '1790000000', start_time: started, duration: 60 }] });
+    const fixture = await render({
+      meeting: source,
+      entry: { key: 'series-1-1790000000', title: source.title, type: source.meeting_type, startTime: started, durationMinutes: 60, past: false },
+    });
+
+    expect(text(fixture, 'public-calendar-modal-live')).toBe('Meeting in progress');
+    expect(fixture.nativeElement.querySelector('[data-testid="public-calendar-modal-live"] .meeting-live-dot')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="public-calendar-modal-join"]')).toBeTruthy();
+  });
+
   it('returns from sign-in to the calendar with this meeting open', () => {
     configure();
     const state = TestBed.createComponent(SignInUrlComponent).componentInstance;

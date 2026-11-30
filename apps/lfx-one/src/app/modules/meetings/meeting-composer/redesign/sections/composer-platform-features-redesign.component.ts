@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { NgTemplateOutlet } from '@angular/common';
+import { NgClass, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, type Signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MEETING_PLATFORM_SOON_SUFFIX, MEETING_PLATFORMS, RECORDING_REQUIRED_NOTE } from '@lfx-one/shared/constants';
@@ -14,6 +14,7 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
 import { UiToggleComponent } from '@shared/uikit/toggle/toggle.component';
+import { controlValueSignal } from '@shared/utils/form-control-signals.util';
 
 import { ComposerPlatformFeaturesComponent } from '../../sections/composer-platform-features.component';
 
@@ -26,6 +27,7 @@ import { ComposerPlatformFeaturesComponent } from '../../sections/composer-platf
 @Component({
   selector: 'lfx-composer-platform-features-redesign',
   imports: [
+    NgClass,
     NgTemplateOutlet,
     ReactiveFormsModule,
     UiBadgeComponent,
@@ -45,6 +47,10 @@ export class ComposerPlatformFeaturesRedesignComponent extends ComposerPlatformF
     ...platform,
     label: platform.available ? platform.label : platform.label + MEETING_PLATFORM_SOON_SUFFIX,
   }));
+  private readonly transcriptEnabled: Signal<boolean | null> = controlValueSignal<boolean>(this.form, 'transcript_enabled');
+  /** Recording-dependent features only count as on while recording is. */
+  protected readonly transcriptOn: Signal<boolean> = computed(() => !!this.recordingEnabled() && !!this.transcriptEnabled());
+  protected readonly youtubeOn: Signal<boolean> = computed(() => !!this.recordingEnabled() && !!this.youtubeUploadEnabled());
   protected readonly recordingNote: Signal<string | null> = computed(() => (this.recordingEnabled() ? null : RECORDING_REQUIRED_NOTE));
   protected readonly artifactVisibilityLabel: Signal<string> = this.initArtifactVisibilityLabel();
   protected readonly reminderError: Signal<string> = this.initReminderError();

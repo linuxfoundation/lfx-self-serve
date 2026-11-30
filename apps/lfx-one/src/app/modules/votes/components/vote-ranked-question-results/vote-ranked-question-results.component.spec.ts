@@ -11,6 +11,7 @@ function question(overrides: Partial<RankedQuestionView> = {}): RankedQuestionVi
   return {
     questionId: 'q1',
     prompt: 'Rank the candidates',
+    ranks: [1, 2],
     choiceDistributions: [
       {
         choiceId: 'c1',
@@ -21,7 +22,15 @@ function question(overrides: Partial<RankedQuestionView> = {}): RankedQuestionVi
           { rank: 2, count: 1, percentage: 25 },
         ],
       },
-      { choiceId: 'c2', choiceText: 'Candidate Two', totalRanked: 1, rankCounts: [] },
+      {
+        choiceId: 'c2',
+        choiceText: 'Candidate Two',
+        totalRanked: 0,
+        rankCounts: [
+          { rank: 1, count: 0, percentage: 0 },
+          { rank: 2, count: 0, percentage: 0 },
+        ],
+      },
     ],
     outcome: null,
     standings: [],
@@ -96,7 +105,7 @@ describe('VoteRankedQuestionResultsComponent', () => {
       expect(c1).toContain(squash('Rank 1 3 75%'));
       expect(c1).toContain(squash('Rank 2 1 25%'));
       expect(el.querySelector<HTMLElement>('[data-testid="vote-results-ranked-choice-c1"] .bg-blue-500')?.style.width).toBe('75%');
-      expect(text(el.querySelector('[data-testid="vote-results-ranked-choice-c2"]'))).toContain(squash('Candidate Two 1 voter'));
+      expect(text(el.querySelector('[data-testid="vote-results-ranked-choice-c2"]'))).toContain(squash('Candidate Two 0 voters'));
     });
 
     it('shows the empty states without a round-summary placeholder', () => {
@@ -115,13 +124,13 @@ describe('VoteRankedQuestionResultsComponent', () => {
     /** Banner text with single spaces, so word boundaries around the bolded names are checked too. */
     const bannerText = (el: HTMLElement): string => (banner(el)?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-    it('hides the banner and standings unless showOutcome is set', () => {
+    it('hides the banner and standings unless showOutcome is set, keeping the rank distribution', () => {
       const el = render(question({ outcome: outcome(), standings: condorcetStandings }));
 
       expect(banner(el)).toBeNull();
       expect(el.querySelector('[data-testid^="vote-results-ranked-standing-"]')).toBeNull();
       expect(text(el)).not.toContain('Standings');
-      expect(text(el)).not.toContain(squash('Rank distribution'));
+      expect(text(el)).toContain(squash('Rank distribution'));
     });
 
     it('renders the Condorcet winner banner and head-to-head standings above the distribution', () => {
@@ -235,6 +244,105 @@ describe('VoteRankedQuestionResultsComponent', () => {
     });
   });
 
+  describe('status and exact rank counts (#6305)', () => {
+    const status = (el: HTMLElement): HTMLElement | null => el.querySelector('[data-testid="vote-results-ranked-status-q1"]');
+    const rankCounts = (el: HTMLElement): HTMLDetailsElement | null => el.querySelector('[data-testid="vote-results-ranked-rank-counts-q1"]');
+
+    it('says voting is in progress before the outcome is shown', () => {
+      const el = render(question());
+
+      expect(status(el)?.getAttribute('role')).toBe('status');
+      expect(text(status(el))).toBe(squash('Voting in progress The vote is currently in progress. Final results will be available once voting has ended.'));
+    });
+
+    it('says the results are being finalized once voting has ended', () => {
+      fixture.componentRef.setInput('isEnded', true);
+      const el = render(question());
+
+      expect(text(status(el))).toBe(squash('Finalizing results Voting has ended. The final outcome will appear once the final totals are confirmed.'));
+    });
+
+    it('says a draft has not opened yet', () => {
+      fixture.componentRef.setInput('isDraft', true);
+      const el = render(question());
+
+      expect(text(status(el))).toBe(squash('Not open yet Voting has not opened yet. Results will be available once voting begins.'));
+    });
+
+    it('replaces the status with the outcome once it is shown', () => {
+      fixture.componentRef.setInput('isEnded', true);
+      const el = render(question({ outcome: outcome(), standings: condorcetStandings }), 'creator', true);
+
+      expect(status(el)).toBeNull();
+      expect(el.querySelector('[data-testid="vote-results-ranked-outcome-q1"]')).not.toBeNull();
+    });
+
+    for (const variant of ['creator', 'voter'] as const) {
+      it(`labels released results without rankings as final for ${variant}`, () => {
+        fixture.componentRef.setInput('isEnded', true);
+        const empty = question({
+          choiceDistributions: question().choiceDistributions.map((row) => ({
+            ...row,
+            totalRanked: 0,
+            rankCounts: row.rankCounts.map((rank) => ({ ...rank, count: 0, percentage: 0 })),
+          })),
+        });
+        const el = render(empty, variant, true);
+
+        expect(text(el.querySelector('[role="status"]'))).toBe(squash('Final results Voting has ended. No rankings were recorded for this question.'));
+        expect(text(el)).not.toContain(squash('Finalizing results'));
+        expect(text(el)).not.toContain('Standings');
+        expect(el.querySelector('.fa-trophy')).toBeNull();
+        expect([...el.querySelectorAll('tbody tr')].map((row) => text(row))).toEqual([squash('Candidate One 0 0'), squash('Candidate Two 0 0')]);
+        if (variant === 'voter') expect(el.querySelector('[data-testid]')).toBeNull();
+      });
+    }
+
+    it('explains that the rank distribution is not the final result', () => {
+      const el = render(question());
+
+      expect(text(el)).toContain(squash('Rank distribution Preference distribution, not the final result.'));
+    });
+
+    it('lists exact counts for every option at each of the question ranks in a collapsed table', () => {
+      const el = render(question());
+      const details = rankCounts(el);
+
+      expect(details?.open).toBe(false);
+      expect(text(details?.querySelector('summary'))).toBe(squash('View exact rank counts'));
+      expect([...(details?.querySelectorAll('thead th') ?? [])].map((th) => text(th))).toEqual(['Options', '1st', '2nd']);
+      expect([...(details?.querySelectorAll('tbody tr') ?? [])].map((tr) => text(tr))).toEqual([squash('Candidate One 3 1'), squash('Candidate Two 0 0')]);
+    });
+
+    it('shows no exact rank counts without any ranks', () => {
+      const el = render(question({ ranks: [], choiceDistributions: [] }));
+
+      expect(rankCounts(el)).toBeNull();
+    });
+
+    it('shows the empty state, not zero bars, for an option nobody ranked', () => {
+      const el = render(
+        question({
+          choiceDistributions: [
+            {
+              choiceId: 'c2',
+              choiceText: 'Candidate Two',
+              totalRanked: 0,
+              rankCounts: [
+                { rank: 1, count: 0, percentage: 0 },
+                { rank: 2, count: 0, percentage: 0 },
+              ],
+            },
+          ],
+        })
+      );
+
+      const row = el.querySelector('[data-testid="vote-results-ranked-choice-c2"]');
+      expect(text(row)).toContain(squash('No rankings recorded yet.'));
+      expect(row?.querySelector('.bg-blue-500')).toBeNull();
+    });
+  });
+
   describe('voter', () => {
     it('renders the rank rows without test ids or empty states', () => {
       const el = render(question(), 'voter');
@@ -246,10 +354,19 @@ describe('VoteRankedQuestionResultsComponent', () => {
       expect(text(el)).not.toContain(squash('No rankings recorded yet.'));
     });
 
-    it('renders no empty-question message', () => {
+    it('renders no empty-question message or rank distribution heading', () => {
       const el = render(question({ choiceDistributions: [] }), 'voter');
 
-      expect(text(el)).toBe(squash('Rank the candidates'));
+      expect(text(el)).not.toContain(squash('No ranked results recorded yet'));
+      expect(text(el)).not.toContain(squash('Rank distribution'));
+      expect(el.querySelector('details')).toBeNull();
+    });
+
+    it('renders the status banner without a test id (#6305)', () => {
+      const el = render(question(), 'voter');
+
+      expect(text(el.querySelector('[role="status"]'))).toContain(squash('Voting in progress'));
+      expect(el.querySelector('[data-testid]')).toBeNull();
     });
 
     it('renders the round-by-round count without test ids (#6152)', () => {

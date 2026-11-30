@@ -684,7 +684,13 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(rows()).toEqual(['responded', 'soon']);
     expect(table.first()).toBe(0);
     expect(table.rowsPerPage()).toBe(25);
-    expect(table.searchForm.getRawValue()).toEqual({ search: 'Ballot', group: 'Alpha Group', foundationFilter: 'foundation-a', projectFilter: 'project-a' });
+    expect(table.searchForm.getRawValue()).toEqual({
+      search: 'Ballot',
+      group: 'Alpha Group',
+      pollType: null,
+      foundationFilter: 'foundation-a',
+      projectFilter: 'project-a',
+    });
     expect([dashboard['foundationFilter'](), dashboard['projectFilter']()]).toEqual(['foundation-a', 'project-a']);
     await selectSummary('closing-soon');
     expect(rows()).toEqual(['responded', 'soon', 'later']);
@@ -936,16 +942,16 @@ describe('VotesDashboardComponent personal summary', () => {
 
       expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, expected, ['status:active'], undefined);
       expect(count).toHaveBeenCalledExactlyOnceWith('project-a', expected, ['status:active']);
-      expect(statusCounts).toHaveBeenCalledExactlyOnceWith('project-a', expected, undefined);
+      expect(statusCounts).toHaveBeenCalledExactlyOnceWith('project-a', expected, undefined, null);
       expect(table.searchForm.controls.search.value).toBe(search);
     });
   }
 
-  it.each<Lens>(['project', 'foundation'])('requests %s tab counts by scope, search and Group only, and shows failures as plain labels', async (lens) => {
+  it.each<Lens>(['project', 'foundation'])('requests %s tab counts by scope, search, Group and type; shows failures as plain labels', async (lens) => {
     const service = TestBed.inject(VoteService);
     const counts = vi.mocked(service.getVoteStatusCountsByProject);
     await management(lens);
-    expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined);
+    expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
     expect(tabLabels()).toEqual(['All 9', 'Active 4', 'Draft 2', 'Ended 3']);
 
     counts.mockClear();
@@ -971,7 +977,100 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(counts).not.toHaveBeenCalled();
     table.searchForm.patchValue({ search: ' Ballot ', group: 'Synthetic Board' });
     await settle();
-    expect(counts).toHaveBeenCalledExactlyOnceWith('project-a', 'Ballot', 'Synthetic Board');
+    expect(counts).toHaveBeenCalledExactlyOnceWith('project-a', 'Ballot', 'Synthetic Board', null);
+    counts.mockClear();
+    table.searchForm.controls.pollType.setValue(PollType.MEEK_STV);
+    await settle();
+    expect(counts).toHaveBeenCalledExactlyOnceWith('project-a', 'Ballot', 'Synthetic Board', PollType.MEEK_STV);
+  });
+
+  describe('Voting Type filter (#6361)', () => {
+    it.each<Lens>(['project', 'foundation'])(
+      'returns the %s list to page 1 and sends the type to the list, total and tab counts but not the summary',
+      async (lens) => {
+        const service = TestBed.inject(VoteService);
+        await management(lens);
+        dashboard['onPageChange']({ first: 10, rows: 10 });
+        await settle();
+        expect(rows()).toEqual(['second-page']);
+        const list = vi.mocked(service.getVotesByProjectPaginated);
+        const total = vi.mocked(service.getVotesCountByProject);
+        const counts = vi.mocked(service.getVoteStatusCountsByProject);
+        const summary = vi.mocked(service.getVotesSummaryByProject);
+        list.mockClear();
+        total.mockClear();
+        counts.mockClear();
+        summary.mockClear();
+
+        table.searchForm.patchValue({ group: 'Synthetic Board', pollType: PollType.CONDORCET_IRV });
+        await settle();
+
+        const filters = ['status:active', 'committee_name:Synthetic Board', 'poll_type:condorcet_irv'];
+        expect(dashboard['currentFirst']()).toBe(0);
+        expect(table.first()).toBe(0);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined);
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, filters);
+        expect(counts).toHaveBeenLastCalledWith('project-a', undefined, 'Synthetic Board', PollType.CONDORCET_IRV);
+        // Summary tiles follow the Group scope only; Voting Type never changes their meaning.
+        expect(summary).toHaveBeenCalledTimes(1);
+        expect(summary).toHaveBeenLastCalledWith('project-a', 'Synthetic Board');
+
+        summary.mockClear();
+        table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+        await settle();
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'committee_name:Synthetic Board', 'poll_type:generic']);
+        expect(summary).not.toHaveBeenCalled();
+      }
+    );
+
+    it('keeps a type-only filter as an active server filter and preserves it through a summary shortcut', async () => {
+      const service = TestBed.inject(VoteService);
+      await management();
+      table['onStatusTabChange']('all');
+      await settle();
+      expect(dashboard['hasActiveFilters']()).toBe(false);
+      table.searchForm.controls.pollType.setValue(PollType.MAJORITY);
+      await settle();
+      expect(dashboard['hasActiveFilters']()).toBe(true);
+      expect(table.serverFiltersActive()).toBe(true);
+
+      await selectSummary('active');
+      expect(dashboard['filters']()).toMatchObject({ status: PollStatus.ACTIVE, pollType: PollType.MAJORITY });
+      expect(vi.mocked(service.getVotesCountByProject)).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'poll_type:majority']);
+
+      table['resetFilters']();
+      await settle();
+      expect(table.searchForm.controls.pollType.value).toBeNull();
+      expect(dashboard['filters']().pollType).toBeNull();
+    });
+
+    it('narrows personal rows and tab counts by Voting Type while summary tiles keep their totals', async () => {
+      getMyVotes.mockReturnValue(
+        of({
+          votes: feed.map((item) => (item.uid === 'soon' || item.uid === 'ended' ? { ...item, poll_type: PollType.INSTANT_RUNOFF_VOTE } : item)),
+          complete: true,
+        })
+      );
+      dashboard['refreshVotes']();
+      await settle();
+      const cardsBefore = cards().map((card) => card.value);
+      table['onStatusTabChange']('all');
+      table.searchForm.controls.pollType.setValue(PollType.INSTANT_RUNOFF_VOTE);
+      await settle();
+      expect(rows()).toEqual(['soon', 'ended']);
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 2, active: 1, disabled: 0, ended: 1 });
+      expect(cards().map((card) => card.value)).toEqual(cardsBefore);
+
+      table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+      await settle();
+      // Votes without a stored method count as Plurality.
+      expect(rows()).toEqual(['responded', 'later', 'beta', 'blank', 'outside']);
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 5, disabled: 0, ended: 0 });
+
+      await selectSummary('needs-vote');
+      expect(table.searchForm.controls.pollType.value).toBe(PollType.GENERIC);
+      expect(rows().every((uid) => uid !== 'soon')).toBe(true);
+    });
   });
 
   it.each<Lens>(['project', 'foundation'])('shows plain %s tab labels while counts are pending, then only positive counts', async (lens) => {

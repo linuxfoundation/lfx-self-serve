@@ -365,12 +365,12 @@ describe('MeetingDetailsToolsComponent', () => {
   });
 
   describe('ended', () => {
-    it('counts attendance over every participant, with the absent count', async () => {
+    it('counts attendance over every participant, with no legend under the bar', async () => {
       meetingService['getPastMeetingParticipants'].mockReturnValue(of([{ is_attended: true }, { is_attended: false }, { is_attended: false }]));
       await render({}, 'ended');
 
       expect(text('meetings-home-attendance-label')).toBe('1 of 3 attended · 33%');
-      expect(text('meetings-home-attendance-legend')).toBe('Attended 1 Absent 2');
+      expect(find('meetings-home-attendance-legend')).toBeNull();
       expect(find('meetings-home-attendance-poor')).not.toBeNull();
       expect(find('meeting-details-attendance-grid')).not.toBeNull();
 

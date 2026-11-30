@@ -55,6 +55,7 @@ import {
   isMeetingSelfGuestListed,
   isSameOccurrenceId,
   occurrenceIdToSeconds,
+  resolveMeetingOrganizer,
   resortMeetingGuestRows,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
@@ -68,7 +69,6 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
 import { UiChipComponent } from '@shared/uikit/chip/chip.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
-import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
@@ -76,6 +76,7 @@ import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiRadioGroupComponent } from '@shared/uikit/radio/radio-group.component';
 import { UiRadioComponent } from '@shared/uikit/radio/radio.component';
+import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
@@ -103,7 +104,6 @@ import { MeetingDetailsSource } from '../meeting-details.source';
     UiChipComponent,
     UiChipGroupComponent,
     UiEmptyStateComponent,
-    UiInputComponent,
     UiMenuComponent,
     UiMenuItemComponent,
     UiMenuSeparatorComponent,
@@ -111,6 +111,7 @@ import { MeetingDetailsSource } from '../meeting-details.source';
     UiOptionComponent,
     UiRadioGroupComponent,
     UiRadioComponent,
+    UiSearchInputComponent,
     UiSelectComponent,
     UiSkeletonComponent,
     UiTooltipDirective,
@@ -373,9 +374,12 @@ export class MeetingDetailsGuestsComponent {
           pastId: this.context.pastMeetingId(),
           occurrenceId: this.context.shownRow().occurrenceId,
         };
+        const primary = resolveMeetingOrganizer(meeting);
         const key = [
           meeting.id,
           (meeting.organizers ?? []).join(','),
+          // The owner or creator is badged as organizer too.
+          `${primary?.username ?? ''}:${primary?.email ?? ''}`,
           (meeting.committees ?? []).map((committee) => `${committee.uid}:${committee.name ?? ''}`).join(','),
           isMeetingInviteResponsesEnabled(meeting),
           !!meeting.recurrence,

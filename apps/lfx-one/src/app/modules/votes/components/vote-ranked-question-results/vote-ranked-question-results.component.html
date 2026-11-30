@@ -12,6 +12,31 @@
     {{ q.prompt }}
   </h4>
 
+  <!-- Explain pending results and released results without rankings instead of leaving only the rank bars (#6305). -->
+  @if (!showOutcome() || !q.outcome) {
+    <div
+      role="status"
+      class="rounded-md border border-blue-200 bg-blue-50 p-3 flex items-start gap-3"
+      [attr.data-testid]="isCreator() ? 'vote-results-ranked-status-' + q.questionId : null">
+      <i class="fa-light fa-clock text-blue-700 mt-0.5 flex-shrink-0" aria-hidden="true"></i>
+      <div class="flex min-w-0 flex-col gap-1 text-sm">
+        @if (showOutcome()) {
+          <p class="font-semibold text-gray-900">{{ statusCopy.finalEmpty.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.finalEmpty.message }}</p>
+        } @else if (isDraft()) {
+          <p class="font-semibold text-gray-900">{{ statusCopy.draft.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.draft.message }}</p>
+        } @else if (isEnded()) {
+          <p class="font-semibold text-gray-900">{{ statusCopy.finalizing.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.finalizing.message }}</p>
+        } @else {
+          <p class="font-semibold text-gray-900">{{ statusCopy.active.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.active.message }}</p>
+        }
+      </div>
+    </div>
+  }
+
   @if (showOutcome() && q.outcome; as outcome) {
     @if (outcomeCopy(); as copy) {
       <div
@@ -76,8 +101,16 @@
     @if (q.irvRounds; as irvRounds) {
       <lfx-vote-irv-rounds [rounds]="irvRounds" [testIds]="isCreator()" />
     }
+  }
 
-    <h5 class="text-sm font-semibold text-gray-900">Rank distribution</h5>
+  @if (q.choiceDistributions.length > 0) {
+    <div class="flex flex-col gap-1">
+      <h5 class="text-sm font-semibold text-gray-900">Rank distribution</h5>
+      <p class="text-sm text-slate-600">
+        Preference distribution, not the final result. Each bar shows the share of ballots that ranked that option at each position. Ballots omitting the option
+        and abstentions are not included.
+      </p>
+    </div>
   }
 
   <div class="flex flex-col gap-3">
@@ -88,7 +121,7 @@
           <span class="text-xs text-slate-500">{{ row.totalRanked }} {{ row.totalRanked === 1 ? 'voter' : 'voters' }}</span>
         </div>
 
-        @if (row.rankCounts.length > 0) {
+        @if (row.totalRanked > 0 && row.rankCounts.length > 0) {
           <div class="flex flex-col gap-1 min-w-0 overflow-x-auto">
             @for (rc of row.rankCounts; track rc.rank) {
               <div class="flex items-center gap-2 text-xs">
@@ -124,4 +157,12 @@
       }
     }
   </div>
+
+  @if (q.choiceDistributions.length > 0 && q.ranks.length > 0) {
+    <lfx-vote-rank-counts-table
+      [ranks]="q.ranks"
+      [rows]="rankCountRows()"
+      [detailsTestId]="isCreator() ? 'vote-results-ranked-rank-counts-' + q.questionId : null"
+      [toggleTestId]="isCreator() ? 'vote-results-ranked-rank-counts-toggle-' + q.questionId : null" />
+  }
 </div>

@@ -43,30 +43,17 @@ export function getMeetingRsvpAttendance(summary: MeetingRsvpSummary | null | un
   };
 }
 
-/**
- * "X of Y attended" for a past meeting, where Y counts every participant record, as the meeting page does; null without any.
- * @description `withAbsent` also lists the attended and absent counts under the bar.
- */
-export function getPastMeetingAttendance(
-  summary: PastMeetingAttendanceSummary | null | undefined,
-  options: { withAbsent?: boolean } = {}
-): MeetingHomeAttendance | null {
+/** "X of Y attended" for a past meeting, where Y counts every participant record, as the meeting page does; null without any. */
+export function getPastMeetingAttendance(summary: PastMeetingAttendanceSummary | null | undefined): MeetingHomeAttendance | null {
   if (!summary || summary.invited <= 0) return null;
   const percent = Math.round((summary.attended / summary.invited) * 100);
   const label = `${summary.attended} of ${summary.invited} attended · ${percent}%`;
-  const absent = Math.max(0, summary.invited - summary.attended);
   const poor = percent < 50;
-  const attendedKind = poor ? 'attendedPoor' : 'attended';
   return {
     label,
-    ariaLabel: options.withAbsent ? `${label}, ${absent} absent` : label,
-    segments: summary.attended > 0 ? [{ kind: attendedKind, percent: (summary.attended / summary.invited) * 100 }] : [],
-    answers: options.withAbsent
-      ? [
-          { kind: attendedKind, label: 'Attended', count: summary.attended },
-          { kind: 'absent', label: 'Absent', count: absent },
-        ]
-      : [],
+    ariaLabel: label,
+    segments: summary.attended > 0 ? [{ kind: poor ? 'attendedPoor' : 'attended', percent: (summary.attended / summary.invited) * 100 }] : [],
+    answers: [],
     noResponse: null,
     poor,
   };

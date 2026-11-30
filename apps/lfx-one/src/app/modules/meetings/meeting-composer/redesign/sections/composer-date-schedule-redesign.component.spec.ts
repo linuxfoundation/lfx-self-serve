@@ -142,6 +142,20 @@ describe('ComposerDateScheduleRedesignComponent', () => {
       expect(close).toHaveBeenCalled();
     });
 
+    it('sizes the trigger like the start time select and rings it red when required', async () => {
+      await render();
+      const trigger = query('composer-start-date')!;
+      expect(trigger.className).toContain('h-[40px]');
+      expect(trigger.className).toContain('text-[14px]');
+      expect(trigger.className).toContain('ring-gray-300');
+
+      formService.form().get('startDate')?.setValue(null);
+      formService.form().get('startDate')?.markAsTouched();
+      fixture.detectChanges();
+      expect(trigger.className).toContain('ring-red-500');
+      expect(trigger.className).toContain('focus-visible:outline-blue-500');
+    });
+
     it('disables days before the minimum date', async () => {
       await render(true);
       const isDisabled = fixture.componentInstance['isDateDisabled']();
@@ -171,6 +185,12 @@ describe('ComposerDateScheduleRedesignComponent', () => {
       expect(query('composer-custom-duration-error')?.textContent).toContain('Enter a duration between 5 and 600 minutes');
     });
 
+    it('offers the duration as a dropdown below 640px and as segments above', async () => {
+      await render();
+      expect(query('composer-duration-select')?.className).toContain('min-[641px]:hidden');
+      expect(query('composer-duration-chips')?.className).toContain('max-[640px]:hidden');
+    });
+
     it('writes the early-join choice back as minutes', async () => {
       await render(true);
       fixture.componentInstance['setEarlyJoin']('30');
@@ -188,9 +208,13 @@ describe('ComposerDateScheduleRedesignComponent', () => {
       expect(query('composer-recurring-card')).not.toBeNull();
       expect(query('composer-cadence-select')).toBeNull();
 
+      expect(query('composer-recurring-icon')?.className).toContain('bg-gray-50');
+
       formService.form().get('isRecurring')?.setValue(true);
       fixture.detectChanges();
       expect(query('composer-cadence-select')).not.toBeNull();
+      expect(query('composer-recurring-icon')?.className).toContain('bg-blue-500');
+      expect(query('composer-recurring-icon')?.querySelector('i')?.className).toContain('fa-solid');
       expect(formService.form().get('recurrenceType')?.value).toBe('weekly');
     });
 

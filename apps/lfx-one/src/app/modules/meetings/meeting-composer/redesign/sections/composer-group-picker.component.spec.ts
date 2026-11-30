@@ -113,42 +113,42 @@ describe('ComposerGroupPickerComponent', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('filters a voting group by voting status from its menu', async () => {
-    await mount({ selected: [{ uid: TSC.uid }] });
+  it('filters by voting status inline once a voting group is picked, with a select all', async () => {
+    await mount({ selected: [{ uid: LEGAL.uid }] });
+    expect(el('composer-group-voting')).toBeNull();
 
-    click(`composer-group-menu-button-${TSC.uid}`);
+    fixture.componentInstance['committeesControl'].setValue([LEGAL.uid, TSC.uid]);
     await render();
-    expect(el(`composer-group-menu-${TSC.uid}`)).not.toBeNull();
-    expect(el('cancel-on-committee-removal-select')).toBeNull();
+    expect(el('composer-group-voting-hint')?.textContent).toContain('Leave empty to invite every member');
 
+    click('composer-group-voting-select');
+    await render();
     click('composer-group-voting-Voting Rep');
     await render();
 
-    expect(committeesValue()[0].allowed_voting_statuses?.length).toBe(1);
+    expect(committeesValue().find((committee) => committee.uid === TSC.uid)?.allowed_voting_statuses?.length).toBe(1);
+    expect(el('composer-group-voting-hint')?.textContent).toContain('Only members with these voting statuses');
+
+    click('ui-multi-select-all');
+    await render();
+    expect(fixture.componentInstance['votingStatusesControl'].value.length).toBe(4);
   });
 
-  it('gives a non-voting group a menu only on public meetings, holding the removal setting', async () => {
-    await mount({ selected: [{ uid: LEGAL.uid }] });
-    expect(el(`composer-group-menu-button-${LEGAL.uid}`)).toBeNull();
+  it('shows the registration-on-removal radios only for public meetings with a group', async () => {
+    await mount({ visibility: 'public' });
+    expect(el('composer-group-removal')).toBeNull();
 
-    form.get('visibility')?.setValue('public');
+    fixture.componentInstance['committeesControl'].setValue([LEGAL.uid]);
     await render();
-    click(`composer-group-menu-button-${LEGAL.uid}`);
+    expect(el('composer-group-voting')).toBeNull();
+
+    click('cancel-on-committee-removal-cancel');
     await render();
+    expect(form.get('cancel_on_committee_removal')?.value).toBe('cancel');
 
-    expect(el('cancel-on-committee-removal-select')).not.toBeNull();
-    expect(el('composer-group-voting-Voting Rep')).toBeNull();
-  });
-
-  it('says the voting filter is shared when several voting groups are picked', async () => {
-    const OTHER = { ...TSC, uid: 'committee-other', name: 'Other' } as Committee;
-    committees$ = () => of([TSC, OTHER]);
-    await mount({ selected: [{ uid: TSC.uid }, { uid: OTHER.uid }] });
-
-    click(`composer-group-menu-button-${TSC.uid}`);
+    form.get('visibility')?.setValue('private');
     await render();
-
-    expect(el('composer-group-voting-shared')).not.toBeNull();
+    expect(el('composer-group-removal')).toBeNull();
   });
 
   it('shows the group of a group-scoped create locked, without a picker', async () => {
@@ -158,19 +158,6 @@ describe('ComposerGroupPickerComponent', () => {
     expect(el(`meeting-committee-chip-${TSC.uid}`)?.textContent).toContain('TSC');
     expect(el('meeting-committee-locked')).not.toBeNull();
     expect(el(`meeting-committee-chip-remove-${TSC.uid}`)).toBeNull();
-  });
-
-  it('drops a voting status when it is unticked', async () => {
-    await mount({ selected: [{ uid: TSC.uid }] });
-    click(`composer-group-menu-button-${TSC.uid}`);
-    await render();
-
-    click('composer-group-voting-Voting Rep');
-    await render();
-    click('composer-group-voting-Voting Rep');
-    await render();
-
-    expect(committeesValue()[0].allowed_voting_statuses).toEqual([]);
   });
 
   it('shows loading while the scoping group resolves', async () => {
