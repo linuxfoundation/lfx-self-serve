@@ -8,6 +8,7 @@ import type {
   VoteDetailTab,
   VoteDetailTabOption,
   VoteParticipationStatusFilter,
+  VotePollTypeFilterOption,
   VoteSummaryOutcomeDisplay,
   VoteSummaryRecipientOutcome,
   VoteVoterStatusFilter,
@@ -247,6 +248,18 @@ export const VOTE_METHOD_LABELS: Record<PollType, string> = {
   [PollType.INSTANT_RUNOFF_VOTE]: 'Instant runoff vote',
   [PollType.MEEK_STV]: 'Meek STV',
 };
+
+/**
+ * Voting Type filter choices on the votes table (#6361): All Voting Types plus every recognized
+ * method, independent of which methods {@link VOTE_METHOD_OPTIONS} offers for new votes.
+ */
+export const VOTE_POLL_TYPE_FILTER_OPTIONS: VotePollTypeFilterOption[] = [
+  { label: 'All Voting Types', value: null },
+  ...Object.values(PollType).map((value) => ({
+    label: VOTE_METHOD_LABELS[value],
+    value,
+  })),
+];
 
 /** Voting methods offered when creating a vote (#2921, #2936) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [

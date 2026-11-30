@@ -54,6 +54,8 @@ export interface VoteFilterState {
   status: PollStatus | null;
   /** Group/committee name filter */
   group: string | null;
+  /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
+  pollType?: PollType | null;
 }
 
 /**
@@ -998,6 +1000,12 @@ export interface VoteMethodOption {
   icon: string;
   /** Unavailable for new votes; does not change existing votes or ballots. */
   disabled?: boolean;
+}
+
+/** One Voting Type filter choice on the votes table; `null` is All Voting Types. */
+export interface VotePollTypeFilterOption {
+  label: string;
+  value: PollType | null;
 }
 
 /**

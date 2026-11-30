@@ -48,6 +48,8 @@ export class CommitteeVotesComponent {
 
   // State
   public creating = signal(false);
+  public currentFirst = signal(0);
+  public rowsPerPage = signal(10);
 
   // Data
   public createVoteQueryParams: Signal<Record<string, string>> = this.initCreateVoteQueryParams();
@@ -67,6 +69,15 @@ export class CommitteeVotesComponent {
   /** votes-table's refresh output, fired after a successful delete — propagates to parent. */
   public refreshVotes(): void {
     this.refresh.emit();
+  }
+
+  protected onPageChange(event: { first: number; rows: number }): void {
+    this.rowsPerPage.set(event.rows);
+    this.currentFirst.set(event.first);
+  }
+
+  protected onFiltersChange(): void {
+    this.currentFirst.set(0);
   }
 
   /** votes-table's voteExtended output — carries the confirmed vote so the row's deadline updates immediately
