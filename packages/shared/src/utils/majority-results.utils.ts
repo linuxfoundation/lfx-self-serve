@@ -1,14 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { VOTE_OVERVIEW_STANDINGS_LIMIT } from '../constants/vote.constants';
 import type {
   Vote,
   VoteMajorityQuestionOutcome,
   VoteMajorityQuorumStatus,
   VoteMajorityRules,
   VoteOverviewOutcome,
-  VoteOverviewStanding,
   VoteResultsQuestion,
   VoteResultsResponse,
 } from '../interfaces/poll.interface';
@@ -125,11 +123,6 @@ export function applyMajorityOutcomeToQuestions(questions: VoteResultsQuestion[]
   });
 }
 
-/** Upper-cases the first character. */
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 /** "1 vote" / "3 votes". */
 function votesLabel(count: number): string {
   return `${count} ${count === 1 ? 'vote' : 'votes'}`;
@@ -172,24 +165,12 @@ export function describeMajorityOutcome(outcome: VoteMajorityQuestionOutcome): s
 
 /**
  * Builds the vote detail Overview outcome for a closed Majority question (#6392)
- * @description Same `VoteOverviewOutcome` the ranked methods use: Winner, Tied or No winner, how it was decided, and the other
- * options by votes (competition rank), capped to `VOTE_OVERVIEW_STANDINGS_LIMIT`.
+ * @description Supplies the names and label for the compact multi-question Overview. Explanation and standings are
+ * empty because the compact variant does not render them; full verdicts appear on the Results tab.
  * @param question - The question's view from `buildVoteResultsQuestions`
  * @param outcome - The question's outcome from {@link buildMajorityQuestionOutcomes}
  */
 export function buildMajorityOverviewOutcome(question: VoteResultsQuestion, outcome: VoteMajorityQuestionOutcome): VoteOverviewOutcome {
-  // The leading options are the winners (or tied); question.options keeps isLeading from buildVoteResultsQuestions.
-  const winnerIds = new Set(outcome.result === 'none' ? [] : question.options.filter((option) => option.isLeading).map((option) => option.choiceId));
-  const ranked = [...question.options].sort((a, b) => b.voteCount - a.voteCount);
-  const runnersUp: VoteOverviewStanding[] = ranked
-    .map((option) => ({
-      choiceId: option.choiceId,
-      choiceText: option.text,
-      rank: ranked.findIndex((other) => other.voteCount === option.voteCount) + 1,
-      detail: votesLabel(option.voteCount),
-    }))
-    .filter((row) => !winnerIds.has(row.choiceId));
-  const standings = runnersUp.slice(0, VOTE_OVERVIEW_STANDINGS_LIMIT);
   let label: VoteOverviewOutcome['label'] = 'No winner';
   if (outcome.result === 'winner') label = 'Winner';
   else if (outcome.result === 'tie') label = 'Tied';
@@ -200,9 +181,8 @@ export function buildMajorityOverviewOutcome(question: VoteResultsQuestion, outc
     result: outcome.result,
     label,
     winnerTexts: outcome.result === 'none' ? [] : outcome.winnerTexts,
-    // The names line already says "No winner could be determined", so a no-winner explanation gives only the reason.
-    explanation: outcome.result === 'none' ? capitalize(noWinnerReason(outcome)) : describeMajorityOutcome(outcome),
-    standings,
-    hiddenCount: runnersUp.length - standings.length,
+    explanation: null,
+    standings: [],
+    hiddenCount: 0,
   };
 }

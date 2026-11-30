@@ -4478,7 +4478,7 @@ describe('VoteDetailComponent', () => {
         const fixture = await setupMajority();
         const outcomes = read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes');
 
-        expect(outcomes.get('question-1')).toMatchObject({ result: 'none', label: 'No winner', explanation: 'No option reached the 75% threshold.' });
+        expect(outcomes.get('question-1')).toMatchObject({ result: 'none', label: 'No winner', explanation: null, standings: [], hiddenCount: 0 });
         expect(testId(fixture, 'vote-detail-overview-outcome-question-2')).not.toBeNull();
         expect(testId(fixture, 'vote-detail-overview-summary-question-1')).toBeNull();
       });

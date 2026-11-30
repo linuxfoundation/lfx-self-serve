@@ -34,7 +34,7 @@ function results(counts: Record<string, number>, cast: number, recipients: numbe
     num_votes_cast: cast,
     num_abstained: abstained,
     poll_end_time: '2026-11-01T00:00:00Z',
-  } as unknown as VoteResultsResponse;
+  };
 }
 
 const rules = (quorumPercentage: number | null, winningThresholdPercentage: number | null): VoteMajorityRules => ({
@@ -171,33 +171,35 @@ describe('buildMajorityOverviewOutcome (#6392)', () => {
     return buildMajorityOverviewOutcome(question, buildMajorityQuestionOutcomes(payload, rules(quorum, threshold), true)[0]);
   };
 
-  it('labels a winner and lists the other options by votes', () => {
+  it('labels a compact winner without unused explanation or standings', () => {
     expect(overview({ A: 4, B: 2, C: 1 }, 7, 7, null, 50)).toEqual({
       questionId: 'q1',
       prompt: 'Approve the charter?',
       result: 'winner',
       label: 'Winner',
       winnerTexts: ['A'],
-      explanation: 'A won with 4 votes (57% of votes cast for an option), meeting the 50% threshold.',
-      standings: [
-        { choiceId: 'c-B', choiceText: 'B', rank: 2, detail: '2 votes' },
-        { choiceId: 'c-C', choiceText: 'C', rank: 3, detail: '1 vote' },
-      ],
+      explanation: null,
+      standings: [],
       hiddenCount: 0,
     });
   });
 
-  it('labels a tie and a no-winner with its reason, listing every option', () => {
-    expect(overview({ A: 3, B: 3 }, 6, 6, null, 50)).toMatchObject({ label: 'Tied', winnerTexts: ['A', 'B'], standings: [] });
+  it('labels a tie and a no-winner without unused detail', () => {
+    expect(overview({ A: 3, B: 3 }, 6, 6, null, 50)).toMatchObject({
+      result: 'tie',
+      label: 'Tied',
+      winnerTexts: ['A', 'B'],
+      explanation: null,
+      standings: [],
+      hiddenCount: 0,
+    });
     expect(overview({ A: 6, B: 0 }, 6, 10, 75, 50)).toMatchObject({
       result: 'none',
       label: 'No winner',
       winnerTexts: [],
-      explanation: 'The required quorum was not met.',
-      standings: [
-        { choiceId: 'c-A', rank: 1 },
-        { choiceId: 'c-B', rank: 2 },
-      ],
+      explanation: null,
+      standings: [],
+      hiddenCount: 0,
     });
   });
 });
