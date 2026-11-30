@@ -31,10 +31,10 @@ import {
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '../enums/poll.enum';
 import { maxCodePointsValidator } from '../validators/max-code-points.validator';
-import { parseMajorityPercent } from '../validators/vote.validators';
 import { combineDateTime, formatTo12HourInTimezone, getUserTimezone, parseTime12Hour, toZonedDateCarrier, wallTimeExistsInTimezone } from './date-time.utils';
 import { normalizePollStatus, sortCommentResponsesByRecency } from './poll.utils';
 import { splitIntoParagraphs, truncateToUtf16Units } from './string.utils';
+import { resolveMajorityRuleValue } from './vote-majority.utils';
 import { isRankedPollType, rankedAnswerChoices, votePermalinkPath } from './vote-results.utils';
 import type { PaginatedResponse } from '../interfaces/api.interface';
 import type { CommitteeReference } from '../interfaces/committee.interface';
@@ -606,17 +606,11 @@ function resolveDraftEndTimeTimezone(formValue: VoteFormValue): string {
   return formValue.timezone || LEGACY_VOTE_TIMEZONE;
 }
 
-/** Percentage a Majority rule select sends: a preset as-is, Custom as its valid typed number, None (or an invalid custom number) as `null`. */
-function resolveMajorityRuleValue(choice: VoteMajorityRuleChoice, custom: number | null): number | null {
-  if (choice === 'custom') return parseMajorityPercent(custom);
-  return typeof choice === 'number' ? choice : null;
-}
-
 /**
  * Majority rules for a request body (#6303)
  * @description Sent only when `poll_type` is Majority, so switching away keeps the form values but drops them from the payload.
- * A rule set to None is omitted, which ITX reads as not set. Drafts bypass the form validators, so an invalid custom number is
- * omitted too rather than sent for ITX to reject.
+ * A rule set to None is omitted, which ITX reads as not set. Open and Save as Draft both refuse an invalid custom number; should
+ * one reach this builder anyway, it is omitted rather than sent for ITX to reject.
  * @param formValue - The vote form values (read with `getRawValue()`, so a locked `poll_type` is still present in edit mode)
  * @returns The rule fields to spread into a create or update request
  */
@@ -636,7 +630,7 @@ function normalizeDescription(description: string | null | undefined): string {
 }
 
 /**
- * Display text for a Majority rule (#6303), shared by the review step, the Vote details card and the quorum card
+ * Display text for a Majority rule (#6303), shared by the review step and the Vote details card
  * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
  * @param kind - Which rule, for the not-set wording
  * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`

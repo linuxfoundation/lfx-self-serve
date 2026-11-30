@@ -184,6 +184,7 @@
                   data-testid="vote-basics-quorum">
                 </lfx-select>
                 @if (isQuorumCustom()) {
+                  @let showQuorumError = !!form().errors?.['majorityRules']?.quorum && !!form().get('quorum_percentage_custom')?.touched;
                   <lfx-input-text
                     [form]="form()"
                     control="quorum_percentage_custom"
@@ -193,11 +194,11 @@
                     inputId="vote-quorum-custom"
                     placeholder="Enter a percentage (1–100)"
                     ariaLabel="Custom quorum percentage"
-                    [invalid]="!!form().errors?.['majorityRules']?.quorum"
-                    [describedBy]="form().errors?.['majorityRules']?.quorum ? 'vote-quorum-error' : null"
+                    [invalid]="showQuorumError"
+                    [describedBy]="showQuorumError ? 'vote-quorum-error' : null"
                     data-testid="vote-basics-quorum-custom">
                   </lfx-input-text>
-                  @if (form().errors?.['majorityRules']?.quorum && form().get('quorum_percentage_custom')?.touched) {
+                  @if (showQuorumError) {
                     <p id="vote-quorum-error" class="text-red-500 text-xs" data-testid="vote-basics-quorum-error">Enter a whole number from 1 to 100.</p>
                   }
                 }
@@ -217,6 +218,7 @@
                   data-testid="vote-basics-threshold">
                 </lfx-select>
                 @if (isThresholdCustom()) {
+                  @let showThresholdError = !!form().errors?.['majorityRules']?.threshold && !!form().get('winning_threshold_percentage_custom')?.touched;
                   <lfx-input-text
                     [form]="form()"
                     control="winning_threshold_percentage_custom"
@@ -226,11 +228,11 @@
                     inputId="vote-threshold-custom"
                     placeholder="Enter a percentage (1–100)"
                     ariaLabel="Custom winning threshold percentage"
-                    [invalid]="!!form().errors?.['majorityRules']?.threshold"
-                    [describedBy]="form().errors?.['majorityRules']?.threshold ? 'vote-threshold-error' : null"
+                    [invalid]="showThresholdError"
+                    [describedBy]="showThresholdError ? 'vote-threshold-error' : null"
                     data-testid="vote-basics-threshold-custom">
                   </lfx-input-text>
-                  @if (form().errors?.['majorityRules']?.threshold && form().get('winning_threshold_percentage_custom')?.touched) {
+                  @if (showThresholdError) {
                     <p id="vote-threshold-error" class="text-red-500 text-xs" data-testid="vote-basics-threshold-error">Enter a whole number from 1 to 100.</p>
                   }
                 }

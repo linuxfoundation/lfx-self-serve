@@ -48,7 +48,7 @@
               {{ title() }}
             </h1>
 
-            <!-- Outcome banner: neutral on purpose. winning_threshold_percentage is not in the GET /votes/{uid} payload, so Approved / Not approved is never inferred. -->
+            <!-- Outcome banner: neutral on purpose. The presenter doesn't use winning_threshold_percentage yet (#6392), so Approved / Not approved is never inferred. -->
             <div class="flex items-center gap-6 rounded-[20px] border-2 border-gray-600 bg-gray-800 px-8 py-7" data-testid="vote-presenter-banner">
               <div class="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full bg-gray-300 text-gray-900">
                 <i class="fa-solid fa-flag-checkered text-3xl" aria-hidden="true"></i>

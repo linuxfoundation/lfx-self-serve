@@ -18,8 +18,15 @@ import {
 } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
 import { CommitteeReference, VoteReviewCommentPrompt, VoteReviewQuestion } from '@lfx-one/shared/interfaces';
-import { combineDateTime, formatMajorityRule, formatVoteDeadline, getLongTimezoneName, isNonBlankCommentPrompt, isRankedPollType } from '@lfx-one/shared/utils';
-import { parseMajorityPercent } from '@lfx-one/shared/validators';
+import {
+  combineDateTime,
+  formatMajorityRule,
+  formatVoteDeadline,
+  getLongTimezoneName,
+  isNonBlankCommentPrompt,
+  isRankedPollType,
+  resolveMajorityRuleValue,
+} from '@lfx-one/shared/utils';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { TooltipModule } from 'primeng/tooltip';
 import { filter, switchMap } from 'rxjs';
@@ -144,12 +151,11 @@ export class VoteReviewComponent {
     });
   }
 
-  /** A rule's resolved value, as `resolveMajorityRules` sends it: a preset, a valid Custom number, or not set. */
+  /** A rule's resolved value through the same `resolveMajorityRuleValue` the request builders use: a preset, a valid Custom number, or not set. */
   private initMajorityRuleLabel(control: 'quorum_percentage' | 'winning_threshold_percentage', kind: 'quorum' | 'threshold'): Signal<string> {
     return computed(() => {
       this.formValue();
-      const choice = this.form().get(control)?.value;
-      const value = choice === 'custom' ? parseMajorityPercent(this.form().get(`${control}_custom`)?.value) : (choice as number | null);
+      const value = resolveMajorityRuleValue(this.form().get(control)?.value, this.form().get(`${control}_custom`)?.value);
       return formatMajorityRule(value, kind);
     });
   }

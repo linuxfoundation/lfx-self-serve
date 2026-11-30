@@ -19,6 +19,8 @@ import {
   VOTE_LABEL,
   VOTE_MAJORITY_DEFAULT_QUORUM,
   VOTE_MAJORITY_DEFAULT_THRESHOLD,
+  VOTE_MAJORITY_PERCENT_MAX,
+  VOTE_MAJORITY_PERCENT_MIN,
   VOTE_QUESTION_MIN_LENGTH,
   VOTE_TITLE_MAX_LENGTH,
   VOTE_TOTAL_STEPS,
@@ -255,6 +257,20 @@ export class VoteManageComponent {
         severity: 'warn',
         summary: 'Cannot save draft',
         detail: `Comment questions cannot be blank and must be ${VOTE_COMMENT_PROMPT_MAX_LENGTH} characters or fewer before saving as a draft.`,
+      });
+      return;
+    }
+
+    // Draft save also skips the step-1 gate, so an invalid Custom quorum or threshold (#6303) must be caught here:
+    // the request builders would omit it, and an update with an omitted rule clears the stored one upstream.
+    const majorityRuleErrors = this.form().errors?.['majorityRules'];
+    if (majorityRuleErrors) {
+      if (majorityRuleErrors.quorum) this.form().get('quorum_percentage_custom')?.markAsTouched();
+      if (majorityRuleErrors.threshold) this.form().get('winning_threshold_percentage_custom')?.markAsTouched();
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Cannot save draft',
+        detail: `A Custom quorum or winning threshold must be a whole number from ${VOTE_MAJORITY_PERCENT_MIN} to ${VOTE_MAJORITY_PERCENT_MAX} before saving as a draft.`,
       });
       return;
     }

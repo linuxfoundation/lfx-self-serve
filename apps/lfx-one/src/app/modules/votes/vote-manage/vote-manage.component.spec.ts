@@ -1796,19 +1796,26 @@ describe('VoteManageComponent', () => {
         expect(getCommitteeMembers).not.toHaveBeenCalled();
       });
 
-      it('blocks Next on an invalid custom value while Save as Draft stays available', async () => {
+      it.each([0, null, 150, 50.5])('blocks Next and Save as Draft on an invalid custom value (%j)', async (custom) => {
         const fixture = await createFilled(PollType.MAJORITY);
         const form = fixture.componentInstance.form();
         expect(fixture.componentInstance.canGoNext()).toBe(true);
 
         form.get('quorum_percentage')?.setValue('custom');
-        form.get('quorum_percentage_custom')?.setValue(0);
+        form.get('quorum_percentage_custom')?.setValue(custom);
         await TestBed.inject(ApplicationRef).whenStable();
 
         expect(form.errors?.['majorityRules']).toEqual({ quorum: true });
         expect(fixture.componentInstance.canGoNext()).toBe(false);
         fixture.componentInstance.onSaveAsDraft();
-        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MAJORITY }));
+        expect(voteServiceMock.createVote).not.toHaveBeenCalled();
+        expect(form.get('quorum_percentage_custom')?.touched).toBe(true);
+        expect(form.get('winning_threshold_percentage_custom')?.touched).toBe(false);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot save draft' }));
+
+        form.get('quorum_percentage_custom')?.setValue(60);
+        fixture.componentInstance.onSaveAsDraft();
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MAJORITY, quorum_percentage: 60 }));
 
         form.get('poll_type')?.setValue(PollType.GENERIC);
         await TestBed.inject(ApplicationRef).whenStable();
@@ -1831,6 +1838,21 @@ describe('VoteManageComponent', () => {
         expect(draftRequest).toMatchObject({ quorum_percentage: 60, winning_threshold_percentage: 50 });
         expect('poll_type' in draftRequest).toBe(false);
         expect(draftRequest.poll_questions.map((question: { type: string }) => question.type)).toEqual(['single_choice']);
+      });
+
+      it('keeps a stored threshold by refusing to save a draft whose Custom threshold becomes invalid', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ winning_threshold_percentage: 60 })));
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+        expect(form.get('winning_threshold_percentage')?.value).toBe('custom');
+
+        form.get('winning_threshold_percentage_custom')?.setValue(null);
+        fixture.componentInstance.onSaveAsDraft();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(form.get('winning_threshold_percentage_custom')?.touched).toBe(true);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot save draft' }));
       });
 
       it('resends the rules when an existing Majority draft is opened', async () => {

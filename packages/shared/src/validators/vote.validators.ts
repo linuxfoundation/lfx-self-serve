@@ -3,10 +3,10 @@
 
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
-import { VOTE_MAJORITY_PERCENT_MAX, VOTE_MAJORITY_PERCENT_MIN } from '../constants/vote.constants';
 import { PollType } from '../enums/poll.enum';
 import type { CommitteeReference } from '../interfaces/committee.interface';
 import { combineDateTime, wallTimeExistsInTimezone } from '../utils/date-time.utils';
+import { parseMajorityPercent } from '../utils/vote-majority.utils';
 
 /**
  * Validator that checks if a string value is non-empty after trimming whitespace.
@@ -123,17 +123,6 @@ export function voteDeadlineValidator(): ValidatorFn {
 
     return null;
   };
-}
-
-/**
- * Reads a custom Majority quorum or threshold (#6303) as a whole percentage ITX accepts.
- * @param value - Raw control value (a number from a number input, or a numeric string)
- * @returns The integer from {@link VOTE_MAJORITY_PERCENT_MIN} to {@link VOTE_MAJORITY_PERCENT_MAX}, otherwise `null`
- */
-export function parseMajorityPercent(value: unknown): number | null {
-  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  if (typeof parsed !== 'number' || !Number.isInteger(parsed)) return null;
-  return parsed >= VOTE_MAJORITY_PERCENT_MIN && parsed <= VOTE_MAJORITY_PERCENT_MAX ? parsed : null;
 }
 
 /**

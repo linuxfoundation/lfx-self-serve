@@ -5,7 +5,7 @@ import type { AbstractControl, ValidationErrors } from '@angular/forms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PollType } from '../enums/poll.enum';
-import { majorityRulesValidator, parseMajorityPercent, voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
+import { majorityRulesValidator, voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
 
 // The validator reads close_date/close_time/timezone off a FormGroup-shaped object via
 // `.get(name)?.value` — a minimal stub covers it (same pattern as newsletter.validators.spec.ts).
@@ -173,24 +173,5 @@ describe('majorityRulesValidator (#6303)', () => {
         })
       )
     ).toBeNull();
-  });
-});
-
-describe('parseMajorityPercent (#6303)', () => {
-  it.each([
-    [1, 1],
-    [100, 100],
-    [60, 60],
-    ['66', 66],
-    [0, null],
-    [101, null],
-    [50.5, null],
-    ['', null],
-    [' ', null],
-    [null, null],
-    [undefined, null],
-    [Number.NaN, null],
-  ])('%j -> %j', (value, expected) => {
-    expect(parseMajorityPercent(value)).toBe(expected);
   });
 });

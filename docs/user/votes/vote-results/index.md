@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
-last_updated: 2026-11-26
+last_updated: 2026-11-30
 intercom_collection: Votes
 ---
 

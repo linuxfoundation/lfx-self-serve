@@ -4,7 +4,7 @@ description: How to present a vote on screen, extend its deadline, send the resu
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, present, extend, clone, summary, qr-code, deadline, majority]
-last_updated: 2026-11-26
+last_updated: 2026-11-30
 intercom_collection: Votes
 ---
 

@@ -4,7 +4,7 @@ description: How to create a vote in LFX Self Serve with the three-step form, in
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, create, questions, abstain, draft, governance, elections, condorcet, instant-runoff, ranked, majority, quorum]
-last_updated: 2026-11-26
+last_updated: 2026-11-30
 intercom_collection: Votes
 ---
 
@@ -65,7 +65,9 @@ When you choose **Majority**, two settings appear under **Voting Method**:
 - **Quorum**: the share of eligible voters who must take part for the vote to count. Votes and abstentions both count as taking part. Choose **None**, **25%**, **50%** or **75%**. A new Majority vote starts at **None**.
 - **Winning Threshold**: the share of the votes cast for an option that the leading option needs to win. Abstentions don't count toward this share. Choose **None (plurality)**, where the option with the most votes wins, **50%** or **75%**. A new Majority vote starts at **50%**.
 
-For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next** and **Open Vote** stay unavailable until a custom value is valid; you can still save a draft. If quorum isn't met, or no option reaches the threshold, the vote has no winner.
+For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next**, **Open Vote** and **Save as Draft** stay unavailable until a custom value is valid.
+
+Quorum and winning threshold are saved with the vote and shown in its details. The results page doesn't apply them yet: when a Majority vote closes, the option with the most votes is marked **Winner** even if quorum or the threshold wasn't met.
 
 Editing a Majority draft keeps its method, quorum and winning threshold.
 
@@ -103,7 +105,7 @@ If a description mixes bare unsupported placeholders such as `<username>`, `<fir
 
 ## Save a draft instead
 
-Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**, and any comment questions you added must not be blank. Drafts are not visible to voters, and no notifications are sent.
+Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. Drafts are not visible to voters, and no notifications are sent.
 
 Drafts appear under the **Draft** tab on the Votes dashboard. See [Manage Votes](../manage-votes/) to edit, open, or delete a draft.
 

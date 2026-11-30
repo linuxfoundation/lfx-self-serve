@@ -423,6 +423,10 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
       expect(quorumInput?.getAttribute('type')).toBe('number');
       expect(element('vote-basics-threshold-custom')?.querySelector('input')).not.toBeNull();
       expect(element('vote-basics-quorum-error')).toBeNull();
+      // Untouched: the empty Custom value is already invalid, but nothing is announced until the error renders.
+      expect(form.errors?.['majorityRules']).toEqual({ quorum: true, threshold: true });
+      expect(quorumInput?.getAttribute('aria-invalid')).toBeNull();
+      expect(quorumInput?.getAttribute('aria-describedby')).toBeNull();
 
       form.get('quorum_percentage_custom')?.setValue(0);
       form.get('quorum_percentage_custom')?.markAsTouched();
@@ -430,6 +434,10 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
 
       expect(element('vote-basics-quorum-error')?.textContent?.trim()).toBe('Enter a whole number from 1 to 100.');
       expect(quorumInput?.getAttribute('aria-invalid')).toBe('true');
+      expect(quorumInput?.getAttribute('aria-describedby')).toBe('vote-quorum-error');
+      const thresholdInput = element('vote-basics-threshold-custom')?.querySelector('input');
+      expect(thresholdInput?.getAttribute('aria-invalid')).toBeNull();
+      expect(thresholdInput?.getAttribute('aria-describedby')).toBeNull();
 
       form.get('quorum_percentage_custom')?.setValue(60);
       await fixture.whenStable();
