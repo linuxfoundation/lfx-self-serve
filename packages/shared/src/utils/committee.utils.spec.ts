@@ -43,6 +43,7 @@ import {
   getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
   getSelectableCommitteeCategories,
+  getStagedMemberDataIssues,
   groupCommitteesByFoundation,
   resolveCommitteeMemberPermission,
   resolveGroupsCardRoleSeverity,
@@ -640,6 +641,35 @@ describe('getCommitteeMemberDataIssues', () => {
   it('returns known issues in display order and drops unknown codes', () => {
     const data_issues = ['voting_status_missing', 'unknown_code', 'organization_missing'] as unknown as CommitteeMember['data_issues'];
     expect(getCommitteeMemberDataIssues({ data_issues })).toEqual(['organization_missing', 'voting_status_missing']);
+  });
+});
+
+describe('getStagedMemberDataIssues', () => {
+  const saved: Pick<CommitteeMember, 'data_issues' | 'organization' | 'voting'> = {
+    data_issues: ['organization_not_member', 'voting_status_missing'],
+    organization: { name: 'Example Company' },
+    voting: { status: CommitteeMemberVotingStatus.OBSERVER },
+  };
+
+  it('returns undefined when committee-service reported no data_issues field', () => {
+    expect(getStagedMemberDataIssues({}, { organization: { name: 'Other' } })).toBeUndefined();
+  });
+
+  it('keeps every issue while the staged company and voting status are unchanged', () => {
+    expect(getStagedMemberDataIssues(saved, { organization: { name: ' Example Company ' }, voting: saved.voting })).toEqual([
+      'organization_not_member',
+      'voting_status_missing',
+    ]);
+  });
+
+  it('drops the company issues once the staged company name changes', () => {
+    expect(getStagedMemberDataIssues(saved, { organization: { name: 'Other Company' }, voting: saved.voting })).toEqual(['voting_status_missing']);
+  });
+
+  it('drops the voting issue once the staged voting status changes', () => {
+    expect(getStagedMemberDataIssues(saved, { organization: saved.organization, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } })).toEqual([
+      'organization_not_member',
+    ]);
   });
 });
 

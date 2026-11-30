@@ -727,6 +727,32 @@ describe('CommitteeMembersManagerComponent', () => {
       );
     });
 
+    it('keeps only the data issues whose fields a staged edit left unchanged, before and after remount', async () => {
+      const saved = {
+        ...EXISTING,
+        organization: { name: 'Example Company' },
+        voting: { status: CommitteeMemberVotingStatus.OBSERVER },
+        data_issues: ['organization_not_member', 'voting_status_missing'],
+      } as CommitteeMember;
+      const edit = {
+        email: saved.email,
+        first_name: saved.first_name,
+        last_name: saved.last_name,
+        organization: { name: 'Example Company' },
+        voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
+      } as CreateCommitteeMemberRequest;
+      await setup({}, of([saved]));
+
+      component.openEditMemberDialog(component.membersWithState()[0]);
+      dialogClose.next(edit as unknown as StagedCommitteeMemberRequest[]);
+      await fixture.whenStable();
+      expect(component.membersWithState()[0].data_issues).toEqual(['organization_not_member']);
+
+      TestBed.resetTestingModule();
+      await setup({ memberUpdates: { toAdd: [], toUpdate: [{ uid: saved.uid, changes: edit }], toDelete: [], toInvite: [] } }, of([saved]));
+      expect(component.membersWithState()[0].data_issues).toEqual(['organization_not_member']);
+    });
+
     it('keeps saved requirements when editing without live overrides', async () => {
       await setupStateOnly();
       const persistedCommittee = { ...GROUP, enable_voting: true, business_email_required: true };
