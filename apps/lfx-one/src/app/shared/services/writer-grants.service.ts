@@ -3,9 +3,7 @@
 
 import { afterNextRender, DestroyRef, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { IDLE_SWEEP_FALLBACK_DELAY_MS, IDLE_SWEEP_MIN_DELAY_MS, IDLE_SWEEP_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { WriterSummary } from '@lfx-one/shared/interfaces';
-import { summarizeWriterGrants } from '@lfx-one/shared/utils';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { finalize, map, Observable, shareReplay } from 'rxjs';
@@ -17,34 +15,18 @@ import { finalize, map, Observable, shareReplay } from 'rxjs';
  * project, so the lens that reaches it must be available regardless of which persona was detected.
  *
  * Gated on `UserService.authenticated()` (LFXV2-3266) — on public/anonymous routes (e.g. a
- * `/meetings/:id` invite page) there's no session, so both calls would just 401. `authenticated`
+ * `/meetings/:id` invite page) there's no session, so the call would just 401. `authenticated`
  * is seeded from `TransferState`/`REQUEST_CONTEXT` in `AppComponent`'s constructor, which runs
  * before `afterNextRender` callbacks fire, so the check below always sees the settled value.
  *
- * Two-phase, kicked off post-hydration in `afterNextRender` (LFXV2-2857):
- *  - **Fast path** — `ProjectService.getWriterSummary()` hits a `filter_grants=direct`-scoped
- *    endpoint (typically sub-second for a normal direct-grant count, though it still paginates
- *    and access-checks server-side, so it isn't a hard bound). Direct grants only, so it
- *    under-reports *inherited* access (e.g. a foundation-level writer's implicit access to a
- *    non-foundation child they hold no direct tuple on).
- *  - **Deferred sweep** — the existing unscoped `ProjectService.getProjects()` (the same call
- *    that used to run here directly and block bootstrap for 11-19s), scheduled *after the fast
- *    path settles* (not in the same tick as it — the skip check below needs the fast path's
- *    actual result to have a chance of firing), then floored by `IDLE_SWEEP_MIN_DELAY_MS` before
- *    `requestIdleCallback` is even attempted — that API has no minimum-delay guarantee of its own
- *    and can fire on the very next idle frame, which can land inside Datadog RUM's post-request
- *    activity-settle window and pull the sweep's XHR back into `@view.loading_time` (see that
- *    constant's docstring). Resolves inherited access. Server-side cost is unchanged — this only
- *    moves it off the
- *    bootstrap-blocking path, it doesn't make the call itself cheaper. Runs every bootstrap
- *    (deliberately uncached: identity-scoped state here would need to invalidate on
- *    impersonation start/stop, both of which reload in-tab — see
- *    `docs/architecture/backend/impersonation.md` — and re-running an idle-deferred call beats
- *    that invalidation risk). Skipped entirely if the fast path already resolved both signals
- *    `true`, since an OR-merge can no longer change the outcome.
+ * One lookup, kicked off post-hydration in `afterNextRender` (LFXV2-2857): `ProjectService.getWriterSummary()`
+ * calls `GET /api/projects/writer-summary`, which returns the complete answer — direct, inherited
+ * (one level below a direct grant) and global-team grants — in a small, bounded number of
+ * permission checks, sharing concurrent lookups and caching the answer per user on the server for
+ * `WRITER_SUMMARY_CACHE_TTL_MS` (#6419). There is no client-side sweep of every visible project.
  *
- * Both signals start `false` and only ever OR-merge to `true` as either call resolves — never
- * back — so the fast path, deferred sweep, and their arrival order don't matter to the consumer.
+ * Both signals start `false` and only ever OR-merge to `true` — never back — so a retry after a
+ * failed lookup can only widen them.
  */
 @Injectable({
   providedIn: 'root',
@@ -57,18 +39,17 @@ export class WriterGrantsService {
   private readonly hasWriterFoundationInternal: WritableSignal<boolean> = signal(false);
   private readonly hasWriterProjectInternal: WritableSignal<boolean> = signal(false);
 
-  /** True once a writer-held project satisfying `computeIsFoundation` is known — fast path first, deferred sweep may widen later. */
+  /** True once a writer-held project satisfying `computeIsFoundation` is known (directly or inherited). */
   public readonly hasWriterFoundation: Signal<boolean> = this.hasWriterFoundationInternal.asReadonly();
 
-  /** True once a writer-held non-foundation project is known — fast path first, deferred sweep may widen later. */
+  /** True once a writer-held non-foundation project is known (directly or inherited). */
   public readonly hasWriterProject: Signal<boolean> = this.hasWriterProjectInternal.asReadonly();
 
   private readonly summaryResolvedInternal: WritableSignal<boolean> = signal(false);
 
   /**
-   * True once the fast path has settled (granted, denied or failed closed), or there is no session to
-   * ask about. The deferred sweep can still widen afterwards (inherited access), but it is idle-deferred
-   * and slow, so a consumer that must decide "no access" waits for this rather than for the sweep.
+   * True once the lookup has settled (granted, denied or failed closed), or there is no session to
+   * ask about. A consumer that must decide "no access" waits for this.
    */
   public readonly summaryResolved: Signal<boolean> = this.summaryResolvedInternal.asReadonly();
 
@@ -77,18 +58,18 @@ export class WriterGrantsService {
   private retrySummary$: Observable<void> | null = null;
 
   /**
-   * True when the latest fast-path lookup failed (error or timeout) instead of answering. The grants
+   * True when the latest lookup failed (error or timeout) instead of answering. The grants
    * stay as they were, but a consumer that would read "no writer grant" as "no access" should offer a
    * retry ({@link retrySummary}) instead. Cleared by the next answer.
    */
   public readonly lookupFailed: Signal<boolean> = this.lookupFailedInternal.asReadonly();
 
   public constructor() {
-    // Runs browser-only, once the first render is committed — see the class doc for why both
-    // calls live here rather than at construction.
+    // Runs browser-only, once the first render is committed — see the class doc for why the
+    // call lives here rather than at construction.
     afterNextRender(() => {
       // Anonymous/public routes have no session — both signals' default `false` is already the
-      // correct answer, so skip the calls rather than let them 401 (LFXV2-3266).
+      // correct answer, so skip the call rather than let it 401 (LFXV2-3266).
       if (!this.userService.authenticated()) {
         this.summaryResolvedInternal.set(true);
         return;
@@ -97,14 +78,7 @@ export class WriterGrantsService {
       this.projectService
         .getWriterSummary()
         .pipe(
-          // Schedule the deferred sweep once the fast path settles — resolved, failed closed, or
-          // torn down early by destroy. Scheduling it eagerly in this same tick would instead race
-          // the HTTP round trip, so runDeferredSweep's "skip if both already true" check would
-          // almost never see a `true`. runWhenIdle itself no-ops the destroy case (see below).
-          finalize(() => {
-            this.summaryResolvedInternal.set(true);
-            this.runWhenIdle(() => this.runDeferredSweep());
-          }),
+          finalize(() => this.summaryResolvedInternal.set(true)),
           takeUntilDestroyed(this.destroyRef)
         )
         .subscribe((summary) => this.applySummary(summary));
@@ -112,7 +86,7 @@ export class WriterGrantsService {
   }
 
   /**
-   * Re-runs the fast-path lookup after it failed, recording whether it answered. Emits once settled,
+   * Re-runs the lookup after it failed, recording whether it answered. Emits once settled,
    * so a caller can hold its pending state until then.
    */
   public retrySummary(): Observable<void> {
@@ -126,50 +100,15 @@ export class WriterGrantsService {
     return this.retrySummary$;
   }
 
-  /** Records a fast-path outcome: `null` is a failed lookup, anything else an answer to widen with. */
+  /** Records a lookup outcome: `null` is a failed lookup, anything else an answer to widen with. */
   private applySummary(summary: WriterSummary | null): void {
     this.lookupFailedInternal.set(summary === null);
     if (summary) this.widen(summary);
   }
 
-  /** OR-merge — only ever widens, never narrows, so the fast path and deferred sweep can land in any order. */
+  /** OR-merge — only ever widens, never narrows. */
   private widen(summary: WriterSummary): void {
     if (summary.hasWriterFoundation) this.hasWriterFoundationInternal.set(true);
     if (summary.hasWriterProject) this.hasWriterProjectInternal.set(true);
-  }
-
-  private runDeferredSweep(): void {
-    // Signals only ever widen — with both already true, the sweep's result can't change anything.
-    if (this.hasWriterFoundationInternal() && this.hasWriterProjectInternal()) {
-      return;
-    }
-
-    this.projectService
-      .getProjects()
-      .pipe(map(summarizeWriterGrants), takeUntilDestroyed(this.destroyRef))
-      .subscribe((summary) => this.widen(summary));
-  }
-
-  private runWhenIdle(cb: () => void): void {
-    // Reachable from `finalize`, which also fires when destroy triggers takeUntilDestroyed's
-    // early unsubscribe — by then this.destroyRef is already destroyed (R3Injector.destroy() sets
-    // its destroyed flag before running teardown hooks), so onDestroy(...) below would throw.
-    if (this.destroyRef.destroyed) {
-      return;
-    }
-
-    if (typeof requestIdleCallback === 'function') {
-      // requestIdleCallback has no minimum-delay guarantee of its own — floor it first so RUM's
-      // post-request activity-settle window has a chance to close before we even try scheduling
-      // (see IDLE_SWEEP_MIN_DELAY_MS's docstring). The idle-callback ceiling still applies on top.
-      const floorId = setTimeout(() => {
-        const idleId = requestIdleCallback(cb, { timeout: IDLE_SWEEP_TIMEOUT_MS });
-        this.destroyRef.onDestroy(() => cancelIdleCallback(idleId));
-      }, IDLE_SWEEP_MIN_DELAY_MS);
-      this.destroyRef.onDestroy(() => clearTimeout(floorId));
-    } else {
-      const id = setTimeout(cb, IDLE_SWEEP_FALLBACK_DELAY_MS);
-      this.destroyRef.onDestroy(() => clearTimeout(id));
-    }
   }
 }

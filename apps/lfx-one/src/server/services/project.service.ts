@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ACCESS_CHECK_BATCH_SIZE,
   CLASSIFICATION_TO_EMAIL_TYPES,
   DOCUMENT_DELETE_TYPES,
   DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE,
@@ -26,6 +27,11 @@ import {
   PROJECT_USER_ALREADY_ON_PROJECT_CODE,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   ROOT_PROJECT_SLUG,
+  WRITER_SUMMARY_CACHE_SWEEP_MS,
+  WRITER_SUMMARY_CACHE_TTL_MS,
+  WRITER_SUMMARY_CHILD_PAGE_SIZE,
+  WRITER_SUMMARY_MAX_CHILD_CHECKS,
+  WRITER_SUMMARY_MAX_EXPANSION_PARENTS,
   getYearForRange,
   isHealthMetricsRange,
 } from '@lfx-one/shared/constants';
@@ -209,7 +215,8 @@ import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import { resolveAuditUserDisplayName } from '../utils/auth-helper';
+import { resolveRootProjectUid } from '../helpers/root-project.helper';
+import { getEffectiveEmail, getEffectiveUsername, resolveAuditUserDisplayName } from '../utils/auth-helper';
 import { generateM2MToken } from '../utils/m2m-token.util';
 import { AccessCheckService } from './access-check.service';
 import { ETagService } from './etag.service';
@@ -302,6 +309,29 @@ function parseSlugLookupError(reply: string): string {
     // Not JSON after all; reported as unparseable below.
   }
   return 'unparseable';
+}
+
+/**
+ * Per-user cache for {@link ProjectService.getCompleteWriterSummary} (#6419), keyed `u:<username>` /
+ * `e:<email>` by the effective (impersonated, when impersonating) identity. Same shape as the
+ * gw-embed middleware's writer-summary cache: the promise is stored before it is awaited so
+ * concurrent page loads from one user share one lookup, and a failed lookup is evicted only while it
+ * is still the stored entry. Per pod, like the persona cache.
+ */
+const completeWriterSummaryCache = new Map<string, { promise: Promise<WriterSummary>; expiresAt: number; settled: boolean }>();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of completeWriterSummaryCache) {
+    if (now >= entry.expiresAt) {
+      completeWriterSummaryCache.delete(key);
+    }
+  }
+}, WRITER_SUMMARY_CACHE_SWEEP_MS).unref();
+
+/** Drops every cached complete writer summary. Test-only: the cache is module state shared across tests. */
+export function resetCompleteWriterSummaryCacheForTests(): void {
+  completeWriterSummaryCache.clear();
 }
 
 /**
@@ -592,11 +622,12 @@ export class ProjectService {
   }
 
   /**
-   * Boolean writer-grant summary for `WriterGrantsService`'s bootstrap fast path (LFXV2-2857).
+   * Boolean summary of the caller's DIRECT writer grants (LFXV2-2857). Kept for the gw-embed
+   * authorization middleware; the page-load `GET /api/projects/writer-summary` endpoint uses
+   * {@link getCompleteWriterSummary}, which also covers inherited and global-team grants (#6419).
    * Reduces `getDirectGrantProjects` (direct-tuple-only, cheap — see its docstring) instead of
    * `getProjects`'s unscoped sweep + batch access-check, via the shared `summarizeWriterGrants`
-   * reducer (also used by `WriterGrantsService`'s deferred sweep, so both runtimes agree on what
-   * counts as a writer-held foundation/project — and `summarizeWriterGrants` filters to
+   * reducer (which filters to
    * `writer === true` itself, so this stays correct even if `getDirectGrantProjects`'s
    * `includeMeetingCoordinator` default ever changes). Not short-circuited: `getDirectGrantProjects`
    * always fully paginates and access-checks every direct grant, even once a foundation and a
@@ -612,6 +643,61 @@ export class ProjectService {
     });
 
     return summary;
+  }
+
+  /**
+   * The caller's complete writer summary for `GET /api/projects/writer-summary` (#6419) — direct,
+   * inherited (one level below a direct grant) and global-team `writer_guard` grants — resolved in a
+   * small, bounded number of permission checks by {@link resolveCompleteWriterSummary}, instead of
+   * access-checking every visible project. Cached per user for `WRITER_SUMMARY_CACHE_TTL_MS`, with
+   * concurrent callers sharing one lookup. A failed lookup rejects and is not cached; a lookup whose
+   * inherited-grant step failed returns the direct-grant answer without caching it. With no stable
+   * identifier on the request, the lookup runs uncached.
+   */
+  public async getCompleteWriterSummary(req: Request): Promise<WriterSummary> {
+    // Namespaced by identity kind, so one caller's username can never collide with another's email.
+    const username = getEffectiveUsername(req);
+    const email = getEffectiveEmail(req);
+    let cacheKey = '';
+    if (username) {
+      cacheKey = `u:${username}`;
+    } else if (email) {
+      cacheKey = `e:${email}`;
+    }
+
+    if (!cacheKey) {
+      const { summary } = await this.resolveCompleteWriterSummary(req, 'uncached');
+      return summary;
+    }
+
+    const cached = completeWriterSummaryCache.get(cacheKey);
+    if (cached) {
+      if (Date.now() < cached.expiresAt) {
+        logger.debug(req, 'get_complete_writer_summary', 'Reused cached writer summary', { cache: cached.settled ? 'hit' : 'joined' });
+        return cached.promise;
+      }
+      completeWriterSummaryCache.delete(cacheKey);
+    }
+
+    // Stored before the await so concurrent page loads from the same user share the one lookup.
+    const resolution = this.resolveCompleteWriterSummary(req, 'miss');
+    const promise = resolution.then(({ summary }) => summary);
+    const entry = { promise, expiresAt: Date.now() + WRITER_SUMMARY_CACHE_TTL_MS, settled: false };
+    completeWriterSummaryCache.set(cacheKey, entry);
+
+    // Evict only while THIS entry is still the stored one, so a slow failure can't evict a fresh entry.
+    const evict = (): void => {
+      if (completeWriterSummaryCache.get(cacheKey) === entry) {
+        completeWriterSummaryCache.delete(cacheKey);
+      }
+    };
+    resolution.then(({ cacheable }) => {
+      entry.settled = true;
+      // A degraded (direct-only) answer is served to whoever already joined, but not kept.
+      if (!cacheable) evict();
+    }, evict);
+
+    return promise;
   }
 
   /**
@@ -8430,6 +8516,129 @@ export class ProjectService {
         originalError: error instanceof Error ? error : new Error(String(error)),
       });
     }
+  }
+
+  /**
+   * Resolves the complete writer summary in a fixed order, stopping once both booleans are `true`:
+   *
+   * 1. **ROOT probe** — one strict `writer_guard` check on the tenant ROOT project. Global-team
+   *    writers and ROOT-cascading writers hold `writer_guard` on every eligible foundation and
+   *    project, so `true` answers both booleans. A failure, or an unresolvable ROOT uid, skips it.
+   * 2. **Direct grants** — the caller's direct-tuple rows, checked for `writer_guard` in chunks of
+   *    `ACCESS_CHECK_BATCH_SIZE` with early exit. `writer_guard` itself includes inheritance, so
+   *    each check is complete for that project. A failure here rejects the lookup.
+   * 3. **One-level expansion** — for the still-missing boolean only: one page of children of up to
+   *    `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` writer-held direct rows, keeping children of the
+   *    missing kind and checking at most `WRITER_SUMMARY_MAX_CHILD_CHECKS` of them in one strict
+   *    batch. The check, not the parent grant, decides (`global_writer` does not cascade). A failure
+   *    here returns the direct-grant answer, marked not cacheable.
+   */
+  private async resolveCompleteWriterSummary(req: Request, cache: 'miss' | 'uncached'): Promise<{ summary: WriterSummary; cacheable: boolean }> {
+    const stats = { root_writer: false, direct_grant_count: 0, checks_issued: 0, expanded_parents: 0 };
+    const summary: WriterSummary = { hasWriterFoundation: false, hasWriterProject: false };
+    const isComplete = (): boolean => summary.hasWriterFoundation && summary.hasWriterProject;
+    const record = (project: Project): void => {
+      if (computeIsFoundation(project)) {
+        summary.hasWriterFoundation = true;
+      } else {
+        summary.hasWriterProject = true;
+      }
+    };
+    const finish = (cacheable: boolean): { summary: WriterSummary; cacheable: boolean } => {
+      logger.debug(req, 'get_complete_writer_summary', 'Resolved complete writer summary', {
+        ...stats,
+        cache,
+        cacheable,
+        has_writer_foundation: summary.hasWriterFoundation,
+        has_writer_project: summary.hasWriterProject,
+      });
+      return { summary, cacheable };
+    };
+
+    // 1. ROOT probe.
+    const rootUid = await resolveRootProjectUid(req, this.natsService);
+    if (rootUid) {
+      stats.checks_issued += 1;
+      try {
+        stats.root_writer = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'project', id: rootUid, access: 'writer_guard' });
+      } catch (error) {
+        logger.warning(req, 'get_complete_writer_summary', 'Root-writer probe failed, continuing with direct grants', { err: error });
+      }
+      if (stats.root_writer) {
+        summary.hasWriterFoundation = true;
+        summary.hasWriterProject = true;
+        return finish(true);
+      }
+    }
+
+    // 2. Direct grants, checked chunk by chunk until both booleans are known.
+    const rows = await this.getDirectGrantProjectRows(req, { failOnPartial: true });
+    stats.direct_grant_count = rows.length;
+    const writerRows: Project[] = [];
+    for (let start = 0; start < rows.length && !isComplete(); start += ACCESS_CHECK_BATCH_SIZE) {
+      const chunk = rows.slice(start, start + ACCESS_CHECK_BATCH_SIZE);
+      stats.checks_issued += chunk.length;
+      const access = await this.accessCheckService.checkAccessStrict(
+        req,
+        chunk.map((project) => ({ resource: 'project' as const, id: project.uid, access: 'writer_guard' as const }))
+      );
+      for (const project of chunk) {
+        if (access.get(`${project.uid}#writer_guard`)) {
+          writerRows.push(project);
+          record(project);
+        }
+      }
+    }
+
+    if (isComplete() || writerRows.length === 0) {
+      return finish(true);
+    }
+
+    // 3. One level of inherited grants, for the missing boolean only.
+    const wantFoundation = !summary.hasWriterFoundation;
+    try {
+      const parents = writerRows.slice(0, WRITER_SUMMARY_MAX_EXPANSION_PARENTS);
+      stats.expanded_parents = parents.length;
+      const pages = await Promise.all(
+        parents.map((parent) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type: 'project',
+            parent: `project:${parent.uid}`,
+            page_size: WRITER_SUMMARY_CHILD_PAGE_SIZE,
+          })
+        )
+      );
+
+      // Direct rows were already checked, and `writer_guard` includes inheritance, so skip them.
+      const seen = new Set(rows.map((row) => row.uid));
+      const candidates: Project[] = [];
+      for (const child of pages.flatMap((page) => page.resources ?? []).map((resource) => resource.data)) {
+        if (candidates.length >= WRITER_SUMMARY_MAX_CHILD_CHECKS) break;
+        if (!child?.uid || child.slug === ROOT_PROJECT_SLUG || seen.has(child.uid)) continue;
+        seen.add(child.uid);
+        if (computeIsFoundation(child) === wantFoundation) {
+          candidates.push(child);
+        }
+      }
+
+      if (candidates.length > 0) {
+        stats.checks_issued += candidates.length;
+        const access = await this.accessCheckService.checkAccessStrict(
+          req,
+          candidates.map((project) => ({ resource: 'project' as const, id: project.uid, access: 'writer_guard' as const }))
+        );
+        for (const project of candidates) {
+          if (access.get(`${project.uid}#writer_guard`)) {
+            record(project);
+          }
+        }
+      }
+    } catch (error) {
+      logger.warning(req, 'get_complete_writer_summary', 'Inherited-writer expansion failed, returning direct grants only', { err: error });
+      return finish(false);
+    }
+
+    return finish(true);
   }
 
   /** Maps upstream failures on the formation-record read/write to the #5134 error table. */

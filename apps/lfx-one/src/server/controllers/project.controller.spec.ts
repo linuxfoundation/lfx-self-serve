@@ -27,6 +27,8 @@ const { computeIsFoundationMock, generateM2MTokenMock, isUuidMock, meetingSvc, p
     getPubliclyDiscoverableProject: vi.fn(),
     getProjectBySlug: vi.fn(),
     getProjectSlugs: vi.fn(),
+    getCompleteWriterSummary: vi.fn(),
+    getWriterSummary: vi.fn(),
     getProjectSettings: vi.fn(),
     updateProjectStaff: vi.fn(),
     updateProjectPermissions: vi.fn(),
@@ -388,6 +390,44 @@ describe('ProjectController.getProjectSlugs', () => {
     const next = vi.fn();
 
     await controller.getProjectSlugs(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(boom);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectController.getWriterSummary', () => {
+  let controller: ProjectController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new ProjectController();
+  });
+
+  it('responds with the complete, server-cached summary rather than the direct-only one (#6419)', async () => {
+    const summary = { hasWriterFoundation: true, hasWriterProject: true };
+    projectSvc.getCompleteWriterSummary.mockResolvedValue(summary);
+    const req = { headers: {}, bearerToken: undefined, method: 'GET' } as any;
+    const res = { json: vi.fn() } as any;
+    const next = vi.fn();
+
+    await controller.getWriterSummary(req, res, next);
+
+    expect(projectSvc.getCompleteWriterSummary).toHaveBeenCalledWith(req);
+    expect(projectSvc.getWriterSummary).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(summary);
+    expect(logger.success).toHaveBeenCalledWith(req, 'get_writer_summary', 0, { has_writer_foundation: true, has_writer_project: true });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('forwards errors to next() without calling res.json', async () => {
+    const boom = new Error('fga-down');
+    projectSvc.getCompleteWriterSummary.mockRejectedValue(boom);
+    const req = { headers: {}, bearerToken: undefined, method: 'GET' } as any;
+    const res = { json: vi.fn() } as any;
+    const next = vi.fn();
+
+    await controller.getWriterSummary(req, res, next);
 
     expect(next).toHaveBeenCalledWith(boom);
     expect(res.json).not.toHaveBeenCalled();

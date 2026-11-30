@@ -7,7 +7,7 @@ import { HttpClient } from '@angular/common/http';
 import { WriterSummary } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectService } from './project.service';
 import { UserService } from './user.service';
@@ -15,9 +15,10 @@ import { WriterGrantsService } from './writer-grants.service';
 
 /**
  * Covers the auth gate added for LFXV2-3266: on an anonymous/public route (e.g. a `/meetings/:id`
- * invite page) there's no session, so `getWriterSummary`/`getProjects` would just 401. Both
- * signals default `false`, which is already the correct answer for that visitor, so the gate must
- * skip the calls entirely rather than let them fire and fail closed.
+ * invite page) there's no session, so `getWriterSummary` would just 401. Both signals default
+ * `false`, which is already the correct answer for that visitor, so the gate must skip the call
+ * entirely rather than let it fire and fail closed. Since #6419 the server returns the complete
+ * answer, so the unscoped `getProjects` sweep must never run, signed in or not.
  */
 describe('WriterGrantsService', () => {
   let getWriterSummary: ReturnType<typeof vi.fn>;
@@ -39,7 +40,7 @@ describe('WriterGrantsService', () => {
     userService = TestBed.inject(UserService);
   });
 
-  it('skips both calls and leaves both signals false when unauthenticated', () => {
+  it('skips the lookup and leaves both signals false when unauthenticated', () => {
     userService.authenticated.set(false);
     const service = TestBed.inject(WriterGrantsService);
 
@@ -63,9 +64,23 @@ describe('WriterGrantsService', () => {
     expect(service.hasWriterProject()).toBe(false);
   });
 
-  describe('summaryResolved', () => {
-    afterEach(() => vi.useRealTimers());
+  it('never sweeps every visible project once the lookup settles (#6419)', () => {
+    vi.useFakeTimers();
+    try {
+      userService.authenticated.set(true);
+      TestBed.inject(WriterGrantsService);
 
+      TestBed.inject(ApplicationRef).tick();
+      vi.runAllTimers();
+
+      expect(getWriterSummary).toHaveBeenCalledTimes(1);
+      expect(getProjects).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('summaryResolved', () => {
     it('is resolved at once when there is no session', () => {
       userService.authenticated.set(false);
       const service = TestBed.inject(WriterGrantsService);
@@ -75,11 +90,9 @@ describe('WriterGrantsService', () => {
       expect(service.summaryResolved()).toBe(true);
     });
 
-    it('resolves when the fast path settles, without waiting for the deferred sweep', () => {
-      vi.useFakeTimers();
+    it('resolves only once the lookup settles', () => {
       const summary = new Subject<WriterSummary>();
       getWriterSummary.mockReturnValue(summary);
-      getProjects.mockReturnValue(new Subject<never[]>());
       userService.authenticated.set(true);
       const service = TestBed.inject(WriterGrantsService);
 
@@ -88,11 +101,6 @@ describe('WriterGrantsService', () => {
 
       summary.next({ hasWriterFoundation: false, hasWriterProject: false } as WriterSummary);
       summary.complete();
-      expect(service.summaryResolved()).toBe(true);
-
-      // The sweep still runs afterwards (and is left in flight here) — it no longer gates resolution.
-      vi.runAllTimers();
-      expect(getProjects).toHaveBeenCalledTimes(1);
       expect(service.summaryResolved()).toBe(true);
     });
   });
