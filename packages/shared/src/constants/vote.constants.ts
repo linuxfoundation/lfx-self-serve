@@ -72,6 +72,13 @@ export const VOTE_RANKED_OUTCOME_EXPLANATIONS = {
   noWinner: 'No winner could be determined.',
 } as const;
 
+/** Shared lifecycle copy for ranked and Condorcet result surfaces (#6305). */
+export const VOTE_RANKED_STATUS_COPY = {
+  draft: { heading: 'Not open yet', message: 'Voting has not opened yet. Results will be available once voting begins.' },
+  finalizing: { heading: 'Finalizing results', message: 'Voting has ended. The final outcome will appear once the final totals are confirmed.' },
+  active: { heading: 'Voting in progress', message: 'The vote is currently in progress. Final results will be available once voting has ended.' },
+} as const;
+
 /**
  * Response header carrying the BFF-stamped create-completion time (epoch ms) on POST /api/votes (GH-2826);
  * the client echoes it verbatim as `create_completed_at` — the enable route's FGA tuple-propagation grace hint.

@@ -21,14 +21,14 @@
       <i class="fa-light fa-clock text-blue-700 mt-0.5 flex-shrink-0" aria-hidden="true"></i>
       <div class="flex min-w-0 flex-col gap-1 text-sm">
         @if (isDraft()) {
-          <p class="font-semibold text-gray-900">Not open yet</p>
-          <p class="text-slate-700">Voting has not opened yet. Results will be available once voting begins.</p>
+          <p class="font-semibold text-gray-900">{{ statusCopy.draft.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.draft.message }}</p>
         } @else if (isEnded()) {
-          <p class="font-semibold text-gray-900">Finalizing results</p>
-          <p class="text-slate-700">Voting has ended. The final outcome will appear once the final totals are confirmed.</p>
+          <p class="font-semibold text-gray-900">{{ statusCopy.finalizing.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.finalizing.message }}</p>
         } @else {
-          <p class="font-semibold text-gray-900">Voting in progress</p>
-          <p class="text-slate-700">The vote is currently in progress. Final results will be available once voting has ended.</p>
+          <p class="font-semibold text-gray-900">{{ statusCopy.active.heading }}</p>
+          <p class="text-slate-700">{{ statusCopy.active.message }}</p>
         }
       </div>
     </div>
@@ -156,45 +156,10 @@
   </div>
 
   @if (q.choiceDistributions.length > 0 && q.ranks.length > 0) {
-    <!-- PCC's Candidate Rank Summary, collapsed like the Condorcet IRV results' exact rank counts (#6305). -->
-    <details class="group rounded-lg border border-gray-200" [attr.data-testid]="isCreator() ? 'vote-results-ranked-rank-counts-' + q.questionId : null">
-      <summary
-        class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-        [attr.data-testid]="isCreator() ? 'vote-results-ranked-rank-counts-toggle-' + q.questionId : null">
-        View exact rank counts
-        <i class="fa-light fa-chevron-down ml-auto transition-transform group-open:rotate-180" aria-hidden="true"></i>
-      </summary>
-      <div
-        class="relative overflow-x-auto border-t border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
-        tabindex="0"
-        role="region"
-        aria-label="Exact rank counts">
-        <table class="w-full border-collapse text-sm">
-          <caption class="sr-only">
-            Number of voters who ranked each option at each position
-          </caption>
-          <thead>
-            <tr class="bg-gray-50">
-              <th scope="col" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Options</th>
-              @for (rank of q.ranks; track rank) {
-                <th scope="col" class="px-3 py-2 text-left font-medium text-gray-600">{{ rank | ordinal }}</th>
-              }
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of q.choiceDistributions; track row.choiceId) {
-              <tr class="border-t border-gray-100">
-                <th scope="row" class="sticky left-0 z-10 bg-white px-3 py-2 text-left font-semibold text-gray-900">
-                  <span class="block w-32 break-words whitespace-normal sm:w-40">{{ row.choiceText }}</span>
-                </th>
-                @for (rc of row.rankCounts; track rc.rank) {
-                  <td class="px-3 py-2 text-gray-700">{{ rc.count }}</td>
-                }
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </details>
+    <lfx-vote-rank-counts-table
+      [ranks]="q.ranks"
+      [rows]="rankCountRows()"
+      [detailsTestId]="isCreator() ? 'vote-results-ranked-rank-counts-' + q.questionId : null"
+      [toggleTestId]="isCreator() ? 'vote-results-ranked-rank-counts-toggle-' + q.questionId : null" />
   }
 </div>
