@@ -1112,8 +1112,6 @@ describe('MeetingsRedesignComponent', () => {
       await fixture.whenStable();
       (document.querySelector('[data-testid="meetings-home-filters-organized"] input') as HTMLInputElement).click();
       await fixture.whenStable();
-      (document.querySelector('[data-testid="meetings-home-filters-apply"] button') as HTMLButtonElement).click();
-      await fixture.whenStable();
     };
     const meetings = (): Meeting[] => [
       buildMeeting(0),
@@ -1328,6 +1326,20 @@ describe('MeetingsRedesignComponent', () => {
       expect(query(fixture, 'meetings-redesign-project-column')?.querySelector('[data-testid="meetings-calendar-actions-subscribe"]')).toBeTruthy();
     });
 
+    it('hides the calendar column while the project has no upcoming or past meetings', async () => {
+      const fixture = render();
+      projectUpcoming$.next([]);
+      await fixture.whenStable();
+
+      expect(query(fixture, 'meetings-home-empty-upcoming')).toBeTruthy();
+      expect(query(fixture, 'meetings-redesign-project-column')).toBeNull();
+
+      projectUpcoming$.next([buildMeeting(0)]);
+      await fixture.whenStable();
+
+      expect(query(fixture, 'meetings-redesign-project-column')).toBeTruthy();
+    });
+
     it('does not create the calendar, or load past pages for it, while its column is hidden', async () => {
       desktop = false;
       const fixture = render();
@@ -1377,7 +1389,7 @@ describe('MeetingsRedesignComponent', () => {
 
     it('opens the full calendar from Expand, named after the project', async () => {
       const fixture = render();
-      projectUpcoming$.next([]);
+      projectUpcoming$.next([buildMeeting(0)]);
       await fixture.whenStable();
 
       query(fixture, 'meetings-mini-calendar-expand')?.querySelector('button')?.click();
@@ -1391,7 +1403,7 @@ describe('MeetingsRedesignComponent', () => {
 
     it('opens the full calendar on the month the mini calendar shows, and closes it when the page goes', async () => {
       const fixture = render();
-      projectUpcoming$.next([]);
+      projectUpcoming$.next([buildMeeting(0)]);
       await fixture.whenStable();
       const mini = query(fixture, 'meetings-redesign-mini-calendar') as HTMLElement;
       const shown = mini.querySelector('[data-testid="meetings-mini-calendar-title"]')?.textContent?.trim();

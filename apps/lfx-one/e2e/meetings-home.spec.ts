@@ -31,7 +31,7 @@ async function applyMeetingTypeFilter(page: Page, type: string): Promise<void> {
   await expect(filtersDialog(page)).toBeVisible();
   await filtersDialog(page).getByRole('combobox', { name: 'Meeting type' }).click();
   await page.getByRole('option', { name: type, exact: true }).click();
-  await page.getByTestId('meetings-home-filters-apply').click();
+  await page.keyboard.press('Escape');
   await expect(filtersDialog(page)).toBeHidden();
 }
 
@@ -381,7 +381,7 @@ test.describe('Meetings home page', () => {
       await foundation.click();
       await expect(page.getByRole('option')).toHaveText(['All foundations', 'Alpha Foundation', 'Omega Foundation']);
       await page.getByRole('option', { name: 'Omega Foundation', exact: true }).click();
-      // Omega has no child projects, so the drafted Beta Project is cleared and Project hides.
+      // Omega has no child projects, so the picked Beta Project is cleared and Project hides.
       await expect(project).toHaveCount(0);
 
       await foundation.click();
@@ -391,7 +391,6 @@ test.describe('Meetings home page', () => {
       await expect(page.getByRole('option')).toHaveText(['All projects', 'Beta Project']);
       await page.keyboard.press('Escape');
 
-      await panel.getByTestId('meetings-home-filters-apply').click();
       await expect(page.getByTestId('meetings-home-filters-chips')).toContainText('Foundation: Alpha Foundation');
       await expect(rowTitles(page)).toHaveText([TITLES.next, TITLES.oneOff, TITLES.other]);
     });

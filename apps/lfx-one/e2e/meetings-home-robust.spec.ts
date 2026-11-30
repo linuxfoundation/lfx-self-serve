@@ -97,7 +97,7 @@ test.describe('Meetings home page - Robust Tests', () => {
   });
 
   test.describe('Overlays', () => {
-    test('Filters popover has every Upcoming control and a disabled Apply until the draft changes', async ({ page }) => {
+    test('Filters popover has every Upcoming control and no footer until a filter is applied', async ({ page }) => {
       await gotoMeetingsHome(page);
 
       await page.getByTestId('meetings-home-filters-button').click();
@@ -106,8 +106,7 @@ test.describe('Meetings home page - Robust Tests', () => {
         await expect(panel.getByTestId(`meetings-home-filters-${id}`)).toBeVisible();
       }
       await expect(panel.getByRole('switch')).toHaveCount(2);
-      await expect(panel.getByTestId('meetings-home-filters-apply').getByRole('button')).toBeDisabled();
-      await expect(panel.getByTestId('meetings-home-filters-reset')).toHaveCount(0);
+      await expect(panel.getByTestId('meetings-home-filters-footer')).toHaveCount(0);
     });
 
     test('Past Filters popover has only Project and Meeting type', async ({ page }) => {
