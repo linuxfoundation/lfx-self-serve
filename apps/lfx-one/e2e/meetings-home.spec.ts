@@ -92,7 +92,7 @@ test.describe('Meetings home page', () => {
       await expect(rowTitles(page)).toHaveText(UPCOMING_TITLES);
     });
 
-    test('Apply sets a filter chip, removing the chip clears it, and Reset Filters clears all', async ({ page }) => {
+    test('picking a filter sets a chip, removing the chip clears it, and Reset Filters clears all', async ({ page }) => {
       await gotoMeetingsHome(page);
 
       await applyMeetingTypeFilter(page, 'Technical');
