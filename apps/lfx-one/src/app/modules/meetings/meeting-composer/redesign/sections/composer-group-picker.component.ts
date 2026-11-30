@@ -58,10 +58,8 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   protected readonly showVotingFilter: Signal<boolean> = computed(() => this.selectedRows().some((row) => row.voting));
   protected readonly showRemoval: Signal<boolean> = computed(() => this.isPublicVisibility() && this.selectedRows().length > 0);
   protected readonly votingNote = `Select which voting statuses ${this.committeeLabelSingularLower} members must have to take part in this meeting. Only members with the selected voting statuses are invited.`;
-  protected readonly allVotingStatuses: Signal<boolean> = computed(() => {
-    const count = this.selectedVotingStatuses().length;
-    return count === 0 || count === this.votingStatusOptions.length;
-  });
+  /** No filter; a saved list of every status still drops members without one, so it is not All. */
+  protected readonly allVotingStatuses: Signal<boolean> = computed(() => this.selectedVotingStatuses().length === 0);
   protected readonly votingLabel: Signal<string> = computed(() =>
     this.allVotingStatuses()
       ? 'All'
@@ -97,9 +95,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
 
   protected onToggleVotingStatus(value: string): void {
     const current = this.votingStatusesControl.value ?? [];
-    const next = current.includes(value) ? current.filter((status) => status !== value) : [...current, value];
-    // Every status ticked reads as All, so it is stored as no filter, as All is.
-    this.votingStatusesControl.setValue(next.length === this.votingStatusOptions.length ? [] : next);
+    this.votingStatusesControl.setValue(current.includes(value) ? current.filter((status) => status !== value) : [...current, value]);
   }
 
   protected onPickRemoval(value: string): void {

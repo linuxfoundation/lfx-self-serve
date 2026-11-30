@@ -161,10 +161,9 @@ describe('ComposerGroupPickerComponent', () => {
 
     ['Alternate Voting Rep', 'Emeritus'].forEach((status) => click(`composer-group-voting-${status}`));
     await render();
-    expect(fixture.componentInstance['votingStatusesControl'].value).toEqual([]);
-    expect(el('composer-group-voting')?.textContent).toContain('Voting status: All');
+    expect(fixture.componentInstance['votingStatusesControl'].value).toHaveLength(4);
+    expect(el('composer-group-voting-all')?.getAttribute('aria-selected')).toBe('false');
 
-    click('composer-group-voting-Observer');
     click('composer-group-voting-all');
     await render();
     expect(fixture.componentInstance['votingStatusesControl'].value).toEqual([]);
