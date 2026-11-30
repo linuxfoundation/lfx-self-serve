@@ -290,7 +290,6 @@ describe('Org Lens roll-up routes', () => {
       'projects/:projectSlug',
       'roi',
       'people',
-      'contributions',
       'meetings',
       'groups',
     ]);
