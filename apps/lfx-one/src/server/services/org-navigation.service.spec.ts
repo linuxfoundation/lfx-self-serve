@@ -68,10 +68,10 @@ function cataloguePage(uids: string[], pageToken: string | null) {
 }
 
 beforeEach(() => {
-  getCompanyLogoUrl.mockReset().mockResolvedValue(null);
   // resetAllMocks, not clearAllMocks: a queued `mockResolvedValueOnce` survives the latter and would
   // be answered to the next test's first request.
   vi.resetAllMocks();
+  getCompanyLogoUrl.mockResolvedValue(null);
   delete process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED'];
   delete process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY'];
   isImpersonating.mockReturnValue(false);
@@ -526,6 +526,23 @@ describe('OrgNavigationService — all employee view company (#5845)', () => {
 
       expect(response.items).toEqual([]);
       expect(response.upstream_failed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not hold the list on a hung logo read: the qualified row is listed with no logo once the budget passes', async () => {
+    vi.useFakeTimers();
+    try {
+      resolveEmployeeView.mockResolvedValue(eligible);
+      getCompanyLogoUrl.mockReturnValue(new Promise(() => undefined));
+
+      const pending = new OrgNavigationService().getOrgItems(req, {});
+      await vi.advanceTimersByTimeAsync(5001);
+      const response = await pending;
+
+      expect(response.items).toEqual([expect.objectContaining({ uid: COMPANY_A, logoUrl: null, employeeView: true })]);
+      expect(response.upstream_failed).toBe(false);
     } finally {
       vi.useRealTimers();
     }

@@ -133,7 +133,7 @@ export class OrgEmployeeViewService {
   /** Shared by every instance: the read gate, identity controller, navigation service and slug resolver each construct their own service, and one page's calls must share a single lookup. */
   private static readonly cache = new Map<string, { expiresAt: number; outcome: Promise<EmployeeViewOutcome> }>();
 
-  /** Per process: a company's public logo by uid, so the selector row does not read the company record on every list call. Only answers are kept, never a failure. */
+  /** Per process: a company's public logo by uid, so the selector row does not read the company record on every list call. Only a confirmed answer is kept, never a failure or a missing document. */
   private static readonly logoCache = new Map<string, { expiresAt: number; logoUrl: string | null }>();
 
   /** Per process: the active member companies by domain, being loaded or loaded. Shared by every instance, like {@link cache}. */
@@ -196,7 +196,12 @@ export class OrgEmployeeViewService {
         { bearerToken }
       );
       const doc = (response?.resources ?? []).find((resource) => resource.id === orgUid || resource.id?.endsWith(`:${orgUid}`))?.data;
-      const logoUrl = doc?.logo_url?.trim() || null;
+      if (!doc) {
+        // No document is not "no logo": the read may be unavailable or filtered by authorization, so say so and do not keep it; the next call tries again.
+        logger.warning(req, OPERATION, 'The company logo read returned no company document; the row shows the placeholder', { org_uid: orgUid });
+        return null;
+      }
+      const logoUrl = doc.logo_url?.trim() || null;
       if (OrgEmployeeViewService.logoCache.size >= ORG_LENS_EMPLOYEE_VIEW_CACHE_MAX_ENTRIES) OrgEmployeeViewService.logoCache.clear();
       OrgEmployeeViewService.logoCache.set(orgUid, { expiresAt: Date.now() + ORG_LENS_EMPLOYEE_VIEW_CACHE_TTL_MS, logoUrl });
       return logoUrl;

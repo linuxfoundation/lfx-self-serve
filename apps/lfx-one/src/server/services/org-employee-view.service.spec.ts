@@ -802,6 +802,15 @@ describe('OrgEmployeeViewService.getCompanyLogoUrl', () => {
     await expect(other.svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
   });
 
+  it('does not keep an answer with no company document, so the next call tries again', async () => {
+    const { svc, proxy } = build();
+    proxy.proxyRequest.mockResolvedValueOnce({ resources: [] }).mockResolvedValueOnce(logoPage('https://logos.example/acme.png'));
+
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
+    expect(proxy.proxyRequest).toHaveBeenCalledTimes(2);
+  });
+
   it('never throws and never keeps a failed read, so the next call tries again', async () => {
     const { svc, proxy } = build();
     proxy.proxyRequest.mockRejectedValueOnce(new Error('query-service down')).mockResolvedValueOnce(logoPage('https://logos.example/acme.png'));
