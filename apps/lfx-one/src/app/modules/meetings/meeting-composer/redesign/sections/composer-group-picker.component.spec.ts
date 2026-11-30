@@ -156,7 +156,7 @@ describe('ComposerGroupPickerComponent', () => {
     click('composer-group-voting-Observer');
     await render();
     expect(el('composer-menu')).not.toBeNull();
-    expect(el('composer-group-voting')?.textContent).toContain('Voting status: Observer, Voting Rep');
+    expect(el('composer-group-voting')?.textContent).toContain('Voting status: Voting Rep, Observer');
     expect(committeesValue().find((committee) => committee.uid === TSC.uid)?.allowed_voting_statuses?.length).toBe(2);
 
     ['Alternate Voting Rep', 'Emeritus'].forEach((status) => click(`composer-group-voting-${status}`));

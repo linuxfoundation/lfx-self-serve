@@ -64,9 +64,8 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   protected readonly votingLabel: Signal<string> = computed(() =>
     this.allVotingStatuses()
       ? 'All'
-      : this.votingStatusOptions
-          .filter((status) => this.selectedVotingStatuses().includes(status.value))
-          .map((status) => status.label)
+      : this.selectedVotingStatuses()
+          .map((value) => this.votingStatusOptions.find((status) => status.value === value)?.label ?? value)
           .join(', ')
   );
   protected readonly removalOptions = this.cancelOnCommitteeRemovalOptions.map((option) =>
