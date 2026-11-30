@@ -4,7 +4,7 @@ description: Where to get help with Linux Foundation training, certification exa
 audience: [all]
 product_area: Trainings
 tags: [trainings, certifications, exams, vouchers, refunds, invoices, support, lf education, certificate name]
-last_updated: 2026-11-02
+last_updated: 2026-11-30
 intercom_collection: Trainings
 ---
 
@@ -15,7 +15,7 @@ LFX Self Serve shows your Linux Foundation training and certification purchases,
 1. Check the LF Education FAQ at [training.linuxfoundation.org/about/faqs](https://training.linuxfoundation.org/about/faqs/).
 2. If the FAQ doesn't answer your question, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
-Include your order ID when your question is about a purchase. You can find it on the **Transactions** tab (`/profile/transactions`).
+Include your order ID when your question is about a purchase. You can find it on the **Transactions** page in Account & Settings (`/account/transactions`).
 
 ## Questions the LF Education team handles
 

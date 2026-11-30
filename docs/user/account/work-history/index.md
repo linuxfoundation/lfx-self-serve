@@ -4,11 +4,11 @@ description: Manage your work history and see how your project affiliations and 
 audience: [all]
 product_area: Account
 tags: [account, work-history, affiliations, project-involvement, attribution, maintainer]
-last_updated: 2026-11-05
+last_updated: 2026-11-30
 intercom_collection: Account
 ---
 
-The **Work history & Affiliations** tab is where you record your employment history and review how your open-source contributions are attributed to companies. It has two sections — **Work history** and **Project Involvement** — and it is the tab that opens by default under the Profile & Account hub at `/profile/attributions`.
+The **Work history & Affiliations** page is where you record your employment history and review how your open-source contributions are attributed to companies. It has two sections, **Work history** and **Project Involvement**, and is part of **Account & Settings**, at `/account/work-history`.
 
 ## What you can do
 
@@ -20,12 +20,12 @@ The **Work history & Affiliations** tab is where you record your employment hist
 ## Open Work history & Affiliations
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
-3. You land on the **Work history & Affiliations** tab by default, or go directly to `/profile/attributions`.
+2. Select [**Account & Settings**](/account) in the Me card of the left navigation sidebar.
+3. Select **Work history & Affiliations**, under **Account**, or go directly to [`/account/work-history`](/account/work-history).
 
 ## Work history
 
-Your employment history determines which company your contributions are attributed to. Your work experience also populates the **Company** choices in the [Edit Profile drawer](../../profile/edit-profile/#set-your-company).
+Your employment history determines which company your contributions are attributed to. Your work experience also populates the **Company** choices on the **Personal information** page (see [Set your company](../../profile/edit-profile/#set-your-company)).
 
 Your entries appear in a table with **Company**, **Job Title**, and **Dates** columns.
 
@@ -54,7 +54,7 @@ This section shows your role and affiliation for each project you're involved in
 
 Only projects that LFX tracks appear here. Activity in a personal repository, or in a project LFX doesn't track, is not shown.
 
-Your contributions are attributed based on three inputs (see the **How affiliations work** dialog on the tab):
+Your contributions are attributed based on three inputs (see the **How affiliations work** dialog on the page):
 
 - **Verified identities** — your connected accounts (such as GitHub) and verified email addresses link activity to you.
 - **Work experience** — tells us which company you represented during each time period.
@@ -70,12 +70,12 @@ A project card can show a **Maintainer** or **Contributor** label. It comes from
 
 > **Note:** This label describes your involvement only. It does not grant any access to the project, and a **Contributor** label can't be changed to **Maintainer** here. Access to a project is granted by a project manager on the project's **Permissions** page. See [Permissions](../../permissions/).
 
-If you haven't connected any identities or added work experience yet, the section shows _No project affiliations yet_. Once you have connected an identity, even one you haven't verified yet, or added work experience, it shows _No project contributions found_ until LFX finds contributions to a tracked project. Only verified identities are used to find your contributions, so if you see this message, check that the accounts you contribute with are verified on the [Identities](../identities/) tab. Both messages show buttons to **Verify identities** and **Add work experience**.
+If you haven't connected any identities or added work experience yet, the section shows _No project affiliations yet_. Once you have connected an identity, even one you haven't verified yet, or added work experience, it shows _No project contributions found_ until LFX finds contributions to a tracked project. Only verified identities are used to find your contributions, so if you see this message, check that the accounts you contribute with are verified on the [Identities](../identities/) page. Both messages show buttons to **Verify identities** and **Add work experience**.
 
 ## Related
 
-- [Account overview](../) — all account areas and navigation
+- [Account & Settings overview](../) — all account pages and navigation
 - [Identities](../identities/) — verified identities feed contribution attribution
-- [Edit your profile](../../profile/edit-profile/#set-your-company) — the Company field is populated from your work history
-- [Account FAQ](../faq/) — short answers about affiliations and account areas
+- [Edit your profile](../../profile/edit-profile/#set-your-company) — the Company field on **Personal information** is populated from your work history
+- [Account FAQ](../faq/) — short answers about affiliations and account pages
 - [Permissions](../../permissions/) — how access to a project is actually granted
