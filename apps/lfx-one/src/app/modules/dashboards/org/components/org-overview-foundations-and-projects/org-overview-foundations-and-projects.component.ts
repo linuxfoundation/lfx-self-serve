@@ -51,6 +51,12 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   /** The Memberships page is hidden in the all employee view (epic #5845), so its link is not rendered there. */
   protected readonly showMembershipsLink: Signal<boolean> = computed(() => !this.viewMode.isEmployeeView());
 
+  /** The all employee view shows Board member and Committee member columns (yes or no) in place of the role, voting and governance columns. */
+  protected readonly employeeView: Signal<boolean> = this.viewMode.isEmployeeView;
+
+  /** Columns of the foundations table, for the detail row's colspan. */
+  protected readonly columnCount: Signal<number> = computed(() => (this.viewMode.isEmployeeView() ? 3 : 4));
+
   protected readonly commitsDefinition = ORG_COMMITS_DEFINITION;
   protected readonly maintainerRolesLabel = ORG_LF_MAINTAINER_ROLES_LABEL;
   protected readonly maintainerRolesDefinition = ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION;

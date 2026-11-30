@@ -19,6 +19,7 @@ const row = (rowKind: OrgLensFoundationRow['rowKind'] = 'member'): OrgLensFounda
   membershipTierDisplayName: null,
   projectCount: 2,
   badges: { orgRole: 'Member', votingStatus: 'Voting', governanceParticipation: 'Active', governanceAttendancePct: 0.5 },
+  governanceSeats: { boardMember: true, committeeMember: false },
   projects: [],
 });
 
@@ -83,5 +84,38 @@ describe('FoundationRowComponent navigation', () => {
     tr.click();
 
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('FoundationRowComponent all employee view columns', () => {
+  const render = async (employeeView: boolean, seats: OrgLensFoundationRow['governanceSeats']): Promise<HTMLElement> => {
+    TestBed.configureTestingModule({
+      imports: [FoundationRowComponent],
+      providers: [provideRouter([]), { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } }],
+    });
+    const fixture = TestBed.createComponent(FoundationRowComponent);
+    fixture.componentRef.setInput('row', { ...row('member'), governanceSeats: seats });
+    fixture.componentRef.setInput('employeeView', employeeView);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  };
+  const text = (host: HTMLElement, suffix: string): string | undefined => host.querySelector(`[data-testid$="-${suffix}"]`)?.textContent?.trim();
+
+  it('shows Board member and Committee member as Yes or No, and no role, voting or governance badges', async () => {
+    const host = await render(true, { boardMember: true, committeeMember: false });
+
+    expect(text(host, 'board-member')).toBe('Yes');
+    expect(text(host, 'committee-member')).toBe('No');
+    expect(host.querySelector('[data-testid$="-badge-orgRole"]')).toBeNull();
+    expect(host.querySelector('[data-testid$="-badge-votingStatus"]')).toBeNull();
+    expect(host.querySelector('[data-testid$="-badge-governanceParticipation"]')).toBeNull();
+  });
+
+  it('keeps the role, voting and governance badges outside the all employee view', async () => {
+    const host = await render(false, { boardMember: true, committeeMember: true });
+
+    expect(host.querySelector('[data-testid$="-badge-orgRole"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid$="-board-member"]')).toBeNull();
   });
 });
