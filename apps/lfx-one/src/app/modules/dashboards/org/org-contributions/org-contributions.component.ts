@@ -753,7 +753,7 @@ export class OrgContributionsComponent {
       teamMembers !== query.teamMembers ||
       orgScope !== query.orgScope ||
       company !== this.company() ||
-      (this.isRollUp() && company !== (pickedCompany ?? ''))
+      (this.isRollUp() && (pickedCompany ?? '') !== this.pickedCompany())
     ) {
       return;
     }

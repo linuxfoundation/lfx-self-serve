@@ -1198,6 +1198,19 @@ describe('OrgContributionsComponent family roll-up (#6368)', () => {
       expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ company: null }) }));
     });
 
+    it('clears an unavailable foundation from a deep link whose company is outside the roll-up', async () => {
+      const { fixture } = await render(null, {
+        rollUp: true,
+        response: ROLL_UP_RESPONSE,
+        queryParams: { company: '0014100000GoneAAAA', foundation: 'f-gone' },
+      });
+      await pastDebounce(fixture);
+
+      const { company, foundation } = fixture.componentInstance['filterForm'].controls;
+      expect(company.value).toBe('');
+      expect(foundation.value).toBe('');
+    });
+
     it('writes a picked company to the URL, and Clear filters resets it', async () => {
       const { fixture, navigate, getContributions } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE });
       const el = fixture.nativeElement as HTMLElement;
