@@ -4,6 +4,7 @@
 import { PollType, VoteVoterStatus } from '../enums/poll.enum';
 import type {
   VoteCommentAnonymityReason,
+  VoteMajorityRuleOption,
   VoteMethodOption,
   VoteDetailTab,
   VoteDetailTabOption,
@@ -248,13 +249,19 @@ export const VOTE_METHOD_LABELS: Record<PollType, string> = {
   [PollType.MEEK_STV]: 'Meek STV',
 };
 
-/** Voting methods offered when creating a vote (#2921, #2936) — read by the Create Vote dropdown and the form's Voting Method select. */
+/** Voting methods offered when creating a vote (#2921, #2936, #6303) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
   {
     label: 'Plurality',
     value: PollType.GENERIC,
     icon: 'fa-light fa-check-to-slot',
     description: 'Voters pick from the options; the option with the most votes wins.',
+  },
+  {
+    label: 'Majority',
+    value: PollType.MAJORITY,
+    icon: 'fa-light fa-percent',
+    description: 'Voters pick one option. An option wins only if it reaches the winning threshold, and the vote only counts if enough voters take part.',
   },
   {
     label: 'Instant Runoff',
@@ -270,6 +277,35 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
     description: 'Voters rank the options. The winner beats every other option head-to-head; if none does, instant-runoff elimination decides.',
   },
 ];
+
+/** Majority Quorum presets (#6303) — mirror PCC's `QUORUM_OPTIONS`; `null` is None and `'custom'` reveals a number input. */
+export const VOTE_QUORUM_OPTIONS: VoteMajorityRuleOption[] = [
+  { label: 'None', value: null },
+  { label: '25%', value: 25 },
+  { label: '50%', value: 50 },
+  { label: '75%', value: 75 },
+  { label: 'Custom', value: 'custom' },
+];
+
+/** Majority Winning Threshold presets (#6303) — mirror PCC's `WINNING_THRESHOLD_OPTIONS`; `null` means the leader wins (plurality). */
+export const VOTE_WINNING_THRESHOLD_OPTIONS: VoteMajorityRuleOption[] = [
+  { label: 'None (plurality)', value: null },
+  { label: '50%', value: 50 },
+  { label: '75%', value: 75 },
+  { label: 'Custom', value: 'custom' },
+];
+
+/** A new Majority vote starts with no quorum, like PCC (#6303). */
+export const VOTE_MAJORITY_DEFAULT_QUORUM = null;
+
+/** A new Majority vote starts with a 50% winning threshold, like PCC (#6303). */
+export const VOTE_MAJORITY_DEFAULT_THRESHOLD = 50;
+
+/** Smallest custom quorum or winning threshold ITX accepts (#6303). */
+export const VOTE_MAJORITY_PERCENT_MIN = 1;
+
+/** Largest custom quorum or winning threshold ITX accepts (#6303). */
+export const VOTE_MAJORITY_PERCENT_MAX = 100;
 
 /** Fewest eligible voters a Condorcet IRV vote can be opened with — matches PCC's `minMembersValidator`. */
 export const VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS = 3;

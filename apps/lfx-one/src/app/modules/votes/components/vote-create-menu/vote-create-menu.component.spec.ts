@@ -90,7 +90,7 @@ describe('VoteCreateMenuComponent', () => {
       expect(menuItems()).toHaveLength(1);
       expect(menuItems()[0].label).toBe('Vote type');
       expect(rows().map((row) => row.testId)).toEqual(VOTE_METHOD_OPTIONS.map((option) => `vote-create-method-${option.value}`));
-      expect(rows().map((row) => row.label)).toEqual(['Plurality vote', 'Instant Runoff', 'Condorcet IRV']);
+      expect(rows().map((row) => row.label)).toEqual(['Plurality vote', 'Majority vote', 'Instant Runoff', 'Condorcet IRV']);
     });
 
     it('shares each method’s description and icon with the form’s Voting Method select', async () => {
@@ -102,7 +102,7 @@ describe('VoteCreateMenuComponent', () => {
 
     it('emits every available voting method', async () => {
       await mount();
-      const methods = [PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE, PollType.GENERIC];
+      const methods = [PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE, PollType.MAJORITY, PollType.GENERIC];
 
       methods.forEach((method) => rowFor(method).command!({}));
 
@@ -184,6 +184,7 @@ describe('VoteCreateMenuComponent', () => {
     it.each([
       ['Condorcet', PollType.CONDORCET_IRV],
       ['Instant Runoff', PollType.INSTANT_RUNOFF_VOTE],
+      ['Majority', PollType.MAJORITY],
     ])('enables %s without coming-soon copy and activates it with a click', async (_name, pollType) => {
       await mount([provideNoopAnimations()]);
       const panel = await openPanel();

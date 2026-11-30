@@ -112,6 +112,32 @@ describe('VoteDetailFactsComponent', () => {
     expect(value('method')).toBe('Majority vote');
   });
 
+  describe('Majority rules (#6303)', () => {
+    it('lists the quorum and winning threshold right after the method', () => {
+      render(makeVote({ poll_type: PollType.MAJORITY, quorum_percentage: 60, winning_threshold_percentage: 50 }));
+
+      expect(rowIds().slice(0, 5)).toEqual(['created', 'group', 'method', 'quorum', 'threshold']);
+      expect(label('quorum')).toBe('Quorum');
+      expect(value('quorum')).toBe('60%');
+      expect(label('threshold')).toBe('Winning threshold');
+      expect(value('threshold')).toBe('50%');
+    });
+
+    it('reads unset rules as no quorum and plurality', () => {
+      render(makeVote({ poll_type: PollType.MAJORITY }));
+
+      expect(value('quorum')).toBe('No quorum');
+      expect(value('threshold')).toBe('None (plurality)');
+    });
+
+    it.each([PollType.GENERIC, PollType.INSTANT_RUNOFF_VOTE])('shows no rule rows for %s', (pollType) => {
+      render(makeVote({ poll_type: pollType, quorum_percentage: 50 }));
+
+      expect(exists('quorum')).toBe(false);
+      expect(exists('threshold')).toBe(false);
+    });
+  });
+
   describe('counts (#5022)', () => {
     const question = (n: number) => ({ question_id: `question-${n}`, prompt: `Synthetic question ${n}?`, type: 'single_choice', choices: [] });
     const prompt = (n: number) => ({ prompt_id: `prompt-${n}`, prompt: `Synthetic prompt ${n}?` });

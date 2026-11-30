@@ -18,7 +18,8 @@ import {
 } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
 import { CommitteeReference, VoteReviewCommentPrompt, VoteReviewQuestion } from '@lfx-one/shared/interfaces';
-import { combineDateTime, formatVoteDeadline, getLongTimezoneName, isNonBlankCommentPrompt, isRankedPollType } from '@lfx-one/shared/utils';
+import { combineDateTime, formatMajorityRule, formatVoteDeadline, getLongTimezoneName, isNonBlankCommentPrompt, isRankedPollType } from '@lfx-one/shared/utils';
+import { parseMajorityPercent } from '@lfx-one/shared/validators';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { TooltipModule } from 'primeng/tooltip';
 import { filter, switchMap } from 'rxjs';
@@ -53,6 +54,10 @@ export class VoteReviewComponent {
   public readonly eligibleParticipantsLabel: Signal<string> = this.initEligibleParticipantsLabel();
   private readonly pollType: Signal<PollType> = this.initPollType();
   public readonly methodLabel: Signal<string> = this.initMethodLabel();
+  /** Majority votes (#6303) list their Quorum and Winning Threshold under the method. */
+  public readonly isMajority: Signal<boolean> = computed(() => this.pollType() === PollType.MAJORITY);
+  public readonly quorumLabel: Signal<string> = this.initMajorityRuleLabel('quorum_percentage', 'quorum');
+  public readonly thresholdLabel: Signal<string> = this.initMajorityRuleLabel('winning_threshold_percentage', 'threshold');
   private readonly closeInstant: Signal<string> = this.initCloseInstant();
   public readonly closeDate: Signal<string> = this.initCloseDate();
   public readonly closeTimezoneName: Signal<string> = this.initCloseTimezoneName();
@@ -71,8 +76,10 @@ export class VoteReviewComponent {
     if (isRankedPollType(this.pollType())) {
       return 'Ranked';
     }
-    const option = this.responseTypeOptions.find((opt) => opt.value === value);
-    return option ? option.label : value;
+    // Majority questions are always sent as single choice (#6303), whatever a PCC-created draft stored.
+    const responseType = this.pollType() === PollType.MAJORITY ? 'single' : value;
+    const option = this.responseTypeOptions.find((opt) => opt.value === responseType);
+    return option ? option.label : responseType;
   }
 
   // Private initializer functions
@@ -134,6 +141,16 @@ export class VoteReviewComponent {
     return computed(() => {
       const pollType = this.pollType();
       return VOTE_METHOD_OPTIONS.find((option) => option.value === pollType)?.label ?? VOTE_METHOD_LABELS[pollType] ?? pollType;
+    });
+  }
+
+  /** A rule's resolved value, as `resolveMajorityRules` sends it: a preset, a valid Custom number, or not set. */
+  private initMajorityRuleLabel(control: 'quorum_percentage' | 'winning_threshold_percentage', kind: 'quorum' | 'threshold'): Signal<string> {
+    return computed(() => {
+      this.formValue();
+      const choice = this.form().get(control)?.value;
+      const value = choice === 'custom' ? parseMajorityPercent(this.form().get(`${control}_custom`)?.value) : (choice as number | null);
+      return formatMajorityRule(value, kind);
     });
   }
 

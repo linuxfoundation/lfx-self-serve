@@ -57,6 +57,7 @@ describe('VoteQuestionComponent — ranked methods (#2921)', () => {
 
     expect(element('vote-response-type-select-0')).not.toBeNull();
     expect(element('vote-ranked-note-0')).toBeNull();
+    expect(element('vote-question-single-choice-note-0')).toBeNull();
   });
 
   it.each([PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE])('replaces Response Type with the ranking note for %s', async (pollType) => {
@@ -64,6 +65,14 @@ describe('VoteQuestionComponent — ranked methods (#2921)', () => {
 
     expect(element('vote-response-type-select-0')).toBeNull();
     expect(element('vote-ranked-note-0')?.textContent?.trim()).toBe('Voters rank these options in order of preference.');
+  });
+
+  it('replaces Response Type with the single-choice note for Majority (#6303)', async () => {
+    await render(PollType.MAJORITY);
+
+    expect(element('vote-response-type-select-0')).toBeNull();
+    expect(element('vote-ranked-note-0')).toBeNull();
+    expect(element('vote-question-single-choice-note-0')?.textContent?.trim()).toBe('Voters pick one option for each question.');
   });
 
   it('follows a method change made in Step 1', async () => {

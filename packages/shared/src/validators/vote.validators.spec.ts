@@ -4,7 +4,8 @@
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
+import { PollType } from '../enums/poll.enum';
+import { majorityRulesValidator, parseMajorityPercent, voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
 
 // The validator reads close_date/close_time/timezone off a FormGroup-shaped object via
 // `.get(name)?.value` — a minimal stub covers it (same pattern as newsletter.validators.spec.ts).
@@ -107,5 +108,89 @@ describe('voteExtendDeadlineValidator', () => {
     expect(validateExtend({ close_date: null, close_time: '11:59 PM', timezone: 'UTC' })).toBeNull();
     expect(validateExtend({ close_date: new Date(2026, 7, 20), close_time: '', timezone: 'UTC' })).toBeNull();
     expect(validateExtend({ close_date: new Date(2026, 7, 20), close_time: '11:59 PM', timezone: '' })).toBeNull();
+  });
+});
+
+describe('majorityRulesValidator (#6303)', () => {
+  type RulesValue = {
+    poll_type?: PollType;
+    quorum_percentage?: number | 'custom' | null;
+    quorum_percentage_custom?: unknown;
+    winning_threshold_percentage?: number | 'custom' | null;
+    winning_threshold_percentage_custom?: unknown;
+  };
+  const rulesGroup = (value: RulesValue): AbstractControl =>
+    ({ get: (name: string) => ({ value: (value as Record<string, unknown>)[name] }) }) as AbstractControl;
+  const validateRules = (value: RulesValue): ValidationErrors | null => majorityRulesValidator()(rulesGroup(value));
+  const majority = (overrides: RulesValue = {}): RulesValue => ({
+    poll_type: PollType.MAJORITY,
+    quorum_percentage: null,
+    quorum_percentage_custom: null,
+    winning_threshold_percentage: 50,
+    winning_threshold_percentage_custom: null,
+    ...overrides,
+  });
+
+  it('ignores a non-Majority vote even with an invalid custom value', () => {
+    expect(validateRules(majority({ poll_type: PollType.GENERIC, quorum_percentage: 'custom', quorum_percentage_custom: 0 }))).toBeNull();
+  });
+
+  it.each([
+    [null, null],
+    [25, 50],
+    [75, 75],
+    [50, null],
+  ])('accepts presets (quorum %s, threshold %s)', (quorum, threshold) => {
+    expect(validateRules(majority({ quorum_percentage: quorum, winning_threshold_percentage: threshold }))).toBeNull();
+  });
+
+  it.each([0, 101, 50.5, null, '', 'abc'])('flags a custom quorum of %j', (custom) => {
+    expect(validateRules(majority({ quorum_percentage: 'custom', quorum_percentage_custom: custom }))).toEqual({ majorityRules: { quorum: true } });
+  });
+
+  it.each([0, 101, 50.5, null])('flags a custom threshold of %j', (custom) => {
+    expect(validateRules(majority({ winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: custom }))).toEqual({
+      majorityRules: { threshold: true },
+    });
+  });
+
+  it('flags both rules together', () => {
+    expect(
+      validateRules(
+        majority({ quorum_percentage: 'custom', quorum_percentage_custom: 0, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 101 })
+      )
+    ).toEqual({ majorityRules: { quorum: true, threshold: true } });
+  });
+
+  it.each([1, 100, '60'])('accepts a custom value of %j', (custom) => {
+    expect(
+      validateRules(
+        majority({
+          quorum_percentage: 'custom',
+          quorum_percentage_custom: custom,
+          winning_threshold_percentage: 'custom',
+          winning_threshold_percentage_custom: custom,
+        })
+      )
+    ).toBeNull();
+  });
+});
+
+describe('parseMajorityPercent (#6303)', () => {
+  it.each([
+    [1, 1],
+    [100, 100],
+    [60, 60],
+    ['66', 66],
+    [0, null],
+    [101, null],
+    [50.5, null],
+    ['', null],
+    [' ', null],
+    [null, null],
+    [undefined, null],
+    [Number.NaN, null],
+  ])('%j -> %j', (value, expected) => {
+    expect(parseMajorityPercent(value)).toBe(expected);
   });
 });

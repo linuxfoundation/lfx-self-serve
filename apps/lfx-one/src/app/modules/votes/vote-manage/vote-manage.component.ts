@@ -17,6 +17,8 @@ import {
   VOTE_DEFAULT_CLOSE_TIME,
   VOTE_DEFAULT_ELIGIBLE_PARTICIPANTS,
   VOTE_LABEL,
+  VOTE_MAJORITY_DEFAULT_QUORUM,
+  VOTE_MAJORITY_DEFAULT_THRESHOLD,
   VOTE_QUESTION_MIN_LENGTH,
   VOTE_TITLE_MAX_LENGTH,
   VOTE_TOTAL_STEPS,
@@ -30,6 +32,7 @@ import {
   VoteBasicsDefaults,
   VoteEligibleVoterCountState,
   VoteFormValue,
+  VoteMajorityRuleChoice,
 } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import {
@@ -48,6 +51,7 @@ import {
   parseVoteMethodParam,
 } from '@lfx-one/shared/utils';
 import {
+  majorityRulesValidator,
   maxCodePointsValidator,
   trimmedMinLength,
   trimmedRequired,
@@ -624,6 +628,10 @@ export class VoteManageComponent {
       timezone: formValue.timezone,
       allow_abstain: formValue.allow_abstain,
       allow_vote_change: formValue.allow_vote_change,
+      quorum_percentage: formValue.quorum_percentage,
+      quorum_percentage_custom: formValue.quorum_percentage_custom,
+      winning_threshold_percentage: formValue.winning_threshold_percentage,
+      winning_threshold_percentage_custom: formValue.winning_threshold_percentage_custom,
     });
 
     // Rebuild questions FormArray (Step 2)
@@ -682,6 +690,11 @@ export class VoteManageComponent {
         timezone: new FormControl<string>(timezone, { nonNullable: true, validators: [Validators.required] }),
         allow_abstain: new FormControl<boolean>(false, { nonNullable: true }),
         allow_vote_change: new FormControl<boolean>(true, { nonNullable: true }),
+        // Majority rules (#6303) — PCC's create defaults; sent only when poll_type is Majority, checked by majorityRulesValidator.
+        quorum_percentage: new FormControl<VoteMajorityRuleChoice>(VOTE_MAJORITY_DEFAULT_QUORUM),
+        quorum_percentage_custom: new FormControl<number | null>(null),
+        winning_threshold_percentage: new FormControl<VoteMajorityRuleChoice>(VOTE_MAJORITY_DEFAULT_THRESHOLD),
+        winning_threshold_percentage_custom: new FormControl<number | null>(null),
 
         // Step 2: Vote Questions (array of questions)
         questions: new FormArray([this.createQuestionFormGroup()], [Validators.minLength(1)]),
@@ -689,7 +702,7 @@ export class VoteManageComponent {
         // Step 2: Comment Questions (array of optional comment prompts)
         commentPrompts: new FormArray([]),
       },
-      { validators: voteDeadlineValidator() }
+      { validators: [voteDeadlineValidator(), majorityRulesValidator()] }
     );
   }
 
@@ -1041,9 +1054,19 @@ export class VoteManageComponent {
         // Gate on every group-level error voteDeadlineValidator can set — a spring-forward gap wall time
         // (nonexistentWallTime) must block Next just like a past deadline (futureDateTime) does.
         const deadlineValid = !form.errors?.['futureDateTime'] && !form.errors?.['nonexistentWallTime'];
+        // Group-level majorityRulesValidator (#6303): a Custom quorum or threshold must be a whole number from 1 to 100.
+        const majorityRulesValid = !form.errors?.['majorityRules'];
         const minVotersValid = this.meetsVoterMinimum();
         return (
-          titleValid && committeeValid && eligibleParticipantsValid && closeDateValid && closeTimeValid && timezoneValid && deadlineValid && minVotersValid
+          titleValid &&
+          committeeValid &&
+          eligibleParticipantsValid &&
+          closeDateValid &&
+          closeTimeValid &&
+          timezoneValid &&
+          deadlineValid &&
+          majorityRulesValid &&
+          minVotersValid
         );
       }
       case 2: {

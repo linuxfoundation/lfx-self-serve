@@ -86,6 +86,7 @@ import {
   votePresenterPath,
   buildVoteAnswerSummary,
   buildVoteBasicsDefaults,
+  formatMajorityRule,
   getDefaultVoteCloseDate,
 } from './vote.utils';
 
@@ -102,6 +103,10 @@ function formValue(overrides: Partial<VoteFormValue> = {}): VoteFormValue {
     timezone: 'UTC',
     allow_abstain: false,
     allow_vote_change: true,
+    quorum_percentage: null,
+    quorum_percentage_custom: null,
+    winning_threshold_percentage: 50,
+    winning_threshold_percentage_custom: null,
     questions: [{ question: 'Who should join?', response_type: 'single', options: ['Alice', 'Bob'] }],
     commentPrompts: [],
     ...overrides,
@@ -485,6 +490,7 @@ describe('parseVoteMethodParam (#2921)', () => {
     ['generic', PollType.GENERIC],
     ['condorcet_irv', PollType.CONDORCET_IRV],
     ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
+    ['majority', PollType.MAJORITY],
     ['meek_stv', PollType.GENERIC],
     ['bogus', PollType.GENERIC],
     [null, PollType.GENERIC],
@@ -508,6 +514,37 @@ describe('mapVoteToFormValue', () => {
 
   it('round-trips allow_abstain: true into the form value', () => {
     expect(mapVoteToFormValue(vote({ allow_abstain: true })).allow_abstain).toBe(true);
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it.each([
+      [
+        'presets',
+        { quorum_percentage: 50, winning_threshold_percentage: 75 },
+        { quorum_percentage: 50, quorum_percentage_custom: null, winning_threshold_percentage: 75, winning_threshold_percentage_custom: null },
+      ],
+      [
+        'custom values',
+        { quorum_percentage: 60, winning_threshold_percentage: 66 },
+        { quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 },
+      ],
+      [
+        'absent rules as None',
+        {},
+        { quorum_percentage: null, quorum_percentage_custom: null, winning_threshold_percentage: null, winning_threshold_percentage_custom: null },
+      ],
+    ] as const)('hydrates %s on a Majority vote', (_label, rules, expected) => {
+      expect(mapVoteToFormValue(vote({ poll_type: PollType.MAJORITY, ...rules }))).toMatchObject(expected);
+    });
+
+    it('gives a non-Majority vote the create defaults (no quorum, 50% threshold)', () => {
+      expect(mapVoteToFormValue(vote({ poll_type: PollType.GENERIC, quorum_percentage: 60 }))).toMatchObject({
+        quorum_percentage: null,
+        quorum_percentage_custom: null,
+        winning_threshold_percentage: 50,
+        winning_threshold_percentage_custom: null,
+      });
+    });
   });
 
   it('hydrates poll_type, defaulting to plurality when the vote has none (#2921)', () => {
@@ -621,16 +658,23 @@ describe('mapVoteToCloneFormValue', () => {
     expect(form.title).toBe('Copy of Board election');
   });
 
-  it.each(['2025-06-01T00:00:00Z', '2025-04-01T00:00:00Z'])(
-    'maps a majority clone to plurality for deadline %s without changing the source method',
-    (endTime) => {
-      const source = vote({ poll_type: PollType.MAJORITY, end_time: endTime });
+  it.each(['2025-06-01T00:00:00Z', '2025-04-01T00:00:00Z'])('keeps a majority clone as Majority with its rules for deadline %s (#6303)', (endTime) => {
+    const source = vote({ poll_type: PollType.MAJORITY, end_time: endTime, quorum_percentage: 60, winning_threshold_percentage: 75 });
+    const form = mapVoteToCloneFormValue(source, NOW);
 
-      expect(mapVoteToCloneFormValue(source, NOW).poll_type).toBe(PollType.GENERIC);
-      expect(mapVoteToFormValue(source).poll_type).toBe(PollType.MAJORITY);
-      expect(source.poll_type).toBe(PollType.MAJORITY);
-    }
-  );
+    expect(form.poll_type).toBe(PollType.MAJORITY);
+    expect(form).toMatchObject({
+      quorum_percentage: 'custom',
+      quorum_percentage_custom: 60,
+      winning_threshold_percentage: 75,
+      winning_threshold_percentage_custom: null,
+    });
+    expect(buildCreateVoteRequest(form, 'project-uid')).toMatchObject({
+      poll_type: PollType.MAJORITY,
+      quorum_percentage: 60,
+      winning_threshold_percentage: 75,
+    });
+  });
 
   it('carries the source vote allow_vote_change: false into the clone', () => {
     expect(mapVoteToCloneFormValue(vote({ allow_vote_change: false }), NOW).allow_vote_change).toBe(false);
@@ -3169,6 +3213,19 @@ describe('computeParticipationSegments', () => {
   });
 });
 
+describe('formatMajorityRule (#6303)', () => {
+  it.each([
+    [50, 'quorum', '50%'],
+    [60, 'threshold', '60%'],
+    [null, 'quorum', 'No quorum'],
+    [undefined, 'quorum', 'No quorum'],
+    [null, 'threshold', 'None (plurality)'],
+    [undefined, 'threshold', 'None (plurality)'],
+  ] as const)('%s (%s) -> %s', (value, kind, expected) => {
+    expect(formatMajorityRule(value, kind)).toBe(expected);
+  });
+});
+
 describe('rankedAnswerChoices', () => {
   it('prefers nonempty ranked choices and sorts without mutating their recorded array', () => {
     const ranked: UserChoice[] = [
@@ -3216,5 +3273,64 @@ describe('rankedAnswerChoices', () => {
 
   it('returns no preferences when neither answer array is populated', () => {
     expect(rankedAnswerChoices({ question_id: 'q1', prompt: 'Rank candidates', type: 'multiple_choice' })).toEqual([]);
+  });
+});
+
+describe('Majority request rules (#6303)', () => {
+  const majority = (overrides: Partial<VoteFormValue> = {}): VoteFormValue => formValue({ poll_type: PollType.MAJORITY, ...overrides });
+  const builders = [
+    ['buildCreateVoteRequest', buildCreateVoteRequest],
+    ['buildDraftVoteRequest', buildDraftVoteRequest],
+    ['buildUpdateVoteRequest', buildUpdateVoteRequest],
+    ['buildDraftUpdateVoteRequest', buildDraftUpdateVoteRequest],
+  ] as const;
+
+  it.each(builders)('%s sends preset rules for a Majority vote', (_name, build) => {
+    const request = build(majority({ quorum_percentage: 25, winning_threshold_percentage: 75 }), 'project-uid');
+    expect(request.quorum_percentage).toBe(25);
+    expect(request.winning_threshold_percentage).toBe(75);
+  });
+
+  it.each(builders)('%s resolves Custom to the typed number', (_name, build) => {
+    const request = build(
+      majority({ quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 }),
+      'project-uid'
+    );
+    expect(request).toMatchObject({ quorum_percentage: 60, winning_threshold_percentage: 66 });
+  });
+
+  it.each(builders)('%s omits a rule set to None', (_name, build) => {
+    const request = build(majority({ quorum_percentage: null, winning_threshold_percentage: null }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request).not.toHaveProperty('winning_threshold_percentage');
+  });
+
+  it.each(builders)('%s omits an invalid custom number', (_name, build) => {
+    const request = build(majority({ quorum_percentage: 'custom', quorum_percentage_custom: 0 }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request.winning_threshold_percentage).toBe(50);
+  });
+
+  it.each(builders)('%s never sends rules for a non-Majority vote', (_name, build) => {
+    const request = build(formValue({ poll_type: PollType.GENERIC, quorum_percentage: 50, winning_threshold_percentage: 75 }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request).not.toHaveProperty('winning_threshold_percentage');
+  });
+
+  it('update builders resend the rules and still never send poll_type', () => {
+    const value = majority({ quorum_percentage: 50, winning_threshold_percentage: 50 });
+    for (const request of [buildUpdateVoteRequest(value, 'project-uid'), buildDraftUpdateVoteRequest(value, 'project-uid')]) {
+      expect(request).toMatchObject({ quorum_percentage: 50, winning_threshold_percentage: 50 });
+      expect(request).not.toHaveProperty('poll_type');
+    }
+  });
+
+  it('sends every Majority question as single_choice, even one marked multiple', () => {
+    const request = buildCreateVoteRequest(majority({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid');
+    expect(request.poll_questions?.[0]?.type).toBe('single_choice');
+    expect(
+      buildCreateVoteRequest(formValue({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid')
+        .poll_questions?.[0]?.type
+    ).toBe('multiple_choice');
   });
 });

@@ -3,6 +3,8 @@
 
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
+import { VOTE_MAJORITY_PERCENT_MAX, VOTE_MAJORITY_PERCENT_MIN } from '../constants/vote.constants';
+import { PollType } from '../enums/poll.enum';
 import type { CommitteeReference } from '../interfaces/committee.interface';
 import { combineDateTime, wallTimeExistsInTimezone } from '../utils/date-time.utils';
 
@@ -120,6 +122,39 @@ export function voteDeadlineValidator(): ValidatorFn {
     }
 
     return null;
+  };
+}
+
+/**
+ * Reads a custom Majority quorum or threshold (#6303) as a whole percentage ITX accepts.
+ * @param value - Raw control value (a number from a number input, or a numeric string)
+ * @returns The integer from {@link VOTE_MAJORITY_PERCENT_MIN} to {@link VOTE_MAJORITY_PERCENT_MAX}, otherwise `null`
+ */
+export function parseMajorityPercent(value: unknown): number | null {
+  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof parsed !== 'number' || !Number.isInteger(parsed)) return null;
+  return parsed >= VOTE_MAJORITY_PERCENT_MIN && parsed <= VOTE_MAJORITY_PERCENT_MAX ? parsed : null;
+}
+
+/**
+ * Group validator for a Majority vote's rules (#6303): a rule set to Custom needs a whole number from 1 to 100.
+ * Presets and None always pass, and non-Majority votes are never checked, so a hidden custom value never blocks them.
+ * @returns ValidatorFn that returns `{ majorityRules: { quorum?: true, threshold?: true } }` if invalid
+ */
+export function majorityRulesValidator(): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    if (control.get('poll_type')?.value !== PollType.MAJORITY) {
+      return null;
+    }
+
+    const isInvalidCustom = (choiceName: string, customName: string): boolean =>
+      control.get(choiceName)?.value === 'custom' && parseMajorityPercent(control.get(customName)?.value) === null;
+
+    const errors: { quorum?: true; threshold?: true } = {};
+    if (isInvalidCustom('quorum_percentage', 'quorum_percentage_custom')) errors.quorum = true;
+    if (isInvalidCustom('winning_threshold_percentage', 'winning_threshold_percentage_custom')) errors.threshold = true;
+
+    return errors.quorum || errors.threshold ? { majorityRules: errors } : null;
   };
 }
 
