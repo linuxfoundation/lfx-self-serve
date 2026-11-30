@@ -76,6 +76,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     '../../../../../packages/shared/src/constants/documents.constants'
   );
   return {
+    COMMITTEE_MEMBER_DATA_ISSUES: ['organization_missing', 'organization_not_member', 'voting_status_missing'],
     DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
     DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
     DOCUMENT_UPSTREAM_PATH_SEGMENTS: documentConstants.DOCUMENT_UPSTREAM_PATH_SEGMENTS,
@@ -144,6 +145,23 @@ import { getUsernameFromAuth } from '../utils/auth-helper';
 import { CommitteeService } from './committee.service';
 
 const req = {} as unknown as Request;
+
+describe('CommitteeService.getCommitteeMemberDataIssueCount', () => {
+  beforeEach(() => {
+    proxyRequest.mockReset();
+  });
+
+  it('counts the committee members carrying any data_issue tag', async () => {
+    proxyRequest.mockResolvedValueOnce({ count: 4, has_more: false });
+
+    expect(await new CommitteeService().getCommitteeMemberDataIssueCount(req, 'committee-1')).toBe(4);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', {
+      type: 'committee_member',
+      tags_all: ['committee_uid:committee-1'],
+      tags: ['data_issue:organization_missing', 'data_issue:organization_not_member', 'data_issue:voting_status_missing'],
+    });
+  });
+});
 
 describe('CommitteeService.getMyCommitteeUids', () => {
   beforeEach(async () => {

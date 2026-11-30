@@ -65,3 +65,46 @@ describe('MemberFormComponent prefill', () => {
     expect(component.form().value).toEqual(expect.objectContaining({ email: 'member@example.com', first_name: 'Existing', last_name: 'Member' }));
   });
 });
+
+describe('MemberFormComponent data issues (ops#2098)', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  const committee = { uid: 'committee-1', enable_voting: true, business_email_required: false };
+  const flagged = {
+    uid: 'member-1',
+    email: 'member@example.com',
+    first_name: 'Existing',
+    last_name: 'Member',
+    data_issues: ['organization_missing', 'voting_status_missing'],
+  };
+
+  it('lists the member issues and marks the affected fields touched on open', () => {
+    const { component } = setup({ isEditing: true, member: flagged, committee });
+
+    expect(component.dataIssues.map(({ issue }) => issue)).toEqual(['organization_missing', 'voting_status_missing']);
+    expect(component.hasCompanyIssue).toBe(true);
+    expect(component.form().get('organization')!.touched).toBe(true);
+    expect(component.form().get('organization')!.hasError('required')).toBe(true);
+    expect(component.form().get('voting_status')!.touched).toBe(true);
+    expect(component.form().get('first_name')!.touched).toBe(false);
+  });
+
+  it('flags a saved company that is not a member company', () => {
+    const { component } = setup({
+      isEditing: true,
+      member: { ...flagged, organization: { name: 'Example Co', website: 'https://example.com' }, data_issues: ['organization_not_member'] },
+      committee,
+    });
+
+    expect(component.companyNotMember).toBe(true);
+    expect(component.form().get('organization')!.touched).toBe(true);
+    expect(component.form().get('voting_status')!.touched).toBe(false);
+  });
+
+  it('shows nothing when committee-service reports no data_issues', () => {
+    const { component } = setup({ isEditing: true, member: { ...flagged, data_issues: undefined }, committee });
+
+    expect(component.dataIssues).toEqual([]);
+    expect(component.form().get('organization')!.touched).toBe(false);
+  });
+});

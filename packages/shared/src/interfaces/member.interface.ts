@@ -5,6 +5,17 @@ import type { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberSt
 import type { CommitteeInvite, CommitteePermissionLevel, CreateCommitteeInviteRequest } from './committee.interface';
 
 /**
+ * Data-quality problem committee-service reports on a member (`data_issues` on the member, `data_issue:<code>` index tag).
+ * `organization_missing`: the committee requires a company and the member has no member (B2B) company ID.
+ * `organization_not_member`: the member's company ID isn't a live member (B2B) company.
+ * `voting_status_missing`: a voting committee where the member's voting status is empty or "None".
+ */
+export type CommitteeMemberDataIssue = 'organization_missing' | 'organization_not_member' | 'voting_status_missing';
+
+/** Committee settings that make a member's company or voting status required. */
+export type CommitteeMemberRequirementFlags = { enable_voting?: boolean; business_email_required?: boolean };
+
+/**
  * Committee member entity with complete profile and role information
  * @description Represents an individual member of a committee with their role, voting status, and tenure
  */
@@ -57,11 +68,18 @@ export interface CommitteeMember {
   country?: string;
   /** Member's organization information */
   organization?: {
+    /** Member (B2B) organization ID; absent when only a name and website are stored */
+    id?: string;
     /** Organization name */
     name: string;
     /** Organization website URL */
     website?: string;
   };
+  /**
+   * Data-quality problems committee-service reports for this member. Absent until committee-service
+   * ships the field — treat a missing value as "no issues".
+   */
+  data_issues?: CommitteeMemberDataIssue[];
   /** Timestamp when member was added to committee */
   created_at: string;
   /** Timestamp when member information was last updated */

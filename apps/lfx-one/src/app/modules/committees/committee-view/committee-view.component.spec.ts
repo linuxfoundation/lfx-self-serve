@@ -39,6 +39,7 @@ describe('CommitteeViewComponent', () => {
   let composer: MeetingComposerService;
   let getMeetingsByCommittee: ReturnType<typeof vi.fn>;
   let getCommitteeMembers: ReturnType<typeof vi.fn>;
+  let getCommitteeMemberDataIssueCount: ReturnType<typeof vi.fn>;
   let currentCommittee: Committee;
   let getCommittee: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
@@ -56,6 +57,7 @@ describe('CommitteeViewComponent', () => {
   beforeEach(() => {
     getMeetingsByCommittee = vi.fn(() => of([meeting]));
     getCommitteeMembers = vi.fn(() => of([]));
+    getCommitteeMemberDataIssueCount = vi.fn(() => of(0));
     currentCommittee = committee;
     getCommittee = vi.fn(() => of(currentCommittee));
     routeParams = new BehaviorSubject(convertToParamMap({ id: committee.uid }));
@@ -88,6 +90,7 @@ describe('CommitteeViewComponent', () => {
             getCommittee,
             fetchCommittee: vi.fn(() => of(currentCommittee)),
             getCommitteeMembers,
+            getCommitteeMemberDataIssueCount,
             getCommitteeInvites: vi.fn(() => of([])),
             getCommitteeApplications: vi.fn(() => of([])),
             getMyApplication: vi.fn(() => of(null)),
@@ -326,6 +329,51 @@ describe('CommitteeViewComponent', () => {
 
       const membersTab = component.tabConfig.find((t) => t.key === 'members');
       expect(membersTab?.badge?.()).toBe(5);
+    });
+  });
+
+  describe('member data-issue banner (ops#2098)', () => {
+    it('loads the data-issue count for a writer and words the banner', () => {
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
+
+      const component = createComponent();
+      flush();
+
+      expect(getCommitteeMemberDataIssueCount).toHaveBeenCalledWith(committee.uid);
+      expect(component.memberDataIssueCount()).toBe(3);
+      expect(component.memberDataIssueBannerText()).toBe("3 members need attention — their details don't meet this group's rules.");
+    });
+
+    it('uses the singular for one member', () => {
+      currentCommittee = { ...committee, writer: true } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(1));
+
+      const component = createComponent();
+      flush();
+
+      expect(component.memberDataIssueBannerText()).toMatch(/^1 member needs attention/);
+    });
+
+    it('never asks for the count for a non-writer', () => {
+      currentCommittee = { ...committee, writer: false, member_visibility: 'basic_profile' } as unknown as Committee;
+
+      const component = createComponent();
+      flush();
+
+      expect(getCommitteeMemberDataIssueCount).not.toHaveBeenCalled();
+      expect(component.memberDataIssueCount()).toBe(0);
+    });
+
+    it('opens the Members tab with the Needs attention filter requested', () => {
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      const component = createComponent();
+      flush();
+
+      component.showMembersNeedingAttention();
+
+      expect(component.activeTab()).toBe('members');
+      expect(component.applyNeedsAttentionFilter()).toBe(true);
     });
   });
 
