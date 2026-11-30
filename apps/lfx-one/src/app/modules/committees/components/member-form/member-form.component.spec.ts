@@ -96,9 +96,12 @@ describe('MemberFormComponent data issues (ops#2098)', () => {
       committee,
     });
 
-    expect(component.companyNotMember).toBe(true);
+    expect(component.companyNotMember()).toBe(true);
     expect(component.form().get('organization')!.touched).toBe(true);
     expect(component.form().get('voting_status')!.touched).toBe(false);
+
+    component.form().get('organization')!.setValue('Another Co');
+    expect(component.companyNotMember()).toBe(false);
   });
 
   it('shows nothing when committee-service reports no data_issues', () => {

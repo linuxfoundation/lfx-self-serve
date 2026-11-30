@@ -3,7 +3,7 @@
 
 import { DatePipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, linkedSignal, OnInit, output, signal, Signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, linkedSignal, OnInit, output, signal, Signal } from '@angular/core';
 import { FullNamePipe } from '@pipes/full-name.pipe';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -39,7 +39,7 @@ import {
   CommitteeJoinApplication,
   CommitteeMember,
   CommitteeMemberAriaSort,
-  CommitteeMemberDataIssue,
+  CommitteeMemberDataIssueView,
   CommitteeMemberEngagement,
   CommitteeMemberEngagementRowView,
   CommitteeMemberFilterChip,
@@ -324,8 +324,8 @@ export class CommitteeMembersComponent implements OnInit {
   public readonly memberEngagementRows: Signal<Map<string, CommitteeMemberEngagementRowView>> = this.initMemberEngagementRows();
   // Data issues committee-service reports (ops#2098), keyed by member uid. Managers only — they are
   // the ones who can fix them. Empty until committee-service ships `data_issues`.
-  public readonly memberDataIssues: Signal<Map<string, { issue: CommitteeMemberDataIssue; label: string }[]>> = computed(() => {
-    const byUid = new Map<string, { issue: CommitteeMemberDataIssue; label: string }[]>();
+  public readonly memberDataIssues: Signal<Map<string, CommitteeMemberDataIssueView[]>> = computed(() => {
+    const byUid = new Map<string, CommitteeMemberDataIssueView[]>();
     if (!this.canManageMembers()) return byUid;
     for (const member of this.members()) {
       const issues = getCommitteeMemberDataIssues(member);
@@ -1177,15 +1177,14 @@ export class CommitteeMembersComponent implements OnInit {
 
   /** The committee-page banner asks for the "Needs attention" filter; apply it on the All tab and acknowledge. */
   private initNeedsAttentionFilterRequest(): void {
-    effect(() => {
-      if (!this.applyNeedsAttentionFilter()) return;
-      untracked(() => {
+    toObservable(this.applyNeedsAttentionFilter)
+      .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
         this.memberFilterChip.set('all');
         this.activeTab.set('all');
         this.filterForm.patchValue({ search: '', role: null, votingStatus: null, organization: null, dataIssue: NEEDS_ATTENTION_FILTER_VALUE });
         this.needsAttentionFilterApplied.emit();
       });
-    });
   }
 
   private initializeMemberActionMenuItems(member?: CommitteeMember): MenuItem[] {

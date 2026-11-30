@@ -192,8 +192,8 @@
               </lfx-select>
             </div>
 
-            <!-- Data-issue Filter (ops#2098) — only once committee-service reports issues -->
-            @if (hasDataIssues()) {
+            <!-- Data-issue Filter (ops#2098) — once committee-service reports issues, or while the filter is set so it can be cleared -->
+            @if (hasDataIssues() || dataIssueFilter()) {
               <div class="w-full sm:w-auto sm:shrink-0" data-testid="members-data-issue-filter">
                 <lfx-select
                   [form]="filterForm"
