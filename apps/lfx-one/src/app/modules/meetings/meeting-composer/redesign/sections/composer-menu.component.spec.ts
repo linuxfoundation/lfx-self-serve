@@ -18,6 +18,7 @@ class MenuHostComponent {
   public readonly items = signal(['a', 'b', 'c']);
   public readonly closeOnPick = signal(true);
   public readonly picked = signal('');
+  public readonly note = signal(false);
 }
 
 describe('ComposerMenuComponent', () => {
@@ -85,6 +86,22 @@ describe('ComposerMenuComponent', () => {
     el('item-c')?.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.picked()).toBe('c');
+    expect(el('composer-menu')).not.toBeNull();
+  });
+
+  it('skips an aria-disabled option for focus and arrows, and stays open when it is clicked', async () => {
+    fixture.componentInstance.note.set(true);
+    fixture.componentInstance.items.set(['a', 'b']);
+    await openMenu();
+    expect(document.activeElement).toBe(el('item-a'));
+
+    key(el('item-a'), 'ArrowUp');
+    expect(document.activeElement).toBe(el('item-b'));
+    key(el('item-b'), 'Home');
+    expect(document.activeElement).toBe(el('item-a'));
+
+    el('item-note')?.click();
+    fixture.detectChanges();
     expect(el('composer-menu')).not.toBeNull();
   });
 
