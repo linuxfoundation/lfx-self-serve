@@ -1323,6 +1323,20 @@ describe('OrgContributionsComponent family roll-up (#6368)', () => {
       expect(getContributions.mock.lastCall).toHaveLength(2);
     });
 
+    it('reverses the served default sorts on the first header click after a shared company-sort link', async () => {
+      const { fixture, getContributions } = await render(null, {
+        response: { ...ROLL_UP_RESPONSE, accountId: 'org-uid-1', repositories: [repoRow()], organizations: undefined, rollUp: undefined },
+        queryParams: { sort: 'company', dir: 'asc', commitSort: 'company', commitDir: 'asc' },
+      });
+
+      fixture.componentInstance['onSort']('commits');
+      fixture.componentInstance['onSortCommits']('date');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'commits', dir: 1, commitSort: 'date', commitDir: 1 });
+    });
+
     it("opens the committer's drawer without a company", async () => {
       const { fixture } = await render(null, { response: { ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, commits: [commitRow()] }, queryParams: { view: 'commits' } });
       const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;

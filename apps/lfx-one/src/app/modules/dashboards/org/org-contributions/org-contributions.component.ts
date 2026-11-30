@@ -481,20 +481,22 @@ export class OrgContributionsComponent {
   }
 
   protected onSort(column: ContributionsSortColumn | ContributionsCompanySortColumn): void {
-    if (this.sort() === column) {
-      this.dir.update((d) => (d === 1 ? -1 : 1));
+    const { sort, dir } = this.query();
+    this.sort.set(column);
+    if (sort === column) {
+      this.dir.set(dir === 1 ? -1 : 1);
       return;
     }
-    this.sort.set(column);
     this.dir.set(column === ORG_CONTRIBUTIONS_COMPANY_SORT ? 1 : -1);
   }
 
   protected onSortCommits(column: ContributionsCommitSortColumn | ContributionsCompanySortColumn): void {
-    if (this.commitSort() === column) {
-      this.commitDir.update((d) => (d === 1 ? -1 : 1));
+    const { commitSort, commitDir } = this.query();
+    this.commitSort.set(column);
+    if (commitSort === column) {
+      this.commitDir.set(commitDir === 1 ? -1 : 1);
       return;
     }
-    this.commitSort.set(column);
     // Date defaults to most-recent-first; text columns ascending.
     this.commitDir.set(column === 'date' ? -1 : 1);
   }
