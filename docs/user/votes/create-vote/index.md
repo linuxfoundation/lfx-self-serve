@@ -67,7 +67,7 @@ When you choose **Majority**, two settings appear under **Voting Method**:
 
 For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next** stays unavailable until a custom value is valid. **Save as Draft** and **Open Vote** refuse invalid custom values with a warning. If you jump to Review while editing a draft, an invalid custom rule is labeled **Invalid custom value**; selecting **Open Vote** returns you to Basics to correct it.
 
-Quorum and winning threshold are saved with the vote and shown in its details. The results page doesn't apply them yet: when a Majority vote closes, the option with the most votes is marked **Winner** even if quorum or the threshold wasn't met.
+Quorum and winning threshold are saved with the vote and shown in its details. When a Majority vote closes and its final results load, a leading option is marked **Winner** only if it meets the winning threshold and quorum was met. If either rule is not met, the results show **No winner** with the reason. Options tied for the lead are marked **Tied** when the rules are met.
 
 Editing a Majority draft keeps its method, quorum and winning threshold.
 
