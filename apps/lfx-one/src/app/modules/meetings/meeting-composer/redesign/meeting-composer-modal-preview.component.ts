@@ -13,6 +13,7 @@ import {
   formatComposerPreviewGuests,
   formatComposerPreviewResources,
   formatComposerPreviewWhen,
+  isSameOccurrenceId,
 } from '@lfx-one/shared/utils';
 import { UserService } from '@services/user.service';
 import { UiAvatarGroupComponent } from '@shared/uikit/avatar/avatar-group.component';
@@ -127,18 +128,24 @@ export class MeetingComposerModalPreviewComponent {
     return computed(() => {
       this.formService.revision();
       const deleted = new Set(this.formService.pendingAttachmentDeletions());
-      const saved = this.formService.attachments().filter((attachment) => !deleted.has(attachment.uid));
+      const savedFiles = this.formService.attachments().filter((attachment) => attachment.type === 'file' && !deleted.has(attachment.uid));
       const pendingFiles = (this.controlValue('attachments') as unknown[] | null)?.length ?? 0;
-      const newLinks = (this.formService.form().get('important_links') as FormArray | null)?.length ?? 0;
-      const documents = saved.filter((attachment) => attachment.type === 'file').length + pendingFiles;
-      const links = saved.filter((attachment) => attachment.type === 'link').length + newLinks;
+      // Saved links are seeded into `important_links` on edit, so that array alone holds every link.
+      const links = (this.formService.form().get('important_links') as FormArray | null)?.length ?? 0;
+      const documents = savedFiles.length + pendingFiles;
 
       return formatComposerPreviewResources(documents, links);
     });
   }
 
+  // An occurrence edit leaves out registrations made for other occurrences, as the guests section does.
   private activeGuests(): MeetingRegistrantWithState[] {
-    return this.formService.guests().filter((guest) => guest.state !== 'deleted');
+    const occurrenceId = this.formService.occurrence()?.occurrence_id ?? this.formService.occurrenceId();
+    const isOccurrenceEdit = this.formService.isOccurrenceEdit();
+
+    return this.formService
+      .guests()
+      .filter((guest) => guest.state !== 'deleted' && (!isOccurrenceEdit || !guest.occurrence_id || isSameOccurrenceId(guest.occurrence_id, occurrenceId)));
   }
 
   private guestName(guest: MeetingRegistrantWithState): string {

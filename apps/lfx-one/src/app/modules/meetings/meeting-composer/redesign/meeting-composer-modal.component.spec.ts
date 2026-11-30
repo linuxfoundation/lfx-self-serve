@@ -8,7 +8,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router } from '@angular/router';
-import type { Meeting, MeetingWriteAccess, UiToastConfig } from '@lfx-one/shared/interfaces';
+import type { Meeting, MeetingAttachment, MeetingRegistrant, MeetingWriteAccess, UiToastConfig } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { IntercomService } from '@services/intercom.service';
@@ -401,6 +401,15 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       expect(composer.isOpen()).toBe(false);
     });
 
+    it('counts a saved link once in the preview', async () => {
+      vi.mocked(TestBed.inject(MeetingService).getMeetingAttachments).mockReturnValue(
+        of([{ uid: 'link-1', type: 'link', name: 'Notes', link: 'https://docs.example/notes' }] as MeetingAttachment[])
+      );
+      await openEdit();
+
+      expect(text('meeting-composer-preview-resources')).toBe('1 link');
+    });
+
     it('closes an unchanged edit without asking, and offers no Cancel occurrence outside occurrence scope', async () => {
       await openEdit();
 
@@ -558,6 +567,26 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
         message: 'Series updated',
         description: '“Weekly sync” · changes apply to every upcoming occurrence',
       });
+    });
+
+    it('previews only the guests of the edited occurrence and the whole series', async () => {
+      vi.mocked(TestBed.inject(MeetingService).getMeetingRegistrants).mockReturnValue(
+        of([
+          { uid: 'r-1', email: 'series@acme.example', first_name: 'Sam', last_name: 'Series', host: false },
+          { uid: 'r-2', email: 'this@acme.example', first_name: 'Tia', last_name: 'This', host: false, occurrence_id: '1894114800' },
+          { uid: 'r-3', email: 'other@acme.example', first_name: 'Oz', last_name: 'Other', host: false, occurrence_id: '1894719600' },
+        ] as MeetingRegistrant[])
+      );
+      await openEdit(
+        {
+          recurrence: { type: 2, repeat_interval: 1 } as Meeting['recurrence'],
+          meeting_type: 'Technical',
+          occurrences: [{ occurrence_id: '1894114800', start_time: '2030-01-09T15:00:00Z', duration: 60 }],
+        } as Partial<Meeting>,
+        '1894114800'
+      );
+
+      expect(text('meeting-composer-preview-guests')).toBe('2 guests');
     });
 
     it('cancels the occurrence from the footer, then closes and refreshes the page', async () => {
