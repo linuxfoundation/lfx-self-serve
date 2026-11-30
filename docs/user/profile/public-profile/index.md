@@ -1,14 +1,14 @@
 ---
 title: Your Public Profile
-description: What your public LFX profile page shows to visitors, its URL, and how visibility is controlled.
+description: What your public LFX profile page shows to visitors, its URL, the top bar and theme, and how visibility is controlled.
 audience: [all]
 product_area: Profile
-tags: [profile, public-profile, visibility, contributions]
-last_updated: 2026-11-10
+tags: [profile, public-profile, visibility, badges, contributions]
+last_updated: 2026-11-30
 intercom_collection: Profile
 ---
 
-Your public profile is a page that showcases your contributions, credentials, and activity across the Linux Foundation to anyone — no sign-in required. It is separate from the private Profile section you use to manage your account.
+Your public profile is a page that showcases your badges and your project involvement across the Linux Foundation to anyone, with no sign-in required. Every visitor sees the same page, whether they are signed in or not. It is separate from the private [**Profile**](/profile) area you use when signed in.
 
 Your public profile is only visible when you set it to public. By default it is private. See [Public profile settings](../public-profile-settings/) to make it public and choose what appears.
 
@@ -20,35 +20,66 @@ When your profile is public, it is available at:
 app.lfx.dev/u/<username>
 ```
 
-`<username>` is the username shown in the Edit Profile drawer. You can copy the exact link from [Public profile settings](../public-profile-settings/) once your profile is public.
+`<username>` is your LFX username (your LFID), shown after **LFID:** in your account menu at the bottom of the left sidebar. When your profile is public, [Public profile settings](../public-profile-settings/) shows the exact link, with buttons to copy it or open it.
 
 ## What visitors can see
 
-Which sections appear depends on your [public profile settings](../public-profile-settings/) and on whether you have data for that section. When enabled, a visitor may see:
+The page is a single column. From top to bottom it shows:
 
-- **Header** — your name, job title, affiliation, avatar, and a short set of social links.
-- **About** — your long-form **About Me** bio.
-- **Project contributions** — your commits, pull requests, and issues across projects.
-- **Badges** — credentialing badges you have earned across projects.
-- **Certifications** — certifications you have earned, with dates.
-- **Trainings** — training programs you have enrolled in or completed.
+1. **Top bar** — see [The top bar](#the-top-bar) below.
+2. **Hero** — your photo over a cover band, your name, icon links to your **GitHub** and **LinkedIn** accounts, your job title and company (with the company logo), and your **About me** text. If you have no photo, a person icon shows instead.
+3. **Recognitions** — your Credly badges.
+4. **Foundations & projects involvement** — the foundations and projects you take part in.
+5. **Footer** — legal links and a **Manage cookie preferences.** link.
 
-You control each of these sections individually. If you turn a section off, or have no data for it, it does not appear.
+Which sections appear depends on your [public profile settings](../public-profile-settings/) and on whether you have data for that section. If you turn a section off, or have no data for it, it does not appear and leaves no gap. If neither section has anything to show, visitors see only the hero and the footer.
 
-The page footer also has a **Manage cookie preferences** link for visitors. If another website shows the profile inside a frame, that link doesn't appear and LFX collects no analytics there.
+### Recognitions
+
+**Recognitions** shows the badges you have earned through Credly, as badge images. Selecting a badge opens it on Credly in a new tab. Up to nine badges show at first. If you have more, select **View all (N)** to see them all, and **Show less** to collapse the list again.
+
+### Foundations & projects involvement
+
+**Foundations & projects involvement** lists the foundations and projects you have contributed to. Each one shows its logo, its name, a **Contributor** badge and the years you were active, for example **Since 2021** for a project you are still active in, or **2019 – 2022** for one you were active in before. Projects you are active in this year come first.
+
+Hover over or focus a project to see a card with your total **Commits**, **PRs** and **Issues** for it. Up to nine projects show at first; select **View all (N)** to see the rest.
+
+### Footer
+
+The footer has the Linux Foundation's **Platform Usage**, **Privacy Policy**, **Trademark Usage** and **Policies** links, and a **Manage cookie preferences.** link for visitors. If another website shows the profile inside a frame, the cookie link doesn't appear and LFX collects no analytics there.
+
+## The top bar
+
+The top bar stays at the top of the page as you scroll. On the left it shows a **Powered by LFX** button that opens [app.lfx.dev](https://app.lfx.dev/). Once you scroll down the page, it shows the Linux Foundation logo, your photo, your name and your job title and company instead.
+
+On the right, what the bar shows depends on who is looking:
+
+| Viewer                 | What the top bar shows                                                                                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signed-out visitor     | The theme button, **Sign in** and **Create LFX account**. Both open the Linux Foundation sign-in page, where a visitor can sign in or create an account, and then return to your profile. On phones, only **Sign in** shows. |
+| You, signed in         | The theme button and **Manage my profile**, which opens your [**Profile**](/profile) page in a new tab. On phones, the button shows its icon only.                                                                           |
+| Another signed-in user | The theme button only.                                                                                                                                                                                                       |
+
+When you view your own public profile while signed in, the section descriptions speak to you ("Awards you've earned…") instead of describing you in the third person.
+
+### Light and dark theme
+
+The moon button in the top bar (**Switch to dark theme**) switches the page to a dark theme, and the sun button (**Switch to light theme**) switches it back. The page starts in the light theme. The choice belongs to each visitor, not to you: it is remembered in that visitor's browser for their next visit, and it does not change how the page looks for anyone else.
 
 ## When your profile is private
 
-If your profile is set to private, a visitor who opens your `/u/<username>` link sees a **Private Profile** message instead of any profile content — none of your sections, contributions, or personal details are shown. The page confirms that the username belongs to a private profile; it simply withholds the content.
+If your profile is set to private, a visitor who opens your `/u/<username>` link sees a **Private Profile** message ("This profile is private. This person has chosen not to share a public profile.") instead of any profile content. None of your sections, contributions or personal details are shown. The message offers **Go to Dashboard** and **Contact Support** buttons.
 
 A link to a username that does not exist shows a different **Profile Not Found** message, so the two cases are distinguishable.
 
+If the page can't be loaded for another reason, visitors see **Something went wrong** and "We couldn't load this profile. Please try again later."
+
 ## Keeping your public profile up to date
 
-Changes you make in [Public profile settings](../public-profile-settings/) take effect the next time your public profile is regenerated, so a change may not appear instantly. The details themselves — name, About Me, job title, and so on — come from the fields you set in the [Edit Profile drawer](../edit-profile/).
+Changes you make in [Public profile settings](../public-profile-settings/) take effect the next time your public profile is regenerated, so a change may not appear instantly. The details themselves (name, photo, job title, company and About me) are the ones you edit on your profile. See [Edit your profile](../edit-profile/).
 
 ## Related
 
 - [Public profile settings](../public-profile-settings/) — make your profile public and choose which sections show
-- [Edit your profile](../edit-profile/) — set the name, photo, About Me, and other details that appear
+- [Edit your profile](../edit-profile/) — set the name, photo, About me, and other details that appear
 - [Badges](../../badges/) — view the credentials that can appear on your public profile
