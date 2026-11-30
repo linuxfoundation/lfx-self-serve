@@ -1011,12 +1011,6 @@ export interface ComposerGuestOption {
   chip: ComposerGuestChip;
 }
 
-/** Where the guests input's dropdown opens and how tall it may grow, in px. */
-export interface ComposerGuestPanelPlacement {
-  up: boolean;
-  maxHeight: number;
-}
-
 /** A group in the redesigned composer's picker or its selected list. */
 export interface ComposerGroupRow {
   uid: string;

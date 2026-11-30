@@ -313,9 +313,9 @@ describe('ComposerGuestsInputComponent', () => {
 
   it('opens upward, capped below the step header, only when there is more room above', async () => {
     const scroller = document.createElement('div');
-    scroller.style.overflowY = 'auto';
+    scroller.setAttribute('data-composer-menu-bounds', '');
     const header = document.createElement('div');
-    header.setAttribute('data-testid', 'meeting-composer-section-header');
+    header.setAttribute('data-composer-menu-top', '');
     scroller.appendChild(header);
     document.body.appendChild(scroller);
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 800 } as DOMRect);
@@ -334,17 +334,17 @@ describe('ComposerGuestsInputComponent', () => {
       return el('composer-guests-input-panel') as HTMLElement;
     };
 
-    // Below 628px, above 8px: down, at the 360px cap.
+    // Below 636px, above 16px: down, at the 360px cap.
     let panel = await openWith(120, 'ada');
     expect([panel.style.top, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '360px']);
 
-    // Below 338px, above 298px: down, capped to the room left.
+    // Below 346px, above 306px: down, capped to the room left.
     panel = await openWith(410, 'al');
-    expect([panel.style.top, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '338px']);
+    expect([panel.style.top, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '346px']);
 
-    // Below 298px, above 338px past the header: up, capped to stay below the header.
+    // Below 306px, above 346px past the header: up, capped to stay below the header.
     panel = await openWith(450, 'gr');
-    expect([panel.style.bottom, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '338px']);
+    expect([panel.style.bottom, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '346px']);
 
     scroller.remove();
   });

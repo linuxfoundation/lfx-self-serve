@@ -4,7 +4,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
-import type { MeetingRegistrantWithState, MeetingSelfGuest } from '@lfx-one/shared/interfaces';
+import type { ComposerGuestChip, MeetingRegistrantWithState, MeetingSelfGuest } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
@@ -105,8 +105,8 @@ describe('ComposerGuestsRedesignComponent', () => {
   });
 
   it('shows the empty list with the search, its hint and the actions', () => {
-    expect(fixture.nativeElement.querySelector('label[for="composer-guest-search"]')?.textContent.trim()).toBe('Search and add guests');
-    expect(text('composer-guest-search-hint')).toBe('Select people, or type/paste emails separated by commas.');
+    expect(fixture.nativeElement.querySelector('#composer-guest-search')?.getAttribute('aria-label')).toBe('Search and add guests');
+    expect(text('composer-guests-input-hint')).toBe('Select people, or type/paste emails separated by commas.');
     expect(text('composer-guest-actions')).toBe('Add group Add manually');
     expect(text('composer-guests-count')).toBe('Invited people');
     expect(text('composer-guests-empty')).toContain('No guests yet');
@@ -139,14 +139,25 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(el('composer-guest-add-self')).toBeNull();
   });
 
-  it('marks a directory pick as an LFX member', async () => {
-    const component = fixture.componentInstance;
-    component['quickAddForm'].patchValue({ email: 'grace@acme.example', first_name: 'Grace', last_name: 'Hopper', username: 'ghopper' });
-    component['onUserSelected']();
+  it('adds the guests input chips in order, a directory person marked as an LFX member', async () => {
+    const chip = (email: string, first: string, last: string, username: string | null): ComposerGuestChip => ({
+      kind: username ? 'person' : 'email',
+      email,
+      first_name: first,
+      last_name: last,
+      job_title: null,
+      org_name: null,
+      username,
+      label: email,
+      initials: '',
+    });
+    fixture.componentInstance['onGuestsAdd']([chip('grace@acme.example', 'Grace', 'Hopper', 'ghopper'), chip('sam@acme.example', 'Sam', 'Guest', null)]);
     await render();
 
-    const [row] = formService.guests();
-    expect(text(`composer-guest-subline-${row.tempId}`)).toBe('grace@acme.example · LFX member');
+    const [first, second] = formService.guests();
+    expect([first.email, second.email]).toEqual(['grace@acme.example', 'sam@acme.example']);
+    expect([second.first_name, second.last_name]).toEqual(['Sam', 'Guest']);
+    expect(text(`composer-guest-subline-${first.tempId}`)).toBe('grace@acme.example · LFX member');
   });
 
   it('names the group a guest came through', async () => {
@@ -260,7 +271,7 @@ describe('ComposerGuestsRedesignComponent', () => {
     formService.setGuests([guest()]);
     await render();
 
-    expect(fixture.nativeElement.querySelector('label[for="composer-guest-search"]')?.textContent.trim()).toBe('Add guests to this occurrence');
+    expect(fixture.nativeElement.querySelector('#composer-guest-search')?.getAttribute('aria-label')).toBe('Add guests to this occurrence');
     expect(text('composer-guest-subline-registrant-1')).toBe('ada@acme.example · Series guest');
     expect(el('composer-guest-remove-registrant-1')).toBeNull();
     expect(el('composer-guests-groups')).toBeNull();

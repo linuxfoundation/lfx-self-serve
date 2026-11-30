@@ -6,8 +6,16 @@ import { DOCUMENT } from '@angular/common';
 import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, type Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { COMPOSER_GUEST_LOOKUP_LIMIT } from '@lfx-one/shared/constants';
-import type { ComposerGuestChip, ComposerGuestOption, ComposerGuestPanelPlacement, NamedEmailAddress, UserSearchResult } from '@lfx-one/shared/interfaces';
-import { avatarInitials, composeFullName, isValidEmail, parseNamedEmailList, rankUserSearchResults, splitDisplayName } from '@lfx-one/shared/utils';
+import type { ComposerGuestChip, ComposerGuestOption, ComposerMenuPlacement, NamedEmailAddress, UserSearchResult } from '@lfx-one/shared/interfaces';
+import {
+  avatarInitials,
+  composeFullName,
+  composerMenuPlacement,
+  isValidEmail,
+  parseNamedEmailList,
+  rankUserSearchResults,
+  splitDisplayName,
+} from '@lfx-one/shared/utils';
 import { SearchService } from '@services/search.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -56,7 +64,7 @@ export class ComposerGuestsInputComponent {
   protected readonly open = signal(false);
   /** The highlighted row, moved by the arrow keys only, so Enter keeps its own meaning while you type. -1 is none. */
   protected readonly activeIndex = signal(-1);
-  protected readonly placement = signal<ComposerGuestPanelPlacement>({ up: false, maxHeight: 360 });
+  protected readonly placement = signal<ComposerMenuPlacement>({ up: false, maxHeight: 360 });
 
   private readonly term: Signal<string> = computed(() => this.query().trim());
   private readonly search: Signal<{ term: string; users: UserSearchResult[] }> = this.initSearch();
@@ -247,18 +255,13 @@ export class ComposerGuestsInputComponent {
   protected place(): void {
     if (!this.open()) return;
     const field = this.field().nativeElement.getBoundingClientRect();
-    const scroller = this.scrollParent();
-    const view = scroller?.getBoundingClientRect() ?? { top: 0, bottom: this.document.defaultView?.innerHeight ?? 0 };
-    const header = scroller?.querySelector<HTMLElement>('[data-testid="meeting-composer-section-header"]')?.getBoundingClientRect();
-    const top = Math.max(view.top, header?.bottom ?? view.top);
-    // 4px gap to the field and 8px clear of the edge.
-    const below = view.bottom - field.bottom - 12;
-    const above = field.top - top - 12;
-    const up = above > below;
-    const maxHeight = Math.max(0, Math.min(360, up ? above : below));
+    const scroller = this.host.nativeElement.closest<HTMLElement>('[data-composer-menu-bounds]');
+    const area = scroller?.getBoundingClientRect() ?? { top: 0, bottom: this.document.defaultView?.innerHeight ?? 0 };
+    const header = scroller?.querySelector<HTMLElement>('[data-composer-menu-top]')?.getBoundingClientRect();
+    const next = composerMenuPlacement(field, { top: Math.max(area.top, header?.bottom ?? area.top), bottom: area.bottom }, 360);
     const current = this.placement();
-    if (current.up !== up || current.maxHeight !== maxHeight) {
-      this.placement.set({ up, maxHeight });
+    if (current.up !== next.up || current.maxHeight !== next.maxHeight) {
+      this.placement.set(next);
     }
   }
 
@@ -341,16 +344,6 @@ export class ComposerGuestsInputComponent {
   private isNew(email: string): boolean {
     const key = email.trim().toLowerCase();
     return !this.invitedEmails().has(key) && !this.chipEmails().has(key);
-  }
-
-  private scrollParent(): HTMLElement | null {
-    const view = this.document.defaultView;
-    let node = this.host.nativeElement.parentElement;
-    while (node && view) {
-      if (/(auto|scroll)/.test(view.getComputedStyle(node).overflowY)) return node;
-      node = node.parentElement;
-    }
-    return null;
   }
 
   private initSearch(): Signal<{ term: string; users: UserSearchResult[] }> {
