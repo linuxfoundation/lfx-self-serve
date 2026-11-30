@@ -13,24 +13,41 @@
         class="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] overflow-y-auto py-[7px] pl-[12px] pr-[8px] max-h-[80px]"
         data-testid="composer-guests-input-chips">
         @for (chip of chips(); track chip.email) {
-          <lfx-ui-chip
-            size="md"
-            [label]="chip.label"
-            [variant]="chip.kind === 'invalid' ? 'subtle' : 'outline'"
-            [tone]="chip.kind === 'invalid' ? 'danger' : 'neutral'"
-            [class.cursor-pointer]="chip.kind === 'invalid'"
-            [attr.title]="chip.kind === 'invalid' ? 'Invalid email' : chip.email"
-            (click)="onEditChip(chip, $event)"
-            (dismissed)="onRemoveChip(chip)"
-            [attr.data-testid]="'composer-guests-input-chip-' + chip.kind">
-            @if (chip.kind === 'person') {
-              <lfx-ui-avatar slot="icon" decorative [size]="16" [name]="chip.label" [initials]="chip.initials" />
-            } @else if (chip.kind === 'invalid') {
-              <span slot="icon" class="inline-flex"
-                ><i class="fa-light fa-circle-exclamation" aria-hidden="true"></i><span class="sr-only">Invalid email:</span></span
-              >
-            }
-          </lfx-ui-chip>
+          @if (chip.kind === 'invalid') {
+            <!-- Not lfx-ui-chip: its label can't be a button, and editing an invalid address must work from the keyboard. -->
+            <lfx-ui-badge class="max-w-full min-w-0" tone="danger" variant="subtle" size="md" data-testid="composer-guests-input-chip-invalid">
+              <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>
+              <button
+                type="button"
+                class="min-w-0 cursor-pointer truncate rounded-[4px] focus-visible:shadow-focus focus-visible:outline-none"
+                [attr.aria-label]="'Edit invalid email ' + chip.email"
+                title="Invalid email"
+                (click)="onEditChip(chip)"
+                data-testid="composer-guests-input-chip-edit">
+                {{ chip.label }}
+              </button>
+              <button
+                type="button"
+                class="relative -mr-[8px] inline-flex h-[20px] w-[20px] shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-red-200 focus-visible:shadow-focus focus-visible:outline-none"
+                [attr.aria-label]="'Remove ' + chip.label"
+                (click)="onRemoveChip(chip)"
+                data-testid="composer-guests-input-chip-remove">
+                <i class="fa-light fa-xmark" aria-hidden="true"></i>
+              </button>
+            </lfx-ui-badge>
+          } @else {
+            <lfx-ui-chip
+              size="md"
+              variant="outline"
+              [label]="chip.label"
+              [attr.title]="chip.email"
+              (dismissed)="onRemoveChip(chip)"
+              [attr.data-testid]="'composer-guests-input-chip-' + chip.kind">
+              @if (chip.kind === 'person') {
+                <lfx-ui-avatar slot="icon" decorative [size]="16" [name]="chip.label" [initials]="chip.initials" />
+              }
+            </lfx-ui-chip>
+          }
         }
         <input
           #textInput
@@ -93,8 +110,8 @@
               <div
                 role="option"
                 class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
-                [class.bg-gray-100]="activeIndex() === i + (useText() ? 1 : 0)"
-                [id]="rowId(i + (useText() ? 1 : 0))"
+                [class.bg-gray-100]="activeIndex() === i + rowOffset()"
+                [id]="rowId(i + rowOffset())"
                 [attr.aria-selected]="option.selected"
                 [attr.aria-disabled]="option.invited"
                 (click)="onToggle(option)"

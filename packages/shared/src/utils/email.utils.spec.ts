@@ -217,6 +217,8 @@ describe('parseNamedEmailList', () => {
     ['(a@acme.example), "b@acme.example".', ['a@acme.example', 'b@acme.example']],
     ['hello world, not-an-address', []],
     ['oops@, ok@acme.example', ['oops@', 'ok@acme.example']],
+    ["'team@acme.example, o'neil@acme.example", ["'team@acme.example", "o'neil@acme.example"]],
+    ["'quoted@acme.example'", ['quoted@acme.example']],
   ])('reads the addresses in %j', (raw, emails) => {
     expect(parseNamedEmailList(raw).map((entry) => entry.email)).toEqual(emails);
   });

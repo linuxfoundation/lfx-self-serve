@@ -239,9 +239,15 @@ function splitTrailingName(before: string): { rest: string; name: string } {
 function bareAddresses(text: string): NamedEmailAddress[] {
   return text
     .split(/[\s,;]+/)
-    .map((token) => trimWrapping(token, '<("\'[', '>)"\'].:'))
+    .map((token) => unquote(trimWrapping(token, '<([', '>)].:')))
     .filter((token) => token.includes('@'))
     .map((email) => ({ name: '', email }));
+}
+
+/** Drops one matching pair of quotes; a lone apostrophe can be part of the address. */
+function unquote(token: string): string {
+  const quoted = token.length > 1 && (token[0] === '"' || token[0] === "'") && token.endsWith(token[0]);
+  return quoted ? token.slice(1, -1) : token;
 }
 
 /** Drops leading characters in `head` and trailing ones in `tail`; a loop, as an end-anchored regex backtracks on long runs. */
