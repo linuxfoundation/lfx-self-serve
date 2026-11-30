@@ -230,6 +230,14 @@ describe('parseNamedEmailList', () => {
     ]);
   });
 
+  it('ends a name at a bare address before it, and keeps a quoted name with a comma whole', () => {
+    expect(parseNamedEmailList('a@acme.example Ada <ada@acme.example>, "Lovelace, Ada" <ada2@acme.example>')).toEqual([
+      { name: '', email: 'a@acme.example' },
+      { name: 'Ada', email: 'ada@acme.example' },
+      { name: 'Lovelace, Ada', email: 'ada2@acme.example' },
+    ]);
+  });
+
   it('returns nothing for empty input', () => {
     expect(parseNamedEmailList(null)).toEqual([]);
     expect(parseNamedEmailList('')).toEqual([]);

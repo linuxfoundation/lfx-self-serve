@@ -5,6 +5,7 @@ import { _IdGenerator } from '@angular/cdk/a11y';
 import { DOCUMENT } from '@angular/common';
 import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, type Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { COMPOSER_GUEST_LOOKUP_LIMIT } from '@lfx-one/shared/constants';
 import type { ComposerGuestChip, ComposerGuestOption, ComposerGuestPanelPlacement, NamedEmailAddress, UserSearchResult } from '@lfx-one/shared/interfaces';
 import { avatarInitials, composeFullName, isValidEmail, parseNamedEmailList, rankUserSearchResults, splitDisplayName } from '@lfx-one/shared/utils';
 import { SearchService } from '@services/search.service';
@@ -174,7 +175,8 @@ export class ComposerGuestsInputComponent {
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (!text.includes('@')) return;
     event.preventDefault();
-    this.tokenize(text);
+    // Whatever was already typed joins the paste rather than being dropped.
+    this.tokenize(`${this.query()} ${text}`);
     this.openPanel();
   }
 
@@ -305,7 +307,11 @@ export class ComposerGuestsInputComponent {
     this.chips.update((chips) => [...chips, ...added]);
     this.query.set('');
     this.activeIndex.set(-1);
-    added.filter((chip) => chip.kind === 'email').forEach((chip) => this.lookups.next(chip.email));
+    // Capped so a huge paste can't flood the directory; the rest stay email chips.
+    added
+      .filter((chip) => chip.kind === 'email')
+      .slice(0, COMPOSER_GUEST_LOOKUP_LIMIT)
+      .forEach((chip) => this.lookups.next(chip.email));
   }
 
   private openPanel(): void {

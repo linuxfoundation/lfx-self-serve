@@ -26,7 +26,9 @@
             @if (chip.kind === 'person') {
               <lfx-ui-avatar slot="icon" decorative [size]="16" [name]="chip.label" [initials]="chip.initials" />
             } @else if (chip.kind === 'invalid') {
-              <i slot="icon" class="fa-light fa-circle-exclamation" aria-hidden="true"></i>
+              <span slot="icon" class="inline-flex"
+                ><i class="fa-light fa-circle-exclamation" aria-hidden="true"></i><span class="sr-only">Invalid email:</span></span
+              >
             }
           </lfx-ui-chip>
         }
@@ -43,7 +45,7 @@
           [attr.aria-describedby]="hintId"
           aria-autocomplete="list"
           [attr.aria-expanded]="panelOpen()"
-          [attr.aria-controls]="panelOpen() ? panelId : null"
+          [attr.aria-controls]="panelOpen() && rowCount() ? panelId : null"
           [attr.aria-activedescendant]="activeId()"
           (input)="onInput($any($event.target).value)"
           (focus)="onFocus()"
@@ -66,59 +68,59 @@
       <!-- In the form's flow, not an overlay, so it scrolls with the field; its height is capped to the room on screen so it never grows the form. -->
       <div
         #panel
-        role="listbox"
-        aria-multiselectable="true"
-        aria-label="People"
         class="absolute inset-x-0 z-[20] flex flex-col overflow-y-auto rounded-[12px] border border-gray-200 bg-white p-[4px] shadow-menu"
         [style.top]="placement().up ? null : 'calc(100% + 4px)'"
         [style.bottom]="placement().up ? 'calc(100% + 4px)' : null"
         [style.max-height.px]="placement().maxHeight"
-        [id]="panelId"
         (mousedown)="$event.preventDefault()"
         data-testid="composer-guests-input-panel">
-        @if (useText()) {
-          <div
-            role="option"
-            aria-selected="false"
-            class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100"
-            [class.bg-gray-100]="activeIndex() === 0"
-            [id]="rowId(0)"
-            (click)="onUse()"
-            data-testid="composer-guests-input-use">
-            <i class="fa-light fa-envelope w-[16px] flex-none text-center text-[13px] text-gray-500" aria-hidden="true"></i>
-            <span class="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px] text-gray-800">Use “{{ useText() }}”</span>
-          </div>
-        }
-        @for (option of options(); track option.email; let i = $index) {
-          <div
-            role="option"
-            class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
-            [class.bg-gray-100]="activeIndex() === i + (useText() ? 1 : 0)"
-            [id]="rowId(i + (useText() ? 1 : 0))"
-            [attr.aria-selected]="option.selected"
-            [attr.aria-disabled]="option.invited"
-            (click)="onToggle(option)"
-            [attr.data-testid]="'composer-guests-input-option-' + option.email">
-            <!-- inert: the row is the option; the box only shows its state. -->
-            <span class="inline-flex flex-none" inert aria-hidden="true">
-              <lfx-ui-checkbox [checked]="option.selected" [disabled]="option.invited" />
-            </span>
-            <lfx-ui-avatar class="flex-none" decorative [size]="28" [name]="option.name" [initials]="option.initials" />
-            <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
-              <span class="truncate text-[13px] leading-[18px] text-gray-800">{{ option.name }}</span>
-              <span class="truncate text-[12px] leading-[16px] text-gray-500">{{ option.subline }}</span>
-            </span>
-            @if (option.invited) {
-              <span class="flex-none text-[12px] leading-[16px] text-gray-500">Invited</span>
+        @if (rowCount()) {
+          <div role="listbox" aria-multiselectable="true" aria-label="People" class="flex flex-col" [id]="panelId">
+            @if (useText()) {
+              <div
+                role="option"
+                aria-selected="false"
+                class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100"
+                [class.bg-gray-100]="activeIndex() === 0"
+                [id]="rowId(0)"
+                (click)="onUse()"
+                data-testid="composer-guests-input-use">
+                <i class="fa-light fa-envelope w-[16px] flex-none text-center text-[13px] text-gray-500" aria-hidden="true"></i>
+                <span class="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px] text-gray-800" [attr.title]="useText()">Use “{{ useText() }}”</span>
+              </div>
+            }
+            @for (option of options(); track option.email; let i = $index) {
+              <div
+                role="option"
+                class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
+                [class.bg-gray-100]="activeIndex() === i + (useText() ? 1 : 0)"
+                [id]="rowId(i + (useText() ? 1 : 0))"
+                [attr.aria-selected]="option.selected"
+                [attr.aria-disabled]="option.invited"
+                (click)="onToggle(option)"
+                [attr.data-testid]="'composer-guests-input-option-' + option.email">
+                <!-- inert: the row is the option; the box only shows its state. -->
+                <span class="inline-flex flex-none" inert aria-hidden="true">
+                  <lfx-ui-checkbox [checked]="option.selected" [disabled]="option.invited" />
+                </span>
+                <lfx-ui-avatar class="flex-none" decorative [size]="28" [name]="option.name" [initials]="option.initials" />
+                <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                  <span class="truncate text-[13px] leading-[18px] text-gray-800" [attr.title]="option.name">{{ option.name }}</span>
+                  <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="option.subline">{{ option.subline }}</span>
+                </span>
+                @if (option.invited) {
+                  <span class="flex-none text-[12px] leading-[16px] text-gray-500">Invited</span>
+                }
+              </div>
             }
           </div>
         }
         @if (searching() && !options().length) {
-          <p class="m-0 px-[12px] py-[10px] text-[13px] text-gray-500" data-testid="composer-guests-input-searching">Searching…</p>
+          <p aria-live="polite" class="m-0 px-[12px] py-[10px] text-[13px] text-gray-500" data-testid="composer-guests-input-searching">Searching…</p>
         }
         @if (noResults()) {
           <div class="flex flex-col gap-[8px] px-[12px] py-[10px]" data-testid="composer-guests-input-empty">
-            <span class="text-[13px] text-gray-600">No people match “{{ query() }}”.</span>
+            <span aria-live="polite" class="text-[13px] text-gray-600">No people match “{{ query() }}”.</span>
             <lfx-ui-button
               class="self-start"
               variant="secondary"

@@ -208,11 +208,8 @@ export function parseNamedEmailList(raw: string | null | undefined): NamedEmailA
   let cursor = 0;
 
   for (const match of text.matchAll(/<([^<>\s]{1,320})>/g)) {
-    const before = text.slice(cursor, match.index);
-    // The name runs back to the previous separator; anything before that is a bare list.
-    const split = Math.max(before.lastIndexOf(','), before.lastIndexOf(';'), before.lastIndexOf('\n'));
-    found.push(...bareAddresses(before.slice(0, split + 1)));
-    found.push({ name: trimQuotes(before.slice(split + 1)), email: match[1] });
+    const { rest, name } = splitTrailingName(text.slice(cursor, match.index));
+    found.push(...bareAddresses(rest), { name, email: match[1] });
     cursor = match.index + match[0].length;
   }
 
@@ -220,17 +217,38 @@ export function parseNamedEmailList(raw: string | null | undefined): NamedEmailA
   return found;
 }
 
+/** Splits the display name off the end of the text before a `<email>`: a quoted name whole, else back to a separator or a bare address. */
+function splitTrailingName(before: string): { rest: string; name: string } {
+  const trimmed = before.trimEnd();
+  if (trimmed.endsWith('"')) {
+    const open = trimmed.lastIndexOf('"', trimmed.length - 2);
+    if (open >= 0) {
+      return { rest: trimmed.slice(0, open), name: trimmed.slice(open + 1, -1).trim() };
+    }
+  }
+
+  const split = Math.max(before.lastIndexOf(','), before.lastIndexOf(';'), before.lastIndexOf('\n'));
+  const words = before.slice(split + 1).split(/\s+/);
+  const lastAddress = words.map((word) => word.includes('@')).lastIndexOf(true);
+  return {
+    rest: `${before.slice(0, split + 1)} ${words.slice(0, lastAddress + 1).join(' ')}`,
+    name: trimWrapping(words.slice(lastAddress + 1).join(' '), '"\'', '"\''),
+  };
+}
+
 function bareAddresses(text: string): NamedEmailAddress[] {
   return text
     .split(/[\s,;]+/)
-    .map((token) => token.replace(/^[<("'[]+/, '').replace(/[>)"'\].:]+$/, ''))
+    .map((token) => trimWrapping(token, '<("\'[', '>)"\'].:'))
     .filter((token) => token.includes('@'))
     .map((email) => ({ name: '', email }));
 }
 
-function trimQuotes(value: string): string {
-  return value
-    .trim()
-    .replace(/^["']+|["']+$/g, '')
-    .trim();
+/** Drops leading characters in `head` and trailing ones in `tail`; a loop, as an end-anchored regex backtracks on long runs. */
+function trimWrapping(value: string, head: string, tail: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && head.includes(value[start])) start++;
+  while (end > start && tail.includes(value[end - 1])) end--;
+  return value.slice(start, end).trim();
 }

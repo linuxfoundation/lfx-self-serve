@@ -38,7 +38,7 @@ describe('ComposerGuestsInputComponent', () => {
   const chipLabels = (): string[] =>
     all('[data-testid^="composer-guests-input-chip-"] [data-testid="ui-chip-label"]').map((node) => node.textContent?.trim() ?? '');
   const settle = async (ms = 0): Promise<void> => {
-    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    if (ms) await vi.advanceTimersByTimeAsync(ms);
     fixture.detectChanges();
     await fixture.whenStable();
   };
@@ -46,7 +46,8 @@ describe('ComposerGuestsInputComponent', () => {
     text().focus();
     text().value = value;
     text().dispatchEvent(new Event('input'));
-    await settle(300);
+    // Past the search debounce.
+    await settle(250);
   };
   const key = async (name: string): Promise<KeyboardEvent> => {
     const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
@@ -71,6 +72,8 @@ describe('ComposerGuestsInputComponent', () => {
   };
 
   beforeEach(() => {
+    // The clock still runs, so Angular's scheduler settles; the debounce is skipped rather than waited out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     added = [];
     manual = 0;
     searchUsers = vi.fn((term: string) => {
@@ -80,7 +83,10 @@ describe('ComposerGuestsInputComponent', () => {
     TestBed.configureTestingModule({ providers: [{ provide: SearchService, useValue: { searchUsers } }] });
   });
 
-  afterEach(() => fixture?.nativeElement.remove());
+  afterEach(() => {
+    fixture?.nativeElement.remove();
+    vi.useRealTimers();
+  });
 
   it('shows the placeholder and hint, and disables Add guests until there is a valid guest', async () => {
     await mount();
@@ -192,6 +198,14 @@ describe('ComposerGuestsInputComponent', () => {
       ['email', 'sam@acme.example', 'Sam', 'Guest'],
     ]);
     expect(chipLabels()).toEqual(['nope@']);
+  });
+
+  it('keeps already typed text when pasting', async () => {
+    await mount();
+    await type('one@acme.example ');
+    await paste('two@acme.example');
+
+    expect(chipLabels()).toEqual(['one@acme.example', 'two@acme.example']);
   });
 
   it('reads a pasted list, skipping the invited and the ones already in the field, and turns known addresses into people', async () => {
