@@ -215,7 +215,8 @@ export class MeetingsCalendarGridComponent {
     return computed(() => {
       const scroll = 'overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
       if (this.layout() === 'dialog') return `min-h-0 flex-auto px-[24px] pb-[24px] ${scroll}`;
-      return this.view() === 'week' ? `max-h-[min(640px,calc(100vh-340px))] ${scroll}` : '';
+      // The page's week view scrolls inside its border, so the frame stays whole while it scrolls.
+      return this.view() === 'week' ? `max-h-[min(640px,calc(100vh-340px))] rounded-b-ui-md border border-t-0 border-gray-200 ${scroll}` : '';
     });
   }
 

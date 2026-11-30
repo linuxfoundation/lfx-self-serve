@@ -8,12 +8,12 @@
   data-testid="meeting-page-top-bar">
   <a
     routerLink="/"
-    class="grid size-[40px] flex-none place-items-center rounded-[6px] border border-gray-200 bg-white transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-sm:size-[32px]"
+    class="grid size-[40px] flex-none place-items-center rounded-ui-sm border border-gray-200 bg-white transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-sm:size-[32px]"
     aria-label="Open LFX App"
     lfxUiTooltip="LFX App"
     lfxUiTooltipSide="bottom"
     data-testid="meeting-page-top-bar-logo">
-    <img src="/images/logo_lf_icon.png" alt="" class="size-[22px] max-sm:size-[18px]" />
+    <img src="/images/logo_lf_symbol.svg" alt="" class="size-[22px] max-sm:size-[18px]" data-testid="meeting-page-top-bar-logo-mark" />
   </a>
 
   <!-- Inert until revealed on scroll, so the title is neither seen nor focused twice. -->
@@ -72,7 +72,7 @@
       >
       <button
         type="button"
-        class="flex h-[48px] items-center gap-[10px] rounded-[8px] border border-gray-200 bg-white pl-[10px] pr-[14px] text-left text-gray-900 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:bg-gray-100 max-sm:h-[36px] max-sm:gap-[6px] max-sm:pl-[6px] max-sm:pr-[8px]"
+        class="flex h-[48px] items-center gap-[10px] rounded-ui-md border border-gray-200 bg-white pl-[10px] pr-[14px] text-left text-gray-900 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:bg-gray-100 max-sm:h-[36px] max-sm:gap-[6px] max-sm:pl-[6px] max-sm:pr-[8px]"
         aria-labelledby="meeting-page-account-name meeting-page-account-hint"
         data-dd-action-name="Account menu"
         [cdkMenuTriggerFor]="accountMenu"
