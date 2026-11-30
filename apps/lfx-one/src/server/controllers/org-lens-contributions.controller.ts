@@ -7,12 +7,13 @@ import {
   CONTRIBUTIONS_MAX_PAGE_SIZE,
   CONTRIBUTIONS_PAGE_SIZE_OPTIONS,
   MAX_SNOWFLAKE_PAGINATION_PAGE,
+  ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM,
+  ORG_CONTRIBUTIONS_COMPANY_SORT,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_EMPLOYEE_VIEW,
   ORG_LENS_EMPLOYEE_VIEW_FORBIDDEN_CODE,
   ORG_LENS_EMPLOYEE_VIEW_FORBIDDEN_MESSAGE,
   ORG_LENS_TIME_RANGES,
-  ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM,
 } from '@lfx-one/shared/constants';
 import type {
   ContributionsCommitSortColumn,
@@ -38,12 +39,11 @@ import { clampInteger, getStringQueryParam } from '../helpers/validation.helper'
 import { logger } from '../services/logger.service';
 import { OrgContributionsService } from '../services/org-contributions.service';
 
-const COMPANY_SORT: ContributionsCompanySortColumn = 'company';
 const VALID_SORT_COLUMNS: ReadonlySet<ContributionsSortColumn | ContributionsCompanySortColumn> = new Set([
   'commits',
   'firstCommit',
   'lastCommit',
-  COMPANY_SORT,
+  ORG_CONTRIBUTIONS_COMPANY_SORT,
 ]);
 const VALID_VIEWS: ReadonlySet<ContributionsView> = new Set(['repositories', 'commits']);
 const VALID_COMMIT_SORT_COLUMNS: ReadonlySet<ContributionsCommitSortColumn | ContributionsCompanySortColumn> = new Set([
@@ -51,7 +51,7 @@ const VALID_COMMIT_SORT_COLUMNS: ReadonlySet<ContributionsCommitSortColumn | Con
   'committer',
   'username',
   'date',
-  COMPANY_SORT,
+  ORG_CONTRIBUTIONS_COMPANY_SORT,
 ]);
 /** A foundation id is a short project id; anything longer is not one and would only bloat the bind and the cache key. */
 const MAX_FOUNDATION_LENGTH = 255;
@@ -64,11 +64,7 @@ export class OrgLensContributionsController {
     this.service = new OrgContributionsService();
   }
 
-  /**
-   * GET /api/orgs/:orgUid/lens/contributions[?...&teamMembers=include|exclude&orgScope=insights|all] — KPI strip + repositories
-   * table + filter options, server-paginated. A family roll-up key reads the family (lfx-self-serve#6367), narrowed by `company`,
-   * and may sort either table by company.
-   */
+  /** GET /api/orgs/:orgUid/lens/contributions[?...&teamMembers=include|exclude&orgScope=insights|all] — KPI strip + repositories table + filter options, server-paginated. */
   public async getContributions(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
     const operation = 'get_org_lens_contributions';
@@ -80,8 +76,10 @@ export class OrgLensContributionsController {
       }
       assertOrgUid(orgUid, operation);
       const query = parseContributionsQuery(req, operation);
-      if (query.sort === COMPANY_SORT || query.commitSort === COMPANY_SORT) {
-        throw ServiceValidationError.forField(query.sort === COMPANY_SORT ? 'sort' : 'commitSort', 'Sorting by company needs a roll-up', { operation });
+      if (query.sort === ORG_CONTRIBUTIONS_COMPANY_SORT || query.commitSort === ORG_CONTRIBUTIONS_COMPANY_SORT) {
+        throw ServiceValidationError.forField(query.sort === ORG_CONTRIBUTIONS_COMPANY_SORT ? 'sort' : 'commitSort', 'Sorting by company needs a roll-up', {
+          operation,
+        });
       }
       // All employee view (epic #5845, #5850): aggregates only. The per-person Commits feed and the employee filter are
       // refused outright, and the service never reads them for this caller, so no name leaves the API.
@@ -180,10 +178,7 @@ export class OrgLensContributionsController {
     res.json(response);
   }
 
-  /**
-   * The roll-up gate's organizations for this caller, narrowed by the Company filter, which must name one of them. Absent is
-   * the whole family; a repeated or empty value is a 400, never a silent widening.
-   */
+  /** A repeated or empty Company filter is a 400, never a silent widening to the whole family. */
   private async familyScope(req: Request, rollUpKey: string, operation: string): Promise<OrgContributionsFamilyScope> {
     const rollUp = await resolveOrgLensRollUp(req, rollUpKey, operation);
     const company = getStrictStringQueryParam(req, ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM, operation);

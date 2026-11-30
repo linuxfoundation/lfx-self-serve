@@ -68,10 +68,7 @@ export interface OrgLensOrgScope {
   insightsOrgName: string | null;
   /** Distinct organizations with code activity on the account in two years. */
   relatedOrgCount: number;
-  /**
-   * Roll-up only: the companies with no Insights organization, alphabetical. Under `insights` each of them counts all its
-   * related organizations, as its single-organization page does.
-   */
+  /** Roll-up only: the companies with no Insights organization, which count all their related organizations under `insights`. */
   organizationsWithoutInsightsOrg?: OrgLensRowOrganization[];
   /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
   rollUp?: OrgLensRollUpCoverage;

@@ -1,7 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ORG_CDP_TEAM_MEMBER_COLUMN, ORG_REPO_FIRST_NON_TEAM_COMMIT_COLUMN, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import {
+  ORG_CDP_TEAM_MEMBER_COLUMN,
+  ORG_CONTRIBUTIONS_COMPANY_SORT,
+  ORG_REPO_FIRST_CODE_CONTRIBUTION_COLUMN,
+  ORG_REPO_FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN,
+  ORG_REPO_FIRST_NON_TEAM_COMMIT_COLUMN,
+  VALKEY_CACHE,
+} from '@lfx-one/shared/constants';
 import type {
   ContributionsCommitRow,
   ContributionsCommitSortColumn,
@@ -14,6 +21,7 @@ import type {
   ContributionsRepoRow,
   ContributionsScopeGroup,
   ContributionsSortColumn,
+  ContributionsSqlPart,
   ContributionsView,
   OrgContributionCommitRow,
   OrgContributionEmployeeOption,
@@ -54,8 +62,6 @@ import { withOrgCache } from './valkey.service';
 
 const PLATINUM_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_CONTRIBUTIONS';
 const CODE_ACTIVITY_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_CODE_ACTIVITY_DAILY';
-const FIRST_CODE_CONTRIBUTION_COLUMN = 'org_repo_first_code_contribution_date';
-const FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN = 'org_repo_first_non_team_code_contribution_date';
 
 /**
  * Code Contributions page data access (LFXV2-1894). Commits (metric `commits`, and the Commits feed under either
@@ -64,11 +70,6 @@ const FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN = 'org_repo_first_non_team_code_co
  * match `foundation_id` and the project exactly, as People → Contributors does (lfx-self-serve#4559). Under the
  * `insights` organization scope (lfx-self-serve-ops#1219) every read keeps the Insights organization's code in
  * repositories LFX Insights counts: commits flagged `is_insights_scope`, and code activity's `insights_` counts.
- *
- * Every read runs over the served rows of one or more accounts: one organization, or a family roll-up's organizations
- * (lfx-self-serve#6367), each read under its own organization scope. Projects count the warehouse `project_key` and a
- * repository's first contribution is the warehouse's lifetime column, so a family figure adds up exactly what each
- * company's own page shows.
  */
 export class OrgContributionsService {
   private readonly snowflakeService: SnowflakeService;
@@ -82,10 +83,7 @@ export class OrgContributionsService {
     return readOrgLensOrgScope(this.snowflakeService, accountId);
   }
 
-  /**
-   * The family roll-up's organizations, alphabetical, narrowed to `company` when the Company filter names one (the caller
-   * checks that it is in the roll-up).
-   */
+  /** The controller checks that `company` is in the roll-up. */
   public familyScope(rollUp: OrgLensRollUpScope, company?: string): OrgContributionsFamilyScope {
     const organizations = [...rollUp.members].sort((a, b) => a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId));
     return {
@@ -96,11 +94,7 @@ export class OrgContributionsService {
     };
   }
 
-  /**
-   * The organization scope of a family roll-up: whether any counted company has an Insights organization, which have none
-   * (they count all their related organizations under `insights`), and the related-organization count added up over the
-   * companies; no organization is linked to two companies. The Insights organization is named only for one company.
-   */
+  /** No organization is linked to two companies, so the related-organization counts add up. */
   public async getFamilyOrgScope(req: Request, scope: OrgContributionsFamilyScope): Promise<OrgLensOrgScope> {
     logger.debug(req, 'get_org_lens_org_scope', 'Reading family organization scope', { roll_up_key: scope.rollUpKey, members: scope.members.length });
     const accountScopes = await readOrgLensFamilyOrgScopes(this.snowflakeService, scope.rollUpKey, accountIdsOf(scope.members));
@@ -138,12 +132,7 @@ export class OrgContributionsService {
     return toResponse(accountId, query, raw, null);
   }
 
-  /**
-   * Code Contributions of a family roll-up over the served companies' rows, each company under its own organization scope:
-   * commits and the Employee options count each commit and person once across the family, code contributions add up
-   * (each activity is credited to one company), and Repositories and Projects with activity add up each company's own
-   * count. The Repositories table and the Commits feed have one row per repository or commit and company, carrying it.
-   */
+  /** Each code activity is credited to exactly one company, so code contributions add up across the family. */
   public async getFamilyContributions(req: Request, scope: OrgContributionsFamilyScope, query: OrgContributionsQuery): Promise<OrgContributionsResponse> {
     logger.debug(req, 'get_org_lens_contributions', 'Reading family code contributions', { roll_up_key: scope.rollUpKey, members: scope.members.length });
     const accounts = accountIdsOf(scope.members);
@@ -166,7 +155,6 @@ export class OrgContributionsService {
     };
   }
 
-  /** `companyOrder`: the served accounts in company-name order, which the Company sort follows. */
   private async readContributionsRaw(
     groups: readonly ContributionsScopeGroup[],
     query: OrgContributionsQuery,
@@ -229,7 +217,7 @@ export class OrgContributionsService {
     return codeScope ? this.fetchCodeEmployeeOptionRows(groups, codeScope) : this.fetchEmployeeOptionRows(groups, commitScope);
   }
 
-  /** Projects and repositories are each company's own count, added up; commits count each commit once. */
+  /** Repositories and projects add up each company's own count; a commit counts once across the family. */
   private async fetchKpis(groups: readonly ContributionsScopeGroup[], scope: ScopeFilters, kpiSearch: SearchFilter): Promise<{ rows: ContributionsKpiRow[] }> {
     const served = servedRows(PLATINUM_TABLE, groups, () => 'account_id, commit_id, repository_url, project_key', allFilters(scope, kpiSearch));
     const sql = `
@@ -323,11 +311,7 @@ export class OrgContributionsService {
     return { rows: result.value.rows, firstCommitUnavailable: result.teamMembersUnavailable };
   }
 
-  /**
-   * Metric `code`: code-contribution activities per repository in the window. The first contribution is lf-dbt's lifetime
-   * first activity day of the account in the repository (window-independent, like `org_repo_first_commit_ts`), without
-   * team members under Exclude team members.
-   */
+  /** Metric `code`: the first contribution is lf-dbt's lifetime day per account and repository, window-independent. */
   private async fetchCodeRepositories(
     groups: readonly ContributionsScopeGroup[],
     scope: ScopeFilters,
@@ -336,7 +320,8 @@ export class OrgContributionsService {
     pagination: ViewAwarePagination,
     companyOrder: readonly string[]
   ): Promise<{ rows: ContributionsRepoRow[]; firstCommitUnavailable: boolean }> {
-    const firstContributionColumn = query.teamMembers === 'exclude' ? FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN : FIRST_CODE_CONTRIBUTION_COLUMN;
+    const firstContributionColumn =
+      query.teamMembers === 'exclude' ? ORG_REPO_FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN : ORG_REPO_FIRST_CODE_CONTRIBUTION_COLUMN;
     const served = servedRows(
       CODE_ACTIVITY_TABLE,
       groups,
@@ -479,7 +464,7 @@ export class OrgContributionsService {
 
 interface ScopeFilters {
   datePredicate: string;
-  /** Project scope, the organization scope's own rows (and, on commit reads, commit scope) for one scope group — allow-listed values, inlined. */
+  /** Project scope (and, on commit reads, commit scope) for one organization scope — allow-listed values, inlined. */
   scopePredicate: (orgScope: OrgScopeFilter) => string;
   foundationPredicate: string;
   /** The foundation predicate's binds alone, for the employee options, which skip the project and employee picks. */
@@ -497,11 +482,6 @@ interface SearchFilter {
   binds: string[];
 }
 
-interface ServedRows {
-  sql: string;
-  binds: string[];
-}
-
 interface ViewAwarePagination {
   page: number;
   size: number;
@@ -509,16 +489,13 @@ interface ViewAwarePagination {
 
 const NO_SEARCH: SearchFilter = { predicate: '', binds: [] };
 
-/**
- * The rows a read serves: one SELECT per scope group over its accounts, with the scope's own columns and filters, joined
- * by UNION ALL. An account is in exactly one group, so no row is read twice. Binds: each group's accounts, then its filter binds.
- */
+/** An account is in exactly one scope group, so the UNION ALL reads no row twice. */
 function servedRows(
   table: string,
   groups: readonly ContributionsScopeGroup[],
   columns: (orgScope: OrgScopeFilter) => string,
   filters: (orgScope: OrgScopeFilter) => SearchFilter
-): ServedRows {
+): ContributionsSqlPart {
   const branches = groups.map(({ scope, accounts }) => {
     const filter = filters(scope);
     return {
@@ -535,17 +512,15 @@ function servedRows(
   };
 }
 
-/** `account_id = ?` for one account, `account_id IN (?, …)` for a family's; the account ids are bound, in order. */
 function accountPredicate(accounts: readonly string[]): string {
   return accounts.length === 1 ? 'account_id = ?' : `account_id IN (${accounts.map(() => '?').join(', ')})`;
 }
 
-/** The organization scope's count column, aliased to its `all` name so the queries over the served rows read one name. */
+/** Aliased to the `all` name, so the queries over the served rows read one name. */
 function scopedColumn(orgScope: OrgScopeFilter, column: string): string {
   return `${orgScopeColumn(orgScope, column)} AS ${column}`;
 }
 
-/** Every filter of a data read: window, scopes, foundation, project and employee picks, and the search. */
 function allFilters(scope: ScopeFilters, search: SearchFilter): (orgScope: OrgScopeFilter) => SearchFilter {
   return (orgScope) => ({
     predicate: `${scope.datePredicate}
@@ -570,15 +545,14 @@ function optionFilters(scope: ScopeFilters, withFoundation: boolean): (orgScope:
   });
 }
 
-/** One row per repository and account, with its count and dates; paged after sorting, with the total row count. */
 function repositoriesSql(
-  served: ServedRows,
+  served: ContributionsSqlPart,
   countExpression: string,
   lastDateExpression: string,
   query: OrgContributionsQuery,
   pagination: ViewAwarePagination,
   companyOrder: readonly string[]
-): ServedRows {
+): ContributionsSqlPart {
   const offset = (pagination.page - 1) * pagination.size;
   const order = orderByExpression<ContributionsSortColumn>(query.sort, repoOrderByColumn, companyOrder);
   const sortDir = query.dir === 1 ? 'ASC' : 'DESC';
@@ -622,7 +596,7 @@ function repositoriesSql(
   return { sql, binds: [...served.binds, ...order.binds] };
 }
 
-function projectOptionsSql(served: ServedRows, countExpression: string): string {
+function projectOptionsSql(served: ContributionsSqlPart, countExpression: string): string {
   return `
       WITH served AS (
         ${served.sql}
@@ -639,7 +613,7 @@ function projectOptionsSql(served: ServedRows, countExpression: string): string 
     `;
 }
 
-function employeeOptionsSql(served: ServedRows, countExpression: string): string {
+function employeeOptionsSql(served: ContributionsSqlPart, countExpression: string): string {
   return `
       WITH served AS (
         ${served.sql}
@@ -774,16 +748,13 @@ function employeeFilterPredicate(employees: string[], binds: string[]): string {
   return `AND member_id IN (${placeholders})`;
 }
 
-/**
- * The ORDER BY lead for a sort: the column, or for the roll-up Company sort each account's position in `companyOrder`
- * (company-name order), whose account ids are bound. The controller refuses the Company sort on one organization.
- */
+/** The controller refuses the Company sort on one organization. */
 function orderByExpression<T extends string>(
   sort: T | ContributionsCompanySortColumn,
   columnOf: (sort: T) => string,
   companyOrder: readonly string[]
-): ServedRows {
-  if (sort !== 'company') {
+): ContributionsSqlPart {
+  if (sort !== ORG_CONTRIBUTIONS_COMPANY_SORT) {
     return { sql: columnOf(sort as T), binds: [] };
   }
   return { sql: `CASE account_id ${companyOrder.map((_account, index) => `WHEN ? THEN ${index}`).join(' ')} END`, binds: [...companyOrder] };
@@ -813,7 +784,6 @@ function commitOrderByColumn(sort: ContributionsCommitSortColumn): string {
   }
 }
 
-/** `organizationOf`: a family read's served companies, whose rows carry their organization; `null` for one organization. */
 function toResponse(
   accountId: string,
   query: OrgContributionsQuery,
@@ -901,7 +871,6 @@ function contributionsSignature(query: OrgContributionsQuery): string {
   return createHash('sha256').update(JSON.stringify(parts), 'utf8').digest('hex');
 }
 
-/** A payload read while the team-member flag or the non-team First Commit column is missing is never stored. */
 function isStorable(value: ContributionsRaw): boolean {
   return !value.teamMembersUnavailable && !value.firstCommitUnavailable;
 }

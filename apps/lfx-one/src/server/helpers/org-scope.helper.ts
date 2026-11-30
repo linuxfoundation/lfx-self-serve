@@ -33,11 +33,7 @@ export async function readOrgLensOrgScope(snowflakeService: SnowflakeService, ac
   );
 }
 
-/**
- * The organization scope of each of a family roll-up's accounts, in their order, read in one statement from the same
- * `ORG_LENS_ACCOUNT_CONTEXT` rows as {@link readOrgLensOrgScope}. Cached under the roll-up key and the exact account set,
- * so callers who can read different organizations of the family never share an entry.
- */
+/** Cached per roll-up key and exact account set, so callers who read different organizations of a family never share an entry. */
 export async function readOrgLensFamilyOrgScopes(
   snowflakeService: SnowflakeService,
   rollUpKey: string,
@@ -66,11 +62,7 @@ export async function readOrgLensFamilyOrgScopes(
   return accounts.map((accountId) => rows.find((row) => row.accountId === accountId) ?? toOrgLensOrgScope(accountId, undefined));
 }
 
-/**
- * The accounts of a family read grouped by the scope each is served under the pick: `all` for every account under `all`;
- * under `insights`, the accounts with an Insights organization read `insights` and the rest `all`, as each one's
- * single-organization page does. Empty groups are dropped; each group keeps the accounts' order.
- */
+/** Under `insights`, an account without an Insights organization reads `all`, as its single-organization page does. */
 export function groupAccountsByOrgScope(scope: OrgScopeFilter, accountScopes: readonly OrgLensOrgScope[]): ContributionsScopeGroup[] {
   const groups: ContributionsScopeGroup[] = [
     { scope: 'insights', accounts: [] },
@@ -82,7 +74,7 @@ export function groupAccountsByOrgScope(scope: OrgScopeFilter, accountScopes: re
   return groups.filter((group) => group.accounts.length > 0);
 }
 
-/** Cache-key suffix for an exact account set: order-independent, and a SHA-256 hex digest so a large family cannot grow the key. */
+/** Order-independent, and a digest so a large family cannot grow the key. */
 export function orgLensAccountSetSignature(accounts: readonly string[]): string {
   return createHash('sha256')
     .update(JSON.stringify([...accounts].sort()), 'utf8')

@@ -13,6 +13,12 @@ export interface ContributionsScopeGroup {
   accounts: string[];
 }
 
+/** A SQL fragment with its binds, in placeholder order. */
+export interface ContributionsSqlPart {
+  sql: string;
+  binds: string[];
+}
+
 /** KPI strip aggregate; under metric `code`, `COMMITS` carries the code-contribution activity total. */
 export interface ContributionsKpiRow {
   PROJECTS_WITH_ACTIVITY: number;

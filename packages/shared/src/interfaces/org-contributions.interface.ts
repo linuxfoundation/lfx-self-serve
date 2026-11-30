@@ -127,10 +127,7 @@ export interface OrgContributionsResponse {
   rollUp?: OrgLensRollUpCoverage;
 }
 
-/**
- * A family roll-up as the Code Contributions reads serve it. `members` are the organizations the figures count (one, under
- * the Company filter); `organizations` are all the family's organizations the caller can read.
- */
+/** `members` are the organizations a family read counts; `organizations` are all those of the family the caller can read. */
 export interface OrgContributionsFamilyScope {
   readonly rollUpKey: string;
   readonly members: readonly OrgRollUpSetOrg[];

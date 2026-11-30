@@ -256,7 +256,7 @@ describe('Code Contributions family roll-up reads run against SQLite (lfx-self-s
           accountId: undefined,
           organizations: undefined,
           rollUp: undefined,
-          repositories: narrowed.repositories.map(({ organization, ...row }) => row),
+          repositories: narrowed.repositories.map((row) => ({ ...row, organization: undefined })),
         }).toEqual({
           ...single,
           accountId: undefined,
