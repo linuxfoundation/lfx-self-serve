@@ -1,0 +1,25 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// A longer, decelerating slide than the default drawer's, so the wide sheet reads as moving in and out.
+@media (prefers-reduced-motion: no-preference) {
+  lfx-ui-drawer.is-right {
+    animation: meeting-details-drawer-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  lfx-ui-drawer.is-leaving.is-right {
+    animation: meeting-details-drawer-out 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+}
+
+@keyframes meeting-details-drawer-in {
+  from {
+    transform: translateX(calc(100% + 32px));
+  }
+}
+
+@keyframes meeting-details-drawer-out {
+  to {
+    transform: translateX(calc(100% + 32px));
+  }
+}

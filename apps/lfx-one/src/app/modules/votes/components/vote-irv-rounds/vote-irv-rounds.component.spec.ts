@@ -174,6 +174,87 @@ describe('VoteIrvRoundsComponent', () => {
     ]);
   });
 
+  it('explains the ballot totals and distinguishes the winning majority from quorum', () => {
+    const el = render(MAJORITY);
+    const definitions = el.querySelector('[data-testid="vote-irv-rounds-definitions"]');
+
+    expect([...definitions!.querySelectorAll('dt')].map(text)).toEqual(['Continuing ballots', 'Exhausted ballots', 'Majority needed']);
+    expect([...definitions!.querySelectorAll('dd')].map(text)).toEqual([
+      'Ballots still counted for an option in this round. Percentages use this total.',
+      'Running total of ballots with no ranked options left in the race. These are not abstentions.',
+      'Votes needed to win this round: more than half of continuing ballots. This is not a participation quorum.',
+    ]);
+  });
+
+  it('presents the PCC transfer example as ordered round explanations alongside the count matrix', () => {
+    const view = buildIrvRoundsView(
+      [
+        {
+          round_number: 1,
+          votes: [
+            { choice_id: 'a', vote_count: 15 },
+            { choice_id: 'b', vote_count: 20 },
+            { choice_id: 'c', vote_count: 15 },
+          ],
+          eliminated_choice_id: 'a',
+          transferred_votes: [
+            { choice_id: 'b', vote_count: 9 },
+            { choice_id: 'c', vote_count: 6 },
+          ],
+          total_votes: 50,
+          exhausted_votes: 0,
+          threshold: 26,
+          message: '',
+        },
+        {
+          round_number: 2,
+          votes: [
+            { choice_id: 'b', vote_count: 29 },
+            { choice_id: 'c', vote_count: 21 },
+          ],
+          total_votes: 50,
+          exhausted_votes: 0,
+          threshold: 26,
+          message: '',
+        },
+      ],
+      ['b', 'c', 'a'],
+      ['b'],
+      (id) => `Option ${id.toUpperCase()}`
+    );
+    const el = render(view!);
+
+    expect(text(el.querySelector('h6'))).toBe('How each round was decided');
+    expect([...el.querySelectorAll('ol > li')].map(text)).toEqual([
+      'Round 1: Option A was eliminated with 15 votes. Their ballots moved: 9 to Option B, 6 to Option C.',
+      'Round 2: Option B won with 29 of 50 continuing ballots (majority needed: 26).',
+    ]);
+    expect(text(cellEl(el, 'a', 1))).toContain('Eliminated');
+    expect(text(cellEl(el, 'b', 2))).toContain('Winner');
+    expect([...el.querySelectorAll('tfoot tr')].map((row) => [...row.children].map(text))).toEqual([
+      ['Continuing ballots', '50', '50'],
+      ['Exhausted ballots', '0', '0'],
+      ['Majority needed', '26', '26'],
+    ]);
+  });
+
+  it('omits the round-explanation heading when no steps are supplied', () => {
+    const el = render({ ...MAJORITY, steps: [] });
+
+    expect(el.querySelector('h6')).toBeNull();
+    expect(el.querySelector('ol')).toBeNull();
+  });
+
+  it('keeps the definitions and round explanations available without creator test IDs', () => {
+    fixture.componentRef.setInput('testIds', false);
+    const el = render(MAJORITY);
+
+    expect(el.querySelector('[data-testid]')).toBeNull();
+    expect(el.querySelectorAll('dl dt')).toHaveLength(3);
+    expect(text(el.querySelector('h6'))).toBe('How each round was decided');
+    expect(el.querySelectorAll('ol > li')).toHaveLength(3);
+  });
+
   it('describes each round: transfers with exhausted ballots, a lower-preference tie-break and the winner', () => {
     const el = render(MAJORITY);
 

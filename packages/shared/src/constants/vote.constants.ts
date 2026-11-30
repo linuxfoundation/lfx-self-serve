@@ -9,6 +9,7 @@ import type {
   VoteDetailTab,
   VoteDetailTabOption,
   VoteParticipationStatusFilter,
+  VotePollTypeFilterOption,
   VoteSummaryOutcomeDisplay,
   VoteSummaryRecipientOutcome,
   VoteVoterStatusFilter,
@@ -71,6 +72,14 @@ export const VOTE_RANKED_OUTCOME_EXPLANATIONS = {
   irvMajorityRound: 'a majority of continuing ballots in round {round}.',
   tie: 'No single winner could be determined.',
   noWinner: 'No winner could be determined.',
+} as const;
+
+/** Shared lifecycle copy for ranked and Condorcet result surfaces (#6305). */
+export const VOTE_RANKED_STATUS_COPY = {
+  draft: { heading: 'Not open yet', message: 'Voting has not opened yet. Results will be available once voting begins.' },
+  finalizing: { heading: 'Finalizing results', message: 'Voting has ended. The final outcome will appear once the final totals are confirmed.' },
+  active: { heading: 'Voting in progress', message: 'The vote is currently in progress. Final results will be available once voting has ended.' },
+  finalEmpty: { heading: 'Final results', message: 'Voting has ended. No rankings were recorded for this question.' },
 } as const;
 
 /**
@@ -248,6 +257,18 @@ export const VOTE_METHOD_LABELS: Record<PollType, string> = {
   [PollType.INSTANT_RUNOFF_VOTE]: 'Instant runoff vote',
   [PollType.MEEK_STV]: 'Meek STV',
 };
+
+/**
+ * Voting Type filter choices on the votes table (#6361): All Voting Types plus every recognized
+ * method, independent of which methods {@link VOTE_METHOD_OPTIONS} offers for new votes.
+ */
+export const VOTE_POLL_TYPE_FILTER_OPTIONS: VotePollTypeFilterOption[] = [
+  { label: 'All Voting Types', value: null },
+  ...Object.values(PollType).map((value) => ({
+    label: VOTE_METHOD_LABELS[value],
+    value,
+  })),
+];
 
 /** Voting methods offered when creating a vote (#2921, #2936, #6303) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [

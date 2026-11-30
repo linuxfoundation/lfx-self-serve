@@ -3,12 +3,18 @@
 
 import { Component, computed, input, Signal, signal } from '@angular/core';
 import { TagComponent } from '@components/tag/tag.component';
-import { VOTE_CONDORCET_BALLOT_PREVIEW_LIMIT, VOTE_CONDORCET_RANK_COLORS, VOTE_RANKED_OUTCOME_EXPLANATIONS } from '@lfx-one/shared/constants';
+import {
+  VOTE_CONDORCET_BALLOT_PREVIEW_LIMIT,
+  VOTE_CONDORCET_RANK_COLORS,
+  VOTE_RANKED_OUTCOME_EXPLANATIONS,
+  VOTE_RANKED_STATUS_COPY,
+} from '@lfx-one/shared/constants';
 import { CondorcetOutcome } from '@lfx-one/shared/enums';
 import { CondorcetBallotPatternRow, CondorcetPairwiseRow, CondorcetQuestionView, RankedChoiceDistribution } from '@lfx-one/shared/interfaces';
 import { joinNames } from '@lfx-one/shared/utils';
 import { OrdinalPipe } from '@pipes/ordinal.pipe';
 
+import { VoteRankCountsTableComponent } from '../vote-rank-counts-table/vote-rank-counts-table.component';
 import { VoteIrvRoundsComponent } from '../vote-irv-rounds/vote-irv-rounds.component';
 
 /**
@@ -18,7 +24,7 @@ import { VoteIrvRoundsComponent } from '../vote-irv-rounds/vote-irv-rounds.compo
  */
 @Component({
   selector: 'lfx-vote-condorcet-results',
-  imports: [TagComponent, OrdinalPipe, VoteIrvRoundsComponent],
+  imports: [TagComponent, OrdinalPipe, VoteIrvRoundsComponent, VoteRankCountsTableComponent],
   templateUrl: './vote-condorcet-results.component.html',
   host: { class: 'contents' },
 })
@@ -38,6 +44,7 @@ export class VoteCondorcetResultsComponent {
   public readonly ballotsStale = input<boolean>(false);
   public readonly ballotsConfirming = input<boolean>(false);
   public readonly ballotsMismatch = input<boolean>(false);
+  protected readonly statusCopy = VOTE_RANKED_STATUS_COPY;
   protected readonly rankColors = VOTE_CONDORCET_RANK_COLORS;
   protected readonly ballotPreviewLimit = VOTE_CONDORCET_BALLOT_PREVIEW_LIMIT;
 
@@ -58,8 +65,8 @@ export class VoteCondorcetResultsComponent {
   // === Private Initializers ===
   private initOutcomeHeading(): Signal<string> {
     return computed(() => {
-      if (this.isDraft()) return 'Not open yet';
-      if (!this.isClosed()) return this.isEnded() ? 'Finalizing results' : 'Voting in progress';
+      if (this.isDraft()) return VOTE_RANKED_STATUS_COPY.draft.heading;
+      if (!this.isClosed()) return this.isEnded() ? VOTE_RANKED_STATUS_COPY.finalizing.heading : VOTE_RANKED_STATUS_COPY.active.heading;
       if (this.hasWinner()) return `${this.question().winnerNames[0]} won`;
       return this.isTie() ? 'Tie — no single winner' : 'No winner determined';
     });

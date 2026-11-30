@@ -5,6 +5,7 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RecurrenceType } from '@lfx-one/shared/enums';
 import { Meeting, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
@@ -105,6 +106,9 @@ describe('MeetingDetailsBodyComponent', () => {
 
     expect(find('meeting-details-title')?.textContent?.trim()).toBe('Synthetic sync');
     expect(find('meeting-details-title')?.tagName).toBe('H1');
+    // Above the columns, so the side card starts level with the badges.
+    expect(find('meeting-details-title-block')?.contains(find('meeting-details-title'))).toBe(false);
+    expect(fixture.debugElement.query(By.css('[data-testid="meeting-details-copy-link"]')).componentInstance.variant()).toBe('tertiary');
     expect(find('meeting-details-header-compact')).toBeNull();
     expect(find('meeting-details-tabs')).not.toBeNull();
     expect(find('meeting-details-agenda')?.classList.contains('hidden')).toBe(false);

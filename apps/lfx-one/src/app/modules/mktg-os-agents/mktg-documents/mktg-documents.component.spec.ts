@@ -24,6 +24,7 @@ import {
   ProjectContext,
 } from '@lfx-one/shared/interfaces';
 import { MktgDocumentStoreService } from '@services/mktg-document-store.service';
+import { MktgPendingDocumentService } from '@services/mktg-pending-document.service';
 import { MktgRunAttemptService } from '@services/mktg-run-attempt.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -95,6 +96,7 @@ describe('MktgDocumentsComponent', () => {
   let activeContext: ReturnType<typeof signal<ProjectContext | null>>;
   let effectiveUser: ReturnType<typeof signal<{ sub: string } | null>>;
   let impersonating: ReturnType<typeof signal<boolean>>;
+  const loadPending = vi.fn();
   let store: { listDocuments: ReturnType<typeof vi.fn>; getDocument: ReturnType<typeof vi.fn>; dismissRun: ReturnType<typeof vi.fn> };
 
   function query(testId: string): HTMLElement | null {
@@ -120,6 +122,7 @@ describe('MktgDocumentsComponent', () => {
       getDocument: vi.fn(() => of(detail)),
       dismissRun: vi.fn(() => of(undefined)),
     };
+    loadPending.mockReset().mockReturnValue(null);
     impersonating = signal(false);
     activeContext = signal<ProjectContext | null>(PROJECT);
     effectiveUser = signal<{ sub: string } | null>({ sub: 'synthetic-subject' });
@@ -133,6 +136,7 @@ describe('MktgDocumentsComponent', () => {
         { provide: ProjectContextService, useValue: { activeContext, activeContextUid: computed(() => activeContext()?.uid ?? ''), canWrite: signal(true) } },
         { provide: MktgDocumentStoreService, useValue: store },
         { provide: UserService, useValue: { user: effectiveUser, impersonating } },
+        { provide: MktgPendingDocumentService, useValue: { load: loadPending } },
       ],
     }).compileComponents();
   });
@@ -573,6 +577,76 @@ describe('MktgDocumentsComponent', () => {
       );
       expect(query('mktg-documents-started-run-' + RUN_ID)?.textContent).toContain('Writing the document');
       expect(dismissButton()).toBeNull();
+    });
+
+    it.each([
+      {
+        change: 'closed',
+        changedBy: 'Synthetic Closer',
+        changedByViewer: false,
+        line: `Synthetic Closer already closed the ${BRAND_KIT.itemLabel} run started at 19 Oct, 12:00 (closed at 19 Oct, 12:30).`,
+      },
+      {
+        change: 'closed',
+        changedBy: 'closer@synthetic.example',
+        changedByViewer: false,
+        line: `Someone on your team already closed the ${BRAND_KIT.itemLabel} run started at 19 Oct, 12:00 (closed at 19 Oct, 12:30).`,
+      },
+      {
+        change: 'retried',
+        changedBy: 'Synthetic Retrier',
+        changedByViewer: false,
+        line: `Synthetic Retrier already retried the ${BRAND_KIT.itemLabel} run started at 19 Oct, 12:00 (retried at 19 Oct, 12:30).`,
+      },
+      {
+        change: 'retried',
+        changedBy: null,
+        changedByViewer: true,
+        line: `You already retried the ${BRAND_KIT.itemLabel} run started at 19 Oct, 12:00 (retried at 19 Oct, 12:30).`,
+      },
+    ])('names who $change the run first ($line), as an answer and not an error', async ({ line, ...facts }) => {
+      const body = { code: 'MKTG_RUN_NOT_FAILED', runId: RUN_ID, changedAt: '2026-10-19T12:30:00Z', ...facts, message: 'server text', error: 'server text' };
+      store.dismissRun.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: body })));
+      const closed = facts.change === 'closed';
+      store.listDocuments
+        .mockReturnValueOnce(of({ ...documentsResponse(), runs: [startedRun('failed')] }))
+        // A closed run must not come back through kept rows; a retried one is read again where it stands.
+        .mockReturnValue(
+          of(closed ? { ...documentsResponse(), runs: [], progressUnavailable: true } : { ...documentsResponse(), runs: [startedRun('writing')] })
+        );
+      await render();
+      expect(query('mktg-documents-dismiss-notice')).toBeNull();
+      dismissButton()?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(store.listDocuments).toHaveBeenCalledTimes(2);
+      expect(query('mktg-documents-dismiss-notice')?.textContent?.trim()).toBe(line);
+      expect(query('mktg-documents-dismiss-error-' + RUN_ID)).toBeNull();
+      expect(dismissButton()).toBeNull();
+      if (closed) expect(query('mktg-documents-started-runs')?.textContent).toContain('No runs in progress');
+      else expect(query('mktg-documents-started-run-' + RUN_ID)?.textContent).toContain('Writing the document');
+    });
+
+    it('names nobody for a conflict about another run, and clears a shown name on the next dismiss', async () => {
+      const facts = { code: 'MKTG_RUN_NOT_FAILED', change: 'retried', changedBy: 'Synthetic Retrier', changedByViewer: false, changedAt: null };
+      store.dismissRun
+        .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409, error: { ...facts, runId: RUN_ID } })))
+        .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { ...facts, runId: 'c'.repeat(64) } })));
+      store.listDocuments.mockReturnValue(of({ ...documentsResponse(), runs: [startedRun('failed')] }));
+      await render();
+      dismissButton()?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(query('mktg-documents-dismiss-notice')?.textContent?.trim()).toBe(
+        `Synthetic Retrier already retried the ${BRAND_KIT.itemLabel} run started at 19 Oct, 12:00.`
+      );
+      dismissButton()?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(query('mktg-documents-dismiss-notice')).toBeNull();
+      expect(query('mktg-documents-dismiss-error-' + RUN_ID)?.textContent).toContain(
+        'This run changed before it could be dismissed. Started runs now shows where it stands.'
+      );
     });
 
     it('keeps the row with a retry message when the dismiss fails for another reason', async () => {
@@ -1112,6 +1186,24 @@ describe('MktgDocumentsComponent', () => {
     expect(action?.textContent?.trim()).toBe('Answer the questions');
     // Rule 1/#137/#4591: creator-scoped entry discovers its own active record; never a caller-selected private run.
     expect(action?.getAttribute('href')).toBe(`/mktg-os-agents/linkedin-post?project=${PROJECT.slug}`);
+    expect(nav?.getAttribute('href')).toBe(action?.getAttribute('href'));
+  });
+
+  it.each([true, false])('sends an audit waiting for answers to its questions only where its capability lives (here: %s)', async (here) => {
+    const run: MktgDocumentRunProgress = { ...startedRun('questions'), agentKey: 'aeo-geo', documentId: 'run-' + 'c'.repeat(24) };
+    store.listDocuments.mockReturnValue(of({ ...documentsResponse(), runs: [run] }));
+    if (here) loadPending.mockReturnValue({ agentId: 'aeo-geo', projectUid: PROJECT.uid, documentId: run.documentId });
+    await render('/?type=aeo-geo');
+    const nav = query('mktg-documents-nav-aeo-geo');
+    const action = query('mktg-documents-open-started-' + run.runId);
+    expect(loadPending).toHaveBeenCalledWith(PROJECT.uid, run.documentId);
+    expect(nav?.textContent).toContain('Needs answers');
+    // Without the capability (the creator on another browser, another writer) the intake would be a blank form:
+    // the row opens the run's Document page, which says the audit is waiting for answers.
+    expect(action?.textContent?.trim()).toBe(here ? 'Answer the questions' : 'Open');
+    expect(action?.getAttribute('href')).toBe(
+      here ? `/mktg-os-agents/aeo-geo?project=${PROJECT.slug}` : `/aeo-geo/${run.documentId}?project=${PROJECT.slug}&run=${run.runId}`
+    );
     expect(nav?.getAttribute('href')).toBe(action?.getAttribute('href'));
   });
 

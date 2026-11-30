@@ -14,7 +14,6 @@
       (click)="step(-1)"
       data-testid="meeting-details-occurrence-prev" />
     <lfx-ui-button
-      class="[font-variant-numeric:tabular-nums]"
       variant="tertiary"
       size="small"
       icon="fa-light fa-calendars"
@@ -23,7 +22,7 @@
       popoverPadding="none"
       popoverAlign="center"
       [popover]="menu"
-      [popoverWidth]="320"
+      [popoverWidth]="380"
       (click)="menuTab.set(null)"
       data-testid="meeting-details-occurrence-menu-button">
       Occurrence {{ index() + 1 }} of {{ timeline().length }}
@@ -42,7 +41,14 @@
 
 <ng-template #menu let-close="close">
   <div class="flex flex-col p-[4px]" data-testid="meeting-details-occurrence-menu">
-    <lfx-ui-switch class="m-[4px] mb-[6px] flex" size="small" ariaLabel="Occurrences" [value]="shownTab()" (valueChange)="selectTab($event)">
+    <!-- shortcut: stretches the switch through its inner markup. revisit: when a second switch needs full width, add a uikit input. -->
+    <lfx-ui-switch
+      class="m-[4px] mb-[6px] [&_[data-testid=ui-switch-option-label]]:flex-1 [&_[data-testid=ui-switch-option-segment]]:w-full [&_[data-testid=ui-switch-option-segment]]:justify-center [&_[role=radiogroup]]:w-full"
+      size="small"
+      ariaLabel="Occurrences"
+      [value]="shownTab()"
+      (valueChange)="selectTab($event)"
+      data-testid="meeting-details-occurrence-tabs">
       <lfx-ui-switch-option class="flex-1" value="upcoming" label="Upcoming" />
       <lfx-ui-switch-option class="flex-1" value="past" label="Past" />
     </lfx-ui-switch>
@@ -52,7 +58,7 @@
         <li>
           <button
             type="button"
-            class="flex w-full items-center gap-[10px] rounded-[8px] px-[10px] py-[8px] text-left [font-variant-numeric:tabular-nums] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            class="flex w-full items-center gap-[10px] rounded-[8px] px-[10px] py-[8px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             [class.bg-blue-50]="shown"
             [class.hover:bg-gray-50]="!shown"
             [class.cursor-not-allowed]="option.cancelled"

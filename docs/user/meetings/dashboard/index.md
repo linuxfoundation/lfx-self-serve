@@ -39,7 +39,7 @@ Two buttons also help you share a project's meetings:
 - **Public Calendar** opens the project's public meeting calendar. It's read-only and anyone can use it, so it's a good link to share. If a website shows it inside a frame, the cookie banner doesn't appear inside the frame and LFX collects no analytics there.
 - **Subscribe** adds the meetings to your own calendar. See [Subscribe to a calendar](#subscribe-to-a-calendar).
 
-The public calendar and the subscription cover the selected foundation or project only, not its sub-projects.
+The public calendar and the subscription cover the selected foundation or project only, not its sub-projects. Both buttons appear once the project has at least one meeting.
 
 ## Search and filter
 

@@ -12,6 +12,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { GroupsIOMailingList, MyVotesQuickFilter, PollStatus, Vote, VoteResponseStatus, VoteStatusCounts } from '@lfx-one/shared';
 import { VOTE_CLOSE_CONFIRMATION, VOTE_DELETE_ENDED, VOTE_DELETE_ENDED_MESSAGE } from '@lfx-one/shared/constants';
+import { PollType } from '@lfx-one/shared/enums';
 import { SendVoteSummaryResponse, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -450,6 +451,85 @@ describe('VotesTableComponent — personal summary filters', () => {
     await settle(true);
     expect(rows()).toEqual(['other']);
   });
+
+  describe('Voting Type filter (#6361)', () => {
+    const TYPED_VOTES = [
+      vote('legacy'),
+      vote('generic', { poll_type: PollType.GENERIC }),
+      vote('irv', { poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+      vote('irv-other', { poll_type: PollType.INSTANT_RUNOFF_VOTE, committee_name: 'Other Group' }),
+      vote('irv-ended', { poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED }),
+      vote('irv-budget', { poll_type: PollType.INSTANT_RUNOFF_VOTE, name: 'Budget' }),
+      // @ts-expect-error An unknown indexed method intentionally violates the PollType enum.
+      vote('unknown', { poll_type: 'approval' }),
+    ];
+
+    async function renderTyped(): Promise<void> {
+      await render();
+      fixture.componentRef.setInput('votes', TYPED_VOTES);
+      await settle(true);
+    }
+
+    it('renders an accessible Voting Type dropdown right after All Groups with every recognized method', async () => {
+      await render();
+      const group = fixture.nativeElement.querySelector('[data-testid="votes-group-filter"]') as HTMLElement;
+      const type = fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]') as HTMLElement;
+      expect(type).toBeTruthy();
+      expect(group.parentElement!.nextElementSibling).toBe(type.parentElement);
+      expect(type.querySelector('[aria-label="Voting Type"]')).toBeTruthy();
+      expect(type.textContent).toContain('All Voting Types');
+      expect(table['pollTypeOptions'].map((option) => [option.label, option.value])).toEqual([
+        ['All Voting Types', null],
+        ['Plurality vote', PollType.GENERIC],
+        ['Majority vote', PollType.MAJORITY],
+        ['Ranked choice (Condorcet IRV)', PollType.CONDORCET_IRV],
+        ['Instant runoff vote', PollType.INSTANT_RUNOFF_VOTE],
+        ['Meek STV', PollType.MEEK_STV],
+      ]);
+    });
+
+    it('filters the complete client feed to Plurality, including legacy and excluding unknown methods', async () => {
+      await renderTyped();
+      table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+      await settle(true);
+      expect(rows()).toEqual(['legacy', 'generic']);
+    });
+
+    it('intersects Voting Type with search, group and status', async () => {
+      await renderTyped();
+      table.searchForm.patchValue({ search: 'board', group: 'Alpha Group', pollType: PollType.INSTANT_RUNOFF_VOTE });
+      await settle(true);
+      expect(rows()).toEqual(['irv', 'irv-ended']);
+      await tab(PollStatus.ENDED);
+      await settle(true);
+      expect(rows()).toEqual(['irv-ended']);
+    });
+
+    it('emits a type-only change once and leaves lazy server rows unfiltered', async () => {
+      await renderTyped();
+      const emitted: (PollType | null | undefined)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.pollType));
+      table.searchForm.controls.pollType.setValue(PollType.CONDORCET_IRV);
+      await settle(true);
+      table.searchForm.controls.pollType.setValue(PollType.CONDORCET_IRV);
+      await settle(true);
+      expect(emitted).toEqual([PollType.CONDORCET_IRV]);
+      fixture.componentRef.setInput('lazy', true);
+      await settle();
+      expect(rows()).toEqual(TYPED_VOTES.map((v) => v.uid));
+    });
+
+    it('shows filtered-empty copy with controls and clears the type through Reset filters', async () => {
+      await renderTyped();
+      table.searchForm.controls.pollType.setValue(PollType.MAJORITY);
+      await settle(true);
+      expect(emptyState()?.textContent).toContain('No votes match your filters');
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]')).toBeTruthy();
+      await clickReset();
+      expect(table.searchForm.controls.pollType.value).toBeNull();
+      expect(rows()).toEqual(TYPED_VOTES.map((v) => v.uid));
+    });
+  });
 });
 
 describe('VotesTableComponent — empty-state copy', () => {
@@ -519,10 +599,11 @@ describe('VotesTableComponent — empty-state copy', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]')).toBeTruthy();
     });
 
-    it.each(['search', 'group', 'quick filter', 'scope'])(`prefers no-match copy over status copy for %s (lazy: ${lazy})`, async (kind) => {
+    it.each(['search', 'group', 'voting type', 'quick filter', 'scope'])(`prefers no-match copy over status copy for %s (lazy: ${lazy})`, async (kind) => {
       await renderEmpty(PollStatus.ACTIVE, lazy);
       if (kind === 'search') table.searchForm.controls.search.setValue('absent');
       if (kind === 'group') table.searchForm.controls.group.setValue('Alpha Group');
+      if (kind === 'voting type') table.searchForm.controls.pollType.setValue(PollType.MEEK_STV);
       if (kind === 'quick filter') fixture.componentRef.setInput('quickFilter', 'closing-soon');
       if (kind === 'scope') fixture.componentRef.setInput('scopeActive', true);
       await settle();

@@ -174,6 +174,12 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', group: '' },
     { parent: 'project:a', group: ['A'] },
     { parent: 'project:a', group: { name: 'A' } },
+    { parent: 'project:a', poll_type: '' },
+    { parent: 'project:a', poll_type: 'approval' },
+    { parent: 'project:a', poll_type: 'GENERIC' },
+    { parent: 'project:a', poll_type: ' generic' },
+    { parent: 'project:a', poll_type: ['generic', 'majority'] },
+    { parent: 'project:a', poll_type: { value: 'generic' } },
     ...['filters', 'status', 'page_token', 'page_size', 'type', 'closing_soon'].map((key) => ({ parent: 'project:a', [key]: 'anything' })),
   ])('rejects malformed or unsupported status-counts queries %j', async (query) => {
     await controller.getVoteStatusCounts(request(query), res, next);
@@ -183,15 +189,16 @@ describe('VoteController management reads', () => {
   });
 
   it.each([
-    { name: undefined, group: undefined },
-    { name: 'Steering', group: 'Synthetic Board' },
-    { name: ' Steering ', group: ' Synthetic Board ' },
-  ])('forwards only the validated status-counts scope: %j', async ({ name, group }) => {
+    { name: undefined, group: undefined, pollType: undefined },
+    { name: 'Steering', group: 'Synthetic Board', pollType: undefined },
+    { name: ' Steering ', group: ' Synthetic Board ', pollType: 'condorcet_irv' },
+    ...['generic', 'majority', 'instant_runoff_vote', 'meek_stv'].map((pollType) => ({ name: undefined, group: undefined, pollType })),
+  ])('forwards only the validated status-counts scope: %j', async ({ name, group, pollType }) => {
     const counts = { all: 5, active: 2, disabled: 0, ended: 3 };
     getVoteStatusCounts.mockResolvedValue(counts);
-    const req = request({ parent: 'project:synthetic', ...(name && { name }), ...(group && { group }) });
+    const req = request({ parent: 'project:synthetic', ...(name && { name }), ...(group && { group }), ...(pollType && { poll_type: pollType }) });
     await controller.getVoteStatusCounts(req, res, next);
-    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', name?.trim(), group?.trim());
+    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', name?.trim(), group?.trim(), pollType);
     expect(json).toHaveBeenCalledWith(counts);
     expect(next).not.toHaveBeenCalled();
   });

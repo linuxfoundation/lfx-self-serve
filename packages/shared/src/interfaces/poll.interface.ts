@@ -54,6 +54,8 @@ export interface VoteFilterState {
   status: PollStatus | null;
   /** Group/committee name filter */
   group: string | null;
+  /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
+  pollType?: PollType | null;
 }
 
 /**
@@ -1023,6 +1025,12 @@ export interface VoteMajorityRuleOption {
   value: VoteMajorityRuleChoice;
 }
 
+/** One Voting Type filter choice on the votes table; `null` is All Voting Types. */
+export interface VotePollTypeFilterOption {
+  label: string;
+  value: PollType | null;
+}
+
 /**
  * Extra per-row fields the Create Vote dropdown renders alongside the label and icon a PrimeNG
  * `MenuItem` already carries.
@@ -1891,6 +1899,8 @@ export interface IrvRoundStepLine {
 export interface RankedQuestionView {
   questionId: string;
   prompt: string;
+  /** Rank positions 1..N, one per option, then any reported rank beyond N (#6305); every distribution row has one count per rank, in this order */
+  ranks: number[];
   choiceDistributions: RankedChoiceDistribution[];
   /** Final outcome, or null when the payload has no ranked votes */
   outcome: RankedOutcome | null;

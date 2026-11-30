@@ -51,6 +51,18 @@ import { LINKEDIN_SHARE_LINK_ANSWER_KEY } from './linkedin-post.constants';
 
 /** A start must explicitly discard the current active run before replacing it. */
 export const MKTG_RUN_ACTIVE = 'MKTG_RUN_ACTIVE';
+/** One start's reservation of an active slot, held until its run record is published: BFF-only, in the private bucket. */
+export const MKTG_RUN_SLOT_SCHEMA = 'mktg-run-slot/v1';
+/** Reservations live under their own prefix: the started-run prefix lists run records only. */
+export const MKTG_RUN_SLOT_KEY_PREFIX = 'document-run-slots';
+/**
+ * The longest a reservation holds its slot: a start's own work between the claim and its published run record (the
+ * active-run scan, preparing the input, Guild's session-creation timeout, the record write). No reservation outlives
+ * it, whatever happened to the server that wrote it.
+ */
+export const MKTG_RUN_SLOT_TTL_MS = 2 * 60 * 1000;
+/** Conditional writes a start tries before it answers that another start holds the slot, naming nobody. */
+export const MKTG_RUN_SLOT_CLAIM_ATTEMPTS = 3;
 /** Another writer already accepted the answers for this exact questions turn. */
 export const MKTG_RUN_ANSWERED = 'MKTG_RUN_ANSWERED';
 /** A discarded or superseded session cannot accept another turn. */
@@ -58,10 +70,12 @@ export const MKTG_RUN_CLOSED = 'MKTG_RUN_CLOSED';
 /** The second clause of every answered-elsewhere line, with its dash and full stop, so a rewrite anchors on the whole clause. */
 export const MKTG_RUN_ANSWERED_WRITING_CLAUSE = ' — the agent is writing.';
 export const MKTG_RUN_ANSWERED_READY_CLAUSE = ' — the asset is ready.';
-/** Only a failed started run can be dismissed from the Documents page. */
+/** Only a failed started run can be dismissed from the Documents page; the 409 names who closed or retried it first when that is on record. */
 export const MKTG_RUN_NOT_FAILED = 'MKTG_RUN_NOT_FAILED';
+/** Shown when the directory has no display name for who closed or retried the run. */
+export const MKTG_RUN_CHANGED_BY_FALLBACK = 'Someone on your team';
 /** Separate dialog hosts may coexist when a dedicated intake is rendered inside the catalog. */
-export const MKTG_RUN_ACTIVE_DIALOG_KEYS = { linkedin: 'mktg-active-linkedin', member360: 'mktg-active-member360' } as const;
+export const MKTG_RUN_ACTIVE_DIALOG_KEYS = { linkedin: 'mktg-active-linkedin', member360: 'mktg-active-member360', aeoGeo: 'mktg-active-aeo-geo' } as const;
 
 // Form-first run-page configuration for the Marketing OS Agents marketplace
 // (LFXAI-95 workstream): per-agent batch intake registry, running-phase stage
@@ -744,6 +758,7 @@ export const AEO_GEO_INTAKE: MktgAgentIntake = {
   endpoints: { generate: '/api/mktg-agents/aeo-geo/generate', result: '/api/mktg-agents/aeo-geo/result', answers: '/api/mktg-agents/aeo-geo/answers' },
   persistsDocument: true,
   oneOffDocument: true,
+  tracksDocumentRun: true,
   liveActivity: true,
 };
 
@@ -1024,5 +1039,12 @@ export const MKTG_RUN_QUESTIONS_ID_REGEX = /^(?:[a-f0-9]{8}|[a-f0-9]{64})$/;
 /** Plain validation message shared by every answers transport. */
 export const MKTG_ANSWERS_INCOMPLETE_MESSAGE = 'Every question needs an answer before the agent can continue.';
 
-/** Only LinkedIn's stable avoid question accepts a literal none answer. */
-export const MKTG_NONE_ALLOWED_QUESTION_IDS: readonly string[] = ['avoid'];
+/**
+ * The stable question ids that accept a literal none answer, per agent: LinkedIn's avoid, and AEO/GEO's exclude
+ * (since aeo-geo 2.1.2 the question about what to leave out of the audit always has that id, and no other question does).
+ * The exemption is per question, never per run: every other answer has to say something.
+ */
+export const MKTG_NONE_ALLOWED_QUESTION_IDS: Readonly<Record<'linkedin-post' | 'aeo-geo', readonly string[]>> = {
+  'linkedin-post': ['avoid'],
+  'aeo-geo': ['exclude'],
+};

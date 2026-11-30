@@ -29,6 +29,7 @@ import {
   isVoteAwaitingMyBallot,
   isVoteBallotReviewable,
   matchesMyVotesQuickFilter,
+  matchesVotePollTypeFilter,
   recordPageToken,
   resolveCursorWalkOutcome,
 } from '@lfx-one/shared/utils';
@@ -143,8 +144,8 @@ export class VotesDashboardComponent {
   // === Filter State ===
   // Starts on Active so the first management list/count requests match the selected tab.
   protected readonly filters = signal<VoteFilterState>(
-    { search: '', status: PollStatus.ACTIVE, group: null },
-    { equal: (a, b) => a.search === b.search && a.status === b.status && a.group === b.group }
+    { search: '', status: PollStatus.ACTIVE, group: null, pollType: null },
+    { equal: (a, b) => a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) }
   );
 
   // === Page Tokens ===
@@ -179,7 +180,7 @@ export class VotesDashboardComponent {
   // Trims `search` so whitespace-only input doesn't count as an active filter.
   protected readonly hasActiveFilters: Signal<boolean> = computed(() => {
     const f = this.filters();
-    return !!(f.search?.trim() || f.status || f.group || this.managementClosingOnly());
+    return !!(f.search?.trim() || f.status || f.group || f.pollType || this.managementClosingOnly());
   });
   // Summary shortcut forwarded to the table: the personal shortcut in Me, Closing Soon in management closing-only mode.
   // Lazy tables never filter rows client-side, so in management this only tells the empty state a shortcut is applied.
@@ -362,12 +363,16 @@ export class VotesDashboardComponent {
 
   private buildFilters(): string[] {
     const queryFilters: string[] = [];
-    const { status, group } = this.filters();
+    const { status, group, pollType } = this.filters();
     if (status) {
       queryFilters.push(`status:${status}`);
     }
     if (group) {
       queryFilters.push(`committee_name:${group}`);
+    }
+    // The BFF drains and normalizes this clause, so legacy votes with no stored type still match Plurality (#6361).
+    if (pollType) {
+      queryFilters.push(`poll_type:${pollType}`);
     }
     return queryFilters;
   }
@@ -416,17 +421,19 @@ export class VotesDashboardComponent {
     );
   }
 
-  /** Status-tab counts follow scope, search and Group only — never the status tab, closing-only toggle or pagination. */
+  /** Status-tab counts follow scope, search, Group and Voting Type only — never the status tab, closing-only toggle or pagination. */
   private initManagementStatusCountsScope() {
     return computed(
       () => {
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
-        const { search, group } = this.filters();
-        return { uid, lens, search: search.trim(), group };
+        const { search, group, pollType } = this.filters();
+        return { uid, lens, search: search.trim(), group, pollType: pollType ?? null };
       },
-      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.search === b?.search && a?.group === b?.group }
+      {
+        equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.search === b?.search && a?.group === b?.group && a?.pollType === b?.pollType,
+      }
     );
   }
 
@@ -446,7 +453,7 @@ export class VotesDashboardComponent {
             this.managementStatusCountsError.set(false);
           }
           if (!scope) return of(null);
-          const counts$ = this.voteService.getVoteStatusCountsByProject(scope.uid, scope.search || undefined, scope.group || undefined).pipe(
+          const counts$ = this.voteService.getVoteStatusCountsByProject(scope.uid, scope.search || undefined, scope.group || undefined, scope.pollType).pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
             tap(() => {
               if (this.managementStatusCountsScope() === scope) this.managementStatusCountsError.set(false);
@@ -662,8 +669,8 @@ export class VotesDashboardComponent {
             // `closingOnly`/`nowMs` additionally gate insertion under the Closing Soon quick filter —
             // the lazy table doesn't locally re-filter returned rows, so a newly created vote outside
             // the rolling seven-day window must never be inserted while that filter is active.
-            // `searchName`/`group` likewise gate insertion under the free-text search box and the
-            // Group dropdown — same reasoning, the lazy table never locally re-filters inserted rows.
+            // `searchName`/`group`/`pollType` likewise gate insertion under the free-text search box and
+            // the Group and Voting Type dropdowns — same reasoning, the lazy table never locally re-filters inserted rows.
             //
             // Runs on the RAW fetched rows, before the opened-overlay above (Copilot/dealako, GH-4007
             // round 4): the created-carrier's eviction check reads `vote.status`, and if the opened
@@ -678,6 +685,7 @@ export class VotesDashboardComponent {
                 nowMs: Date.now(),
                 searchName: searchName || undefined,
                 group: filterState.group || undefined,
+                pollType: filterState.pollType,
                 isFirstPage: pageIndex === 0,
               })
             ),
@@ -826,13 +834,17 @@ export class VotesDashboardComponent {
     });
   }
 
-  /** Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them. */
+  /**
+   * Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them.
+   * Voting Type narrows these counts but not `myVotesSummaryScope`, so the summary tiles keep their contextual totals (#6361).
+   */
   private initMyVotesStatusCounts(): Signal<VoteStatusCounts | null> {
     return computed(() => {
       if (this.myVotesLoading() || this.myVotesError() || !this.myVotesComplete()) return null;
-      // Mirrors the table's client-side name search (votes-table `initDisplayedVotes`) so each count equals its tab's rows.
-      const term = this.filters().search.toLowerCase();
-      const votes = this.myVotesSummaryScope();
+      // Mirrors the table's client-side name search and Voting Type (votes-table `initDisplayedVotes`) so each count equals its tab's rows.
+      const { search, pollType } = this.filters();
+      const term = search.toLowerCase();
+      const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
       return countVotesByStatus(term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes);
     });
   }

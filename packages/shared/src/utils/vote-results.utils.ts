@@ -9,6 +9,7 @@ import type {
   MeekStvRoundSummary,
   CondorcetMatrixEntry,
   PollQuestionResult,
+  RankedChoiceDistribution,
   RankedChoiceVoteResult,
   RankedOutcome,
   RankedQuestionView,
@@ -164,7 +165,7 @@ export function buildVoteResultsQuestions(results: VoteResultsResponse | null, i
 
 /**
  * Builds the ranked-choice per-question view model from the results API payload
- * @description Choice text comes from the question's own choices. `ranked_choice_winner_info.poll_choices` holds only
+ * @description Rank distribution rows follow ballot order with every rank counted (#6305). Choice text comes from the question's own choices. `ranked_choice_winner_info.poll_choices` holds only
  * the winning choices, so it only fills ids the question does not list, and the id is the last resort. The outcome and
  * winner labels follow the server-computed winners; Condorcet returning every candidate means no winner. Condorcet standings are ordered
  * by matrix head-to-head wins; runoff and Meek STV standings put server winners first and use round summaries for
@@ -188,22 +189,9 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
     const textOf = (choiceId: string): string => choiceTextById.get(choiceId) || choiceId;
 
     const rankedVotes = pr.ranked_choice_votes ?? [];
-    const choiceDistributions = rankedVotes.map((rcv) => {
-      const totalRanked = rcv.rank_counts.reduce((sum, rc) => sum + rc.count, 0);
-      const rankCounts = rcv.rank_counts.map((rc) => ({
-        rank: rc.rank,
-        count: rc.count,
-        percentage: totalRanked > 0 ? Math.round((rc.count / totalRanked) * 100) : 0,
-      }));
-      return {
-        choiceId: rcv.choice_id,
-        choiceText: textOf(rcv.choice_id),
-        totalRanked,
-        rankCounts,
-      };
-    });
+    const { ranks, choiceDistributions } = buildChoiceDistributions(questionChoices, rankedVotes, textOf);
 
-    const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, choiceDistributions };
+    const view = { questionId: pr.question.question_id, prompt: pr.question.prompt, ranks, choiceDistributions };
     const outcome = rankedVotes.length > 0 ? buildRankedOutcome(pr, pollType, textOf) : null;
     if (!outcome) return { ...view, outcome: null, standings: [], irvRounds: null };
 
@@ -248,6 +236,49 @@ export function buildRankedQuestionViews(results: VoteResultsResponse | null, po
 
     return { ...view, outcome, standings, irvRounds };
   });
+}
+
+/**
+ * Rank distribution rows in ballot order (#6305), like PCC's Candidate Rank Summary
+ * @description Rows are the question's configured choices, then any ranked choice it does not list, in payload order,
+ * because upstream's `ranked_choice_votes` order is not stable between reads. Every row counts each rank from 1 to the
+ * number of rows, zero where nobody ranked it there, because `rank_counts` can omit ranks. A reported rank beyond
+ * that adds only its own column, never the gap up to it, so an out-of-range rank cannot grow the view unboundedly.
+ * Percentages are of the ballots ranking that choice. Configured choices keep their zero-count rows even without ranked votes.
+ */
+function buildChoiceDistributions(
+  questionChoices: { choice_id: string }[],
+  rankedVotes: RankedChoiceVoteResult[],
+  textOf: (choiceId: string) => string
+): { ranks: number[]; choiceDistributions: RankedChoiceDistribution[] } {
+  const countsById = new Map<string, Map<number, number>>();
+  for (const rcv of rankedVotes) {
+    const counts = countsById.get(rcv.choice_id) ?? new Map<number, number>();
+    for (const rc of rcv.rank_counts ?? []) {
+      if (Number.isInteger(rc.rank) && rc.rank > 0) counts.set(rc.rank, (counts.get(rc.rank) ?? 0) + rc.count);
+    }
+    countsById.set(rcv.choice_id, counts);
+  }
+
+  const choiceIds = [...new Set([...questionChoices.map((choice) => choice.choice_id), ...rankedVotes.map((rcv) => rcv.choice_id)])];
+  const reportedRanks = [...countsById.values()].flatMap((counts) => [...counts.keys()]);
+  const extraRanks = [...new Set(reportedRanks.filter((rank) => rank > choiceIds.length))].sort((a, b) => a - b);
+  const ranks = [...Array.from({ length: choiceIds.length }, (_, index) => index + 1), ...extraRanks];
+
+  const choiceDistributions = choiceIds.map((choiceId) => {
+    const counts = countsById.get(choiceId);
+    const totalRanked = ranks.reduce((sum, rank) => sum + (counts?.get(rank) ?? 0), 0);
+    return {
+      choiceId,
+      choiceText: textOf(choiceId),
+      totalRanked,
+      rankCounts: ranks.map((rank) => {
+        const count = counts?.get(rank) ?? 0;
+        return { rank, count, percentage: totalRanked > 0 ? Math.round((count / totalRanked) * 100) : 0 };
+      }),
+    };
+  });
+  return { ranks, choiceDistributions };
 }
 
 /**

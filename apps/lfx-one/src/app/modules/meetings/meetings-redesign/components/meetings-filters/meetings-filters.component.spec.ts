@@ -305,10 +305,7 @@ describe('MeetingsFiltersComponent', () => {
       await pick('meetings-home-filters-group-type', 'Working Group');
       await pick('meetings-home-filters-type', 'Technical');
 
-      button('meetings-home-filters-apply').click();
-      await settle();
-
-      expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-2', group: 'c-2', groupType: 'Working Group', meetingType: 'Technical' }]);
+      expect(emitted.at(-1)).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-2', group: 'c-2', groupType: 'Working Group', meetingType: 'Technical' });
     });
 
     it('counts the group filters on the button and maps "All" back to no filter', async () => {
@@ -318,10 +315,8 @@ describe('MeetingsFiltersComponent', () => {
       await open();
       await pick('meetings-home-filters-group', 'All groups');
       await pick('meetings-home-filters-group-type', 'All group types');
-      button('meetings-home-filters-apply').click();
-      await settle();
 
-      expect(emitted).toEqual([MEETINGS_HOME_DEFAULT_FILTERS]);
+      expect(emitted.at(-1)).toEqual(MEETINGS_HOME_DEFAULT_FILTERS);
     });
   });
 
@@ -356,8 +351,6 @@ describe('MeetingsFiltersComponent', () => {
       expect(await optionLabels('meetings-home-filters-project')).toEqual(['All projects', 'CNCF', 'Envoy', 'Kubernetes', 'OpenSSF', 'Sigstore']);
 
       await pick('meetings-home-filters-project', 'CNCF');
-      button('meetings-home-filters-apply').click();
-      await settle();
 
       expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'f-1' }]);
     });
@@ -403,33 +396,25 @@ describe('MeetingsFiltersComponent', () => {
       await open();
       await pick('meetings-home-filters-foundation', 'CNCF');
 
-      expect(emitted).toEqual([]);
+      expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, foundation: 'f-1' }]);
       expect(await optionLabels('meetings-home-filters-project')).toEqual(['All projects', 'Envoy', 'Kubernetes']);
 
       await pick('meetings-home-filters-project', 'Kubernetes');
-      button('meetings-home-filters-apply').click();
-      await settle();
 
-      expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, foundation: 'f-1', project: 'p-3' }]);
+      expect(emitted.at(-1)).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, foundation: 'f-1', project: 'p-3' });
     });
 
     it("keeps a project of the picked foundation and clears another foundation's project", async () => {
       await render({ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-4' }, 'upcoming', FOUNDATION_ROWS);
       await open();
       await pick('meetings-home-filters-foundation', 'OpenSSF');
-      button('meetings-home-filters-apply').click();
-      await settle();
 
       expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, foundation: 'f-2', project: 'p-4' }]);
 
-      await open();
       await pick('meetings-home-filters-foundation', 'CNCF');
-      button('meetings-home-filters-apply').click();
-      await settle();
 
-      expect(emitted[1]).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, foundation: 'f-1' });
+      expect(emitted.at(-1)).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, foundation: 'f-1' });
 
-      await open();
       await pick('meetings-home-filters-foundation', 'All foundations');
 
       expect(await optionLabels('meetings-home-filters-project')).toEqual(['All projects', 'Envoy', 'Kubernetes', 'Sigstore']);
@@ -442,21 +427,19 @@ describe('MeetingsFiltersComponent', () => {
     });
   });
 
-  it('keeps edits as a draft and applies them only on Apply, then closes', async () => {
+  it('applies each change at once and keeps the popover open', async () => {
     await render();
     await open();
-
-    expect(button('meetings-home-filters-apply').disabled).toBe(true);
     await toggle('meetings-home-filters-organized');
 
-    expect(emitted).toEqual([]);
-    expect(button('meetings-home-filters-apply').disabled).toBe(false);
-
-    button('meetings-home-filters-apply').click();
-    await settle();
-
     expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, organizedByMe: true }]);
-    expect(panel()).toBeNull();
+    expect(panel()).toBeTruthy();
+
+    outside.click();
+    await settle();
+    await open();
+
+    expect((byTestId('meetings-home-filters-organized')?.querySelector('input') as HTMLInputElement).checked).toBe(true);
   });
 
   it('applies picks from the selects, mapping the "All" choices back to no filter', async () => {
@@ -466,54 +449,30 @@ describe('MeetingsFiltersComponent', () => {
     await pick('meetings-home-filters-rsvp', 'Needs response');
 
     expect(panel()).toBeTruthy();
-    expect(emitted).toEqual([]);
+    expect(emitted.at(-1)).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-1', rsvp: 'pending' });
 
-    button('meetings-home-filters-apply').click();
-    await settle();
-    expect(emitted).toEqual([{ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-1', rsvp: 'pending' }]);
-
-    await open();
     await pick('meetings-home-filters-project', 'All projects');
-    button('meetings-home-filters-apply').click();
-    await settle();
-    expect(emitted[1]).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, rsvp: 'pending' });
+    expect(emitted.at(-1)).toEqual({ ...MEETINGS_HOME_DEFAULT_FILTERS, rsvp: 'pending' });
   });
 
-  it('disables Apply again once the draft matches the applied filters', async () => {
+  it('shows the footer, with only Reset Filters, while a filter is applied', async () => {
     await render();
     await open();
-    await toggle('meetings-home-filters-hide-declined');
-    await toggle('meetings-home-filters-hide-declined');
 
-    expect(button('meetings-home-filters-apply').disabled).toBe(true);
-  });
+    expect(byTestId('meetings-home-filters-footer')).toBeNull();
 
-  it('discards the draft on an outside click', async () => {
-    await render();
-    await open();
     await toggle('meetings-home-filters-organized');
-
-    outside.click();
-    await settle();
-
-    expect(panel()).toBeNull();
-    expect(emitted).toEqual([]);
-
-    await open();
-    expect((byTestId('meetings-home-filters-organized')?.querySelector('input') as HTMLInputElement).checked).toBe(false);
-    expect(button('meetings-home-filters-apply').disabled).toBe(true);
-  });
-
-  it('shows Reset Filters only when something is set, and it clears everything and closes', async () => {
-    await render();
-    await open();
-
-    expect(byTestId('meetings-home-filters-reset')).toBeNull();
-    await toggle('meetings-home-filters-organized');
+    expect(byTestId('meetings-home-filters-footer')?.querySelectorAll('button').length).toBe(1);
     expect(byTestId('meetings-home-filters-reset')).toBeTruthy();
 
-    fixture.componentRef.setInput('filters', { ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-1' });
-    await settle();
+    await toggle('meetings-home-filters-organized');
+    expect(byTestId('meetings-home-filters-footer')).toBeNull();
+  });
+
+  it('shows Reset Filters for filters applied before it opened, and it clears everything and closes', async () => {
+    await render({ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-1' });
+    await open();
+
     button('meetings-home-filters-reset').click();
     await settle();
 

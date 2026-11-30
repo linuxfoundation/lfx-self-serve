@@ -5,7 +5,9 @@ import {
   DEFAULT_REDDIT_BUDGET_USD,
   DEFAULT_REDDIT_CONVERSION_EVENT,
   DEFAULT_REDDIT_CUSTOM_AUDIENCES,
+  DEFAULT_REDDIT_DELIVERY,
   DEFAULT_REDDIT_OBJECTIVE,
+  DEFAULT_REDDIT_TARGETING_EXCLUSIONS,
 } from '../constants/campaign.constants';
 import type {
   CampaignBriefOutput,
@@ -16,8 +18,15 @@ import type {
   RedditDraftSnapshot,
   RedditDraftState,
 } from '../interfaces/campaign.interface';
+import { redditAdVariantsFromDraft } from './campaign-reddit-ad-variants.utils';
 import { redditConversionEventFromDraft } from './campaign-reddit-conversion-event.utils';
 import { redditCustomAudienceIdsFromDraft } from './campaign-reddit-custom-audiences.utils';
+import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-reddit-delivery.utils';
+import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
+import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
+import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
+import { redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
+import { emptyRedditVideoPostDraft, redditVideoPostFromDraft, redditVideoPostHeld } from './campaign-reddit-video.utils';
 
 /**
  * The Implement tab's Reddit draft rules (#5980): what the draft carries, what a restore sets, what a brief switch resets
@@ -45,9 +54,33 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
     redditImageUploadFailedMessage: state.uploadFailedBriefId ? state.uploadError : '',
     redditImageUploadFailedBriefId: state.uploadFailedBriefId,
     redditVideoGoal: state.videoGoal,
+    // Only once the video or its thumbnail is picked (#6108 row 8), so a draft that never used them is unchanged.
+    ...(redditVideoPostHeld(state.videoPost) ? { redditVideoPost: { ...state.videoPost } } : {}),
     redditConversionEvent: state.conversionEvent,
     redditCustomAudienceIds: [...state.customAudiences.customAudienceIds],
     redditExcludedCustomAudienceIds: [...state.customAudiences.excludedCustomAudienceIds],
+    redditExcludedSubreddits: [...state.targetingExclusions.excludedSubreddits],
+    redditExcludedGeoTargets: [...state.targetingExclusions.excludedGeoTargets],
+    // Only once a location is added (#6108 row 7), so a draft that never used them is unchanged.
+    ...(state.subCountryGeoTargets.length > 0 ? { redditSubCountryGeoTargets: [...state.subCountryGeoTargets] } : {}),
+    // Only once a gender, language or window is set (#6108 row 9), so a draft that never used them is unchanged.
+    ...(redditDemographicsHeld(state.demographics)
+      ? {
+          redditDemographics: {
+            gender: state.demographics.gender,
+            languages: [...state.demographics.languages],
+            schedule: state.demographics.schedule.map((window) => ({ ...window })),
+          },
+        }
+      : {}),
+    ...(state.editedTargetingLists
+      ? {
+          redditEditedSubreddits: [...state.editedTargetingLists.subreddits],
+          redditEditedInterests: [...state.editedTargetingLists.interests],
+        }
+      : {}),
+    ...redditDeliveryDraftFields(state.delivery),
+    ...(state.editedVariants ? { redditEditedVariants: state.editedVariants.map((variant) => ({ ...variant })) } : {}),
   };
 }
 
@@ -57,7 +90,11 @@ export function redditDraftFields(state: RedditDraftState): RedditDraftSnapshot 
  * picker no longer offers is restored too, so it stays visible and on the wire. The pixel only when it is a string. The
  * uploaded image whole, keyed on its id. A failed upload only with the brief it failed for; a running one is resumed.
  * The conversion event only when it is one Reddit takes; any other leaves the default standing. The custom audience lists
- * when either is an array, keeping only its strings (a list the create would refuse stays visible, and holds Create).
+ * when either is an array, keeping only its strings (a list the create would refuse stays visible, and holds Create); the
+ * targeting exclusion lists the same way. The edited subreddits and interests (#6108 row 4) when either is an array, to
+ * set over the brief's seed; the draft carries them only once edited. The delivery choices (#6108 row 5) when any of
+ * their four keys is present, each unreadable one at its default (`redditDeliveryFromDraft`). The edited ad variants
+ * (#6108 row 6) when they are an array, to set over the brief's seed (`redditAdVariantsFromDraft`).
  */
 export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftRestore {
   const restore: RedditDraftRestore = {};
@@ -77,6 +114,9 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
     restore.pendingUpload = { name: draft.redditImageUploadPendingName, briefId: draft.redditImageUploadPendingBriefId ?? '' };
   }
   if (draft.redditVideoGoal !== undefined) restore.videoGoal = draft.redditVideoGoal;
+  // The stored video post (#6108 row 8) when it is an object, each field that is not text read as blank.
+  const videoPost = redditVideoPostFromDraft(draft.redditVideoPost);
+  if (videoPost !== undefined) restore.videoPost = videoPost;
   const conversionEvent = redditConversionEventFromDraft(draft.redditConversionEvent);
   if (conversionEvent !== undefined) restore.conversionEvent = conversionEvent;
   const customAudienceIds = redditCustomAudienceIdsFromDraft(draft.redditCustomAudienceIds);
@@ -84,13 +124,35 @@ export function redditDraftRestore(draft: RedditDraftSnapshot): RedditDraftResto
   if (customAudienceIds !== undefined || excludedCustomAudienceIds !== undefined) {
     restore.customAudiences = { customAudienceIds: customAudienceIds ?? [], excludedCustomAudienceIds: excludedCustomAudienceIds ?? [] };
   }
+  const excludedSubreddits = redditTargetingExclusionsFromDraft(draft.redditExcludedSubreddits);
+  const excludedGeoTargets = redditTargetingExclusionsFromDraft(draft.redditExcludedGeoTargets);
+  if (excludedSubreddits !== undefined || excludedGeoTargets !== undefined) {
+    restore.targetingExclusions = { excludedSubreddits: excludedSubreddits ?? [], excludedGeoTargets: excludedGeoTargets ?? [] };
+  }
+  // The regions, cities and DMAs (#6108 row 7) when they are an array, keeping only its strings.
+  const subCountryGeoTargets = redditSubCountryGeoFromDraft(draft.redditSubCountryGeoTargets);
+  if (subCountryGeoTargets !== undefined) restore.subCountryGeoTargets = subCountryGeoTargets;
+  // The gender, languages and schedule (#6108 row 9) when they are an object, each unreadable value at its default.
+  const demographics = redditDemographicsFromDraft(draft.redditDemographics);
+  if (demographics !== undefined) restore.demographics = demographics;
+  const subreddits = redditTargetingListFromDraft(draft.redditEditedSubreddits);
+  const interests = redditTargetingListFromDraft(draft.redditEditedInterests);
+  if (subreddits !== undefined || interests !== undefined) {
+    restore.editedTargetingLists = { subreddits: subreddits ?? [], interests: interests ?? [] };
+  }
+  const delivery = redditDeliveryFromDraft(draft);
+  if (delivery !== undefined) restore.delivery = delivery;
+  const editedVariants = redditAdVariantsFromDraft(draft.redditEditedVariants);
+  if (editedVariants !== undefined) restore.editedVariants = editedVariants;
   return restore;
 }
 
 /**
  * What a brief switch resets the Reddit section to (#4589, #4648): each value the brief does not derive back to its
  * default, and the lists seeded only from Reddit copy emptied, so a brief without any opens on none. The pixel form and
- * the uploaded image are not here: the form is reset in place, and the image is scoped to its brief.
+ * the uploaded image are not here: the form is reset in place, and the image is scoped to its brief. The video post's
+ * picks (#6108 row 8) are cleared: they belong to the brief they were picked from, and a held one changes what is sent.
+ * The gender, languages and schedule (#6108 row 9) go back to every gender, every language and any time.
  */
 export function redditBriefReset(): RedditBriefReset {
   return {
@@ -99,10 +161,22 @@ export function redditBriefReset(): RedditBriefReset {
     callToAction: '',
     objective: DEFAULT_REDDIT_OBJECTIVE,
     videoGoal: '',
+    videoPost: emptyRedditVideoPostDraft(),
     conversionEvent: DEFAULT_REDDIT_CONVERSION_EVENT,
     customAudiences: {
       customAudienceIds: [...DEFAULT_REDDIT_CUSTOM_AUDIENCES.customAudienceIds],
       excludedCustomAudienceIds: [...DEFAULT_REDDIT_CUSTOM_AUDIENCES.excludedCustomAudienceIds],
+    },
+    targetingExclusions: {
+      excludedSubreddits: [...DEFAULT_REDDIT_TARGETING_EXCLUSIONS.excludedSubreddits],
+      excludedGeoTargets: [...DEFAULT_REDDIT_TARGETING_EXCLUSIONS.excludedGeoTargets],
+    },
+    subCountryGeoTargets: [],
+    demographics: emptyRedditDemographicsDraft(),
+    delivery: {
+      ...DEFAULT_REDDIT_DELIVERY,
+      placements: [...DEFAULT_REDDIT_DELIVERY.placements],
+      platforms: [...DEFAULT_REDDIT_DELIVERY.platforms],
     },
     budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
     variants: [],

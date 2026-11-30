@@ -86,6 +86,40 @@ an approval that carries the snapshot, each listed item reads "Accepted when vN 
 later run is a new revision, with its own approval). An approval made before the snapshot existed marks
 nothing and keeps the derived line under the gaps ("Accepted when vN was approved; still open.").
 
+### Inherited rows on the Sources and gaps tab
+
+A redraft's report carries the rows it inherited from the version it revises (`report.inherited`,
+see [revisions](../backend/mktg-document-revisions.md)). The Framework, FAQ, Boilerplates and Brand
+Kit views list them in the same cards as the run's own rows, after them, through one component,
+`lfx-mktg-report-inherited`, fed by one pure builder, `mktgReportInheritedView` in
+`@lfx-one/shared/utils`. An inherited row reads as the run's own row of that card does, and its
+last line, in the tab's small grey text, names the version whose run produced it
+(`MKTG_INHERITED_MARKERS`): **Read in version N** under a source read, **Could not be read in
+version N** under a failed source, **Missing in version N** under a missing asset and **Noted in
+version N** under a warning. A card's empty line ("Nothing was read.", "No source failed.") shows
+only when the card has no row of either kind.
+
+The agent carries a source a version could not read twice, as its legacy row (`sources_failed`)
+and as its finding (`findings.sources_failed`). The view lists it once, as the finding; a legacy
+row stays only when no finding names its source (compared by `mktgInheritedSourceKey`: scheme,
+`www.`, trailing slashes and case apart).
+
+Inherited failures and findings count as the run's own, because the document still rests on them:
+
+- the readiness line (`describeMktgAssetReadiness`) counts inherited sources in its total and
+  inherited failed sources in "N of M sources could not be read";
+- the count on the Sources and gaps tab (Boilerplates, Brand Kit) adds the inherited failed sources;
+- the approve dialog opens for an inherited failed source or missing asset (`mktgReportHasOpenGaps`)
+  and lists them after the run's own in Failed sources and Missing assets, each with its marker
+  (`brandKitApproveFindings`); a gap an inherited missing asset mirrors is not repeated under Gaps.
+  A Brand Kit, whose dialog lists no Gaps group under its own findings, lists its gaps there when
+  only inherited rows fill the two groups, so a gap the list showed before a redraft is not lost.
+
+An inherited read or warning alone never opens the dialog, as the run's own does not. The approval
+snapshot (`accepted`) still lists the run's own items only, so an inherited row carries no
+"Accepted when vN was approved" line. The printed documents (Download PDF) and the Family page's
+source count read the run's own lists.
+
 At the Family header's shared 800px content-query threshold, the title stays left of the tiles;
 tiles use two columns at laptop width and four at 980px content width. Below 800px they sit
 under the title. These thresholds reserve headroom for the navigation and page gutters.
@@ -169,6 +203,30 @@ than guessing that no deck exists. Lookup starts independently of document-list 
 the slot stays available after a listing error/403. Browser family and document clients
 share one polling deadline/attempt/error policy. The family BFF and record model are
 documented in [Family exports](../backend/mktg-document-revisions.md#family-exports).
+
+One Slides export of a family runs at a time, and the server decides which. While
+`last` reports `running` for an export this card did not start (another writer's, or
+the viewer's own from another tab or before a reload), the card shows one status line
+(`family-export-following`: who is exporting and since when), holds Export to Google
+Slides and the Update/Create chooser, leaves Download PDF alone (who is exporting is
+not part of the PDF's scope, so it is not prepared again), and reads `last` again on
+the export's cadence through the shared visibility poller until it reports none, and
+for no longer than `MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS` on its own clock. A start
+answered 409 `MKTG_FAMILY_EXPORT_ACTIVE` is an answer, not an error: the validated
+body (`readMktgFamilyExportActiveConflict`) puts the card straight into that state,
+and a body that does not validate names nobody and holds Slides and the chooser
+(never the PDF) until `last` answers. When the followed
+export ends the card says, in `family-export-followed`, that its deck is the last
+export below (a different last export than when following began, or one made after
+that start) or that nothing was kept; the next export clears the line. The card's own
+run is never followed: it reports itself, and its end (ready, failed or an error)
+re-reads `last`, which also drops a read that left while that run still held the family.
+
+Each state has one writer. The lookup's reads, the follow poll's included, write follow
+state only. The run writes `phase`, `message` and `partialLink`; the card hides that
+outcome (`superseded`) while it follows an export and after that export's end, and
+erases nothing. The PDF preparation writes `pdfError`, shown on its own line
+(`family-export-pdf-error`), so a Slides read never removes it or its retry.
 
 `lfx-mktg-family-details` collapses Where it comes from to its validated source-read count and inline singular/plural failure count; Show/Hide uses native button aria-expanded/controls. Sign-off collapses to **Sign-off · roadmap: two-role sign-off arrives in November**, with Show/Hide preserving the full existing explainer. The only required framework row reason is **· after the framework is approved** (write-access wording is unchanged). Family-only source
 read stays unchanged: It reads only the framework row's latest document revision via the existing endpoint,
@@ -431,8 +489,9 @@ A first load that cannot reach the server keeps trying by itself behind one grey
 final refusal is one red line with no Retry, rather than claiming no run exists. An initially
 unavailable progress response settles to available inputs with an inline notice and keeps
 checking; it never claims that no run exists. Background failures retain the last observed
-state, question DOM and unsent edits while pausing submission until verification recovers. AEO/GEO discovery needs backend run
-recording before this mechanism applies to it.
+state, question DOM and unsent edits while pausing submission until verification recovers. AEO/GEO audits are recorded
+by the run tracker (one active run, first answer wins) but keep their own capability-based receiver, so this
+mechanism does not apply to them: see [AEO/GEO](mktg-aeo-geo.md).
 
 LinkedIn content sources use `source=`; profile editing keeps `profile=edit` until Save or Cancel.
 Edit actions mark their pushed history entry with `mktgEditPushed: 'run' | 'document' | 'redraft'`

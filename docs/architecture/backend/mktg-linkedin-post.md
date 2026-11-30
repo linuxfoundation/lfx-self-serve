@@ -70,6 +70,20 @@ link answers, source word count and original profile-initialization permission f
 reconciliation; the controller applies no completion policy. It reuses the fetched record
 and resolved outcome for tracking, without a duplicate pre-write record/result lookup.
 The existing post-write metadata winner confirmation remains unchanged.
+A `questions` result for a turn the record has already claimed is answered `pending`: Guild keeps reporting that
+turn until the agent writes something newer, and for good when the answers' delivery failed after the claim, and a
+browser poll that does not hold the answered id (a reload, or a send that failed) would otherwise be sent back to
+questions the server refuses with 409 `MKTG_RUN_ANSWERED`.
+The dedicated run page follows the run record, not this result. When its own answers POST fails with anything but
+a 409 or 412, it re-reads the record at once and holds the stepper until that read returns, so no second send goes
+out for a turn the server may have claimed. A record still in `questions` (the server never took the turn) keeps the
+stepper, the answers and “Your answers could not be sent. They are kept — try again.” A record that has left
+`questions` opens the Document; when it reads `writing`, which proves the claim and not the delivery, the page first
+shows one notice that stays until dismissed: “Your answers may not have reached the agent. If the post does not
+arrive, start a new one.” (never after a POST that succeeded).
+A poll for a stored run that is discarded or superseded is refused before the result is read (409 `MKTG_RUN_CLOSED`),
+so a late post is never stored for a closed run; the Document page treats that answer as no failure and ends on the
+record's closed-run line.
 Browser omissions or later source context cannot replace captured values. Legacy untracked
 sessions retain the result-body contract. One server utility classifies repository,
 Smithy timeout and network errors (including status 0, 408, 429 and 5xx). A transient tracking
@@ -110,6 +124,7 @@ and open that Document with `generation`; the existing receiver replaces it with
 `run`, resumes the saved run and handles registered result/answers endpoints. Do not use
 shared fresh-Generate or add another registry/poller; private owner proof stays out of URLs.
 A one-off intake may read `latestPending(project, agent)` for advisory same-visit UI only; it reads existing memory, never storage or Generate provenance.
+AEO/GEO is tracked on the server the same way but keeps its own page receiver (see [AEO/GEO audits](../frontend/mktg-aeo-geo.md)); it does not call `prepareAccepted`.
 
 ## Terminal Guild failures
 

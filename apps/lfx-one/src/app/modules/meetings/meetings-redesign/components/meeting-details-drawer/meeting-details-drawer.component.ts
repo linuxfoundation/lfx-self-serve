@@ -22,6 +22,7 @@ import { MeetingDetailsArtifactsService } from './tools/meeting-details-artifact
   selector: 'lfx-meeting-details-drawer',
   imports: [MeetingDetailsBodyComponent, UiDrawerComponent],
   templateUrl: './meeting-details-drawer.component.html',
+  styleUrl: './meeting-details-drawer.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [
     MeetingDetailsContext,

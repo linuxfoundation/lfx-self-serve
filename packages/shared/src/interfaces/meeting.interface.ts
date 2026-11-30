@@ -9,6 +9,7 @@ import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-pas
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
 import type { TagSeverity } from './components.interface';
 import type { MeetingAttachment, PresignAttachmentResponse } from './meeting-attachment.interface';
+import type { UiChoiceboxIconTone } from './uikit.interface';
 
 // ============================================================================
 // V1 Legacy Summary Interfaces (still used by transformV1SummaryToV2)
@@ -958,6 +959,38 @@ export interface ComposerGuestRow {
    * can be removed: upstream cannot exclude a series guest from a single occurrence, so those are read-only.
    */
   removable: boolean;
+}
+
+/** A guest row in the redesigned composer: the shared row plus the `You` badge and the line after the email. */
+export interface ComposerRedesignGuestRow extends ComposerGuestRow {
+  /** Whether the guest is the signed-in user. */
+  isSelf: boolean;
+  /** `{email} · {meta}`: how the guest got here (group, series) or who they are, with empty parts dropped. */
+  subline: string;
+  /** Whether the row offers to resend the guest's invite: an edit, with the guest saved upstream. */
+  canResend: boolean;
+  /** Whether a resend for this guest is in flight. */
+  resending: boolean;
+}
+
+/** A group in the redesigned composer's picker or its selected list. */
+export interface ComposerGroupRow {
+  uid: string;
+  name: string;
+  /** `{category} · {n} members`, with unknown parts dropped. */
+  meta: string;
+  /** Whether the voting-status filter applies to this group. */
+  voting: boolean;
+}
+
+/** The icon chip on a redesigned composer access tile (visibility or join restriction). */
+export interface ComposerAccessIcon {
+  /** Icon at rest. */
+  icon: string;
+  /** Icon once the tile is chosen. */
+  checkedIcon: string;
+  /** Chip fill once the tile is chosen. */
+  tone: UiChoiceboxIconTone;
 }
 
 /**
@@ -2248,7 +2281,15 @@ export interface PublicCalendarMeeting {
   duration: number;
   /** IANA timezone (e.g. "America/New_York") */
   timezone: string;
-  /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts */
+  /** Meeting type (e.g. "Board", "Technical"); drives chip colour and the type label */
+  meeting_type: string | null;
+  /** Invite-only: listed on the calendar, but only invited guests can join */
+  restricted: boolean;
+  /** Series recurrence pattern; null for a one-time meeting and on past-occurrence rows, which carry none upstream */
+  recurrence: MeetingRecurrence | null;
+  /** Agenda; only on live-series rows of non-restricted meetings, matching `GET /public/api/meetings/:id` */
+  description?: string;
+  /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts; see `isMeetingOccurrenceCancelled` for cancelled ones */
   occurrences?: MeetingOccurrenceSummary[];
   /** Cancelled occurrence IDs from the live series (10-digit Unix-second keys) */
   cancelled_occurrences?: string[];
@@ -2283,8 +2324,8 @@ export interface PublicProjectMeetingsResponse {
   meetings: PublicCalendarMeeting[];
   /** Number of entries in `meetings` */
   total: number;
-  /** Slim project envelope; `name` is empty for an unknown or non-discoverable UID. Transient UID lookup failures return an error, not this envelope. */
-  project: { uid: string; name: string };
+  /** Slim project envelope; `name` is empty and `logo_url` null for an unknown or non-discoverable UID. Transient UID lookup failures return an error, not this envelope. */
+  project: { uid: string; name: string; logo_url: string | null };
 }
 
 /** Confidence-driven tab in the attendance reconciliation drawer */
@@ -2319,6 +2360,16 @@ export type MeetingComposerSectionId = (typeof MEETING_COMPOSER_SECTIONS)[number
  * section or renaming one of its fields fails the build here instead of drifting silently.
  */
 export type MeetingComposerSection = (typeof MEETING_COMPOSER_SECTIONS)[number];
+
+/** One row of the redesigned composer's start-time list. */
+export interface MeetingTimeSlot {
+  /** 12-hour label, e.g. `9:30 AM`. */
+  label: string;
+  /** Value written to `startTime`; a stored time keeps its own spelling. */
+  value: string;
+  /** Minutes after midnight, for ordering and matching. */
+  minuteOfDay: number;
+}
 
 /**
  * A rail row's derived display state for one composer section.
@@ -2362,12 +2413,33 @@ export interface MeetingComposerPreviewDateChip {
   month: string;
 }
 
+/** The composer preview's organizer line and the full list of names behind it. */
+export interface MeetingComposerPreviewOrganizer {
+  /** `Organized by You +2` */
+  label: string;
+  /** Every name the label stands for, comma-separated. */
+  tip: string;
+}
+
+/** A guest as the composer preview's organizer line reads it. */
+export interface MeetingComposerPreviewHost {
+  name: string;
+  email: string;
+  host: boolean;
+}
+
 /** A label + icon pair rendered as one row in the composer preview. */
 export interface MeetingComposerPreviewRow {
   label: string;
   icon: string;
   /** Set only where the icon renders as a filled chip (visibility), matching its card in the form. */
   color?: string;
+}
+
+/** Options for `MeetingComposerFormService.initialize()` that differ between composer surfaces. */
+export interface MeetingComposerInitOptions {
+  /** Create only: recording and AI summary start on. Meant for the redesigned modal; the drawer leaves it off. */
+  featureDefaultsOn?: boolean;
 }
 
 /**
@@ -2409,6 +2481,29 @@ export interface MeetingComposerEditScope {
   kind: RecurringMeetingEditScope;
   /** Set for `occurrence` only. */
   label?: string;
+}
+
+/** What the redesigned composer's scope note says an edit changes. */
+export interface MeetingComposerScopeNote {
+  /** `single` is a one-time meeting; the other two are the scopes of a recurring one. */
+  kind: 'single' | RecurringMeetingEditScope;
+  /** Title of the meeting as loaded. */
+  title: string;
+  /** Saved start of the meeting or occurrence; absent for a series. */
+  label?: string;
+}
+
+/** What the redesigned composer's delete dialog shows about the meeting it deletes. */
+export interface MeetingComposerDeleteDialogData {
+  meeting: Meeting;
+  /** Registered guests the delete notifies, as saved; `null` when the meeting carries no count. */
+  guestCount: number | null;
+}
+
+/** Project the redesigned composer names above its title. */
+export interface MeetingComposerProjectLabel {
+  name: string;
+  logoUrl: string;
 }
 
 /** Options for the show-attendees lock (`isShowMeetingAttendeesLocked` and its helpers). */

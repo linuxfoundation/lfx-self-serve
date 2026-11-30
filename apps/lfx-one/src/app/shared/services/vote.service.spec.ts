@@ -10,7 +10,7 @@ import {
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_SPECULATIVE_DELETE_RETRY_DELAY_MS,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import { defer, finalize, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -106,20 +106,22 @@ describe('VoteService', () => {
   );
 
   it.each([
-    { search: undefined, group: undefined, keys: ['parent'] },
-    { search: ' ', group: '', keys: ['parent'] },
-    { search: ' Steering ', group: 'Synthetic Board', keys: ['group', 'name', 'parent'] },
-  ])('requests only parent/name/group status-count parameters and preserves the response: %j', ({ search, group, keys }) => {
+    { search: undefined, group: undefined, pollType: undefined, keys: ['parent'] },
+    { search: ' ', group: '', pollType: null, keys: ['parent'] },
+    { search: ' Steering ', group: 'Synthetic Board', pollType: undefined, keys: ['group', 'name', 'parent'] },
+    { search: undefined, group: 'Synthetic Board', pollType: PollType.CONDORCET_IRV, keys: ['group', 'parent', 'poll_type'] },
+  ])('requests only parent/name/group/poll_type status-count parameters and preserves the response: %j', ({ search, group, pollType, keys }) => {
     const result = { all: 5, active: 2, disabled: 0, ended: 3 };
     http.get.mockReturnValue(of(result));
     const next = vi.fn();
-    service.getVoteStatusCountsByProject('synthetic-project', search, group).subscribe(next);
+    service.getVoteStatusCountsByProject('synthetic-project', search, group, pollType).subscribe(next);
     const [url, options] = http.get.mock.calls[0];
     expect(url).toBe('/api/votes/status-counts');
     expect(options.params.keys().sort()).toEqual(keys);
     expect(options.params.get('parent')).toBe('project:synthetic-project');
     expect(options.params.get('name')).toBe(search?.trim() || null);
     expect(options.params.get('group')).toBe(group || null);
+    expect(options.params.get('poll_type')).toBe(pollType ?? null);
     expect(next).toHaveBeenCalledWith(result);
   });
 
@@ -596,6 +598,20 @@ describe('VoteService', () => {
       const merged = service.mergeRecentlyCreatedVotes([buildVote({ uid: 'other' })], { group: 'Technical Steering Committee' });
 
       expect(merged.map((v) => v.uid)).toEqual(['new-vote', 'other']);
+    });
+
+    it.each([
+      { carried: PollType.CONDORCET_IRV, filter: PollType.GENERIC, inserted: false },
+      { carried: PollType.CONDORCET_IRV, filter: PollType.CONDORCET_IRV, inserted: true },
+      { carried: undefined, filter: PollType.GENERIC, inserted: true },
+      { carried: undefined, filter: PollType.INSTANT_RUNOFF_VOTE, inserted: false },
+      { carried: PollType.MEEK_STV, filter: null, inserted: true },
+    ])('applies the Voting Type filter to a carried vote (#6361): %j', ({ carried, filter, inserted }) => {
+      service.markVoteCreated(buildVote({ uid: 'new-vote', ...(carried && { poll_type: carried }) }), false);
+
+      const merged = service.mergeRecentlyCreatedVotes([buildVote({ uid: 'other' })], { pollType: filter });
+
+      expect(merged.map((v) => v.uid)).toEqual(inserted ? ['new-vote', 'other'] : ['other']);
     });
 
     it('does not insert a carried vote whose status does not match the active status filter', () => {
