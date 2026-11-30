@@ -46,6 +46,9 @@ import {
   VoteDetailSummaryCardAction,
   VoteDetailTab,
   VoteDetailTabOption,
+  VoteMajorityQuestionOutcome,
+  VoteMajorityQuorumStatus,
+  VoteMajorityRules,
   VoteOverviewOutcome,
   VoteParticipationStats,
   VoteResultsQuestion,
@@ -55,14 +58,18 @@ import {
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMajorityOutcomeToQuestions,
   buildCondorcetOverviewOutcome,
   buildCondorcetQuestionViews,
   condorcetBallotsMatchResults,
   buildRankedOverviewOutcome,
+  buildMajorityOverviewOutcome,
+  buildMajorityQuestionOutcomes,
   buildRankedQuestionViews,
   buildVoteResultsQuestions,
   buildVoteResultsSummary,
   canVoterFetchVoteResults,
+  computeMajorityQuorumStatus,
   computeParticipationSegments,
   computeVoteParticipationStats,
   getRecentCommentResponses,
@@ -71,6 +78,7 @@ import {
   normalizePollStatus,
   resolveVoterResultsState,
   toAbsoluteUrl,
+  toMajorityRules,
   votePermalinkPath,
   votePresenterPath,
 } from '@lfx-one/shared/utils';
@@ -115,6 +123,8 @@ import { VoteCommentResultsComponent } from '../components/vote-comment-results/
 import { VoteCondorcetResultsComponent } from '../components/vote-condorcet-results/vote-condorcet-results.component';
 import { VoteDetailFactsComponent } from '../components/vote-detail-facts/vote-detail-facts.component';
 import { VoteDetailHeaderComponent } from '../components/vote-detail-header/vote-detail-header.component';
+import { VoteMajorityOutcomeComponent } from '../components/vote-majority-outcome/vote-majority-outcome.component';
+import { VoteMajorityQuorumComponent } from '../components/vote-majority-quorum/vote-majority-quorum.component';
 import { VoteMyBallotComponent } from '../components/vote-my-ballot/vote-my-ballot.component';
 import { VoteOptionResultsComponent } from '../components/vote-option-results/vote-option-results.component';
 import { VoteOverviewOutcomeComponent } from '../components/vote-overview-outcome/vote-overview-outcome.component';
@@ -167,6 +177,8 @@ import { VoteVotersComponent } from '../components/vote-voters/vote-voters.compo
     VoteCondorcetResultsComponent,
     VoteDetailFactsComponent,
     VoteDetailHeaderComponent,
+    VoteMajorityOutcomeComponent,
+    VoteMajorityQuorumComponent,
     VoteMyBallotComponent,
     VoteOptionResultsComponent,
     VoteOverviewOutcomeComponent,
@@ -323,7 +335,23 @@ export class VoteDetailComponent {
   protected readonly isVoteClosed: Signal<boolean> = this.initIsVoteClosed();
   /** Overview results tag — a draft reads "Not open yet", never "Voting in progress"; final results read as complete (#6124). */
   protected readonly resultsStatusTag: Signal<{ value: string; severity: 'success' | 'secondary'; icon?: string }> = this.initResultsStatusTag();
-  protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = computed(() => buildVoteResultsQuestions(this.voteResults(), this.isVoteClosed()));
+  /** Majority votes (#6303) are judged here against their quorum and winning threshold, because upstream computes no winner. */
+  protected readonly isMajorityPoll: Signal<boolean> = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
+  protected readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
+  protected readonly majorityQuorum: Signal<VoteMajorityQuorumStatus> = computed(() => computeMajorityQuorumStatus(this.voteResults(), this.majorityRules()));
+  /** A Majority verdict waits for ended status and released final totals: 100% turnout on an open vote declares nothing. */
+  protected readonly showMajorityVerdict: Signal<boolean> = computed(
+    () => this.isMajorityPoll() && this.isEnded() && this.isVoteClosed() && !this.resultsHeld()
+  );
+  /** Majority outcomes by question id; every outcome is "none" until {@link showMajorityVerdict}. */
+  protected readonly majorityOutcomes: Signal<Map<string, VoteMajorityQuestionOutcome>> = computed(
+    () =>
+      new Map(
+        buildMajorityQuestionOutcomes(this.voteResults(), this.majorityRules(), this.showMajorityVerdict()).map((outcome) => [outcome.questionId, outcome])
+      )
+  );
+  /** Plurality tags follow the most votes; Majority tags follow the verdict, so a missed quorum or threshold shows no Winner. */
+  protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = this.initQuestionsWithResults();
   protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type));
   /** Ranked outcomes from main wait for ended status and released final totals. */
   protected readonly showRankedOutcome: Signal<boolean> = computed(() => this.isEnded() && this.isVoteClosed());
@@ -355,7 +383,13 @@ export class VoteDetailComponent {
   );
   /** One leader line per question for the Overview results card; `overviewOutcomes` replaces it once a ranked vote is final (#6124). */
   protected readonly overviewSummary: Signal<VoteResultsSummaryLine[]> = computed(() =>
-    buildVoteResultsSummary(this.questionsWithResults(), this.rankedQuestions(), this.isGenericPoll(), this.isVoteClosed())
+    // A Majority vote reads as live ("leads with") until its verdict, so an open vote at 100% turnout never names a winner.
+    buildVoteResultsSummary(
+      this.questionsWithResults(),
+      this.rankedQuestions(),
+      this.isGenericPoll(),
+      this.isMajorityPoll() ? this.showMajorityVerdict() : this.isVoteClosed()
+    )
   );
   /** Final ranked outcomes for the Overview results card by question id (#6124); empty until the vote has ended with final results. */
   protected readonly overviewOutcomes: Signal<Map<string, VoteOverviewOutcome>> = this.initOverviewOutcomes();
@@ -852,10 +886,24 @@ export class VoteDetailComponent {
     });
   }
 
-  /** Condorcet IRV reads the same view as its Results tab (#5969); IRV and Meek STV read the ranked views. */
+  private initQuestionsWithResults(): Signal<VoteResultsQuestion[]> {
+    return computed(() => {
+      const questions = buildVoteResultsQuestions(this.voteResults(), this.isVoteClosed());
+      return this.isMajorityPoll() ? applyMajorityOutcomeToQuestions(questions, [...this.majorityOutcomes().values()]) : questions;
+    });
+  }
+
+  /** Condorcet IRV reads the same view as its Results tab (#5969); IRV and Meek STV read the ranked views; Majority reads its verdict (#6303). */
   private initOverviewOutcomes(): Signal<Map<string, VoteOverviewOutcome>> {
     return computed(() => {
       const outcomes = new Map<string, VoteOverviewOutcome>();
+      if (this.showMajorityVerdict()) {
+        for (const question of this.questionsWithResults()) {
+          const outcome = this.majorityOutcomes().get(question.questionId);
+          if (outcome) outcomes.set(question.questionId, buildMajorityOverviewOutcome(question, outcome));
+        }
+        return outcomes;
+      }
       if (!this.showRankedOutcome() || this.isGenericPoll()) return outcomes;
       if (this.isCondorcetPoll()) {
         for (const view of this.condorcetQuestions()) outcomes.set(view.questionId, buildCondorcetOverviewOutcome(view));

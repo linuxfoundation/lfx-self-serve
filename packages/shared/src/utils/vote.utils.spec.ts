@@ -86,6 +86,7 @@ import {
   votePresenterPath,
   buildVoteAnswerSummary,
   buildVoteBasicsDefaults,
+  formatMajorityRule,
   getDefaultVoteCloseDate,
 } from './vote.utils';
 
@@ -3166,6 +3167,19 @@ describe('computeParticipationSegments', () => {
     expect(computeParticipationSegments(stats(5, 9), 0)).toEqual({ voted: 100, abstained: 0 });
     expect(computeParticipationSegments(stats(5, 2), 7)).toEqual({ voted: 0, abstained: 40 });
     expect(computeParticipationSegments(stats(5, 2), -3)).toEqual({ voted: 40, abstained: 0 });
+  });
+});
+
+describe('formatMajorityRule (#6303)', () => {
+  it.each([
+    [50, 'quorum', '50%'],
+    [60, 'threshold', '60%'],
+    [null, 'quorum', 'No quorum'],
+    [undefined, 'quorum', 'No quorum'],
+    [null, 'threshold', 'None (plurality)'],
+    [undefined, 'threshold', 'None (plurality)'],
+  ] as const)('%s (%s) -> %s', (value, kind, expected) => {
+    expect(formatMajorityRule(value, kind)).toBe(expected);
   });
 });
 

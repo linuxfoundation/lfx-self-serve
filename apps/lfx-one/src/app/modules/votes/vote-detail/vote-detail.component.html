@@ -172,6 +172,14 @@
                           [abstainedHeld]="resultsHeld()"
                           testId="vote-detail-participation" />
                       }
+                      <!-- Majority rules and turnout against the quorum (#6303); held secret-ballot totals show the rules only. -->
+                      @if (isMajorityPoll() && hasLoadedResults()) {
+                        <lfx-vote-majority-quorum
+                          [status]="majorityQuorum()"
+                          [rules]="majorityRules()"
+                          [variant]="showMajorityVerdict() ? 'final' : 'live'"
+                          [held]="resultsHeld()" />
+                      }
                       <ng-container [ngTemplateOutlet]="resultsBody" />
                     </div>
                   </lfx-card>
@@ -260,6 +268,9 @@
                 testIdPrefix="vote-detail-option-"
                 [showVoterLinks]="showNamedBallotLinks()"
                 (viewVoters)="onViewOptionVoters(question.questionId, $event)" />
+              @if (showMajorityVerdict() && majorityOutcomes().get(question.questionId); as outcome) {
+                <lfx-vote-majority-outcome [outcome]="outcome" />
+              }
             </div>
           }
         } @else if (isCondorcetPoll()) {
@@ -324,6 +335,9 @@
           <div class="flex flex-col gap-3" data-testid="vote-detail-overview-bars">
             <h3 class="text-sm font-semibold text-gray-900">{{ q.question }}</h3>
             <lfx-vote-option-results [options]="q.options" variant="compact" testIdPrefix="vote-detail-overview-option-" />
+            @if (showMajorityVerdict() && majorityOutcomes().get(q.questionId); as outcome) {
+              <lfx-vote-majority-outcome [outcome]="outcome" />
+            }
           </div>
         } @else {
           @for (line of overviewSummary(); track line.questionId; let idx = $index) {
