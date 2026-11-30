@@ -750,7 +750,7 @@ export class MeetingsHomeStore {
           // Each new record pushes one off the end of page 1; a missing record above the new page's end was removed upstream.
           const arrivals = page.meetings.filter((meeting) => !known.has(getPastMeetingResourceId(meeting))).length;
           const end = Math.min(...page.meetings.map((meeting) => getPastMeetingStartTimeMs(meeting) ?? Infinity));
-          const pushed = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)) && (getPastMeetingStartTimeMs(meeting) ?? Infinity) < end);
+          const pushed = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)) && (getPastMeetingStartTimeMs(meeting) ?? Infinity) <= end);
           this.pastDisplaced = arrivals && page.pageToken ? pushed.slice(-arrivals) : [];
           return;
         }
