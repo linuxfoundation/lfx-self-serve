@@ -181,7 +181,9 @@
       <div
         class="contents items-center gap-[18px] @[481px]:col-[3/4] @[481px]:row-start-1 @[481px]:ml-[14px] @[481px]:hidden @[481px]:justify-self-end @[481px]:has-[button]:flex @[481px]:has-[span]:flex @[861px]:ml-0"
         data-testid="meetings-home-row-rsvp-cell">
-        <div class="col-[2/-1] row-start-2 ml-[14px] hidden justify-self-start has-[span]:flex @[481px]:has-[span]:contents">
+        <!-- Shown with RSVP controls or a merged past row's artifacts. -->
+        <div
+          class="col-[2/-1] row-start-2 ml-[14px] hidden justify-self-start has-[span]:flex has-[[data-testid=meetings-home-row-artifacts]]:flex @[481px]:has-[span]:contents @[481px]:has-[[data-testid=meetings-home-row-artifacts]]:contents">
           @if (row().pastRow; as pastRow) {
             <lfx-meeting-home-artifacts [row]="pastRow" />
           }

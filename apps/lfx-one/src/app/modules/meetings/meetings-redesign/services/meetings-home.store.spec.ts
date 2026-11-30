@@ -1282,6 +1282,46 @@ describe('MeetingsHomeStore', () => {
       expect(store.pastPartial()).toBe(false);
     });
 
+    it('refreshes page 1 in place on an ended-date poll, keeping the list, its later pages and the cursor', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 5, 'cursor-2'));
+        TestBed.tick();
+        // The list is still short, so page 3 is already in flight.
+        expect(past).toHaveBeenLastCalledWith('', MEETINGS_HOME_NO_PAST_FILTERS, 'cursor-2');
+        const inFlight = pastPages.at(-1);
+        const calls = past.mock.calls.length;
+
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        expect(past).toHaveBeenCalledTimes(calls + 1);
+        expect(past).toHaveBeenLastCalledWith('', MEETINGS_HOME_NO_PAST_FILTERS);
+        expect(store.loading()).toBe(false);
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
+
+        // a0 moved to page 2 on the server; it is listed once.
+        pastPages
+          .at(-1)
+          ?.next({ meetings: [buildPastMeeting('new', inDays(-0.5)), ...pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings], pageToken: 'cursor-1' });
+        TestBed.tick();
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 6);
+
+        // The page that was in flight still lands.
+        inFlight?.next(olderPage('c', 60, 3));
+        TestBed.tick();
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 9);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('reloads from the first page with the search, and drops a next page of the earlier query', async () => {
       vi.useFakeTimers();
       try {

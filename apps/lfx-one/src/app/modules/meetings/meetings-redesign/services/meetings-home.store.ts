@@ -37,6 +37,7 @@ import {
   getMeetingGroupCategories,
   getMeetingGroupType,
   getMeetingSeriesUid,
+  getPastMeetingResourceId,
   getRsvpTimestampMs,
   groupMeetingsByDayBucket,
   hasMeetingHomeRowEnded,
@@ -109,8 +110,11 @@ export class MeetingsHomeStore {
   private readonly lastMeetingLoadingState: WritableSignal<boolean> = signal(true);
   private readonly lastMeetingFailedState: WritableSignal<boolean> = signal(false);
   private readonly retry$ = new Subject<void>();
-  // A poll for an ended date's artifacts is in flight, so its failure shows no toast.
+  // A poll for an ended date's artifacts is in flight: it shows no skeleton and its failure no toast.
   private pastPolled = false;
+  private latestPastPolled = false;
+  // The last first-page load was a poll that refreshed page 1 in place, so the later pages stay.
+  private pastKeepsPages = false;
   private refreshFailedToast: UiToastRef | null = null;
   private readonly selfInviteRetry$ = new Subject<void>();
   private selfInviteSyncToast: UiToastRef | null = null;
@@ -193,16 +197,31 @@ export class MeetingsHomeStore {
       const polled = this.pastPolled;
       this.pastPolled = false;
       return this.pastChangedSearchFailed || polled;
-    }
+    },
+    () => this.pastPolled
   );
-  private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({ source: this.pastFirstPage, computation: () => [] as PastMeeting[] });
-  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => [...this.pastFirstPage(), ...this.pastNextPages()]);
+  private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({
+    source: this.pastFirstPage,
+    computation: (_, previous): PastMeeting[] => (this.pastKeepsPages && previous ? previous.value : []),
+  });
+  // A page 1 refreshed in place can repeat a record that moved to page 2.
+  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => {
+    const first = this.pastFirstPage();
+    const ids = new Set(first.map((meeting) => getPastMeetingResourceId(meeting)));
+    return [...first, ...this.pastNextPages().filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)))];
+  });
   // The fast latest-past feed paints the Last meeting card before the full past list arrives.
   private readonly latestPastMeetings: Signal<PastMeeting[]> = this.initFeed(
-    () => this.feed.latestPast(),
+    () => this.feed.latestPast().pipe(tap(() => (this.latestPastPolled = false))),
     this.feed.pastRefresh$,
     this.lastMeetingLoadingState,
-    this.lastMeetingFailedState
+    this.lastMeetingFailedState,
+    of(undefined),
+    () => {
+      const polled = this.latestPastPolled;
+      this.latestPastPolled = false;
+      return polled;
+    }
   );
   // The latest-past feed has no attendance counts; the full past feed's record of the same meeting does.
   private readonly pastAttendanceById: Signal<Map<string, PastMeetingAttendanceSummary>> = computed(
@@ -230,7 +249,7 @@ export class MeetingsHomeStore {
   public readonly upcomingRows: Signal<MeetingHomeRow[]> = this.initUpcomingRows();
   /** One row per past meeting, most recent first. */
   public readonly pastRows: Signal<MeetingHomeRow[]> = this.initPastRows();
-  /** Upcoming dates whose scheduled end passed but whose join buffer has not, newest first. */
+  /** Upcoming dates whose scheduled end passed but whose join buffer has not; the Past list sorts them newest first. */
   private readonly endedRows: Signal<MeetingHomeRow[]> = computed(() => this.upcomingRows().filter((row) => hasMeetingHomeRowEnded(row, this.now())));
   /** The Upcoming tab's rows: dates whose scheduled end has not passed. */
   public readonly upcomingListRows: Signal<MeetingHomeRow[]> = computed(() => this.upcomingRows().filter((row) => !hasMeetingHomeRowEnded(row, this.now())));
@@ -519,7 +538,8 @@ export class MeetingsHomeStore {
       )
       .subscribe(() => {
         this.pastPolled = true;
-        // Re-fetches both past feeds; a paged one reloads its first page.
+        this.latestPastPolled = true;
+        // Re-fetches both past feeds; a paged one refreshes its first page in place.
         this.userService.refreshUserPastMeetings();
       });
   }
@@ -587,7 +607,8 @@ export class MeetingsHomeStore {
     loading: WritableSignal<boolean>,
     failed: WritableSignal<boolean>,
     reload$: Observable<unknown> = of(undefined),
-    quietFailure: () => boolean = () => false
+    quietFailure: () => boolean = () => false,
+    quietReload: () => boolean = () => false
   ): Signal<T[]> {
     if (!isPlatformBrowser(this.platformId)) return signal<T[]>([]);
     let previousIdentity: string | null = null;
@@ -601,7 +622,8 @@ export class MeetingsHomeStore {
           if (identityChanged) loaded = false;
           // A reload from the error state (Retry) returns to it on failure, rather than a toast over an empty list.
           let fromError = failed();
-          loading.set(true);
+          // A background poll keeps the list on screen instead of the skeleton.
+          if (!quietReload()) loading.set(true);
           failed.set(false);
           const request$ = defer(load).pipe(
             tap({
@@ -680,7 +702,7 @@ export class MeetingsHomeStore {
     return computed(() => {
       if (this.tab() !== 'past') return this.upcomingRows();
       // Narrowed rows add values the unfiltered snapshot may lack, for when roll-up options fail.
-      return this.isNarrowed(this.pastServerFilters()) ? [...this.toPastRows(this.pastOptionMeetings()), ...this.pastRows()] : this.pastRows();
+      return this.isNarrowed(this.pastServerFilters()) ? [...this.toPastRows(this.pastOptionMeetings()), ...this.pastListRows()] : this.pastListRows();
     });
   }
 
@@ -694,15 +716,26 @@ export class MeetingsHomeStore {
 
   /** The cursor and its query change only when a first page succeeds, so a failed reload keeps the rows and cursor it had. */
   private loadFirstPastPage(): Observable<PastMeeting[]> {
-    const version = ++this.pastQueryVersion;
     const query = this.search().trim();
     const filters = this.pastServerFilters();
-    this.pastNextPage?.unsubscribe();
-    this.pastLoadingMore.set(false);
+    // A poll of the loaded query refreshes page 1 and keeps the cursor, later pages and any page in flight.
+    const inPlace =
+      this.feed.pagedPast &&
+      this.pastPolled &&
+      this.pastMeetings().length > 0 &&
+      query === this.pastQuery() &&
+      this.samePastFilters(filters, this.pastFilters());
+    const version = inPlace ? this.pastQueryVersion : ++this.pastQueryVersion;
+    if (!inPlace) {
+      this.pastNextPage?.unsubscribe();
+      this.pastLoadingMore.set(false);
+    }
     return this.feed.past(query, filters).pipe(
       tap((page) => {
         this.pastPolled = false;
         if (version !== this.pastQueryVersion) return;
+        this.pastKeepsPages = inPlace;
+        if (inPlace) return;
         this.pastQuery.set(query);
         this.pastFilters.set(filters);
         this.pastFailedQuery.set(null);

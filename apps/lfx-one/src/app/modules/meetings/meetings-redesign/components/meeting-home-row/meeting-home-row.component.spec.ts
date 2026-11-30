@@ -608,6 +608,20 @@ describe('MeetingHomeRowComponent', () => {
         expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
         expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
       });
+
+      it('shows the AI Summary alone when there are no RSVP controls', async () => {
+        const record = buildMeeting({ meeting_and_occurrence_id: '123-1', has_ai_summary: true });
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: false }), {
+          startTime: ended(),
+          inJoinBuffer: true,
+          pastRow: buildRow(record, { key: '123-1' }),
+        });
+        const fixture = await render(row, 'past');
+        const cell = query(fixture, 'meetings-home-row-summary')?.closest('.justify-self-start');
+
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
+        expect(cell?.className).toContain('has-[[data-testid=meetings-home-row-artifacts]]:flex');
+      });
     });
 
     it('links organizers to the admin details page with the project', async () => {
