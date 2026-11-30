@@ -11,7 +11,16 @@ import {
   ORG_COMMITS_DEFINITION,
   ORG_MAIN_BRANCH_COMMITS_DEFINITION,
 } from '@lfx-one/shared/constants';
-import type { Account, OrgContributionsResponse, OrgLensEmptyStateName, OrgLensOrgScope } from '@lfx-one/shared/interfaces';
+import type {
+  Account,
+  OrgContributionCommitRow,
+  OrgContributionRepoRow,
+  OrgContributionsQuery,
+  OrgContributionsResponse,
+  OrgLensEmptyStateName,
+  OrgLensOrgScope,
+} from '@lfx-one/shared/interfaces';
+import { orgRollUpAccount } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
@@ -19,7 +28,7 @@ import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { MessageService } from 'primeng/api';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, type Observable, of, Subject } from 'rxjs';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { OrgContributionsComponent } from './org-contributions.component';
@@ -54,13 +63,21 @@ async function render(
     orgScopeInfo = null as OrgLensOrgScope | null,
     employeeView = false,
     grantsLoaded = true,
+    rollUp = false,
+    rollUpScope = null as OrgLensOrgScope | null,
   } = {}
 ) {
   const pageState = signal<OrgLensEmptyStateName | null>(state);
   const loaded = signal(grantsLoaded);
   const employeeViewState = signal(employeeView);
-  const getContributions = vi.fn(() => of(response));
-  const selectedAccount = signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
+  const getContributions: Mock<(orgUid: string, query: OrgContributionsQuery, company?: string) => Observable<OrgContributionsResponse>> = vi.fn(() =>
+    of(response)
+  );
+  const getOrgScope: Mock<(orgUid: string, company?: string) => Observable<OrgLensOrgScope | null>> = vi.fn(() => of(rollUpScope));
+  const selectedAccount = signal<Account>(
+    rollUp ? orgRollUpAccount(ROLL_UP_ROOT) : { accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' }
+  );
+  const isRollUp = signal(rollUp);
   const queryParamMap = new BehaviorSubject(convertToParamMap(queryParams));
 
   await TestBed.configureTestingModule({
@@ -69,7 +86,7 @@ async function render(
       provideRouter([]),
       MessageService,
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: queryParamMap.value }, queryParamMap } },
-      { provide: AccountContextService, useValue: { selectedAccount } },
+      { provide: AccountContextService, useValue: { selectedAccount, isRollUp } },
       { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null), loaded } },
       {
         provide: OrgLensEmptyStateService,
@@ -83,7 +100,10 @@ async function render(
         },
       },
       { provide: ContributionsService, useValue: { getContributions } },
-      { provide: OrgLensOrgScopeService, useValue: { current: signal<OrgLensOrgScope | null>(orgScopeInfo), retryFailedRead: () => undefined } },
+      {
+        provide: OrgLensOrgScopeService,
+        useValue: { current: signal<OrgLensOrgScope | null>(orgScopeInfo), retryFailedRead: () => undefined, getOrgScope },
+      },
       { provide: PersonDetailDrawerService, useValue: personDrawerStub() },
       { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeViewState } },
     ],
@@ -97,8 +117,57 @@ async function render(
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
-  return { fixture, navigate, getContributions, queryParamMap, selectedAccount, loaded, employeeViewState };
+  return { fixture, navigate, getContributions, getOrgScope, queryParamMap, selectedAccount, isRollUp, loaded, employeeViewState };
 }
+
+const ROLL_UP_ROOT = '0014100000MgaAAAAA';
+const ROLL_UP_UID = `family-${ROLL_UP_ROOT}`;
+const ACME = { accountId: '0014100000AcmeAAAA', name: 'Acme Motors, Inc.' };
+const BETA = { accountId: '0014100000BetaAAAA', name: 'Beta Labs' };
+
+const repoRow = (organization?: { accountId: string; name: string }): OrgContributionRepoRow => ({
+  repositoryId: 'https://github.com/acme/widgets',
+  repositoryPath: 'acme/widgets',
+  projectId: 'p-1',
+  projectName: 'Widgets',
+  projectSlug: 'widgets',
+  projectLogoUrl: null,
+  source: 'github',
+  upstreamUrl: 'https://github.com/acme/widgets',
+  commits: 7,
+  firstCommitTs: '2025-01-01T00:00:00Z',
+  lastCommitTs: '2026-01-01T00:00:00Z',
+  ...(organization ? { organization } : {}),
+});
+
+const commitRow = (organization?: { accountId: string; name: string }): OrgContributionCommitRow => ({
+  commitSha: 'abc123',
+  contributorId: 'member-one',
+  personKey: 'person-one',
+  projectName: 'Widgets',
+  committerName: 'Mary Somerville',
+  committerAvatarUrl: null,
+  committerTitle: null,
+  username: 'example-gh-user',
+  source: 'github',
+  committedTs: '2026-10-01T00:00:00Z',
+  message: 'Fix widget',
+  commitUrl: 'https://github.com/example/widgets/commit/abc123',
+  ...(organization ? { organization } : {}),
+});
+
+/** A family read: the shared repository and commit listed once per company. */
+const ROLL_UP_RESPONSE: OrgContributionsResponse = {
+  ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE,
+  accountId: ROLL_UP_UID,
+  kpis: { projectsWithActivity: 2, repositories: 2, commits: 1 },
+  repositories: [repoRow(ACME), repoRow(BETA)],
+  commits: [commitRow(ACME), commitRow(BETA)],
+  totalRecords: 2,
+  commitsTotalRecords: 2,
+  organizations: [ACME, BETA],
+  rollUp: { complete: true, excludedCount: 0 },
+};
 
 /** Advances virtual time past the filter form's 250ms debounce, then renders and settles. */
 async function pastDebounce(fixture: ComponentFixture<OrgContributionsComponent>): Promise<void> {
@@ -981,6 +1050,90 @@ describe('OrgContributionsComponent', () => {
       fixture.detectChanges();
       await fixture.whenStable();
       expect(toggle(el).textContent?.trim()).toBe('More filters');
+    });
+  });
+});
+
+describe('OrgContributionsComponent family roll-up (#6368)', () => {
+  const lastQuery = (getContributions: Mock): OrgContributionsQuery => getContributions.mock.lastCall![1];
+
+  describe('tables', () => {
+    it('lists a shared repository once per company, each with its Company cell', async () => {
+      const el = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE })).fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-company-header"]')?.textContent).toContain('Company');
+      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${ACME.accountId}"]`)?.textContent).toBe(
+        ACME.name
+      );
+      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${BETA.accountId}"]`)?.textContent).toBe(
+        BETA.name
+      );
+    });
+
+    it('lists a commit credited to two companies once per company on the Commits tab', async () => {
+      const el = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { view: 'commits' } })).fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-commits-company-header"]')).not.toBeNull();
+      expect(el.querySelector(`[data-testid="org-contributions-commit-company-abc123-${ACME.accountId}"]`)?.textContent?.trim()).toBe(ACME.name);
+      expect(el.querySelector(`[data-testid="org-contributions-commit-company-abc123-${BETA.accountId}"]`)?.textContent?.trim()).toBe(BETA.name);
+    });
+
+    it('sorts the repositories by company, ascending first, then descending', async () => {
+      const { fixture, getContributions } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE });
+      const el = fixture.nativeElement as HTMLElement;
+
+      el.querySelector<HTMLButtonElement>('[data-testid="org-contributions-sort-company"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'company', dir: 1 });
+      expect(el.querySelector('[data-testid="org-contributions-company-header"]')?.getAttribute('aria-sort')).toBe('ascending');
+
+      el.querySelector<HTMLButtonElement>('[data-testid="org-contributions-sort-company"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'company', dir: -1 });
+    });
+
+    it('sorts the commits feed by company', async () => {
+      const { fixture, getContributions } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { view: 'commits' } });
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="org-contributions-commits-sort-company"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(lastQuery(getContributions)).toMatchObject({ commitSort: 'company', commitDir: 1 });
+    });
+
+    it("opens the committer's drawer under the row's company", async () => {
+      const { fixture } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { view: 'commits' } });
+      const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(`[data-testid="org-contributions-committer-abc123-${ACME.accountId}"]`)!.click();
+
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ personKey: 'person-one', organization: ACME }));
+    });
+  });
+
+  describe('the single-organization page', () => {
+    it('has no Company column and serves a shared company-sort link the default sorts', async () => {
+      const { fixture, getContributions } = await render(null, {
+        response: { ...ROLL_UP_RESPONSE, accountId: 'org-uid-1', repositories: [repoRow()], organizations: undefined, rollUp: undefined },
+        queryParams: { sort: 'company', dir: 'asc', commitSort: 'company', commitDir: 'asc' },
+      });
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-company-header"]')).toBeNull();
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'commits', dir: -1, commitSort: 'date', commitDir: -1 });
+      expect(getContributions.mock.lastCall).toHaveLength(2);
+    });
+
+    it("opens the committer's drawer without a company", async () => {
+      const { fixture } = await render(null, { response: { ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, commits: [commitRow()] }, queryParams: { view: 'commits' } });
+      const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="org-contributions-committer-abc123"]')!.click();
+
+      expect(open.mock.lastCall![0]).not.toHaveProperty('organization');
     });
   });
 });

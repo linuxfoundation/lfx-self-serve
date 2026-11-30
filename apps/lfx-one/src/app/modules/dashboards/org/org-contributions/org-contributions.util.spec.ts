@@ -3,9 +3,58 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { OrgCommitFilters, OrgScopeFilter } from '@lfx-one/shared/interfaces';
+import type { OrgCommitFilters, OrgContributionCommitRow, OrgContributionRepoRow, OrgScopeFilter } from '@lfx-one/shared/interfaces';
 
-import { describeContributionsCaption, describeContributionsWindow, describeContributorsTooltip } from './org-contributions.util';
+import {
+  decorateCommitFeedRow,
+  decorateRepoRow,
+  describeContributionsCaption,
+  describeContributionsWindow,
+  describeContributorsTooltip,
+} from './org-contributions.util';
+
+// #6368: a roll-up lists a repository or commit once per company, so a row is keyed by item and company.
+describe('row keys', () => {
+  const organization = { accountId: '0014100000AcmeAAAA', name: 'Acme' };
+  const repo: OrgContributionRepoRow = {
+    repositoryId: 'https://github.com/acme/widgets',
+    repositoryPath: 'acme/widgets',
+    projectId: 'p-1',
+    projectName: 'Widgets',
+    projectSlug: 'widgets',
+    projectLogoUrl: null,
+    source: 'github',
+    upstreamUrl: null,
+    commits: 1,
+    firstCommitTs: null,
+    lastCommitTs: null,
+  };
+  const commit: OrgContributionCommitRow = {
+    commitSha: 'abc123',
+    contributorId: null,
+    personKey: null,
+    projectName: 'Widgets',
+    committerName: 'Ada',
+    committerAvatarUrl: null,
+    committerTitle: null,
+    username: null,
+    source: 'git',
+    committedTs: '2026-10-01T00:00:00Z',
+    message: 'Fix',
+    commitUrl: null,
+  };
+
+  it('keys a roll-up row by item and company, and carries the company', () => {
+    expect(decorateRepoRow({ ...repo, organization })).toMatchObject({ rowKey: 'https://github.com/acme/widgets-0014100000AcmeAAAA', organization });
+    expect(decorateCommitFeedRow({ ...commit, organization })).toMatchObject({ rowKey: 'abc123-0014100000AcmeAAAA', organization });
+  });
+
+  it('keys a single-organization row by its item alone, with no company', () => {
+    expect(decorateRepoRow(repo).rowKey).toBe('https://github.com/acme/widgets');
+    expect(decorateRepoRow(repo)).not.toHaveProperty('organization');
+    expect(decorateCommitFeedRow(commit).rowKey).toBe('abc123');
+  });
+});
 
 describe('describeContributionsWindow', () => {
   const now = new Date('2026-10-21T23:26:00.000Z');

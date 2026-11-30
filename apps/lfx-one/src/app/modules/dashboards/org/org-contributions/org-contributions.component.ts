@@ -36,6 +36,7 @@ import {
   ORG_CODE_MEASURE_DEFINITION,
   ORG_CODE_MEASURE_OPTIONS,
   ORG_CODE_METRIC_UNIT,
+  ORG_CONTRIBUTIONS_COMPANY_SORT,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGE_OPTIONS,
   ORG_PROJECT_SCOPE_LABEL,
@@ -49,6 +50,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   ContributionsCommitSortColumn,
+  ContributionsCompanySortColumn,
   ContributionsFilterOption,
   ContributionsMetricLabels,
   ContributionsSortColumn,
@@ -167,9 +169,10 @@ export class OrgContributionsComponent {
     orgScope: new FormControl<OrgScopeFilter>(parseOrgScopeFilter(this.initialParams.get(ORG_SCOPE_QUERY_PARAM)) ?? DEFAULT_ORG_SCOPE, { nonNullable: true }),
   });
 
-  protected readonly sort = signal<ContributionsSortColumn>(this.parseInitialSort());
+  // A company sort is read from the URL as is: `initQuery` serves it only in a roll-up, and the default sort otherwise.
+  protected readonly sort = signal<ContributionsSortColumn | ContributionsCompanySortColumn>(this.parseInitialSort());
   protected readonly dir = signal<ContributionsSortDirection>(this.initialParams.get('dir') === 'asc' ? 1 : -1);
-  protected readonly commitSort = signal<ContributionsCommitSortColumn>(this.parseInitialCommitSort());
+  protected readonly commitSort = signal<ContributionsCommitSortColumn | ContributionsCompanySortColumn>(this.parseInitialCommitSort());
   protected readonly commitDir = signal<ContributionsSortDirection>(this.initialParams.get('commitDir') === 'asc' ? 1 : -1);
   protected readonly page = signal<number>(this.parseInitialPage());
   protected readonly size = signal<number>(this.parseInitialSize());
@@ -191,6 +194,7 @@ export class OrgContributionsComponent {
   protected readonly pageState = this.emptyState.pageState;
   protected readonly correlationId = this.orgRoleGrantsService.correlationId;
 
+  protected readonly isRollUp = this.accountContext.isRollUp;
   protected readonly hasCompany = computed(() => !!this.accountContext.selectedAccount().uid);
   protected readonly companyName = computed(() => this.accountContext.selectedAccount().accountName);
 
@@ -233,10 +237,11 @@ export class OrgContributionsComponent {
   protected readonly metricDefinition: Signal<string> = computed(() => ORG_CODE_MEASURE_DEFINITION[orgCodeFilterValues(this.query()).metric]);
   protected readonly repoRows: Signal<OrgContributionRepoRowVm[]> = computed(() => this.response().repositories.map(decorateRepoRow));
   protected readonly commitRows: Signal<OrgContributionCommitRowVm[]> = computed(() => this.response().commits.map(decorateCommitFeedRow));
-  protected readonly commitSortIconMap: Signal<Record<ContributionsCommitSortColumn, string>> = computed(() => this.initCommitSortIconMap());
-  protected readonly commitAriaSortMap: Signal<Record<ContributionsCommitSortColumn, 'ascending' | 'descending' | 'none'>> = computed(() =>
-    this.initCommitAriaSortMap()
+  protected readonly commitSortIconMap: Signal<Record<ContributionsCommitSortColumn | ContributionsCompanySortColumn, string>> = computed(() =>
+    this.initCommitSortIconMap()
   );
+  protected readonly commitAriaSortMap: Signal<Record<ContributionsCommitSortColumn | ContributionsCompanySortColumn, 'ascending' | 'descending' | 'none'>> =
+    computed(() => this.initCommitAriaSortMap());
   protected readonly totalRecords = computed(() => this.response().totalRecords);
   protected readonly commitsTotalRecords = computed(() => this.response().commitsTotalRecords);
   protected readonly activeTotalRecords = computed(() => (this.mainTab() === 'commits' ? this.commitsTotalRecords() : this.totalRecords()));
@@ -253,8 +258,10 @@ export class OrgContributionsComponent {
     { id: 'commits', label: `Commits (${this.commitsTotalRecords().toLocaleString()})` },
   ]);
 
-  protected readonly sortIconMap: Signal<Record<ContributionsSortColumn, string>> = computed(() => this.initSortIconMap());
-  protected readonly ariaSortMap: Signal<Record<ContributionsSortColumn, 'ascending' | 'descending' | 'none'>> = computed(() => this.initAriaSortMap());
+  protected readonly sortIconMap: Signal<Record<ContributionsSortColumn | ContributionsCompanySortColumn, string>> = computed(() => this.initSortIconMap());
+  protected readonly ariaSortMap: Signal<Record<ContributionsSortColumn | ContributionsCompanySortColumn, 'ascending' | 'descending' | 'none'>> = computed(() =>
+    this.initAriaSortMap()
+  );
 
   public constructor() {
     // Persist the composed state to the URL on every change (replace, no history spam).
@@ -394,20 +401,22 @@ export class OrgContributionsComponent {
       codeFilters: { projectScope: query.projectScope, commitScope: query.commitScope, metric: query.metric },
       teamMembers: query.teamMembers,
       orgScope: query.orgScope,
+      // A roll-up row's person is read under the row's company, not the roll-up.
+      ...(commit.organization ? { organization: commit.organization } : {}),
     });
   }
 
-  protected onSort(column: ContributionsSortColumn): void {
+  protected onSort(column: ContributionsSortColumn | ContributionsCompanySortColumn): void {
     if (this.sort() === column) {
       this.dir.update((d) => (d === 1 ? -1 : 1));
       return;
     }
     this.sort.set(column);
-    // All sortable columns here (commits / dates) default to descending on first click.
-    this.dir.set(-1);
+    // Counts and dates default to descending on first click; the company name ascending.
+    this.dir.set(column === ORG_CONTRIBUTIONS_COMPANY_SORT ? 1 : -1);
   }
 
-  protected onSortCommits(column: ContributionsCommitSortColumn): void {
+  protected onSortCommits(column: ContributionsCommitSortColumn | ContributionsCompanySortColumn): void {
     if (this.commitSort() === column) {
       this.commitDir.update((d) => (d === 1 ? -1 : 1));
       return;
@@ -452,6 +461,10 @@ export class OrgContributionsComponent {
     const selectionOrgUid = this.employeesOrgUid();
     // Between an org change and its clear, the selection still holds the previous org's people: send none.
     const staleEmployees = selectionOrgUid !== null && selectionOrgUid !== this.accountContext.selectedAccount().uid;
+    // A single organization has no Company column and its read refuses the company sort, so it gets the default sort.
+    const companySortRefused = !this.isRollUp();
+    const repoSortRefused = companySortRefused && this.sort() === ORG_CONTRIBUTIONS_COMPANY_SORT;
+    const commitSortRefused = companySortRefused && this.commitSort() === ORG_CONTRIBUTIONS_COMPANY_SORT;
     return {
       ...orgCommitFiltersFor({
         projectScope: values.projectScope ?? DEFAULT_ORG_COMMIT_FILTERS.projectScope,
@@ -467,10 +480,10 @@ export class OrgContributionsComponent {
       employees: staleEmployees || this.isEmployeeView() ? [] : (values.employees ?? []).slice(0, CONTRIBUTIONS_MAX_FILTER_VALUES),
       teamMembers: values.teamMembers ?? DEFAULT_ORG_TEAM_MEMBERS,
       orgScope: values.orgScope ?? DEFAULT_ORG_SCOPE,
-      sort: this.sort(),
-      dir: this.dir(),
-      commitSort: this.commitSort(),
-      commitDir: this.commitDir(),
+      sort: repoSortRefused ? 'commits' : this.sort(),
+      dir: repoSortRefused ? -1 : this.dir(),
+      commitSort: commitSortRefused ? 'date' : this.commitSort(),
+      commitDir: commitSortRefused ? -1 : this.commitDir(),
       page: this.page(),
       size: this.size(),
     };
@@ -562,25 +575,29 @@ export class OrgContributionsComponent {
     ];
   }
 
-  private initCommitSortIconMap(): Record<ContributionsCommitSortColumn, string> {
-    const active = this.commitSort();
-    const activeIcon = this.commitDir() === 1 ? 'fa-light fa-sort-up' : 'fa-light fa-sort-down';
-    const iconFor = (col: ContributionsCommitSortColumn): string => (active === col ? activeIcon : 'fa-light fa-sort');
+  // The served sort, so a single organization never shows the company sort it was not given as active.
+  private initCommitSortIconMap(): Record<ContributionsCommitSortColumn | ContributionsCompanySortColumn, string> {
+    const { commitSort: active, commitDir } = this.query();
+    const activeIcon = commitDir === 1 ? 'fa-light fa-sort-up' : 'fa-light fa-sort-down';
+    const iconFor = (col: ContributionsCommitSortColumn | ContributionsCompanySortColumn): string => (active === col ? activeIcon : 'fa-light fa-sort');
     return {
       project: iconFor('project'),
       committer: iconFor('committer'),
+      company: iconFor(ORG_CONTRIBUTIONS_COMPANY_SORT),
       username: iconFor('username'),
       date: iconFor('date'),
     };
   }
 
-  private initCommitAriaSortMap(): Record<ContributionsCommitSortColumn, 'ascending' | 'descending' | 'none'> {
-    const active = this.commitSort();
-    const direction: 'ascending' | 'descending' = this.commitDir() === 1 ? 'ascending' : 'descending';
-    const sortFor = (col: ContributionsCommitSortColumn): 'ascending' | 'descending' | 'none' => (active === col ? direction : 'none');
+  private initCommitAriaSortMap(): Record<ContributionsCommitSortColumn | ContributionsCompanySortColumn, 'ascending' | 'descending' | 'none'> {
+    const { commitSort: active, commitDir } = this.query();
+    const direction: 'ascending' | 'descending' = commitDir === 1 ? 'ascending' : 'descending';
+    const sortFor = (col: ContributionsCommitSortColumn | ContributionsCompanySortColumn): 'ascending' | 'descending' | 'none' =>
+      active === col ? direction : 'none';
     return {
       project: sortFor('project'),
       committer: sortFor('committer'),
+      company: sortFor(ORG_CONTRIBUTIONS_COMPANY_SORT),
       username: sortFor('username'),
       date: sortFor('date'),
     };
@@ -647,21 +664,23 @@ export class OrgContributionsComponent {
     this.dropProjectsOutside(control.value, res.projectOptions);
   }
 
-  private initSortIconMap(): Record<ContributionsSortColumn, string> {
-    const active = this.sort();
-    const activeIcon = this.dir() === 1 ? 'fa-light fa-sort-up' : 'fa-light fa-sort-down';
-    const iconFor = (col: ContributionsSortColumn): string => (active === col ? activeIcon : 'fa-light fa-sort');
+  private initSortIconMap(): Record<ContributionsSortColumn | ContributionsCompanySortColumn, string> {
+    const { sort: active, dir } = this.query();
+    const activeIcon = dir === 1 ? 'fa-light fa-sort-up' : 'fa-light fa-sort-down';
+    const iconFor = (col: ContributionsSortColumn | ContributionsCompanySortColumn): string => (active === col ? activeIcon : 'fa-light fa-sort');
     return {
+      company: iconFor(ORG_CONTRIBUTIONS_COMPANY_SORT),
       commits: iconFor('commits'),
       firstCommit: iconFor('firstCommit'),
       lastCommit: iconFor('lastCommit'),
     };
   }
 
-  private initAriaSortMap(): Record<ContributionsSortColumn, 'ascending' | 'descending' | 'none'> {
-    const active = this.sort();
-    const direction: 'ascending' | 'descending' = this.dir() === 1 ? 'ascending' : 'descending';
+  private initAriaSortMap(): Record<ContributionsSortColumn | ContributionsCompanySortColumn, 'ascending' | 'descending' | 'none'> {
+    const { sort: active, dir } = this.query();
+    const direction: 'ascending' | 'descending' = dir === 1 ? 'ascending' : 'descending';
     return {
+      company: active === ORG_CONTRIBUTIONS_COMPANY_SORT ? direction : 'none',
       commits: active === 'commits' ? direction : 'none',
       firstCommit: active === 'firstCommit' ? direction : 'none',
       lastCommit: active === 'lastCommit' ? direction : 'none',
@@ -698,14 +717,14 @@ export class OrgContributionsComponent {
     });
   }
 
-  private parseInitialSort(): ContributionsSortColumn {
+  private parseInitialSort(): ContributionsSortColumn | ContributionsCompanySortColumn {
     const raw = this.initialParams.get('sort');
-    return raw === 'firstCommit' || raw === 'lastCommit' ? raw : 'commits';
+    return raw === 'firstCommit' || raw === 'lastCommit' || raw === ORG_CONTRIBUTIONS_COMPANY_SORT ? raw : 'commits';
   }
 
-  private parseInitialCommitSort(): ContributionsCommitSortColumn {
+  private parseInitialCommitSort(): ContributionsCommitSortColumn | ContributionsCompanySortColumn {
     const raw = this.initialParams.get('commitSort');
-    return raw === 'project' || raw === 'committer' || raw === 'username' ? raw : 'date';
+    return raw === 'project' || raw === 'committer' || raw === 'username' || raw === ORG_CONTRIBUTIONS_COMPANY_SORT ? raw : 'date';
   }
 
   private parseInitialView(): 'repositories' | 'commits' {

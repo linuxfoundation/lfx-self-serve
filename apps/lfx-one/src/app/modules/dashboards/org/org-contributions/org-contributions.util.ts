@@ -10,6 +10,7 @@ import type {
   OrgContributionRepoRow,
   OrgContributionRepoRowVm,
   OrgEmploymentFilter,
+  OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgProjectScope,
   OrgScopeFilter,
@@ -60,7 +61,13 @@ export function decorateRepoRow(row: OrgContributionRepoRow): OrgContributionRep
     firstCommitLabel: row.firstCommitTs ? formatLongDateUtc(row.firstCommitTs) : '—',
     lastCommitTs: row.lastCommitTs,
     lastCommitLabel: row.lastCommitTs ? formatLongDateUtc(row.lastCommitTs) : '—',
+    ...(row.organization ? { organization: row.organization } : {}),
+    rowKey: rowKeyOf(row.repositoryId, row.organization),
   };
+}
+
+function rowKeyOf(id: string, organization: OrgLensRowOrganization | undefined): string {
+  return organization ? `${id}-${organization.accountId}` : id;
 }
 
 /** Decorate an org-wide commit-feed row with source icon, committer avatar, and a preformatted date. */
@@ -85,6 +92,8 @@ export function decorateCommitFeedRow(row: OrgContributionCommitRow): OrgContrib
     commitUrl: row.commitUrl,
     initials: computePersonInitials(row.committerName),
     avatarColorClass: avatarColorClass(row.username ?? row.committerName),
+    ...(row.organization ? { organization: row.organization } : {}),
+    rowKey: rowKeyOf(row.commitSha, row.organization),
   };
 }
 
