@@ -48,19 +48,45 @@
               {{ title() }}
             </h1>
 
-            <!-- Outcome banner: neutral on purpose. winning_threshold_percentage is not in the GET /votes/{uid} payload, so Approved / Not approved is never inferred. -->
-            <div class="flex items-center gap-6 rounded-[20px] border-2 border-gray-600 bg-gray-800 px-8 py-7" data-testid="vote-presenter-banner">
-              <div class="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full bg-gray-300 text-gray-900">
-                <i class="fa-solid fa-flag-checkered text-3xl" aria-hidden="true"></i>
+            <!-- Outcome banner: plurality and ranked stay neutral. A single-question Majority vote shows its verdict from
+                 majority-results.utils once final results arrive (#6392); a multi-question one judges each question below. -->
+            <div
+              class="flex items-center gap-6 rounded-[20px] border-2 bg-gray-800 px-8 py-7"
+              [class.border-emerald-500]="majorityVerdict()?.result === 'winner'"
+              [class.border-gray-600]="majorityVerdict()?.result !== 'winner'"
+              data-testid="vote-presenter-banner">
+              <div
+                class="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full text-gray-900"
+                [class.bg-emerald-400]="majorityVerdict()?.result === 'winner'"
+                [class.bg-gray-300]="majorityVerdict()?.result !== 'winner'">
+                @switch (majorityVerdict()?.result) {
+                  @case ('winner') {
+                    <i class="fa-solid fa-trophy text-3xl" aria-hidden="true"></i>
+                  }
+                  @case ('tie') {
+                    <i class="fa-solid fa-scale-balanced text-3xl" aria-hidden="true"></i>
+                  }
+                  @case ('none') {
+                    <i class="fa-solid fa-circle-xmark text-3xl" aria-hidden="true"></i>
+                  }
+                  @default {
+                    <i class="fa-solid fa-flag-checkered text-3xl" aria-hidden="true"></i>
+                  }
+                }
               </div>
               <div class="flex flex-col gap-1">
-                <p class="m-0 text-4xl lg:text-[56px] font-extrabold leading-none">
-                  @if (isRanked()) {
+                <p class="m-0 text-4xl lg:text-[56px] font-extrabold leading-none break-words" data-testid="vote-presenter-banner-title">
+                  @if (majorityVerdict(); as verdict) {
+                    {{ verdict.title }}
+                  } @else if (isRanked()) {
                     Ranked result
                   } @else {
                     Vote ended
                   }
                 </p>
+                @if (majorityVerdict()?.detail; as detail) {
+                  <p class="m-0 text-[22px] text-gray-200" data-testid="vote-presenter-verdict">{{ detail }}</p>
+                }
                 @if (closedAt(); as closed) {
                   <p class="m-0 text-[22px] text-gray-300" data-testid="vote-presenter-closed-at">Closed at {{ closed | date: 'medium' }}</p>
                 }
@@ -94,6 +120,9 @@
                   @for (question of tally(); track question.questionId) {
                     @if (tally().length > 1) {
                       <h2 class="m-0 text-2xl font-semibold text-gray-300">{{ question.question }}</h2>
+                      @if (majorityVerdictText().get(question.questionId); as verdictText) {
+                        <p class="m-0 text-xl text-gray-200" [attr.data-testid]="'vote-presenter-verdict-' + question.questionId">{{ verdictText }}</p>
+                      }
                     }
                     @for (row of question.rows; track row.id) {
                       <div class="flex flex-col gap-2" [attr.data-testid]="'vote-presenter-option-' + row.id">
@@ -211,6 +240,15 @@
                     <div class="h-full rounded-full bg-blue-500 motion-safe:transition-all motion-safe:duration-500" [style.width.%]="p.percent"></div>
                   </div>
                 }
+              }
+              @if (liveQuorum(); as quorum) {
+                <p
+                  class="m-0 text-xl font-semibold"
+                  [class.text-emerald-300]="quorum.reached"
+                  [class.text-gray-300]="!quorum.reached"
+                  data-testid="vote-presenter-quorum">
+                  Quorum {{ quorum.required }}% · {{ quorum.turnoutPercent }}% so far · {{ quorum.reached ? 'Reached' : 'Not reached yet' }}
+                </p>
               }
               @if (phase() === 'reconnecting') {
                 <p

@@ -567,6 +567,17 @@ function normalizeDescription(description: string | null | undefined): string {
 }
 
 /**
+ * Display text for a Majority rule (#6303), as the Majority quorum card on the vote detail page shows it
+ * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
+ * @param kind - Which rule, for the not-set wording
+ * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`
+ */
+export function formatMajorityRule(value: number | null | undefined, kind: 'quorum' | 'threshold'): string {
+  if (value === null || value === undefined) return kind === 'quorum' ? 'No quorum' : 'None (plurality)';
+  return `${value}%`;
+}
+
+/**
  * Builds a CreateVoteRequest from form values
  * @param formValue - The vote form values
  * @param projectUid - The project UID from context

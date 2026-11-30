@@ -279,6 +279,10 @@ export interface Vote {
   allow_abstain?: boolean;
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
+  /** Majority votes only (#6303): share of eligible voters (votes and abstentions) who must take part. Absent when no quorum is set. */
+  quorum_percentage?: number;
+  /** Majority votes only (#6303): share of the votes cast for an option the leading option needs to win. Absent means plurality (the leader wins). */
+  winning_threshold_percentage?: number;
   /** Questions in this poll */
   poll_questions?: PollQuestion[];
   /** Optional comment prompts for voter feedback */
@@ -1059,6 +1063,50 @@ export interface VoteReviewCommentPrompt {
   index: number;
   /** Comment prompt text (blank prompts are filtered out — they are dropped on submit) */
   prompt: string;
+}
+
+/** A Majority vote's stored rules (#6392); `null` means the rule is not set. */
+export interface VoteMajorityRules {
+  /** Required turnout percentage, or `null` for no quorum */
+  quorumPercentage: number | null;
+  /** Share of option votes the leader needs, or `null` for plurality */
+  winningThresholdPercentage: number | null;
+}
+
+/** Turnout against a Majority vote's quorum (#6392). */
+export interface VoteMajorityQuorumStatus {
+  /** Required turnout percentage, or `null` when no quorum is set */
+  required: number | null;
+  /** Display turnout (votes and abstentions ÷ eligible voters), capped like other participation figures */
+  turnoutPercent: number;
+  /** The quorum rule passes — always true when no quorum is set */
+  met: boolean;
+  /** A quorum is set and turnout has reached it — false when no quorum is set */
+  reached: boolean;
+}
+
+/** Result of judging one Majority question (#6392). */
+export type VoteMajorityOutcomeResult = 'winner' | 'tie' | 'none';
+
+/** Why a closed Majority question has no winner (#6392). */
+export type VoteMajorityNoWinnerReason = 'quorum_not_met' | 'threshold_not_met' | 'quorum_and_threshold_not_met' | 'no_votes';
+
+/** Majority verdict for one question (#6392), judged in the frontend because upstream computes none. */
+export interface VoteMajorityQuestionOutcome {
+  /** Question identifier */
+  questionId: string;
+  /** Winner, tie, or no winner (always `'none'` while the vote is open) */
+  result: VoteMajorityOutcomeResult;
+  /** Why there is no winner on a closed vote; `null` for a winner, a tie, or an open vote */
+  reason: VoteMajorityNoWinnerReason | null;
+  /** Option texts that won or tied; empty when there is no winner */
+  winnerTexts: string[];
+  /** Votes for the leading option */
+  leaderVotes: number;
+  /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
+  leaderShare: number;
+  /** Winning threshold percentage, or `null` for plurality */
+  threshold: number | null;
 }
 
 /**
