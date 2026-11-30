@@ -15,7 +15,7 @@ import {
   UrlTree,
 } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { HEALTH_METRICS_TABS, ORG_LENS_URL_ROOT, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
+import { DEFER_WRITER_GRANTS_ROUTE_DATA_KEY, HEALTH_METRICS_TABS, ORG_LENS_URL_ROOT, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
 import { Lens } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -492,5 +492,31 @@ describe('Org Lens Profile route in the all employee view', () => {
     expect(profile.canActivate).toHaveLength(2);
     expect(profile.canActivate![0]).toBe(orgRollUpSingleOrgPageGuard);
     expect(typeof profile.canActivate![1]).toBe('function');
+  });
+});
+
+// #6418 (epic #6417): the meeting join and meeting not-found pages never read writer grants, so their four top-level
+// routes (redesigned and legacy) defer WriterGrantsService's lookup. Any other route carrying the flag would keep its
+// lens set narrow until the next navigation, so pin that only these four do.
+describe('Writer-grants deferral route flag', () => {
+  function flaggedRoutes(tree: Route[]): Route[] {
+    return tree.flatMap((route) => [
+      ...(route.data?.[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY] === true ? [route] : []),
+      ...(route.children ? flaggedRoutes(route.children) : []),
+    ]);
+  }
+
+  it('flags exactly the four top-level meeting join and not-found routes', () => {
+    const meetingPages = routes.filter((route) => route.path === 'meetings/not-found' || route.path === 'meetings/:id');
+
+    expect(meetingPages).toHaveLength(4);
+    expect(flaggedRoutes(routes)).toEqual(meetingPages);
+  });
+
+  it('does not flag the in-shell meetings module', () => {
+    const shellMeetings = shellRoute.children!.find((route) => route.path === 'meetings' && !!route.loadChildren)!;
+
+    expect(shellMeetings).toBeDefined();
+    expect(shellMeetings.data?.[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]).toBeUndefined();
   });
 });
