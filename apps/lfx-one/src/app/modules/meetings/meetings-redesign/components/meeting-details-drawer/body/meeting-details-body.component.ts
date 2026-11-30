@@ -3,7 +3,7 @@
 
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Signal, signal, viewChild } from '@angular/core';
 import { environment } from '@environments/environment';
-import { MEETING_DETAILS_VISIBILITY_TONES } from '@lfx-one/shared/constants';
+import { MEETING_DETAILS_VISIBILITY_ICONS, MEETING_DETAILS_VISIBILITY_TONES } from '@lfx-one/shared/constants';
 import {
   MeetingCommittee,
   MeetingDetailsFeature,
@@ -112,6 +112,7 @@ export class MeetingDetailsBodyComponent {
   ]);
   /** The header and tabs fades, except over a guests list, which brings its own sticky toolbar. */
   protected readonly showFades: Signal<boolean> = computed(() => this.activeTab() !== 'guests' || !this.context.guestCount());
+  protected readonly visibilityIcons = MEETING_DETAILS_VISIBILITY_ICONS;
   protected readonly visibilityTones = MEETING_DETAILS_VISIBILITY_TONES;
 
   public constructor() {

@@ -787,7 +787,12 @@ describe('getMeetingVisibilityBadges', () => {
 
   it('carries the tooltip copy', () => {
     expect(MEETING_VISIBILITY_INFO[MeetingVisibilityKind.PUBLIC]).toMatchObject({ title: 'Public', description: null, icon: 'fa-solid fa-globe' });
-    expect(MEETING_VISIBILITY_INFO[MeetingVisibilityKind.RESTRICTED]).toMatchObject({ title: 'Restricted', description: 'Only invited people can join' });
+    expect(MEETING_VISIBILITY_INFO[MeetingVisibilityKind.RESTRICTED]).toMatchObject({
+      title: 'Restricted',
+      description: 'Only invited people can join',
+      icon: 'fa-solid fa-shield-halved',
+    });
+    expect(MEETING_VISIBILITY_INFO[MeetingVisibilityKind.PRIVATE]).toMatchObject({ title: 'Private', icon: 'fa-solid fa-lock' });
   });
 });
 

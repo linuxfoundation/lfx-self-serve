@@ -121,6 +121,17 @@ describe('MeetingDetailsBodyComponent', () => {
     expect(navigate).toHaveBeenCalled();
   });
 
+  it('marks a private, restricted meeting with a light shield for Restricted and a light lock for Private', async () => {
+    configure({ ...ROW, meeting: { ...MEETING, visibility: 'private', restricted: true } as Meeting });
+
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+    const icon = (testId: string): string | undefined => fixture.nativeElement.querySelector(`[data-testid="${testId}"] i`)?.className;
+
+    expect(icon('meeting-details-visibility-restricted')).toBe('fa-light fa-shield-halved');
+    expect(icon('meeting-details-visibility-private')).toBe('fa-light fa-lock');
+  });
+
   describe('the ⋯ menu', () => {
     const settle = async (fixture: { whenStable: () => Promise<unknown> }): Promise<void> => {
       await fixture.whenStable();

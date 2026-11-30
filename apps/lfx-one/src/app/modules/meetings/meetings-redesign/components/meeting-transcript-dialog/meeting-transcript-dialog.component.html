@@ -32,7 +32,7 @@
       <ul class="flex flex-col gap-[20px]" aria-label="Transcript" data-testid="meeting-transcript-dialog-content">
         @for (cue of state; track $index) {
           <li class="flex items-start gap-[12px]" data-testid="meeting-transcript-dialog-cue">
-            <lfx-ui-avatar class="shrink-0" [size]="32" [name]="cue.speaker" decorative />
+            <lfx-ui-avatar class="shrink-0" [size]="32" [name]="cue.speaker" [src]="speakerPhoto(cue.speaker)" decorative />
             <div class="flex min-w-0 flex-col gap-[2px]">
               <div class="flex items-baseline gap-[8px]">
                 @if (cue.speaker) {

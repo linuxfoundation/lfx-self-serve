@@ -233,9 +233,13 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
         meeting_type: 'Technical',
         startDate: new Date(2030, 0, 8),
         startTime: '10:00 AM',
+        recording_enabled: true,
+        zoom_ai_enabled: true,
       });
       await flush();
 
+      const features = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="meeting-composer-preview-feature"]') as NodeListOf<HTMLElement>);
+      expect(features.map((row) => row.textContent?.trim())).toEqual(expect.arrayContaining(['Enable recording', 'AI meeting summary']));
       expect(text('meeting-composer-preview-title')).toBe('Weekly sync');
       expect(text('meeting-composer-preview-when')).toBe('Tue, Jan 8 · 10:00 AM · 1 hour');
       expect(text('meeting-composer-preview-type')).toBe('Technical meeting');
