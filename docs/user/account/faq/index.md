@@ -11,7 +11,7 @@ intercom_collection: Account
 
 ## What is the difference between Account & Settings and Profile?
 
-[**Profile**](/profile) is the page that shows your work: your photo, name and bio, recognitions, the foundations and projects you take part in, and your group seats. [**Account & Settings**](/account) is where you manage your account: personal information, work history and affiliations, identities, Linux.com email, individual enrollment, CLAs, transactions, email settings, password, and developer settings. Both are links in the Me card of the left navigation sidebar. **Edit profile** on the Profile page opens **Personal information** in Account & Settings. See [Account & Settings](../).
+[**Profile**](/profile) is the page that shows your work: your photo, name and bio, recognitions, the foundations and projects you take part in, and your group seats. [**Account & Settings**](/account) is where you manage your account: personal information, work history and affiliations, identities, Linux.com email, individual enrollment, CLAs, transactions, email settings, password, and developer settings. Both are links in the card with your name at the top of the left sidebar. **Edit profile** on the Profile page opens **Personal information** in Account & Settings. See [Account & Settings](../).
 
 ## Is my LFID on the Identities page?
 

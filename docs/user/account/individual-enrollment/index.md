@@ -20,7 +20,7 @@ The **Individual Enrollment** page is where you enroll in a Linux Foundation Ind
 ## Open Individual Enrollment
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the Me card of the left navigation sidebar.
+2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
 3. Select **Individual Enrollment**, under **Account**, or go directly to [`/account/individual-enrollment`](/account/individual-enrollment).
 
 ## Enroll in a membership

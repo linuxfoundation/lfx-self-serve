@@ -22,7 +22,7 @@ Your personal `@linux.com` alias has its own page. See [Linux.com email](../linu
 ## Open Identities
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the Me card of the left navigation sidebar.
+2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
 3. Select **Identities**, under **Account**, or go directly to [`/account/identities`](/account/identities).
 
 On the [Profile](../../profile/) page, **Manage identities** in the Open Profile card opens the same page.

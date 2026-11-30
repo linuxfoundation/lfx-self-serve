@@ -19,7 +19,7 @@ The **Linux.com email** page is where you set up a personal `@linux.com` address
 ## Open Linux.com email
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the Me card of the left navigation sidebar.
+2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
 3. Select **Linux.com email**, under **Account**, or go directly to [`/account/linux-email`](/account/linux-email).
 
 ## Purchase the add-on

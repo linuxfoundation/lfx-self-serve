@@ -19,7 +19,7 @@ For broader EasyCLA concepts (what a CLA is, project and corporate consoles, tro
 ## Where do I find CLAs?
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the Me card of the left navigation sidebar.
+2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
 3. Select **CLAs**, under **Account**, or go directly to [`/account/clas`](/account/clas).
 
 Agreements are matched from your signed-in session and your linked [email, GitHub and GitLab identities](/account/identities). You never search or type a project name to see your existing agreements.

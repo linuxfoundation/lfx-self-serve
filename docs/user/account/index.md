@@ -30,7 +30,7 @@ All authenticated users have an account. Every user can view and manage their ow
 ## Open Account & Settings
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the Me card of the left navigation sidebar, next to **Profile**. You can also open your account menu at the bottom of the sidebar and select **Settings**.
+2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar, next to **Profile**. You can also open your account menu at the bottom of the sidebar and select **Settings**.
 
 The Open Profile card on the [Profile](../profile/) page links here too: **Edit profile** opens **Personal information**, **Manage identities** opens **Identities**, and **Manage affiliations** opens **Work history & Affiliations**.
 
