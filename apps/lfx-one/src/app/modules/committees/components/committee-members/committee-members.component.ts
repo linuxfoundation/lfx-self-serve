@@ -1152,8 +1152,10 @@ export class CommitteeMembersComponent implements OnInit {
     return toSignal(this.filterForm.get('organization')!.valueChanges.pipe(startWith(null), distinctUntilChanged()), { initialValue: null });
   }
 
+  /** The selected data-issue filter, or null while the flag is off or the viewer can't manage members, so the roster never empties. */
   private initializeDataIssueFilter(): Signal<string | null> {
-    return toSignal(this.filterForm.get('dataIssue')!.valueChanges.pipe(startWith(null), distinctUntilChanged()), { initialValue: null });
+    const selected = toSignal(this.filterForm.get('dataIssue')!.valueChanges.pipe(startWith(null), distinctUntilChanged()), { initialValue: null });
+    return computed(() => (this.dataIssuesEnabled() && this.canManageMembers() ? selected() : null));
   }
 
   /** The committee-page banner asks for the "Needs attention" filter; apply it on the All tab and acknowledge. */
