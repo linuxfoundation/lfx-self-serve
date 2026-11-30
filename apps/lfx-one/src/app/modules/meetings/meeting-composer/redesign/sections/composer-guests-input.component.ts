@@ -130,6 +130,12 @@ export class ComposerGuestsInputComponent {
     });
   }
 
+  /** Puts chips back in the field, such as guests whose names were not given. */
+  public restore(chips: ComposerGuestChip[]): void {
+    const present = this.chipEmails();
+    this.chips.update((current) => [...current, ...chips.filter((chip) => !present.has(chip.email.toLowerCase()))]);
+  }
+
   protected rowId(index: number): string {
     return `${this.baseId}-row-${index}`;
   }
@@ -187,12 +193,12 @@ export class ComposerGuestsInputComponent {
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (!text.includes('@')) return;
     event.preventDefault();
-    // The paste replaces the selection, as it would in a plain field; the rest of the typed text joins it.
+    // The paste replaces the selection, as it would in a plain field.
     const input = this.textInput().nativeElement;
     const value = this.query();
     const start = input.selectionStart ?? value.length;
     const end = input.selectionEnd ?? value.length;
-    this.tokenize(`${value.slice(0, start)} ${text} ${value.slice(end)}`);
+    this.tokenize(value.slice(0, start) + text + value.slice(end));
     this.openPanel();
   }
 
