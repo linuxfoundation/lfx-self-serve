@@ -59,12 +59,12 @@
     }
 
     <div
-      class="flex flex-auto flex-col"
+      class="flex-auto flex-col"
+      [class]="activeTab() === 'people' ? 'flex' : 'hidden'"
       role="tabpanel"
       id="composer-guests-panel-people"
       [attr.aria-labelledby]="isOccurrenceEdit() ? null : 'composer-guests-tab-people'"
       [attr.aria-label]="isOccurrenceEdit() ? 'People' : null"
-      [hidden]="activeTab() !== 'people'"
       data-testid="composer-guests-people">
       @if (showFilter()) {
         <div class="flex min-h-[48px] items-center py-[8px] pl-[16px] pr-[12px] shadow-[inset_0_-1px_0] shadow-gray-200">
@@ -221,11 +221,11 @@
 
     @if (!isOccurrenceEdit()) {
       <div
-        class="flex flex-auto flex-col"
+        class="flex-auto flex-col"
+        [class]="activeTab() === 'groups' ? 'flex' : 'hidden'"
         role="tabpanel"
         id="composer-guests-panel-groups"
         aria-labelledby="composer-guests-tab-groups"
-        [hidden]="activeTab() !== 'groups'"
         data-testid="composer-guests-groups">
         <lfx-composer-group-picker
           [selectedCommittees]="selectedCommittees()"

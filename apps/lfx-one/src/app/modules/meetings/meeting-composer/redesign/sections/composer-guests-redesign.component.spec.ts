@@ -128,12 +128,13 @@ describe('ComposerGuestsRedesignComponent', () => {
     await render();
     expect(text('ui-tab-count-people')).toBe('2');
     expect(text('ui-tab-count-groups')).toBe('1');
-    expect(el('composer-guests-groups')?.hidden).toBe(true);
+    expect(el('composer-guests-groups')?.classList).toContain('hidden');
+    expect(el('composer-guests-people')?.classList).toContain('flex');
 
     click('ui-tab-groups');
     await render();
-    expect(el('composer-guests-people')?.hidden).toBe(true);
-    expect(el('composer-guests-groups')?.hidden).toBe(false);
+    expect(el('composer-guests-people')?.classList).toContain('hidden');
+    expect(el('composer-guests-groups')?.classList).toContain('flex');
   });
 
   it('adds the signed-in user from Add me with a You badge, then hides the button', async () => {
@@ -304,7 +305,7 @@ describe('ComposerGuestsRedesignComponent', () => {
     await render();
 
     expect(formService.selectedCommitteeUids()).toEqual(['committee-tsc']);
-    expect(el('composer-guests-people')?.hidden).toBe(false);
+    expect(el('composer-guests-people')?.classList).toContain('flex');
   });
 
   it("brings a group's removed member back on Add all", async () => {

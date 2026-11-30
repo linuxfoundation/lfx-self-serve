@@ -65,7 +65,7 @@
             testId="composer-group-add-empty"
             [options]="optionRows()"
             [added]="selectedCommitteeIds()"
-            (pick)="addCommittee($event)" />
+            (pick)="onAddFirstCommittee($event)" />
         }
       </lfx-ui-empty-state>
     } @else {

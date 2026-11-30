@@ -72,6 +72,7 @@ describe('ComposerGroupPickerComponent', () => {
     await render();
     expect(committeesValue().map((committee) => committee.uid)).toEqual([TSC.uid]);
     expect(el('composer-menu')).toBeNull();
+    expect(document.activeElement).toBe(el(`meeting-committee-chip-remove-${TSC.uid}`)?.querySelector('button'));
 
     fixture.componentInstance.addCommittee(TSC.uid);
     await render();

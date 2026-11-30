@@ -86,6 +86,15 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
     }
   }
 
+  /** Adds the first group from the empty state, whose trigger goes away, so focus moves to the new row. */
+  protected onAddFirstCommittee(uid: string): void {
+    this.addCommittee(uid);
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="meeting-committee-chip-remove-${CSS.escape(uid)}"] button`)?.focus(),
+      { injector: this.injector }
+    );
+  }
+
   protected onToggleVotingStatus(value: string): void {
     const current = this.votingStatusesControl.value ?? [];
     const next = current.includes(value) ? current.filter((status) => status !== value) : [...current, value];
