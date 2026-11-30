@@ -1330,6 +1330,35 @@ describe('MeetingsHomeStore', () => {
       }
     });
 
+    it.each([
+      ['the last record, with one pulled up from page 2', (page: PastMeeting[]): PastMeeting[] => [...page.slice(0, -1), buildPastMeeting('b0', inDays(-40))]],
+      ['every record', (): PastMeeting[] => []],
+    ])('drops %s removed upstream from page 1 on an in-place poll', (_, refresh) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 2));
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        const refreshed = refresh(pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings);
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken: refreshed.length ? 'cursor-1' : undefined });
+        TestBed.tick();
+
+        const ids = store.pastRows().map((row) => row.meeting.id);
+        expect(ids).not.toContain(`a${MEETINGS_HOME_PAGE_SIZE - 1}`);
+        expect(new Set(ids).size).toBe(ids.length);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('drops a record the server removed from page 1 on an in-place poll', () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
       try {

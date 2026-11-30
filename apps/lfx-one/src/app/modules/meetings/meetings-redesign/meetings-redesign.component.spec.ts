@@ -1400,6 +1400,9 @@ describe('MeetingsRedesignComponent', () => {
 
       expect(query(fixture, 'meetings-redesign-list-past')?.hidden).toBe(false);
       expect(fixture.nativeElement.querySelector(`[data-testid="meetings-home-day-group-row"][data-day="${day}"]`)?.textContent).toContain('Just ended');
+      // Lets the list scroll to the day before the test ends.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(elementScrollBy).toHaveBeenCalled();
     });
 
     it('opens the full calendar from Expand, named after the project', async () => {

@@ -745,9 +745,11 @@ export class MeetingsHomeStore {
         if (inPlace) {
           const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
           const old = this.pastFirstPage();
-          // Only records after the last one still on page 1 were pushed off; one missing above it was removed.
-          const kept = old.map((meeting) => ids.has(getPastMeetingResourceId(meeting)));
-          this.pastDisplaced = old.slice(kept.lastIndexOf(true) + 1);
+          const known = new Set([...old, ...this.pastNextPages()].map((meeting) => getPastMeetingResourceId(meeting)));
+          // Each new record pushes one off the end of page 1; any other missing record was removed upstream.
+          const arrivals = page.meetings.filter((meeting) => !known.has(getPastMeetingResourceId(meeting))).length;
+          const missing = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)));
+          this.pastDisplaced = arrivals ? missing.slice(-arrivals) : [];
           return;
         }
         this.pastQuery.set(query);
