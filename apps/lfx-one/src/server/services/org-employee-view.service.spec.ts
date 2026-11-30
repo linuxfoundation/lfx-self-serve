@@ -765,3 +765,49 @@ describe('OrgEmployeeViewService.getRoleGrantEmployeeView budget', () => {
     await expect(pending).resolves.toEqual({ employeeViewLookup: 'failed' });
   });
 });
+
+describe('OrgEmployeeViewService.getCompanyLogoUrl', () => {
+  const logoPage = (logo: string | null | undefined, id = `b2b_org:${ORG_UID}`) => ({
+    resources: [{ id, type: 'b2b_org', data: { uid: ORG_UID, logo_url: logo } }],
+  });
+
+  it('reads only the company logo with the machine token and keeps it for the next call', async () => {
+    const { svc, proxy } = build();
+    proxy.proxyRequest.mockResolvedValue(logoPage(' https://logos.example/acme.png '));
+
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
+
+    expect(proxy.proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxy.proxyRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      { type: 'b2b_org', tags: [`b2b_org_uid:${ORG_UID}`], page_size: 1 },
+      undefined,
+      undefined,
+      { bearerToken: 'm2m-token' }
+    );
+  });
+
+  it('answers null for a company with no logo, or a document for another company', async () => {
+    const none = build();
+    none.proxy.proxyRequest.mockResolvedValue(logoPage(null));
+    await expect(none.svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+
+    OrgEmployeeViewService.clearCache();
+    const other = build();
+    other.proxy.proxyRequest.mockResolvedValue(logoPage('https://logos.example/other.png', 'b2b_org:0014100000OtherAAA'));
+    await expect(other.svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+  });
+
+  it('never throws and never keeps a failed read, so the next call tries again', async () => {
+    const { svc, proxy } = build();
+    proxy.proxyRequest.mockRejectedValueOnce(new Error('query-service down')).mockResolvedValueOnce(logoPage('https://logos.example/acme.png'));
+
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
+    expect(proxy.proxyRequest).toHaveBeenCalledTimes(2);
+  });
+});

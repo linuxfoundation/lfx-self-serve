@@ -13,6 +13,7 @@ import {
   ORG_LENS_EMPLOYEE_VIEW_MEMBER_INDEX_RETRY_BACKOFF_MS,
 } from '@lfx-one/shared/constants';
 import type {
+  B2bOrgIndexedDoc,
   OrgEmployeeViewDenial,
   OrgEmployeeViewVerdict,
   OrgLensEmployeeViewGrant,
@@ -132,6 +133,9 @@ export class OrgEmployeeViewService {
   /** Shared by every instance: the read gate, identity controller, navigation service and slug resolver each construct their own service, and one page's calls must share a single lookup. */
   private static readonly cache = new Map<string, { expiresAt: number; outcome: Promise<EmployeeViewOutcome> }>();
 
+  /** Per process: a company's public logo by uid, so the selector row does not read the company record on every list call. Only answers are kept, never a failure. */
+  private static readonly logoCache = new Map<string, { expiresAt: number; logoUrl: string | null }>();
+
   /** Per process: the active member companies by domain, being loaded or loaded. Shared by every instance, like {@link cache}. */
   private static memberIndex: { expiresAt: number; settled: boolean; startedAt: number; value: Promise<Map<string, OrgLensEmployeeViewGrant[]>> } | null = null;
 
@@ -170,9 +174,42 @@ export class OrgEmployeeViewService {
     this.roleGrants = deps.roleGrants ?? new OrgRoleGrantsService();
   }
 
+  /**
+   * The company's logo URL for the selector row, or null. The membership lookup carries no logo and the company record read is blocked in
+   * the employee view, so this reads ONLY `logo_url` (public company branding, no personal data) from the company's index document with
+   * the machine token, after the caller was already resolved to this company. It never throws: a missing logo only means the row shows
+   * the placeholder, so a failed read is logged and not kept, and the next list call tries again.
+   */
+  public async getCompanyLogoUrl(req: Request, orgUid: string): Promise<string | null> {
+    const cached = OrgEmployeeViewService.logoCache.get(orgUid);
+    if (cached && cached.expiresAt > Date.now()) return cached.logoUrl;
+    try {
+      const bearerToken = await generateM2MToken(req);
+      const response = await this.proxy.proxyRequest<QueryServiceResponse<B2bOrgIndexedDoc>>(
+        req,
+        'LFX_V2_SERVICE',
+        '/query/resources',
+        'GET',
+        { type: 'b2b_org', tags: [`b2b_org_uid:${orgUid}`], page_size: 1 },
+        undefined,
+        undefined,
+        { bearerToken }
+      );
+      const doc = (response?.resources ?? []).find((resource) => resource.id === orgUid || resource.id?.endsWith(`:${orgUid}`))?.data;
+      const logoUrl = doc?.logo_url?.trim() || null;
+      if (OrgEmployeeViewService.logoCache.size >= ORG_LENS_EMPLOYEE_VIEW_CACHE_MAX_ENTRIES) OrgEmployeeViewService.logoCache.clear();
+      OrgEmployeeViewService.logoCache.set(orgUid, { expiresAt: Date.now() + ORG_LENS_EMPLOYEE_VIEW_CACHE_TTL_MS, logoUrl });
+      return logoUrl;
+    } catch (error) {
+      logger.warning(req, OPERATION, 'Could not read the company logo; the row shows the placeholder', { err: error });
+      return null;
+    }
+  }
+
   /** Drops every held outcome (tests). */
   public static clearCache(): void {
     OrgEmployeeViewService.cache.clear();
+    OrgEmployeeViewService.logoCache.clear();
     OrgEmployeeViewService.memberIndex = null;
     OrgEmployeeViewService.lastGoodIndex = null;
     OrgEmployeeViewService.memberIndexRetryAfter = 0;

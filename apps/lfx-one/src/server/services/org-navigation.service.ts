@@ -232,12 +232,15 @@ export class OrgNavigationService {
       if (!org) {
         return { item: null, failed: false };
       }
+      // The membership lookup carries no logo and the company record read is blocked in the employee view, so the logo (public branding)
+      // is read on its own; it never fails the row.
+      const logoUrl = await this.employeeView.getCompanyLogoUrl(req, org.orgUid);
       return {
         item: {
           uid: org.orgUid,
           accountId: org.orgUid,
           name: org.orgName,
-          logoUrl: null,
+          logoUrl,
           primaryDomain: null,
           parentName: null,
           status: null,
