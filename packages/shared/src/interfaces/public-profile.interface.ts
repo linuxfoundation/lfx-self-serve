@@ -32,12 +32,6 @@ export interface PublicProfilePageState {
   profile: PublicProfile | null;
 }
 
-/** View-model for a rendered social link in the public profile hero. */
-export interface PublicProfileSocialLink {
-  label: string;
-  url: string;
-}
-
 export interface PublicProfileBasic {
   Name?: string;
   LogoURL?: string;
