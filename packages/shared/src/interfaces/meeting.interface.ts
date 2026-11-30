@@ -973,6 +973,50 @@ export interface ComposerRedesignGuestRow extends ComposerGuestRow {
   resending: boolean;
 }
 
+/** An address read from a pasted guest list, with the display name from a `Name <email>` entry ('' when there was none). */
+export interface NamedEmailAddress {
+  name: string;
+  email: string;
+}
+
+/** What a chip in the composer's guests input stands for: a directory person, an address not in the directory, or text that isn't an address. */
+export type ComposerGuestChipKind = 'person' | 'email' | 'invalid';
+
+/** A chip in the composer's guests input, carrying what the guest list needs once it is added. */
+export interface ComposerGuestChip {
+  kind: ComposerGuestChipKind;
+  /** The address as typed or found; the chip's identity, compared without case. */
+  email: string;
+  first_name: string;
+  last_name: string;
+  job_title: string | null;
+  org_name: string | null;
+  username: string | null;
+  /** The person's name for a `person` chip, the address otherwise. */
+  label: string;
+  initials: string;
+}
+
+/** A directory person in the guests input's dropdown. */
+export interface ComposerGuestOption {
+  email: string;
+  name: string;
+  /** `email · company`, without the company when it is unknown. */
+  subline: string;
+  initials: string;
+  /** Already on the meeting: shown ticked and can't be picked. */
+  invited: boolean;
+  /** In the field as a chip. */
+  selected: boolean;
+  chip: ComposerGuestChip;
+}
+
+/** Where the guests input's dropdown opens and how tall it may grow, in px. */
+export interface ComposerGuestPanelPlacement {
+  up: boolean;
+  maxHeight: number;
+}
+
 /** A group in the redesigned composer's picker or its selected list. */
 export interface ComposerGroupRow {
   uid: string;

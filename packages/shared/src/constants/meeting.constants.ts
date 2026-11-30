@@ -820,6 +820,9 @@ export const RESTRICTED_MEETING_FEATURE = {
 /** Guests past this many get a filter over the redesigned composer's guest list. */
 export const COMPOSER_GUEST_FILTER_THRESHOLD = 6;
 
+/** Most addresses from one paste or entry that the composer's guests input looks up in the directory. */
+export const COMPOSER_GUEST_LOOKUP_LIMIT = 50;
+
 /**
  * Show meeting attendees feature configuration
  * @description Feature toggle config for sharing the guest list with guests in LFX: the guest list
