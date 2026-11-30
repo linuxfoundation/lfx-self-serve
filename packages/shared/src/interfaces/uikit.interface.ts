@@ -303,6 +303,12 @@ export type UiChoiceboxType = 'radio' | 'checkbox';
 /** Number of equal columns in a uikit choicebox group. */
 export type UiChoiceboxColumns = 1 | 2 | 3;
 
+/** Fill of a uikit choicebox's icon chip once the tile is chosen; the chip is neutral until then. */
+export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+
+/** Which side of a uikit choicebox tile holds its radio or checkbox. */
+export type UiChoiceboxControlPosition = 'start' | 'end';
+
 /** Heading level (`aria-level`) of a uikit component's title, such as the collapse triggers and the empty state title. */
 export type UiHeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
