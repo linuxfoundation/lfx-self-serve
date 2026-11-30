@@ -1855,6 +1855,24 @@ describe('VoteManageComponent', () => {
         expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot save draft' }));
       });
 
+      it.each(['quorum_percentage', 'winning_threshold_percentage'])('returns an edited draft to Basics when %s is invalid on Open', async (control) => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 60, winning_threshold_percentage: 60 })));
+        const fixture = await createComponent();
+        const component = fixture.componentInstance;
+        const form = component.form();
+        component.goToStep(3);
+        vi.mocked(TestBed.inject(Router).navigate).mockClear();
+        form.get(`${control}_custom`)?.setValue(null);
+
+        component.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(form.get(`${control}_custom`)?.touched).toBe(true);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot open vote' }));
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step: 1 }, queryParamsHandling: 'merge' });
+      });
+
       it('resends the rules when an existing Majority draft is opened', async () => {
         setRouteMode(VOTE_UID);
         fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 25 })));

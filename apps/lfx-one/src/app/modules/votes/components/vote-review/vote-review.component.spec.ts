@@ -273,6 +273,18 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
       expect(element('vote-review-threshold')?.textContent?.trim()).toBe('66%');
     });
 
+    it('distinguishes invalid Custom rules from None when editing', async () => {
+      await render(PollType.MAJORITY, true, {
+        quorum_percentage: 'custom',
+        quorum_percentage_custom: null,
+        winning_threshold_percentage: 'custom',
+        winning_threshold_percentage_custom: 150,
+      });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('Invalid custom value');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('Invalid custom value');
+    });
+
     it('labels a multiple-selection question as single selection, as it is sent', async () => {
       await render(PollType.MAJORITY, false, {}, 'multiple');
 

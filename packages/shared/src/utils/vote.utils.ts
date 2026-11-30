@@ -258,7 +258,7 @@ function toMajorityRuleFormValue(stored: number | undefined, presets: VoteMajori
 /**
  * Majority rule form values for a vote (#6303) — mirrors PCC's `manage-poll` hydration
  * @description A Majority vote hydrates its stored rules, where an absent rule is None. Any other method gets the create defaults,
- * so switching a draft to Majority starts from PCC's defaults (no quorum, 50% threshold).
+ * so selecting Majority on a create or clone form starts from PCC's defaults (no quorum, 50% threshold).
  */
 function toMajorityRuleFormValues(
   vote: Vote,

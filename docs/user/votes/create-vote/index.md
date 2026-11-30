@@ -65,7 +65,7 @@ When you choose **Majority**, two settings appear under **Voting Method**:
 - **Quorum**: the share of eligible voters who must take part for the vote to count. Votes and abstentions both count as taking part. Choose **None**, **25%**, **50%** or **75%**. A new Majority vote starts at **None**.
 - **Winning Threshold**: the share of the votes cast for an option that the leading option needs to win. Abstentions don't count toward this share. Choose **None (plurality)**, where the option with the most votes wins, **50%** or **75%**. A new Majority vote starts at **50%**.
 
-For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next**, **Open Vote** and **Save as Draft** stay unavailable until a custom value is valid.
+For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next** stays unavailable until a custom value is valid. **Save as Draft** and **Open Vote** refuse invalid custom values with a warning. If you jump to Review while editing a draft, an invalid custom rule is labeled **Invalid custom value**; selecting **Open Vote** returns you to Basics to correct it.
 
 Quorum and winning threshold are saved with the vote and shown in its details. The results page doesn't apply them yet: when a Majority vote closes, the option with the most votes is marked **Winner** even if quorum or the threshold wasn't met.
 

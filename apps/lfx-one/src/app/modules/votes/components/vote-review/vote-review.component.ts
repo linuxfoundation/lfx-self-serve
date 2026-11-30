@@ -151,11 +151,13 @@ export class VoteReviewComponent {
     });
   }
 
-  /** A rule's resolved value through the same `resolveMajorityRuleValue` the request builders use: a preset, a valid Custom number, or not set. */
+  /** Resolve saved rules consistently with requests, but distinguish invalid Custom input from None. */
   private initMajorityRuleLabel(control: 'quorum_percentage' | 'winning_threshold_percentage', kind: 'quorum' | 'threshold'): Signal<string> {
     return computed(() => {
       this.formValue();
-      const value = resolveMajorityRuleValue(this.form().get(control)?.value, this.form().get(`${control}_custom`)?.value);
+      const choice = this.form().get(control)?.value;
+      const value = resolveMajorityRuleValue(choice, this.form().get(`${control}_custom`)?.value);
+      if (choice === 'custom' && value === null) return 'Invalid custom value';
       return formatMajorityRule(value, kind);
     });
   }

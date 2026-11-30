@@ -1118,9 +1118,8 @@ export class VoteManageComponent {
   }
 
   /**
-   * Submit-time invalidity is the clock-based deadline validator flipping while the review step
-   * (or confirmation dialog) sat open — the group error renders on step 1, so say what happened
-   * and take the organizer there instead of failing silently on the review step.
+   * Group errors render on step 1, which edit-mode navigation can bypass. Explain an invalid
+   * Majority rule or an expired deadline and return the organizer to the affected fields.
    */
   private handleInvalidSubmit(): void {
     this.markAllFormControlsAsTouched();
@@ -1129,6 +1128,13 @@ export class VoteManageComponent {
         severity: 'error',
         summary: 'Deadline expired',
         detail: `The close time is no longer in the future — pick a new deadline for this ${this.voteLabel.singular.toLowerCase()}.`,
+      });
+      this.goToStep(1);
+    } else if (this.form().errors?.['majorityRules']) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Cannot open vote',
+        detail: `A Custom quorum or winning threshold must be a whole number from ${VOTE_MAJORITY_PERCENT_MIN} to ${VOTE_MAJORITY_PERCENT_MAX} before opening the vote.`,
       });
       this.goToStep(1);
     }
