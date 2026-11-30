@@ -187,9 +187,7 @@ export interface OrgContributionRepoRowVm {
   lastCommitTs: string | null;
   /** Pre-formatted `MMM dd, yyyy` of `lastCommitTs`, or em-dash. */
   lastCommitLabel: string;
-  /** Roll-up only: the row's company. */
   organization?: OrgLensRowOrganization;
-  /** Unique per row: a roll-up lists a repository once per company. */
   rowKey: string;
 }
 
@@ -242,8 +240,6 @@ export interface OrgContributionCommitRowVm {
   initials: string;
   /** Tailwind background class for the avatar circle. */
   avatarColorClass: string;
-  /** Roll-up only: the company the commit is credited to; the committer drawer reads the person under it. */
   organization?: OrgLensRowOrganization;
-  /** Unique per row: a roll-up lists a commit once per company. */
   rowKey: string;
 }

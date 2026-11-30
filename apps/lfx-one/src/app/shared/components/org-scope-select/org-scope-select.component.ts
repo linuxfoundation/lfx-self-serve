@@ -41,12 +41,7 @@ export class OrgScopeSelectComponent {
   public readonly dataTest = input<string>('org-scope-filter');
   /** A page where the pick changes only some columns says which, after the tooltip (e.g. `ORG_SCOPE_CODE_ONLY_NOTE`). */
   public readonly note = input<string | null>(null);
-  /**
-   * The scope a family roll-up page read itself (the whole family, or its picked company), which the service's `current`
-   * never holds for a roll-up. Left unset, the picker follows the selected account's `current`.
-   */
   public readonly scope = input<OrgLensOrgScope | null | undefined>(undefined);
-  /** The scope covers several companies of a family roll-up, so the tooltip and the unavailable note speak of each company. */
   public readonly rollUp = input<boolean>(false);
 
   protected readonly label = ORG_SCOPE_LABEL;

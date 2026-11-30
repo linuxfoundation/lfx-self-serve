@@ -12,10 +12,7 @@ import { Observable } from 'rxjs';
 export class ContributionsService {
   private readonly http = inject(HttpClient);
 
-  /**
-   * KPI strip + repositories table + filter options for the list page. `orgUid` may be a family roll-up key; `company`
-   * then narrows every figure, table and option list to that organization of the roll-up.
-   */
+  /** KPI strip + repositories table + filter options for the list page. */
   public getContributions(orgUid: string, query: OrgContributionsQuery, company = ''): Observable<OrgContributionsResponse> {
     return this.http.get<OrgContributionsResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/contributions`, {
       params: buildQueryParams(query, company),
@@ -23,7 +20,7 @@ export class ContributionsService {
   }
 }
 
-/** Serialize the composed filter/pagination state to URL query params. An empty foundation, company and empty multi-selects are omitted. */
+/** Serialize the composed filter/pagination state to URL query params. An empty foundation and empty multi-selects are omitted. */
 function buildQueryParams(query: OrgContributionsQuery, company: string): HttpParams {
   let params = new HttpParams()
     .set('view', query.view)

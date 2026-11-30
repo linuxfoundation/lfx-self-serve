@@ -36,7 +36,15 @@ import {
   ORG_CODE_MEASURE_DEFINITION,
   ORG_CODE_MEASURE_OPTIONS,
   ORG_CODE_METRIC_UNIT,
+  ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM,
   ORG_CONTRIBUTIONS_COMPANY_SORT,
+  ORG_CONTRIBUTIONS_KPIS_ERROR,
+  ORG_CONTRIBUTIONS_PAGE_DESCRIPTION,
+  ORG_CONTRIBUTIONS_ROLL_UP_CAPTION_NAME,
+  ORG_CONTRIBUTIONS_ROLL_UP_PAGE_DESCRIPTION,
+  ORG_EVENTS_ALL_COMPANIES_LABEL,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGE_OPTIONS,
   ORG_PROJECT_SCOPE_LABEL,
@@ -65,6 +73,8 @@ import type {
   OrgContributionsResponse,
   OrgCountUnit,
   OrgDropdownOption,
+  OrgLensOrgScope,
+  OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgLensTimeRangeOption,
   OrgProjectScope,
@@ -96,10 +106,16 @@ import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
-import { catchError, combineLatest, debounceTime, distinctUntilChanged, filter, map, merge, of, skip, Subject, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, debounceTime, distinctUntilChanged, filter, map, merge, of, skip, startWith, Subject, switchMap, tap } from 'rxjs';
 
 import { ContributionsService } from './services/contributions.service';
-import { decorateCommitFeedRow, decorateRepoRow, describeContributionsCaption, describeContributionsWindow } from './org-contributions.util';
+import {
+  decorateCommitFeedRow,
+  decorateRepoRow,
+  describeContributionsCaption,
+  describeContributionsWindow,
+  describeRollUpScopeNote,
+} from './org-contributions.util';
 
 /** Code Contributions list page (LFXV2-1894) — KPI strip, composing filter bar, server-paginated Repositories table, per-repo drill-in. */
 @Component({
@@ -148,6 +164,7 @@ export class OrgContributionsComponent {
   protected readonly teamMembersLabel = ORG_TEAM_MEMBERS_LABEL;
   protected readonly teamMembersTooltip = ORG_TEAM_MEMBERS_TOOLTIP;
   protected readonly teamMembersUnavailableNote = ORG_TEAM_MEMBERS_UNAVAILABLE_NOTE;
+  protected readonly kpisError = ORG_CONTRIBUTIONS_KPIS_ERROR;
 
   private readonly initialParams = this.route.snapshot.queryParamMap;
   private readonly initialCodeFilters = orgCodeFilterValues(readOrgCommitFilters((name) => this.initialParams.get(name)));
@@ -167,9 +184,9 @@ export class OrgContributionsComponent {
       }
     ),
     orgScope: new FormControl<OrgScopeFilter>(parseOrgScopeFilter(this.initialParams.get(ORG_SCOPE_QUERY_PARAM)) ?? DEFAULT_ORG_SCOPE, { nonNullable: true }),
+    company: new FormControl<string>((this.initialParams.get(ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM) ?? '').trim(), { nonNullable: true }),
   });
 
-  // A company sort is read from the URL as is: `initQuery` serves it only in a roll-up, and the default sort otherwise.
   protected readonly sort = signal<ContributionsSortColumn | ContributionsCompanySortColumn>(this.parseInitialSort());
   protected readonly dir = signal<ContributionsSortDirection>(this.initialParams.get('dir') === 'asc' ? 1 : -1);
   protected readonly commitSort = signal<ContributionsCommitSortColumn | ContributionsCompanySortColumn>(this.parseInitialCommitSort());
@@ -185,8 +202,8 @@ export class OrgContributionsComponent {
 
   private readonly loadingState = signal<boolean>(true);
   private readonly fetchErrorState = signal<boolean>(false);
-  protected readonly isLoading = this.loadingState.asReadonly();
   protected readonly fetchError = this.fetchErrorState.asReadonly();
+  private readonly servedOrganizations = signal<{ orgUid: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
   // The last name each employee id was listed under, so a pick the foundation-narrowed options drop keeps its label.
   private readonly employeeLabels = new Map<string, string>();
 
@@ -211,6 +228,38 @@ export class OrgContributionsComponent {
 
   // Composed filter + pagination state — the single source of truth fed to both the URL and the BFF.
   protected readonly query: Signal<OrgContributionsQuery> = computed(() => this.initQuery());
+
+  private readonly organizations = computed<readonly OrgLensRowOrganization[] | null>(() => {
+    const served = this.servedOrganizations();
+    return served && this.isRollUp() && served.orgUid === this.accountContext.selectedAccount().uid ? served.organizations : null;
+  });
+  private readonly pickedCompany = computed(() => this.filterValues().company ?? '');
+  protected readonly company: Signal<string | null> = computed(() => {
+    const picked = this.pickedCompany();
+    if (!this.isRollUp() || !picked) return '';
+    const organizations = this.organizations();
+    if (!organizations) return null;
+    return organizations.some((organization) => organization.accountId === picked) ? picked : '';
+  });
+  protected readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
+    { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
+    ...(this.organizations() ?? []).map((organization) => ({ label: organization.name, value: organization.accountId })),
+  ]);
+  protected readonly isLoading = computed(() => this.loadingState() || (this.company() === null && !this.fetchError()));
+  protected readonly isRollUpFamily = computed(() => this.isRollUp() && !this.company());
+  protected readonly description = computed(() => (this.isRollUp() ? ORG_CONTRIBUTIONS_ROLL_UP_PAGE_DESCRIPTION : ORG_CONTRIBUTIONS_PAGE_DESCRIPTION));
+  private readonly rollUpOrgScope: Signal<OrgLensOrgScope | null> = this.initRollUpOrgScope();
+  protected readonly orgScopeInfo: Signal<OrgLensOrgScope | null> = computed(() => (this.isRollUp() ? this.rollUpOrgScope() : this.orgScopeService.current()));
+  protected readonly orgScopeNote: Signal<string | null> = computed(() => {
+    const info = this.orgScopeInfo();
+    if (!this.isRollUp() || !info?.hasInsightsOrg || this.query().orgScope !== 'insights') return null;
+    return describeRollUpScopeNote(info.organizationsWithoutInsightsOrg);
+  });
+  protected readonly rollUpNotices = computed<string[]>(() => {
+    const coverage = this.isRollUp() && !this.fetchError() ? this.response().rollUp : undefined;
+    if (!coverage) return [];
+    return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
+  });
   // Shows the filter bar's "Clear filters" while any filter differs from its default.
   protected readonly isFiltering: Signal<boolean> = computed(() => this.initIsFiltering());
   // The secondary filters behind "More filters" (lfx-self-serve#4735): shown for this visit only, and counted while not
@@ -253,10 +302,17 @@ export class OrgContributionsComponent {
   protected readonly first = computed(() => (this.page() - 1) * this.size());
   // Shared search box scopes repos on the Repositories tab and commit message/project/committer/username on the Commits tab.
   protected readonly searchPlaceholder = computed(() => (this.mainTab() === 'commits' ? 'Search commits' : 'Search repositories'));
-  protected readonly mainTabs: Signal<FilterPillOption[]> = computed(() => [
-    { id: 'repositories', label: `Repositories (${this.totalRecords().toLocaleString()})` },
-    { id: 'commits', label: `Commits (${this.commitsTotalRecords().toLocaleString()})` },
-  ]);
+  protected readonly mainTabs: Signal<FilterPillOption[]> = computed(() =>
+    this.fetchError()
+      ? [
+          { id: 'repositories', label: 'Repositories' },
+          { id: 'commits', label: 'Commits' },
+        ]
+      : [
+          { id: 'repositories', label: `Repositories (${this.totalRecords().toLocaleString()})` },
+          { id: 'commits', label: `Commits (${this.commitsTotalRecords().toLocaleString()})` },
+        ]
+  );
 
   protected readonly sortIconMap: Signal<Record<ContributionsSortColumn | ContributionsCompanySortColumn, string>> = computed(() => this.initSortIconMap());
   protected readonly ariaSortMap: Signal<Record<ContributionsSortColumn | ContributionsCompanySortColumn, 'ascending' | 'descending' | 'none'>> = computed(() =>
@@ -265,9 +321,28 @@ export class OrgContributionsComponent {
 
   public constructor() {
     // Persist the composed state to the URL on every change (replace, no history spam).
-    toObservable(this.query)
+    toObservable(computed(() => ({ query: this.query(), company: this.pickedCompany() })))
       .pipe(skip(1), takeUntilDestroyed())
-      .subscribe((query) => this.syncUrl(query));
+      .subscribe(({ query, company }) => this.syncUrl(query, company));
+
+    this.route.queryParamMap
+      .pipe(
+        map((params) => (params.get(ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM) ?? '').trim()),
+        distinctUntilChanged(),
+        takeUntilDestroyed()
+      )
+      .subscribe((company) => {
+        if (company !== this.filterForm.controls.company.value) this.filterForm.patchValue({ company });
+      });
+
+    toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.company() })))
+      .pipe(takeUntilDestroyed())
+      .subscribe(({ picked, company }) => {
+        if (!picked || company !== '') return;
+        runWhenRouterIdle(this.router, this.destroyRef, () => {
+          if (this.pickedCompany() && this.company() === '') this.filterForm.controls.company.setValue('');
+        });
+      });
 
     // PrimeNG's keyboard select-all / range-select bypass selectionLimit, so trim the controls themselves to the
     // server's per-filter cap — the visible selection, URL and request then always agree.
@@ -290,7 +365,7 @@ export class OrgContributionsComponent {
       this.isCommitFilterParamNormalized() ||
       this.isTeamMembersParamNormalized()
     ) {
-      afterNextRender(() => this.syncUrl(this.query()));
+      afterNextRender(() => this.syncUrl(this.query(), this.pickedCompany()));
     }
 
     // Any filter change (everything except the page index) resets pagination to page 1.
@@ -401,7 +476,6 @@ export class OrgContributionsComponent {
       codeFilters: { projectScope: query.projectScope, commitScope: query.commitScope, metric: query.metric },
       teamMembers: query.teamMembers,
       orgScope: query.orgScope,
-      // A roll-up row's person is read under the row's company, not the roll-up.
       ...(commit.organization ? { organization: commit.organization } : {}),
     });
   }
@@ -412,7 +486,6 @@ export class OrgContributionsComponent {
       return;
     }
     this.sort.set(column);
-    // Counts and dates default to descending on first click; the company name ascending.
     this.dir.set(column === ORG_CONTRIBUTIONS_COMPANY_SORT ? 1 : -1);
   }
 
@@ -449,6 +522,7 @@ export class OrgContributionsComponent {
       metric: DEFAULT_ORG_CODE_MEASURE,
       teamMembers: DEFAULT_ORG_TEAM_MEMBERS,
       orgScope: DEFAULT_ORG_SCOPE,
+      company: '',
     });
   }
 
@@ -461,7 +535,6 @@ export class OrgContributionsComponent {
     const selectionOrgUid = this.employeesOrgUid();
     // Between an org change and its clear, the selection still holds the previous org's people: send none.
     const staleEmployees = selectionOrgUid !== null && selectionOrgUid !== this.accountContext.selectedAccount().uid;
-    // A single organization has no Company column and its read refuses the company sort, so it gets the default sort.
     const companySortRefused = !this.isRollUp();
     const repoSortRefused = companySortRefused && this.sort() === ORG_CONTRIBUTIONS_COMPANY_SORT;
     const commitSortRefused = companySortRefused && this.commitSort() === ORG_CONTRIBUTIONS_COMPANY_SORT;
@@ -499,6 +572,7 @@ export class OrgContributionsComponent {
       query.employees.length > 0 ||
       query.teamMembers !== DEFAULT_ORG_TEAM_MEMBERS ||
       query.orgScope !== DEFAULT_ORG_SCOPE ||
+      this.pickedCompany().length > 0 ||
       !sameOrgCommitFilters(query, DEFAULT_ORG_COMMIT_FILTERS)
     );
   }
@@ -514,15 +588,35 @@ export class OrgContributionsComponent {
 
   private initWindowCaption(): string {
     const query = this.query();
-    const orgScope = servedOrgScopeForCaption(query.orgScope, this.orgScopeService.current());
-    return describeContributionsCaption({ ...query, orgScope }, this.companyName(), describeContributionsWindow(query.dateRange));
+    const orgScope = servedOrgScopeForCaption(query.orgScope, this.orgScopeInfo());
+    const window = describeContributionsWindow(query.dateRange);
+    if (!this.isRollUp()) return describeContributionsCaption({ ...query, orgScope }, this.companyName(), window);
+    const company = this.company();
+    const name = (company && this.organizations()?.find((organization) => organization.accountId === company)?.name) || ORG_CONTRIBUTIONS_ROLL_UP_CAPTION_NAME;
+    return describeContributionsCaption({ ...query, orgScope }, name, window, { family: this.isRollUpFamily(), scopeNote: this.orgScopeNote() });
+  }
+
+  private initRollUpOrgScope(): Signal<OrgLensOrgScope | null> {
+    const request = computed(() => ({ orgUid: this.accountContext.selectedAccount().uid, rollUp: this.isRollUp(), company: this.company() ?? '' }));
+    return toSignal(
+      toObservable(request).pipe(
+        distinctUntilChanged((a, b) => a.orgUid === b.orgUid && a.rollUp === b.rollUp && a.company === b.company),
+        switchMap(({ orgUid, rollUp, company }) => (rollUp && orgUid ? this.orgScopeService.getOrgScope(orgUid, company).pipe(startWith(null)) : of(null)))
+      ),
+      { initialValue: null }
+    );
   }
 
   private initResponse(): Signal<OrgContributionsResponse> {
     // The org and the query are read together, so an org change and the Employees it drops reach one request.
     // The request waits for the role-grants answer: until it lands the view mode is not known, and a `?view=commits` or
     // `?employees=` link would send what the server refuses an all employee view caller (403) before the page switches.
-    const request = computed(() => ({ orgUid: this.accountContext.selectedAccount().uid, query: this.query(), ready: this.orgRoleGrantsService.loaded() }));
+    const request = computed(() => ({
+      orgUid: this.accountContext.selectedAccount().uid,
+      query: this.query(),
+      company: this.company() ?? '',
+      ready: this.orgRoleGrantsService.loaded(),
+    }));
     return toSignal(
       combineLatest([
         toObservable(request).pipe(distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))),
@@ -533,18 +627,21 @@ export class OrgContributionsComponent {
           this.loadingState.set(true);
           this.fetchErrorState.set(false);
         }),
-        switchMap(([{ orgUid, query }]) => {
+        switchMap(([{ orgUid, query, company }]) => {
           if (!orgUid) {
             this.loadingState.set(false);
             return of({ ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, dateRange: query.dateRange });
           }
-          return this.dataService.getContributions(orgUid, query).pipe(
+          const read$ = company ? this.dataService.getContributions(orgUid, query, company) : this.dataService.getContributions(orgUid, query);
+          return read$.pipe(
             tap((res) => {
               this.loadingState.set(false);
+              if (res.organizations) this.servedOrganizations.set({ orgUid, organizations: res.organizations });
               for (const employee of res.employeeOptions) this.employeeLabels.set(employee.id, employee.displayName);
-              this.reconcileSelections(res, query);
+              this.reconcileSelections(res, query, company);
             }),
-            catchError(() => {
+            catchError((error: unknown) => {
+              console.error('Failed to load code contributions', error);
               this.fetchErrorState.set(true);
               this.loadingState.set(false);
               return of({ ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, dateRange: query.dateRange });
@@ -575,7 +672,6 @@ export class OrgContributionsComponent {
     ];
   }
 
-  // The served sort, so a single organization never shows the company sort it was not given as active.
   private initCommitSortIconMap(): Record<ContributionsCommitSortColumn | ContributionsCompanySortColumn, string> {
     const { commitSort: active, commitDir } = this.query();
     const activeIcon = commitDir === 1 ? 'fa-light fa-sort-up' : 'fa-light fa-sort-down';
@@ -648,14 +744,15 @@ export class OrgContributionsComponent {
    * foundation the form still holds may do either: one that lands during the debounce of a newer pick belongs to
    * filters the user has already left.
    */
-  private reconcileSelections(res: OrgContributionsResponse, query: OrgContributionsQuery): void {
+  private reconcileSelections(res: OrgContributionsResponse, query: OrgContributionsQuery, company: string): void {
     const { dateRange, projectScope, foundation, teamMembers, orgScope } = this.filterForm.getRawValue();
     if (
       dateRange !== query.dateRange ||
       projectScope !== query.projectScope ||
       foundation !== query.foundation ||
       teamMembers !== query.teamMembers ||
-      orgScope !== query.orgScope
+      orgScope !== query.orgScope ||
+      company !== this.company()
     ) {
       return;
     }
@@ -688,11 +785,11 @@ export class OrgContributionsComponent {
   }
 
   // Deferred while another navigation (an org switch swapping the path) is in flight, so it cannot supersede it.
-  private syncUrl(query: OrgContributionsQuery): void {
-    runWhenRouterIdle(this.router, this.destroyRef, () => this.navigateToQuery(query));
+  private syncUrl(query: OrgContributionsQuery, company: string): void {
+    runWhenRouterIdle(this.router, this.destroyRef, () => this.navigateToQuery(query, company));
   }
 
-  private navigateToQuery(query: OrgContributionsQuery): void {
+  private navigateToQuery(query: OrgContributionsQuery, company: string): void {
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
@@ -705,6 +802,7 @@ export class OrgContributionsComponent {
         employees: query.employees.length ? query.employees.join(',') : null,
         [ORG_TEAM_MEMBERS_QUERY_PARAM]: orgTeamMembersUrlParam(query.teamMembers),
         [ORG_SCOPE_QUERY_PARAM]: orgScopeUrlParam(query.orgScope),
+        [ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM]: company || null,
         sort: query.sort === 'commits' && query.dir === -1 ? null : query.sort,
         dir: query.dir === 1 ? 'asc' : null,
         commitSort: query.commitSort === 'date' && query.commitDir === -1 ? null : query.commitSort,

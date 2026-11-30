@@ -11,9 +11,57 @@ import {
   describeContributionsCaption,
   describeContributionsWindow,
   describeContributorsTooltip,
+  describeRollUpScopeNote,
 } from './org-contributions.util';
 
-// #6368: a roll-up lists a repository or commit once per company, so a row is keyed by item and company.
+describe('describeRollUpScopeNote (#6368)', () => {
+  const company = (name: string) => ({ accountId: `id-${name}`, name });
+
+  it('is null when every company has an LFX Insights page', () => {
+    expect(describeRollUpScopeNote([])).toBeNull();
+    expect(describeRollUpScopeNote(undefined)).toBeNull();
+  });
+
+  it('names one, two or three companies', () => {
+    expect(describeRollUpScopeNote([company('Acme')])).toBe('Acme has no LFX Insights page, so it counts all its related companies.');
+    expect(describeRollUpScopeNote([company('Acme'), company('Beta')])).toBe(
+      'Acme and Beta have no LFX Insights page, so they count all their related companies.'
+    );
+    expect(describeRollUpScopeNote([company('Acme'), company('Beta'), company('Gamma')])).toBe(
+      'Acme, Beta and Gamma have no LFX Insights page, so they count all their related companies.'
+    );
+  });
+
+  it('names none past three', () => {
+    expect(describeRollUpScopeNote(['A', 'B', 'C', 'D'].map(company))).toBe('Companies with no LFX Insights page count all their related companies.');
+  });
+});
+
+describe('describeContributionsCaption in a roll-up (#6368)', () => {
+  const window = 'from Oct 21, 2025 to Oct 21, 2026 (UTC)';
+
+  it('words the scope for each company, follows it with the note, and ends with the count definition under commits', () => {
+    expect(
+      describeContributionsCaption({ projectScope: 'all', commitScope: 'all', metric: 'commits', orgScope: 'insights' }, 'your companies', window, {
+        family: true,
+        scopeNote: 'Beta has no LFX Insights page, so it counts all its related companies.',
+      })
+    ).toBe(
+      'Commits authored by contributors affiliated with your companies, on any branch (including pull-request commits not yet merged) in LF and non-LF projects, counted once each, from Oct 21, 2025 to Oct 21, 2026 (UTC). ' +
+        "Only each company's LFX Insights page, in repositories LFX Insights counts. Beta has no LFX Insights page, so it counts all its related companies. Bots excluded. " +
+        'A commit credited to more than one company is counted once in the totals. Repositories and projects count for each company.'
+    );
+  });
+
+  it('has no count definition under code contributions, and the single-company scope wording for a picked company', () => {
+    expect(
+      describeContributionsCaption({ projectScope: 'all', commitScope: 'all', metric: 'code', orgScope: 'all' }, 'Beta', window, { family: false, scopeNote: null })
+    ).toBe(
+      'Code contributions (commits, pull requests, reviews and comments) by contributors affiliated with Beta in LF and non-LF projects, from Oct 21, 2025 to Oct 21, 2026 (UTC). Every company related to this one, in every repository. Bots excluded.'
+    );
+  });
+});
+
 describe('row keys', () => {
   const organization = { accountId: '0014100000AcmeAAAA', name: 'Acme' };
   const repo: OrgContributionRepoRow = {

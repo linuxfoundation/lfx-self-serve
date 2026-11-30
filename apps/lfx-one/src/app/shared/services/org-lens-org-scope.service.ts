@@ -31,10 +31,6 @@ export class OrgLensOrgScopeService {
 
   public readonly current: Signal<OrgLensOrgScope | null> = this.initCurrent();
 
-  /**
-   * `company` (a family roll-up only) narrows the read to that organization of the family; without it a roll-up key reads
-   * the whole family: whether any company has an Insights organization, which have none, and the related count added up.
-   */
   public getOrgScope(orgUid: string, company = ''): Observable<OrgLensOrgScope | null> {
     const key = company ? `${orgUid}|${company}` : orgUid;
     const cached = this.byOrg.get(key);
