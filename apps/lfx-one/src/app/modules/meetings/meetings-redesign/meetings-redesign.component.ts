@@ -386,8 +386,8 @@ export class MeetingsRedesignComponent {
   protected openCalendar(month: Date): void {
     const context = this.projectContext.activeContext();
     const data: MeetingCalendarDialogData = {
-      upcomingRows: this.store.upcomingRows,
-      pastRows: this.store.pastRows,
+      upcomingRows: this.store.upcomingListRows,
+      pastRows: this.store.pastListRows,
       now: this.store.now,
       name: context?.name ?? '',
       logoUrl: context?.logoUrl ?? '',
