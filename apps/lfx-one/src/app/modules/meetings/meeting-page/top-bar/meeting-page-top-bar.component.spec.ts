@@ -9,6 +9,7 @@ import { IntercomService } from '@services/intercom.service';
 import { LensService } from '@services/lens.service';
 import { UserService } from '@services/user.service';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingPageTopBarComponent } from './meeting-page-top-bar.component';
@@ -34,6 +35,7 @@ describe('MeetingPageTopBarComponent', () => {
   let setLens: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
   const authenticated = signal(true);
+  const profileRedesign = signal(false);
 
   const render = (): { el: HTMLElement; component: MeetingPageTopBarComponent } => {
     const fixture = TestBed.createComponent(MeetingPageTopBarComponent);
@@ -47,12 +49,14 @@ describe('MeetingPageTopBarComponent', () => {
     setLens = vi.fn();
     open = vi.fn();
     authenticated.set(true);
+    profileRedesign.set(false);
     TestBed.configureTestingModule({
       imports: [MeetingPageTopBarComponent],
       providers: [
         provideRouter([]),
         { provide: LensService, useValue: { setLens } },
         { provide: IntercomService, useValue: { shutdown: vi.fn() } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => profileRedesign } },
         {
           provide: UserService,
           useValue: { authenticated, user: signal({ name: 'Pat Viewer', email: 'pat.viewer@example.org' }), effectiveAvatarUrl: signal('') },
@@ -130,6 +134,21 @@ describe('MeetingPageTopBarComponent', () => {
 
     expect(setLens).toHaveBeenCalledWith('me');
     expect(navigate).toHaveBeenCalledWith(['/meetings']);
+  });
+
+  it("opens Profile, and Settings where the app's account menu does: Account & Settings under the profile redesign", () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const { component } = render();
+    const menu = component as unknown as { openProfile(): void; openSettings(): void };
+
+    menu.openProfile();
+    expect(navigate).toHaveBeenLastCalledWith(['/profile']);
+    menu.openSettings();
+    expect(navigate).toHaveBeenLastCalledWith(['/profile/settings']);
+    profileRedesign.set(true);
+    menu.openSettings();
+    expect(navigate).toHaveBeenLastCalledWith(['/account']);
+    expect(setLens).toHaveBeenCalledWith('me');
   });
 
   it('opens support from the account menu without a click', () => {
