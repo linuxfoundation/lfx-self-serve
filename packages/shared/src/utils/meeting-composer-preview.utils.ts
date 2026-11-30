@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MeetingComposerPreviewHost, MeetingComposerPreviewOrganizer } from '../interfaces';
+
 /** Duration as the composer preview reads it: `45 min`, `1 hour`, `2 hours`, `1 hour 30 min`. */
 export function formatComposerPreviewDuration(minutes: number | null): string {
   if (!minutes || minutes <= 0) {
@@ -47,4 +49,35 @@ export function formatComposerPreviewResources(documents: number, links: number)
   ].filter(Boolean);
 
   return parts.length ? parts.join(' · ') : null;
+}
+
+/**
+ * `Organized by You +2`: the chosen organizer, or the creator on a create, plus the other hosts.
+ * Returns `null` on an edit with no saved organizer, since there is no one to name.
+ */
+export function buildComposerPreviewOrganizer(
+  owner: { name: string; email: string },
+  me: string,
+  isEdit: boolean,
+  guests: MeetingComposerPreviewHost[]
+): MeetingComposerPreviewOrganizer | null {
+  const ownerName = owner.name.trim();
+  const ownerEmail = owner.email.trim().toLowerCase();
+  const myEmail = me.trim().toLowerCase();
+
+  if (!ownerName && !ownerEmail && isEdit) {
+    return null;
+  }
+
+  const ownerIsMe = (!ownerName && !ownerEmail) || (!!ownerEmail && ownerEmail === myEmail);
+  const ownerKey = ownerIsMe ? myEmail : ownerEmail;
+  const ownerLabel = ownerIsMe ? 'You' : ownerName || ownerEmail;
+  const hosts = guests
+    .filter((guest) => guest.host && guest.email.toLowerCase() !== ownerKey)
+    .map((guest) => (myEmail && guest.email.toLowerCase() === myEmail ? 'You' : guest.name || guest.email));
+
+  return {
+    label: `Organized by ${ownerLabel}${hosts.length ? ` +${hosts.length}` : ''}`,
+    tip: [ownerLabel, ...hosts].join(', '),
+  };
 }

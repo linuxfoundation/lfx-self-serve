@@ -17,7 +17,7 @@
         {{ month() }}
       </span>
       <span class="grid min-h-[26px] flex-1 place-items-center py-[3px] text-[15px] font-semibold leading-[20px] text-gray-900">
-        {{ startDate()?.getDate() ?? '' }}
+        {{ day() }}
       </span>
     </div>
 
@@ -57,7 +57,8 @@
         <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
           <i class="fa-light fa-user"></i>
         </span>
-        <span class="truncate" [title]="organizer.tip" data-testid="meeting-composer-preview-organizer">{{ organizer.label }}</span>
+        <span class="truncate" [title]="organizer.tip" aria-hidden="true" data-testid="meeting-composer-preview-organizer">{{ organizer.label }}</span>
+        <span class="sr-only">Organized by {{ organizer.tip }}</span>
       </li>
     }
 
@@ -75,7 +76,7 @@
       <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
         <i class="fa-light fa-repeat"></i>
       </span>
-      <span class="truncate" data-testid="meeting-composer-preview-recurrence">{{ recurrence() }}</span>
+      <span class="truncate" [title]="recurrence()" data-testid="meeting-composer-preview-recurrence">{{ recurrence() }}</span>
     </li>
 
     @if (platform()) {

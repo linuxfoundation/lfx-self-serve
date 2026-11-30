@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildComposerPreviewOrganizer,
   formatComposerPreviewDuration,
   formatComposerPreviewGuests,
   formatComposerPreviewResources,
@@ -44,5 +45,23 @@ describe('meeting composer preview labels', () => {
     [2, 1, '2 documents · 1 link'],
   ])('counts %s documents and %s links', (documents, links, label) => {
     expect(formatComposerPreviewResources(documents, links)).toBe(label);
+  });
+
+  const host = (name: string, email: string, isHost = true) => ({ name, email, host: isHost });
+
+  it.each([
+    ['a create with no organizer picked', { name: '', email: '' }, false, [], { label: 'Organized by You', tip: 'You' }],
+    ['an edit with no saved organizer', { name: '', email: '' }, true, [], null],
+    ['an organizer who is the viewer', { name: 'Me', email: 'ME@acme.example' }, true, [], { label: 'Organized by You', tip: 'You' }],
+    [
+      'someone else, with other hosts',
+      { name: 'Ana Ruiz', email: 'ana@acme.example' },
+      false,
+      [host('Ana Ruiz', 'ana@acme.example'), host('Bo Li', 'bo@acme.example'), host('Me', 'me@acme.example'), host('Cy', 'cy@acme.example', false)],
+      { label: 'Organized by Ana Ruiz +2', tip: 'Ana Ruiz, Bo Li, You' },
+    ],
+    ['a hand-typed name with no email', { name: 'Dee', email: '' }, true, [], { label: 'Organized by Dee', tip: 'Dee' }],
+  ])('names %s', (_case, owner, isEdit, guests, expected) => {
+    expect(buildComposerPreviewOrganizer(owner, 'me@acme.example', isEdit, guests)).toEqual(expected);
   });
 });

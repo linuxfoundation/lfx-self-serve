@@ -5,8 +5,9 @@ import { Component, computed, inject, type Signal } from '@angular/core';
 import { FormArray } from '@angular/forms';
 import { MEETING_FEATURE_BY_KEY, MEETING_PLATFORMS, MEETING_TYPE_OPTIONS } from '@lfx-one/shared/constants';
 import { MeetingVisibility } from '@lfx-one/shared/enums';
-import type { MeetingComposerPreviewRow, MeetingRegistrantWithState, UiAvatarItem } from '@lfx-one/shared/interfaces';
+import type { MeetingComposerPreviewOrganizer, MeetingComposerPreviewRow, MeetingRegistrantWithState, UiAvatarItem } from '@lfx-one/shared/interfaces';
 import {
+  buildComposerPreviewOrganizer,
   buildRecurrenceSummary,
   convertRecurrenceToPattern,
   formatComposerPreviewGuests,
@@ -30,10 +31,11 @@ export class MeetingComposerModalPreviewComponent {
 
   protected readonly startDate: Signal<Date | null> = this.initStartDate();
   protected readonly month: Signal<string> = computed(() => this.startDate()?.toLocaleDateString('en-US', { month: 'short' }) ?? '');
+  protected readonly day: Signal<string> = computed(() => String(this.startDate()?.getDate() ?? ''));
   protected readonly title: Signal<string> = computed(() => ((this.controlValue('title') as string | null) ?? '').trim());
   protected readonly when: Signal<string | null> = this.initWhen();
   protected readonly typeRow: Signal<MeetingComposerPreviewRow | null> = this.initTypeRow();
-  protected readonly organizer: Signal<{ label: string; tip: string } | null> = this.initOrganizer();
+  protected readonly organizer: Signal<MeetingComposerPreviewOrganizer | null> = this.initOrganizer();
   protected readonly isPublic: Signal<boolean> = computed(() => this.controlValue('visibility') === MeetingVisibility.PUBLIC);
   protected readonly accessLabel: Signal<string> = computed(
     () => `${this.isPublic() ? 'Public' : 'Private'} · ${this.controlValue('restricted') === false ? 'Anyone with link' : 'Invited only'}`
@@ -70,30 +72,15 @@ export class MeetingComposerModalPreviewComponent {
     });
   }
 
-  /** `Organized by You +2`: the chosen organizer, or the creator on a create, plus any other hosts. */
-  private initOrganizer(): Signal<{ label: string; tip: string } | null> {
-    return computed(() => {
-      const ownerName = ((this.controlValue('ownerName') as string | null) ?? '').trim();
-      const ownerEmail = ((this.controlValue('ownerEmail') as string | null) ?? '').trim().toLowerCase();
-      const me = this.userService.user()?.email?.toLowerCase() ?? '';
-
-      // An edit without a saved organizer has no one we can name.
-      if (!ownerName && !ownerEmail && this.formService.isEditMode()) {
-        return null;
-      }
-
-      const ownerIsMe = (!ownerName && !ownerEmail) || (!!ownerEmail && ownerEmail === me);
-      const ownerKey = ownerIsMe ? me : ownerEmail;
-      const owner = ownerIsMe ? 'You' : ownerName || ownerEmail;
-      const hosts = this.activeGuests()
-        .filter((guest) => guest.host && guest.email?.toLowerCase() !== ownerKey)
-        .map((guest) => (guest.email?.toLowerCase() === me ? 'You' : this.guestName(guest)));
-
-      return {
-        label: `Organized by ${owner}${hosts.length ? ` +${hosts.length}` : ''}`,
-        tip: [owner, ...hosts].join(', '),
-      };
-    });
+  private initOrganizer(): Signal<MeetingComposerPreviewOrganizer | null> {
+    return computed(() =>
+      buildComposerPreviewOrganizer(
+        { name: (this.controlValue('ownerName') as string | null) ?? '', email: (this.controlValue('ownerEmail') as string | null) ?? '' },
+        this.userService.user()?.email ?? '',
+        this.formService.isEditMode(),
+        this.activeGuests().map((guest) => ({ name: this.guestName(guest), email: guest.email ?? '', host: !!guest.host }))
+      )
+    );
   }
 
   private initRecurrence(): Signal<string> {
