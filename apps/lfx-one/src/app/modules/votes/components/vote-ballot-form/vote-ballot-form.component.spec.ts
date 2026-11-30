@@ -208,6 +208,7 @@ describe('VoteBallotFormComponent (#4363)', () => {
     expect(up().disabled).toBe(true);
     expect(down().disabled).toBe(true);
     component['moveRank']('q1', 1, 0);
+    expect(order()).toEqual(['c-a', 'c-b', 'c-c']);
     component['onRankedDrop']('q1', drop);
     expect(order()).toEqual(['c-a', 'c-b', 'c-c']);
 
