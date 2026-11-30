@@ -207,11 +207,15 @@ export class MeetingsHomeStore {
     computation: (source, previous): PastMeeting[] =>
       this.pastKeepsPages && previous && previous.source.key === source.key ? [...this.pastDisplaced, ...previous.value] : [],
   });
-  // A page 1 refreshed in place can repeat a record that moved to page 2.
+  // A page 1 refreshed in place can repeat a record that moved to a later page.
   private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => {
-    const first = this.pastFirstPage();
-    const ids = new Set(first.map((meeting) => getPastMeetingResourceId(meeting)));
-    return [...first, ...this.pastNextPages().filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)))];
+    const seen = new Set<string>();
+    return [...this.pastFirstPage(), ...this.pastNextPages()].filter((meeting) => {
+      const id = getPastMeetingResourceId(meeting);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
   });
   // The fast latest-past feed paints the Last meeting card before the full past list arrives.
   private readonly latestPastMeetings: Signal<PastMeeting[]> = this.initFeed(
@@ -740,7 +744,10 @@ export class MeetingsHomeStore {
         this.pastKeepsPages = inPlace;
         if (inPlace) {
           const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
-          this.pastDisplaced = this.pastFirstPage().filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)));
+          const old = this.pastFirstPage();
+          // Only records after the last one still on page 1 were pushed off; one missing above it was removed.
+          const kept = old.map((meeting) => ids.has(getPastMeetingResourceId(meeting)));
+          this.pastDisplaced = old.slice(kept.lastIndexOf(true) + 1);
           return;
         }
         this.pastQuery.set(query);

@@ -1330,6 +1330,27 @@ describe('MeetingsHomeStore', () => {
       }
     });
 
+    it('drops a record the server removed from page 1 on an in-place poll', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        const refreshed = pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings.filter((meeting) => meeting.id !== 'a3');
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken: 'cursor-1' });
+        TestBed.tick();
+
+        expect(store.pastRows().map((row) => row.meeting.id)).not.toContain('a3');
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE - 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('drops the later pages on a scope change, even after an in-place poll', () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
       try {
