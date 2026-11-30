@@ -469,6 +469,17 @@ describe('MeetingDetailsGuestsComponent', () => {
     expect(query('meeting-details-guests-loading')).toBeNull();
   });
 
+  it('rebuilds the rows when the fresh detail names a different owner', async () => {
+    current.set(meeting({ organizers: [] }));
+    await render();
+    const roles = (): string[] => all('meeting-details-guests-role').map((badge) => badge.textContent?.trim() ?? '');
+    expect(roles()).toEqual(['Host']);
+
+    current.set(meeting({ organizers: [], owner: { username: 'ada', email: 'org@acme.example', name: 'Ada Lane' } }));
+    await fixture.whenStable();
+    expect(roles()).toEqual(['Organizer']);
+  });
+
   it('shows the empty state when nobody is invited', async () => {
     meetingService['getMyMeetingRegistrants'].mockReturnValueOnce(of([]));
     await render();

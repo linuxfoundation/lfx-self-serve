@@ -4,6 +4,8 @@
 import type {
   Committee,
   CommitteeMember,
+  ComposerMenuPlacement,
+  ComposerMenuSpan,
   Meeting,
   MeetingCommittee,
   MeetingGuestFilterChip,
@@ -27,6 +29,7 @@ import {
   MEETING_GUEST_STATUSES,
   MEETING_GUEST_VOTING_REP_STATUSES,
 } from '../constants/meeting-guests.constants';
+import { COMMITTEE_CATEGORY_CONFIGS } from '../constants/committees.constants';
 import { avatarInitials, registrantDisplayName } from './avatar.utils';
 import { isHttpUrl } from './project-application.utils';
 import { buildMeetingOrganizerKeys, isUnresolvableParticipantName, resolveMeetingGuestRole, resolveMeetingOrganizer } from './meeting.utils';
@@ -287,4 +290,20 @@ export function composerGroupMeta(committee: Partial<Pick<Committee, 'category' 
   const count = committee?.total_members;
   const members = typeof count === 'number' ? `${count} ${count === 1 ? 'member' : 'members'}` : null;
   return [committee?.category?.trim() || null, members].filter(Boolean).join(' · ');
+}
+
+/** A group's icon from its category, or the generic group icon. */
+export function composerGroupIcon(committee: Partial<Pick<Committee, 'category'>> | undefined): string {
+  return COMMITTEE_CATEGORY_CONFIGS[committee?.category ?? '']?.icon ?? 'fa-light fa-users';
+}
+
+/**
+ * Opens a composer menu below its trigger unless there is more room above, capped to the visible area.
+ * @description `bounds` is the part of the step on screen: below the sticky step header and above the bar under the form.
+ */
+export function composerMenuPlacement(trigger: ComposerMenuSpan, bounds: ComposerMenuSpan, cap: number, gap = 4): ComposerMenuPlacement {
+  const below = Math.max(0, bounds.bottom - trigger.bottom - gap);
+  const above = Math.max(0, trigger.top - bounds.top - gap);
+  const up = below < cap && above > below;
+  return { up, maxHeight: Math.min(cap, up ? above : below) };
 }

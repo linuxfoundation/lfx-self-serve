@@ -120,14 +120,21 @@ export const MEETING_VISIBILITY_INFO: Record<MeetingVisibilityKind, MeetingVisib
     kind: MeetingVisibilityKind.PRIVATE,
     title: 'Private',
     description: 'Meeting not publicly discoverable. Only invited people can find this meeting across the app or the project calendar.',
-    icon: 'fa-solid fa-shield-halved',
+    icon: 'fa-solid fa-lock',
   },
   [MeetingVisibilityKind.RESTRICTED]: {
     kind: MeetingVisibilityKind.RESTRICTED,
     title: 'Restricted',
     description: 'Only invited people can join',
-    icon: 'fa-solid fa-lock',
+    icon: 'fa-solid fa-shield-halved',
   },
+};
+
+/** Badge icon of each visibility in the meeting details drawer; light, unlike the small solid row pips. */
+export const MEETING_DETAILS_VISIBILITY_ICONS: Record<MeetingVisibilityKind, string> = {
+  [MeetingVisibilityKind.PUBLIC]: 'fa-light fa-globe',
+  [MeetingVisibilityKind.PRIVATE]: 'fa-light fa-lock',
+  [MeetingVisibilityKind.RESTRICTED]: 'fa-light fa-shield-halved',
 };
 
 /** Badge tone of each visibility in the meeting details drawer. */

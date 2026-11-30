@@ -13,7 +13,7 @@ import { SearchService } from '@services/search.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, NEVER } from 'rxjs';
+import { BehaviorSubject, NEVER, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingComposerFormService } from '../../meeting-composer-form.service';
@@ -80,7 +80,7 @@ describe('ComposerGuestsRedesignComponent', () => {
         MeetingComposerFormService,
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: DialogService, useValue: { open: dialogOpen } },
-        { provide: CommitteeService, useValue: {} },
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: () => of([]), getCommitteeMembers: () => of([]) } },
         { provide: SearchService, useValue: {} },
         { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
         { provide: UserService, useValue: { getMeetingSelfGuest: () => selfGuest$ } },
@@ -104,8 +104,10 @@ describe('ComposerGuestsRedesignComponent', () => {
     await render();
   });
 
-  it('shows the empty list with the search and manual entry', () => {
-    expect(text('composer-guest-search-label')).toBe('Search and add guests');
+  it('shows the empty list with the search, its hint and the actions', () => {
+    expect(fixture.nativeElement.querySelector('label[for="composer-guest-search"]')?.textContent.trim()).toBe('Search and add guests');
+    expect(text('composer-guest-search-hint')).toBe('Select people, or type/paste emails separated by commas.');
+    expect(text('composer-guest-actions')).toBe('Add group Add manually');
     expect(text('composer-guests-count')).toBe('Invited people');
     expect(text('composer-guests-empty')).toContain('No guests yet');
     expect(el('composer-guests-filter')).toBeNull();
@@ -243,15 +245,13 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('shows groups and the attendees switch, locked with a note for board meetings', async () => {
-    expect(el('composer-guests-groups')).not.toBeNull();
-    expect(el('toggle-show_meeting_attendees')).not.toBeNull();
-    expect(el('feature-note-show_meeting_attendees')).toBeNull();
-
-    formService.form().get('meeting_type')?.setValue('Board');
+  it('adds a group from the Add group menu in the actions row', async () => {
+    fixture.componentInstance['groupPicker']()?.addCommittee('committee-tsc');
     await render();
 
-    expect(el('feature-note-show_meeting_attendees')).not.toBeNull();
+    expect(formService.selectedCommitteeUids()).toEqual(['committee-tsc']);
+    expect(el('composer-guests-groups')).not.toBeNull();
+    expect(el('toggle-show_meeting_attendees')).toBeNull();
   });
 
   it('scopes the section to the occurrence when editing one', async () => {
@@ -260,10 +260,10 @@ describe('ComposerGuestsRedesignComponent', () => {
     formService.setGuests([guest()]);
     await render();
 
-    expect(text('composer-guest-search-label')).toBe('Add guests to this occurrence');
+    expect(fixture.nativeElement.querySelector('label[for="composer-guest-search"]')?.textContent.trim()).toBe('Add guests to this occurrence');
     expect(text('composer-guest-subline-registrant-1')).toBe('ada@acme.example · Series guest');
     expect(el('composer-guest-remove-registrant-1')).toBeNull();
     expect(el('composer-guests-groups')).toBeNull();
-    expect(el('toggle-show_meeting_attendees')).toBeNull();
+    expect(el('composer-group-add')).toBeNull();
   });
 });

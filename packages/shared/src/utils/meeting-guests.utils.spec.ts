@@ -12,7 +12,9 @@ import { CommitteeMember, MeetingCommittee, MeetingRegistrant, MeetingRsvp, Past
 import {
   buildParticipantGuestRows,
   buildRegistrantGuestRows,
+  composerGroupIcon,
   composerGroupMeta,
+  composerMenuPlacement,
   composerGuestSubline,
   filterMeetingGuestRows,
   getMeetingGuestFilterChips,
@@ -359,5 +361,29 @@ describe('composerGroupMeta', () => {
     ['an unknown group', undefined, ''],
   ])('describes %s', (_label, input, expected) => {
     expect(composerGroupMeta(input)).toBe(expected);
+  });
+});
+
+describe('composerGroupIcon', () => {
+  it.each([
+    ['its category icon', { category: 'Working Group' }, 'fa-light fa-users-gear'],
+    ['the generic icon for an unknown category', { category: 'Other thing' }, 'fa-light fa-users'],
+    ['the generic icon for an unknown group', undefined, 'fa-light fa-users'],
+  ])('gives %s', (_label, input, expected) => {
+    expect(composerGroupIcon(input)).toBe(expected);
+  });
+});
+
+describe('composerMenuPlacement', () => {
+  const bounds = { top: 100, bottom: 900 };
+  it.each([
+    ['below, capped, with room below', { top: 200, bottom: 230 }, { up: false, maxHeight: 360 }],
+    ['below from mid-step', { top: 400, bottom: 430 }, { up: false, maxHeight: 360 }],
+    ['above when below is short and above is roomier', { top: 700, bottom: 730 }, { up: true, maxHeight: 360 }],
+    ['above, shrunk to the room under the header', { top: 300, bottom: 830 }, { up: true, maxHeight: 196 }],
+    ['below on a tie', { top: 480, bottom: 520 }, { up: false, maxHeight: 360 }],
+    ['below, shrunk, when below still beats above', { top: 150, bottom: 700 }, { up: false, maxHeight: 196 }],
+  ])('opens %s', (_label, trigger, expected) => {
+    expect(composerMenuPlacement(trigger, bounds, 360)).toEqual(expected);
   });
 });

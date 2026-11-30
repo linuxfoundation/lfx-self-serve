@@ -1,0 +1,31 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section
+  class="rounded-lg border p-4 flex items-start gap-3"
+  [class.border-emerald-200]="tone() === 'met'"
+  [class.bg-emerald-50]="tone() === 'met'"
+  [class.border-red-200]="tone() === 'missed'"
+  [class.bg-red-50]="tone() === 'missed'"
+  [class.border-gray-200]="tone() === 'neutral'"
+  [class.bg-gray-50]="tone() === 'neutral'"
+  aria-label="Majority rules"
+  data-testid="vote-majority-quorum">
+  <i class="mt-0.5 flex-shrink-0 text-lg" [class]="iconClass()" aria-hidden="true"></i>
+  <div class="flex min-w-0 flex-col gap-1">
+    @if (!held()) {
+      <p
+        class="text-sm font-semibold"
+        [class.text-emerald-800]="tone() === 'met'"
+        [class.text-red-800]="tone() === 'missed'"
+        [class.text-gray-900]="tone() === 'neutral'"
+        data-testid="vote-majority-quorum-status">
+        {{ statusText() }}
+      </p>
+    }
+    <p class="text-sm text-gray-600" data-testid="vote-majority-quorum-rules">Quorum: {{ quorumLabel() }} · Winning threshold: {{ thresholdLabel() }}</p>
+    @if (tone() === 'missed') {
+      <p class="text-sm text-red-800" data-testid="vote-majority-quorum-note">The vote didn't reach quorum, so no option wins.</p>
+    }
+  </div>
+</section>

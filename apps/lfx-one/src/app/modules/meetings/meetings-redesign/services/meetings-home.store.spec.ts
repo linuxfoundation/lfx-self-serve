@@ -1164,6 +1164,7 @@ describe('MeetingsHomeStore', () => {
       store.setTab('past');
       pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
       TestBed.tick();
+      expect(store.pastPartial()).toBe(true);
 
       expect(store.hasMore()).toBe(true);
       store.loadMore();
@@ -1174,6 +1175,7 @@ describe('MeetingsHomeStore', () => {
       TestBed.tick();
       expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
       expect(store.hasMore()).toBe(false);
+      expect(store.pastPartial()).toBe(false);
     });
 
     it('reloads from the first page with the search, and drops a next page of the earlier query', async () => {
@@ -1411,6 +1413,25 @@ describe('MeetingsHomeStore', () => {
         TestBed.tick();
 
         expect(store.filterOptionRows().map((row) => row.meeting.id)).toEqual([]);
+      });
+
+      it('marks the past rows partial until an unfiltered, last first page loads after the filters clear', () => {
+        const store = createPaged();
+        loadPast(store);
+        expect(store.pastPartial()).toBe(false);
+
+        store.setFilters({ ...MEETINGS_HOME_DEFAULT_FILTERS, project: 'p-2' });
+        TestBed.tick();
+        pastPages[1].next({ meetings: [] });
+        TestBed.tick();
+        store.setFilters(MEETINGS_HOME_DEFAULT_FILTERS);
+        TestBed.tick();
+
+        expect(store.hasActiveQuery()).toBe(false);
+        expect(store.pastPartial()).toBe(true);
+        pastPages[2].next({ meetings: [] });
+        TestBed.tick();
+        expect(store.pastPartial()).toBe(false);
       });
 
       it('offers values from the narrowed rows too, beside the last unfiltered load', () => {

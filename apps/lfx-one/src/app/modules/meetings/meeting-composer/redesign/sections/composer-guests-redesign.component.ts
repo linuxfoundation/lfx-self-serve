@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, type Signal } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, type Signal, viewChild } from '@angular/core';
+import { FormControl } from '@angular/forms';
 import { UserSearchComponent } from '@components/user-search/user-search.component';
 import { COMPOSER_GUEST_FILTER_THRESHOLD } from '@lfx-one/shared/constants';
 import type { ComposerRedesignGuestRow } from '@lfx-one/shared/interfaces';
@@ -13,12 +13,12 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
-import { UiToggleComponent } from '@shared/uikit/toggle/toggle.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 
 import { ComposerGuestsComponent } from '../../sections/composer-guests.component';
+import { ComposerGroupMenuComponent } from './composer-group-menu.component';
 import { ComposerGroupPickerComponent } from './composer-group-picker.component';
 
 /**
@@ -28,16 +28,15 @@ import { ComposerGroupPickerComponent } from './composer-group-picker.component'
 @Component({
   selector: 'lfx-composer-guests-redesign',
   imports: [
+    ComposerGroupMenuComponent,
     ComposerGroupPickerComponent,
     ConfirmDialogModule,
-    ReactiveFormsModule,
     UiAvatarComponent,
     UiBadgeComponent,
     UiButtonComponent,
     UiEmptyStateComponent,
     UiNoteComponent,
     UiSearchInputComponent,
-    UiToggleComponent,
     UiTooltipDirective,
     UserSearchComponent,
   ],
@@ -48,12 +47,10 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
   private readonly sectionHost: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly sectionInjector = inject(Injector);
 
+  protected readonly groupPicker = viewChild(ComposerGroupPickerComponent);
   protected readonly rows: Signal<ComposerRedesignGuestRow[]> = this.initRows();
   protected readonly countLabel: Signal<string> = this.initCountLabel();
   protected readonly showFilter: Signal<boolean> = computed(() => this.guestCount() > COMPOSER_GUEST_FILTER_THRESHOLD || this.guestFilter() !== '');
-  protected readonly showAttendeesControl: Signal<FormControl<boolean>> = computed(
-    () => this.form().get(this.showMeetingAttendeesFeature.key) as FormControl<boolean>
-  );
 
   public constructor() {
     super();

@@ -154,6 +154,15 @@ export const MEETING_FEATURE_BY_KEY = {
   },
 };
 
+/** Sentence-case feature names the redesigned composer shows, keyed like {@link MEETING_FEATURE_BY_KEY}. */
+export const MEETING_COMPOSER_FEATURE_LABELS: Record<keyof typeof MEETING_FEATURE_BY_KEY, string> = {
+  recording_enabled: 'Enable recording',
+  zoom_ai_enabled: 'AI meeting summary',
+  transcript_enabled: 'Generate transcripts',
+  youtube_upload_enabled: 'YouTube auto-upload',
+  auto_email_reminder_enabled: 'Send reminder email to participants',
+};
+
 /**
  * Artifact visibility control options
  * @description Defines who can access meeting artifacts (recordings, transcripts, AI summaries)
@@ -810,6 +819,9 @@ export const RESTRICTED_MEETING_FEATURE = {
 
 /** Guests past this many get a filter over the redesigned composer's guest list. */
 export const COMPOSER_GUEST_FILTER_THRESHOLD = 6;
+
+/** Most addresses from one paste or entry that the composer's guests input looks up in the directory. */
+export const COMPOSER_GUEST_LOOKUP_LIMIT = 50;
 
 /**
  * Show meeting attendees feature configuration

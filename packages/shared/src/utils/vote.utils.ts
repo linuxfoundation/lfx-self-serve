@@ -630,7 +630,7 @@ function normalizeDescription(description: string | null | undefined): string {
 }
 
 /**
- * Display text for a Majority rule (#6303), shared by the review step and the Vote details card
+ * Display text for a Majority rule (#6303), shared by the review step and the Majority quorum card on the vote detail page
  * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
  * @param kind - Which rule, for the not-set wording
  * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`

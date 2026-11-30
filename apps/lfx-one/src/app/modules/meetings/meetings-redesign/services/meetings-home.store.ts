@@ -334,6 +334,10 @@ export class MeetingsHomeStore {
   public readonly pastQueryPending: Signal<boolean> = computed(
     () => this.pagedPast && this.search().trim() !== this.pastQuery() && this.search().trim() !== this.pastFailedQuery()
   );
+  /** The loaded past rows may not be every past meeting: a paged search or server filters loaded them, or more pages remain. */
+  public readonly pastPartial: Signal<boolean> = computed(
+    () => this.pagedPast && (this.pastQuery() !== '' || this.isNarrowed(this.pastFilters()) || this.pastPageToken() !== undefined)
+  );
   public readonly hasActiveQuery: Signal<boolean> = computed(() => this.search().trim() !== '' || countAppliedMeetingFilters(this.filters()) > 0);
   /** One chip per applied filter. */
   public readonly filterChips: Signal<MeetingFilterChip[]> = computed(() =>

@@ -4,7 +4,7 @@
 import { afterNextRender, Component, computed, ElementRef, inject, Injector, type Signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import type { ComposerGroupRow } from '@lfx-one/shared/interfaces';
-import { composerGroupMeta } from '@lfx-one/shared/utils';
+import { composerGroupIcon, composerGroupMeta } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
@@ -41,7 +41,11 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   protected readonly committeeLabelPluralLower = this.committeeLabel.plural.toLowerCase();
   protected readonly committeesControl = this.committeeForm.get('committees') as FormControl<string[]>;
 
-  protected readonly optionRows: Signal<ComposerGroupRow[]> = this.initOptionRows();
+  public readonly optionRows: Signal<ComposerGroupRow[]> = this.initOptionRows();
+  /** Groups can be added once the project's groups load, unless the meeting is tied to one group. */
+  public readonly canAddGroups: Signal<boolean> = computed(
+    () => !this.committeeContext() && !this.contextLoading() && !this.contextFailed() && !this.committeesLoading() && !this.committeeOptionsFailed()
+  );
   protected readonly selectedRows: Signal<ComposerGroupRow[]> = this.initSelectedRows();
   protected readonly votingStatusesControl = this.committeeForm.get('votingStatuses') as FormControl<string[]>;
   protected readonly showVotingFilter: Signal<boolean> = computed(() => this.selectedRows().some((row) => row.voting));
@@ -55,7 +59,14 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
     () => this.form().get('cancel_on_committee_removal') as FormControl<string>
   );
 
-  /** Removes a picked group; from the keyboard, focus moves to the next group's remove button, or the picker when none remain. */
+  /** Adds a group to the selection; its members join the guest list once they load. */
+  public addCommittee(uid: string): void {
+    if (!this.selectedCommitteeIds().includes(uid)) {
+      this.committeesControl.setValue([...this.selectedCommitteeIds(), uid]);
+    }
+  }
+
+  /** Removes a picked group; from the keyboard, focus moves to the next group's remove button, or Add group when none remain. */
   protected onRemoveCommittee(uid: string, index: number, event: MouseEvent): void {
     this.removeCommittee(uid);
 
@@ -69,7 +80,8 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
         const element = this.host.nativeElement;
         const removeButtons = element.querySelectorAll<HTMLElement>('[data-testid^="meeting-committee-chip-remove-"] button');
         const target =
-          removeButtons[Math.min(index, removeButtons.length - 1)] ?? element.querySelector<HTMLElement>('[data-testid="ui-multi-select-trigger"]');
+          removeButtons[Math.min(index, removeButtons.length - 1)] ??
+          element.closest('[data-testid="composer-guests"]')?.querySelector<HTMLElement>('[data-testid="composer-group-add"] button');
         target?.focus();
       },
       { injector: this.injector }
@@ -83,6 +95,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
         name: committee.name,
         meta: composerGroupMeta(committee),
         voting: committee.enable_voting === true,
+        icon: composerGroupIcon(committee),
       }))
     );
   }
@@ -95,7 +108,14 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
       const fallbackVoting = this.hasVotingEnabledCommittee();
       const toRow = (uid: string, name: string): ComposerGroupRow => {
         const option = options.find((committee) => committee.uid === uid);
-        return { uid, name, meta: composerGroupMeta(option ?? context ?? undefined), voting: option ? option.enable_voting === true : fallbackVoting };
+        const committee = option ?? context ?? undefined;
+        return {
+          uid,
+          name,
+          meta: composerGroupMeta(committee),
+          voting: option ? option.enable_voting === true : fallbackVoting,
+          icon: composerGroupIcon(committee),
+        };
       };
 
       if (context) {
