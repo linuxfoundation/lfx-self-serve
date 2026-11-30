@@ -297,16 +297,60 @@
         <h3 class="mb-4 text-sm font-semibold text-gray-900">{{ isNewsletter() ? 'Saved brief' : urlCardLabel() }}</h3>
         <div class="flex flex-col gap-4">
           @if (!isNewsletter()) {
-            <div class="flex flex-col gap-1">
-              <input
-                type="url"
-                formControlName="url"
-                [placeholder]="urlCardPlaceholder()"
-                (input)="onUrlInput()"
-                class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                data-testid="planning-url-input" />
-              <p class="text-xs text-gray-500">{{ urlCardHelp() }}</p>
-            </div>
+            <!--
+              An events campaign picks its event from the upcoming events by default, so nobody has
+              to find and paste the page's address. The picker only WRITES the url control: every
+              reader below (the saved-brief lookup, generation, the deep link) is unchanged.
+            -->
+            @if (showEventPicker()) {
+              <div class="flex flex-col gap-1" data-testid="planning-event-picker">
+                <lfx-campaign-event-picker
+                  [projectSlug]="eventPickerProject()"
+                  [selectedUrl]="eventUrlValue()"
+                  (picked)="onEventPicked($event)"
+                  (unavailable)="onEventListUnavailable()"
+                  (unmatched)="onEventUnmatched()" />
+                @if (eventUrlValue().trim() !== '') {
+                  <p class="break-all text-xs text-gray-500" data-testid="planning-event-picker-url">Event page: {{ eventUrlValue() }}</p>
+                }
+                <p class="text-xs text-gray-500">
+                  Dates and details are read live from the event's page.
+                  <button
+                    type="button"
+                    (click)="setEventEntry('url')"
+                    class="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                    data-testid="planning-event-enter-url">
+                    Enter a URL instead
+                  </button>
+                </p>
+              </div>
+            } @else {
+              <div class="flex flex-col gap-1">
+                <input
+                  type="url"
+                  formControlName="url"
+                  [placeholder]="urlCardPlaceholder()"
+                  (input)="onUrlInput()"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  data-testid="planning-url-input" />
+                <p class="text-xs text-gray-500">
+                  {{ urlCardHelp() }}
+                  @if (offersEventPicker()) {
+                    @if (eventListUnavailable()) {
+                      <span data-testid="planning-event-list-unavailable">The list of upcoming events could not be loaded, so paste the page's address.</span>
+                    } @else {
+                      <button
+                        type="button"
+                        (click)="setEventEntry('pick')"
+                        class="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                        data-testid="planning-event-pick">
+                        Choose from upcoming events
+                      </button>
+                    }
+                  }
+                </p>
+              </div>
+            }
           } @else {
             <p class="text-xs text-gray-500" data-testid="planning-newsletter-saved-hint">A brief saved for this brand and issue is offered here.</p>
           }

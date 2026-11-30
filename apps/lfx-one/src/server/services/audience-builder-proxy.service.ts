@@ -19,6 +19,8 @@ import type {
   AudienceDiscoveryResult,
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
+  CampaignUpcomingEvent,
+  CampaignUpcomingEventsResult,
   AudienceListBrief,
   AudienceListDescription,
   AudienceListDescriptionStatus,
@@ -368,6 +370,23 @@ function toDescriptionStatus(value: string | undefined): AudienceListDescription
  * wire value enters the app, means no template has to remember to. An unusable value becomes
  * `''` so the templates' existing `@if (hubspotUrl)` guards drop the link rather than render it.
  */
+/** One row of upstream's upcoming-events listing. */
+interface WireUpcomingEvent {
+  id?: string;
+  name?: string;
+  url?: string;
+  start_date?: string;
+  end_date?: string;
+  city?: string;
+  country?: string;
+  virtual?: boolean;
+}
+
+/** A `YYYY-MM-DD` day, or '' for anything else, so a malformed date never reaches a label. */
+function isoDay(value: string | undefined | null): string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
+}
+
 function httpHref(value: string | undefined | null): string {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
@@ -782,6 +801,35 @@ export class AudienceBuilderProxyService {
       // targeted nothing — so a HubSpot read failure rendered as "None recorded".
       ...(email.lists_unavailable === true ? { listsUnavailable: true } : {}),
     }));
+  }
+
+  /**
+   * The Linux Foundation's upcoming events (`GET /audience-builder/events`), soonest first, for the
+   * event picker. A row without a name or an http(s) page is dropped: it could not be shown or
+   * drafted from.
+   */
+  public async getUpcomingEvents(req: Request, projectSlug: string): Promise<CampaignUpcomingEventsResult> {
+    const wire = await this.get<{ events?: WireUpcomingEvent[]; stale?: boolean }>(req, projectSlug, 'events', {});
+
+    const events: CampaignUpcomingEvent[] = [];
+    for (const row of wire.events ?? []) {
+      const name = typeof row.name === 'string' ? row.name.trim() : '';
+      const url = httpHref(row.url);
+      if (name === '' || url === '') {
+        continue;
+      }
+      events.push({
+        id: typeof row.id === 'string' ? row.id : '',
+        name,
+        url,
+        ...(isoDay(row.start_date) ? { startDate: isoDay(row.start_date) } : {}),
+        ...(isoDay(row.end_date) ? { endDate: isoDay(row.end_date) } : {}),
+        ...(typeof row.city === 'string' && row.city.trim() !== '' ? { city: row.city.trim() } : {}),
+        ...(typeof row.country === 'string' && row.country.trim() !== '' ? { country: row.country.trim() } : {}),
+        virtual: row.virtual === true,
+      });
+    }
+    return { events, stale: wire.stale === true };
   }
 
   /** The brands with a sent newsletter (`GET /audience-builder/newsletter-brands`), newest first. */

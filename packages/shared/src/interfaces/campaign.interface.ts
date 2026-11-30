@@ -913,6 +913,15 @@ export interface CampaignEventDetails {
   sponsorshipUrl: string;
   heroImageUrl?: string;
   sponsors?: CampaignEventSponsor[];
+  /**
+   * The event page the brief was planned from: the one picked or pasted on the Plan tab.
+   *
+   * Kept beside `registrationUrl` because the two differ. `registrationUrl` is the page's
+   * call-to-action link, often a registration vendor's site or empty, while the Audience tab needs
+   * the event page itself to draft from and to find that page's visitors. Absent on a brief saved
+   * before this field existed; the Audience tab then falls back to `registrationUrl`.
+   */
+  eventPageUrl?: string;
   /** Newsletter surface only: the brand and issue the brief was planned for. */
   newsletterBrand?: string;
   newsletterIssue?: string;
@@ -10991,6 +11000,17 @@ export interface AudienceDiscoveredList {
   hubspotUrl: string;
 }
 
+/** The three sections the review grid sorts its signals into. */
+export type AudienceSignalGroupId = 'event' | 'opt_ins' | 'other';
+
+/** One section of the review grid: a heading over the signals that belong together. */
+export interface AudienceSignalGroup {
+  id: AudienceSignalGroupId;
+  label: string;
+  description: string;
+  signals: readonly AudienceSignal[];
+}
+
 /** One bucket in the review grid: a signal plus the lists classified into it. */
 export interface AudienceCardBucket {
   signal: AudienceSignal;
@@ -11888,6 +11908,46 @@ export interface AudienceBuilderCapabilities {
  * or `unconfirmed` (it may exist; search before creating again).
  */
 export type AudienceCustomCreateOutcome = { kind: 'created'; list: AudienceComposedList } | { kind: 'unconfirmed'; name: string };
+
+/** One upcoming Linux Foundation event, as the events site lists it, for the event picker. */
+export interface CampaignUpcomingEvent {
+  /** The events site's id for the event. */
+  id: string;
+  /** Name as the events site lists it. It carries no year. */
+  name: string;
+  /** The event's page. */
+  url: string;
+  /** First and last day, `YYYY-MM-DD`; absent when the site lists no date. */
+  startDate?: string;
+  endDate?: string;
+  /** Absent for a virtual event. */
+  city?: string;
+  country?: string;
+  virtual: boolean;
+}
+
+/** The upcoming events, soonest first. */
+export interface CampaignUpcomingEventsResult {
+  events: CampaignUpcomingEvent[];
+  /** True when the events site could not be re-read and an earlier copy is returned. */
+  stale: boolean;
+}
+
+/** How the Plan tab takes the event page: picked from the upcoming events, or typed as a URL. */
+export type CampaignEventEntryMode = 'pick' | 'url';
+
+/** Where the event picker's read of the upcoming events stands. */
+export interface CampaignUpcomingEventsState {
+  status: 'loading' | 'loaded' | 'failed';
+  events: CampaignUpcomingEvent[];
+  stale: boolean;
+}
+
+/** One row of the event picker: the event's page and the text shown and searched. */
+export interface CampaignUpcomingEventOption {
+  url: string;
+  label: string;
+}
 
 /** A brand that has sent at least one HubSpot newsletter, for the newsletter brand picker. */
 export interface AudienceNewsletterBrand {

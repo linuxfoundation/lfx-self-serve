@@ -16,15 +16,65 @@
     </div>
     <!-- One event field for both tabs: Build drafts from it, Use existing lists discovers from it. -->
     <!-- Not on a newsletter: it has no event page, and its precedent loads from the brand. -->
-    <div class="flex flex-col gap-1" [class.hidden]="newsletterBrand() !== ''">
-      <label for="audience-event-url" class="text-xs font-medium text-gray-700">Event page</label>
-      <input
-        id="audience-event-url"
-        type="url"
-        [formControl]="eventUrlControl"
-        placeholder="https://events.linuxfoundation.org/..."
-        class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-50"
-        data-testid="campaigns-audience-event-url" />
+    <!-- The event is chosen once, on Plan. Here it is shown, with Change for the rare other page. -->
+    <div class="flex flex-col gap-2" [class.hidden]="newsletterBrand() !== ''">
+      @if (showEventSummary()) {
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2"
+          data-testid="campaigns-audience-event-summary">
+          <div class="flex min-w-0 flex-col">
+            <span class="text-xs font-medium text-gray-700">Event</span>
+            @if (eventSummaryTitle()) {
+              <span class="text-sm text-gray-900" data-testid="campaigns-audience-event-summary-title">{{ eventSummaryTitle() }}</span>
+            }
+            <a
+              [href]="eventUrlValue()"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="break-all text-xs text-blue-600 hover:underline"
+              data-testid="campaigns-audience-event-summary-url"
+              >{{ eventUrlValue() }}</a
+            >
+          </div>
+          <button
+            type="button"
+            (click)="onChangeEvent()"
+            [disabled]="degraded() || selectionLocked()"
+            class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            data-testid="campaigns-audience-event-change">
+            Change
+          </button>
+        </div>
+      } @else if (active()) {
+        <!-- Only once the tab is shown: it stays mounted while hidden, and the list is not needed until then. -->
+        <lfx-campaign-event-picker
+          [projectSlug]="projectSlug()"
+          [selectedUrl]="eventUrlValue()"
+          [disabled]="degraded() || selectionLocked()"
+          (picked)="onEventPicked($event)" />
+      }
+      <!-- Always in the DOM so the control keeps its value; hidden while the summary stands in for it. -->
+      <div class="flex flex-col gap-1" [class.hidden]="showEventSummary()">
+        <label for="audience-event-url" class="text-xs font-medium text-gray-700">Or paste the event page</label>
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            id="audience-event-url"
+            type="url"
+            [formControl]="eventUrlControl"
+            placeholder="https://events.linuxfoundation.org/..."
+            class="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-50"
+            data-testid="campaigns-audience-event-url" />
+          @if (eventUrlValue().trim() !== '') {
+            <button
+              type="button"
+              (click)="onUseTypedEvent()"
+              class="rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              data-testid="campaigns-audience-event-use">
+              Use this page
+            </button>
+          }
+        </div>
+      </div>
     </div>
     <div class="flex flex-wrap gap-2" role="tablist" aria-label="How to set the send audience" (keydown)="onModeKeydown($event)">
       @for (option of modeOptions; track option.mode) {
@@ -104,8 +154,17 @@
               Finding the existing opt-in lists...
             </p>
           } @else if (lookup.status === 'failed') {
-            <p class="text-xs text-amber-700" role="alert" data-testid="campaigns-audience-opt-ins-failed">
-              The opt-in lists could not be looked up. Search for them under "Or use an existing list" below.
+            <p class="flex flex-wrap items-center gap-2 text-xs text-amber-700" role="alert" data-testid="campaigns-audience-opt-ins-failed">
+              The opt-in lists could not be looked up.
+              <button
+                type="button"
+                (click)="onRetryOptIns()"
+                [disabled]="degraded()"
+                class="rounded border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-800 hover:bg-amber-50 disabled:opacity-50"
+                data-testid="campaigns-audience-opt-ins-retry">
+                Try again
+              </button>
+              <span>Or search for them under "Or use an existing list" below.</span>
             </p>
           } @else if (lookup.status === 'done') {
             <div class="flex flex-col gap-1 rounded-md border border-gray-100 bg-gray-50 p-2 text-xs text-gray-700" data-testid="campaigns-audience-opt-ins">
@@ -336,10 +395,8 @@
         <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600" data-testid="campaigns-audience-identity">
           <span class="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-700">{{ event.eventName }}</span>
           <span class="rounded bg-gray-100 px-2 py-0.5">{{ event.brandShort }}</span>
-          <!-- `eventDates` is a string[], so it is truthy when empty and renders comma-joined when
-             not. Both are checked here rather than in the template's `@if` alone. -->
-          @if (event.eventDates.length > 0) {
-            <span class="text-gray-500">{{ event.eventDates.join(' – ') }}</span>
+          @if (identityDates()) {
+            <span class="text-gray-500" data-testid="campaigns-audience-identity-dates">{{ identityDates() }}</span>
           }
         </div>
       }
@@ -391,8 +448,8 @@
   }
 
   @if (showSelection()) {
-    <!-- Always-visible answer to "what will this email go to?". Sizes are upper bounds: the
-         overlap between lists is only known after "Preview audience size" or a compose. -->
+    <!-- Whether the selection is attached yet, and what was attached. The counts (included,
+         excluded, reach) are in the summary bar pinned below, once, rather than repeated here. -->
     <section class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" aria-label="Audience summary" data-testid="campaigns-audience-summary">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h4 class="text-sm font-semibold text-gray-900">Audience summary</h4>
@@ -413,39 +470,6 @@
           >
         }
       </div>
-      <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div class="flex min-w-0 flex-col gap-0.5">
-          <dt class="text-xs text-gray-500">Event</dt>
-          <!-- Wraps rather than truncating: a title tooltip is unreachable by keyboard and touch, so a
-               clipped event name would be unreadable for those users. -->
-          <dd class="break-words text-sm font-medium text-gray-900" data-testid="campaigns-audience-summary-event">
-            {{ identity()?.eventName ?? '—' }}
-          </dd>
-        </div>
-        <div class="flex flex-col gap-0.5">
-          <dt class="text-xs text-gray-500">Lists included</dt>
-          <dd class="text-sm font-medium text-gray-900" data-testid="campaigns-audience-summary-included">{{ summary().included }}</dd>
-        </div>
-        <div class="flex flex-col gap-0.5">
-          <dt class="text-xs text-gray-500">Exclusions</dt>
-          <dd class="text-sm font-medium text-gray-900" data-testid="campaigns-audience-summary-excluded">
-            {{ suppressionLoading() ? '—' : composeExcludeCount() }}
-          </dd>
-        </div>
-        <div class="flex flex-col gap-0.5">
-          <dt class="text-xs text-gray-500" data-testid="campaigns-audience-summary-reach-label">{{ summary().reachLabel }}</dt>
-          <dd class="text-sm font-medium text-gray-900" data-testid="campaigns-audience-summary-reach">
-            {{ summary().reachText }}
-            @if (summary().reachPartial) {
-              <!-- Not a bound: a list that withheld its size can make the union any size. -->
-              <span class="text-xs font-normal text-gray-500" data-testid="campaigns-audience-summary-reach-partial"
-                >across {{ summary().reachKnownCount }} of {{ summary().included }} lists — not a total; some sizes are unknown</span
-              >
-            }
-          </dd>
-        </div>
-      </dl>
-
       @if (attachResult(); as attached) {
         <div class="flex flex-col gap-1 rounded-md border border-emerald-200 bg-emerald-50 p-3" role="status" data-testid="campaigns-audience-attach-result">
           @if (attachedIncludeNames().length > 1) {
@@ -548,8 +572,8 @@
           (clearAll)="onClearDiscovered($event)" />
         @if (hiddenCount() > 0) {
           <p class="text-xs text-gray-500" data-testid="campaigns-audience-hidden-count">
-            {{ hiddenCount() }} more list(s) found but not offered here: suppression lists are under Standard suppressions, master lists under Reuse a previous
-            audience, and test or staff lists are left out.
+            {{ hiddenCount() }} more list(s) found but not offered here: suppression lists are under Exclusions, master lists under Reuse a previous audience,
+            and test or staff lists are left out.
           </p>
         }
       </lfx-audience-step-card>
@@ -558,10 +582,10 @@
     <!-- === Exclude === -->
     <lfx-audience-step-card
       [step]="stepNumbers().exclude"
-      heading="Standard suppressions"
+      heading="Exclusions"
       subheading="Ticked by default; at least one must stay ticked. Rows not found in this portal cannot be applied."
       icon="fa-light fa-user-slash"
-      [count]="excludeIds().length"
+      [count]="composeExcludeCount()"
       countLabel="excluded"
       testId="campaigns-audience-step-exclude">
       <lfx-audience-suppression-grid
@@ -774,17 +798,17 @@
           </div>
         }
 
-        <h5 class="text-sm font-semibold text-gray-900">Standard suppressions ({{ suppressionEntries().length }})</h5>
+        <h5 class="text-sm font-semibold text-gray-900">Exclusions ({{ suppressionEntries().length }})</h5>
         @if (suppressionMissing()) {
           <p class="text-xs font-medium text-red-700" role="alert" data-testid="campaigns-audience-exclude-none">
             {{ suppressionMissingMessage() }}
             <button type="button" (click)="onGoToStep('exclude')" data-testid="campaigns-audience-goto-exclude" class="underline hover:text-red-900">
-              Go to Standard suppressions
+              Go to Exclusions
             </button>
           </p>
         }
         @if (suppressionEntries().length > 0) {
-          <p class="text-xs text-gray-500" data-testid="campaigns-audience-exclude-summary">{{ excludeIds().length }} list(s) will be excluded in total.</p>
+          <p class="text-xs text-gray-500" data-testid="campaigns-audience-exclude-summary">{{ composeExcludeCount() }} list(s) will be excluded in total.</p>
           <div class="flex flex-wrap gap-2">
             @for (entry of suppressionEntries(); track entry.key) {
               <span class="inline-flex items-center gap-2 rounded-full bg-gray-100 py-1 pr-1 pl-3 text-xs text-gray-700">

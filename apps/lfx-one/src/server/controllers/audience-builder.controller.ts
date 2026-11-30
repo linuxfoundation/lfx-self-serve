@@ -479,6 +479,27 @@ export class AudienceBuilderController {
     }
   }
 
+  /** The Linux Foundation's upcoming events, soonest first, for the event picker. */
+  public async getUpcomingEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const projectSlug = this.projectSlug(req);
+
+    if (!projectSlug) {
+      next(invalid(req, 'audience_upcoming_events', 'project', 'project is required'));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, 'audience_upcoming_events', {});
+
+    try {
+      const result = await this.audienceBuilder.getUpcomingEvents(req, projectSlug);
+
+      logger.success(req, 'audience_upcoming_events', startTime, { count: result.events.length, stale: result.stale });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** The brands that have sent a HubSpot newsletter, most recent first, for the brand picker. */
   public async getNewsletterBrands(req: Request, res: Response, next: NextFunction): Promise<void> {
     const projectSlug = this.projectSlug(req);

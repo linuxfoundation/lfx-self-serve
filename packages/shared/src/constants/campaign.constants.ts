@@ -10,6 +10,7 @@ import type {
   AudienceOptInLookup,
   AudienceOptInSignal,
   AudienceSignal,
+  AudienceSignalGroup,
   AudienceSpeakerScope,
   AudienceStepKey,
   BriefMetricsActionRule,
@@ -5828,6 +5829,35 @@ const _assertEveryAudienceSignalIsOrdered: (typeof AUDIENCE_SIGNAL_ORDER)[number
     : { ERROR: 'AUDIENCE_SIGNAL_ORDER is missing a signal'; missing: Exclude<AudienceSignal, (typeof AUDIENCE_SIGNAL_ORDER)[number]> }
   : { ERROR: 'AUDIENCE_SIGNAL_ORDER contains a hidden or unknown signal' } = true;
 void _assertEveryAudienceSignalIsOrdered;
+
+/**
+ * The review grid's sections. Every list built for the event (its past sends, registrants, page
+ * visitors, speakers and course enrollees) sits under one heading instead of five unrelated
+ * cards, with the opt-in lists beside them and whatever needs a human look last.
+ *
+ * A signal missing from every group would not be rendered, so the grid's spec asserts that the
+ * groups cover `AUDIENCE_SIGNAL_ORDER` exactly once.
+ */
+export const AUDIENCE_SIGNAL_GROUPS: readonly AudienceSignalGroup[] = [
+  {
+    id: 'event',
+    label: 'This event',
+    description: "Lists built for this event: who it was sent to before, its registrants, its page's visitors, its speakers and course enrollees.",
+    signals: ['last_sent', 'event_registration', 'page_view', 'event_speakers', 'education_enrollment'],
+  },
+  {
+    id: 'opt_ins',
+    label: 'Opt-ins',
+    description: 'People who asked to hear from the project or from the Linux Foundation.',
+    signals: ['project_opt_in', 'lf_newsletter_opt_in'],
+  },
+  {
+    id: 'other',
+    label: 'Other lists',
+    description: 'Lists you added by hand, and lists that could not be classified and need a look before use.',
+    signals: ['added', 'uncertain'],
+  },
+] as const;
 
 /**
  * Speaker-list scopes, as three independently selectable rows.

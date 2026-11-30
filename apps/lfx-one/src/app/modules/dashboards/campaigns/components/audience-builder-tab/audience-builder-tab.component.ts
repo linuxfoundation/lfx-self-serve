@@ -7,6 +7,7 @@ import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, I
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CampaignService } from '@services/campaign.service';
+import { campaignEventPageKey, campaignUpcomingEventDates, campaignUpcomingEventLabel, findCampaignUpcomingEvent } from '@lfx-one/shared/utils';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import {
   catchError,
@@ -54,6 +55,7 @@ import type {
   AudienceComposedList,
   AudienceComposeUnattachedEvent,
   AudienceBuildMode,
+  CampaignUpcomingEvent,
   AudienceStandardSuppressionToggle,
   AudienceCustomPreset,
   AudienceDiscoveredEvent,
@@ -95,6 +97,7 @@ import { AudienceSelectionSummaryComponent } from '../audience-selection-summary
 import { AudienceStepCardComponent } from '../audience-step-card/audience-step-card.component';
 import { AudienceSuppressionGridComponent } from '../audience-suppression-grid/audience-suppression-grid.component';
 import { AudienceSummaryBarComponent } from '../audience-summary-bar/audience-summary-bar.component';
+import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 
 /**
  * The Audience tab: discover candidate HubSpot lists for an event, review and select them, apply
@@ -122,6 +125,7 @@ import { AudienceSummaryBarComponent } from '../audience-summary-bar/audience-su
     AudienceSelectionSummaryComponent,
     AudienceStepCardComponent,
     AudienceSummaryBarComponent,
+    CampaignEventPickerComponent,
   ],
   templateUrl: './audience-builder-tab.component.html',
   styleUrl: './audience-builder-tab.component.scss',
@@ -288,6 +292,49 @@ export class AudienceBuilderTabComponent {
    * stale URL. Every reset goes through `resetEventUrl`, which sets both.
    */
   protected readonly eventUrlValue = signal(this.eventUrlControl.value);
+  /**
+   * Whether the event is settled, so the tab shows it as one line with "Change" instead of asking
+   * for it. True when the brief supplied the page or an event was picked or confirmed here; false
+   * while the operator is choosing one. Typing in the field does not settle it, or the field
+   * would be swapped for the summary on the first keystroke.
+   */
+  protected readonly eventSettled = signal(false);
+  /** The event last picked from the list here, for the summary line's name and dates. */
+  protected readonly pickedEvent = signal<CampaignUpcomingEvent | null>(null);
+  private readonly upcomingEvents: Signal<readonly CampaignUpcomingEvent[]> = this.initUpcomingEvents();
+  protected readonly showEventSummary = computed(() => this.eventSettled() && this.eventUrlValue().trim() !== '');
+  /**
+   * What the summary line calls the event: the picked event's name, dates and place; else the
+   * brief's own name and dates while the page is still the brief's; else what discovery read.
+   * Empty when nothing names it, and the line then shows the page address alone.
+   */
+  protected readonly eventSummaryTitle = computed(() => {
+    const key = campaignEventPageKey(this.eventUrlValue());
+    const picked = this.pickedEvent();
+    if (picked && campaignEventPageKey(picked.url) === key) {
+      return campaignUpcomingEventLabel(picked);
+    }
+    // The listing knows the dates and place even when the brief does not carry them.
+    const listed = findCampaignUpcomingEvent(this.upcomingEvents(), this.eventUrlValue());
+    if (listed) {
+      return campaignUpcomingEventLabel(listed);
+    }
+    if (key !== '' && key === campaignEventPageKey(this.initialEventUrl())) {
+      return [this.briefEventName().trim(), this.briefEventDates().trim()].filter((part) => part !== '').join(' · ');
+    }
+    return this.identity()?.eventName || this.plannedEvent()?.eventName || '';
+  });
+  /**
+   * The discovered event's dates as one short range (`Dec 7–9, 2026`). Dates that are not plain
+   * days are shown as they came.
+   */
+  protected readonly identityDates = computed(() => {
+    const dates = this.identity()?.eventDates ?? [];
+    if (dates.length === 0) {
+      return '';
+    }
+    return campaignUpcomingEventDates({ startDate: dates[0], endDate: dates[dates.length - 1] }) || dates.join(' – ');
+  });
   /** Optional master list name; blank keeps the derived one. */
   protected readonly masterNameControl = new FormControl('', { nonNullable: true });
   /** "Or use an existing list" — the same typeahead as step 5, available in every mode. */
@@ -486,6 +533,12 @@ export class AudienceBuilderTabComponent {
   private optInSeq = 0;
   /** The opt-in lookup's discovery stream, cancelled when a newer lookup or a run reset replaces it. */
   private optInSubscription: Subscription | null = null;
+  /**
+   * What the draft's opt-in lookup learned about its event page. The lookup is a full discovery of
+   * that page, of which the Build view shows only the opt-in lists; kept, "Use existing lists" can
+   * show the rest without scanning the same page a second time. Cleared with the run.
+   */
+  private draftDiscovery: { url: string; identity: AudienceDiscoveredEvent; result: AudienceDiscoveryResult } | null = null;
   /** The brand|event the no-discovery suppression rows were loaded for; '' is portfolio-wide. */
   private suppressionScope = '';
   /**
@@ -1018,12 +1071,12 @@ export class AudienceBuilderTabComponent {
       return '';
     }
     if (this.registrantsEvent() !== '') {
-      return "The current-registrants list cannot be the send's only suppression: it is applied by edition beside the others. Keep at least one other suppression list ticked under Standard suppressions too.";
+      return "The current-registrants list cannot be the send's only suppression: it is applied by edition beside the others. Keep at least one other suppression list ticked under Exclusions too.";
     }
     // Nothing to tick is a different problem from nothing ticked: telling the operator to select a
     // list when none resolves in this portal gave them an instruction they could not follow.
     return this.suppressionLists().some((list) => list.listId !== '')
-      ? 'Select at least one suppression list under Standard suppressions first. Every send must keep at least one suppression list.'
+      ? 'Select at least one suppression list under Exclusions first. Every send must keep at least one suppression list.'
       : 'No suppression list resolves in this HubSpot portal, and every send must keep at least one. Ask a HubSpot admin to create the hygiene lists.';
   });
 
@@ -1735,13 +1788,13 @@ export class AudienceBuilderTabComponent {
       return this.briefStateMessage();
     }
     if (this.suppressionLoading()) {
-      return 'The suppression lists are still loading under Standard suppressions.';
+      return 'The suppression lists are still loading under Exclusions.';
     }
     if (this.optInsSettling()) {
       return "The draft's project and LF Newsletter opt-in lists are still being looked up.";
     }
     if (this.suppressionFailed()) {
-      return 'The suppression lists under Standard suppressions could not be loaded. Reload them before attaching.';
+      return 'The suppression lists under Exclusions could not be loaded. Reload them before attaching.';
     }
     if (this.suppressionMissing()) {
       return this.suppressionMissingMessage();
@@ -1952,6 +2005,8 @@ export class AudienceBuilderTabComponent {
         // Seed only; never overwrite a URL the operator has already typed.
         if (url && this.eventUrlControl.pristine) {
           this.eventUrlControl.setValue(url);
+          // The brief already names the event, so it is shown rather than asked for again.
+          this.eventSettled.set(true);
         }
       });
 
@@ -2073,6 +2128,26 @@ export class AudienceBuilderTabComponent {
     this.strandedProject.set('');
   }
 
+  /** An event was picked from the list: its page becomes the event page, as if it had been typed. */
+  protected onEventPicked(event: CampaignUpcomingEvent): void {
+    this.pickedEvent.set(event);
+    this.eventUrlControl.setValue(event.url);
+    this.eventUrlControl.markAsDirty();
+    this.eventSettled.set(true);
+  }
+
+  /** Reopen the event choice. Nothing is cleared: the drafted or discovered work starts over only when a draft or discovery runs for the new page. */
+  protected onChangeEvent(): void {
+    this.eventSettled.set(false);
+  }
+
+  /** Keep the page typed into the field as the event. */
+  protected onUseTypedEvent(): void {
+    if (this.eventUrlValue().trim() !== '') {
+      this.eventSettled.set(true);
+    }
+  }
+
   /**
    * `confirmed` is true when the operator has accepted starting over (see `pendingStartOver`):
    * discovery resets the run, which wipes lists included, excluded, created or planned by hand.
@@ -2095,18 +2170,35 @@ export class AudienceBuilderTabComponent {
     if (this.composeAttempted() && eventUrl === this.composedEventUrl()) {
       return;
     }
-    // Hand work is lost to the reset below, so it is wiped only once the operator says so -- the
-    // same test the event-change reset uses.
-    if (!confirmed && this.hasHandWork()) {
+    // Discovering the very page the draft was made from adds that event's existing lists beside
+    // the draft. One event still drives the draft, the registrants suppression and QA, so nothing
+    // needs to start over and the drafted, created or picked lists stay as they are.
+    const joinsDraft = !confirmed && this.joinsDraft(eventUrl);
+    // Any other hand work is lost to the reset below, so it is wiped only once the operator says
+    // so -- the same test the event-change reset uses.
+    if (!confirmed && !joinsDraft && this.hasHandWork()) {
       this.pendingStartOver.set('discover');
       return;
     }
+    this.pendingStartOver.set(null);
 
-    // Reset the PREVIOUS run first, then mark the new one active. The other order left
-    // resetRunState clearing the `discovering` it had just been set to — so the spinner never
-    // appeared and the Discover button stayed live, letting a second click launch an
-    // overlapping SSE request against the same panel.
-    this.resetRunState(!keepBuilder);
+    if (joinsDraft) {
+      const kept = this.draftDiscovery;
+      if (kept !== null && kept.url === eventUrl) {
+        // The draft's opt-in lookup already scanned this page: show what it found.
+        this.discoveredEventUrl.set(eventUrl);
+        this.discoveryError.set(null);
+        this.identity.set(kept.identity);
+        this.handleDiscoveryEvent({ type: 'discovered', data: kept.result });
+        return;
+      }
+    } else {
+      // Reset the PREVIOUS run first, then mark the new one active. The other order left
+      // resetRunState clearing the `discovering` it had just been set to — so the spinner never
+      // appeared and the Discover button stayed live, letting a second click launch an
+      // overlapping SSE request against the same panel.
+      this.resetRunState(!keepBuilder);
+    }
     this.discoveredEventUrl.set(eventUrl);
     this.discovering.set(true);
     this.discoveryError.set(null);
@@ -2442,6 +2534,13 @@ export class AudienceBuilderTabComponent {
     }
   }
 
+  /** Looks the draft's opt-in lists up again after a failed lookup. The draft and its lists are untouched. */
+  protected onRetryOptIns(): void {
+    const url = this.draftedEventUrl();
+    if (url === '' || this.optIns().status !== 'failed' || this.degraded()) return;
+    this.lookUpOptIns(url, this.optIns().added);
+  }
+
   /** Runs the Discover or draft the operator confirmed starting over for. */
   protected onConfirmStartOver(): void {
     const action = this.pendingStartOver();
@@ -2667,13 +2766,24 @@ export class AudienceBuilderTabComponent {
     const editionName = withEventYear(eventName, this.identity()?.eventDates ?? []);
     const brand = this.identity()?.brandShort ?? '';
     const version = ++this.customPresetVersion;
+    const pageUrl = this.eventUrlControl.value
+      .trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/+$/, '');
+    // The event has neither a registrants list nor a page-visitors list: one list holds both, as
+    // the event draft builds it, rather than two lists the operator creates one after the other.
+    const missing = this.missingSignals();
+    const bothEventGaps = missing.includes('event_registration') && missing.includes('page_view');
     switch (signal) {
       // Edition names carry their year, and these filters match the name exactly.
       case 'event_speakers':
         this.customPreset.set({ version, criteria: { label: eventName, speakers: { scope: 'current', eventNames: editionName ? [editionName] : [] } } });
         return;
       case 'event_registration':
-        this.customPreset.set({ version, criteria: { label: eventName, registeredFor: editionName ? [editionName] : [] } });
+        this.customPreset.set({
+          version,
+          criteria: { label: eventName, registeredFor: editionName ? [editionName] : [], ...(bothEventGaps && pageUrl ? { pageViewUrls: [pageUrl] } : {}) },
+        });
         return;
       case 'project_opt_in':
         this.customPreset.set({
@@ -2684,14 +2794,12 @@ export class AudienceBuilderTabComponent {
       case 'lf_newsletter_opt_in':
         this.customPreset.set({ version, request: `Contacts opted in to the Linux Foundation newsletter, as a single inclusion list for ${eventName}` });
         return;
-      case 'page_view': {
-        const url = this.eventUrlControl.value
-          .trim()
-          .replace(/^https?:\/\//, '')
-          .replace(/\/+$/, '');
-        this.customPreset.set({ version, criteria: { label: eventName, pageViewUrls: url ? [url] : [] } });
+      case 'page_view':
+        this.customPreset.set({
+          version,
+          criteria: { label: eventName, pageViewUrls: pageUrl ? [pageUrl] : [], ...(bothEventGaps && editionName ? { registeredFor: [editionName] } : {}) },
+        });
         return;
-      }
       case 'education_enrollment':
         this.customPreset.set({
           version,
@@ -3026,6 +3134,28 @@ export class AudienceBuilderTabComponent {
   }
 
   // === Private Initializers ===
+  /**
+   * The upcoming events, to name the settled event with its dates and place. The read is the one
+   * the Plan tab and the picker share, so it costs nothing extra; a failure leaves the list empty
+   * and the summary falls back to what the brief or discovery knows.
+   */
+  private initUpcomingEvents(): Signal<readonly CampaignUpcomingEvent[]> {
+    return toSignal(
+      combineLatest([toObservable(this.active), toObservable(this.projectSlug)]).pipe(
+        filter(([active, slug]) => active && slug.trim() !== ''),
+        map(([, slug]) => slug.trim()),
+        distinctUntilChanged(),
+        switchMap((slug) =>
+          this.campaignService.getUpcomingEvents(slug).pipe(
+            map((result) => result.events),
+            catchError(() => of<readonly CampaignUpcomingEvent[]>([]))
+          )
+        )
+      ),
+      { initialValue: [] }
+    );
+  }
+
   private initReadinessNotices(): Signal<readonly AudienceReadinessNotice[]> {
     return computed(() => {
       const warn: AudienceReadinessNotice[] = [];
@@ -3600,7 +3730,7 @@ export class AudienceBuilderTabComponent {
       return;
     }
     if (sentExclusions.length === 0) {
-      this.attachError.set('Select at least one suppression list under Standard suppressions first.');
+      this.attachError.set('Select at least one suppression list under Exclusions first.');
       return;
     }
     const run = this.runGeneration;
@@ -3807,10 +3937,18 @@ export class AudienceBuilderTabComponent {
    */
   private discoverOnArrival(): void {
     const eventUrl = this.eventUrlControl.value.trim();
-    if (eventUrl === '' || this.discoveredEventUrl() !== '' || this.hasDiscovered() || this.hasHandWork()) {
+    if (eventUrl === '' || this.discoveredEventUrl() !== '' || this.hasDiscovered() || (this.hasHandWork() && !this.joinsDraft(eventUrl))) {
       return;
     }
     this.onDiscover(false, true);
+  }
+
+  /**
+   * Whether discovering `eventUrl` now would only add to the draft in progress: the draft was made
+   * from this same page, and nothing has been discovered yet that could belong to another one.
+   */
+  private joinsDraft(eventUrl: string): boolean {
+    return eventUrl !== '' && eventUrl === this.draftedEventUrl() && !this.hasDiscovered() && this.discoveredEventUrl() === '';
   }
 
   /** One summary row: the best name, size and link the tab knows, plus the description when it has arrived. */
@@ -3833,6 +3971,9 @@ export class AudienceBuilderTabComponent {
   private resetEventUrl(url: string): void {
     this.eventUrlControl.reset(url, { emitEvent: false });
     this.eventUrlValue.set(url);
+    // A reset hands the field the brief's own page, or empties it: settled exactly when there is one.
+    this.eventSettled.set(url.trim() !== '');
+    this.pickedEvent.set(null);
   }
 
   /** Whether a brief arriving now is for a different event than the panel's work. See the reset. */
@@ -3895,6 +4036,7 @@ export class AudienceBuilderTabComponent {
     this.listDescriptions.set(new Map());
     this.describeError.set(null);
     this.optInSubscription = null;
+    this.draftDiscovery = null;
     this.optIns.set(AUDIENCE_OPT_IN_LOOKUP_EMPTY);
     this.eventDraftActive.set(false);
     this.draftListId.set(null);
@@ -4043,6 +4185,7 @@ export class AudienceBuilderTabComponent {
     // withdraws them (`reconcileOptInOwnership`).
     this.optIns.set({ ...AUDIENCE_OPT_IN_LOOKUP_EMPTY, status: 'loading', added: carried });
     let result: AudienceDiscoveryResult | null = null;
+    let identity: AudienceDiscoveredEvent | null = null;
     // A failed lookup keeps the opt-ins it carries owned: emptied, removing the kept draft list
     // later would leave them alone in Include. The failed panel never renders `added`.
     const fail = (): void => this.optIns.set({ ...AUDIENCE_OPT_IN_LOOKUP_EMPTY, status: 'failed', added: this.optIns().added });
@@ -4050,8 +4193,14 @@ export class AudienceBuilderTabComponent {
     // stream that errors after its `discovered` event still settles on the result it delivered.
     const settle = (): void => {
       if (!current() || this.optIns().status !== 'loading') return;
-      if (result === null) fail();
-      else this.applyOptIns(result, this.optIns().added);
+      if (result === null) {
+        fail();
+        return;
+      }
+      if (identity !== null) {
+        this.draftDiscovery = { url: eventUrl, identity, result };
+      }
+      this.applyOptIns(result, this.optIns().added);
     };
     this.optInSubscription = this.campaignService
       .discoverAudience(this.projectSlug(), { eventUrl })
@@ -4059,7 +4208,9 @@ export class AudienceBuilderTabComponent {
       .subscribe({
         next: (event: SSEEvent<AudienceDiscoverySSEEventType>) => {
           if (!current()) return;
-          if (event.type === 'discovered') {
+          if (event.type === 'event') {
+            identity = event.data as AudienceDiscoveredEvent;
+          } else if (event.type === 'discovered') {
             result = event.data as AudienceDiscoveryResult;
           } else if (event.type === 'done') {
             settle();
