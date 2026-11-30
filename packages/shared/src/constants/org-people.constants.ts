@@ -240,6 +240,32 @@ export const ORG_SCOPE_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> 
   all: 'Every company related to this one, in every repository.',
 };
 
+/** Tooltip on the organization-scope filter of a family roll-up while the Insights organization is picked. */
+export const ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP = "Counts only each company's LFX Insights page, and only repositories LFX Insights counts. Maintainer roles are not affected.";
+
+/** Tooltip on the organization-scope filter of a family roll-up while All related organizations is picked. */
+export const ORG_SCOPE_ROLL_UP_ALL_TOOLTIP =
+  'Counts every company linked to each company account (subsidiaries, acquisitions and duplicate records), in every repository.';
+
+/** {@link ORG_SCOPE_UNAVAILABLE_NOTE} for a family roll-up none of whose organizations has an Insights organization. */
+export const ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE =
+  'None of these companies has an LFX Insights page with code activity in the past two years; counts include every related company.';
+
+/** {@link ORG_SCOPE_CAPTION_PHRASE} for a family roll-up: the scope applies to each company of the family. */
+export const ORG_SCOPE_ROLL_UP_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> = {
+  insights: "Only each company's LFX Insights page, in repositories LFX Insights counts.",
+  all: 'Every company related to each of these companies, in every repository.',
+};
+
+/**
+ * Under the Insights organization a roll-up company with no Insights organization counts all its related organizations.
+ * Up to this many such companies are named in the note; more get {@link ORG_SCOPE_ROLL_UP_FALLBACK_NOTE}.
+ */
+export const ORG_SCOPE_ROLL_UP_NAMED_NOTE_LIMIT = 3;
+
+/** The roll-up scope note when more than {@link ORG_SCOPE_ROLL_UP_NAMED_NOTE_LIMIT} companies have no Insights organization. */
+export const ORG_SCOPE_ROLL_UP_FALLBACK_NOTE = 'Companies with no LFX Insights page count all their related companies.';
+
 // Trainees tab (LFXV2-1876) — bulk-load + client-side filter pattern.
 
 /** Rows-per-page options of the Trainees table and of its learners-not-on-the-people-list section. */
