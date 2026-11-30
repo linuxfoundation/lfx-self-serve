@@ -3,7 +3,7 @@ title: Vote Results
 description: How to see live and final results, abstentions, ranked questions, comments, and voters for a vote in LFX Self Serve.
 audience: [all]
 product_area: Votes
-tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters]
+tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
 last_updated: 2026-11-26
 intercom_collection: Votes
 ---
@@ -23,6 +23,7 @@ Managers and invited voters also see a **Vote details** card beside the tab cont
 - **Created**, when the vote was created.
 - **Group**, the group the vote belongs to.
 - **Voting method**, for example **Plurality vote**.
+- **Quorum** and **Winning threshold**, on a Majority vote. A rule that isn't set reads **No quorum** or **None (plurality)**.
 - **Close date**, when the vote closes or closed. Hover or focus it to see the full time zone name; screen readers announce the full time zone too.
 - **Time remaining**, on an active vote, for example **Closes in 4 days**.
 - **Ended early**, on a vote that was closed before its deadline, with the early-close date.

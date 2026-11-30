@@ -3,7 +3,7 @@ title: Present, Extend, Clone, and Send a Summary
 description: How to present a vote on screen, extend its deadline, send the results summary, and clone a vote in LFX Self Serve.
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
-tags: [votes, present, extend, clone, summary, qr-code, deadline]
+tags: [votes, present, extend, clone, summary, qr-code, deadline, majority]
 last_updated: 2026-11-26
 intercom_collection: Votes
 ---
@@ -103,7 +103,7 @@ If you try to send before the vote has closed, LFX says the vote hasn't closed y
 
 ## Clone a vote
 
-**Clone** starts a new vote from an existing one, so you don't have to retype the questions. It is available from the menu of active and ended votes, to people with project or foundation access to manage votes, and to people who can edit a group's votes from its **Votes** tab. Ranked-choice and secret-ballot votes can't be cloned yet. See [Create a vote from an existing one](../create-vote/#create-a-vote-from-an-existing-one) for what is copied.
+**Clone** starts a new vote from an existing one, so you don't have to retype the questions. It is available from the menu of active and ended votes, to people with project or foundation access to manage votes, and to people who can edit a group's votes from its **Votes** tab. Ranked-choice and secret-ballot votes can't be cloned yet. A Majority vote is cloned with its quorum and winning threshold. See [Create a vote from an existing one](../create-vote/#create-a-vote-from-an-existing-one) for what is copied.
 
 ## Delete a draft
 
