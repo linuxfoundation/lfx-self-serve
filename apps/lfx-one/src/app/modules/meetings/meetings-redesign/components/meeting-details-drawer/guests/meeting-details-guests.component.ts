@@ -55,6 +55,7 @@ import {
   isMeetingSelfGuestListed,
   isSameOccurrenceId,
   occurrenceIdToSeconds,
+  resolveMeetingOrganizer,
   resortMeetingGuestRows,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
@@ -373,9 +374,12 @@ export class MeetingDetailsGuestsComponent {
           pastId: this.context.pastMeetingId(),
           occurrenceId: this.context.shownRow().occurrenceId,
         };
+        const primary = resolveMeetingOrganizer(meeting);
         const key = [
           meeting.id,
           (meeting.organizers ?? []).join(','),
+          // The owner or creator is badged as organizer too.
+          `${primary?.username ?? ''}:${primary?.email ?? ''}`,
           (meeting.committees ?? []).map((committee) => `${committee.uid}:${committee.name ?? ''}`).join(','),
           isMeetingInviteResponsesEnabled(meeting),
           !!meeting.recurrence,
