@@ -94,11 +94,9 @@ export class MeetingsFiltersComponent implements UiFocusable {
 
   /** Clears the project when it is not a child of the new foundation. */
   protected setFoundation(value: string | null): void {
-    this.filters.update((filters) => ({ ...filters, foundation: value || null }));
-    const project = this.filters().project;
-    if (project && !this.projectOptions().some((option) => option.value === project)) {
-      this.filters.update((filters) => ({ ...filters, project: null }));
-    }
+    const filters = { ...this.filters(), foundation: value || null };
+    if (filters.project && !this.projectRows(filters.foundation).some(({ meeting }) => meeting.project_uid === filters.project)) filters.project = null;
+    this.filters.set(filters);
   }
 
   protected setProject(value: string | null): void {
@@ -142,14 +140,15 @@ export class MeetingsFiltersComponent implements UiFocusable {
   /** Non-foundation projects, only the picked foundation's children when one is picked; foundations too while Foundation is hidden. */
   private initProjectOptions(): Signal<FilterOption<string>[]> {
     return computed(() => {
-      const foundation = this.filters().foundation;
-      const withFoundations = !this.showFoundation();
-      return this.entityOptions(
-        this.rows().filter(
-          ({ meeting }) => (withFoundations || !meeting.is_foundation) && (!foundation || (meeting.parent_project_uid === foundation && !meeting.is_foundation))
-        )
-      );
+      return this.entityOptions(this.projectRows(this.filters().foundation));
     });
+  }
+
+  private projectRows(foundation: string | null): MeetingHomeRow[] {
+    const withFoundations = !this.showFoundation();
+    return this.rows().filter(
+      ({ meeting }) => (withFoundations || !meeting.is_foundation) && (!foundation || (meeting.parent_project_uid === foundation && !meeting.is_foundation))
+    );
   }
 
   private initProjectMatches(): Signal<FilterOption<string>[]> {
