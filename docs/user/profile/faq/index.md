@@ -4,7 +4,7 @@ description: Frequently asked questions about your personal profile and public p
 audience: [all]
 product_area: Profile
 tags: [profile, faq, about-me, photo, public-profile, visibility, lfid, username, linux foundation id, search]
-last_updated: 2026-11-16
+last_updated: 2026-11-30
 intercom_collection: Profile
 ---
 
@@ -32,7 +32,7 @@ Yes — **About Me** can hold up to **2,000 characters**. A live counter under t
 
 ## How do I make my profile public and control what it shows?
 
-Your profile is private by default. Open [**Profile & Account**](/profile), select **Public profile settings** in the profile panel, and switch **Profile visibility** to **Public**. From there you can toggle which sections appear (contributions, badges, certifications, About Me, and more). Changes save automatically. See [Public profile settings](../public-profile-settings/) and [Your public profile](../public-profile/).
+Your profile is private by default. Open [**Profile & Account**](/profile), select **Public profile settings** in the profile panel, and switch **Profile visibility** to **Public**. From there you can toggle which sections appear (contributions, badges, About Me, and more). Changes save automatically. See [Public profile settings](../public-profile-settings/) and [Your public profile](../public-profile/).
 
 ## Do I need a public profile to see my own contributions?
 

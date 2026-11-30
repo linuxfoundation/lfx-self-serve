@@ -45,12 +45,13 @@ describe('resolveSsrFlags', () => {
     '/project/meetings/create',
     '/org/meetings',
     '/projects/synthetic-project/groups',
+    '/u/ada-lovelace',
   ])('skips %s', async (path) => {
     expect(await resolveSsrFlags(request(path), user)).toEqual({});
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 
-  it.each(['/profile', '/profile/identities?success=profile_token_obtained', '/account', '/account/password', '/u/ada-lovelace'])(
+  it.each(['/profile', '/profile/identities?success=profile_token_obtained', '/account', '/account/password'])(
     'evaluates the profile redesign flag for %s with the browser context',
     async (path) => {
       const req = request(path);
@@ -60,7 +61,8 @@ describe('resolveSsrFlags', () => {
     }
   );
 
-  it.each(['/account/identities', '/u/ada-lovelace'])('leaves the profile redesign off for a signed-out render of %s without asking', async (path) => {
+  it('leaves the profile redesign off for a signed-out render of /account/identities without asking', async () => {
+    const path = '/account/identities';
     expect(await resolveSsrFlags(request(path), null)).toEqual({ profileRedesign: false });
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
