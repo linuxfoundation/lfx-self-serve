@@ -285,8 +285,28 @@ describe('OrgContributionsService — binds', () => {
       expect(call.sql).not.toContain(COMMITS_TABLE);
     }
     expect(kpiCall().binds).toEqual([ACCOUNT, 'cncf', 'cncf', 'm-1', '%api%']);
-    // The lifetime first-activity CTE takes its own account bind.
-    expect(repoCall().binds).toEqual([ACCOUNT, ACCOUNT, 'cncf', 'cncf', 'm-1', '%api%']);
+    // The lifetime first contribution is the warehouse's column, so the account is bound once.
+    expect(repoCall().binds).toEqual([ACCOUNT, 'cncf', 'cncf', 'm-1', '%api%']);
+  });
+
+  it('counts projects by the warehouse project key and reads the first contribution from its lifetime column, on code activity', async () => {
+    await service.getContributions(ACCOUNT, query({ metric: 'code' }));
+
+    expect(kpiCall().sql).toContain('COUNT(DISTINCT project_key) AS projects');
+    expect(kpiCall().sql).not.toContain('COALESCE(project_id');
+    expect(repoCall().sql).toContain('org_repo_first_non_team_code_contribution_date AS first_commit_ts');
+    expect(repoCall().sql).not.toContain('MIN(activity_date)');
+
+    execute.mockClear();
+    await service.getContributions(ACCOUNT, query({ metric: 'code', teamMembers: 'include' }));
+    expect(repoCall().sql).toContain('org_repo_first_code_contribution_date AS first_commit_ts');
+  });
+
+  it('counts projects by the warehouse project key on commits too', async () => {
+    await service.getContributions(ACCOUNT, query({ metric: 'commits' }));
+
+    expect(kpiCall().sql).toContain('COUNT(DISTINCT project_key) AS projects');
+    expect(kpiCall().sql).not.toContain('COALESCE(project_id');
   });
 });
 
@@ -305,10 +325,9 @@ describe('OrgContributionsService — exact project and foundation filters', () 
   );
 
   it.each([
-    // The code metric's lifetime first-activity CTE takes its own account bind; the commits metric reads lf-dbt's
-    // lifetime first commit column, so it binds the account once.
+    // Both metrics read lf-dbt's lifetime first commit or contribution column, so each binds the account once.
     ['commits', [ACCOUNT]],
-    ['code', [ACCOUNT, ACCOUNT]],
+    ['code', [ACCOUNT]],
   ] as const)(
     'adds foundation_id = ? to every data read and the employee options, bound before the project, employee and search binds (metric=%s)',
     async (metric, repoAccountBinds) => {
@@ -434,7 +453,7 @@ describe('OrgContributionsService — team members', () => {
     await service.getContributions(ACCOUNT, query({ metric: 'commits', projectScope: 'lf', commitScope: 'merged' }));
 
     const { sql, binds } = repoCall();
-    expect(sql).toContain('MIN(ORG_REPO_FIRST_NON_TEAM_COMMIT_TS) AS first_commit_ts');
+    expect(sql).toContain('ORG_REPO_FIRST_NON_TEAM_COMMIT_TS AS first_commit_ts');
     expect(sql).not.toContain('org_repo_first_commit_ts');
     expect(sql).not.toContain('repo_first');
     expect(binds[0]).toBe(ACCOUNT);
@@ -444,7 +463,7 @@ describe('OrgContributionsService — team members', () => {
   it("keeps the warehouse's lifetime first commit under include", async () => {
     await service.getContributions(ACCOUNT, query({ metric: 'commits', teamMembers: 'include' }));
 
-    expect(repoCall().sql).toContain('MIN(org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoCall().sql).toContain('org_repo_first_commit_ts AS first_commit_ts');
     expect(repoCall().sql).not.toContain('FIRST_NON_TEAM');
   });
 
@@ -465,7 +484,7 @@ describe('OrgContributionsService — team members', () => {
     // Only the First Commit falls back: team members stay out of the counts, so the counts note stays off.
     expect(response.teamMembersUnavailable).toBeUndefined();
     const repoReads = execute.mock.calls.filter(([sql]) => String(sql).includes('first_commit_ts'));
-    expect(repoReads.at(-1)?.[0]).toContain('MIN(org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoReads.at(-1)?.[0]).toContain('org_repo_first_commit_ts AS first_commit_ts');
     expect(repoReads.at(-1)?.[0]).toContain('NOT COALESCE(is_cdp_team_member, FALSE)');
     // The payload the service built is flagged, so `storable` keeps it out of the cache.
     const raw = await (withOrgCache.mock.results[0].value as Promise<{ firstCommitUnavailable?: true }>);
@@ -590,11 +609,22 @@ describe('OrgContributionsService — organization scope', () => {
     grantInsights();
 
     await service.getContributions(ACCOUNT, query({ metric: 'commits', orgScope: 'insights' }));
-    expect(repoCall().sql).toContain('MIN(INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS) AS first_commit_ts');
+    expect(repoCall().sql).toContain('INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS AS first_commit_ts');
 
     execute.mockClear();
     await service.getContributions(ACCOUNT, query({ metric: 'commits', teamMembers: 'include', orgScope: 'insights' }));
-    expect(repoCall().sql).toContain('MIN(insights_org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoCall().sql).toContain('insights_org_repo_first_commit_ts AS first_commit_ts');
+  });
+
+  it("reads the first contribution's insights_ twin under insights, with and without team members", async () => {
+    grantInsights();
+
+    await service.getContributions(ACCOUNT, query({ metric: 'code', orgScope: 'insights' }));
+    expect(repoCall().sql).toContain('insights_org_repo_first_non_team_code_contribution_date AS first_commit_ts');
+
+    execute.mockClear();
+    await service.getContributions(ACCOUNT, query({ metric: 'code', teamMembers: 'include', orgScope: 'insights' }));
+    expect(repoCall().sql).toContain('insights_org_repo_first_code_contribution_date AS first_commit_ts');
   });
 
   it('falls back to the inclusive insights_ first commit while the Insights non-team twin is not built yet', async () => {
@@ -610,7 +640,7 @@ describe('OrgContributionsService — organization scope', () => {
     await service.getContributions(ACCOUNT, query({ metric: 'commits', orgScope: 'insights' }));
 
     const repoReads = execute.mock.calls.filter(([sql]) => String(sql).includes('first_commit_ts'));
-    expect(repoReads.at(-1)?.[0]).toContain('MIN(insights_org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoReads.at(-1)?.[0]).toContain('insights_org_repo_first_commit_ts AS first_commit_ts');
   });
 
   it('sums and gates on the Insights-scoped code activities under insights; the feed keeps Insights-scoped commits', async () => {
@@ -618,16 +648,15 @@ describe('OrgContributionsService — organization scope', () => {
 
     await service.getContributions(ACCOUNT, query({ metric: 'code', orgScope: 'insights' }));
 
-    expect(kpiCall().sql).toContain('COALESCE(SUM(insights_code_activities), 0) AS COMMITS');
-    for (const call of [repoCall(), projectOptionCall(), employeeOptionCall()]) {
-      expect(call.sql).toContain('SUM(insights_code_activities) AS commits');
+    // Each read takes the Insights-scoped count under the all-organizations name, then sums that.
+    for (const call of [kpiCall(), repoCall(), projectOptionCall(), employeeOptionCall()]) {
+      expect(call.sql).toContain('insights_code_activities AS code_activities');
+      expect(call.sql).not.toMatch(/[^_]code_activities AS code_activities/);
     }
+    expect(kpiCall().sql).toContain('COALESCE(SUM(code_activities), 0) FROM served) AS COMMITS');
     for (const call of [kpiCall(), repoCall(), foundationOptionCall(), projectOptionCall(), employeeOptionCall()]) {
       expect(call.sql).toContain('AND insights_code_activities > 0');
-      expect(call.sql).not.toMatch(/SUM\(code_activities\)/);
     }
-    // The lifetime first-activity CTE counts only Insights-scoped repositories too.
-    expect(repoCall().sql.match(/AND insights_code_activities > 0/g)?.length).toBeGreaterThanOrEqual(2);
     expect(feedCall().sql).toContain('AND COALESCE(is_insights_scope, FALSE)');
     for (const { binds, sql } of calls()) {
       expect(binds).toHaveLength((sql.match(/\?/g) ?? []).length);

@@ -34,6 +34,9 @@ export const CONTRIBUTIONS_PROJECT_SCOPE_PHRASE: Readonly<Record<OrgProjectScope
   non_lf: ' outside LF projects',
 };
 
+/** Roll-up only: narrows the Code Contributions and organization scope reads to one organization of the family. */
+export const ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM = 'company';
+
 /** Server-accepted page-size ceiling (clamps the `size` query param; not exposed in the table footer). */
 export const CONTRIBUTIONS_MAX_PAGE_SIZE = 100;
 
