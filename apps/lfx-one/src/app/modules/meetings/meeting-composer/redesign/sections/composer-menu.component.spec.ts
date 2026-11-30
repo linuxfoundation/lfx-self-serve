@@ -9,15 +9,9 @@ import { ComposerMenuItemDirective } from './composer-menu-item.directive';
 import { ComposerMenuComponent } from './composer-menu.component';
 
 @Component({
+  selector: 'lfx-composer-menu-test-host',
   imports: [ComposerMenuComponent, ComposerMenuItemDirective],
-  template: `
-    <span #anchor><button type="button" data-testid="trigger" (click)="menu.toggle()">Open</button></span>
-    <lfx-composer-menu #menu [origin]="anchor" [(open)]="open" ariaLabel="Things" [closeOnPick]="closeOnPick()">
-      @for (item of items(); track item) {
-        <button lfxComposerMenuItem [disabled]="item === 'off'" [attr.data-testid]="'item-' + item" (click)="picked.set(item)">{{ item }}</button>
-      }
-    </lfx-composer-menu>
-  `,
+  templateUrl: './composer-menu.component.spec.html',
 })
 class MenuHostComponent {
   public readonly open = signal(false);
