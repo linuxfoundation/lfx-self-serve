@@ -720,10 +720,40 @@ describe('OrgContributionsService — family roll-up reads', () => {
 
     const [first, reordered, wider, narrowed] = contributionsKeys();
     expect(first[0]).toBe(ROLL_UP_KEY);
-    expect(first[1]).toMatch(/^contributions-family:v1:[0-9a-f]{64}:family:[0-9a-f]{64}$/);
+    expect(first[1]).toMatch(/^contributions-family:v1:[0-9a-f]{64}:family:[0-9a-f]{64}:insights:[0-9a-f]{64}$/);
     expect(reordered).toEqual(first);
     expect(wider[1]).not.toBe(first[1]);
     expect(narrowed[1]).not.toBe(first[1]);
+  });
+
+  it('keys an insights entry apart when a company gains or loses its Insights organization', async () => {
+    withInsightsOrgs(ACCOUNT);
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ orgScope: 'insights' }));
+    withInsightsOrgs(ACCOUNT, SIBLING);
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ orgScope: 'insights' }));
+
+    const [before, after] = contributionsKeys();
+    expect(after[1]).not.toBe(before[1]);
+  });
+
+  it.each([
+    ['all-organizations', /(?<!INSIGHTS_)ORG_REPO_FIRST_NON_TEAM_COMMIT_TS/, 'ORG_REPO_FIRST_NON_TEAM_COMMIT_TS'],
+    ['Insights', /INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS/, 'INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS'],
+  ])('falls back to the inclusive first commit when a mixed-scope family meets a missing %s non-team column', async (_name, column, identifier) => {
+    const missing = Object.assign(new Error(`SQL compilation error:\ninvalid identifier '${identifier}'`), { code: '000904' });
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_LENS_ACCOUNT_CONTEXT')) {
+        return { rows: [{ ACCOUNT_ID: ACCOUNT, CDEV_ORG_ID: `cdev-${ACCOUNT}`, CDEV_ORG_NAME: 'Insights org', RELATED_ORG_COUNT: 2, HAS_INSIGHTS_ORG: true }] };
+      }
+      if (column.test(sql)) throw missing;
+      return { rows: [] };
+    });
+
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'commits', orgScope: 'insights' }));
+
+    const repoReads = execute.mock.calls.filter(([sql]) => String(sql).includes('first_commit_ts'));
+    expect(repoReads.at(-1)?.[0]).toContain('insights_org_repo_first_commit_ts AS first_commit_ts');
+    expect(repoReads.at(-1)?.[0]).not.toContain('NON_TEAM');
   });
 
   it('binds every served account, and leaves the single-organization key and binds as they were', async () => {

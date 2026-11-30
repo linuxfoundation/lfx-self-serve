@@ -183,7 +183,7 @@ export class OrgLensContributionsController {
     const rollUp = await resolveOrgLensRollUp(req, rollUpKey, operation);
     const company = getStrictStringQueryParam(req, ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM, operation);
     if (company !== undefined && !rollUp.members.some((member) => member.accountId === company)) {
-      throw ServiceValidationError.forField(ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM, 'company must be an organization in this roll-up', { operation });
+      throw ServiceValidationError.forField(ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM, "company must be one of this roll-up's companies", { operation });
     }
     return this.service.familyScope(rollUp, company);
   }

@@ -137,11 +137,11 @@ export class OrgContributionsService {
     logger.debug(req, 'get_org_lens_contributions', 'Reading family code contributions', { roll_up_key: scope.rollUpKey, members: scope.members.length });
     const accounts = accountIdsOf(scope.members);
     const groups = groupAccountsByOrgScope(query.orgScope, await readOrgLensFamilyOrgScopes(this.snowflakeService, scope.rollUpKey, accounts));
+    const insightsAccounts = groups.find((group) => group.scope === 'insights')?.accounts ?? [];
 
-    // Keyed by the roll-up and the exact account set it counts, so callers who read different organizations never share one.
     const raw = await withOrgCache(
       scope.rollUpKey,
-      `contributions-family:v1:${contributionsSignature(query)}:family:${orgLensAccountSetSignature(accounts)}`,
+      `contributions-family:v1:${contributionsSignature(query)}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       () => this.readContributionsRaw(groups, query, false, accounts),
       isContributionsRaw,
@@ -306,7 +306,7 @@ export class OrgContributionsService {
           expectInvalidIdentifier: [ORG_CDP_TEAM_MEMBER_COLUMN, ...nonTeamFirstCommitColumns],
         });
       },
-      nonTeamFirstCommitColumns[0]
+      nonTeamFirstCommitColumns
     );
     return { rows: result.value.rows, firstCommitUnavailable: result.teamMembersUnavailable };
   }
