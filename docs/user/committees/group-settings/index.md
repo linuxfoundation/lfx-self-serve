@@ -77,6 +77,8 @@ Toggle each feature, then **Save Changes**:
 
 With **Business Email Required** or **Enable Voting** on, members who join must give a company name and website.
 
+Turning on **Business Email Required** or **Enable Voting** doesn't remove existing members who don't meet the new rule. When you select **Save Changes**, a dialog tells you how many current members are missing a member company or, with voting, a voting status. Select **Save Anyway** to save, then update those members from the **Members** tab (see [Members that need attention](../manage-committees/#members-that-need-attention)). If you're also changing the group type, both notices appear in the same confirmation.
+
 ## Delete a group
 
 The **Danger Zone** at the bottom of the tab holds **Delete Group**.

@@ -63,6 +63,16 @@ To sort the roster, select a column header: **Name**, **Email**, **Company**, **
 
 The Members tab loads the complete roster before enabling **Add Member** and **Import Members**. If loading fails, a persistent error offers **Retry**, and those actions stay unavailable instead of treating a partial or failed load as an empty group. A successful empty roster still offers **Add the first member**. If Retry repeatedly reaches the safe loading limit for a very large group, contact support. The separate **Invite Someone** flow for members whose roster is hidden is unchanged.
 
+### Members that need attention
+
+Some members' details don't meet the group's rules, for example a member with no member company on a group that has **Business Email Required** or **Enable Voting** on. Managers see these members flagged on the Members tab:
+
+- Each flagged member has a warning tag under their name: **Member company missing**, **Company isn't a member company**, or **Voting status not set**.
+- A filter next to the role, voting status and company filters shows only flagged members (**Needs attention**) or only members with one kind of problem.
+- The group's page shows a banner with the number of members that need attention. **Show members** opens the Members tab with the **Needs attention** filter applied.
+
+To fix a member, open **Edit** from their actions menu. The dialog lists the member's problems as soon as it opens and highlights the fields to change, such as **Company** or **Voting Status**. Search for and select their member company. If it isn't listed, you can add it with its website, but the member stays flagged until the company is set up as a member company — contact LF support to arrange that. A tag clears once the member's details meet the group's rules, which can take a moment after you save.
+
 ### Pending invitations
 
 When a group has invitations waiting, managers see a **Pending** tab next to **All** on the Members tab, with a count. It lists each pending invitation. Use the invitation's actions menu to revoke it; you confirm in the **Revoke Invitation** dialog. Each invitation shows when it expires, or **No expiration** for an older invitation that never expires, which can be revoked but not resent. Once it has expired it is tagged **Invitation expired**, and its actions menu offers **Resend invitation**, which sends the person a new invitation with a fresh expiry and keeps the role and company from the original.
