@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { NgClass } from '@angular/common';
 import { Component, computed, type Signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MEETING_START_TIME_SLOTS } from '@lfx-one/shared/constants';
@@ -30,6 +31,7 @@ import { ComposerDateScheduleComponent } from '../../sections/composer-date-sche
 @Component({
   selector: 'lfx-composer-date-schedule-redesign',
   imports: [
+    NgClass,
     ReactiveFormsModule,
     UiCalendarComponent,
     UiComboboxComponent,
@@ -52,6 +54,12 @@ export class ComposerDateScheduleRedesignComponent extends ComposerDateScheduleC
     const date = this.startDate();
     return date ? date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
   });
+  /** The select's ring recipe: danger halo while invalid, accent halo on focus or while the calendar is open. */
+  protected readonly startDateTriggerRing: Signal<string> = computed(() =>
+    this.startDateRequiredError()
+      ? 'shadow-[0_0_0_1px_theme(colors.ui.danger.700),0_0_0_4px_theme(colors.ui.danger.200)]'
+      : 'edge-control hover:edge-control-hover focus-visible:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] aria-expanded:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)]'
+  );
   protected readonly isDateDisabled: Signal<(date: Date) => boolean> = computed(() => {
     const min = this.minDate();
     return (date: Date) => date < min;

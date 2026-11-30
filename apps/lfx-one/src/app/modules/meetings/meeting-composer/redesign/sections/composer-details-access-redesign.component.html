@@ -60,17 +60,29 @@
   }
 
   @if (showAccess()) {
-    <lfx-ui-choicebox-group label="Visibility" [columns]="2" name="composer-visibility" formControlName="visibility" data-testid="composer-visibility-group">
+    <!-- Design: the tiles stack below 640px. -->
+    <lfx-ui-choicebox-group
+      class="max-[640px]:[&_fieldset>div]:grid-cols-1"
+      label="Visibility"
+      [columns]="2"
+      name="composer-visibility"
+      formControlName="visibility"
+      data-testid="composer-visibility-group">
       @for (option of visibilityOptions; track option.value) {
         <lfx-ui-choicebox
           [value]="option.value"
           [label]="option.label"
           [description]="option.info.description"
+          [icon]="visibilityIcons[option.value].icon"
+          [checkedIcon]="visibilityIcons[option.value].checkedIcon"
+          [iconTone]="visibilityIcons[option.value].tone"
+          controlPosition="end"
           [attr.data-testid]="'composer-visibility-' + option.value" />
       }
     </lfx-ui-choicebox-group>
 
     <lfx-ui-choicebox-group
+      class="max-[640px]:[&_fieldset>div]:grid-cols-1"
       label="Join restriction"
       [columns]="2"
       name="composer-restricted"
@@ -82,6 +94,10 @@
           [value]="'' + option.value"
           [label]="option.label"
           [description]="option.info.description"
+          [icon]="joinIcons['' + option.value].icon"
+          [checkedIcon]="joinIcons['' + option.value].checkedIcon"
+          [iconTone]="joinIcons['' + option.value].tone"
+          controlPosition="end"
           [attr.data-testid]="'composer-restricted-' + option.value" />
       }
     </lfx-ui-choicebox-group>

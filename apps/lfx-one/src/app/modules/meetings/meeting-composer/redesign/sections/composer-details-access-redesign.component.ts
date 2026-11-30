@@ -5,7 +5,7 @@ import { NgClass } from '@angular/common';
 import { Component, computed, inject, signal, type Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { MEETING_TITLE_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { MEETING_COMPOSER_JOIN_ICONS, MEETING_COMPOSER_VISIBILITY_ICONS, MEETING_TITLE_MAX_LENGTH } from '@lfx-one/shared/constants';
 import type { UserSearchResult } from '@lfx-one/shared/interfaces';
 import { rankUserSearchResults } from '@lfx-one/shared/utils';
 import { FullNamePipe } from '@pipes/full-name.pipe';
@@ -52,6 +52,8 @@ export class ComposerDetailsAccessRedesignComponent extends ComposerDetailsAcces
   private readonly composerForm = inject(MeetingComposerFormService);
 
   protected readonly isEditMode = this.composerForm.isEditMode;
+  protected readonly visibilityIcons = MEETING_COMPOSER_VISIBILITY_ICONS;
+  protected readonly joinIcons = MEETING_COMPOSER_JOIN_ICONS;
   protected readonly organizerQuery = signal('');
   /** True while the organizer chip gives way to the search box without changing who is stored. */
   protected readonly organizerSearching = signal(false);

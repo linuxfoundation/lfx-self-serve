@@ -119,4 +119,32 @@ describe('ComposerPlatformFeaturesRedesignComponent', () => {
 
     expect(fixture.componentInstance['artifactVisibilityLabel']()).toBe('Who can access summaries');
   });
+
+  it('fills an on feature tile with its colour and a solid icon, and keeps an off one neutral', async () => {
+    await render();
+    const icon = (key: string): HTMLElement => query(`composer-feature-icon-${key}`)!;
+
+    expect(icon('recording_enabled').className).toContain('bg-blue-500');
+    expect(icon('zoom_ai_enabled').className).toContain('bg-emerald-500');
+    expect(icon('zoom_ai_enabled').querySelector('i')?.classList.value.split(' ').sort()).toEqual(['fa-solid', 'fa-sparkles'].sort());
+    expect(icon('auto_email_reminder_enabled').className).toContain('bg-gray-50');
+    expect(icon('auto_email_reminder_enabled').querySelector('i')?.classList.value.split(' ').sort()).toEqual(['fa-light', 'fa-bell'].sort());
+
+    formService.form().get('transcript_enabled')?.setValue(true);
+    fixture.detectChanges();
+    expect(icon('transcript_enabled').className).toContain('bg-violet-500');
+  });
+
+  it('offers the platform as a dropdown too, with coming-soon platforms disabled', async () => {
+    await render();
+
+    expect(query('composer-platform-select')?.className).toContain('min-[641px]:hidden');
+    expect(query('composer-platform-chips')?.className).toContain('max-[640px]:hidden');
+
+    query('composer-platform-select')?.querySelector<HTMLElement>('[data-testid="ui-select-trigger"]')?.click();
+    await fixture.whenStable();
+    const option = (value: string): Element | null => document.querySelector(`[data-testid="composer-platform-option-${value}"]`);
+    expect(option('Microsoft Teams')?.getAttribute('aria-disabled')).toBe('true');
+    expect(option('Zoom')?.getAttribute('aria-disabled')).toBeNull();
+  });
 });

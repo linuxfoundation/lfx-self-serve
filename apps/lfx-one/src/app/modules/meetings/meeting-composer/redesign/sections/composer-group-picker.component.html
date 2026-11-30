@@ -86,56 +86,6 @@
                 <span class="break-words text-[12px] leading-[16px] text-gray-500">{{ row.meta }}</span>
               }
             </span>
-            @if (row.voting || isPublicVisibility()) {
-              <ng-template #groupMenu>
-                <div class="flex flex-col gap-[16px]" [attr.data-testid]="'composer-group-menu-' + row.uid">
-                  @if (row.voting) {
-                    <div class="flex flex-col gap-[8px]" role="group" aria-labelledby="composer-group-voting-label">
-                      <div class="flex flex-col gap-[2px]">
-                        <span id="composer-group-voting-label" class="text-[13px] font-medium leading-[18px] text-gray-900"
-                          >Invite members with voting status</span
-                        >
-                        <span class="text-[12px] leading-[16px] text-gray-500">Everyone in the {{ committeeLabelSingularLower }} when none are picked.</span>
-                      </div>
-                      @for (status of votingStatusRows(); track status.value) {
-                        <lfx-ui-checkbox
-                          [label]="status.label"
-                          [checked]="status.checked"
-                          (checkedChange)="onVotingStatusChange(status.value, $event)"
-                          [attr.data-testid]="'composer-group-voting-' + status.value" />
-                      }
-                      @if (votingGroupCount() > 1) {
-                        <span class="text-[12px] leading-[16px] text-gray-500" data-testid="composer-group-voting-shared">
-                          Applies to every voting {{ committeeLabelSingularLower }} on this meeting.
-                        </span>
-                      }
-                    </div>
-                  }
-                  @if (isPublicVisibility()) {
-                    <lfx-ui-select
-                      [label]="'Registration on ' + committeeLabelSingularLower + ' removal'"
-                      [hint]="'Applies to every ' + committeeLabelSingularLower + ' on this meeting.'"
-                      [formControl]="cancelOnRemovalControl()"
-                      data-testid="cancel-on-committee-removal-select">
-                      @for (option of cancelOnCommitteeRemovalOptions; track option.value) {
-                        <lfx-ui-option [value]="option.value" [label]="option.label" />
-                      }
-                    </lfx-ui-select>
-                  }
-                </div>
-              </ng-template>
-              <lfx-ui-button
-                variant="tertiary"
-                size="tiny"
-                icon="fa-light fa-ellipsis"
-                iconOnly
-                [ariaLabel]="row.name + ' settings'"
-                [popover]="groupMenu"
-                [popoverLabel]="row.name + ' settings'"
-                [popoverWidth]="280"
-                popoverAlign="end"
-                [attr.data-testid]="'composer-group-menu-button-' + row.uid" />
-            }
             @if (committeeContext()) {
               <span class="flex-none text-[12px] text-gray-400" data-testid="meeting-committee-locked"
                 ><i class="fa-light fa-lock" aria-hidden="true"></i><span class="sr-only">Fixed for this meeting</span></span
@@ -153,6 +103,50 @@
           </li>
         }
       </ul>
+    }
+
+    @if (showVotingFilter()) {
+      <div class="flex flex-col gap-[8px]" data-testid="composer-group-voting">
+        <span class="flex items-center gap-[6px] text-[14px] font-medium leading-[20px] text-gray-900">
+          Voting status selection
+          <i
+            class="fa-light fa-circle-info cursor-help text-[13px] text-gray-400"
+            tabindex="0"
+            [attr.aria-label]="votingTooltip"
+            [lfxUiTooltip]="votingTooltip"></i>
+        </span>
+        <lfx-ui-multi-select
+          label="Voting statuses"
+          selectAllLabel="Select all"
+          [formControl]="votingStatusesControl"
+          data-testid="composer-group-voting-select">
+          @for (status of votingStatusOptions; track status.value) {
+            <lfx-ui-option [value]="status.value" [label]="status.label" [attr.data-testid]="'composer-group-voting-' + status.value" />
+          }
+        </lfx-ui-multi-select>
+        <p class="m-0 text-[12px] leading-[16px] text-gray-500" data-testid="composer-group-voting-hint">{{ votingHint() }}</p>
+      </div>
+    }
+
+    @if (isPublicVisibility() && selectedRows().length > 0) {
+      <div class="flex flex-col gap-[12px]" data-testid="composer-group-removal">
+        <div class="flex flex-col gap-[2px]">
+          <span id="composer-group-removal-label" class="text-[14px] font-medium leading-[20px] text-gray-900"
+            >Registration on {{ committeeLabelSingularLower }} removal</span
+          >
+          <p class="m-0 text-[12px] leading-[16px] text-gray-500">
+            Whether removing someone from a linked {{ committeeLabelSingularLower }} also cancels their registration on this meeting
+          </p>
+        </div>
+        <lfx-ui-radio-group
+          [ariaLabel]="'Registration on ' + committeeLabelSingularLower + ' removal'"
+          [formControl]="cancelOnRemovalControl()"
+          data-testid="cancel-on-committee-removal-radios">
+          @for (option of cancelOnCommitteeRemovalOptions; track option.value) {
+            <lfx-ui-radio [value]="option.value" [label]="option.label" [attr.data-testid]="'cancel-on-committee-removal-' + option.value" />
+          }
+        </lfx-ui-radio-group>
+      </div>
     }
   }
 </div>

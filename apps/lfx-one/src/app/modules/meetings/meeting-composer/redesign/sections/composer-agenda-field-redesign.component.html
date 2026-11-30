@@ -65,9 +65,9 @@
     </div>
   </ng-template>
 
-  <!-- Design: the agenda box opens at 168px. -->
+  <!-- Design: the agenda box opens at 168px, with a lighter placeholder than other fields. -->
   <lfx-ui-textarea
-    class="[&_textarea]:min-h-[168px]"
+    class="[&_textarea]:min-h-[168px] [&_textarea::placeholder]:text-gray-400"
     formControlName="description"
     ariaLabel="Agenda"
     placeholder="Outline topics, owners and time for each item…"
