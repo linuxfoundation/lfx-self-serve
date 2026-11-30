@@ -3,7 +3,13 @@
 
 import { Component, computed, inject, type Signal } from '@angular/core';
 import { FormArray } from '@angular/forms';
-import { MEETING_COMPOSER_FEATURE_LABELS, MEETING_FEATURE_BY_KEY, MEETING_PLATFORMS, MEETING_TYPE_OPTIONS } from '@lfx-one/shared/constants';
+import {
+  MEETING_COMPOSER_FEATURE_ICONS,
+  MEETING_COMPOSER_FEATURE_LABELS,
+  MEETING_FEATURE_BY_KEY,
+  MEETING_PLATFORMS,
+  MEETING_TYPE_OPTIONS,
+} from '@lfx-one/shared/constants';
 import { MeetingVisibility } from '@lfx-one/shared/enums';
 import type { MeetingComposerPreviewOrganizer, MeetingComposerPreviewRow, MeetingRegistrantWithState, UiAvatarItem } from '@lfx-one/shared/interfaces';
 import {
@@ -108,7 +114,7 @@ export class MeetingComposerModalPreviewComponent {
           const control = form.get(key);
           return !!control?.enabled && control.value === true;
         })
-        .map((key) => ({ label: MEETING_COMPOSER_FEATURE_LABELS[key], icon: MEETING_FEATURE_BY_KEY[key].icon }));
+        .map((key) => ({ label: MEETING_COMPOSER_FEATURE_LABELS[key], icon: MEETING_COMPOSER_FEATURE_ICONS[key] ?? MEETING_FEATURE_BY_KEY[key].icon }));
     });
   }
 

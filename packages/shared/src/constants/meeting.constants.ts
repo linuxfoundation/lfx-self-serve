@@ -163,6 +163,11 @@ export const MEETING_COMPOSER_FEATURE_LABELS: Record<keyof typeof MEETING_FEATUR
   auto_email_reminder_enabled: 'Send reminder email to participants',
 };
 
+/** Icons the redesigned composer shows in place of {@link MEETING_FEATURE_BY_KEY}'s, keyed the same way. */
+export const MEETING_COMPOSER_FEATURE_ICONS: Partial<Record<keyof typeof MEETING_FEATURE_BY_KEY, string>> = {
+  zoom_ai_enabled: 'fa-light fa-sparkles',
+};
+
 /**
  * Artifact visibility control options
  * @description Defines who can access meeting artifacts (recordings, transcripts, AI summaries)

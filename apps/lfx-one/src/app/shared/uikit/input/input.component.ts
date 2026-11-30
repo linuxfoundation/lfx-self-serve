@@ -177,7 +177,7 @@ export class UiInputComponent implements ControlValueAccessor {
       const left = this.hasPrefix() && !this.affixStyled() ? 'pl-0' : '';
       const right = this.hasSuffix() && !this.affixStyled() ? 'pr-0' : '';
       const text = this.size() === 'tiny' ? 'label-12' : 'label-14';
-      return `min-w-0 flex-1 bg-transparent outline-none text-ui-neutral-900 placeholder:text-ui-neutral-500 disabled:cursor-not-allowed disabled:text-ui-neutral-500 ${text} ${pad} ${left} ${right}`;
+      return `min-w-0 flex-1 bg-transparent outline-none text-ui-neutral-900 placeholder:text-ui-neutral-400 disabled:cursor-not-allowed disabled:text-ui-neutral-500 ${text} ${pad} ${left} ${right}`;
     });
   }
 

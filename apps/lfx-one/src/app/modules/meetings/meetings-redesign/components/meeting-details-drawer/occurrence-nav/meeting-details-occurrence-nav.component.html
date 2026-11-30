@@ -22,7 +22,7 @@
       popoverPadding="none"
       popoverAlign="center"
       [popover]="menu"
-      [popoverWidth]="380"
+      [popoverWidth]="menuWidth"
       (click)="menuTab.set(null)"
       data-testid="meeting-details-occurrence-menu-button">
       Occurrence {{ index() + 1 }} of {{ timeline().length }}
