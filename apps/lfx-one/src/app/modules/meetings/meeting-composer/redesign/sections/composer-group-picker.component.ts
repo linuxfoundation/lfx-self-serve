@@ -6,6 +6,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import type { ComposerGroupRow } from '@lfx-one/shared/interfaces';
 import { composerGroupIcon, composerGroupMeta } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiRadioGroupComponent } from '@shared/uikit/radio/radio-group.component';
@@ -14,6 +15,7 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
 import { MeetingCommitteeManagerComponent } from '../../../components/meeting-committee-manager/meeting-committee-manager.component';
+import { ComposerGroupMenuComponent } from './composer-group-menu.component';
 
 /**
  * Groups picker of the redesigned composer's Invite guests section: the committee manager's state and member sync, in the new layout.
@@ -23,8 +25,10 @@ import { MeetingCommitteeManagerComponent } from '../../../components/meeting-co
 @Component({
   selector: 'lfx-composer-group-picker',
   imports: [
+    ComposerGroupMenuComponent,
     ReactiveFormsModule,
     UiButtonComponent,
+    UiEmptyStateComponent,
     UiMultiSelectComponent,
     UiNoteComponent,
     UiOptionComponent,
@@ -66,7 +70,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
     }
   }
 
-  /** Removes a picked group; from the keyboard, focus moves to the next group's remove button, or Add group when none remain. */
+  /** Removes a picked group; from the keyboard, focus moves to the next group's remove button, or the empty state's Add group when none remain. */
   protected onRemoveCommittee(uid: string, index: number, event: MouseEvent): void {
     this.removeCommittee(uid);
 
@@ -80,8 +84,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
         const element = this.host.nativeElement;
         const removeButtons = element.querySelectorAll<HTMLElement>('[data-testid^="meeting-committee-chip-remove-"] button');
         const target =
-          removeButtons[Math.min(index, removeButtons.length - 1)] ??
-          element.closest('[data-testid="composer-guests"]')?.querySelector<HTMLElement>('[data-testid="composer-group-add"] button');
+          removeButtons[Math.min(index, removeButtons.length - 1)] ?? element.querySelector<HTMLElement>('[data-testid="composer-group-add-empty"] button');
         target?.focus();
       },
       { injector: this.injector }

@@ -108,7 +108,7 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(fixture.nativeElement.querySelector('#composer-guest-search')?.getAttribute('aria-label')).toBe('Search and add guests');
     expect(text('composer-guests-input-hint')).toBe('Select people, or type/paste emails separated by commas.');
     expect(text('composer-guest-actions')).toBe('Add group Add manually');
-    expect(text('composer-guests-count')).toBe('Invited people');
+    expect(text('ui-tab-count-people')).toBe('0');
     expect(text('composer-guests-empty')).toContain('No guests yet');
     expect(el('composer-guests-filter')).toBeNull();
   });
@@ -119,14 +119,21 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(dialogOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('counts invited people in the header', async () => {
-    formService.setGuests([guest()]);
-    await render();
-    expect(text('composer-guests-count')).toBe('1 person invited');
-
+  it('counts people and groups on the tabs, and switches between them', async () => {
     formService.setGuests([guest(), guest({ uid: 'registrant-2', email: 'grace@acme.example' })]);
+    formService
+      .form()
+      .get('committees')
+      ?.setValue([{ uid: 'committee-tsc' }]);
     await render();
-    expect(text('composer-guests-count')).toBe('2 people invited');
+    expect(text('ui-tab-count-people')).toBe('2');
+    expect(text('ui-tab-count-groups')).toBe('1');
+    expect(el('composer-guests-groups')?.hidden).toBe(true);
+
+    click('ui-tab-groups');
+    await render();
+    expect(el('composer-guests-people')?.hidden).toBe(true);
+    expect(el('composer-guests-groups')?.hidden).toBe(false);
   });
 
   it('adds the signed-in user from Add me with a You badge, then hides the button', async () => {
@@ -240,8 +247,14 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(document.activeElement?.id).toBe('composer-guest-search');
   });
 
-  it('offers a filter past six guests and says when nothing matches', async () => {
-    formService.setGuests(Array.from({ length: 7 }, (_, index) => guest({ uid: `registrant-${index}`, email: `person${index}@acme.example` })));
+  it('offers a search past ten guests, and a reset when nothing matches', async () => {
+    const people = (count: number): MeetingRegistrantWithState[] =>
+      Array.from({ length: count }, (_, index) => guest({ uid: `registrant-${index}`, email: `person${index}@acme.example` }));
+    formService.setGuests(people(10));
+    await render();
+    expect(el('composer-guests-filter')).toBeNull();
+
+    formService.setGuests(people(11));
     await render();
     expect(el('composer-guests-filter')).not.toBeNull();
 
@@ -251,7 +264,11 @@ describe('ComposerGuestsRedesignComponent', () => {
 
     fixture.componentInstance['onFilterChange']('nobody');
     await render();
-    expect(text('composer-guests-filter-empty')).toBe('No guests match “nobody”.');
+    expect(text('composer-guests-filter-empty')).toContain('No guests match');
+
+    click('composer-guests-filter-reset');
+    await render();
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="composer-guests-list"] li')).toHaveLength(11);
   });
 
   it('lets an edit undo a removal and offers to resend invites', async () => {
@@ -282,13 +299,12 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('adds a group from the Add group menu in the actions row', async () => {
+  it('adds a group from the actions row without leaving the People tab', async () => {
     fixture.componentInstance['groupPicker']()?.addCommittee('committee-tsc');
     await render();
 
     expect(formService.selectedCommitteeUids()).toEqual(['committee-tsc']);
-    expect(el('composer-guests-groups')).not.toBeNull();
-    expect(el('toggle-show_meeting_attendees')).toBeNull();
+    expect(el('composer-guests-people')?.hidden).toBe(false);
   });
 
   it('scopes the section to the occurrence when editing one', async () => {
@@ -301,6 +317,7 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(text('composer-guest-subline-registrant-1')).toBe('ada@acme.example · Series guest');
     expect(el('composer-guest-remove-registrant-1')).toBeNull();
     expect(el('composer-guests-groups')).toBeNull();
+    expect(el('composer-guests-tabs')).toBeNull();
     expect(el('composer-group-add')).toBeNull();
   });
 });

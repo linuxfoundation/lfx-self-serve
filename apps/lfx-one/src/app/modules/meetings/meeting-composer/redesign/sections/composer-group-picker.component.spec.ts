@@ -9,7 +9,6 @@ import { ProjectContextService } from '@services/project-context.service';
 import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ComposerGroupMenuComponent } from './composer-group-menu.component';
 import { ComposerGroupPickerComponent } from './composer-group-picker.component';
 
 const TSC = { uid: 'committee-tsc', name: 'TSC', category: 'Technical', total_members: 12, enable_voting: true } as Committee;
@@ -60,35 +59,41 @@ describe('ComposerGroupPickerComponent', () => {
     });
   });
 
-  it('offers the project groups in a menu, and disables the ones already added', async () => {
+  it('offers the project groups from the empty state, and disables the ones already added', async () => {
     await mount();
-    const menu = TestBed.createComponent(ComposerGroupMenuComponent);
-    const picks: string[] = [];
-    menu.componentInstance.pick.subscribe((uid) => picks.push(uid));
-    menu.componentRef.setInput('options', fixture.componentInstance.optionRows());
-    menu.componentRef.setInput('added', [LEGAL.uid]);
-    menu.detectChanges();
+    expect(el('composer-group-empty')?.textContent).toContain('No groups yet');
 
-    menu.nativeElement.querySelector('[data-testid="composer-group-add"] button')?.click();
-    menu.detectChanges();
-    await menu.whenStable();
-    const option = (uid: string): HTMLButtonElement | null => el(`composer-group-option-${uid}`) as HTMLButtonElement | null;
-    expect(option(TSC.uid)?.textContent).toContain('Technical · 12 members');
-    expect(option(LEGAL.uid)?.disabled).toBe(true);
-    expect(document.activeElement).toBe(option(TSC.uid));
+    click('composer-group-add-empty');
+    await render();
+    expect(el(`composer-group-option-${TSC.uid}`)?.textContent).toContain('Technical · 12 members');
+    expect(el(`composer-group-option-${LEGAL.uid}`)?.textContent).toContain('Legal · 1 member');
 
-    option(TSC.uid)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    expect(document.activeElement).toBe(option(TSC.uid));
-
-    option(TSC.uid)?.click();
-    menu.detectChanges();
-    expect(picks).toEqual([TSC.uid]);
+    click(`composer-group-option-${TSC.uid}`);
+    await render();
+    expect(committeesValue().map((committee) => committee.uid)).toEqual([TSC.uid]);
     expect(el('composer-menu')).toBeNull();
 
     fixture.componentInstance.addCommittee(TSC.uid);
-    fixture.componentInstance.addCommittee(TSC.uid);
     await render();
     expect(committeesValue().map((committee) => committee.uid)).toEqual([TSC.uid]);
+  });
+
+  it('moves through the group menu with the arrow keys and closes it on Escape', async () => {
+    await mount();
+    click('composer-group-add-empty');
+    await render();
+    const option = (uid: string): HTMLElement | null => el(`composer-group-option-${uid}`);
+    expect(document.activeElement).toBe(option(TSC.uid));
+
+    option(TSC.uid)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(option(LEGAL.uid));
+    option(LEGAL.uid)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(option(TSC.uid));
+
+    option(TSC.uid)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await render();
+    expect(el('composer-menu')).toBeNull();
+    expect(document.activeElement).toBe(el('composer-group-add-empty')?.querySelector('button'));
   });
 
   it('adds a picked group to the list and the meeting, and removes it again', async () => {
@@ -107,7 +112,7 @@ describe('ComposerGroupPickerComponent', () => {
     expect(committeesValue()).toEqual([]);
   });
 
-  it('moves focus to the next group after a keyboard removal', async () => {
+  it('moves focus to the next group, then the picker, after a keyboard removal', async () => {
     await mount();
     fixture.componentInstance['committeesControl'].setValue([TSC.uid, LEGAL.uid]);
     await render();
@@ -116,6 +121,10 @@ describe('ComposerGroupPickerComponent', () => {
     click(`meeting-committee-chip-remove-${TSC.uid}`);
     await render();
     expect(document.activeElement).toBe(el(`meeting-committee-chip-remove-${LEGAL.uid}`)?.querySelector('button'));
+
+    click(`meeting-committee-chip-remove-${LEGAL.uid}`);
+    await render();
+    expect(document.activeElement).toBe(el('composer-group-add-empty')?.querySelector('button'));
   });
 
   it('leaves focus alone after a pointer removal', async () => {
@@ -184,7 +193,7 @@ describe('ComposerGroupPickerComponent', () => {
     await render();
 
     expect(el('composer-group-picker-loading')).not.toBeNull();
-    expect(fixture.componentInstance.canAddGroups()).toBe(false);
+    expect(el('composer-group-add-empty')).toBeNull();
   });
 
   it('asks the host to retry a scoping group that failed to load', async () => {

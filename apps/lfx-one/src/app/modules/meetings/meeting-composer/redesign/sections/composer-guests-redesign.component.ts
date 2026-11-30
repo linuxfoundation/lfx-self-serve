@@ -1,9 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, type Signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, type Signal, viewChild } from '@angular/core';
 import { COMPOSER_GUEST_FILTER_THRESHOLD } from '@lfx-one/shared/constants';
-import type { ComposerGuestChip, ComposerRedesignGuestRow } from '@lfx-one/shared/interfaces';
+import type { ComposerGuestChip, ComposerRedesignGuestRow, UiTabItem } from '@lfx-one/shared/interfaces';
 import { composerGuestSubline, isMeetingSelfGuestListed } from '@lfx-one/shared/utils';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -11,6 +11,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
+import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -37,6 +38,7 @@ import { ComposerGuestsInputComponent } from './composer-guests-input.component'
     UiEmptyStateComponent,
     UiNoteComponent,
     UiSearchInputComponent,
+    UiTabsComponent,
     UiTooltipDirective,
   ],
   providers: [ConfirmationService],
@@ -47,8 +49,9 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
   private readonly sectionInjector = inject(Injector);
 
   protected readonly groupPicker = viewChild(ComposerGroupPickerComponent);
+  protected readonly activeTab = signal('people');
   protected readonly rows: Signal<ComposerRedesignGuestRow[]> = this.initRows();
-  protected readonly countLabel: Signal<string> = this.initCountLabel();
+  protected readonly tabs: Signal<UiTabItem[]> = this.initTabs();
   protected readonly showFilter: Signal<boolean> = computed(() => this.guestCount() > COMPOSER_GUEST_FILTER_THRESHOLD || this.guestFilter() !== '');
 
   /**
@@ -96,13 +99,14 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
     });
   }
 
-  private initCountLabel(): Signal<string> {
+  private initTabs(): Signal<UiTabItem[]> {
     return computed(() => {
-      const count = this.guestCount();
-      if (count === 0) {
-        return 'Invited people';
-      }
-      return `${count} ${count === 1 ? 'person' : 'people'} invited`;
+      const people = this.guestCount();
+      const groups = this.selectedCommittees().length;
+      return [
+        { value: 'people', label: 'People', count: people, countLabel: `${people} ${people === 1 ? 'person' : 'people'}` },
+        { value: 'groups', label: 'Groups', count: groups, countLabel: `${groups} ${groups === 1 ? 'group' : 'groups'}` },
+      ];
     });
   }
 
