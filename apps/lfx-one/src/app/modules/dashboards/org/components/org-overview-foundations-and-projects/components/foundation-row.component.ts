@@ -27,6 +27,8 @@ export class FoundationRowComponent {
   public readonly index = input<number>(0);
   /** False in the all employee view: the Memberships page is hidden, so the row is not a link and does not navigate. The expansion control stays. */
   public readonly navigable = input<boolean>(true);
+  /** True in the all employee view: the row shows Board member and Committee member (yes or no) in place of the role, voting and governance badges. */
+  public readonly employeeView = input<boolean>(false);
 
   public readonly toggle = output<void>();
   public readonly rowClick = output<{ foundationName: string; isMember: boolean }>();

@@ -74,6 +74,11 @@ export interface OrgLensFoundationRow {
     /** 0..1; null on outside-lf rows (no LF governance to participate in). */
     governanceAttendancePct: number | null;
   };
+  /** Whether the company holds at least one seat of each kind on the foundation. A yes or no only: the all employee view shows these instead of the badges, and no seat holder is named. */
+  governanceSeats: {
+    boardMember: boolean;
+    committeeMember: boolean;
+  };
   projects: OrgLensFoundationProject[];
 }
 
