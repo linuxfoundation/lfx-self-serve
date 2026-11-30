@@ -1,0 +1,127 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact px from the design throughout: the 14px root shrinks the rem scale. -->
+<section
+  class="flex flex-col gap-[14px] rounded-ui-md bg-white p-[18px] ring-1 ring-gray-200"
+  aria-label="Meeting preview"
+  data-testid="meeting-composer-preview">
+  <span class="text-[10px] font-semibold uppercase leading-[12px] tracking-[0.06em] text-gray-500">Preview</span>
+
+  <div class="flex items-start gap-[10px]">
+    <div class="flex h-[44px] w-[40px] shrink-0 flex-col overflow-hidden rounded-[8px] text-center ring-1 ring-inset ring-gray-200" aria-hidden="true">
+      <span
+        class="min-h-[16px] py-[2px] text-[9px] font-semibold uppercase leading-[12px] tracking-[0.04em] text-white"
+        [class]="startDate() ? 'bg-blue-500' : 'bg-gray-200'"
+        data-testid="meeting-composer-preview-month">
+        {{ month() }}
+      </span>
+      <span class="grid min-h-[26px] flex-1 place-items-center py-[3px] text-[15px] font-semibold leading-[20px] text-gray-900">
+        {{ startDate()?.getDate() ?? '' }}
+      </span>
+    </div>
+
+    <div class="flex min-w-0 flex-1 flex-col justify-center gap-[4px]">
+      @if (title()) {
+        <span class="line-clamp-2 break-words text-[14px] font-semibold leading-[20px] text-gray-900" data-testid="meeting-composer-preview-title">{{
+          title()
+        }}</span>
+      } @else {
+        <span class="block h-[10px] w-[80%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">Untitled meeting</span>
+      }
+      @if (when(); as when) {
+        <span class="text-[12px] leading-[16px] text-gray-600" data-testid="meeting-composer-preview-when">{{ when }}</span>
+      } @else {
+        <span class="block h-[8px] w-[55%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">Date and time not set</span>
+      }
+    </div>
+  </div>
+
+  <ul class="m-0 flex list-none flex-col gap-[7px] border-t border-gray-100 p-0 pt-[10px]">
+    <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+      <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
+        <i [class]="typeRow()?.icon ?? 'fa-light fa-tag'"></i>
+      </span>
+      @if (typeRow(); as type) {
+        <span class="truncate" data-testid="meeting-composer-preview-type">{{ type.label }}</span>
+      } @else {
+        <span class="block h-[8px] w-[50%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">Meeting type not set</span>
+      }
+    </li>
+
+    @if (organizer(); as organizer) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
+          <i class="fa-light fa-user"></i>
+        </span>
+        <span class="truncate" [title]="organizer.tip" data-testid="meeting-composer-preview-organizer">{{ organizer.label }}</span>
+      </li>
+    }
+
+    <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+      <span
+        class="grid size-[16px] shrink-0 place-items-center rounded-full text-white"
+        [class]="isPublic() ? 'bg-emerald-500' : 'bg-gray-600'"
+        aria-hidden="true">
+        <i class="text-[8px]" [class]="isPublic() ? 'fa-solid fa-globe' : 'fa-solid fa-lock'"></i>
+      </span>
+      <span class="truncate" data-testid="meeting-composer-preview-access">{{ accessLabel() }}</span>
+    </li>
+
+    <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+      <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
+        <i class="fa-light fa-repeat"></i>
+      </span>
+      <span class="truncate" data-testid="meeting-composer-preview-recurrence">{{ recurrence() }}</span>
+    </li>
+
+    @if (platform()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
+          <i class="fa-light fa-video"></i>
+        </span>
+        <span class="truncate" data-testid="meeting-composer-preview-platform">{{ platform() }}</span>
+      </li>
+    }
+
+    @for (feature of features(); track feature.label) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700" data-testid="meeting-composer-preview-feature">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
+          <i [class]="feature.icon"></i>
+        </span>
+        <span class="truncate">{{ feature.label }}</span>
+      </li>
+    }
+
+    <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+      <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] leading-none text-gray-500" aria-hidden="true">
+        <i class="fa-light fa-users"></i>
+      </span>
+      @if (guestsLabel(); as guests) {
+        <span class="truncate" data-testid="meeting-composer-preview-guests">{{ guests }}</span>
+      } @else {
+        <span class="block h-[8px] w-[40%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">No guests invited yet</span>
+      }
+    </li>
+  </ul>
+
+  @if (people().length) {
+    <div class="flex flex-col gap-[8px] border-t border-gray-100 pt-[12px]" data-testid="meeting-composer-preview-people">
+      <span class="text-[10px] font-semibold uppercase leading-[12px] tracking-[0.06em] text-gray-500">Guests</span>
+      <lfx-ui-avatar-group [items]="people()" [size]="26" [limit]="6" />
+    </div>
+  }
+
+  @if (resources(); as resources) {
+    <div
+      class="flex items-center gap-[8px] border-t border-gray-100 pt-[12px] text-[12px] leading-[18px] text-gray-700"
+      data-testid="meeting-composer-preview-resources">
+      <i class="fa-light fa-paperclip text-gray-500" aria-hidden="true"></i>
+      {{ resources }}
+    </div>
+  }
+</section>

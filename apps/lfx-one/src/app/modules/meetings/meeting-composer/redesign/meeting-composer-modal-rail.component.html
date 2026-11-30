@@ -41,7 +41,7 @@
         } @else {
           <button
             type="button"
-            class="relative flex w-full items-center gap-[10px] rounded-[10px] px-[8px] py-[5px] text-left transition-colors duration-ui-fast focus-visible:shadow-focus focus-visible:outline-none"
+            class="group relative flex w-full items-center gap-[10px] rounded-[10px] px-[8px] py-[5px] text-left transition-colors duration-ui-fast focus-visible:shadow-focus focus-visible:outline-none"
             [ngClass]="{
               'bg-white shadow-small': row.active,
               'cursor-not-allowed': !row.reachable,
@@ -57,7 +57,9 @@
                 'bg-blue-100 text-blue-700': row.active,
                 'bg-red-50 text-red-600': !row.active && row.needsAttention,
                 'bg-gray-50 text-gray-400 ring-1 ring-inset ring-gray-100': !row.reachable,
-                'bg-white text-gray-600 ring-1 ring-inset ring-gray-200': row.reachable && !row.active && !row.needsAttention,
+                'bg-white ring-1 ring-inset ring-gray-200 group-hover:text-gray-800': row.reachable && !row.active && !row.needsAttention,
+                'text-gray-800': row.reachable && !row.active && !row.needsAttention && row.complete,
+                'text-gray-600': row.reachable && !row.active && !row.needsAttention && !row.complete,
               }">
               <i [class]="row.section.icon" aria-hidden="true"></i>
             </span>

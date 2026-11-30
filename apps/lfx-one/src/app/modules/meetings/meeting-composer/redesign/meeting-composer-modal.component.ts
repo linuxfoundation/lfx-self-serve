@@ -43,11 +43,11 @@ import { ZIndexUtils } from 'primeng/utils';
 import { filter, take } from 'rxjs';
 
 import { MeetingComposerFormService } from '../meeting-composer-form.service';
-import { MeetingComposerPreviewComponent } from '../meeting-composer-preview.component';
 import { MeetingsHomeDeleteService } from '../../meetings-redesign/services/meetings-home-delete.service';
 import { MeetingComposerService } from '../meeting-composer.service';
 import { ComposerAgendaResourcesRedesignComponent } from './sections/composer-agenda-resources-redesign.component';
 import { MeetingComposerDiscardDialogComponent } from './meeting-composer-discard-dialog.component';
+import { MeetingComposerModalPreviewComponent } from './meeting-composer-modal-preview.component';
 import { MeetingComposerModalRailComponent } from './meeting-composer-modal-rail.component';
 import { MeetingComposerScopeNoteComponent } from './meeting-composer-scope-note.component';
 import { ComposerDateScheduleRedesignComponent } from './sections/composer-date-schedule-redesign.component';
@@ -69,7 +69,7 @@ import { ComposerPlatformFeaturesRedesignComponent } from './sections/composer-p
     UiOptionComponent,
     MeetingComposerModalRailComponent,
     MeetingComposerScopeNoteComponent,
-    MeetingComposerPreviewComponent,
+    MeetingComposerModalPreviewComponent,
     ComposerDetailsAccessRedesignComponent,
     ComposerDateScheduleRedesignComponent,
     ComposerPlatformFeaturesRedesignComponent,
@@ -156,7 +156,14 @@ export class MeetingComposerModalComponent {
     });
   }
 
-  /** X, Cancel and Escape all close through here, asking first when there is unsaved work. */
+  /** Cancel is an explicit choice to leave, so it closes without the discard question. */
+  protected onCancel(): void {
+    if (!this.formService.submitting() && !this.discardOpen()) {
+      this.closed.emit();
+    }
+  }
+
+  /** X and Escape close through here, asking first when there is unsaved work. */
   protected onClose(): void {
     if (this.formService.submitting() || this.discardOpen()) {
       return;
