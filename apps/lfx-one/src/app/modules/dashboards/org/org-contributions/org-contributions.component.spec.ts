@@ -1072,12 +1072,8 @@ describe('OrgContributionsComponent family roll-up (#6368)', () => {
       const el = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE })).fixture.nativeElement as HTMLElement;
 
       expect(el.querySelector('[data-testid="org-contributions-company-header"]')?.textContent).toContain('Company');
-      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${ACME.accountId}"]`)?.textContent).toBe(
-        ACME.name
-      );
-      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${BETA.accountId}"]`)?.textContent).toBe(
-        BETA.name
-      );
+      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${ACME.accountId}"]`)?.textContent).toBe(ACME.name);
+      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${BETA.accountId}"]`)?.textContent).toBe(BETA.name);
     });
 
     it('lists a commit credited to two companies once per company on the Commits tab', async () => {
@@ -1112,6 +1108,27 @@ describe('OrgContributionsComponent family roll-up (#6368)', () => {
       await fixture.whenStable();
 
       expect(lastQuery(getContributions)).toMatchObject({ commitSort: 'company', commitDir: 1 });
+    });
+
+    it('lets a response for the previous company that lands during the debounce of a newer Company pick reconcile nothing', async () => {
+      const withCncf: OrgContributionsResponse = { ...ROLL_UP_RESPONSE, foundationOptions: [{ foundationId: 'f-cncf', foundationName: 'CNCF' }] };
+      const { fixture, getContributions } = await render(null, {
+        rollUp: true,
+        response: withCncf,
+        queryParams: { foundation: 'f-cncf', company: ACME.accountId },
+      });
+      const { dateRange, company, foundation } = fixture.componentInstance['filterForm'].controls;
+
+      const acmeRange = new Subject<OrgContributionsResponse>();
+      getContributions.mockReturnValueOnce(acmeRange);
+      dateRange.setValue('90d');
+      await pastDebounce(fixture);
+      expect(getContributions).toHaveBeenLastCalledWith(ROLL_UP_UID, expect.objectContaining({ dateRange: '90d', foundation: 'f-cncf' }), ACME.accountId);
+
+      company.setValue(BETA.accountId);
+      acmeRange.next({ ...withCncf, foundationOptions: [] });
+      acmeRange.complete();
+      expect(foundation.value).toBe('f-cncf');
     });
 
     it("opens the committer's drawer under the row's company", async () => {
@@ -1224,7 +1241,11 @@ describe('OrgContributionsComponent family roll-up (#6368)', () => {
 
     it('says companies with no LFX Insights page count all their related companies when there are more than three', async () => {
       const many = [ACME, BETA, { accountId: '0014100000CccAAAAA', name: 'C' }, { accountId: '0014100000DddAAAAA', name: 'D' }];
-      const { fixture } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, rollUpScope: { ...FAMILY_SCOPE, organizationsWithoutInsightsOrg: many } });
+      const { fixture } = await render(null, {
+        rollUp: true,
+        response: ROLL_UP_RESPONSE,
+        rollUpScope: { ...FAMILY_SCOPE, organizationsWithoutInsightsOrg: many },
+      });
 
       expect(fixture.componentInstance['orgScopeNote']()).toBe(ORG_SCOPE_ROLL_UP_FALLBACK_NOTE);
     });

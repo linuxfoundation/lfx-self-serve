@@ -745,14 +745,15 @@ export class OrgContributionsComponent {
    * filters the user has already left.
    */
   private reconcileSelections(res: OrgContributionsResponse, query: OrgContributionsQuery, company: string): void {
-    const { dateRange, projectScope, foundation, teamMembers, orgScope } = this.filterForm.getRawValue();
+    const { dateRange, projectScope, foundation, teamMembers, orgScope, company: pickedCompany } = this.filterForm.getRawValue();
     if (
       dateRange !== query.dateRange ||
       projectScope !== query.projectScope ||
       foundation !== query.foundation ||
       teamMembers !== query.teamMembers ||
       orgScope !== query.orgScope ||
-      company !== this.company()
+      company !== this.company() ||
+      (this.isRollUp() && company !== (pickedCompany ?? ''))
     ) {
       return;
     }

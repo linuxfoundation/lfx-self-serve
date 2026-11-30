@@ -328,7 +328,9 @@
               </td>
               @if (isRollUp()) {
                 <td>
-                  <span class="text-sm text-gray-800" [attr.data-testid]="'org-contributions-row-company-' + row.rowKey">{{ row.organization?.name ?? '—' }}</span>
+                  <span class="text-sm text-gray-800" [attr.data-testid]="'org-contributions-row-company-' + row.rowKey">{{
+                    row.organization?.name ?? '—'
+                  }}</span>
                 </td>
               }
               <td>

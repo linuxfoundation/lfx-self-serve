@@ -240,7 +240,8 @@ export const ORG_SCOPE_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> 
   all: 'Every company related to this one, in every repository.',
 };
 
-export const ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP = "Counts only each company's LFX Insights page, and only repositories LFX Insights counts. Maintainer roles are not affected.";
+export const ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP =
+  "Counts only each company's LFX Insights page, and only repositories LFX Insights counts. Maintainer roles are not affected.";
 
 export const ORG_SCOPE_ROLL_UP_ALL_TOOLTIP =
   'Counts every company linked to each company account (subsidiaries, acquisitions and duplicate records), in every repository.';

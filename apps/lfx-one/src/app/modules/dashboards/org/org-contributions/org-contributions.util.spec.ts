@@ -55,7 +55,10 @@ describe('describeContributionsCaption in a roll-up (#6368)', () => {
 
   it('has no count definition under code contributions, and the single-company scope wording for a picked company', () => {
     expect(
-      describeContributionsCaption({ projectScope: 'all', commitScope: 'all', metric: 'code', orgScope: 'all' }, 'Beta', window, { family: false, scopeNote: null })
+      describeContributionsCaption({ projectScope: 'all', commitScope: 'all', metric: 'code', orgScope: 'all' }, 'Beta', window, {
+        family: false,
+        scopeNote: null,
+      })
     ).toBe(
       'Code contributions (commits, pull requests, reviews and comments) by contributors affiliated with Beta in LF and non-LF projects, from Oct 21, 2025 to Oct 21, 2026 (UTC). Every company related to this one, in every repository. Bots excluded.'
     );
