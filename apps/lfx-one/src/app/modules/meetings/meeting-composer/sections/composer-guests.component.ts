@@ -516,6 +516,10 @@ export class ComposerGuestsComponent {
     }
   }
 
+  protected guestLabel(guest: MeetingRegistrantWithState): string {
+    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
+  }
+
   /**
    * Matches the start of any word in the name, the secondary line (email · title · org) or the email — so "a"
    * narrows to Anna and Andre rather than every name containing an "a" — and also the start of each whole
@@ -641,9 +645,5 @@ export class ComposerGuestsComponent {
       },
       { injector: this.injector }
     );
-  }
-
-  private guestLabel(guest: MeetingRegistrantWithState): string {
-    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
   }
 }

@@ -205,7 +205,7 @@ describe('ComposerGuestsInputComponent', () => {
 
   it('keeps already typed text when pasting', async () => {
     await mount();
-    await type('one@acme.example ');
+    await type('one@acme.example');
     await paste('two@acme.example');
 
     expect(chipLabels()).toEqual(['one@acme.example', 'two@acme.example']);

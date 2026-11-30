@@ -122,8 +122,7 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
       .map((guest) => this.addDirectGuest(guest, false))
       .filter((guest) => guest !== null);
     if (added.length === 1) {
-      const [guest] = added;
-      void this.liveAnnouncer.announce(`${[guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email} added to the guest list.`, 'polite');
+      void this.liveAnnouncer.announce(`${this.guestLabel(added[0])} added to the guest list.`, 'polite');
     } else if (added.length > 1) {
       void this.liveAnnouncer.announce(`${added.length} guests added to the guest list.`, 'polite');
     }

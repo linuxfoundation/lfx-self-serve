@@ -193,12 +193,13 @@ export class ComposerGuestsInputComponent {
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (!text.includes('@')) return;
     event.preventDefault();
-    // The paste replaces the selection, as it would in a plain field.
+    // A paste over a selection replaces it; at the caret it is a new entry beside what was typed.
     const input = this.textInput().nativeElement;
     const value = this.query();
     const start = input.selectionStart ?? value.length;
     const end = input.selectionEnd ?? value.length;
-    this.tokenize(value.slice(0, start) + text + value.slice(end));
+    const glue = start === end ? ' ' : '';
+    this.tokenize(value.slice(0, start) + glue + text + glue + value.slice(end));
     this.openPanel();
   }
 
