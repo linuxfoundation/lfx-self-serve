@@ -211,6 +211,19 @@ export class MeetingsRedesignComponent {
       this.store.tabRows().length === 0 &&
       !(this.store.pagedPast && this.store.tab() === 'past' && (this.store.hasActiveQuery() || this.store.pastQueryPending()))
   );
+  /** A project with no upcoming or past meetings at all, so its calendar column hides; a search or filter can't cause it. */
+  protected readonly projectEmpty: Signal<boolean> = computed(
+    () =>
+      this.projectScope &&
+      !this.store.upcomingLoading() &&
+      !this.store.upcomingFailed() &&
+      !this.store.pastLoading() &&
+      !this.store.pastCountUnknown() &&
+      !this.store.hasActiveQuery() &&
+      !this.store.pastQueryPending() &&
+      this.store.upcomingRows().length === 0 &&
+      this.store.pastRows().length === 0
+  );
   /** The active tab has meetings, but none match the search and filters. */
   protected readonly noResults: Signal<boolean> = computed(
     // Until a changed past search loads, its empty rows are not yet an answer.

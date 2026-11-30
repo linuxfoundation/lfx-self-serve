@@ -21,7 +21,7 @@ import { MeetingsHomeFeed } from '../../services/meetings-home-feed';
 
 /**
  * Filters button of the meetings home page, with the applied-filter count, and its popover.
- * @description The popover edits a draft: nothing applies until Apply, and closing it any other way discards the draft. Upcoming has Foundation,
+ * @description Each change applies at once; the footer's Reset Filters shows only while a filter is applied. Upcoming has Foundation,
  * Project, Meeting type, RSVP and two switches; Past has Foundation, Project and Meeting type. Foundation and Project options come from the tab's
  * unfiltered rows; Meeting type lists every selectable type. Project has a search field.
  * Foundation shows for board personas and Project for project personas, each only with an option; a foundation narrows Project to its children.
@@ -59,10 +59,9 @@ export class MeetingsFiltersComponent implements UiFocusable {
   /** Projects and groups in scope, with group categories; groups without one take a type read from their name. */
   public readonly scopeOptions = input<MeetingRollupFilterOptions>({ projects: [], groups: [], complete: false });
 
-  /** Applied filters; emits only on Apply or Reset Filters. */
+  /** Applied filters; emits on every change in the popover. */
   public readonly filters = model.required<MeetingsHomeFilters>();
 
-  protected readonly draft = signal<MeetingsHomeFilters>(MEETINGS_HOME_DEFAULT_FILTERS);
   protected readonly rsvpOptions = MEETINGS_HOME_RSVP_FILTER_OPTIONS;
   protected readonly projectQuery = signal('');
   /** 344px, or the full width of the control on phones. */
@@ -84,60 +83,51 @@ export class MeetingsFiltersComponent implements UiFocusable {
   protected readonly groupOptions: Signal<FilterOption<string>[]> = this.initGroupOptions();
   protected readonly groupTypeOptions: Signal<FilterOption<string>[]> = this.initGroupTypeOptions();
   protected readonly meetingTypeOptions: FilterOption<string>[] = MEETING_TYPE_OPTIONS.map(({ label, value }) => ({ label, value }));
-  protected readonly changed: Signal<boolean> = computed(() => !this.sameFilters(this.draft(), this.filters()));
-  protected readonly showReset: Signal<boolean> = computed(() => this.appliedCount() > 0 || countAppliedMeetingFilters(this.draft()) > 0);
 
   public focus(): void {
     this.button()?.focus();
   }
 
-  /** Every open and close of the popover starts from the applied filters, so a closed draft is discarded. */
-  protected resetDraft(): void {
-    this.draft.set(this.filters());
+  protected measurePanel(): void {
     this.panelWidth.set(this.phone() ? this.host.nativeElement.offsetWidth : 344);
   }
 
-  /** Clears the drafted project when it is not a child of the new foundation. */
+  /** Clears the project when it is not a child of the new foundation. */
   protected setFoundation(value: string | null): void {
-    this.draft.update((draft) => ({ ...draft, foundation: value || null }));
-    const project = this.draft().project;
+    this.filters.update((filters) => ({ ...filters, foundation: value || null }));
+    const project = this.filters().project;
     if (project && !this.projectOptions().some((option) => option.value === project)) {
-      this.draft.update((draft) => ({ ...draft, project: null }));
+      this.filters.update((filters) => ({ ...filters, project: null }));
     }
   }
 
   protected setProject(value: string | null): void {
-    this.draft.update((draft) => ({ ...draft, project: value || null }));
+    this.filters.update((filters) => ({ ...filters, project: value || null }));
   }
 
   protected setGroup(value: string | null): void {
-    this.draft.update((draft) => ({ ...draft, group: value || null }));
+    this.filters.update((filters) => ({ ...filters, group: value || null }));
   }
 
   protected setGroupType(value: string | null): void {
-    this.draft.update((draft) => ({ ...draft, groupType: value || null }));
+    this.filters.update((filters) => ({ ...filters, groupType: value || null }));
   }
 
   protected setMeetingType(value: string | null): void {
-    this.draft.update((draft) => ({ ...draft, meetingType: value || null }));
+    this.filters.update((filters) => ({ ...filters, meetingType: value || null }));
   }
 
   protected setRsvp(value: string | null): void {
     const option = this.rsvpOptions.find((item) => item.value === value);
-    this.draft.update((draft) => ({ ...draft, rsvp: option?.value ?? 'all' }));
+    this.filters.update((filters) => ({ ...filters, rsvp: option?.value ?? 'all' }));
   }
 
   protected setOrganizedByMe(organizedByMe: boolean): void {
-    this.draft.update((draft) => ({ ...draft, organizedByMe }));
+    this.filters.update((filters) => ({ ...filters, organizedByMe }));
   }
 
   protected setHideDeclined(hideDeclined: boolean): void {
-    this.draft.update((draft) => ({ ...draft, hideDeclined }));
-  }
-
-  protected apply(close: () => void): void {
-    this.filters.set(this.draft());
-    close();
+    this.filters.update((filters) => ({ ...filters, hideDeclined }));
   }
 
   protected reset(close: () => void): void {
@@ -149,10 +139,10 @@ export class MeetingsFiltersComponent implements UiFocusable {
     return computed(() => this.entityOptions(this.rows().filter(({ meeting }) => meeting.is_foundation)));
   }
 
-  /** Non-foundation projects, only the drafted foundation's children when one is picked; foundations too while Foundation is hidden. */
+  /** Non-foundation projects, only the picked foundation's children when one is picked; foundations too while Foundation is hidden. */
   private initProjectOptions(): Signal<FilterOption<string>[]> {
     return computed(() => {
-      const foundation = this.draft().foundation;
+      const foundation = this.filters().foundation;
       const withFoundations = !this.showFoundation();
       return this.entityOptions(
         this.rows().filter(
@@ -219,9 +209,5 @@ export class MeetingsFiltersComponent implements UiFocusable {
       if (meeting.project_uid && !entities.has(meeting.project_uid)) entities.set(meeting.project_uid, meeting.project_name || meeting.project_uid);
     }
     return this.sortedOptions(entities);
-  }
-
-  private sameFilters(a: MeetingsHomeFilters, b: MeetingsHomeFilters): boolean {
-    return (Object.keys(MEETINGS_HOME_DEFAULT_FILTERS) as (keyof MeetingsHomeFilters)[]).every((key) => a[key] === b[key]);
   }
 }

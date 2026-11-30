@@ -177,7 +177,7 @@
       data-testid="meetings-redesign-right-column">
       <ng-container [ngTemplateOutlet]="railTemplate" [ngTemplateOutletContext]="{ $implicit: 'rail' }" />
     </aside>
-  } @else {
+  } @else if (!projectEmpty()) {
     <aside
       class="hidden w-[360px] flex-none flex-col gap-[20px] border-l border-gray-200 px-[24px] pb-[40px] pt-[24px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 min-[1025px]:flex min-[1025px]:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       tabindex="0"
