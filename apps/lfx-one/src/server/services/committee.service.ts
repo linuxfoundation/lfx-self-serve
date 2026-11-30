@@ -995,7 +995,8 @@ export class CommitteeService {
 
   /**
    * Counts the committee's members that committee-service flags with any data issue (ops#2098).
-   * `tags_all` scopes to the committee; `tags` ORs the `data_issue:<code>` tags.
+   * `tags_all` scopes to the committee; `tags` ORs the `data_issue:<code>` tags. Throws when the
+   * query service reports `has_more`, so the caller hides the banner instead of showing a partial count as exact.
    */
   public async getCommitteeMemberDataIssueCount(req: Request, committeeId: string): Promise<number> {
     const params = {
@@ -1004,7 +1005,17 @@ export class CommitteeService {
       tags: COMMITTEE_MEMBER_DATA_ISSUES.map((issue) => `data_issue:${issue}`),
     };
 
-    const { count } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', params);
+    const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources/count',
+      'GET',
+      params
+    );
+
+    if (has_more) {
+      throw new Error('Committee member data-issue count is incomplete (has_more)');
+    }
 
     return count;
   }

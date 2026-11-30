@@ -161,6 +161,12 @@ describe('CommitteeService.getCommitteeMemberDataIssueCount', () => {
       tags: ['data_issue:organization_missing', 'data_issue:organization_not_member', 'data_issue:voting_status_missing'],
     });
   });
+
+  it('rejects an incomplete count instead of presenting it as exact', async () => {
+    proxyRequest.mockResolvedValueOnce({ count: 10000, has_more: true });
+
+    await expect(new CommitteeService().getCommitteeMemberDataIssueCount(req, 'committee-1')).rejects.toThrow('has_more');
+  });
 });
 
 describe('CommitteeService.getMyCommitteeUids', () => {

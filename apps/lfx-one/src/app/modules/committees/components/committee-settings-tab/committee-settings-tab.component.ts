@@ -11,6 +11,7 @@ import {
   Committee,
   CommitteeAssociatedMailingListRow,
   CommitteeMember,
+  CommitteeMemberRequirementFlags,
   CommitteeUpdateData,
   CreateMailingListRequest,
   GroupsIOMailingList,
@@ -93,6 +94,8 @@ export class CommitteeSettingsTabComponent {
   public canEdit = input<boolean>(false);
   /** Loaded roster, used to warn when turning on a setting leaves existing members non-compliant (ops#2098). */
   public members = input<CommitteeMember[]>([]);
+  /** Whether `members` is this group's complete roster; when it isn't, turning on a requirement warns that compliance couldn't be checked. */
+  public membersReady = input<boolean>(false);
 
   // Outputs
   public readonly committeeUpdated = output<void>();
@@ -737,7 +740,8 @@ export class CommitteeSettingsTabComponent {
     const nextCategory = this.form.getRawValue().category;
     const typeChanged = !!nextCategory && nextCategory !== currentCategory;
     const nonCompliantCount = this.countMembersMadeNonCompliant();
-    if (!typeChanged && nonCompliantCount === 0) {
+    const complianceUnchecked = this.addsMemberRequirement() && !this.membersReady();
+    if (!typeChanged && nonCompliantCount === 0 && !complianceUnchecked) {
       this.persistSettings();
       return;
     }
@@ -752,6 +756,11 @@ export class CommitteeSettingsTabComponent {
       const members = nonCompliantCount === 1 ? '1 current member is' : `${nonCompliantCount} current members are`;
       messages.push(
         `${members} missing a member company or voting status these settings require. They stay in the group; update their details from the Members tab.`
+      );
+    }
+    if (complianceUnchecked) {
+      messages.push(
+        "The member list hasn't loaded, so current members couldn't be checked for the member company or voting status these settings require. Members who don't meet them stay in the group; review their details from the Members tab."
       );
     }
 
@@ -769,11 +778,18 @@ export class CommitteeSettingsTabComponent {
 
   /** Members the pending save would leave non-compliant — only when it turns a requirement on. */
   private countMembersMadeNonCompliant(): number {
-    const committee = this.committee();
+    if (!this.addsMemberRequirement() || !this.membersReady()) return 0;
+    return countMembersNonCompliantWithSettings(this.members(), this.pendingMemberRequirements());
+  }
+
+  /** Whether the pending save turns Business Email Required or Enable Voting on. */
+  private addsMemberRequirement(): boolean {
+    return settingsChangeAddsMemberRequirement(this.committee(), this.pendingMemberRequirements());
+  }
+
+  private pendingMemberRequirements(): CommitteeMemberRequirementFlags {
     const { enable_voting, business_email_required } = this.form.getRawValue();
-    const next = { enable_voting: !!enable_voting, business_email_required: !!business_email_required };
-    if (!settingsChangeAddsMemberRequirement(committee, next)) return 0;
-    return countMembersNonCompliantWithSettings(this.members(), next);
+    return { enable_voting: !!enable_voting, business_email_required: !!business_email_required };
   }
 
   private persistSettings(): void {

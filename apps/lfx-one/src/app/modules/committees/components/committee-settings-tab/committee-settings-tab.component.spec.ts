@@ -501,6 +501,7 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
 
     beforeEach(async () => {
       fixture.componentRef.setInput('members', MEMBERS);
+      fixture.componentRef.setInput('membersReady', true);
       await fixture.whenStable();
     });
 
@@ -541,6 +542,37 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
       expect(header).toBe('Change Group Type');
       expect(message).toContain('to Maintainers');
       expect(message).toContain('2 current members are missing');
+    });
+
+    it('warns that compliance could not be checked when the roster is not ready', async () => {
+      fixture.componentRef.setInput('membersReady', false);
+      await fixture.whenStable();
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ enable_voting: true });
+
+      component.saveSettings();
+
+      expect(confirm).toHaveBeenCalledOnce();
+      const { header, message, acceptLabel, accept } = confirm.mock.calls[0][0];
+      expect(header).toBe('Members Need Updating');
+      expect(message).toContain("member list hasn't loaded");
+      expect(message).not.toContain('current members are missing');
+      expect(acceptLabel).toBe('Save Anyway');
+
+      accept?.();
+      expect(updateCommittee).toHaveBeenCalledOnce();
+    });
+
+    it('does not warn about an unloaded roster when no requirement is being turned on', async () => {
+      fixture.componentRef.setInput('membersReady', false);
+      await fixture.whenStable();
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ join_mode: 'open' });
+
+      component.saveSettings();
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(updateCommittee).toHaveBeenCalledOnce();
     });
 
     it('saves without a warning when every member already complies', async () => {

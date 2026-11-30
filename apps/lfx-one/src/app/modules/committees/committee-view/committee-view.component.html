@@ -573,7 +573,12 @@
           <lfx-committee-documents [committee]="committee()!" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
         }
         @case ('settings') {
-          <lfx-committee-settings-tab [committee]="committee()!" [canEdit]="canEdit()" [members]="members()" (committeeUpdated)="onSettingsSaved()" />
+          <lfx-committee-settings-tab
+            [committee]="committee()!"
+            [canEdit]="canEdit()"
+            [members]="membersReady() ? members() : []"
+            [membersReady]="membersReady()"
+            (committeeUpdated)="onSettingsSaved()" />
         }
       }
     </div>
