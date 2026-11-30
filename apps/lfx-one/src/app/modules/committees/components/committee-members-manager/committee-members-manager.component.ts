@@ -27,7 +27,7 @@ import {
   SucceededMemberOperations,
   StagedCommitteeMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { buildSelfMemberRequest, generateTempId, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
+import { buildSelfMemberRequest, generateTempId, getStagedMemberDataIssues, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
@@ -602,8 +602,12 @@ export class CommitteeMembersManagerComponent implements OnInit {
 
   private handleEditMemberResult(originalMember: CommitteeMemberWithState, memberData: CreateCommitteeMemberRequest): void {
     // Build updated CommitteeMember object from the form data
+    const fields = this.memberFieldsFromRequest(memberData);
+    // Same rule as reconcilePendingMemberState(), judged against the saved member (ops#2098).
+    const saved = originalMember.originalData;
     const updatedMemberData: CommitteeMember = {
-      ...this.memberFieldsFromRequest(memberData),
+      ...fields,
+      data_issues: saved ? getStagedMemberDataIssues(saved, fields) : undefined,
       uid: originalMember.uid,
       committee_uid: originalMember.committee_uid,
       committee_name: originalMember.committee_name,
@@ -773,9 +777,12 @@ export class CommitteeMembersManagerComponent implements OnInit {
       if (!changes) {
         return member;
       }
+      const fields = this.memberFieldsFromRequest(changes);
       return {
         ...member,
-        ...this.memberFieldsFromRequest(changes),
+        ...fields,
+        // Keep only the server-reported issues whose fields the staged edit left unchanged (ops#2098).
+        data_issues: getStagedMemberDataIssues(member, fields),
         updated_at: new Date().toISOString(),
         state: 'modified' as CommitteeMemberState,
       };

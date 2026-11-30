@@ -469,6 +469,22 @@ export function getCommitteeMemberDataIssues(member: Pick<CommitteeMember, 'data
 }
 
 /**
+ * The server-reported data issues still worth showing for a member with a staged, unsaved edit:
+ * an issue is kept only while the fields it depends on (company name for the company issues, voting
+ * status for the voting one) are unchanged from the saved member. A changed field drops its issue
+ * until the wizard saves and committee-service re-evaluates the member.
+ */
+export function getStagedMemberDataIssues(
+  saved: Pick<CommitteeMember, 'data_issues' | 'organization' | 'voting'>,
+  staged: Pick<CommitteeMember, 'organization' | 'voting'>
+): CommitteeMemberDataIssue[] | undefined {
+  if (!saved.data_issues) return undefined;
+  const companyUnchanged = (saved.organization?.name ?? '').trim() === (staged.organization?.name ?? '').trim();
+  const votingStatusUnchanged = (saved.voting?.status ?? '') === (staged.voting?.status ?? '');
+  return saved.data_issues.filter((issue) => (issue === 'voting_status_missing' ? votingStatusUnchanged : companyUnchanged));
+}
+
+/**
  * The settings-dependent issues a member would have under the given committee settings, computed
  * from the loaded member — used to warn before a settings change, without waiting for committee-service.
  * Mirrors committee-service's rules: a required company needs a member (B2B) company ID, and a voting
