@@ -215,9 +215,9 @@ export class UiToastComponent {
   }
 
   // Small filled button with a 2px ring, as the dark feedback toast draws its actions.
-  // shortcut: literal white at 12/24/32% for rest, hover and pressed. revisit: when the library ships a white-alpha token.
+  // shortcut: background-100 mixed in at 12/24/32% for rest, hover and pressed. revisit: when the library ships alpha tokens.
   private darkActionClasses(): string {
-    return 'inline-flex h-ui-xsmall cursor-pointer items-center justify-center gap-[4px] whitespace-nowrap rounded-[11px] border border-transparent bg-[rgba(255,255,255,0.12)] px-[8px] button-14 text-[13px]/[18px] text-ui-white transition-colors duration-ui-fast ease-ui-standard hover:bg-[rgba(255,255,255,0.24)] active:bg-[rgba(255,255,255,0.32)] focus:outline-none focus-visible:shadow-[0_0_0_2px] focus-visible:shadow-ui-accent-400 motion-reduce:transition-none forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]';
+    return 'inline-flex h-ui-xsmall cursor-pointer items-center justify-center gap-[4px] whitespace-nowrap rounded-[11px] border border-transparent bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)] px-[8px] button-14 text-[13px]/[18px] text-ui-background-100 transition-colors duration-ui-fast ease-ui-standard hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)] active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)] focus:outline-none focus-visible:shadow-[0_0_0_2px] focus-visible:shadow-ui-accent-400 motion-reduce:transition-none forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]';
   }
 
   // shortcut: literal white at 16% for the hover on success and error toasts. revisit: when the library ships a white-alpha token.

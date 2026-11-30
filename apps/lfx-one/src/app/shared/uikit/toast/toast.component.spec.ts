@@ -130,9 +130,10 @@ describe('UiToastComponent', () => {
       expect(Array.from(action.classList)).toEqual(
         expect.arrayContaining([
           'h-ui-xsmall',
-          'bg-[rgba(255,255,255,0.12)]',
-          'hover:bg-[rgba(255,255,255,0.24)]',
-          'active:bg-[rgba(255,255,255,0.32)]',
+          'bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)]',
+          'hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)]',
+          'active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)]',
+          'text-ui-background-100',
           'focus-visible:shadow-ui-accent-400',
         ])
       );
