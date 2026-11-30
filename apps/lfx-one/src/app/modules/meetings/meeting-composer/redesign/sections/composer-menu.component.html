@@ -10,7 +10,7 @@
   [cdkConnectedOverlayHasBackdrop]="true"
   cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
   [cdkConnectedOverlayViewportMargin]="8"
-  (backdropClick)="close(false)"
+  (backdropClick)="close(true)"
   (detach)="open.set(false)"
   (attach)="onAttach()">
   <!-- Exact px from the design: the 14px root shrinks the rem scale. -->

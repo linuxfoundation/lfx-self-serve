@@ -2,16 +2,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact px throughout: the 14px root shrinks the rem scale. -->
-<div class="flex flex-col gap-[12px]" data-testid="composer-group-picker">
-  <div class="flex flex-col gap-[2px]">
-    <span class="text-[14px] font-medium leading-[20px] text-gray-900">{{ committeeLabel.plural }}</span>
-    <p class="m-0 text-[12px] leading-[16px] text-gray-500">
-      Invite everyone in a {{ committeeLabelSingularLower }} at once. New members are added automatically.
-    </p>
-  </div>
-
+<div class="flex flex-auto flex-col" data-testid="composer-group-picker">
   @if (membersFetchError()) {
-    <lfx-ui-note variant="warning" size="small" announce data-testid="meeting-committee-members-error">
+    <lfx-ui-note class="m-[12px] mb-0" variant="warning" size="small" announce data-testid="meeting-committee-members-error">
       <div class="flex flex-col gap-[8px]">
         <span>We couldn't load every {{ committeeLabelSingularLower }}'s members, so they haven't been added as guests.</span>
         @if (membersPaginationLimit()) {
@@ -28,7 +21,7 @@
   }
 
   @if (contextFailed()) {
-    <lfx-ui-note variant="error" size="small" announce data-testid="meeting-committee-context-error">
+    <lfx-ui-note class="m-[12px]" variant="error" size="small" announce data-testid="meeting-committee-context-error">
       <div class="flex flex-col gap-[8px]">
         <span
           >We couldn't load the {{ committeeLabelSingularLower }} this meeting is being created for, so it can't be attached yet. Try again before saving.</span
@@ -39,35 +32,71 @@
       </div>
     </lfx-ui-note>
   } @else if (committeesLoading() || contextLoading()) {
-    <p class="m-0 text-[13px] text-gray-500" data-testid="composer-group-picker-loading">Loading {{ committeeLabelPluralLower }}…</p>
+    <p class="m-0 px-[16px] py-[20px] text-center text-[13px] text-gray-500" data-testid="composer-group-picker-loading">
+      Loading {{ committeeLabelPluralLower }}…
+    </p>
   } @else {
-    @if (!committeeContext()) {
-      @if (committeeOptionsFailed()) {
-        <lfx-ui-note variant="warning" size="small" announce data-testid="meeting-committee-options-error">
-          <div class="flex flex-col gap-[8px]">
-            <span>We couldn't load this project's {{ committeeLabelPluralLower }}, so they aren't available to pick yet.</span>
-            <lfx-ui-button class="self-start" variant="secondary" size="small" (click)="retryCommitteeOptions()" data-testid="meeting-committee-options-retry">
-              Try again
-            </lfx-ui-button>
-          </div>
-        </lfx-ui-note>
-      }
+    @if (!committeeContext() && committeeOptionsFailed()) {
+      <lfx-ui-note class="m-[12px]" variant="warning" size="small" announce data-testid="meeting-committee-options-error">
+        <div class="flex flex-col gap-[8px]">
+          <span>We couldn't load this project's {{ committeeLabelPluralLower }}, so they aren't available to pick yet.</span>
+          <lfx-ui-button class="self-start" variant="secondary" size="small" (click)="retryCommitteeOptions()" data-testid="meeting-committee-options-retry">
+            Try again
+          </lfx-ui-button>
+        </div>
+      </lfx-ui-note>
     }
 
-    @if (selectedRows().length > 0) {
+    @if (selectedRows().length === 0) {
+      <lfx-ui-empty-state
+        class="flex-auto justify-center"
+        size="small"
+        icon="fa-light fa-users"
+        [heading]="'No ' + committeeLabelPluralLower + ' yet'"
+        [description]="'Add a ' + committeeLabelSingularLower + ' to invite everyone in it at once. New members are added automatically.'"
+        data-testid="composer-group-empty">
+        @if (canAddGroups()) {
+          <lfx-composer-group-menu
+            empty-state-action
+            variant="secondary-accent"
+            size="default"
+            icon="fa-light fa-plus"
+            align="center"
+            testId="composer-group-add-empty"
+            [options]="optionRows()"
+            [added]="selectedCommitteeIds()"
+            (pick)="onAddFirstCommittee($event)" />
+        }
+      </lfx-ui-empty-state>
+    } @else {
       <ul
-        class="m-0 flex list-none flex-col divide-y divide-gray-200 rounded-[12px] border border-gray-200 p-0"
+        class="m-0 flex list-none flex-col divide-y divide-gray-100 p-0"
         [attr.aria-label]="'Selected ' + committeeLabelPluralLower"
         data-testid="meeting-committee-chips">
         @for (row of selectedRows(); track row.uid) {
           <li class="flex min-h-[56px] items-center gap-[12px] py-[8px] pl-[16px] pr-[12px]" [attr.data-testid]="'meeting-committee-chip-' + row.uid">
-            <span class="flex h-[28px] w-[28px] flex-none items-center justify-center rounded-[8px] bg-gray-100 text-[12px] text-gray-600" aria-hidden="true">
-              <i class="fa-light fa-users"></i>
+            <span
+              class="flex h-[28px] w-[28px] flex-none items-center justify-center rounded-[7px] bg-gray-50 text-[12px] text-gray-700 shadow-[inset_0_0_0_1px] shadow-gray-100"
+              aria-hidden="true">
+              <i [class]="row.icon"></i>
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
-              <span class="break-words text-[14px] font-medium leading-[20px] text-gray-900">{{ row.name }}</span>
+              <span class="truncate text-[14px] font-medium leading-[20px] text-gray-900" [attr.title]="row.name">{{ row.name }}</span>
               @if (row.meta) {
-                <span class="break-words text-[12px] leading-[16px] text-gray-500">{{ row.meta }}</span>
+                <span class="flex min-w-0 items-center gap-[4px] text-[12px] leading-[16px] text-gray-500">
+                  <span class="truncate" [attr.data-testid]="'meeting-committee-meta-' + row.uid">{{ row.meta }}</span>
+                  @if (row.missing) {
+                    <span class="flex-none" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      class="flex-none rounded-[2px] text-gray-700 underline underline-offset-2 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                      [attr.aria-label]="'Add all members of ' + row.name"
+                      (click)="onAddAll(row)"
+                      [attr.data-testid]="'meeting-committee-add-all-' + row.uid">
+                      Add all
+                    </button>
+                  }
+                </span>
               }
             </span>
             @if (committeeContext()) {
@@ -89,49 +118,117 @@
       </ul>
     }
 
-    @if (showVotingFilter()) {
-      <div class="flex flex-col gap-[8px]" data-testid="composer-group-voting">
-        <span class="flex items-center gap-[6px] text-[14px] font-medium leading-[20px] text-gray-900">
-          Voting status selection
-          <i
-            class="fa-light fa-circle-info cursor-help text-[13px] text-gray-400"
-            role="img"
-            tabindex="0"
-            [attr.aria-label]="votingTooltip"
-            [lfxUiTooltip]="votingTooltip"></i>
-        </span>
-        <lfx-ui-multi-select
-          label="Voting statuses"
-          selectAllLabel="Select all"
-          [formControl]="votingStatusesControl"
-          data-testid="composer-group-voting-select">
-          @for (status of votingStatusOptions; track status.value) {
-            <lfx-ui-option [value]="status.value" [label]="status.label" [attr.data-testid]="'composer-group-voting-' + status.value" />
-          }
-        </lfx-ui-multi-select>
-        <p class="m-0 text-[12px] leading-[16px] text-gray-500" data-testid="composer-group-voting-hint">{{ votingHint() }}</p>
-      </div>
-    }
+    @if (showVotingFilter() || showRemoval()) {
+      <!-- The settings sit at the bottom of the tab; exact px from the design. -->
+      <div
+        class="mt-auto flex flex-wrap items-center gap-[8px] rounded-b-[12px] bg-gray-50 px-[16px] py-[12px] shadow-[inset_0_1px_0] shadow-gray-200"
+        data-testid="composer-group-settings">
+        @if (showVotingFilter()) {
+          <span #votingAnchor class="inline-flex min-w-0 max-w-full">
+            <ng-container
+              *ngTemplateOutlet="
+                trigger;
+                context: { label: 'Voting status:', value: votingLabel(), open: votingOpen(), menu: votingMenu, testId: 'composer-group-voting' }
+              " />
+          </span>
+          <lfx-composer-menu
+            #votingMenu
+            [origin]="votingAnchor"
+            [(open)]="votingOpen"
+            ariaLabel="Voting statuses"
+            [multiselectable]="true"
+            [closeOnPick]="false">
+            <p class="m-0 px-[10px] pb-[6px] pt-[8px] text-[12px] leading-[16px] text-gray-500">{{ votingNote }}</p>
+            <span class="mx-[6px] my-[4px] block h-px flex-none bg-gray-200" aria-hidden="true"></span>
+            <button
+              lfxComposerMenuItem
+              [attr.aria-selected]="allVotingStatuses()"
+              (click)="votingStatusesControl.setValue([])"
+              data-testid="composer-group-voting-all">
+              <span class="flex-1 text-[13px] leading-[18px] text-gray-800">All</span>
+              @if (allVotingStatuses()) {
+                <i class="fa-light fa-check mt-[2px] w-[16px] flex-none text-center text-[13px] text-blue-600" aria-hidden="true"></i>
+              }
+            </button>
+            <span class="mx-[6px] my-[4px] block h-px flex-none bg-gray-200" aria-hidden="true"></span>
+            @for (status of votingStatusOptions; track status.value) {
+              @let checked = selectedVotingStatuses().includes(status.value);
+              <button
+                lfxComposerMenuItem
+                [attr.aria-selected]="checked"
+                (click)="onToggleVotingStatus(status.value)"
+                [attr.data-testid]="'composer-group-voting-' + status.value">
+                <span
+                  class="mt-[1px] flex h-[16px] w-[16px] flex-none items-center justify-center rounded-[4px] border text-[10px]"
+                  [class]="checked ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white'"
+                  aria-hidden="true">
+                  @if (checked) {
+                    <i class="fa-solid fa-check"></i>
+                  }
+                </span>
+                <span class="flex-1 text-[13px] leading-[18px] text-gray-800">{{ status.label }}</span>
+              </button>
+            }
+          </lfx-composer-menu>
+        }
 
-    @if (isPublicVisibility() && selectedRows().length > 0) {
-      <div class="flex flex-col gap-[12px]" data-testid="composer-group-removal">
-        <div class="flex flex-col gap-[2px]">
-          <span id="composer-group-removal-label" class="text-[14px] font-medium leading-[20px] text-gray-900"
-            >Registration on {{ committeeLabelSingularLower }} removal</span
-          >
-          <p class="m-0 text-[12px] leading-[16px] text-gray-500">
-            Whether removing someone from a linked {{ committeeLabelSingularLower }} also cancels their registration on this meeting
-          </p>
-        </div>
-        <lfx-ui-radio-group
-          [ariaLabel]="'Registration on ' + committeeLabelSingularLower + ' removal'"
-          [formControl]="cancelOnRemovalControl()"
-          data-testid="cancel-on-committee-removal-radios">
-          @for (option of cancelOnCommitteeRemovalOptions; track option.value) {
-            <lfx-ui-radio [value]="option.value" [label]="option.label" [attr.data-testid]="'cancel-on-committee-removal-' + option.value" />
-          }
-        </lfx-ui-radio-group>
+        @if (showRemoval()) {
+          <span #removalAnchor class="inline-flex min-w-0 max-w-full">
+            <ng-container
+              *ngTemplateOutlet="
+                trigger;
+                context: {
+                  label: 'Registration on ' + committeeLabelSingularLower + ' removal:',
+                  value: removalLabel(),
+                  open: removalOpen(),
+                  menu: removalMenu,
+                  testId: 'composer-group-removal',
+                }
+              " />
+          </span>
+          <lfx-composer-menu
+            #removalMenu
+            [origin]="removalAnchor"
+            [(open)]="removalOpen"
+            align="end"
+            [ariaLabel]="'Registration on ' + committeeLabelSingularLower + ' removal'">
+            <p class="m-0 px-[10px] pb-[6px] pt-[8px] text-[12px] leading-[16px] text-gray-500">
+              Whether removing someone from a linked {{ committeeLabelSingularLower }} also cancels their registration on this meeting
+            </p>
+            <span class="mx-[6px] my-[4px] block h-px flex-none bg-gray-200" aria-hidden="true"></span>
+            @for (option of removalOptions; track option.value) {
+              @let picked = option.label === removalLabel();
+              <button
+                lfxComposerMenuItem
+                [attr.aria-selected]="picked"
+                (click)="onPickRemoval(option.value)"
+                [attr.data-testid]="'cancel-on-committee-removal-' + option.value">
+                <span class="flex-1 text-[13px] leading-[18px] text-gray-800">{{ option.label }}</span>
+                @if (picked) {
+                  <i class="fa-light fa-check mt-[2px] w-[16px] flex-none text-center text-[13px] text-blue-600" aria-hidden="true"></i>
+                }
+              </button>
+            }
+          </lfx-composer-menu>
+        }
       </div>
     }
   }
 </div>
+
+<!-- The design's small trigger selector: a bold label, the current value and a chevron. -->
+<ng-template #trigger let-label="label" let-value="value" let-open="open" let-menu="menu" let-testId="testId">
+  <button
+    type="button"
+    class="inline-flex h-[28px] min-w-0 max-w-full items-center gap-[6px] rounded-[8px] border bg-white px-[10px] hover:border-gray-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100"
+    [class]="open ? 'border-blue-500' : 'border-gray-200'"
+    aria-haspopup="listbox"
+    [attr.aria-expanded]="open"
+    (click)="menu.toggle()"
+    [attr.data-testid]="testId">
+    <span class="min-w-0 flex-1 truncate text-[13px] text-gray-900"
+      ><b class="font-semibold">{{ label }}</b> {{ value }}</span
+    >
+    <i class="fa-light fa-chevron-down text-[11px] text-gray-500" aria-hidden="true"></i>
+  </button>
+</ng-template>

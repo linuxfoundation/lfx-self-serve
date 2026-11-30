@@ -4,6 +4,7 @@
 import type {
   Committee,
   CommitteeMember,
+  ComposerGroupRoster,
   ComposerMenuPlacement,
   ComposerMenuSpan,
   Meeting,
@@ -290,6 +291,21 @@ export function composerGroupMeta(committee: Partial<Pick<Committee, 'category' 
   const count = committee?.total_members;
   const members = typeof count === 'number' ? `${count} ${count === 1 ? 'member' : 'members'}` : null;
   return [committee?.category?.trim() || null, members].filter(Boolean).join(' · ');
+}
+
+/** A selected group's members, by group name, against the emails still invited. */
+export function composerGroupRoster(
+  members: readonly (Pick<CommitteeMember, 'email'> & { committees?: string[] })[],
+  groupName: string,
+  invited: ReadonlySet<string>
+): ComposerGroupRoster {
+  const emails = members.filter((member) => member.committees?.includes(groupName) && member.email).map((member) => member.email.toLowerCase());
+  return { total: emails.length, missing: emails.filter((email) => !invited.has(email)) };
+}
+
+/** A partial group's line: its category and how many of its members are still invited. */
+export function composerGroupPartialMeta(committee: Partial<Pick<Committee, 'category'>> | undefined, invited: number, total: number): string {
+  return [committee?.category?.trim() || null, `${invited} of ${total} members`].filter(Boolean).join(' · ');
 }
 
 /** A group's icon from its category, or the generic group icon. */

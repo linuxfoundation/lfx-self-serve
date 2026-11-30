@@ -542,6 +542,12 @@ export class MeetingComposerFormService {
     this.suppressedGuestEmails.update((current) => new Set(current).add(email.toLowerCase()));
   }
 
+  /** Lets group reconciliation invite these removed group guests again, for a group's Add all. */
+  public unsuppressGuestEmails(emails: readonly string[]): void {
+    const restored = new Set(emails.map((email) => email.toLowerCase()));
+    this.suppressedGuestEmails.update((current) => new Set([...current].filter((email) => !restored.has(email))));
+  }
+
   public isSectionValid(section: MeetingComposerSectionId): boolean {
     const form = this.form();
 

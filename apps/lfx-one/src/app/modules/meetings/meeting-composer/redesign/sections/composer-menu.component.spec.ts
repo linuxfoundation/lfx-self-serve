@@ -64,6 +64,15 @@ describe('ComposerMenuComponent', () => {
     expect(document.activeElement).toBe(el('trigger'));
   });
 
+  it('returns focus to the trigger after an outside click', async () => {
+    await openMenu();
+    document.querySelector<HTMLElement>('.cdk-overlay-backdrop')?.click();
+    fixture.detectChanges();
+
+    expect(el('composer-menu')).toBeNull();
+    expect(document.activeElement).toBe(el('trigger'));
+  });
+
   it('closes after a pick, or stays open for several picks', async () => {
     await openMenu();
     el('item-b')?.click();
