@@ -30,6 +30,9 @@ export const NO_MEETING_JOIN_LINK: MeetingJoinLink = { url: null, error: null, c
 /** Rows the meetings home list loads per page. */
 export const MEETINGS_HOME_PAGE_SIZE = 20;
 
+/** How often the meetings home re-fetches its first Past page while a date that ended is still in its join buffer. */
+export const MEETINGS_HOME_ENDED_PAST_POLL_MS = 90_000;
+
 /** Gap in px between the tabs rule and a day heading; must match the day-group separator's -mt-[20px] and pt-[20px]. */
 export const MEETINGS_HOME_DAY_HEADING_GAP_PX = 20;
 

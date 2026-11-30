@@ -37,8 +37,10 @@ import {
   getMeetingStartsInLabel,
   getMeetingVisibilityBadges,
   groupMeetingsByDayBucket,
+  hasMeetingHomeRowEnded,
   isMeetingHomeRowPendingRsvp,
   isMeetingPendingRsvp,
+  mergeEndedMeetingHomeRows,
   toCancelledSeriesHomeRow,
   toPastMeetingHomeRow,
   toUpcomingMeetingHomeRow,
@@ -295,6 +297,68 @@ describe('toUpcomingMeetingHomeRow', () => {
   it('keys a one-time meeting by its id and returns null without a valid start', () => {
     expect(toUpcomingMeetingHomeRow(buildMeeting(), null)?.key).toBe('m-1');
     expect(toUpcomingMeetingHomeRow(buildMeeting({ start_time: 'nope' }), null)).toBeNull();
+  });
+});
+
+describe('hasMeetingHomeRowEnded', () => {
+  it('ends at start plus duration, without the join buffer', () => {
+    const ended = row({ startTime: local(10, 1, 8, 0).toISOString(), durationMinutes: 60 });
+
+    expect(hasMeetingHomeRowEnded(ended, local(10, 1, 8, 59))).toBe(false);
+    expect(hasMeetingHomeRowEnded(ended, local(10, 1, 9, 0))).toBe(true);
+  });
+});
+
+describe('mergeEndedMeetingHomeRows', () => {
+  const pastRow = (start: Date, overrides: Partial<PastMeeting> = {}): MeetingHomeRow => {
+    const meeting: PastMeeting = {
+      ...buildMeeting({ id: `m-1-${start.getTime()}` }),
+      scheduled_start_time: start.toISOString(),
+      scheduled_end_time: start.toISOString(),
+      meeting_id: 'm-1',
+      occurrence_id: seconds(start),
+      platform_meeting_id: '',
+      sessions: [],
+      meeting_and_occurrence_id: `m-1-${start.getTime()}`,
+      ...overrides,
+    };
+    return {
+      key: meeting.id,
+      meeting,
+      occurrence: null,
+      title: meeting.title,
+      occurrenceId: meeting.occurrence_id,
+      startTime: start.toISOString(),
+      durationMinutes: 60,
+    };
+  };
+  const earlier = local(10, 1, 7);
+  const later = local(10, 1, 8);
+
+  it('puts the ended dates first, newest first, then the past rows', () => {
+    const ended = [row({ key: 'a', startTime: earlier.toISOString() }), row({ key: 'b', startTime: later.toISOString() })];
+    const past = pastRow(local(9, 24, 8), { meeting_id: 'other' });
+
+    const rows = mergeEndedMeetingHomeRows(ended, [past]);
+
+    expect(rows.map((item) => item.key)).toEqual(['b', 'a', past.key]);
+    expect(rows.map((item) => item.inJoinBuffer)).toEqual([true, true, undefined]);
+  });
+
+  it('merges a past row of the same series and occurrence into the ended date, once', () => {
+    const ended = row({ key: 'm-1:x', occurrenceId: seconds(later), startTime: later.toISOString() });
+    const past = pastRow(later);
+    const older = pastRow(local(9, 24, 8));
+
+    expect(mergeEndedMeetingHomeRows([ended], [past, older])).toEqual([{ ...ended, inJoinBuffer: true, pastRow: past }, older]);
+  });
+
+  it('merges a one-time meeting by its start, and keeps another series apart', () => {
+    const ended = row({ startTime: later.toISOString() });
+    const past = pastRow(later, { occurrence_id: '' });
+    const otherSeries = pastRow(later, { meeting_id: 'm-2', id: 'm-2-x' });
+
+    expect(mergeEndedMeetingHomeRows([ended], [past, otherSeries])).toEqual([{ ...ended, inJoinBuffer: true, pastRow: past }, otherSeries]);
   });
 });
 

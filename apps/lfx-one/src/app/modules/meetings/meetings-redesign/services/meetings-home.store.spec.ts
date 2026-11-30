@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal } from '@angular/core';
+import { computed, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MEETINGS_HOME_DEFAULT_FILTERS, MEETINGS_HOME_NO_PAST_FILTERS, MEETINGS_HOME_PAGE_SIZE } from '@lfx-one/shared/constants';
 import { MeetingVisibility, RecurrenceType } from '@lfx-one/shared/enums';
@@ -24,6 +24,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeFeed, UserMeetingsHomeFeed } from './meetings-home-feed';
+import { MeetingsHomeJoinService } from './meetings-home-join.service';
 import { MeetingsHomeStore } from './meetings-home.store';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -169,6 +170,7 @@ describe('MeetingsHomeStore', () => {
       isMeetingRsvpCurrent: vi.fn(() => true),
       authenticated: signal(true),
       refreshUserMeetings: vi.fn(() => meetingsRefresh$.next()),
+      refreshUserPastMeetings: vi.fn(() => pastMeetingsRefresh$.next()),
       meetingJoinIdentity: signal({ name: 'Real Viewer', email: 'real@example.test' }),
     };
   });
@@ -663,6 +665,106 @@ describe('MeetingsHomeStore', () => {
     });
   });
 
+  describe('ended dates in the join buffer', () => {
+    // A 30-minute 5:30 PM weekly date, with next week's still to come.
+    const today = new Date(2026, 10, 30, 17, 30);
+    const nextWeek = new Date(2026, 11, 7, 17, 30);
+    const weekly = (): Meeting => {
+      const meeting = weeklyMeeting([today, nextWeek], { duration: 30 });
+      return { ...meeting, occurrences: meeting.occurrences?.map((occurrence) => ({ ...occurrence, duration: 30 })) };
+    };
+    const record = (start: Date, overrides: Partial<Meeting> = {}): PastMeeting => ({
+      ...buildPastMeeting(`m-1-${start.getTime()}`, start, overrides),
+      meeting_id: 'm-1',
+      occurrence_id: seconds(start),
+    });
+    const older = buildPastMeeting('older', new Date(2026, 10, 20, 10));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      vi.setSystemTime(new Date(2026, 10, 30, 17, 50));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('moves a date to the top of Past at its scheduled end, joinable through the buffer, then leaves a normal past row', () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      const live = computed(() => store.pastListRows().find((row) => row.inJoinBuffer) ?? null);
+      const joinable = TestBed.inject(MeetingsHomeJoinService).joinable(live, store.now);
+
+      expect(store.upcomingListRows().map((row) => row.startTime)).toEqual([today.toISOString(), nextWeek.toISOString()]);
+      expect(store.pastListRows().map((row) => row.meeting)).toEqual([older]);
+
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(store.upcomingListRows().map((row) => row.startTime)).toEqual([nextWeek.toISOString()]);
+      expect(store.pastListRows().map((row) => row.startTime)).toEqual([today.toISOString(), older.scheduled_start_time]);
+      expect(joinable()).toBe(true);
+
+      // The past feed lists the same date: still one row, now with its artifacts.
+      const sameDate = record(today, { has_ai_summary: true } as Partial<PastMeeting>);
+      past$.next([sameDate, older]);
+      expect(store.pastListRows()).toHaveLength(2);
+      expect(store.pastListRows()[0].pastRow?.meeting).toBe(sameDate);
+      expect(joinable()).toBe(true);
+
+      // 6:41 PM: past 6:00 PM plus the 40-minute buffer.
+      vi.advanceTimersByTime(36 * 60_000);
+      expect(live()).toBeNull();
+      expect(joinable()).toBe(false);
+      expect(store.pastListRows().map((row) => row.meeting)).toEqual([sameDate, older]);
+    });
+
+    it('keeps the tab counts apart, with the ended date counted once on Past', () => {
+      vi.setSystemTime(new Date(2026, 10, 30, 18, 5));
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([record(today), older]);
+
+      expect(store.upcomingListRows()).toHaveLength(1);
+      expect(store.pastListRows()).toHaveLength(2);
+    });
+
+    it('applies the Past search and filters to the ended date', () => {
+      vi.setSystemTime(new Date(2026, 10, 30, 18, 5));
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      store.setTab('past');
+
+      expect(store.filteredRows().map((row) => row.startTime)).toContain(today.toISOString());
+      store.setSearch('no such meeting');
+      expect(store.filteredRows()).toEqual([]);
+      store.setSearch('');
+      store.setFilters({ ...MEETINGS_HOME_DEFAULT_FILTERS, meetingType: 'Board' });
+      expect(store.filteredRows()).toEqual([]);
+    });
+
+    it('re-fetches the past feeds every 90 seconds while a date is in its buffer, and stops after', () => {
+      const store = create();
+      upcoming$.next([weekly()]);
+      past$.next([older]);
+      TestBed.tick();
+      const refresh = userService['refreshUserPastMeetings'] as ReturnType<typeof vi.fn>;
+
+      vi.advanceTimersByTime(9 * 60_000);
+      expect(refresh).not.toHaveBeenCalled();
+
+      // 5:59 to 6:01: the date ends, and the poll starts.
+      vi.advanceTimersByTime(2 * 60_000);
+      TestBed.tick();
+      expect(store.pastListRows()[0].startTime).toBe(today.toISOString());
+      vi.advanceTimersByTime(90_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(45 * 60_000);
+      TestBed.tick();
+      const calls = refresh.mock.calls.length;
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(refresh).toHaveBeenCalledTimes(calls);
+    });
+  });
+
   describe('pending RSVPs', () => {
     it('lists every unanswered date the viewer can answer, whatever the search and filters', () => {
       const [first, second] = [inDays(2), inDays(9)];
@@ -791,14 +893,16 @@ describe('MeetingsHomeStore', () => {
       expect(store.filteredRows()).toHaveLength(2);
     });
 
-    it('passes over a date that is over but still in its join buffer for the one starting next', () => {
+    it('passes over a date that is over but still in its join buffer for the one starting next, and lists it on Past', () => {
       const store = create();
       const ended = new Date(Date.now() - 70 * 60_000);
       upcoming$.next([buildMeeting({ id: 'over', start_time: ended.toISOString() }), buildMeeting({ id: 'up' })]);
 
       expect(store.upcomingRows().map((row) => row.meeting.id)).toEqual(['over', 'up']);
       expect(store.nextRow()?.meeting.id).toBe('up');
-      expect(store.filteredRows().map((row) => row.meeting.id)).toEqual(['over', 'up']);
+      expect(store.filteredRows().map((row) => row.meeting.id)).toEqual(['up']);
+      store.setTab('past');
+      expect(store.filteredRows().map((row) => row.meeting.id)).toEqual(['over']);
     });
 
     it('builds the join link for the real viewer inside the join window only', () => {
@@ -1176,6 +1280,46 @@ describe('MeetingsHomeStore', () => {
       expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
       expect(store.hasMore()).toBe(false);
       expect(store.pastPartial()).toBe(false);
+    });
+
+    it('refreshes page 1 in place on an ended-date poll, keeping the list, its later pages and the cursor', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 5, 'cursor-2'));
+        TestBed.tick();
+        // The list is still short, so page 3 is already in flight.
+        expect(past).toHaveBeenLastCalledWith('', MEETINGS_HOME_NO_PAST_FILTERS, 'cursor-2');
+        const inFlight = pastPages.at(-1);
+        const calls = past.mock.calls.length;
+
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        expect(past).toHaveBeenCalledTimes(calls + 1);
+        expect(past).toHaveBeenLastCalledWith('', MEETINGS_HOME_NO_PAST_FILTERS);
+        expect(store.loading()).toBe(false);
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
+
+        // a0 moved to page 2 on the server; it is listed once.
+        pastPages
+          .at(-1)
+          ?.next({ meetings: [buildPastMeeting('new', inDays(-0.5)), ...pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings], pageToken: 'cursor-1' });
+        TestBed.tick();
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 6);
+
+        // The page that was in flight still lands.
+        inFlight?.next(olderPage('c', 60, 3));
+        TestBed.tick();
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 9);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('reloads from the first page with the search, and drops a next page of the earlier query', async () => {

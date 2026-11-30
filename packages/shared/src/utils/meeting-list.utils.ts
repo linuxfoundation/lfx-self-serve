@@ -42,6 +42,7 @@ import {
   getActiveOccurrences,
   getApplicableMeetingRsvp,
   getMeetingOrganizerDisplayName,
+  getMeetingSeriesUid,
   getUpcomingMeetingStartTime,
   isMeetingInviteResponsesEnabled,
   isMeetingOccurrenceCancelled,
@@ -101,6 +102,28 @@ export function expandMeetingOccurrences(meetings: readonly Meeting[], now: Date
   }
 
   return rows.sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
+}
+
+/** Whether a row's scheduled end (start + duration) has passed; the join buffer after it does not count. */
+export function hasMeetingHomeRowEnded(row: MeetingHomeRow, now: Date): boolean {
+  return Date.parse(row.startTime) + row.durationMinutes * MINUTE_MS <= now.getTime();
+}
+
+/**
+ * Rows of the Past tab: upcoming dates that ended but are still in their join buffer, newest first, then the past rows.
+ * @description Each ended date is marked `inJoinBuffer`; one the past feed already lists becomes one row, carrying the past row as `pastRow`.
+ */
+export function mergeEndedMeetingHomeRows(ended: readonly MeetingHomeRow[], past: readonly MeetingHomeRow[]): MeetingHomeRow[] {
+  const merged = new Set<MeetingHomeRow>();
+  const live = [...ended]
+    .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime))
+    .map((row) => {
+      const pastRow = past.find((candidate) => !merged.has(candidate) && isSameMeetingDate(candidate, row));
+      if (!pastRow) return { ...row, inJoinBuffer: true };
+      merged.add(pastRow);
+      return { ...row, inJoinBuffer: true, pastRow };
+    });
+  return [...live, ...past.filter((row) => !merged.has(row))];
 }
 
 /** One date of an upcoming meeting as a home row, as the list builds it; null when it has no valid start or is cancelled. */
@@ -533,6 +556,12 @@ export function getMeetingHomeRowOrganizers(
 function isRsvpPending(meeting: Meeting, rsvp: MeetingRsvp | null | undefined): boolean {
   const registrationIds = meeting.my_registrant_ids;
   return isMeetingInviteResponsesEnabled(meeting) && rsvp === null && (registrationIds === undefined || registrationIds.length > 0);
+}
+
+/** A past row of the same series and date: the same occurrence id, or the same start. */
+function isSameMeetingDate(past: MeetingHomeRow, live: MeetingHomeRow): boolean {
+  if (getMeetingSeriesUid(past.meeting) !== live.meeting.id) return false;
+  return isSameOccurrenceId(past.occurrenceId, live.occurrenceId) || Date.parse(past.startTime) === Date.parse(live.startTime);
 }
 
 function isOccurrenceOpen(meeting: Meeting, occurrence: MeetingOccurrence, nowMs: number): boolean {

@@ -12,7 +12,7 @@
     class="col-start-1 row-start-1"
     testIdPrefix="meetings-home-row"
     [date]="row().startTime"
-    [past]="past()"
+    [past]="view() === 'past'"
     [badges]="visibilityBadges()"
     [responsive]="true" />
 
@@ -181,7 +181,12 @@
       <div
         class="contents items-center gap-[18px] @[481px]:col-[3/4] @[481px]:row-start-1 @[481px]:ml-[14px] @[481px]:hidden @[481px]:justify-self-end @[481px]:has-[button]:flex @[481px]:has-[span]:flex @[861px]:ml-0"
         data-testid="meetings-home-row-rsvp-cell">
-        <div class="col-[2/-1] row-start-2 ml-[14px] hidden justify-self-start has-[span]:flex @[481px]:has-[span]:contents">
+        <!-- Shown with RSVP controls or a merged past row's artifacts. -->
+        <div
+          class="col-[2/-1] row-start-2 ml-[14px] hidden justify-self-start has-[span]:flex has-[[data-testid=meetings-home-row-artifacts]]:flex @[481px]:has-[span]:contents @[481px]:has-[[data-testid=meetings-home-row-artifacts]]:contents">
+          @if (row().pastRow; as pastRow) {
+            <lfx-meeting-home-artifacts [row]="pastRow" />
+          }
           <lfx-meeting-rsvp-controls [row]="row()" />
         </div>
         @if (joinable()) {
@@ -201,7 +206,7 @@
     <lfx-meeting-home-actions
       class="col-start-4 row-start-1 -my-[2px] ml-[14px] @[861px]:ml-0"
       [row]="row()"
-      [view]="view()"
+      [view]="rowView()"
       data-testid="meetings-home-row-menu" />
     @if (attendance(); as attendance) {
       <!-- Under the actions on wide rows, clear of the menu; beside the body, then under it, as the row narrows; clear of Join at 480px or less. -->

@@ -573,6 +573,57 @@ describe('MeetingHomeRowComponent', () => {
       expect(navigateByUrl).not.toHaveBeenCalled();
     });
 
+    describe('a date still in its join buffer', () => {
+      const ended = (): string => new Date(Date.now() - 70 * 60_000).toISOString();
+
+      it('keeps the grey band with RSVP, Join and the upcoming link and menu', async () => {
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-date-month')?.className).toContain('bg-gray-200');
+        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-artifacts')).toBeNull();
+        expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toContain('password=secret');
+        expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.view()).toBe('upcoming');
+      });
+
+      it("shows the past row's Recording and AI Summary beside RSVP and Join", async () => {
+        const record = buildMeeting({
+          meeting_and_occurrence_id: '123-1',
+          has_recording: true,
+          recording_share_url: 'https://zoom.example/rec',
+          has_ai_summary: true,
+        });
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: true }), {
+          startTime: ended(),
+          myRsvp: null,
+          inJoinBuffer: true,
+          pastRow: buildRow(record, { key: '123-1' }),
+        });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-recording')).toBeTruthy();
+        expect(query(fixture, 'meetings-home-row-summary')).toBeTruthy();
+        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+      });
+
+      it('shows the AI Summary alone when there are no RSVP controls', async () => {
+        const record = buildMeeting({ meeting_and_occurrence_id: '123-1', has_ai_summary: true });
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: false }), {
+          startTime: ended(),
+          inJoinBuffer: true,
+          pastRow: buildRow(record, { key: '123-1' }),
+        });
+        const fixture = await render(row, 'past');
+        const cell = query(fixture, 'meetings-home-row-summary')?.closest('.justify-self-start');
+
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
+        expect(cell?.className).toContain('has-[[data-testid=meetings-home-row-artifacts]]:flex');
+      });
+    });
+
     it('links organizers to the admin details page with the project', async () => {
       const fixture = await render(buildRow(buildMeeting({ meeting_and_occurrence_id: '123-1759334400000', organizer: true })), 'past');
 
