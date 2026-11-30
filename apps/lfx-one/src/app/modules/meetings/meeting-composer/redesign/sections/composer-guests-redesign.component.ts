@@ -81,6 +81,22 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
     this.askForNames(guests.filter((guest) => !named.includes(guest)));
   }
 
+  /** Add me can be pressed from the Groups tab; the new row and its focus are on People. */
+  protected override onAddSelf(): void {
+    this.activeTab.set('people');
+    super.onAddSelf();
+  }
+
+  /** Reset Search goes away as the rows return, so focus moves to the search field, or the guest search once that hides. */
+  protected onResetFilter(): void {
+    this.onFilterChange('');
+    if (this.showFilter()) {
+      afterNextRender(() => this.sectionHost.nativeElement.querySelector<HTMLElement>('[data-testid="composer-guests-filter"] input')?.focus(), {
+        injector: this.sectionInjector,
+      });
+    }
+  }
+
   protected onFilterChange(value: string): void {
     this.guestFilterForm.controls.query.setValue(value);
     if (!this.showFilter()) {

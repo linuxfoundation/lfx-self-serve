@@ -269,6 +269,7 @@ describe('ComposerGuestsRedesignComponent', () => {
 
     click('composer-guests-filter-reset');
     await render();
+    expect(document.activeElement).toBe(el('composer-guests-filter')?.querySelector('input'));
     expect(fixture.nativeElement.querySelectorAll('[data-testid="composer-guests-list"] li')).toHaveLength(11);
   });
 
@@ -298,6 +299,16 @@ describe('ComposerGuestsRedesignComponent', () => {
 
     expect(el('composer-guests-load-error')).not.toBeNull();
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows People when Add me is pressed from the Groups tab', async () => {
+    click('ui-tab-groups');
+    await render();
+    click('composer-guest-add-self');
+    await render();
+
+    expect(el('composer-guests-people')?.classList).toContain('flex');
+    expect(el('composer-guests-groups')?.classList).toContain('hidden');
   });
 
   it('adds a group from the actions row without leaving the People tab', async () => {

@@ -34,6 +34,7 @@ import { ComposerMenuComponent } from './composer-menu.component';
     UiNoteComponent,
   ],
   templateUrl: './composer-group-picker.component.html',
+  host: { class: 'flex flex-auto flex-col' },
 })
 export class ComposerGroupPickerComponent extends MeetingCommitteeManagerComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -113,6 +114,17 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
     }
     this.restoreMembers.emit(row.missing ?? []);
     this.committeeMembersChange.emit(this.filteredCommitteeMembers());
+    // The link goes away once the group is whole, so focus moves to its row, or the Groups tab for a locked group.
+    afterNextRender(
+      () => {
+        const element = this.host.nativeElement;
+        const target =
+          element.querySelector<HTMLElement>(`[data-testid="meeting-committee-chip-remove-${CSS.escape(row.uid)}"] button`) ??
+          element.closest('[data-testid="composer-guests"]')?.querySelector<HTMLElement>('#composer-guests-tab-groups');
+        target?.focus();
+      },
+      { injector: this.injector }
+    );
   }
 
   /** Removes a picked group; from the keyboard, focus moves to the next group's remove button, or the empty state's Add group when none remain. */

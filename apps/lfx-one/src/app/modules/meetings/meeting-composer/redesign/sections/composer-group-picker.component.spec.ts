@@ -209,6 +209,8 @@ describe('ComposerGroupPickerComponent', () => {
     fixture.componentInstance.restoreMembers.subscribe((emails) => restored.push(emails));
     click(`meeting-committee-add-all-${TSC.uid}`);
     expect(restored).toEqual([['grace@acme.example']]);
+    await render();
+    expect(document.activeElement).toBe(el(`meeting-committee-chip-remove-${TSC.uid}`)?.querySelector('button'));
 
     fixture.componentRef.setInput('invitedEmails', null);
     await render();
