@@ -38,6 +38,7 @@ import {
   getMeetingGroupType,
   getMeetingSeriesUid,
   getPastMeetingResourceId,
+  getPastMeetingStartTimeMs,
   getRsvpTimestampMs,
   groupMeetingsByDayBucket,
   hasMeetingHomeRowEnded,
@@ -746,10 +747,11 @@ export class MeetingsHomeStore {
           const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
           const old = this.pastFirstPage();
           const known = new Set([...old, ...this.pastNextPages()].map((meeting) => getPastMeetingResourceId(meeting)));
-          // Each new record pushes one off the end of page 1; any other missing record was removed upstream.
+          // Each new record pushes one off the end of page 1; a missing record above the new page's end was removed upstream.
           const arrivals = page.meetings.filter((meeting) => !known.has(getPastMeetingResourceId(meeting))).length;
-          const missing = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)));
-          this.pastDisplaced = arrivals ? missing.slice(-arrivals) : [];
+          const end = Math.min(...page.meetings.map((meeting) => getPastMeetingStartTimeMs(meeting) ?? Infinity));
+          const pushed = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)) && (getPastMeetingStartTimeMs(meeting) ?? Infinity) < end);
+          this.pastDisplaced = arrivals && page.pageToken ? pushed.slice(-arrivals) : [];
           return;
         }
         this.pastQuery.set(query);

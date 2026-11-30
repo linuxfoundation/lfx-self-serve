@@ -1331,9 +1331,18 @@ describe('MeetingsHomeStore', () => {
     });
 
     it.each([
-      ['the last record, with one pulled up from page 2', (page: PastMeeting[]): PastMeeting[] => [...page.slice(0, -1), buildPastMeeting('b0', inDays(-40))]],
-      ['every record', (): PastMeeting[] => []],
-    ])('drops %s removed upstream from page 1 on an in-place poll', (_, refresh) => {
+      [
+        'the last record, with one pulled up from page 2',
+        (page: PastMeeting[]): PastMeeting[] => [...page.slice(0, -1), buildPastMeeting('b0', inDays(-40))],
+        `a${MEETINGS_HOME_PAGE_SIZE - 1}`,
+      ],
+      ['every record', (): PastMeeting[] => [], `a${MEETINGS_HOME_PAGE_SIZE - 1}`],
+      [
+        'a middle record while a new one arrives',
+        (page: PastMeeting[]): PastMeeting[] => [buildPastMeeting('new', inDays(-0.5)), ...page.filter((meeting) => meeting.id !== 'a3')],
+        'a3',
+      ],
+    ])('drops %s removed upstream from page 1 on an in-place poll', (_, refresh, removed) => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
       try {
         const store = createPaged();
@@ -1352,7 +1361,7 @@ describe('MeetingsHomeStore', () => {
         TestBed.tick();
 
         const ids = store.pastRows().map((row) => row.meeting.id);
-        expect(ids).not.toContain(`a${MEETINGS_HOME_PAGE_SIZE - 1}`);
+        expect(ids).not.toContain(removed);
         expect(new Set(ids).size).toBe(ids.length);
       } finally {
         vi.useRealTimers();
