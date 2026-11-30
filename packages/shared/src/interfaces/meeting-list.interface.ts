@@ -40,6 +40,10 @@ export interface MeetingHomeRow {
   durationMinutes: number;
   /** The viewer's RSVP that applies to this date: null when none applies, undefined when RSVPs were not loaded. */
   myRsvp?: MeetingRsvp | null;
+  /** On the Past tab: an upcoming date whose end passed but whose join buffer has not, so it keeps RSVP and Join. */
+  inJoinBuffer?: boolean;
+  /** With `inJoinBuffer`, the past feed's row of the same date when it has one, for its artifacts. */
+  pastRow?: MeetingHomeRow;
 }
 
 /** What a meeting link names that was cancelled: one date (`?occurrence=`), or every date of the series. */

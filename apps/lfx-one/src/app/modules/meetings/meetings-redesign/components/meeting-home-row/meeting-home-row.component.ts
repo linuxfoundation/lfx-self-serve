@@ -88,8 +88,11 @@ export class MeetingHomeRowComponent {
 
   protected readonly titleTruncated = signal(false);
   protected readonly projectTruncated = signal(false);
-  protected readonly past: Signal<boolean> = computed(() => this.view() === 'past');
-  protected readonly link: Signal<MeetingHomeRowLink> = computed(() => getMeetingHomeRowLink(this.row(), this.view()));
+  /** A Past row of a date that ended but is still in its join buffer: it keeps the upcoming row's RSVP, Join and menu. */
+  protected readonly live: Signal<boolean> = computed(() => this.view() === 'past' && this.row().inJoinBuffer === true);
+  protected readonly rowView: Signal<MeetingDashboardView> = computed(() => (this.live() ? 'upcoming' : this.view()));
+  protected readonly past: Signal<boolean> = computed(() => this.rowView() === 'past');
+  protected readonly link: Signal<MeetingHomeRowLink> = computed(() => getMeetingHomeRowLink(this.row(), this.rowView()));
   // Public needs no badge on the tile.
   protected readonly visibilityBadges: Signal<MeetingVisibilityInfo[]> = computed(() =>
     getMeetingVisibilityBadges(this.row().meeting).filter((badge) => badge.kind !== MeetingVisibilityKind.PUBLIC)

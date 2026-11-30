@@ -461,8 +461,8 @@ export class MeetingsRedesignComponent {
 
   private initTabs(): Signal<UiTabItem[]> {
     return computed(() => [
-      this.tabItem('upcoming', 'Upcoming', this.store.upcomingLoading() || this.store.upcomingFailed(), this.store.upcomingRows().length),
-      this.tabItem('past', 'Past', this.store.pastLoading() || this.store.pastShowsError() || this.store.pastCountUnknown(), this.store.pastRows().length),
+      this.tabItem('upcoming', 'Upcoming', this.store.upcomingLoading() || this.store.upcomingFailed(), this.store.upcomingListRows().length),
+      this.tabItem('past', 'Past', this.store.pastLoading() || this.store.pastShowsError() || this.store.pastCountUnknown(), this.store.pastListRows().length),
     ]);
   }
 
