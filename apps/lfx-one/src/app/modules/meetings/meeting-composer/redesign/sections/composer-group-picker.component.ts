@@ -42,8 +42,10 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   protected readonly committeesControl = this.committeeForm.get('committees') as FormControl<string[]>;
 
   public readonly optionRows: Signal<ComposerGroupRow[]> = this.initOptionRows();
-  /** Groups can be added unless the meeting is tied to one group, or that group is still loading. */
-  public readonly canAddGroups: Signal<boolean> = computed(() => !this.committeeContext() && !this.contextLoading() && !this.contextFailed());
+  /** Groups can be added once the project's groups load, unless the meeting is tied to one group. */
+  public readonly canAddGroups: Signal<boolean> = computed(
+    () => !this.committeeContext() && !this.contextLoading() && !this.contextFailed() && !this.committeesLoading() && !this.committeeOptionsFailed()
+  );
   protected readonly selectedRows: Signal<ComposerGroupRow[]> = this.initSelectedRows();
   protected readonly votingStatusesControl = this.committeeForm.get('votingStatuses') as FormControl<string[]>;
   protected readonly showVotingFilter: Signal<boolean> = computed(() => this.selectedRows().some((row) => row.voting));

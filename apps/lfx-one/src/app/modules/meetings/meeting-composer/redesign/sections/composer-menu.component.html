@@ -17,7 +17,8 @@
   <div
     #panel
     role="listbox"
-    class="flex w-[320px] max-w-[calc(100vw-40px)] flex-col overflow-y-auto rounded-[12px] border border-gray-200 bg-white p-[4px] shadow-menu"
+    tabindex="-1"
+    class="flex w-[320px] max-w-[calc(100vw-40px)] flex-col overflow-y-auto rounded-[12px] border border-gray-200 bg-white p-[4px] shadow-menu outline-none"
     [style.max-height.px]="placement().maxHeight"
     [attr.aria-label]="ariaLabel()"
     [attr.aria-multiselectable]="multiselectable() ? 'true' : null"

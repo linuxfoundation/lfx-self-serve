@@ -18,16 +18,17 @@ import { composerMenuPlacement } from '@lfx-one/shared/utils';
   templateUrl: './composer-menu.component.html',
 })
 export class ComposerMenuComponent {
+  private readonly document = inject(DOCUMENT);
+
   /** The element the panel lines up with, usually a wrapper around the trigger. */
   public readonly origin = input.required<HTMLElement>();
-  public readonly open = model<boolean>(false);
   public readonly ariaLabel = input.required<string>();
   public readonly align = input<UiPopoverAlign>('start');
   public readonly multiselectable = input<boolean>(false);
   /** Closes the panel after an option is clicked. */
   public readonly closeOnPick = input<boolean>(true);
+  public readonly open = model<boolean>(false);
 
-  private readonly document = inject(DOCUMENT);
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
   protected readonly placement = signal<ComposerMenuPlacement>({ up: false, maxHeight: 360 });
   protected readonly positions: Signal<ConnectedPosition[]> = computed(() => {
@@ -57,7 +58,8 @@ export class ComposerMenuComponent {
 
   protected onAttach(): void {
     const options = this.options();
-    (options.find((option) => option.getAttribute('aria-selected') === 'true') ?? options[0])?.focus();
+    // With no enabled option the panel takes focus, so Escape still reaches it rather than the dialog.
+    (options.find((option) => option.getAttribute('aria-selected') === 'true') ?? options[0] ?? this.panel()?.nativeElement)?.focus();
   }
 
   protected onClick(event: MouseEvent): void {
