@@ -767,56 +767,52 @@ describe('OrgEmployeeViewService.getRoleGrantEmployeeView budget', () => {
 });
 
 describe('OrgEmployeeViewService.getCompanyLogoUrl', () => {
-  const logoPage = (logo: string | null | undefined, id = `b2b_org:${ORG_UID}`) => ({
-    resources: [{ id, type: 'b2b_org', data: { uid: ORG_UID, logo_url: logo } }],
-  });
+  const rows = (logo: string | null | undefined) => ({ rows: logo === undefined ? [] : [{ LOGO_URL: logo }] });
+  const buildLogo = () => {
+    const snowflake = { execute: vi.fn() };
+    const svc = new OrgEmployeeViewService({ snowflake: snowflake as never });
+    return { svc, snowflake };
+  };
 
-  it('reads only the company logo with the machine token and keeps it for the next call', async () => {
-    const { svc, proxy } = build();
-    proxy.proxyRequest.mockResolvedValue(logoPage(' https://logos.example/acme.png '));
+  it('reads only the logo from the account context table, with no machine token, and keeps it for the next call', async () => {
+    const { svc, snowflake } = buildLogo();
+    snowflake.execute.mockResolvedValue(rows(' https://logos.example/acme.png '));
 
     await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
     await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
 
-    expect(proxy.proxyRequest).toHaveBeenCalledTimes(1);
-    expect(proxy.proxyRequest).toHaveBeenCalledWith(
-      expect.anything(),
-      'LFX_V2_SERVICE',
-      '/query/resources',
-      'GET',
-      { type: 'b2b_org', tags: [`b2b_org_uid:${ORG_UID}`], page_size: 1 },
-      undefined,
-      undefined,
-      { bearerToken: 'm2m-token' }
-    );
+    expect(snowflake.execute).toHaveBeenCalledTimes(1);
+    const [sql, binds] = snowflake.execute.mock.calls[0];
+    expect(sql).toContain('SELECT LOGO_URL');
+    expect(sql).toContain('ANALYTICS.PLATINUM_LFX_ONE.ORG_LENS_ACCOUNT_CONTEXT');
+    expect(binds).toEqual([ORG_UID]);
+    expect(generateM2MToken).not.toHaveBeenCalled();
   });
 
-  it('answers null for a company with no logo, or a document for another company', async () => {
-    const none = build();
-    none.proxy.proxyRequest.mockResolvedValue(logoPage(null));
-    await expect(none.svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+  it('keeps a confirmed "no logo" answer, so an account with a row but no logo is not re-read', async () => {
+    const { svc, snowflake } = buildLogo();
+    snowflake.execute.mockResolvedValue(rows(null));
 
-    OrgEmployeeViewService.clearCache();
-    const other = build();
-    other.proxy.proxyRequest.mockResolvedValue(logoPage('https://logos.example/other.png', 'b2b_org:0014100000OtherAAA'));
-    await expect(other.svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+    await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
+    expect(snowflake.execute).toHaveBeenCalledTimes(1);
   });
 
-  it('does not keep an answer with no company document, so the next call tries again', async () => {
-    const { svc, proxy } = build();
-    proxy.proxyRequest.mockResolvedValueOnce({ resources: [] }).mockResolvedValueOnce(logoPage('https://logos.example/acme.png'));
+  it('does not keep an answer with no account row, so the next call tries again', async () => {
+    const { svc, snowflake } = buildLogo();
+    snowflake.execute.mockResolvedValueOnce(rows(undefined)).mockResolvedValueOnce(rows('https://logos.example/acme.png'));
 
     await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
     await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
-    expect(proxy.proxyRequest).toHaveBeenCalledTimes(2);
+    expect(snowflake.execute).toHaveBeenCalledTimes(2);
   });
 
   it('never throws and never keeps a failed read, so the next call tries again', async () => {
-    const { svc, proxy } = build();
-    proxy.proxyRequest.mockRejectedValueOnce(new Error('query-service down')).mockResolvedValueOnce(logoPage('https://logos.example/acme.png'));
+    const { svc, snowflake } = buildLogo();
+    snowflake.execute.mockRejectedValueOnce(new Error('warehouse down')).mockResolvedValueOnce(rows('https://logos.example/acme.png'));
 
     await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBeNull();
     await expect(svc.getCompanyLogoUrl(req(), ORG_UID)).resolves.toBe('https://logos.example/acme.png');
-    expect(proxy.proxyRequest).toHaveBeenCalledTimes(2);
+    expect(snowflake.execute).toHaveBeenCalledTimes(2);
   });
 });
