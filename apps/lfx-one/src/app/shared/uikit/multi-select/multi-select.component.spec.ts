@@ -651,6 +651,15 @@ describe('UiMultiSelectComponent', () => {
       expect(values()).toEqual(['prod', 'preview', 'dev']);
     });
 
+    it('is disabled and inert when no option can be picked', async () => {
+      await set('options', [{ value: 'staging', label: 'Staging', disabled: true }]);
+      expect(allBox().disabled).toBe(true);
+
+      (document.querySelector('[data-testid="ui-multi-select-all"]') as HTMLElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual([]);
+    });
+
     it('is the first row the arrow keys reach', async () => {
       expect(document.activeElement).toBe(allBox());
       await press('ArrowDown');

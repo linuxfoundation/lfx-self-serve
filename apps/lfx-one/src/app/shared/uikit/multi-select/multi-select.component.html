@@ -59,7 +59,12 @@
           data-ui-select-all
           (click)="onSelectAllRowClick($event)"
           data-testid="ui-multi-select-all">
-          <lfx-ui-checkbox [label]="selectAllLabel()" [checked]="allPicked()" [indeterminate]="somePicked()" (checkedChange)="toggleAll()" />
+          <lfx-ui-checkbox
+            [label]="selectAllLabel()"
+            [checked]="allPicked()"
+            [indeterminate]="somePicked()"
+            [disabled]="nothingPickable()"
+            (checkedChange)="toggleAll()" />
         </div>
         <div class="my-[6px] -mx-[6px] h-[1px] shrink-0 bg-ui-neutral-alpha-200" aria-hidden="true"></div>
       }

@@ -117,6 +117,7 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     const pickable = this.pickableValues();
     return pickable.length > 0 && pickable.every((value) => this.values().includes(value));
   });
+  protected readonly nothingPickable: Signal<boolean> = computed(() => this.pickableValues().length === 0);
   protected readonly somePicked: Signal<boolean> = computed(() => !this.allPicked() && this.pickableValues().some((value) => this.values().includes(value)));
   protected readonly triggerClasses: Signal<string> = this.initTriggerClasses();
   protected readonly chevronClasses: Signal<string> = this.initChevronClasses();
@@ -183,8 +184,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
 
   /** Picks every option that can be picked, or drops them all when they already are; a picked disabled option stays. */
   protected toggleAll(): void {
-    if (this.isDisabled()) return;
     const pickable = this.pickableValues();
+    if (this.isDisabled() || pickable.length === 0) return;
     const kept = this.values().filter((value) => !pickable.includes(value));
     this.commit(this.allPicked() ? kept : [...this.values(), ...pickable.filter((value) => !this.values().includes(value))]);
   }

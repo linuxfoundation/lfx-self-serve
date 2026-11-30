@@ -153,6 +153,7 @@ describe('ComposerDateScheduleRedesignComponent', () => {
       formService.form().get('startDate')?.markAsTouched();
       fixture.detectChanges();
       expect(trigger.className).toContain('ring-red-500');
+      expect(trigger.className).toContain('focus-visible:outline-blue-500');
     });
 
     it('disables days before the minimum date', async () => {
