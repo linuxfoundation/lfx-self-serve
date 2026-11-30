@@ -2409,6 +2409,21 @@ export interface MeetingComposerPreviewDateChip {
   month: string;
 }
 
+/** The composer preview's organizer line and the full list of names behind it. */
+export interface MeetingComposerPreviewOrganizer {
+  /** `Organized by You +2` */
+  label: string;
+  /** Every name the label stands for, comma-separated. */
+  tip: string;
+}
+
+/** A guest as the composer preview's organizer line reads it. */
+export interface MeetingComposerPreviewHost {
+  name: string;
+  email: string;
+  host: boolean;
+}
+
 /** A label + icon pair rendered as one row in the composer preview. */
 export interface MeetingComposerPreviewRow {
   label: string;

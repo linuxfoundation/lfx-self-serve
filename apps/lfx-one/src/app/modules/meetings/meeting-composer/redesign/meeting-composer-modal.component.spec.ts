@@ -105,7 +105,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
           },
         },
         { provide: UiToastService, useValue: toast },
-        { provide: UserService, useValue: { refreshUserMeetings: vi.fn(), refreshUserPastMeetings: vi.fn() } },
+        { provide: UserService, useValue: { user: signal(null), refreshUserMeetings: vi.fn(), refreshUserPastMeetings: vi.fn() } },
         { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
         { provide: PersonaService, useValue: { currentPersona: signal('maintainer') } },
         { provide: ProjectService, useValue: {} },
@@ -211,16 +211,35 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       expect(document.querySelector('[data-testid="meeting-composer-discard-dialog"]')).toBeNull();
     });
 
-    it('closes once the organizer discards from Cancel', async () => {
+    it('closes from Cancel without asking, even with entered work', async () => {
       formService.form().patchValue({ title: 'Weekly sync' });
       await flush();
 
       button('meeting-composer-cancel')?.click();
       await flush();
-      fromDocument('meeting-composer-discard-confirm')?.click();
-      await flush();
 
       expect(composer.isOpen()).toBe(false);
+      expect(document.querySelector('[data-testid="meeting-composer-discard-dialog"]')).toBeNull();
+    });
+
+    it('previews the meeting as it is filled in', async () => {
+      expect(query('meeting-composer-preview-title')).toBeNull();
+      expect(text('meeting-composer-preview-organizer')).toBe('Organized by You');
+      expect(text('meeting-composer-preview-access')).toBe('Private · Invited only');
+      expect(text('meeting-composer-preview-recurrence')).toBe('Does not repeat');
+
+      formService.form().patchValue({
+        title: 'Weekly sync',
+        meeting_type: 'Technical',
+        startDate: new Date(2030, 0, 8),
+        startTime: '10:00 AM',
+      });
+      await flush();
+
+      expect(text('meeting-composer-preview-title')).toBe('Weekly sync');
+      expect(text('meeting-composer-preview-when')).toBe('Tue, Jan 8 · 10:00 AM · 1 hour');
+      expect(text('meeting-composer-preview-type')).toBe('Technical meeting');
+      expect(text('meeting-composer-preview-month')).toBe('Jan');
     });
 
     it('asks from Escape too', async () => {
@@ -373,7 +392,7 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       formService.form().patchValue({ title: 'Renamed sync' });
       await flush();
 
-      button('meeting-composer-cancel')?.click();
+      button('meeting-composer-close')?.click();
       await flush();
 
       expect(document.querySelector('[data-testid="meeting-composer-discard-dialog"]')?.textContent).toContain('Discard your changes?');

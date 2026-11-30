@@ -38,7 +38,7 @@
           [attr.inert]="formService.submitting() ? '' : null"
           data-testid="meeting-composer-mobile-header">
           <span class="flex min-w-0 flex-col pr-[40px]">
-            <h2 class="heading-24 m-0 text-[26px] leading-[32px] text-gray-900">{{ heading() }}</h2>
+            <h2 class="heading-24 m-0 text-[20px] leading-[28px] text-gray-900" data-testid="meeting-composer-mobile-title">{{ heading() }}</h2>
             @if (!isEditMode()) {
               <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="meeting-composer-mobile-step">
                 Step {{ activeIndex() + 1 }} of {{ sections().length }} · <b class="font-medium text-gray-700">{{ activeSection()?.label }}</b>
@@ -63,7 +63,7 @@
 
         <div
           #scroll
-          class="min-h-0 flex-1 overflow-y-auto px-[40px] pb-[40px] max-[972px]:px-[20px] max-[972px]:pb-[20px]"
+          class="min-h-0 flex-1 overflow-y-auto px-[40px] pb-[72px] max-[972px]:px-[20px] max-[972px]:pb-[48px]"
           [attr.inert]="formService.submitting() ? '' : null"
           data-testid="meeting-composer-body">
           <div class="mx-auto flex max-w-[760px] flex-col gap-[28px]">
@@ -89,7 +89,7 @@
               </div>
             } @else {
               <div
-                class="sticky top-0 z-[6] -mx-[40px] flex flex-col gap-[4px] bg-white px-[40px] pb-[16px] pt-[28px] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[20px] after:bg-gradient-to-b after:from-white after:to-transparent after:content-[''] max-[972px]:static max-[972px]:-mx-[20px] max-[972px]:px-[20px] max-[972px]:pb-[12px] max-[972px]:pt-[16px] max-[972px]:after:hidden"
+                class="sticky top-0 z-[6] -mx-[40px] -mb-[8px] flex flex-col gap-[4px] bg-white px-[40px] pb-[8px] pt-[28px] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[20px] after:bg-gradient-to-b after:from-white after:to-transparent after:content-[''] max-[972px]:static max-[972px]:-mx-[20px] max-[972px]:mb-0 max-[972px]:px-[20px] max-[972px]:pb-[12px] max-[972px]:pt-[16px] max-[972px]:after:hidden"
                 data-testid="meeting-composer-section-header">
                 <h3 class="heading-24 m-0 text-[22px] leading-[28px] text-gray-900">{{ activeSection()?.label }}</h3>
                 <p class="m-0 text-[12px] leading-[16px] text-gray-500">{{ sectionDescription() }}</p>
@@ -152,7 +152,7 @@
                 [size]="footerButtonSize()"
                 [disabled]="formService.submitting()"
                 data-testid="meeting-composer-cancel"
-                (click)="onClose()">
+                (click)="onCancel()">
                 Cancel
               </lfx-ui-button>
             }
@@ -187,7 +187,7 @@
                 [size]="footerButtonSize()"
                 [disabled]="formService.submitting()"
                 data-testid="meeting-composer-cancel"
-                (click)="onClose()">
+                (click)="onCancel()">
                 Cancel
               </lfx-ui-button>
               <lfx-ui-button
@@ -244,7 +244,7 @@
           class="ml-auto hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-gray-200 bg-white px-[24px] pb-[24px] pt-[64px] min-[1333px]:flex"
           aria-label="Preview"
           data-testid="meeting-composer-preview-column">
-          <lfx-meeting-composer-preview />
+          <lfx-meeting-composer-modal-preview />
         </aside>
       }
     </div>
