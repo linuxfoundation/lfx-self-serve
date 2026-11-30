@@ -220,7 +220,7 @@ export class MeetingsRedesignComponent {
       !this.store.pastLoading() &&
       !this.store.pastCountUnknown() &&
       !this.store.hasActiveQuery() &&
-      !this.store.pastQueryPending() &&
+      !this.store.pastPartial() &&
       this.store.upcomingRows().length === 0 &&
       this.store.pastRows().length === 0
   );
