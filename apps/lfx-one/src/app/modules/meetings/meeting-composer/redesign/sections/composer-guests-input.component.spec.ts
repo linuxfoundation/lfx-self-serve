@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { COMPOSER_GUEST_LOOKUP_LIMIT } from '@lfx-one/shared/constants';
 import type { ComposerGuestChip, UserSearchResult } from '@lfx-one/shared/interfaces';
 import { SearchService } from '@services/search.service';
 import { of } from 'rxjs';
@@ -36,7 +37,9 @@ describe('ComposerGuestsInputComponent', () => {
   const text = (): HTMLInputElement => el<HTMLInputElement>('composer-guests-input-text') as HTMLInputElement;
   const addButton = (): HTMLButtonElement => el('composer-guests-input-add')?.querySelector('button') as HTMLButtonElement;
   const chipLabels = (): string[] =>
-    all('[data-testid^="composer-guests-input-chip-"] [data-testid="ui-chip-label"]').map((node) => node.textContent?.trim() ?? '');
+    all('[data-testid^="composer-guests-input-chip-"] [data-testid="ui-chip-label"], [data-testid="composer-guests-input-chip-edit"]').map(
+      (node) => node.textContent?.trim() ?? ''
+    );
   const settle = async (ms = 0): Promise<void> => {
     if (ms) await vi.advanceTimersByTimeAsync(ms);
     fixture.detectChanges();
@@ -231,16 +234,71 @@ describe('ComposerGuestsInputComponent', () => {
     expect(el('composer-guests-input-panel')).toBeNull();
   });
 
-  it('puts an invalid chip back in the field for editing', async () => {
+  it('puts an invalid chip back in the field through its edit button, turning typed addresses into chips first', async () => {
     await mount();
     await type('oops@');
     await key('Enter');
+    await type('next@acme.example');
 
-    el('composer-guests-input-chip-invalid')?.querySelector<HTMLElement>('[data-testid="ui-chip-label"]')?.click();
+    const edit = el<HTMLButtonElement>('composer-guests-input-chip-edit') as HTMLButtonElement;
+    expect(edit.getAttribute('aria-label')).toBe('Edit invalid email oops@');
+    edit.click();
     await settle();
 
-    expect(chipLabels()).toEqual([]);
+    expect(chipLabels()).toEqual(['next@acme.example']);
     expect(text().value).toBe('oops@');
+  });
+
+  it('moves through the rows with the arrow keys, wrapping, and picks the highlighted one on Enter', async () => {
+    await mount();
+    await type('acme');
+
+    await key('ArrowUp');
+    expect(text().getAttribute('aria-activedescendant')).toBe(el(`composer-guests-input-option-${GRACE.email}`)?.id);
+
+    await key('ArrowDown');
+    expect(text().getAttribute('aria-activedescendant')).toBe(el(`composer-guests-input-option-${ADA.email}`)?.id);
+    expect(el(`composer-guests-input-option-${ADA.email}`)?.classList).toContain('bg-gray-100');
+
+    await key('Enter');
+    expect(chipLabels()).toEqual(['Ada Lovelace']);
+  });
+
+  it('picks the Use row on Enter when it is highlighted', async () => {
+    await mount();
+    await type('new@acme.example');
+
+    await key('ArrowDown');
+    expect(text().getAttribute('aria-activedescendant')).toBe(el('composer-guests-input-use')?.id);
+    await key('Enter');
+
+    expect(chipLabels()).toEqual(['new@acme.example']);
+  });
+
+  it('does not offer an invited or already picked address as new', async () => {
+    await mount(['old@acme.example']);
+    await type('old@acme.example');
+
+    expect(el('composer-guests-input-use')).toBeNull();
+    expect(addButton().disabled).toBe(true);
+  });
+
+  it('replaces the selected text when pasting', async () => {
+    await mount();
+    await type('old@acme.example');
+    text().setSelectionRange(0, text().value.length);
+    await paste('new@acme.example');
+
+    expect(chipLabels()).toEqual(['new@acme.example']);
+  });
+
+  it('looks up at most the capped number of pasted addresses', async () => {
+    await mount();
+    searchUsers.mockClear();
+    await paste(Array.from({ length: COMPOSER_GUEST_LOOKUP_LIMIT + 5 }, (_, i) => `guest${i}@acme.example`).join(', '));
+
+    expect(chipLabels()).toHaveLength(COMPOSER_GUEST_LOOKUP_LIMIT + 5);
+    expect(searchUsers).toHaveBeenCalledTimes(COMPOSER_GUEST_LOOKUP_LIMIT);
   });
 
   it('closes the list on Escape without letting the key reach the dialog', async () => {
@@ -255,9 +313,9 @@ describe('ComposerGuestsInputComponent', () => {
 
   it('opens upward, capped below the step header, only when there is more room above', async () => {
     const scroller = document.createElement('div');
-    scroller.style.overflowY = 'auto';
+    scroller.setAttribute('data-composer-menu-bounds', '');
     const header = document.createElement('div');
-    header.setAttribute('data-testid', 'meeting-composer-section-header');
+    header.setAttribute('data-composer-menu-top', '');
     scroller.appendChild(header);
     document.body.appendChild(scroller);
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 800 } as DOMRect);
@@ -276,17 +334,17 @@ describe('ComposerGuestsInputComponent', () => {
       return el('composer-guests-input-panel') as HTMLElement;
     };
 
-    // Below 628px, above 8px: down, at the 360px cap.
+    // Below 636px, above 16px: down, at the 360px cap.
     let panel = await openWith(120, 'ada');
     expect([panel.style.top, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '360px']);
 
-    // Below 338px, above 298px: down, capped to the room left.
+    // Below 346px, above 306px: down, capped to the room left.
     panel = await openWith(410, 'al');
-    expect([panel.style.top, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '338px']);
+    expect([panel.style.top, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '346px']);
 
-    // Below 298px, above 338px past the header: up, capped to stay below the header.
+    // Below 306px, above 346px past the header: up, capped to stay below the header.
     panel = await openWith(450, 'gr');
-    expect([panel.style.bottom, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '338px']);
+    expect([panel.style.bottom, panel.style.maxHeight]).toEqual(['calc(100% + 4px)', '346px']);
 
     scroller.remove();
   });

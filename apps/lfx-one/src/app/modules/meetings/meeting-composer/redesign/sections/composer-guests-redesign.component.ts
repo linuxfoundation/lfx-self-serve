@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { afterNextRender, Component, computed, ElementRef, inject, Injector, type Signal, viewChild } from '@angular/core';
-import { FormControl } from '@angular/forms';
-import { UserSearchComponent } from '@components/user-search/user-search.component';
 import { COMPOSER_GUEST_FILTER_THRESHOLD } from '@lfx-one/shared/constants';
-import type { ComposerRedesignGuestRow } from '@lfx-one/shared/interfaces';
+import type { ComposerGuestChip, ComposerRedesignGuestRow } from '@lfx-one/shared/interfaces';
 import { composerGuestSubline, isMeetingSelfGuestListed } from '@lfx-one/shared/utils';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
@@ -20,6 +18,7 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ComposerGuestsComponent } from '../../sections/composer-guests.component';
 import { ComposerGroupMenuComponent } from './composer-group-menu.component';
 import { ComposerGroupPickerComponent } from './composer-group-picker.component';
+import { ComposerGuestsInputComponent } from './composer-guests-input.component';
 
 /**
  * Invite guests section of the redesigned composer: the same state and handlers as the drawer's guests section, in the new layout.
@@ -30,6 +29,7 @@ import { ComposerGroupPickerComponent } from './composer-group-picker.component'
   imports: [
     ComposerGroupMenuComponent,
     ComposerGroupPickerComponent,
+    ComposerGuestsInputComponent,
     ConfirmDialogModule,
     UiAvatarComponent,
     UiBadgeComponent,
@@ -38,7 +38,6 @@ import { ComposerGroupPickerComponent } from './composer-group-picker.component'
     UiNoteComponent,
     UiSearchInputComponent,
     UiTooltipDirective,
-    UserSearchComponent,
   ],
   providers: [ConfirmationService],
   templateUrl: './composer-guests-redesign.component.html',
@@ -52,10 +51,26 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
   protected readonly countLabel: Signal<string> = this.initCountLabel();
   protected readonly showFilter: Signal<boolean> = computed(() => this.guestCount() > COMPOSER_GUEST_FILTER_THRESHOLD || this.guestFilter() !== '');
 
-  public constructor() {
-    super();
-    // Keeps a directory pick's LFID on the row for its line; the create body still drops it.
-    this.quickAddForm.addControl('username', new FormControl<string | null>(null));
+  /**
+   * Adds the field's guests through the same path as a single pick, keeping the field's order at the top of the list.
+   * @description The registrant create needs both names, so a guest without them goes through the manual dialog prefilled, one at a time.
+   */
+  protected onGuestsAdd(chips: ComposerGuestChip[]): void {
+    const guests = chips.map((chip) => ({
+      email: chip.email,
+      first_name: chip.first_name,
+      last_name: chip.last_name,
+      job_title: chip.job_title,
+      org_name: chip.org_name,
+      username: chip.username,
+    }));
+    const named = guests.filter((guest) => guest.first_name.trim() && guest.last_name.trim());
+    // Each add goes to the top, so the last guest goes first.
+    const added = [...named].reverse().filter((guest) => this.addDirectGuest(guest, named.length === 1));
+    if (added.length > 1) {
+      void this.liveAnnouncer.announce(`${added.length} guests added to the guest list.`, 'polite');
+    }
+    this.askForNames(guests.filter((guest) => !named.includes(guest)));
   }
 
   protected onFilterChange(value: string): void {
@@ -89,5 +104,12 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
       }
       return `${count} ${count === 1 ? 'person' : 'people'} invited`;
     });
+  }
+
+  private askForNames(queue: Record<string, unknown>[]): void {
+    const [next, ...rest] = queue;
+    if (next) {
+      this.openManualDialog(next, () => this.askForNames(rest));
+    }
   }
 }

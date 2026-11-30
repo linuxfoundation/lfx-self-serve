@@ -61,7 +61,7 @@ export class ComposerGuestsComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   /** Adds and removes are otherwise silent rows changing below; it re-announces a repeated message, which a bound region would not. */
-  private readonly liveAnnouncer = inject(LiveAnnouncer);
+  protected readonly liveAnnouncer = inject(LiveAnnouncer);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   protected readonly formService = inject(MeetingComposerFormService);
@@ -212,7 +212,7 @@ export class ComposerGuestsComponent {
    * @description Built from every live guest, not just the visible ones: editing one occurrence hides guests
    * scoped to other occurrences, and adding one of them here again could be rejected upstream at save time.
    */
-  private readonly invitedEmails: Signal<Set<string>> = computed(
+  protected readonly invitedEmails: Signal<Set<string>> = computed(
     () =>
       new Set(
         this.formService
@@ -457,6 +457,58 @@ export class ComposerGuestsComponent {
     this.truncatedGroupChips.set(updateTruncatedKeys(this.truncatedGroupChips(), trackId, event.currentTarget as HTMLElement));
   }
 
+  protected addDirectGuest(formValue: Record<string, unknown>, announce = true): MeetingRegistrantWithState | null {
+    const email = (formValue['email'] as string | null) ?? '';
+
+    if (email && this.invitedEmails().has(email.toLowerCase())) {
+      const onScreen = this.visibleGuests().some((guest) => guest.email?.toLowerCase() === email.toLowerCase());
+      const detail = onScreen ? `${email} is already on the guest list.` : `${email} is already invited to another occurrence of this meeting.`;
+      this.messageService.add({ severity: 'warn', summary: 'Already invited', detail });
+      return null;
+    }
+
+    const guest: MeetingRegistrantWithState = {
+      ...this.formService.newGuestDefaults(),
+      email,
+      first_name: (formValue['first_name'] as string | null) ?? '',
+      last_name: (formValue['last_name'] as string | null) ?? '',
+      job_title: (formValue['job_title'] as string | null) || null,
+      org_name: (formValue['org_name'] as string | null) || null,
+      host: (formValue['host'] as boolean | null) ?? false,
+      avatar_url: (formValue['avatar_url'] as string | null) || null,
+      username: (formValue['username'] as string | null) || null,
+      type: 'direct',
+      ...(formValue['selfAdded'] === true ? { selfAdded: true } : {}),
+    };
+
+    this.formService.updateGuests((current) => [guest, ...current]);
+    // Undo restores the list as it was before the removals, so it would drop this guest again.
+    this.removalBatch.set(null);
+    if (announce) {
+      void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
+    }
+    return guest;
+  }
+
+  /** Opens the manual guest dialog, adding the guest it returns; `onClosed` runs however it closes. */
+  protected openManualDialog(prefill: Record<string, unknown> | null, onClosed?: () => void): void {
+    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
+      header: 'Add guest manually',
+      width: 'min(560px, 94vw)',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      data: { prefill },
+    }) as DynamicDialogRef;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
+      if (result?.guest) {
+        this.addDirectGuest(result.guest);
+      }
+      onClosed?.();
+    });
+  }
+
   /**
    * Matches the start of any word in the name, the secondary line (email · title · org) or the email — so "a"
    * narrows to Anna and Andre rather than every name containing an "a" — and also the start of each whole
@@ -537,54 +589,6 @@ export class ComposerGuestsComponent {
     }
 
     return guest.occurrence_id ? 'This occurrence' : 'All occurrences';
-  }
-
-  private openManualDialog(prefill: Record<string, unknown> | null): void {
-    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
-      header: 'Add guest manually',
-      width: 'min(560px, 94vw)',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { prefill },
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
-      if (result?.guest) {
-        this.addDirectGuest(result.guest);
-      }
-    });
-  }
-
-  private addDirectGuest(formValue: Record<string, unknown>): MeetingRegistrantWithState | null {
-    const email = (formValue['email'] as string | null) ?? '';
-
-    if (email && this.invitedEmails().has(email.toLowerCase())) {
-      const onScreen = this.visibleGuests().some((guest) => guest.email?.toLowerCase() === email.toLowerCase());
-      const detail = onScreen ? `${email} is already on the guest list.` : `${email} is already invited to another occurrence of this meeting.`;
-      this.messageService.add({ severity: 'warn', summary: 'Already invited', detail });
-      return null;
-    }
-
-    const guest: MeetingRegistrantWithState = {
-      ...this.formService.newGuestDefaults(),
-      email,
-      first_name: (formValue['first_name'] as string | null) ?? '',
-      last_name: (formValue['last_name'] as string | null) ?? '',
-      job_title: (formValue['job_title'] as string | null) || null,
-      org_name: (formValue['org_name'] as string | null) || null,
-      host: (formValue['host'] as boolean | null) ?? false,
-      avatar_url: (formValue['avatar_url'] as string | null) || null,
-      username: (formValue['username'] as string | null) || null,
-      type: 'direct',
-      ...(formValue['selfAdded'] === true ? { selfAdded: true } : {}),
-    };
-
-    this.formService.updateGuests((current) => [guest, ...current]);
-    // Undo restores the list as it was before the removals, so it would drop this guest again.
-    this.removalBatch.set(null);
-    void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
-    return guest;
   }
 
   /** Whether the list is still exactly as the batch's latest removal left it, under the same groups. */

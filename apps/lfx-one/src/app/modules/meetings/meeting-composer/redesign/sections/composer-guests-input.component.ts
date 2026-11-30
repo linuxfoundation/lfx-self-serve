@@ -6,10 +6,19 @@ import { DOCUMENT } from '@angular/common';
 import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, type Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { COMPOSER_GUEST_LOOKUP_LIMIT } from '@lfx-one/shared/constants';
-import type { ComposerGuestChip, ComposerGuestOption, ComposerGuestPanelPlacement, NamedEmailAddress, UserSearchResult } from '@lfx-one/shared/interfaces';
-import { avatarInitials, composeFullName, isValidEmail, parseNamedEmailList, rankUserSearchResults, splitDisplayName } from '@lfx-one/shared/utils';
+import type { ComposerGuestChip, ComposerGuestOption, ComposerMenuPlacement, NamedEmailAddress, UserSearchResult } from '@lfx-one/shared/interfaces';
+import {
+  avatarInitials,
+  composeFullName,
+  composerMenuPlacement,
+  isValidEmail,
+  parseNamedEmailList,
+  rankUserSearchResults,
+  splitDisplayName,
+} from '@lfx-one/shared/utils';
 import { SearchService } from '@services/search.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
+import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiChipComponent } from '@shared/uikit/chip/chip.component';
@@ -21,7 +30,7 @@ import { catchError, debounceTime, distinctUntilChanged, map, mergeMap, of, Subj
  */
 @Component({
   selector: 'lfx-composer-guests-input',
-  imports: [UiAvatarComponent, UiButtonComponent, UiCheckboxComponent, UiChipComponent],
+  imports: [UiAvatarComponent, UiBadgeComponent, UiButtonComponent, UiCheckboxComponent, UiChipComponent],
   templateUrl: './composer-guests-input.component.html',
   host: {
     class: 'block min-w-0',
@@ -55,17 +64,18 @@ export class ComposerGuestsInputComponent {
   protected readonly open = signal(false);
   /** The highlighted row, moved by the arrow keys only, so Enter keeps its own meaning while you type. -1 is none. */
   protected readonly activeIndex = signal(-1);
-  protected readonly placement = signal<ComposerGuestPanelPlacement>({ up: false, maxHeight: 360 });
+  protected readonly placement = signal<ComposerMenuPlacement>({ up: false, maxHeight: 360 });
 
   private readonly term: Signal<string> = computed(() => this.query().trim());
   private readonly search: Signal<{ term: string; users: UserSearchResult[] }> = this.initSearch();
   protected readonly searching: Signal<boolean> = computed(() => this.term().length >= 2 && this.search().term !== this.term());
   private readonly chipEmails: Signal<Set<string>> = computed(() => new Set(this.chips().map((chip) => chip.email.toLowerCase())));
   protected readonly options: Signal<ComposerGuestOption[]> = this.initOptions();
-  /** The typed text, offered as a chip while it holds an address that isn't one of the listed people. */
+  /** The typed text, offered as a chip while it holds an address that isn't listed, invited or already in the field. */
   protected readonly useText: Signal<string> = computed(() => {
     const term = this.term();
-    return term.includes('@') && !this.options().some((option) => option.email.toLowerCase() === term.toLowerCase()) ? term : '';
+    const listed = this.options().some((option) => option.email.toLowerCase() === term.toLowerCase());
+    return term.includes('@') && !listed && this.isNew(term) ? term : '';
   });
   protected readonly noResults: Signal<boolean> = computed(
     () => this.term().length >= 2 && !this.searching() && !this.useText() && this.options().length === 0
@@ -73,11 +83,13 @@ export class ComposerGuestsInputComponent {
   protected readonly panelOpen: Signal<boolean> = computed(
     () => this.open() && (!!this.useText() || this.options().length > 0 || this.searching() || this.noResults())
   );
-  protected readonly rowCount: Signal<number> = computed(() => (this.useText() ? 1 : 0) + this.options().length);
+  /** Rows before the people: the Use row when it shows. */
+  protected readonly rowOffset: Signal<number> = computed(() => (this.useText() ? 1 : 0));
+  protected readonly rowCount: Signal<number> = computed(() => this.rowOffset() + this.options().length);
   protected readonly activeId: Signal<string | null> = computed(() => (this.panelOpen() && this.activeIndex() >= 0 ? this.rowId(this.activeIndex()) : null));
   protected readonly hasInvalid: Signal<boolean> = computed(() => this.chips().some((chip) => chip.kind === 'invalid'));
   protected readonly canAdd: Signal<boolean> = computed(
-    () => this.chips().some((chip) => chip.kind !== 'invalid') || this.typedEntries().some((entry) => isValidEmail(entry.email))
+    () => this.chips().some((chip) => chip.kind !== 'invalid') || this.typedEntries().some((entry) => isValidEmail(entry.email) && this.isNew(entry.email))
   );
   protected readonly placeholder: Signal<string> = computed(() => (this.chips().length ? '' : 'Search and add people...'));
   protected readonly hint: Signal<string> = computed(() =>
@@ -175,8 +187,12 @@ export class ComposerGuestsInputComponent {
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (!text.includes('@')) return;
     event.preventDefault();
-    // Whatever was already typed joins the paste rather than being dropped.
-    this.tokenize(`${this.query()} ${text}`);
+    // The paste replaces the selection, as it would in a plain field; the rest of the typed text joins it.
+    const input = this.textInput().nativeElement;
+    const value = this.query();
+    const start = input.selectionStart ?? value.length;
+    const end = input.selectionEnd ?? value.length;
+    this.tokenize(`${value.slice(0, start)} ${text} ${value.slice(end)}`);
     this.openPanel();
   }
 
@@ -196,9 +212,11 @@ export class ComposerGuestsInputComponent {
   }
 
   /** An invalid chip goes back into the text to be fixed. */
-  protected onEditChip(chip: ComposerGuestChip, event: MouseEvent): void {
-    if (chip.kind !== 'invalid' || (event.target as HTMLElement).closest('button')) return;
-    event.stopPropagation();
+  protected onEditChip(chip: ComposerGuestChip): void {
+    // Addresses already typed become chips first, so the edit doesn't overwrite them.
+    if (this.term().includes('@')) {
+      this.tokenize(this.query());
+    }
     this.chips.update((chips) => chips.filter((candidate) => candidate !== chip));
     this.query.set(chip.email);
     this.textInput().nativeElement.focus();
@@ -237,18 +255,13 @@ export class ComposerGuestsInputComponent {
   protected place(): void {
     if (!this.open()) return;
     const field = this.field().nativeElement.getBoundingClientRect();
-    const scroller = this.scrollParent();
-    const view = scroller?.getBoundingClientRect() ?? { top: 0, bottom: this.document.defaultView?.innerHeight ?? 0 };
-    const header = scroller?.querySelector<HTMLElement>('[data-testid="meeting-composer-section-header"]')?.getBoundingClientRect();
-    const top = Math.max(view.top, header?.bottom ?? view.top);
-    // 4px gap to the field and 8px clear of the edge.
-    const below = view.bottom - field.bottom - 12;
-    const above = field.top - top - 12;
-    const up = above > below;
-    const maxHeight = Math.max(0, Math.min(360, up ? above : below));
+    const scroller = this.host.nativeElement.closest<HTMLElement>('[data-composer-menu-bounds]');
+    const area = scroller?.getBoundingClientRect() ?? { top: 0, bottom: this.document.defaultView?.innerHeight ?? 0 };
+    const header = scroller?.querySelector<HTMLElement>('[data-composer-menu-top]')?.getBoundingClientRect();
+    const next = composerMenuPlacement(field, { top: Math.max(area.top, header?.bottom ?? area.top), bottom: area.bottom }, 360);
     const current = this.placement();
-    if (current.up !== up || current.maxHeight !== maxHeight) {
-      this.placement.set({ up, maxHeight });
+    if (current.up !== next.up || current.maxHeight !== next.maxHeight) {
+      this.placement.set(next);
     }
   }
 
@@ -259,7 +272,7 @@ export class ComposerGuestsInputComponent {
         this.onUse();
         return;
       }
-      const option = this.options()[index - (this.useText() ? 1 : 0)];
+      const option = this.options()[index - this.rowOffset()];
       if (option) this.onToggle(option);
       return;
     }
@@ -277,8 +290,10 @@ export class ComposerGuestsInputComponent {
     this.openPanel();
     const count = this.rowCount();
     if (!count) return;
+    const current = this.activeIndex();
     const step = event.key === 'ArrowDown' ? 1 : -1;
-    const next = (this.activeIndex() + step + count) % count;
+    // From no highlight, Up starts at the last row.
+    const next = current < 0 && step < 0 ? count - 1 : (current + step + count) % count;
     this.activeIndex.set(next);
     // Scrolls the list only: scrollIntoView would also scroll the form behind it.
     const panel = this.panel()?.nativeElement;
@@ -326,14 +341,9 @@ export class ComposerGuestsInputComponent {
     this.activeIndex.set(-1);
   }
 
-  private scrollParent(): HTMLElement | null {
-    const view = this.document.defaultView;
-    let node = this.host.nativeElement.parentElement;
-    while (node && view) {
-      if (/(auto|scroll)/.test(view.getComputedStyle(node).overflowY)) return node;
-      node = node.parentElement;
-    }
-    return null;
+  private isNew(email: string): boolean {
+    const key = email.trim().toLowerCase();
+    return !this.invitedEmails().has(key) && !this.chipEmails().has(key);
   }
 
   private initSearch(): Signal<{ term: string; users: UserSearchResult[] }> {
