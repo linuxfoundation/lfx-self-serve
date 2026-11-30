@@ -10,6 +10,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import {
   Committee,
   CommitteeAssociatedMailingListRow,
+  CommitteeMember,
   CommitteeUpdateData,
   CreateMailingListRequest,
   GroupsIOMailingList,
@@ -26,7 +27,12 @@ import {
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
-import { canGroupGrantSocialListening, getMailingListCommitteeSync } from '@lfx-one/shared/utils';
+import {
+  canGroupGrantSocialListening,
+  countMembersNonCompliantWithSettings,
+  getMailingListCommitteeSync,
+  settingsChangeAddsMemberRequirement,
+} from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -83,6 +89,8 @@ export class CommitteeSettingsTabComponent {
   // Inputs
   public committee = input.required<Committee>();
   public canEdit = input<boolean>(false);
+  /** Loaded roster, used to warn when turning on a setting leaves existing members non-compliant (ops#2098). */
+  public members = input<CommitteeMember[]>([]);
 
   // Outputs
   public readonly committeeUpdated = output<void>();
@@ -717,25 +725,53 @@ export class CommitteeSettingsTabComponent {
     });
   }
 
-  /** Saves the form; a changed type is confirmed first because it re-labels the group and every member record. */
+  /**
+   * Saves the form. A changed type is confirmed first because it re-labels the group and every member
+   * record. Turning on Business Email Required or Enable Voting warns (never blocks) when loaded members
+   * would no longer meet the group's rules (ops#2098). Both prompts share one dialog.
+   */
   public saveSettings(): void {
     const currentCategory = this.committee().category;
     const nextCategory = this.form.getRawValue().category;
-    if (!nextCategory || nextCategory === currentCategory) {
+    const typeChanged = !!nextCategory && nextCategory !== currentCategory;
+    const nonCompliantCount = this.countMembersMadeNonCompliant();
+    if (!typeChanged && nonCompliantCount === 0) {
       this.persistSettings();
       return;
     }
 
+    const messages: string[] = [];
+    if (typeChanged) {
+      messages.push(
+        `Change the type of "${this.committee().name}"${currentCategory ? ` from ${currentCategory}` : ''} to ${nextCategory}? This updates how the group is labeled and governed, including on its members' records.`
+      );
+    }
+    if (nonCompliantCount > 0) {
+      const members = nonCompliantCount === 1 ? '1 current member is' : `${nonCompliantCount} current members are`;
+      messages.push(
+        `${members} missing a member company or voting status these settings require. They stay in the group; update their details from the Members tab.`
+      );
+    }
+
     this.confirmationService.confirm({
-      message: `Change the type of "${this.committee().name}"${currentCategory ? ` from ${currentCategory}` : ''} to ${nextCategory}? This updates how the group is labeled and governed, including on its members' records.`,
-      header: 'Change Group Type',
+      message: messages.join(' '),
+      header: typeChanged ? 'Change Group Type' : 'Members Need Updating',
       icon: 'fa-light fa-triangle-exclamation',
       acceptButtonStyleClass: 'p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-outlined p-button-sm',
-      acceptLabel: 'Change Type',
+      acceptLabel: typeChanged ? 'Change Type' : 'Save Anyway',
       rejectLabel: 'Cancel',
       accept: () => this.persistSettings(),
     });
+  }
+
+  /** Members the pending save would leave non-compliant — only when it turns a requirement on. */
+  private countMembersMadeNonCompliant(): number {
+    const committee = this.committee();
+    const { enable_voting, business_email_required } = this.form.getRawValue();
+    const next = { enable_voting: !!enable_voting, business_email_required: !!business_email_required };
+    if (!settingsChangeAddsMemberRequirement(committee, next)) return 0;
+    return countMembersNonCompliantWithSettings(this.members(), next);
   }
 
   private persistSettings(): void {

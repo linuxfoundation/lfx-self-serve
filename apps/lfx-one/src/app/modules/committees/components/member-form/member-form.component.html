@@ -2,6 +2,26 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <form [formGroup]="form()" (ngSubmit)="onSubmit()" class="flex flex-col gap-6">
+  @if (dataIssues.length > 0) {
+    <lfx-message severity="warn" icon="fa-light fa-triangle-exclamation" data-testid="member-form-data-issues">
+      <ng-template #content>
+        <div class="flex flex-col gap-2">
+          <h4 class="text-sm font-semibold">This member's details don't meet this group's rules</h4>
+          <ul class="flex flex-col gap-1 text-sm list-disc pl-5">
+            @for (dataIssue of dataIssues; track dataIssue.issue) {
+              <li [attr.data-testid]="'member-form-data-issue-' + dataIssue.issue">
+                <span class="font-medium">{{ dataIssue.label }}:</span> {{ dataIssue.fix }}
+              </li>
+            }
+          </ul>
+          @if (hasCompanyIssue) {
+            <p class="text-sm" data-testid="member-form-company-not-listed">{{ companyNotListedNote }}</p>
+          }
+        </div>
+      </ng-template>
+    </lfx-message>
+  }
+
   <!-- Basic Information Section -->
   <div class="flex flex-col gap-3">
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -109,6 +129,9 @@
       </lfx-organization-search>
       @if (form().get('organization')?.errors?.['required'] && form().get('organization')?.touched) {
         <p class="mt-1 text-xs text-red-600">Company is required for this group</p>
+      }
+      @if (companyNotMember) {
+        <p class="mt-1 text-xs text-amber-700" data-testid="member-form-company-not-member">This company isn't a member company — select the correct one.</p>
       }
     </div>
   </div>

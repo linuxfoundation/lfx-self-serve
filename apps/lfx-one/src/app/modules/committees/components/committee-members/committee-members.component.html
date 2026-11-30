@@ -191,6 +191,21 @@
                 styleClass="w-full">
               </lfx-select>
             </div>
+
+            <!-- Data-issue Filter (ops#2098) — only once committee-service reports issues -->
+            @if (hasDataIssues()) {
+              <div class="w-full sm:w-auto sm:shrink-0" data-testid="members-data-issue-filter">
+                <lfx-select
+                  [form]="filterForm"
+                  control="dataIssue"
+                  size="small"
+                  [options]="dataIssueOptions"
+                  placeholder="All Members"
+                  [showClear]="true"
+                  styleClass="w-full">
+                </lfx-select>
+              </div>
+            }
             @if (!canManageMembers() && canSendMemberInvites()) {
               <lfx-button
                 icon="fa-light fa-paper-plane"
@@ -258,9 +273,23 @@
               <!-- Name -->
               <td>
                 @if (row.rowType === 'member') {
-                  <span class="text-sm font-inter text-gray-900 font-medium">
-                    {{ row.data.first_name || row.data.last_name ? (row.data | fullName | titlecase) : '-' }}
-                  </span>
+                  @let dataIssues = memberDataIssues().get(row.data.uid);
+                  <div class="flex flex-col gap-1">
+                    <span class="text-sm font-inter text-gray-900 font-medium">
+                      {{ row.data.first_name || row.data.last_name ? (row.data | fullName | titlecase) : '-' }}
+                    </span>
+                    @if (dataIssues) {
+                      <div class="flex flex-wrap items-center gap-1" [attr.data-testid]="'member-data-issues-' + row.data.uid">
+                        @for (dataIssue of dataIssues; track dataIssue.issue) {
+                          <lfx-tag
+                            [value]="dataIssue.label"
+                            severity="warn"
+                            icon="fa-light fa-triangle-exclamation"
+                            [attr.data-testid]="'member-data-issue-' + row.data.uid + '-' + dataIssue.issue" />
+                        }
+                      </div>
+                    }
+                  </div>
                 } @else {
                   <div class="flex flex-wrap items-center gap-2">
                     @let expiry = inviteExpiryByUid().get(row.data.uid);

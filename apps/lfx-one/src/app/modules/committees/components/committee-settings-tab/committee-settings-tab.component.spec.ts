@@ -6,7 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { CommitteeMemberVotingStatus, MailingListSyncMode } from '@lfx-one/shared/enums';
-import { Committee, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
+import { Committee, CommitteeMember, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
@@ -458,6 +458,87 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
 
     expect(component.form.controls.name.invalid).toBe(true);
     expect(component.form.invalid).toBe(true);
+  });
+
+  describe('member requirement warning (ops#2098)', () => {
+    const MEMBERS = [
+      { uid: 'complete', organization: { id: '0014100000Te1AbAAJ', name: 'Example Co' }, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } },
+      {
+        uid: 'no-company',
+        organization: { name: 'Name Only Co', website: 'https://name-only.example' },
+        voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
+      },
+      { uid: 'no-status', organization: { id: '0014100000Te1AbAAJ', name: 'Example Co' }, voting: null },
+    ] as unknown as CommitteeMember[];
+
+    beforeEach(async () => {
+      fixture.componentRef.setInput('members', MEMBERS);
+      await fixture.whenStable();
+    });
+
+    it('warns with the count before turning on voting, and saves once accepted', () => {
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ enable_voting: true });
+
+      component.saveSettings();
+
+      expect(confirm).toHaveBeenCalledOnce();
+      const { header, message, acceptLabel, accept } = confirm.mock.calls[0][0];
+      expect(header).toBe('Members Need Updating');
+      expect(message).toContain('2 current members are missing a member company or voting status');
+      expect(acceptLabel).toBe('Save Anyway');
+      expect(updateCommittee).not.toHaveBeenCalled();
+
+      accept?.();
+      expect(updateCommittee).toHaveBeenCalledOnce();
+    });
+
+    it('counts only missing companies when turning on business email', () => {
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ business_email_required: true });
+
+      component.saveSettings();
+
+      expect(confirm.mock.calls[0][0].message).toContain('1 current member is missing');
+    });
+
+    it('combines the warning with a type-change confirmation in one dialog', () => {
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ category: 'Maintainers', enable_voting: true });
+
+      component.saveSettings();
+
+      expect(confirm).toHaveBeenCalledOnce();
+      const { header, message } = confirm.mock.calls[0][0];
+      expect(header).toBe('Change Group Type');
+      expect(message).toContain('to Maintainers');
+      expect(message).toContain('2 current members are missing');
+    });
+
+    it('saves without a warning when every member already complies', async () => {
+      fixture.componentRef.setInput('members', [MEMBERS[0]]);
+      await fixture.whenStable();
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ enable_voting: true });
+
+      component.saveSettings();
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(updateCommittee).toHaveBeenCalledOnce();
+    });
+
+    it('does not warn when the requirement was already on or is being turned off', async () => {
+      fixture.componentRef.setInput('committee', { ...COMMITTEE, enable_voting: true } as Committee);
+      await fixture.whenStable();
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+
+      component.form.patchValue({ join_mode: 'open' });
+      component.saveSettings();
+      component.form.patchValue({ enable_voting: false });
+      component.saveSettings();
+
+      expect(confirm).not.toHaveBeenCalled();
+    });
   });
 });
 

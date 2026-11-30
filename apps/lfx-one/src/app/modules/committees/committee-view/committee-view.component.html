@@ -447,6 +447,23 @@
         </div>
       </lfx-card>
 
+      <!-- Member data-issue banner (ops#2098) — writers only, hidden until committee-service reports issues -->
+      @if (canEdit() && memberDataIssueCount() > 0) {
+        <lfx-message severity="warn" icon="fa-light fa-triangle-exclamation" data-testid="committee-member-data-issues-banner">
+          <ng-template #content>
+            <div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+              <p class="text-sm">{{ memberDataIssueBannerText() }}</p>
+              <lfx-button
+                label="Show members"
+                size="small"
+                severity="secondary"
+                (onClick)="showMembersNeedingAttention()"
+                data-testid="committee-member-data-issues-show" />
+            </div>
+          </ng-template>
+        </lfx-message>
+      }
+
       <!-- Tab Panels -->
       @switch (activeTab()) {
         @case ('overview') {
@@ -517,6 +534,8 @@
               [engagementLoading]="engagementLoading()"
               [engagementWindow]="engagementWindow()"
               (engagementWindowChange)="onEngagementWindowChange($event)"
+              [applyNeedsAttentionFilter]="applyNeedsAttentionFilter()"
+              (needsAttentionFilterApplied)="applyNeedsAttentionFilter.set(false)"
               (retryMembers)="retryMembers()"
               (refresh)="onMembersRefreshed()" />
           }
@@ -554,7 +573,7 @@
           <lfx-committee-documents [committee]="committee()!" [canEdit]="canEdit()" (documentsChanged)="onDocumentsChanged()" />
         }
         @case ('settings') {
-          <lfx-committee-settings-tab [committee]="committee()!" [canEdit]="canEdit()" (committeeUpdated)="onSettingsSaved()" />
+          <lfx-committee-settings-tab [committee]="committee()!" [canEdit]="canEdit()" [members]="members()" (committeeUpdated)="onSettingsSaved()" />
         }
       }
     </div>

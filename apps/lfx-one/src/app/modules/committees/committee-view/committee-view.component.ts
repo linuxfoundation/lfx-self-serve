@@ -12,6 +12,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 import { ButtonComponent } from '@components/button/button.component';
+import { MessageComponent } from '@components/message/message.component';
 import { CardComponent } from '@components/card/card.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
@@ -163,6 +164,7 @@ function buildTooltipHtml(title: string, bullets: string[]): string {
   imports: [
     ButtonComponent,
     CardComponent,
+    MessageComponent,
     TagComponent,
     RouteLoadingComponent,
     ToastMessageComponent,
@@ -338,6 +340,14 @@ export class CommitteeViewComponent {
   // -- Computed / toSignal --
   public committee: Signal<Committee | null> = this.initializeCommittee();
   public members: Signal<CommitteeMember[]> = this.initializeMembers();
+  /** Members committee-service flags with a data issue (ops#2098); writers only, 0 until the backend ships. */
+  public memberDataIssueCount: Signal<number> = this.initializeMemberDataIssueCount();
+  /** Set by the data-issue banner link; the Members tab applies its "Needs attention" filter and clears it. */
+  public applyNeedsAttentionFilter = signal(false);
+  public memberDataIssueBannerText: Signal<string> = computed(() => {
+    const count = this.memberDataIssueCount();
+    return `${count === 1 ? '1 member needs' : `${count} members need`} attention — their details don't meet this group's rules.`;
+  });
   // Pending invites share the members refresh trigger so adding/revoking refreshes both.
   public invites: Signal<CommitteeInvite[]> = this.initializeInvites();
   public applications: Signal<CommitteeJoinApplication[]> = this.initializeApplications();
@@ -879,6 +889,12 @@ export class CommitteeViewComponent {
     // — otherwise role-gated UI (CTAs, banners, tabs) keeps a stale `my_role` until the
     // user navigates away and back. Cheap: the committee GET is a single round-trip.
     this.refreshCommittee(options);
+  }
+
+  /** Data-issue banner link: open the Members tab with its "Needs attention" filter applied. */
+  public showMembersNeedingAttention(): void {
+    this.activeTab.set('members');
+    this.applyNeedsAttentionFilter.set(true);
   }
 
   public retryMembers(): void {
@@ -1649,6 +1665,17 @@ export class CommitteeViewComponent {
         })
       ),
       { initialValue: [] }
+    );
+  }
+
+  private initializeMemberDataIssueCount(): Signal<number> {
+    return toSignal(
+      combineLatest([toObservable(this.committee), toObservable(this.membersRefresh)]).pipe(
+        switchMap(([committee]) =>
+          committee?.uid && canManageCommitteeMembers(committee) ? this.committeeService.getCommitteeMemberDataIssueCount(committee.uid) : of(0)
+        )
+      ),
+      { initialValue: 0 }
     );
   }
 

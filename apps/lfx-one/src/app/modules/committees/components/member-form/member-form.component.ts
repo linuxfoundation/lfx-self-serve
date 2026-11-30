@@ -9,10 +9,14 @@ import { ButtonComponent } from '@components/button/button.component';
 import { CalendarComponent } from '@components/calendar/calendar.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
+import { MessageComponent } from '@components/message/message.component';
 import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { SelectComponent } from '@components/select/select.component';
 import {
   APPOINTED_BY_OPTIONS,
+  COMMITTEE_MEMBER_COMPANY_NOT_LISTED_NOTE,
+  COMMITTEE_MEMBER_DATA_ISSUE_FIXES,
+  COMMITTEE_MEMBER_DATA_ISSUE_LABELS,
   COMMITTEE_PERMISSION_OPTIONS,
   LINKEDIN_PROFILE_PATTERN,
   MEMBER_FORM_VOTING_STATUSES,
@@ -22,6 +26,7 @@ import {
 import {
   Committee,
   CommitteeMember,
+  CommitteeMemberDataIssue,
   CommitteePermissionLevel,
   CommitteeUser,
   CreateCommitteeMemberRequest,
@@ -29,7 +34,7 @@ import {
   MemberFormVotingStatusOption,
   OrganizationResolveResult,
 } from '@lfx-one/shared/interfaces';
-import { buildCommitteeOrganizationPayload, formatDateToISOString, parseISODateString } from '@lfx-one/shared/utils';
+import { buildCommitteeOrganizationPayload, formatDateToISOString, getCommitteeMemberDataIssues, parseISODateString } from '@lfx-one/shared/utils';
 import { acceptedMemberVotingStatus, trimmedRequired } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { MessageService } from 'primeng/api';
@@ -39,7 +44,16 @@ import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 
 @Component({
   selector: 'lfx-member-form',
-  imports: [ReactiveFormsModule, ButtonComponent, CheckboxComponent, SelectComponent, InputTextComponent, CalendarComponent, OrganizationSearchComponent],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    CheckboxComponent,
+    SelectComponent,
+    InputTextComponent,
+    CalendarComponent,
+    OrganizationSearchComponent,
+    MessageComponent,
+  ],
   templateUrl: './member-form.component.html',
   styleUrl: './member-form.component.scss',
 })
@@ -65,6 +79,11 @@ export class MemberFormComponent {
   public readonly committee: Committee | undefined;
   // Wizard mode: returns data instead of calling API (used when committee doesn't exist yet)
   public readonly wizardMode: boolean;
+  // Data issues committee-service reports for the member being edited (ops#2098) — shown on open.
+  public readonly dataIssues: { issue: CommitteeMemberDataIssue; label: string; fix: string }[];
+  public readonly hasCompanyIssue: boolean;
+  public readonly companyNotMember: boolean;
+  public readonly companyNotListedNote = COMMITTEE_MEMBER_COMPANY_NOT_LISTED_NOTE;
 
   // Member options
   public roleOptions = MEMBER_ROLES;
@@ -82,6 +101,9 @@ export class MemberFormComponent {
     this.prefill = this.config.data?.prefill;
     this.committee = this.config.data?.committee;
     this.wizardMode = this.config.data?.wizardMode || false;
+    this.dataIssues = this.isEditing && this.member ? this.buildDataIssues(this.member) : [];
+    this.hasCompanyIssue = this.dataIssues.some(({ issue }) => issue === 'organization_missing' || issue === 'organization_not_member');
+    this.companyNotMember = this.dataIssues.some(({ issue }) => issue === 'organization_not_member');
 
     // Surface a legacy voting status (excluded from the form options) as a display-only option
     this.votingStatusOptions = this.buildVotingStatusOptions();
@@ -91,6 +113,7 @@ export class MemberFormComponent {
 
     // Initialize form with data when component is created
     this.initializeForm();
+    this.markDataIssueControlsTouched();
 
     // Reset organization_id whenever org name diverges from the last CDP-resolved
     // name, preventing a stale id when the user edits to a different non-empty value.
@@ -328,6 +351,25 @@ export class MemberFormComponent {
     if (committee.writers?.some(matches)) return 'manage';
     if (committee.auditors?.some(matches)) return 'review';
     return 'member';
+  }
+
+  private buildDataIssues(member: CommitteeMember): { issue: CommitteeMemberDataIssue; label: string; fix: string }[] {
+    return getCommitteeMemberDataIssues(member).map((issue) => ({
+      issue,
+      label: COMMITTEE_MEMBER_DATA_ISSUE_LABELS[issue],
+      fix: COMMITTEE_MEMBER_DATA_ISSUE_FIXES[issue],
+    }));
+  }
+
+  /** Show the affected fields' errors as soon as the dialog opens, instead of only after Save. */
+  private markDataIssueControlsTouched(): void {
+    if (this.hasCompanyIssue) {
+      this.form().get('organization')?.markAsTouched();
+      this.form().get('organization_url')?.markAsTouched();
+    }
+    if (this.dataIssues.some(({ issue }) => issue === 'voting_status_missing')) {
+      this.form().get('voting_status')?.markAsTouched();
+    }
   }
 
   private buildOrganizationPayload(formValue: MemberFormValue): CreateCommitteeMemberRequest['organization'] {

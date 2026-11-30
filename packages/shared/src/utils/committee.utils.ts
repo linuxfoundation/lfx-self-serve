@@ -17,13 +17,14 @@ import type {
 } from '../interfaces/committee.interface';
 import type { GroupsEngagementStats } from '../interfaces/groups-engagement-stats.interface';
 import type { User } from '../interfaces/auth.interface';
-import type { CommitteeMember, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
+import type { CommitteeMember, CommitteeMemberDataIssue, CommitteeMemberRequirementFlags, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
 import type { BadgeSeverity, TagSeverity } from '../interfaces/components.interface';
 import type { PersonaType } from '../interfaces/persona.interface';
 import type { StatCardItem } from '../interfaces/stat-card.interface';
 import {
   CATEGORY_BEHAVIORAL_CLASS,
   COMMITTEE_CATEGORIES,
+  COMMITTEE_MEMBER_DATA_ISSUES,
   FILTERED_COMMITTEE_CATEGORIES,
   FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL,
   GROUPS_ENGAGEMENT_ICON_CLASS,
@@ -38,7 +39,7 @@ import { getEntityCommands } from './entity-route.utils';
 import { slugify } from './string.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { normalizeToUrl, toAppUrl } from './url.utils';
-import { committeeOrganizationFormComplete } from './invitation.utils';
+import { committeeOrganizationFormComplete, committeeRequiresOrganization } from './invitation.utils';
 
 /**
  * Determine the behavioral class for a given committee category.
@@ -454,6 +455,49 @@ export function getMissingCommitteeMemberRequirements(
     if (!MEMBER_FORM_VOTING_STATUSES.some(({ value }) => value === member.voting?.status)) missing.push('voting status');
   }
   return missing;
+}
+
+// ── Member data issues (ops#2098) ───────────────────────────────────────────
+
+/**
+ * The data issues committee-service reported for a member, in display order. A missing
+ * `data_issues` field (committee-service not yet shipped) means no issues; unknown codes are dropped.
+ */
+export function getCommitteeMemberDataIssues(member: Pick<CommitteeMember, 'data_issues'>): CommitteeMemberDataIssue[] {
+  const reported = member.data_issues ?? [];
+  return COMMITTEE_MEMBER_DATA_ISSUES.filter((issue) => reported.includes(issue));
+}
+
+/**
+ * The settings-dependent issues a member would have under the given committee settings, computed
+ * from the loaded member — used to warn before a settings change, without waiting for committee-service.
+ * Mirrors committee-service's rules: a required company needs a member (B2B) company ID, and a voting
+ * committee needs an accepted voting status (empty or legacy "None" doesn't count).
+ */
+export function getMemberSettingsIssues(
+  member: Pick<CommitteeMember, 'organization' | 'voting'>,
+  flags: CommitteeMemberRequirementFlags
+): CommitteeMemberDataIssue[] {
+  const issues: CommitteeMemberDataIssue[] = [];
+  if (committeeRequiresOrganization(flags) && !member.organization?.id?.trim()) issues.push('organization_missing');
+  if (flags.enable_voting && !MEMBER_FORM_VOTING_STATUSES.some(({ value }) => value === member.voting?.status)) issues.push('voting_status_missing');
+  return issues;
+}
+
+/** Number of members that would have a settings-dependent issue under the given committee settings. */
+export function countMembersNonCompliantWithSettings(
+  members: readonly Pick<CommitteeMember, 'organization' | 'voting'>[],
+  flags: CommitteeMemberRequirementFlags
+): number {
+  return members.filter((member) => getMemberSettingsIssues(member, flags).length > 0).length;
+}
+
+/**
+ * Whether a settings change turns on a requirement (`enable_voting` or `business_email_required`
+ * going from off to on) that existing members may not meet.
+ */
+export function settingsChangeAddsMemberRequirement(current: CommitteeMemberRequirementFlags, next: CommitteeMemberRequirementFlags): boolean {
+  return (!current.enable_voting && !!next.enable_voting) || (!current.business_email_required && !!next.business_email_required);
 }
 
 // ── My Groups card grid (LFXV2-1715) ────────────────────────────────────────
