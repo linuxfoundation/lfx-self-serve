@@ -10,6 +10,7 @@ import {
   buildMajorityQuestionOutcomes,
   computeMajorityQuorumStatus,
   describeMajorityOutcome,
+  majorityNoWinnerLabel,
   toMajorityRules,
 } from './majority-results.utils';
 import { buildVoteResultsQuestions } from './vote-results.utils';
@@ -135,6 +136,18 @@ describe('describeMajorityOutcome (#6392)', () => {
     [{ A: 0, B: 0 }, 2, 2, null, 50, 'No winner — no votes were cast for an option.'],
   ] as const)('%j cast %s of %s, quorum %s, threshold %s → %s', (counts, cast, recipients, quorum, threshold, expected) => {
     expect(describeFor(counts, cast, recipients, quorum, threshold)).toBe(expected);
+  });
+});
+
+describe('majorityNoWinnerLabel (#6392)', () => {
+  it.each([
+    ['quorum_not_met', 'Quorum not met'],
+    ['threshold_not_met', 'Threshold not met'],
+    ['quorum_and_threshold_not_met', 'Quorum and threshold not met'],
+    ['no_votes', 'No votes were cast for an option'],
+    [null, ''],
+  ] as const)('%s → %j', (reason, expected) => {
+    expect(majorityNoWinnerLabel(reason)).toBe(expected);
   });
 });
 

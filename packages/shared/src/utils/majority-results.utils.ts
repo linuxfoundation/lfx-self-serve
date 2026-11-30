@@ -164,6 +164,26 @@ export function describeMajorityOutcome(outcome: VoteMajorityQuestionOutcome): s
 }
 
 /**
+ * The short reason line under a closed Majority question's "No winner" banner (#6392)
+ * @param reason - The outcome's reason from {@link buildMajorityQuestionOutcomes}
+ * @returns e.g. "Quorum not met"; empty when there is no reason (a winner, a tie or an open vote)
+ */
+export function majorityNoWinnerLabel(reason: VoteMajorityQuestionOutcome['reason']): string {
+  switch (reason) {
+    case 'quorum_not_met':
+      return 'Quorum not met';
+    case 'threshold_not_met':
+      return 'Threshold not met';
+    case 'quorum_and_threshold_not_met':
+      return 'Quorum and threshold not met';
+    case 'no_votes':
+      return 'No votes were cast for an option';
+    default:
+      return '';
+  }
+}
+
+/**
  * Builds the vote detail Overview outcome for a closed Majority question (#6392)
  * @description Supplies the names and label for the compact multi-question Overview. Explanation and standings are
  * empty because the compact variant does not render them; full verdicts appear on the Results tab.

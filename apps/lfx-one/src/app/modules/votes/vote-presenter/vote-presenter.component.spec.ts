@@ -8,7 +8,7 @@ import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { VOTE_PRESENTER_RESULTS_HOLD_MAX_ATTEMPTS, VOTE_PRESENTER_RESULTS_HOLD_RETRY_MS } from '@lfx-one/shared/constants';
 import { PollStatus, PollType } from '@lfx-one/shared/enums';
-import { Vote, VoteResultsResponse } from '@lfx-one/shared/interfaces';
+import { PollQuestionResult, Vote, VoteResultsResponse } from '@lfx-one/shared/interfaces';
 import { VoteSendBallotsComponent } from '../components/vote-send-ballots/vote-send-ballots.component';
 import { VoteService } from '@services/vote.service';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -157,13 +157,14 @@ describe('VotePresenterComponent', () => {
 
   describe('Majority (#6392)', () => {
     /** 10 invited, 7 cast (1 abstained): Approve=4, Reject=2 → Approve holds 67% of the votes cast for an option. */
-    const majorityResults = (approve = 4, reject = 2, cast = 7, questionIds = ['q1']): VoteResultsResponse =>
-      ({
-        num_recipients: 10,
-        num_votes_cast: cast,
-        num_abstained: 1,
-        comment_results: [],
-        poll_results: questionIds.map((questionId) => ({
+    const majorityResults = (approve = 4, reject = 2, cast = 7, questionIds = ['q1']): VoteResultsResponse => ({
+      num_recipients: 10,
+      num_votes_cast: cast,
+      num_abstained: 1,
+      poll_end_time: '2026-11-01T00:00:00Z',
+      comment_results: [],
+      poll_results: questionIds.map(
+        (questionId): PollQuestionResult => ({
           question: {
             question_id: questionId,
             prompt: `Question ${questionId}`,
@@ -177,8 +178,9 @@ describe('VotePresenterComponent', () => {
             { choice_id: 'c-approve', vote_count: approve, percentage: 0 },
             { choice_id: 'c-reject', vote_count: reject, percentage: 0 },
           ],
-        })),
-      }) as unknown as VoteResultsResponse;
+        })
+      ),
+    });
     const endedMajority = (overrides: Partial<Vote> = {}) =>
       baseVote({ status: PollStatus.ENDED, poll_type: PollType.MAJORITY, quorum_percentage: 50, winning_threshold_percentage: 50, ...overrides });
     const bar = (choiceId: string): Element | null => fixture.nativeElement.querySelector(`[data-testid="vote-presenter-option-${choiceId}"] .h-full`);
@@ -256,6 +258,7 @@ describe('VotePresenterComponent', () => {
     it.each([
       ['a Majority vote without a quorum', { poll_type: PollType.MAJORITY }],
       ['a plurality vote', { poll_type: PollType.GENERIC, quorum_percentage: 50 }],
+      ['a Majority vote with no response count', { poll_type: PollType.MAJORITY, quorum_percentage: 50, num_response_received: undefined }],
     ])('shows no quorum line for %s', async (_label, overrides) => {
       fetchVote.mockReturnValue(of(baseVote(overrides as Partial<Vote>)));
       await mount();

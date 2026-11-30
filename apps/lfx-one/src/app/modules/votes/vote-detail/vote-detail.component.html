@@ -323,7 +323,7 @@
         <ng-container [ngTemplateOutlet]="heldPanel" [ngTemplateOutletContext]="{ $implicit: 'vote-detail-results-held' }" />
       } @else {
         <ng-container [ngTemplateOutlet]="youVotedNote" />
-        @if (hasZeroVotes()) {
+        @if (showOverviewEmpty()) {
           <p class="text-sm text-gray-500" data-testid="vote-detail-results-empty">
             {{ isVoteClosed() ? 'No votes were submitted.' : 'No votes recorded yet.' }}
           </p>

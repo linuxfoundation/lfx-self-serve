@@ -24,6 +24,7 @@ import {
   Vote,
   VoteDetailState,
   VoteDetailTabOption,
+  VoteMajorityQuestionOutcome,
   VoteOverviewOutcome,
   VoteResultsResponse,
   VoteVoter,
@@ -4180,6 +4181,20 @@ describe('VoteDetailComponent', () => {
       expect(testId(fixture, 'vote-detail-overview-option-choice-yes')?.querySelector('span')?.classList).toContain('break-words');
     });
 
+    /** Method results with every option at zero votes and no abstentions. */
+    const zeroCountResults = (): VoteResultsResponse => {
+      const results = makeMethodResults();
+      return {
+        ...results,
+        num_votes_cast: 0,
+        num_abstained: 0,
+        poll_results: results.poll_results.map((result) => ({
+          ...result,
+          generic_choice_votes: result.generic_choice_votes?.map((choice) => ({ ...choice, vote_count: 0, percentage: 0 })),
+        })),
+      };
+    };
+
     it.each([
       { status: PollStatus.ACTIVE, message: 'No votes recorded yet.' },
       { status: PollStatus.ENDED, message: 'No votes were submitted.' },
@@ -4195,26 +4210,28 @@ describe('VoteDetailComponent', () => {
       { status: PollStatus.ACTIVE, pollType: PollType.GENERIC, message: 'No votes recorded yet.' },
       { status: PollStatus.ENDED, pollType: PollType.GENERIC, message: 'No votes were submitted.' },
       { status: PollStatus.ACTIVE, pollType: PollType.MAJORITY, message: 'No votes recorded yet.' },
-      { status: PollStatus.ENDED, pollType: PollType.MAJORITY, message: 'No votes were submitted.' },
     ])('shows the empty state for $status $pollType votes with zero-count question results', async ({ status, pollType, message }) => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ status, poll_type: pollType })));
-      const results = makeMethodResults();
-      voteService.getVoteResults.mockReturnValue(
-        of({
-          ...results,
-          num_votes_cast: 0,
-          num_abstained: 0,
-          poll_results: results.poll_results.map((result) => ({
-            ...result,
-            generic_choice_votes: result.generic_choice_votes?.map((choice) => ({ ...choice, vote_count: 0, percentage: 0 })),
-          })),
-        })
-      );
+      voteService.getVoteResults.mockReturnValue(of(zeroCountResults()));
       const fixture = await setupOverview();
 
       expect(testId(fixture, 'vote-detail-results-empty')?.textContent?.trim()).toBe(message);
       expect(summary(fixture)).toBe('');
       expect(testId(fixture, 'vote-detail-overview-bars')).toBeNull();
+    });
+
+    // A final Majority vote explains its "No winner" on the Overview instead of the bare empty state (#6392).
+    it('shows the Majority verdict instead of the empty state for an ended Majority vote with zero-count question results', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: PollType.MAJORITY })));
+      voteService.getVoteResults.mockReturnValue(of(zeroCountResults()));
+      const fixture = await setupOverview();
+
+      expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
+      expect(testId(fixture, 'vote-detail-overview-bars')).not.toBeNull();
+      expect(read<Map<string, VoteMajorityQuestionOutcome>>(fixture, 'majorityOutcomes').get('question-1')).toMatchObject({
+        result: 'none',
+        reason: 'no_votes',
+      });
     });
 
     it.each([
@@ -4560,6 +4577,40 @@ describe('VoteDetailComponent', () => {
         expect(outcomes.get('question-1')).toMatchObject({ result: 'none', label: 'No winner', explanation: null, standings: [], hiddenCount: 0 });
         expect(testId(fixture, 'vote-detail-overview-outcome-question-2')).not.toBeNull();
         expect(testId(fixture, 'vote-detail-overview-summary-question-1')).toBeNull();
+      });
+
+      it('shows the No winner verdict instead of the empty state when no ballots were cast', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(0, 0, 0, 4)));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
+        expect(testId(fixture, 'vote-detail-overview-bars')).not.toBeNull();
+        expect(verdict(fixture)).toBe('No winner — the required quorum was not met.');
+      });
+
+      it('lists a No winner outcome per question when no ballots were cast on a multi-question vote', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        const results = majorityResults(0, 0, 0, 4);
+        results.poll_results.push({
+          ...results.poll_results[0],
+          question: { ...results.poll_results[0].question, question_id: 'question-2', prompt: 'Second?' },
+        });
+        voteService.getVoteResults.mockReturnValue(of(results));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
+        expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').get('question-2')).toMatchObject({ result: 'none', label: 'No winner' });
+        expect(testId(fixture, 'vote-detail-overview-outcome-question-1')).not.toBeNull();
+        expect(testId(fixture, 'vote-detail-overview-outcome-question-2')).not.toBeNull();
+      });
+
+      it('keeps the empty state while an open Majority vote has no ballots', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(0, 0, 0, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-detail-results-empty'))).toBe('No votes recorded yet.');
       });
     });
   });

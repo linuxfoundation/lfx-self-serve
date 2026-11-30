@@ -411,6 +411,10 @@ export class VoteDetailComponent {
     getRecentCommentResponses(this.commentResults(), VOTE_OVERVIEW_COMMENT_PREVIEW_LIMIT)
   );
   protected readonly hasZeroVotes: Signal<boolean> = this.initHasZeroVotes();
+  /** Overview's empty state; a final Majority vote with no ballots shows its "No winner" verdict instead (#6392). */
+  protected readonly showOverviewEmpty: Signal<boolean> = computed(
+    () => this.hasZeroVotes() && !(this.showMajorityVerdict() && this.majorityOutcomes().size > 0)
+  );
   /** Generic results render as live tallies for an open vote's manager, final otherwise; voters only ever see final results. */
   protected readonly optionVariant: Signal<'live' | 'final' | 'voter-final'> = this.initOptionVariant();
   protected readonly notVotedCount: Signal<number> = computed(() => {

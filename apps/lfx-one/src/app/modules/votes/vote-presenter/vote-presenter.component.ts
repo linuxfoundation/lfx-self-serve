@@ -44,6 +44,7 @@ import {
   describeMajorityOutcome,
   computeVoteRowParticipation,
   isRankedPollType,
+  majorityNoWinnerLabel,
   toAbsoluteUrl,
   toMajorityRules,
   truncateVoteTitle,
@@ -59,22 +60,6 @@ import { map, timer } from 'rxjs';
 
 import { VoteSendBallotsComponent } from '../components/vote-send-ballots/vote-send-ballots.component';
 import { VoteRankedQuestionResultsComponent } from '../components/vote-ranked-question-results/vote-ranked-question-results.component';
-
-/** The short reason line under a Majority "No winner" banner (#6392). */
-function majorityReasonLabel(reason: VoteMajorityQuestionOutcome['reason']): string {
-  switch (reason) {
-    case 'quorum_not_met':
-      return 'Quorum not met';
-    case 'threshold_not_met':
-      return 'Threshold not met';
-    case 'quorum_and_threshold_not_met':
-      return 'Quorum and threshold not met';
-    case 'no_votes':
-      return 'No votes were cast for an option';
-    default:
-      return '';
-  }
-}
 
 /** Tally bar colour: the winner is emerald, a tie amber, everything else the neutral blue. Never inferred from option text. */
 function tallyBarClass(option: VoteResultsOption): string {
@@ -343,17 +328,17 @@ export class VotePresenterComponent {
       const [outcome] = outcomes;
       if (outcome.result === 'winner') return { title: `Winner: ${outcome.winnerTexts[0]}`, detail: describeMajorityOutcome(outcome), result: outcome.result };
       if (outcome.result === 'tie') return { title: 'Tied', detail: describeMajorityOutcome(outcome), result: outcome.result };
-      return { title: 'No winner', detail: majorityReasonLabel(outcome.reason), result: outcome.result };
+      return { title: 'No winner', detail: majorityNoWinnerLabel(outcome.reason), result: outcome.result };
     });
   }
 
+  /** Live turnout against the quorum, only from validated counts: a missing response or invitation count hides the line rather than reading as 0%. */
   private initLiveQuorum(): Signal<VoteMajorityQuorumStatus | null> {
     return computed(() => {
-      const vote = this.vote();
-      if (!vote || !this.isMajority() || this.majorityRules().quorumPercentage === null) return null;
-      const invited = vote.total_voting_request_invitations;
-      if (typeof invited !== 'number' || invited <= 0) return null;
-      return computeMajorityQuorumStatus({ num_votes_cast: vote.num_response_received ?? 0, num_recipients: invited }, this.majorityRules());
+      const p = this.participation();
+      if (!this.isMajority() || this.majorityRules().quorumPercentage === null) return null;
+      if (p?.state !== VoteRowParticipationState.PROGRESS || p.responses === null || p.invited === null) return null;
+      return computeMajorityQuorumStatus({ num_votes_cast: p.responses, num_recipients: p.invited }, this.majorityRules());
     });
   }
 
