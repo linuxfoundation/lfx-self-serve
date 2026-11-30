@@ -140,42 +140,68 @@ describe('ComposerGroupPickerComponent', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('filters by voting status inline once a voting group is picked, with a select all', async () => {
+  it('sets the voting status from the settings footer once a voting group is picked', async () => {
     await mount({ selected: [{ uid: LEGAL.uid }] });
-    expect(el('composer-group-voting')).toBeNull();
+    expect(el('composer-group-settings')).toBeNull();
 
     fixture.componentInstance['committeesControl'].setValue([LEGAL.uid, TSC.uid]);
     await render();
-    expect(el('composer-group-voting-hint')?.textContent).toContain('Leave empty to invite every member');
+    expect(el('composer-group-voting')?.textContent).toContain('Voting status: All');
 
-    click('composer-group-voting-select');
+    click('composer-group-voting');
     await render();
+    expect(el('composer-menu')?.textContent).toContain('Only members with the selected voting statuses are invited.');
     click('composer-group-voting-Voting Rep');
+    click('composer-group-voting-Observer');
     await render();
+    expect(el('composer-menu')).not.toBeNull();
+    expect(el('composer-group-voting')?.textContent).toContain('Voting status: Observer, Voting Rep');
+    expect(committeesValue().find((committee) => committee.uid === TSC.uid)?.allowed_voting_statuses?.length).toBe(2);
 
-    expect(committeesValue().find((committee) => committee.uid === TSC.uid)?.allowed_voting_statuses?.length).toBe(1);
-    expect(el('composer-group-voting-hint')?.textContent).toContain('Only members with these voting statuses');
-
-    click('ui-multi-select-all');
+    click('composer-group-voting-all');
     await render();
-    expect(fixture.componentInstance['votingStatusesControl'].value.length).toBe(4);
+    expect(fixture.componentInstance['votingStatusesControl'].value).toEqual([]);
+    expect(el('composer-group-voting-all')?.getAttribute('aria-selected')).toBe('true');
   });
 
-  it('shows the registration-on-removal radios only for public meetings with a group', async () => {
+  it('sets registration on group removal from the footer, only for public meetings with a group', async () => {
     await mount({ visibility: 'public' });
     expect(el('composer-group-removal')).toBeNull();
 
     fixture.componentInstance['committeesControl'].setValue([LEGAL.uid]);
     await render();
     expect(el('composer-group-voting')).toBeNull();
+    expect(el('composer-group-removal')?.textContent).toContain('Registration on group removal: Project default');
 
+    click('composer-group-removal');
+    await render();
     click('cancel-on-committee-removal-cancel');
     await render();
     expect(form.get('cancel_on_committee_removal')?.value).toBe('cancel');
+    expect(el('composer-menu')).toBeNull();
+    expect(el('composer-group-removal')?.textContent).toContain('Cancel registration');
 
     form.get('visibility')?.setValue('private');
     await render();
     expect(el('composer-group-removal')).toBeNull();
+  });
+
+  it('counts a partial group and asks to invite its removed members again', async () => {
+    const members = TestBed.inject(CommitteeService).getCommitteeMembers as ReturnType<typeof vi.fn>;
+    members.mockReturnValue(of([{ email: 'ada@acme.example' }, { email: 'grace@acme.example' }]));
+    await mount({ selected: [{ uid: TSC.uid }] });
+    fixture.componentRef.setInput('invitedEmails', new Set(['ada@acme.example', 'grace@acme.example']));
+    await render();
+    expect(el(`meeting-committee-add-all-${TSC.uid}`)).toBeNull();
+
+    fixture.componentRef.setInput('invitedEmails', new Set(['ada@acme.example']));
+    await render();
+    expect(el(`meeting-committee-meta-${TSC.uid}`)?.textContent).toContain('Technical · 1 of 2 members');
+
+    const restored: string[][] = [];
+    fixture.componentInstance.restoreMembers.subscribe((emails) => restored.push(emails));
+    click(`meeting-committee-add-all-${TSC.uid}`);
+    expect(restored).toEqual([['grace@acme.example']]);
   });
 
   it('shows the group of a group-scoped create locked, without a picker', async () => {

@@ -1021,6 +1021,15 @@ export interface ComposerGroupRow {
   voting: boolean;
   /** Font Awesome class for the group's category. */
   icon: string;
+  /** Emails of the group's members no longer on the guest list; set only when some are missing. */
+  missing?: string[];
+}
+
+/** A selected group's members against the guest list. */
+export interface ComposerGroupRoster {
+  total: number;
+  /** Emails of members who are not invited. */
+  missing: string[];
 }
 
 /** Where a composer menu opens from its trigger, and how tall it may grow there. */

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact px throughout: the 14px root shrinks the rem scale. -->
-<div class="flex flex-auto flex-col gap-[20px]" data-testid="composer-guests">
+<div class="flex flex-[1_0_auto] flex-col gap-[20px]" data-testid="composer-guests">
   <div class="flex min-w-0 flex-col gap-[8px]">
     <div class="flex min-h-[28px] flex-wrap items-center justify-end gap-[4px]" data-testid="composer-guest-actions">
       @if (!isOccurrenceEdit() && groupPicker()?.canAddGroups()) {
@@ -27,7 +27,10 @@
       (manualEntry)="onOpenManualDialog()" />
   </div>
 
-  <section class="flex min-h-[280px] min-w-0 flex-auto flex-col rounded-[12px] border border-gray-200" aria-label="Invited" data-testid="composer-guests-card">
+  <section
+    class="flex min-h-[280px] min-w-0 flex-[1_0_auto] flex-col rounded-[12px] border border-gray-200"
+    aria-label="Invited"
+    data-testid="composer-guests-card">
     @if (!isOccurrenceEdit() || canAddSelf()) {
       <div class="flex min-h-[41px] items-end gap-[8px] pl-[16px] pr-[12px] pt-[4px] shadow-[inset_0_-1px_0] shadow-gray-200">
         @if (!isOccurrenceEdit()) {
@@ -232,6 +235,8 @@
           [committeeContext]="formService.committeeContext()"
           [contextLoading]="formService.committeeContextLoading()"
           [contextFailed]="formService.committeeContextFailed()"
+          [invitedEmails]="invitedGuestEmails()"
+          (restoreMembers)="formService.unsuppressGuestEmails($event)"
           (committeeMembersChange)="onCommitteeMembersChange($event)"
           (committeeMembersResolvedChange)="formService.setResolvedCommitteeUids($event)"
           (retryContext)="formService.retryLoadCommitteeContext()" />

@@ -6,7 +6,7 @@
     Add group
   </lfx-ui-button>
 </span>
-<lfx-composer-menu #menu [origin]="anchor" [(open)]="open" ariaLabel="Groups" [align]="align()">
+<lfx-composer-menu #menu [origin]="anchor" [(open)]="open" ariaLabel="Groups" [align]="align()" [multiselectable]="true">
   @for (option of options(); track option.uid) {
     @let isAdded = addedUids().has(option.uid);
     <!-- Exact px from the design: the 14px root shrinks the rem scale. -->
@@ -28,6 +28,8 @@
       }
     </button>
   } @empty {
-    <p class="m-0 px-[10px] py-[8px] text-[13px] leading-[18px] text-gray-500" data-testid="composer-group-menu-empty">No groups to add.</p>
+    <p class="m-0 px-[10px] py-[8px] text-[13px] leading-[18px] text-gray-500" role="option" aria-disabled="true" data-testid="composer-group-menu-empty">
+      No groups to add.
+    </p>
   }
 </lfx-composer-menu>

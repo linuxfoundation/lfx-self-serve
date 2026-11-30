@@ -63,7 +63,7 @@ export class ComposerMenuComponent {
   }
 
   protected onClick(event: MouseEvent): void {
-    if (this.closeOnPick() && (event.target as HTMLElement).closest('[role="option"]:not(:disabled)')) {
+    if (this.closeOnPick() && (event.target as HTMLElement).closest('[role="option"]:not(:disabled):not([aria-disabled="true"])')) {
       this.close(true);
     }
   }
@@ -85,7 +85,7 @@ export class ComposerMenuComponent {
   }
 
   private options(): HTMLElement[] {
-    return Array.from(this.panel()?.nativeElement.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled)') ?? []);
+    return Array.from(this.panel()?.nativeElement.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled):not([aria-disabled="true"])') ?? []);
   }
 
   /** Room between the sticky step header and the bar below the form; the window when the trigger sits elsewhere. */

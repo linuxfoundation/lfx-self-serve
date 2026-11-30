@@ -1,21 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, type Signal } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { NgTemplateOutlet } from '@angular/common';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, output, signal, type Signal } from '@angular/core';
+import { FormControl } from '@angular/forms';
 import type { ComposerGroupRow } from '@lfx-one/shared/interfaces';
-import { composerGroupIcon, composerGroupMeta } from '@lfx-one/shared/utils';
+import { CancelOnCommitteeRemoval } from '@lfx-one/shared/enums';
+import { composerGroupIcon, composerGroupMeta, composerGroupPartialMeta, composerGroupRoster } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
-import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
-import { UiRadioGroupComponent } from '@shared/uikit/radio/radio-group.component';
-import { UiRadioComponent } from '@shared/uikit/radio/radio.component';
-import { UiOptionComponent } from '@shared/uikit/select/option.component';
-import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
+import { controlValueSignal } from '@shared/utils/form-control-signals.util';
 
 import { MeetingCommitteeManagerComponent } from '../../../components/meeting-committee-manager/meeting-committee-manager.component';
 import { ComposerGroupMenuComponent } from './composer-group-menu.component';
+import { ComposerMenuItemDirective } from './composer-menu-item.directive';
+import { ComposerMenuComponent } from './composer-menu.component';
 
 /**
  * Groups picker of the redesigned composer's Invite guests section: the committee manager's state and member sync, in the new layout.
@@ -26,21 +26,23 @@ import { ComposerGroupMenuComponent } from './composer-group-menu.component';
   selector: 'lfx-composer-group-picker',
   imports: [
     ComposerGroupMenuComponent,
-    ReactiveFormsModule,
+    ComposerMenuComponent,
+    ComposerMenuItemDirective,
+    NgTemplateOutlet,
     UiButtonComponent,
     UiEmptyStateComponent,
-    UiMultiSelectComponent,
     UiNoteComponent,
-    UiOptionComponent,
-    UiRadioComponent,
-    UiRadioGroupComponent,
-    UiTooltipDirective,
   ],
   templateUrl: './composer-group-picker.component.html',
 })
 export class ComposerGroupPickerComponent extends MeetingCommitteeManagerComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+
+  /** Emails of every guest still invited, to tell which group members were removed. */
+  public readonly invitedEmails = input<ReadonlySet<string>>(new Set());
+  /** A group's removed members to invite again; the roster is re-emitted right after. */
+  public readonly restoreMembers = output<string[]>();
 
   protected readonly committeeLabelPluralLower = this.committeeLabel.plural.toLowerCase();
   protected readonly committeesControl = this.committeeForm.get('committees') as FormControl<string[]>;
@@ -53,21 +55,50 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   protected readonly selectedRows: Signal<ComposerGroupRow[]> = this.initSelectedRows();
   protected readonly votingStatusesControl = this.committeeForm.get('votingStatuses') as FormControl<string[]>;
   protected readonly showVotingFilter: Signal<boolean> = computed(() => this.selectedRows().some((row) => row.voting));
-  protected readonly votingTooltip = `Select which voting statuses ${this.committeeLabelSingularLower} members must have to take part in this meeting. Only members with the selected voting statuses are invited.`;
-  protected readonly votingHint: Signal<string> = computed(() =>
-    this.selectedVotingStatuses().length > 0
-      ? `Only members with these voting statuses are invited from voting ${this.committeeLabelPluralLower}.`
-      : `Leave empty to invite every member of the selected ${this.committeeLabelPluralLower}.`
+  protected readonly showRemoval: Signal<boolean> = computed(() => this.isPublicVisibility() && this.selectedRows().length > 0);
+  protected readonly votingNote = `Select which voting statuses ${this.committeeLabelSingularLower} members must have to take part in this meeting. Only members with the selected voting statuses are invited.`;
+  protected readonly allVotingStatuses: Signal<boolean> = computed(() => {
+    const count = this.selectedVotingStatuses().length;
+    return count === 0 || count === this.votingStatusOptions.length;
+  });
+  protected readonly votingLabel: Signal<string> = computed(() =>
+    this.allVotingStatuses()
+      ? 'All'
+      : this.votingStatusOptions
+          .filter((status) => this.selectedVotingStatuses().includes(status.value))
+          .map((status) => status.label)
+          .join(', ')
   );
-  protected readonly cancelOnRemovalControl: Signal<FormControl<string>> = computed(
-    () => this.form().get('cancel_on_committee_removal') as FormControl<string>
+  protected readonly removalOptions = this.cancelOnCommitteeRemovalOptions.map((option) =>
+    option.value === CancelOnCommitteeRemoval.INHERIT ? { ...option, label: 'Project default' } : option
   );
+  private readonly removalValue: Signal<string | null> = controlValueSignal<string>(this.form, 'cancel_on_committee_removal');
+  protected readonly removalLabel: Signal<string> = computed(
+    () => (this.removalOptions.find((option) => option.value === (this.removalValue() ?? CancelOnCommitteeRemoval.INHERIT)) ?? this.removalOptions[0]).label
+  );
+  protected readonly votingOpen = signal(false);
+  protected readonly removalOpen = signal(false);
 
   /** Adds a group to the selection; its members join the guest list once they load. */
   public addCommittee(uid: string): void {
     if (!this.selectedCommitteeIds().includes(uid)) {
       this.committeesControl.setValue([...this.selectedCommitteeIds(), uid]);
     }
+  }
+
+  protected onToggleVotingStatus(value: string): void {
+    const current = this.votingStatusesControl.value ?? [];
+    this.votingStatusesControl.setValue(current.includes(value) ? current.filter((status) => status !== value) : [...current, value]);
+  }
+
+  protected onPickRemoval(value: string): void {
+    this.form().get('cancel_on_committee_removal')?.setValue(value);
+  }
+
+  /** Invites a partial group's removed members again. */
+  protected onAddAll(row: ComposerGroupRow): void {
+    this.restoreMembers.emit(row.missing ?? []);
+    this.committeeMembersChange.emit(this.filteredCommitteeMembers());
   }
 
   /** Removes a picked group; from the keyboard, focus moves to the next group's remove button, or the empty state's Add group when none remain. */
@@ -103,7 +134,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
     );
   }
 
-  /** The locked group of a group-scoped create, or the picked groups; voting falls back to the selection's filter when options are missing. */
+  /** The locked group of a group-scoped create, or the picked groups, with a partial group's invited count; voting falls back to the selection's filter. */
   private initSelectedRows(): Signal<ComposerGroupRow[]> {
     return computed(() => {
       const options = this.committeeOptions();
@@ -121,10 +152,17 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
         };
       };
 
-      if (context) {
-        return [toRow(context.uid, context.name)];
-      }
-      return this.selectedCommitteeChips().map((chip) => toRow(chip.uid, chip.name ?? chip.uid));
+      const rows = context ? [toRow(context.uid, context.name)] : this.selectedCommitteeChips().map((chip) => toRow(chip.uid, chip.name ?? chip.uid));
+      const members = this.filteredCommitteeMembers();
+      const invited = this.invitedEmails();
+      return rows.map((row) => {
+        const roster = composerGroupRoster(members, row.name, invited);
+        if (roster.missing.length === 0) {
+          return row;
+        }
+        const committee = options.find((option) => option.uid === row.uid) ?? context ?? undefined;
+        return { ...row, meta: composerGroupPartialMeta(committee, roster.total - roster.missing.length, roster.total), missing: roster.missing };
+      });
     });
   }
 }

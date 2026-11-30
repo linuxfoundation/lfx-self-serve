@@ -307,6 +307,13 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(el('composer-guests-people')?.hidden).toBe(false);
   });
 
+  it("lets a group's Add all invite its removed members again", () => {
+    formService.suppressGuestEmail('ada@acme.example');
+    fixture.componentInstance['groupPicker']()?.restoreMembers.emit(['ADA@acme.example']);
+
+    expect(formService.suppressedGuestEmails().size).toBe(0);
+  });
+
   it('scopes the section to the occurrence when editing one', async () => {
     formService.mode.set('edit');
     formService.occurrenceId.set('1700000000');

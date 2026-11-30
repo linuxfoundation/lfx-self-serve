@@ -14,6 +14,8 @@ import {
   buildRegistrantGuestRows,
   composerGroupIcon,
   composerGroupMeta,
+  composerGroupPartialMeta,
+  composerGroupRoster,
   composerMenuPlacement,
   composerGuestSubline,
   filterMeetingGuestRows,
@@ -385,5 +387,30 @@ describe('composerMenuPlacement', () => {
     ['below, shrunk, when below still beats above', { top: 150, bottom: 700 }, { up: false, maxHeight: 196 }],
   ])('opens %s', (_label, trigger, expected) => {
     expect(composerMenuPlacement(trigger, bounds, 360)).toEqual(expected);
+  });
+});
+
+describe('composerGroupRoster', () => {
+  const members = [
+    { email: 'Ada@acme.example', committees: ['TSC'] },
+    { email: 'grace@acme.example', committees: ['TSC', 'Board'] },
+    { email: 'linus@acme.example', committees: ['Board'] },
+    { email: '', committees: ['TSC'] },
+  ];
+  it.each([
+    ['every member invited', 'TSC', ['ada@acme.example', 'grace@acme.example'], { total: 2, missing: [] }],
+    ['a removed member, matched without case', 'TSC', ['grace@acme.example'], { total: 2, missing: ['ada@acme.example'] }],
+    ['a group nobody belongs to', 'Legal', [], { total: 0, missing: [] }],
+  ])('counts %s', (_label, group, invited, expected) => {
+    expect(composerGroupRoster(members, group, new Set(invited))).toEqual(expected);
+  });
+});
+
+describe('composerGroupPartialMeta', () => {
+  it.each([
+    ['a category', { category: 'Technical' }, 'Technical · 4 of 6 members'],
+    ['no category', undefined, '4 of 6 members'],
+  ])('describes %s', (_label, committee, expected) => {
+    expect(composerGroupPartialMeta(committee, 4, 6)).toBe(expected);
   });
 });
