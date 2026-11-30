@@ -71,6 +71,7 @@ describe('MeetingHomeAttendanceComponent', () => {
 
     expect(query(fixture, 'meetings-home-attendance-label')?.textContent?.trim()).toBe('9 of 20 attended · 45%');
     expect(query(fixture, 'meetings-home-attendance-poor')?.textContent?.trim()).toBe('This meeting was poorly attended');
+    expect(query(fixture, 'meetings-home-attendance-poor')?.classList).toContain('!text-amber-600');
     expect(query(fixture, 'meetings-home-attendance-bar')?.querySelector(':scope > span')?.classList).toContain('bg-amber-500');
     expect(query(fixture, 'meetings-home-attendance-legend')).toBeNull();
   });

@@ -245,6 +245,8 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
 
       const features = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="meeting-composer-preview-feature"]') as NodeListOf<HTMLElement>);
       expect(features.map((row) => row.textContent?.trim())).toEqual(expect.arrayContaining(['Enable recording', 'AI meeting summary']));
+      const aiSummary = features.find((row) => row.textContent?.trim() === 'AI meeting summary');
+      expect(aiSummary?.querySelector('i')?.className).toBe('fa-light fa-sparkles');
       expect(text('meeting-composer-preview-title')).toBe('Weekly sync');
       expect(text('meeting-composer-preview-when')).toBe('Tue, Jan 8 · 10:00 AM · 1 hour');
       expect(text('meeting-composer-preview-type')).toBe('Technical meeting');
