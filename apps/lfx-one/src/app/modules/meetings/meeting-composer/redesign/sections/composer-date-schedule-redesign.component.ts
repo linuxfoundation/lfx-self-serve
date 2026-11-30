@@ -54,11 +54,11 @@ export class ComposerDateScheduleRedesignComponent extends ComposerDateScheduleC
     const date = this.startDate();
     return date ? date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
   });
-  /** The select's ring recipe: danger halo while invalid, accent halo on focus or while the calendar is open. */
+  /** Red ring while invalid; blue ring on focus or while the calendar is open, as on the start time select. */
   protected readonly startDateTriggerRing: Signal<string> = computed(() =>
     this.startDateRequiredError()
-      ? 'shadow-[0_0_0_1px_theme(colors.ui.danger.700),0_0_0_4px_theme(colors.ui.danger.200)]'
-      : 'edge-control hover:edge-control-hover focus-visible:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] aria-expanded:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)]'
+      ? 'ring-2 ring-red-500'
+      : 'ring-1 ring-gray-300 hover:ring-gray-400 focus-visible:ring-2 focus-visible:ring-blue-500 aria-expanded:ring-2 aria-expanded:ring-blue-500'
   );
   protected readonly isDateDisabled: Signal<(date: Date) => boolean> = computed(() => {
     const min = this.minDate();

@@ -9,10 +9,10 @@
         <span id="composer-start-date-label" class="flex items-center gap-1.5 text-sm font-medium text-gray-900">
           Start date <span class="text-red-600" aria-hidden="true">*</span>
         </span>
-        <!-- Same 40px trigger as the Start time select: 12px radius, 14px text, 1px ring with a focus halo. -->
+        <!-- Same 40px trigger as the Start time select: 12px radius, 14px text; forced-colors drops rings, so a border and outline stand in. -->
         <button
           type="button"
-          class="flex h-[40px] w-full items-center gap-[10px] rounded-[12px] bg-white px-[12px] text-left text-[14px] leading-[20px] outline-none transition-shadow"
+          class="flex h-[40px] w-full items-center gap-[10px] rounded-[12px] bg-white px-[12px] text-left text-[14px] leading-[20px] outline-none transition-shadow forced-colors:border forced-colors:border-[color:CanvasText] forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-[color:Highlight]"
           [class]="startDateTriggerRing()"
           aria-labelledby="composer-start-date-label composer-start-date-value"
           [attr.aria-invalid]="startDateRequiredError() ? 'true' : null"

@@ -147,12 +147,12 @@ describe('ComposerDateScheduleRedesignComponent', () => {
       const trigger = query('composer-start-date')!;
       expect(trigger.className).toContain('h-[40px]');
       expect(trigger.className).toContain('text-[14px]');
-      expect(trigger.className).toContain('edge-control');
+      expect(trigger.className).toContain('ring-gray-300');
 
       formService.form().get('startDate')?.setValue(null);
       formService.form().get('startDate')?.markAsTouched();
       fixture.detectChanges();
-      expect(trigger.className).toContain('theme(colors.ui.danger.700)');
+      expect(trigger.className).toContain('ring-red-500');
     });
 
     it('disables days before the minimum date', async () => {
