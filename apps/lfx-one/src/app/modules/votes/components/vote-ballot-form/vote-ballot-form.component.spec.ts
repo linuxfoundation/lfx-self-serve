@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CdkDrag } from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragDrop } from '@angular/cdk/drag-drop';
 import { getDebugNode } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl } from '@angular/forms';
@@ -163,6 +163,7 @@ describe('VoteBallotFormComponent (#4363)', () => {
     expect(card.classList.contains('cursor-grab')).toBe(true);
     expect(card.classList.contains('active:cursor-grabbing')).toBe(true);
     expect(card.classList.contains('select-none')).toBe(true);
+    expect(card.classList.contains('cursor-not-allowed')).toBe(false);
     expect(getDebugNode(card)!.injector.get(CdkDrag).dragStartDelay).toEqual(VOTE_RANKED_CHOICE_DRAG_START_DELAY);
 
     const cardPress = vi.fn();
@@ -183,8 +184,44 @@ describe('VoteBallotFormComponent (#4363)', () => {
     expect(card.classList.contains('cursor-grab')).toBe(false);
     expect(card.classList.contains('active:cursor-grabbing')).toBe(false);
     expect(card.classList.contains('select-none')).toBe(false);
+    expect(card.classList.contains('cursor-not-allowed')).toBe(true);
     expect((byId('vote-link-rank-up-c-b') as HTMLButtonElement).disabled).toBe(true);
     expect((byId('vote-link-rank-down-c-b') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('locks ranking while submitting and restores it afterwards (#6166)', async () => {
+    await render(baseBallot({ poll_type: 'condorcet_irv' }));
+    const component = fixture.componentInstance;
+    const order = () => component.form.get('q1')?.value;
+    const card = byId('vote-link-rank-c-b') as HTMLElement;
+    const up = () => byId('vote-link-rank-up-c-b') as HTMLButtonElement;
+    const down = () => byId('vote-link-rank-down-c-b') as HTMLButtonElement;
+    const drop = { previousIndex: 1, currentIndex: 0 } as CdkDragDrop<string[]>;
+
+    fixture.componentRef.setInput('submitting', true);
+    fixture.detectChanges();
+    expect(card.classList.contains('cdk-drag-disabled')).toBe(true);
+    expect(card.classList.contains('cursor-not-allowed')).toBe(true);
+    expect(card.classList.contains('cursor-grab')).toBe(false);
+    expect(card.classList.contains('select-none')).toBe(false);
+    expect(card.parentElement?.classList.contains('opacity-60')).toBe(false);
+    expect(up().disabled).toBe(true);
+    expect(down().disabled).toBe(true);
+    component['moveRank']('q1', 1, 0);
+    component['onRankedDrop']('q1', drop);
+    expect(order()).toEqual(['c-a', 'c-b', 'c-c']);
+
+    fixture.componentRef.setInput('submitting', false);
+    fixture.detectChanges();
+    expect(card.classList.contains('cdk-drag-disabled')).toBe(false);
+    expect(card.classList.contains('cursor-not-allowed')).toBe(false);
+    expect(card.classList.contains('cursor-grab')).toBe(true);
+    expect(up().disabled).toBe(false);
+    expect(down().disabled).toBe(false);
+    component['moveRank']('q1', 1, 0);
+    expect(order()).toEqual(['c-b', 'c-a', 'c-c']);
+    component['onRankedDrop']('q1', drop);
+    expect(order()).toEqual(['c-a', 'c-b', 'c-c']);
   });
 
   it('never drags a recorded ranked card from its remove button', async () => {

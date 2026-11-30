@@ -28,19 +28,20 @@
           @if (isRankedPoll()) {
             <div
               cdkDropList
-              [cdkDropListDisabled]="abstain()"
+              [cdkDropListDisabled]="rankingLocked()"
               (cdkDropListDropped)="onRankedDrop(question.question_id, $event)"
               class="flex flex-col gap-2"
               [class.opacity-60]="abstain()">
               @for (choice of rankedOrderByQuestion().get(question.question_id) ?? question.choices; track choice.choice_id; let i = $index) {
                 <div
                   cdkDrag
-                  [cdkDragDisabled]="abstain()"
+                  [cdkDragDisabled]="rankingLocked()"
                   [cdkDragStartDelay]="rankedDragStartDelay"
                   class="flex items-center gap-2 min-h-[44px] p-2 bg-white border border-slate-200 rounded-lg"
-                  [class.cursor-grab]="!abstain()"
-                  [class.active:cursor-grabbing]="!abstain()"
-                  [class.select-none]="!abstain()"
+                  [class.cursor-grab]="!rankingLocked()"
+                  [class.active:cursor-grabbing]="!rankingLocked()"
+                  [class.select-none]="!rankingLocked()"
+                  [class.cursor-not-allowed]="rankingLocked()"
                   [attr.data-testid]="'vote-link-rank-' + choice.choice_id">
                   <i class="fa-light fa-grip-vertical text-slate-400" aria-hidden="true"></i>
                   <span class="flex items-center justify-center w-7 h-7 rounded-full bg-blue-100 text-blue-700 text-sm font-semibold flex-shrink-0">
@@ -56,7 +57,7 @@
                     <button
                       type="button"
                       (click)="moveRank(question.question_id, i, i - 1)"
-                      [disabled]="i === 0 || abstain()"
+                      [disabled]="i === 0 || rankingLocked()"
                       class="flex items-center justify-center min-w-[44px] min-h-[44px] flex-shrink-0 text-slate-500 hover:text-slate-700 disabled:opacity-30 disabled:pointer-events-none"
                       [attr.data-testid]="'vote-link-rank-up-' + choice.choice_id"
                       [attr.aria-label]="'Move ' + choice.choice_text + ' up'">
@@ -65,7 +66,7 @@
                     <button
                       type="button"
                       (click)="moveRank(question.question_id, i, i + 1)"
-                      [disabled]="i === (rankedOrderByQuestion().get(question.question_id)?.length ?? 0) - 1 || abstain()"
+                      [disabled]="i === (rankedOrderByQuestion().get(question.question_id)?.length ?? 0) - 1 || rankingLocked()"
                       class="flex items-center justify-center min-w-[44px] min-h-[44px] flex-shrink-0 text-slate-500 hover:text-slate-700 disabled:opacity-30 disabled:pointer-events-none"
                       [attr.data-testid]="'vote-link-rank-down-' + choice.choice_id"
                       [attr.aria-label]="'Move ' + choice.choice_text + ' down'">
