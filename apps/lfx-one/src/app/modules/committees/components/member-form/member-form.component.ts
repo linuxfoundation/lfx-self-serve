@@ -102,7 +102,7 @@ export class MemberFormComponent {
     this.prefill = this.config.data?.prefill;
     this.committee = this.config.data?.committee;
     this.wizardMode = this.config.data?.wizardMode || false;
-    this.dataIssues = this.isEditing && this.member ? this.buildDataIssues(this.member) : [];
+    this.dataIssues = this.config.data?.dataIssuesEnabled && this.isEditing && this.member ? this.buildDataIssues(this.member) : [];
     this.hasCompanyIssue = this.dataIssues.some(({ issue }) => issue === 'organization_missing' || issue === 'organization_not_member');
     const savedCompanyNotMember = this.dataIssues.some(({ issue }) => issue === 'organization_not_member');
     const savedCompanyName = (this.member?.organization?.name ?? '').trim();

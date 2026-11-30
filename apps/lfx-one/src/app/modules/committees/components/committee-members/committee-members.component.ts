@@ -182,6 +182,8 @@ export class CommitteeMembersComponent implements OnInit {
   public engagementWindow = input<CommitteeEngagementWindow>(COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW);
   /** Set by the committee-page data-issue banner: apply the "Needs attention" filter, then emit `needsAttentionFilterApplied`. */
   public readonly applyNeedsAttentionFilter = input<boolean>(false);
+  /** `committee-member-data-issues` flag (ops#2098): off hides data-issue tags and the data-issue filter. */
+  public readonly dataIssuesEnabled = input<boolean>(false);
 
   public readonly refresh = output<void>();
   public readonly needsAttentionFilterApplied = output<void>();
@@ -326,7 +328,7 @@ export class CommitteeMembersComponent implements OnInit {
   // the ones who can fix them. Empty until committee-service ships `data_issues`.
   public readonly memberDataIssues: Signal<Map<string, CommitteeMemberDataIssueView[]>> = computed(() => {
     const byUid = new Map<string, CommitteeMemberDataIssueView[]>();
-    if (!this.canManageMembers()) return byUid;
+    if (!this.dataIssuesEnabled() || !this.canManageMembers()) return byUid;
     for (const member of this.members()) {
       const issues = getCommitteeMemberDataIssues(member);
       if (issues.length > 0) {
@@ -790,6 +792,7 @@ export class CommitteeMembersComponent implements OnInit {
           memberId: member.uid,
           member: member,
           committee: this.committee(),
+          dataIssuesEnabled: this.dataIssuesEnabled(),
           onCancel: () => {
             // Dialog will close itself
           },
@@ -1180,6 +1183,10 @@ export class CommitteeMembersComponent implements OnInit {
     toObservable(this.applyNeedsAttentionFilter)
       .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
+        if (!this.dataIssuesEnabled()) {
+          this.needsAttentionFilterApplied.emit();
+          return;
+        }
         this.memberFilterChip.set('all');
         this.activeTab.set('all');
         this.filterForm.patchValue({ search: '', role: null, votingStatus: null, organization: null, dataIssue: NEEDS_ATTENTION_FILTER_VALUE });

@@ -48,6 +48,7 @@ import {
 import {
   COMMITTEE_BACK_PATHS,
   COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW,
+  COMMITTEE_MEMBER_DATA_ISSUES_FLAG,
   COMMITTEE_VALID_TABS,
   VOTE_INVITATION_COUNT_REFRESH_MS,
   WG_ENGAGEMENT_METRICS_FLAG,
@@ -341,6 +342,8 @@ export class CommitteeViewComponent {
   // -- Computed / toSignal --
   public committee: Signal<Committee | null> = this.initializeCommittee();
   public members: Signal<CommitteeMember[]> = this.initializeMembers();
+  /** Feature flag: member data-issue UI (ops#2098). Defaults false; off means no banner, tags, filter or count request. */
+  public readonly memberDataIssuesEnabled: Signal<boolean> = this.featureFlagService.getBooleanFlag(COMMITTEE_MEMBER_DATA_ISSUES_FLAG, false);
   /** Members committee-service flags with a data issue (ops#2098); writers only, 0 until the backend ships. */
   public memberDataIssueCount: Signal<number> = this.initializeMemberDataIssueCount();
   /** Set by the data-issue banner link; the Members tab applies its "Needs attention" filter and clears it. */
@@ -1671,10 +1674,10 @@ export class CommitteeViewComponent {
 
   private initializeMemberDataIssueCount(): Signal<number> {
     return toSignal(
-      combineLatest([toObservable(this.committee), toObservable(this.membersRefresh)]).pipe(
+      combineLatest([toObservable(this.committee), toObservable(this.membersRefresh), toObservable(this.memberDataIssuesEnabled)]).pipe(
         // startWith(0) clears the previous group's count while the new one loads, since this view is reused across /groups/:id.
-        switchMap(([committee]) =>
-          committee?.uid && canManageCommitteeMembers(committee)
+        switchMap(([committee, , enabled]) =>
+          enabled && committee?.uid && canManageCommitteeMembers(committee)
             ? this.committeeService.getCommitteeMemberDataIssueCount(committee.uid).pipe(startWith(0))
             : of(0)
         )
