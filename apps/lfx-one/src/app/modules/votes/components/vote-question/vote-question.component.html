@@ -49,8 +49,10 @@
               }
             </div>
 
-            <!-- Response Type — not for ranked methods, whose voters rank every option -->
-            @if (!isRankedMethod()) {
+            <!-- Response Type — not for ranked methods, whose voters rank every option, nor Majority, whose voters pick one (#6303) -->
+            @if (isSingleChoiceMethod()) {
+              <p class="text-xs text-gray-500" [attr.data-testid]="'vote-question-single-choice-note-' + qIdx">Voters pick one option for each question.</p>
+            } @else if (!isRankedMethod()) {
               <div class="flex flex-col gap-1">
                 <label [for]="'vote-response-type-' + qIdx" class="text-sm font-medium text-gray-700">
                   Response Type <span class="text-red-500">*</span>

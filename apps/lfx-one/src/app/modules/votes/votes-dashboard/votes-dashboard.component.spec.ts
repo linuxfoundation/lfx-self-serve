@@ -896,13 +896,13 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(toggle).toHaveBeenCalledTimes(1);
     });
 
-    it('opens the create form with the method chosen in the Create Vote dropdown (#2921, #2936)', async () => {
+    it('opens the create form with the method chosen in the Create Vote dropdown (#2921, #2936, #6303)', async () => {
       canWrite.set(true);
       await freshDashboard('project');
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       const menu = fixture.debugElement.query(By.directive(VoteCreateMenuComponent)).componentInstance as VoteCreateMenuComponent;
 
-      for (const pollType of [PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE]) {
+      for (const pollType of [PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE, PollType.MAJORITY]) {
         navigate.mockClear();
         menu.methodSelected.emit(pollType);
 

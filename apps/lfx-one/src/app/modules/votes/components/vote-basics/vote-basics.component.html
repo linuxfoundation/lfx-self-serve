@@ -167,6 +167,80 @@
             }
           </div>
 
+          <!-- Majority rules (#6303): PCC's presets plus a Custom whole percentage from 1 to 100. -->
+          @if (isMajority()) {
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="vote-basics-majority-rules">
+              <div class="flex flex-col gap-1">
+                <label for="vote-quorum" class="text-sm font-medium text-gray-700"> Quorum </label>
+                <lfx-select
+                  styleClass="w-full"
+                  appendTo="body"
+                  inputId="vote-quorum"
+                  [form]="form()"
+                  control="quorum_percentage"
+                  [options]="quorumOptions"
+                  optionLabel="label"
+                  optionValue="value"
+                  data-testid="vote-basics-quorum">
+                </lfx-select>
+                @if (isQuorumCustom()) {
+                  @let showQuorumError = !!form().errors?.['majorityRules']?.quorum && !!form().get('quorum_percentage_custom')?.touched;
+                  <lfx-input-text
+                    [form]="form()"
+                    control="quorum_percentage_custom"
+                    type="number"
+                    inputmode="numeric"
+                    size="small"
+                    inputId="vote-quorum-custom"
+                    placeholder="Enter a percentage (1–100)"
+                    ariaLabel="Custom quorum percentage"
+                    [invalid]="showQuorumError"
+                    [describedBy]="showQuorumError ? 'vote-quorum-error' : null"
+                    data-testid="vote-basics-quorum-custom">
+                  </lfx-input-text>
+                  @if (showQuorumError) {
+                    <p id="vote-quorum-error" class="text-red-500 text-xs" data-testid="vote-basics-quorum-error">Enter a whole number from 1 to 100.</p>
+                  }
+                }
+                <p class="text-xs text-gray-400">Share of eligible voters who must take part (votes and abstentions) for the vote to count.</p>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="vote-threshold" class="text-sm font-medium text-gray-700"> Winning Threshold </label>
+                <lfx-select
+                  styleClass="w-full"
+                  appendTo="body"
+                  inputId="vote-threshold"
+                  [form]="form()"
+                  control="winning_threshold_percentage"
+                  [options]="thresholdOptions"
+                  optionLabel="label"
+                  optionValue="value"
+                  data-testid="vote-basics-threshold">
+                </lfx-select>
+                @if (isThresholdCustom()) {
+                  @let showThresholdError = !!form().errors?.['majorityRules']?.threshold && !!form().get('winning_threshold_percentage_custom')?.touched;
+                  <lfx-input-text
+                    [form]="form()"
+                    control="winning_threshold_percentage_custom"
+                    type="number"
+                    inputmode="numeric"
+                    size="small"
+                    inputId="vote-threshold-custom"
+                    placeholder="Enter a percentage (1–100)"
+                    ariaLabel="Custom winning threshold percentage"
+                    [invalid]="showThresholdError"
+                    [describedBy]="showThresholdError ? 'vote-threshold-error' : null"
+                    data-testid="vote-basics-threshold-custom">
+                  </lfx-input-text>
+                  @if (showThresholdError) {
+                    <p id="vote-threshold-error" class="text-red-500 text-xs" data-testid="vote-basics-threshold-error">Enter a whole number from 1 to 100.</p>
+                  }
+                }
+                <p class="text-xs text-gray-400">Share of the votes cast for an option that the leading option needs to win.</p>
+              </div>
+            </div>
+          }
+
           <!-- Close Date -->
           <div class="flex flex-col gap-1">
             <label for="close-date" class="text-sm font-medium text-gray-700"> Close Date <span class="text-red-500">*</span> </label>

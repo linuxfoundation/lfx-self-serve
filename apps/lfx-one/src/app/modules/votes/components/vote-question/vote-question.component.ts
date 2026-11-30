@@ -35,6 +35,8 @@ export class VoteQuestionComponent {
 
   /** Ranked methods have no Response Type: voters rank every option, and every question is sent as multiple_choice. */
   public readonly isRankedMethod: Signal<boolean> = computed(() => isRankedPollType(this.formValue()()['poll_type'] as PollType));
+  /** Majority votes have no Response Type either: voters pick one option, and every question is sent as single_choice (#6303). */
+  public readonly isSingleChoiceMethod: Signal<boolean> = computed(() => this.formValue()()['poll_type'] === PollType.MAJORITY);
 
   // Computed signals for form arrays
   public readonly questionsArray: Signal<FormArray<FormGroup>> = this.initQuestionsArray();

@@ -112,7 +112,7 @@ describe('CommitteeVotesComponent', () => {
       expect(createMenu().toggle).toHaveBeenCalledTimes(1);
     });
 
-    it.each([PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE])(
+    it.each([PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE, PollType.MAJORITY])(
       're-checks write access, then opens the form for this group with the chosen method (%s)',
       (pollType) => {
         fetchCommittee.mockReturnValue(of({ uid: 'committee-1', writer: true }));

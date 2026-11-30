@@ -970,6 +970,14 @@ export interface VoteFormValue {
   allow_abstain: boolean;
   /** Whether voters may change a submitted ballot until the vote ends */
   allow_vote_change: boolean;
+  /** Majority quorum select (#6303): a preset percentage, `'custom'`, or `null` for no quorum. Sent only for Majority votes. */
+  quorum_percentage: VoteMajorityRuleChoice;
+  /** Organizer's own quorum, read when `quorum_percentage` is `'custom'` */
+  quorum_percentage_custom: number | null;
+  /** Majority winning-threshold select (#6303): a preset percentage, `'custom'`, or `null` for plurality. Sent only for Majority votes. */
+  winning_threshold_percentage: VoteMajorityRuleChoice;
+  /** Organizer's own winning threshold, read when `winning_threshold_percentage` is `'custom'` */
+  winning_threshold_percentage_custom: number | null;
   /** Array of question form values */
   questions: QuestionFormValue[];
   /** Array of comment-prompt form values (optional, creator authoring only) */
@@ -1004,6 +1012,17 @@ export interface VoteMethodOption {
   icon: string;
   /** Unavailable for new votes; does not change existing votes or ballots. */
   disabled?: boolean;
+}
+
+/** A Majority rule select value (#6303): a preset percentage, `'custom'` for the organizer's own number, or `null` for None. */
+export type VoteMajorityRuleChoice = number | 'custom' | null;
+
+/** One preset in the Majority Quorum or Winning Threshold select (#6303). */
+export interface VoteMajorityRuleOption {
+  /** Display label (e.g. "50%", "None (plurality)") */
+  label: string;
+  /** Select value */
+  value: VoteMajorityRuleChoice;
 }
 
 /** One Voting Type filter choice on the votes table; `null` is All Voting Types. */

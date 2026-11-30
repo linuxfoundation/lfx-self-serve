@@ -17,6 +17,10 @@ import {
   VOTE_DEFAULT_CLOSE_TIME,
   VOTE_DEFAULT_ELIGIBLE_PARTICIPANTS,
   VOTE_LABEL,
+  VOTE_MAJORITY_DEFAULT_QUORUM,
+  VOTE_MAJORITY_DEFAULT_THRESHOLD,
+  VOTE_MAJORITY_PERCENT_MAX,
+  VOTE_MAJORITY_PERCENT_MIN,
   VOTE_QUESTION_MIN_LENGTH,
   VOTE_TITLE_MAX_LENGTH,
   VOTE_TOTAL_STEPS,
@@ -30,6 +34,7 @@ import {
   VoteBasicsDefaults,
   VoteEligibleVoterCountState,
   VoteFormValue,
+  VoteMajorityRuleChoice,
 } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import {
@@ -48,6 +53,7 @@ import {
   parseVoteMethodParam,
 } from '@lfx-one/shared/utils';
 import {
+  majorityRulesValidator,
   maxCodePointsValidator,
   trimmedMinLength,
   trimmedRequired,
@@ -251,6 +257,20 @@ export class VoteManageComponent {
         severity: 'warn',
         summary: 'Cannot save draft',
         detail: `Comment questions cannot be blank and must be ${VOTE_COMMENT_PROMPT_MAX_LENGTH} characters or fewer before saving as a draft.`,
+      });
+      return;
+    }
+
+    // Draft save also skips the step-1 gate, so an invalid Custom quorum or threshold (#6303) must be caught here:
+    // the request builders would omit it, and an update with an omitted rule clears the stored one upstream.
+    const majorityRuleErrors = this.form().errors?.['majorityRules'];
+    if (majorityRuleErrors) {
+      if (majorityRuleErrors.quorum) this.form().get('quorum_percentage_custom')?.markAsTouched();
+      if (majorityRuleErrors.threshold) this.form().get('winning_threshold_percentage_custom')?.markAsTouched();
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Cannot save draft',
+        detail: `A Custom quorum or winning threshold must be a whole number from ${VOTE_MAJORITY_PERCENT_MIN} to ${VOTE_MAJORITY_PERCENT_MAX} before saving as a draft.`,
       });
       return;
     }
@@ -624,6 +644,10 @@ export class VoteManageComponent {
       timezone: formValue.timezone,
       allow_abstain: formValue.allow_abstain,
       allow_vote_change: formValue.allow_vote_change,
+      quorum_percentage: formValue.quorum_percentage,
+      quorum_percentage_custom: formValue.quorum_percentage_custom,
+      winning_threshold_percentage: formValue.winning_threshold_percentage,
+      winning_threshold_percentage_custom: formValue.winning_threshold_percentage_custom,
     });
 
     // Rebuild questions FormArray (Step 2)
@@ -682,6 +706,11 @@ export class VoteManageComponent {
         timezone: new FormControl<string>(timezone, { nonNullable: true, validators: [Validators.required] }),
         allow_abstain: new FormControl<boolean>(false, { nonNullable: true }),
         allow_vote_change: new FormControl<boolean>(true, { nonNullable: true }),
+        // Majority rules (#6303) — PCC's create defaults; sent only when poll_type is Majority, checked by majorityRulesValidator.
+        quorum_percentage: new FormControl<VoteMajorityRuleChoice>(VOTE_MAJORITY_DEFAULT_QUORUM),
+        quorum_percentage_custom: new FormControl<number | null>(null),
+        winning_threshold_percentage: new FormControl<VoteMajorityRuleChoice>(VOTE_MAJORITY_DEFAULT_THRESHOLD),
+        winning_threshold_percentage_custom: new FormControl<number | null>(null),
 
         // Step 2: Vote Questions (array of questions)
         questions: new FormArray([this.createQuestionFormGroup()], [Validators.minLength(1)]),
@@ -689,7 +718,7 @@ export class VoteManageComponent {
         // Step 2: Comment Questions (array of optional comment prompts)
         commentPrompts: new FormArray([]),
       },
-      { validators: voteDeadlineValidator() }
+      { validators: [voteDeadlineValidator(), majorityRulesValidator()] }
     );
   }
 
@@ -1041,9 +1070,19 @@ export class VoteManageComponent {
         // Gate on every group-level error voteDeadlineValidator can set — a spring-forward gap wall time
         // (nonexistentWallTime) must block Next just like a past deadline (futureDateTime) does.
         const deadlineValid = !form.errors?.['futureDateTime'] && !form.errors?.['nonexistentWallTime'];
+        // Group-level majorityRulesValidator (#6303): a Custom quorum or threshold must be a whole number from 1 to 100.
+        const majorityRulesValid = !form.errors?.['majorityRules'];
         const minVotersValid = this.meetsVoterMinimum();
         return (
-          titleValid && committeeValid && eligibleParticipantsValid && closeDateValid && closeTimeValid && timezoneValid && deadlineValid && minVotersValid
+          titleValid &&
+          committeeValid &&
+          eligibleParticipantsValid &&
+          closeDateValid &&
+          closeTimeValid &&
+          timezoneValid &&
+          deadlineValid &&
+          majorityRulesValid &&
+          minVotersValid
         );
       }
       case 2: {
@@ -1079,9 +1118,8 @@ export class VoteManageComponent {
   }
 
   /**
-   * Submit-time invalidity is the clock-based deadline validator flipping while the review step
-   * (or confirmation dialog) sat open — the group error renders on step 1, so say what happened
-   * and take the organizer there instead of failing silently on the review step.
+   * Group errors render on step 1, which edit-mode navigation can bypass. Explain an invalid
+   * Majority rule or an expired deadline and return the organizer to the affected fields.
    */
   private handleInvalidSubmit(): void {
     this.markAllFormControlsAsTouched();
@@ -1090,6 +1128,13 @@ export class VoteManageComponent {
         severity: 'error',
         summary: 'Deadline expired',
         detail: `The close time is no longer in the future — pick a new deadline for this ${this.voteLabel.singular.toLowerCase()}.`,
+      });
+      this.goToStep(1);
+    } else if (this.form().errors?.['majorityRules']) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Cannot open vote',
+        detail: `A Custom quorum or winning threshold must be a whole number from ${VOTE_MAJORITY_PERCENT_MIN} to ${VOTE_MAJORITY_PERCENT_MAX} before opening the vote.`,
       });
       this.goToStep(1);
     }
