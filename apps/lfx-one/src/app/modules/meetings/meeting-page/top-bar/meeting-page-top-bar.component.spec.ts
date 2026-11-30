@@ -62,6 +62,12 @@ describe('MeetingPageTopBarComponent', () => {
     TestBed.overrideComponent(MeetingPageTopBarComponent, { set: { providers: [{ provide: OpenIntercomDirective, useValue: { open } }] } });
   });
 
+  it('draws the bare LF symbol inside the logo frame, so the frame is its only border', () => {
+    const { el } = render();
+
+    expect(el.querySelector('[data-testid="meeting-page-top-bar-logo-mark"]')?.getAttribute('src')).toBe('/images/logo_lf_symbol.svg');
+  });
+
   it('shows the viewer and keeps the meeting line hidden until the page scrolls past its title', () => {
     const { el } = render();
 

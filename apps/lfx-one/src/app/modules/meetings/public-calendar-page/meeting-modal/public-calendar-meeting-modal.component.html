@@ -15,8 +15,9 @@
       <lfx-ui-badge size="sm" [tone]="badge.tone" [variant]="badge.variant" data-testid="public-calendar-modal-badge">{{ badge.label }}</lfx-ui-badge>
     }
     @if (live) {
+      <span class="text-gray-300" aria-hidden="true">·</span>
       <span class="inline-flex items-center gap-[6px] font-medium text-blue-600" role="status" data-testid="public-calendar-modal-live">
-        <span class="size-[6px] animate-pulse rounded-full bg-blue-600 motion-reduce:animate-none" aria-hidden="true"></span>· Meeting in progress
+        <span class="meeting-live-dot bg-blue-500" aria-hidden="true"></span>Meeting in progress
       </span>
     }
   </div>

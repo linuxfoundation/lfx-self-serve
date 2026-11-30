@@ -40,6 +40,24 @@ describe('MeetingsCalendarGridComponent', () => {
     expect(clicked).toEqual([legal]);
   });
 
+  it.each([
+    ['dialog', 'month', 'meetings-calendar-grid-month'],
+    ['dialog', 'week', 'meetings-calendar-grid-week'],
+    ['page', 'month', 'meetings-calendar-grid-month'],
+    ['page', 'week', 'meetings-calendar-grid-body'],
+  ])('frames the %s %s view with a real border below the header', async (layout, view, frame) => {
+    const fixture = TestBed.createComponent(MeetingsCalendarGridComponent);
+    fixture.componentRef.setInput('entries', []);
+    fixture.componentRef.setInput('now', NOW);
+    fixture.componentRef.setInput('focus', NOW);
+    fixture.componentRef.setInput('view', view);
+    fixture.componentRef.setInput('layout', layout);
+    await fixture.whenStable();
+
+    const classes = (fixture.nativeElement.querySelector(`[data-testid="${frame}"]`) as HTMLElement).classList;
+    expect(['border', 'border-t-0', 'border-gray-200', 'rounded-b-ui-md'].every((name) => classes.contains(name))).toBe(true);
+  });
+
   it('starts a grid that opens on the week at 8 AM', async () => {
     const fixture = TestBed.createComponent(MeetingsCalendarGridComponent);
     fixture.componentRef.setInput('entries', []);
