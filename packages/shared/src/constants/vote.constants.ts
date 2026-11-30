@@ -255,7 +255,7 @@ export const VOTE_METHOD_LABELS: Record<PollType, string> = {
  */
 export const VOTE_POLL_TYPE_FILTER_OPTIONS: VotePollTypeFilterOption[] = [
   { label: 'All Voting Types', value: null },
-  ...[PollType.GENERIC, PollType.MAJORITY, PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE, PollType.MEEK_STV].map((value) => ({
+  ...Object.values(PollType).map((value) => ({
     label: VOTE_METHOD_LABELS[value],
     value,
   })),

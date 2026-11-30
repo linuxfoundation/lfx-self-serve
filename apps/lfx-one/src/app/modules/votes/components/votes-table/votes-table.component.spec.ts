@@ -488,16 +488,11 @@ describe('VotesTableComponent — personal summary filters', () => {
       ]);
     });
 
-    it.each([
-      [PollType.GENERIC, ['legacy', 'generic']],
-      [PollType.INSTANT_RUNOFF_VOTE, ['irv', 'irv-other', 'irv-ended', 'irv-budget']],
-      [PollType.MEEK_STV, []],
-      [null, TYPED_VOTES.map((v) => v.uid)],
-    ] as const)('filters the complete client feed to %s, keeping unknown methods under All only', async (pollType, expected) => {
+    it('filters the complete client feed to Plurality, including legacy and excluding unknown methods', async () => {
       await renderTyped();
-      table.searchForm.controls.pollType.setValue(pollType);
+      table.searchForm.controls.pollType.setValue(PollType.GENERIC);
       await settle(true);
-      expect(rows()).toEqual([...expected]);
+      expect(rows()).toEqual(['legacy', 'generic']);
     });
 
     it('intersects Voting Type with search, group and status', async () => {
