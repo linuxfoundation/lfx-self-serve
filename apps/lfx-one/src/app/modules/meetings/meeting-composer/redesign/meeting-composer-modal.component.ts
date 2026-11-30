@@ -46,6 +46,7 @@ import { MeetingComposerFormService } from '../meeting-composer-form.service';
 import { MeetingsHomeDeleteService } from '../../meetings-redesign/services/meetings-home-delete.service';
 import { MeetingComposerService } from '../meeting-composer.service';
 import { ComposerAgendaResourcesRedesignComponent } from './sections/composer-agenda-resources-redesign.component';
+import { MeetingComposerAttendeesBarComponent } from './meeting-composer-attendees-bar.component';
 import { MeetingComposerDiscardDialogComponent } from './meeting-composer-discard-dialog.component';
 import { MeetingComposerModalPreviewComponent } from './meeting-composer-modal-preview.component';
 import { MeetingComposerModalRailComponent } from './meeting-composer-modal-rail.component';
@@ -70,6 +71,7 @@ import { ComposerPlatformFeaturesRedesignComponent } from './sections/composer-p
     MeetingComposerModalRailComponent,
     MeetingComposerScopeNoteComponent,
     MeetingComposerModalPreviewComponent,
+    MeetingComposerAttendeesBarComponent,
     ComposerDetailsAccessRedesignComponent,
     ComposerDateScheduleRedesignComponent,
     ComposerPlatformFeaturesRedesignComponent,
@@ -114,6 +116,9 @@ export class MeetingComposerModalComponent {
   protected readonly activeIndex: Signal<number> = computed(() => this.sections().findIndex((section) => section.id === this.composer.activeSection()));
   protected readonly activeSection: Signal<MeetingComposerSection | null> = computed(() => this.sections()[this.activeIndex()] ?? null);
   protected readonly isLastSection: Signal<boolean> = computed(() => this.activeIndex() === this.sections().length - 1);
+  private readonly formReady: Signal<boolean> = computed(() => !this.formService.loading() && !this.formService.meetingLoadFailed());
+  protected readonly fillStep: Signal<boolean> = computed(() => this.composer.activeSection() === 'guests' && this.formReady());
+  protected readonly showAttendeesBar: Signal<boolean> = computed(() => this.fillStep() && !this.isOccurrenceEdit());
   protected readonly sectionDescription: Signal<string> = computed(() => MEETING_COMPOSER_SECTION_DESCRIPTIONS[this.composer.activeSection()]);
   protected readonly occurrenceNote: Signal<string | null> = computed(() =>
     this.isOccurrenceEdit() ? (MEETING_COMPOSER_OCCURRENCE_NOTES[this.composer.activeSection()] ?? null) : null

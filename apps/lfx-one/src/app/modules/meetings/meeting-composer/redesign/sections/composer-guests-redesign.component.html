@@ -2,12 +2,15 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact px throughout: the 14px root shrinks the rem scale. -->
-<div class="flex flex-col gap-[28px]" data-testid="composer-guests">
+<div class="flex flex-auto flex-col gap-[20px]" data-testid="composer-guests">
   <div class="flex min-w-0 flex-col gap-[8px]">
-    <div class="flex items-center justify-between gap-[12px]">
-      <label for="composer-guest-search" class="text-[14px] font-medium leading-[20px] text-gray-900" data-testid="composer-guest-search-label">
-        {{ isOccurrenceEdit() ? 'Add guests to this occurrence' : 'Search and add guests' }}
-      </label>
+    <div class="flex min-h-[28px] flex-wrap items-center justify-end gap-[4px]" data-testid="composer-guest-actions">
+      @if (!isOccurrenceEdit() && groupPicker()?.canAddGroups()) {
+        <lfx-composer-group-menu
+          [options]="groupPicker()?.optionRows() ?? []"
+          [added]="formService.selectedCommitteeUids()"
+          (pick)="groupPicker()?.addCommittee($event)" />
+      }
       <lfx-ui-button
         variant="tertiary-accent"
         size="small"
@@ -17,6 +20,7 @@
         Add manually
       </lfx-ui-button>
     </div>
+    <label for="composer-guest-search" class="sr-only">{{ isOccurrenceEdit() ? 'Add guests to this occurrence' : 'Search and add guests' }}</label>
     <lfx-user-search
       [form]="quickAddForm"
       inputId="composer-guest-search"
@@ -32,15 +36,21 @@
       inputStyleClass="w-full text-sm"
       panelStyleClass="w-full"
       dataTestId="composer-guest-search"
+      describedBy="composer-guest-search-hint"
       manualEntryPlacement="empty"
       manualEntryLabel="Add guest manually"
       [showAddHint]="true"
       [waitForSearchableQuery]="true"
       (onUserSelect)="onUserSelected()"
       (onManualEntry)="onOpenManualDialog()" />
+    <p id="composer-guest-search-hint" class="m-0 text-[12px] leading-[16px] text-gray-500" data-testid="composer-guest-search-hint">
+      Select people, or type/paste emails separated by commas.
+    </p>
   </div>
 
-  <section class="flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-gray-200" aria-labelledby="composer-guests-heading">
+  <section
+    class="flex min-h-[280px] min-w-0 flex-auto flex-col overflow-hidden rounded-[12px] border border-gray-200"
+    aria-labelledby="composer-guests-heading">
     <div class="flex min-h-[48px] flex-wrap items-center gap-[8px] py-[8px] pl-[16px] pr-[12px]">
       <h3 id="composer-guests-heading" class="text-[14px] font-medium leading-[20px] text-gray-900" data-testid="composer-guests-count">{{ countLabel() }}</h3>
       @if (showAcceptanceSummary()) {
@@ -133,9 +143,7 @@
           No guests match “{{ guestFilter() }}”.
         </p>
       } @else {
-        <ul
-          class="m-0 flex max-h-[392px] list-none flex-col divide-y divide-gray-200 overflow-y-auto border-t border-gray-200 p-0"
-          data-testid="composer-guests-list">
+        <ul class="m-0 flex list-none flex-col divide-y divide-gray-200 border-t border-gray-200 p-0" data-testid="composer-guests-list">
           @for (row of rows(); track row.trackId) {
             <li class="flex min-h-[56px] items-center gap-[12px] py-[8px] pl-[16px] pr-[12px]" [attr.data-testid]="'composer-guest-row-' + row.trackId">
               <lfx-ui-avatar class="flex-none" decorative [size]="32" [name]="row.displayName" [src]="row.guest.avatar_url ?? ''" [initials]="row.initials" />
@@ -216,27 +224,6 @@
         (committeeMembersChange)="onCommitteeMembersChange($event)"
         (committeeMembersResolvedChange)="formService.setResolvedCommitteeUids($event)"
         (retryContext)="formService.retryLoadCommitteeContext()" />
-    </div>
-
-    <hr class="m-0 border-0 border-t border-gray-200" />
-    <div class="flex items-center justify-between gap-[16px]" [attr.data-testid]="'feature-' + showMeetingAttendeesFeature.key">
-      <div class="flex min-w-0 flex-col gap-[2px]">
-        <span class="text-[14px] font-medium leading-[20px] text-gray-900">{{ showMeetingAttendeesFeature.title }}</span>
-        <span class="text-[12px] leading-[16px] text-gray-500">{{ showMeetingAttendeesFeature.description }}</span>
-        @if (showAttendeesToggleNote(); as note) {
-          <span
-            class="flex items-center gap-[4px] text-[12px] leading-[16px] text-gray-500"
-            [attr.data-testid]="'feature-note-' + showMeetingAttendeesFeature.key">
-            <i class="fa-light fa-lock text-[10px]" aria-hidden="true"></i>{{ note }}
-          </span>
-        }
-      </div>
-      <lfx-ui-toggle
-        class="flex-none"
-        size="medium"
-        [formControl]="showAttendeesControl()"
-        [ariaLabel]="showAttendeesAriaLabel()"
-        [attr.data-testid]="'toggle-' + showMeetingAttendeesFeature.key" />
     </div>
   }
 </div>

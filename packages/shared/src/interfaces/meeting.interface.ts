@@ -1025,6 +1025,22 @@ export interface ComposerGroupRow {
   meta: string;
   /** Whether the voting-status filter applies to this group. */
   voting: boolean;
+  /** Font Awesome class for the group's category. */
+  icon: string;
+}
+
+/** Where a composer menu opens from its trigger, and how tall it may grow there. */
+export interface ComposerMenuPlacement {
+  /** Whether it opens above the trigger. */
+  up: boolean;
+  /** Height cap in px, so it stays inside the visible part of the step. */
+  maxHeight: number;
+}
+
+/** The vertical extent of an element on screen, in px. */
+export interface ComposerMenuSpan {
+  top: number;
+  bottom: number;
 }
 
 /** The icon chip on a redesigned composer access tile (visibility or join restriction). */

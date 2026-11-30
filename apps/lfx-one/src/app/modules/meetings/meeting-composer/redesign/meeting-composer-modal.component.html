@@ -6,7 +6,7 @@
   <div class="absolute inset-0 bg-ui-overlay" aria-hidden="true"></div>
 
   <div
-    class="relative flex max-h-full min-h-[min(680px,100%)] w-full max-w-[2000px] flex-col overflow-hidden rounded-ui-lg bg-white shadow-modal max-[972px]:h-full max-[972px]:min-h-0"
+    class="relative flex h-[min(1440px,100%)] max-h-[min(1440px,100%)] min-h-[min(680px,100%)] w-full max-w-[1920px] flex-col overflow-hidden rounded-ui-lg bg-white shadow-modal max-[972px]:h-full max-[972px]:min-h-0"
     role="dialog"
     aria-labelledby="meeting-composer-title"
     cdkTrapFocus
@@ -63,10 +63,13 @@
 
         <div
           #scroll
-          class="min-h-0 flex-1 overflow-y-auto px-[40px] pb-[72px] max-[972px]:px-[20px] max-[972px]:pb-[48px]"
+          class="min-h-0 flex-1 overflow-y-auto px-[40px] max-[972px]:px-[20px]"
+          [class]="fillStep() ? 'flex flex-col pb-[28px]' : 'pb-[72px] max-[972px]:pb-[48px]'"
           [attr.inert]="formService.submitting() ? '' : null"
+          data-composer-menu-bounds
           data-testid="meeting-composer-body">
-          <div class="mx-auto flex max-w-[760px] flex-col gap-[28px]">
+          <!-- The Guests step fills the body so its list card can take the remaining height. -->
+          <div class="mx-auto flex w-full max-w-[760px] flex-col gap-[28px]" [class.flex-auto]="fillStep()">
             @if (formService.loading()) {
               <p class="pt-[28px] text-sm text-gray-500" data-testid="meeting-composer-loading">Loading meeting…</p>
             } @else if (formService.meetingLoadFailure(); as loadFailure) {
@@ -89,6 +92,7 @@
               </div>
             } @else {
               <div
+                data-composer-menu-top
                 class="sticky top-0 z-[6] -mx-[40px] -mb-[8px] flex flex-col gap-[4px] bg-white px-[40px] pb-[8px] pt-[28px] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[20px] after:bg-gradient-to-b after:from-white after:to-transparent after:content-[''] max-[972px]:static max-[972px]:-mx-[20px] max-[972px]:mb-0 max-[972px]:px-[20px] max-[972px]:pb-[12px] max-[972px]:pt-[16px] max-[972px]:after:hidden"
                 data-testid="meeting-composer-section-header">
                 <h3 class="heading-24 m-0 text-[22px] leading-[28px] text-gray-900">{{ activeSection()?.label }}</h3>
@@ -140,6 +144,10 @@
             }
           </div>
         </div>
+
+        @if (showAttendeesBar()) {
+          <lfx-meeting-composer-attendees-bar [form]="formService.form()" [attr.inert]="formService.submitting() ? '' : null" />
+        }
 
         <!-- Side padding keeps the buttons on the 760px content column. -->
         <div
