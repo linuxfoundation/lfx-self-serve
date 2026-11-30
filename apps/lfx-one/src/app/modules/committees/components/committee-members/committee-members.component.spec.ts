@@ -910,6 +910,21 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-3']);
     });
 
+    it('drops an active data-issue filter when the flag turns off, restoring the roster', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED, dataIssuesEnabled: true });
+      const unfiltered = component.tableRows().map((row) => row.data.uid);
+      component.filterForm.patchValue({ dataIssue: 'needs_attention' });
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-2', 'member-3']);
+
+      fixture.componentRef.setInput('dataIssuesEnabled', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.dataIssueFilter()).toBeNull();
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(unfiltered);
+      expect(query('members-data-issue-filter')).toBeNull();
+    });
+
     it('applies the Needs attention filter when the committee banner asks, then acknowledges', async () => {
       await setup(WRITER_GROUP, { members: FLAGGED, dataIssuesEnabled: true });
       const acknowledged = vi.fn();

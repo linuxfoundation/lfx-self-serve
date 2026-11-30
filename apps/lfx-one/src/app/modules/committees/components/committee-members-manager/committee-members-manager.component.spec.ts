@@ -16,6 +16,7 @@ import {
   User,
 } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -66,6 +67,7 @@ describe('CommitteeMembersManagerComponent', () => {
     getCommitteeInvites: ReturnType<typeof vi.fn>;
   };
   let updates: MemberPendingChanges[];
+  let dataIssuesFlag = false;
 
   async function setup(
     inputs: Record<string, unknown> = {},
@@ -88,6 +90,7 @@ describe('CommitteeMembersManagerComponent', () => {
         MessageService,
         { provide: CommitteeService, useValue: committeeService },
         { provide: UserService, useValue: { user: signal(user) } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(dataIssuesFlag) } },
       ],
     })
       .overrideComponent(componentType, {
@@ -123,7 +126,10 @@ describe('CommitteeMembersManagerComponent', () => {
     return fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   }
 
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    dataIssuesFlag = false;
+  });
 
   it.each([3, 10, 11, 110])('keeps all %i members searchable in a keyboard-accessible scroll region', async (count) => {
     const members = Array.from({ length: count }, (_, index) => ({
@@ -707,6 +713,18 @@ describe('CommitteeMembersManagerComponent', () => {
         })
       );
       expect(component.committee()).toBe(persistedCommittee);
+    });
+
+    it.each([false, true])('passes the data-issues flag (%s) to the Edit Member dialog', async (enabled) => {
+      dataIssuesFlag = enabled;
+      await setupStateOnly();
+
+      component.openEditMemberDialog(component.membersWithState()[0]);
+
+      expect(dialogService.open).toHaveBeenCalledWith(
+        MemberFormComponent,
+        expect.objectContaining({ data: expect.objectContaining({ dataIssuesEnabled: enabled }) })
+      );
     });
 
     it('keeps saved requirements when editing without live overrides', async () => {
