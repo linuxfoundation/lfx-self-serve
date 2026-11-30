@@ -71,11 +71,11 @@ export class ComposerGuestsInputComponent {
   protected readonly searching: Signal<boolean> = computed(() => this.term().length >= 2 && this.search().term !== this.term());
   private readonly chipEmails: Signal<Set<string>> = computed(() => new Set(this.chips().map((chip) => chip.email.toLowerCase())));
   protected readonly options: Signal<ComposerGuestOption[]> = this.initOptions();
-  /** The typed text, offered as a chip while it holds an address that isn't listed, invited or already in the field. */
+  /** The typed text, offered as a chip while it is one valid address that isn't listed, invited or already in the field. */
   protected readonly useText: Signal<string> = computed(() => {
     const term = this.term();
     const listed = this.options().some((option) => option.email.toLowerCase() === term.toLowerCase());
-    return term.includes('@') && !listed && this.isNew(term) ? term : '';
+    return isValidEmail(term) && !listed && this.isNew(term) ? term : '';
   });
   protected readonly noResults: Signal<boolean> = computed(
     () => this.term().length >= 2 && !this.searching() && !this.useText() && this.options().length === 0
@@ -151,6 +151,13 @@ export class ComposerGuestsInputComponent {
   }
 
   protected onInput(value: string): void {
+    // Mobile keyboards and autofill insert separators with no keydown, so split here too, keeping the fragment after the last one.
+    const last = Math.max(value.lastIndexOf(','), value.lastIndexOf(';'));
+    if (last >= 0 && value.slice(0, last).includes('@')) {
+      this.tokenize(value.slice(0, last));
+      value = value.slice(last + 1).trimStart();
+      this.textInput().nativeElement.value = value;
+    }
     this.query.set(value);
     this.activeIndex.set(-1);
     this.openPanel();

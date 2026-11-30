@@ -34,8 +34,9 @@
     @if (!isOccurrenceEdit() || canAddSelf()) {
       <div class="flex min-h-[41px] items-end gap-[8px] pl-[16px] pr-[12px] pt-[4px] shadow-[inset_0_-1px_0] shadow-gray-200">
         @if (!isOccurrenceEdit()) {
+          <!-- Fills the row: shrunk to its content, the list's 4px focus-ring padding overflows and shows a scrollbar. -->
           <lfx-ui-tabs
-            class="!shadow-none"
+            class="min-w-0 flex-1 !shadow-none"
             size="small"
             ariaLabel="Invited"
             idPrefix="composer-guests"

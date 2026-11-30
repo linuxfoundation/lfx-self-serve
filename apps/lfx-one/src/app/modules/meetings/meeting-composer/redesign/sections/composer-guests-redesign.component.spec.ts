@@ -109,6 +109,8 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(text('composer-guests-input-hint')).toBe('Select people, or type/paste emails separated by commas.');
     expect(text('composer-guest-actions')).toBe('Add group Add manually');
     expect(text('ui-tab-count-people')).toBe('0');
+    // Filling the row keeps the tab list from overflowing into a scrollbar.
+    expect(Array.from(el('composer-guests-tabs')?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
     expect(text('composer-guests-empty')).toContain('No guests yet');
     expect(el('composer-guests-filter')).toBeNull();
   });
