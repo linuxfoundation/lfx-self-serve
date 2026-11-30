@@ -198,6 +198,9 @@ describe('ComposerGuestsInputComponent', () => {
 
     await type('new@acme.example two@acme.example');
     expect(el('composer-guests-input-use')).toBeNull();
+
+    await type('Sam Guest <sam@acme.example>');
+    expect(el('composer-guests-input-use')?.textContent).toContain('Use “Sam Guest <sam@acme.example>”');
   });
 
   it('lets a comma through when the text holds no address', async () => {

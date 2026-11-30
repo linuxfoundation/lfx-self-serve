@@ -74,8 +74,11 @@ export class ComposerGuestsInputComponent {
   /** The typed text, offered as a chip while it is one valid address that isn't listed, invited or already in the field. */
   protected readonly useText: Signal<string> = computed(() => {
     const term = this.term();
-    const listed = this.options().some((option) => option.email.toLowerCase() === term.toLowerCase());
-    return isValidEmail(term) && !listed && this.isNew(term) ? term : '';
+    const entries = parseNamedEmailList(term);
+    // One address, bare or named ("Name <address>").
+    const email = entries.length === 1 && isValidEmail(entries[0].email) ? entries[0].email : '';
+    const listed = this.options().some((option) => option.email.toLowerCase() === email.toLowerCase());
+    return email && !listed && this.isNew(email) ? term : '';
   });
   protected readonly noResults: Signal<boolean> = computed(
     () => this.term().length >= 2 && !this.searching() && !this.useText() && this.options().length === 0

@@ -44,7 +44,9 @@
             [(value)]="activeTab"
             data-testid="composer-guests-tabs" />
         }
-        <span class="flex-1"></span>
+        @if (isOccurrenceEdit()) {
+          <span class="flex-1"></span>
+        }
         @if (canAddSelf()) {
           <lfx-ui-button
             class="mb-[4px]"
