@@ -1387,6 +1387,21 @@ describe('MeetingsRedesignComponent', () => {
       expect(row.classList).toContain('motion-safe:animate-meetings-row-flash');
     });
 
+    it('lists a date that ended but can still be joined on the Past tab when its day is picked', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+      vi.setSystemTime(new Date(2026, 9, 15, 12));
+      const fixture = render();
+      projectUpcoming$.next([buildMeeting(0, { start_time: new Date(Date.now() - 70 * 60_000).toISOString(), title: 'Just ended' })]);
+      await fixture.whenStable();
+      const day = getLocalDayKey(new Date());
+
+      fixture.nativeElement.querySelector(`[data-testid="meetings-redesign-mini-calendar"] [data-day="${day}"]`)?.click();
+      await fixture.whenStable();
+
+      expect(query(fixture, 'meetings-redesign-list-past')?.hidden).toBe(false);
+      expect(fixture.nativeElement.querySelector(`[data-testid="meetings-home-day-group-row"][data-day="${day}"]`)?.textContent).toContain('Just ended');
+    });
+
     it('opens the full calendar from Expand, named after the project', async () => {
       const fixture = render();
       projectUpcoming$.next([buildMeeting(0)]);

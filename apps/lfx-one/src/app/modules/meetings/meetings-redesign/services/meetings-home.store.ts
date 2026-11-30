@@ -115,6 +115,8 @@ export class MeetingsHomeStore {
   private latestPastPolled = false;
   // The last first-page load was a poll that refreshed page 1 in place, so the later pages stay.
   private pastKeepsPages = false;
+  // Records the in-place refresh pushed off page 1, kept ahead of the later pages.
+  private pastDisplaced: PastMeeting[] = [];
   private refreshFailedToast: UiToastRef | null = null;
   private readonly selfInviteRetry$ = new Subject<void>();
   private selfInviteSyncToast: UiToastRef | null = null;
@@ -201,8 +203,9 @@ export class MeetingsHomeStore {
     () => this.pastPolled
   );
   private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({
-    source: this.pastFirstPage,
-    computation: (_, previous): PastMeeting[] => (this.pastKeepsPages && previous ? previous.value : []),
+    source: () => ({ first: this.pastFirstPage(), key: this.feed.key() }),
+    computation: (source, previous): PastMeeting[] =>
+      this.pastKeepsPages && previous && previous.source.key === source.key ? [...this.pastDisplaced, ...previous.value] : [],
   });
   // A page 1 refreshed in place can repeat a record that moved to page 2.
   private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => {
@@ -283,7 +286,7 @@ export class MeetingsHomeStore {
   public readonly tabRows: Signal<MeetingHomeRow[]> = computed(() => (this.tab() === 'past' ? this.pastListRows() : this.upcomingListRows()));
   /** Rows the Filters popover takes its options from: the tab's rows, or the last past rows loaded without server filters. */
   public readonly filterOptionRows: Signal<MeetingHomeRow[]> = this.initFilterOptionRows();
-  /** The soonest date not yet over, else the soonest one, whatever the search and filters; it anchors the Next meeting card. */
+  /** The soonest date not yet over, whatever the search and filters; it anchors the Next meeting card. */
   public readonly nextRow: Signal<MeetingHomeRow | null> = this.initNextRow();
   /** The next date and the dates not yet over that overlap it, soonest first; the Next meeting card pages through them. */
   public readonly concurrentNextRows: Signal<MeetingHomeRow[]> = this.initConcurrentNextRows();
@@ -735,7 +738,11 @@ export class MeetingsHomeStore {
         this.pastPolled = false;
         if (version !== this.pastQueryVersion) return;
         this.pastKeepsPages = inPlace;
-        if (inPlace) return;
+        if (inPlace) {
+          const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
+          this.pastDisplaced = this.pastFirstPage().filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)));
+          return;
+        }
         this.pastQuery.set(query);
         this.pastFilters.set(filters);
         this.pastFailedQuery.set(null);
@@ -840,9 +847,8 @@ export class MeetingsHomeStore {
 
   private initNextRow(): Signal<MeetingHomeRow | null> {
     return computed(() => {
-      const rows = this.upcomingRows();
-      const nowMs = this.now().getTime();
-      return rows.find((row) => Date.parse(row.startTime) + row.durationMinutes * 60_000 > nowMs) ?? rows[0] ?? null;
+      // A date that ended is listed on Past, so the card never falls back to it.
+      return this.upcomingListRows()[0] ?? null;
     });
   }
 

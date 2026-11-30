@@ -187,8 +187,8 @@
       @if (columnHeight() !== null) {
         <!-- shortcut: past dots come from the loaded past rows, which a paged feed searches on the server. revisit: when the calendar gets its own unsearched past feed. -->
         <lfx-meetings-mini-calendar
-          [upcomingRows]="store.upcomingRows()"
-          [pastRows]="store.pastRows()"
+          [upcomingRows]="store.upcomingListRows()"
+          [pastRows]="store.pastListRows()"
           [now]="store.now()"
           [scope]="feedKey()"
           [loading]="store.upcomingLoading() || store.pastLoading()"

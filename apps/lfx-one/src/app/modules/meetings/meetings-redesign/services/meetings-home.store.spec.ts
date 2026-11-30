@@ -1015,6 +1015,14 @@ describe('MeetingsHomeStore', () => {
       expect(store.concurrentNextRows().map((row) => row.meeting.id)).toEqual(['live']);
     });
 
+    it('is null when the only date left has ended, which Past lists', () => {
+      const store = create();
+      upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+
+      expect(store.nextRow()).toBeNull();
+      expect(store.pastListRows().map((row) => row.meeting.id)).toEqual(['over']);
+    });
+
     it('is null without upcoming dates and keeps the Past list whole', () => {
       const store = create();
       upcoming$.next([]);
@@ -1306,17 +1314,45 @@ describe('MeetingsHomeStore', () => {
         expect(store.loading()).toBe(false);
         expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
 
-        // a0 moved to page 2 on the server; it is listed once.
-        pastPages
-          .at(-1)
-          ?.next({ meetings: [buildPastMeeting('new', inDays(-0.5)), ...pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings], pageToken: 'cursor-1' });
+        // A new record pushes the last one off the fixed-size page 1; it stays listed, once.
+        const refreshed = [buildPastMeeting('new', inDays(-0.5)), ...pastPage('a', MEETINGS_HOME_PAGE_SIZE - 1).meetings];
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken: 'cursor-1' });
         TestBed.tick();
         expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 6);
+        expect(store.pastRows().filter((row) => row.meeting.id === `a${MEETINGS_HOME_PAGE_SIZE - 1}`)).toHaveLength(1);
 
         // The page that was in flight still lands.
         inFlight?.next(olderPage('c', 60, 3));
         TestBed.tick();
         expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 9);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops the later pages on a scope change, even after an in-place poll', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 5));
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        pastPages.at(-1)?.next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
+
+        identity.set('viewer-b');
+        TestBed.tick();
+        pastPages.at(-1)?.next(pastPage('c', 2));
+        TestBed.tick();
+        expect(store.pastRows().map((row) => row.meeting.id)).toEqual(['c0', 'c1']);
       } finally {
         vi.useRealTimers();
       }
