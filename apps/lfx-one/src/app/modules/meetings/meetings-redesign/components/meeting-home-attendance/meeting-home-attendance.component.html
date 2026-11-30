@@ -35,8 +35,9 @@
   }
 
   @if (attendance().poor) {
-    <lfx-ui-note variant="warning" plain size="tiny" data-testid="meetings-home-attendance-poor"
-      ><span class="text-[10px] leading-[14px]">This meeting was poorly attended</span></lfx-ui-note
+    <!-- ! beats the note's warning-800 ink with a lighter amber. -->
+    <lfx-ui-note class="!text-ui-warning-600" variant="warning" plain size="tiny" data-testid="meetings-home-attendance-poor"
+      ><span class="text-[12px] leading-[16px]">This meeting was poorly attended</span></lfx-ui-note
     >
   }
 </div>

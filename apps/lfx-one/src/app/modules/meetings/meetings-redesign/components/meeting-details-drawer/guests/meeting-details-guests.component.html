@@ -77,11 +77,8 @@
   <div
     class="sticky top-[calc(var(--md-head,0px)+50px)] z-[5] -mt-[8px] flex flex-wrap items-center gap-[8px] bg-white py-[8px] shadow-[0_-8px_0_white]"
     data-testid="meeting-details-guests-toolbar">
-    <lfx-ui-input
+    <lfx-ui-search-input
       class="min-w-0 flex-[1_1_220px]"
-      type="search"
-      size="small"
-      prefixIcon="fa-light fa-magnifying-glass"
       [placeholder]="searchLabel()"
       [ariaLabel]="searchLabel()"
       [(value)]="query"
