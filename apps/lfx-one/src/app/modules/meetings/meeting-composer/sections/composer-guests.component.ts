@@ -490,8 +490,11 @@ export class ComposerGuestsComponent {
     return guest;
   }
 
-  /** Opens the manual guest dialog, adding the guest it returns; `onClosed` runs however it closes. */
-  protected openManualDialog(prefill: Record<string, unknown> | null, onClosed?: () => void): void {
+  /**
+   * Opens the manual guest dialog and adds the guest it returns.
+   * @description With `onDone`, the guest is handed there instead, once the dialog is destroyed: PrimeNG won't open a second one until then.
+   */
+  protected openManualDialog(prefill: Record<string, unknown> | null, onDone?: (guest: Record<string, unknown> | null) => void): void {
     const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
       header: 'Add guest manually',
       width: 'min(560px, 94vw)',
@@ -501,12 +504,20 @@ export class ComposerGuestsComponent {
       data: { prefill },
     }) as DynamicDialogRef;
 
+    let returned: Record<string, unknown> | null = null;
     dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
-      if (result?.guest) {
-        this.addDirectGuest(result.guest);
+      returned = result?.guest ?? null;
+      if (returned && !onDone) {
+        this.addDirectGuest(returned);
       }
-      onClosed?.();
     });
+    if (onDone) {
+      dialogRef.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => onDone(returned));
+    }
+  }
+
+  protected guestLabel(guest: MeetingRegistrantWithState): string {
+    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
   }
 
   /**
@@ -634,9 +645,5 @@ export class ComposerGuestsComponent {
       },
       { injector: this.injector }
     );
-  }
-
-  private guestLabel(guest: MeetingRegistrantWithState): string {
-    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
   }
 }

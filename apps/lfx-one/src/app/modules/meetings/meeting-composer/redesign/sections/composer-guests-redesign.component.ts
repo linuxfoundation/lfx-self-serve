@@ -45,6 +45,7 @@ import { ComposerGuestsInputComponent } from './composer-guests-input.component'
 export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
   private readonly sectionHost: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly sectionInjector = inject(Injector);
+  private readonly guestsInput = viewChild(ComposerGuestsInputComponent);
 
   protected readonly groupPicker = viewChild(ComposerGroupPickerComponent);
   protected readonly rows: Signal<ComposerRedesignGuestRow[]> = this.initRows();
@@ -53,24 +54,11 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
 
   /**
    * Adds the field's guests through the same path as a single pick, keeping the field's order at the top of the list.
-   * @description The registrant create needs both names, so a guest without them goes through the manual dialog prefilled, one at a time.
+   * @description The registrant create needs both names, so each guest without them first goes through the manual dialog prefilled.
    */
   protected onGuestsAdd(chips: ComposerGuestChip[]): void {
-    const guests = chips.map((chip) => ({
-      email: chip.email,
-      first_name: chip.first_name,
-      last_name: chip.last_name,
-      job_title: chip.job_title,
-      org_name: chip.org_name,
-      username: chip.username,
-    }));
-    const named = guests.filter((guest) => guest.first_name.trim() && guest.last_name.trim());
-    // Each add goes to the top, so the last guest goes first.
-    const added = [...named].reverse().filter((guest) => this.addDirectGuest(guest, named.length === 1));
-    if (added.length > 1) {
-      void this.liveAnnouncer.announce(`${added.length} guests added to the guest list.`, 'polite');
-    }
-    this.askForNames(guests.filter((guest) => !named.includes(guest)));
+    const guests = chips.map((chip) => (chip.first_name.trim() && chip.last_name.trim() ? this.toGuest(chip) : null));
+    this.completeNames(chips, guests, 0);
   }
 
   protected onFilterChange(value: string): void {
@@ -106,10 +94,48 @@ export class ComposerGuestsRedesignComponent extends ComposerGuestsComponent {
     });
   }
 
-  private askForNames(queue: Record<string, unknown>[]): void {
-    const [next, ...rest] = queue;
-    if (next) {
-      this.openManualDialog(next, () => this.askForNames(rest));
+  /** Asks for the names of the nameless guests in turn; a cancel stops and hands the rest back to the field. */
+  private completeNames(chips: ComposerGuestChip[], guests: (Record<string, unknown> | null)[], from: number): void {
+    const next = guests.findIndex((guest, index) => index >= from && guest === null);
+    if (next === -1) {
+      this.addBatch(guests);
+      return;
     }
+
+    this.openManualDialog(this.toGuest(chips[next]), (guest) => {
+      if (guest) {
+        guests[next] = guest;
+        this.completeNames(chips, guests, next + 1);
+        return;
+      }
+      this.guestsInput()?.restore(chips.filter((_, index) => index >= next && guests[index] === null));
+      this.addBatch(guests);
+    });
+  }
+
+  /** Adds the batch silently, in field order, then announces it once. */
+  private addBatch(guests: (Record<string, unknown> | null)[]): void {
+    // Each add goes to the top, so the last guest goes first.
+    const added = guests
+      .filter((guest): guest is Record<string, unknown> => guest !== null)
+      .reverse()
+      .map((guest) => this.addDirectGuest(guest, false))
+      .filter((guest) => guest !== null);
+    if (added.length === 1) {
+      void this.liveAnnouncer.announce(`${this.guestLabel(added[0])} added to the guest list.`, 'polite');
+    } else if (added.length > 1) {
+      void this.liveAnnouncer.announce(`${added.length} guests added to the guest list.`, 'polite');
+    }
+  }
+
+  private toGuest(chip: ComposerGuestChip): Record<string, unknown> {
+    return {
+      email: chip.email,
+      first_name: chip.first_name,
+      last_name: chip.last_name,
+      job_title: chip.job_title,
+      org_name: chip.org_name,
+      username: chip.username,
+    };
   }
 }

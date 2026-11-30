@@ -205,7 +205,7 @@ describe('ComposerGuestsInputComponent', () => {
 
   it('keeps already typed text when pasting', async () => {
     await mount();
-    await type('one@acme.example ');
+    await type('one@acme.example');
     await paste('two@acme.example');
 
     expect(chipLabels()).toEqual(['one@acme.example', 'two@acme.example']);
@@ -290,6 +290,15 @@ describe('ComposerGuestsInputComponent', () => {
     await paste('new@acme.example');
 
     expect(chipLabels()).toEqual(['new@acme.example']);
+  });
+
+  it('replaces only the selected part when pasting over part of the text', async () => {
+    await mount();
+    await type('old@acme.example');
+    text().setSelectionRange(0, 4);
+    await paste('fresh@');
+
+    expect(chipLabels()).toEqual(['fresh@acme.example']);
   });
 
   it('looks up at most the capped number of pasted addresses', async () => {

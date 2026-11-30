@@ -160,30 +160,60 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(text(`composer-guest-subline-${first.tempId}`)).toBe('grace@acme.example · LFX member');
   });
 
-  it('sends nameless guests through the manual dialog one at a time, prefilled', async () => {
-    const closes = [new Subject<undefined>(), new Subject<undefined>()];
-    dialogOpen.mockReturnValueOnce({ onClose: closes[0] }).mockReturnValueOnce({ onClose: closes[1] });
-    const bare = (email: string): ComposerGuestChip => ({
+  describe('guests without names', () => {
+    const chip = (email: string, first = '', last = ''): ComposerGuestChip => ({
       kind: 'email',
       email,
-      first_name: '',
-      last_name: '',
+      first_name: first,
+      last_name: last,
       job_title: null,
       org_name: null,
       username: null,
       label: email,
       initials: '',
     });
+    let dialogs: { close: Subject<{ guest: Record<string, unknown> } | undefined>; destroy: Subject<void> }[];
 
-    fixture.componentInstance['onGuestsAdd']([bare('one@acme.example'), bare('two@acme.example')]);
+    beforeEach(() => {
+      dialogs = [];
+      dialogOpen.mockImplementation(() => {
+        const dialog = { close: new Subject<{ guest: Record<string, unknown> } | undefined>(), destroy: new Subject<void>() };
+        dialogs.push(dialog);
+        return { onClose: dialog.close, onDestroy: dialog.destroy };
+      });
+    });
 
-    expect(formService.guests()).toEqual([]);
-    expect(dialogOpen).toHaveBeenCalledTimes(1);
-    expect(dialogOpen.mock.calls[0][1].data.prefill.email).toBe('one@acme.example');
+    const finish = (index: number, guest?: Record<string, unknown>): void => {
+      dialogs[index].close.next(guest ? { guest } : undefined);
+      dialogs[index].destroy.next();
+    };
 
-    closes[0].next(undefined);
-    expect(dialogOpen).toHaveBeenCalledTimes(2);
-    expect(dialogOpen.mock.calls[1][1].data.prefill.email).toBe('two@acme.example');
+    it('asks for each name in turn once the previous dialog is gone, keeping the field order', () => {
+      fixture.componentInstance['onGuestsAdd']([chip('ada@acme.example', 'Ada', 'Lovelace'), chip('one@acme.example'), chip('two@acme.example')]);
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(dialogOpen.mock.calls[0][1].data.prefill.email).toBe('one@acme.example');
+      dialogs[0].close.next({ guest: { email: 'one@acme.example', first_name: 'One', last_name: 'Guest' } });
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      dialogs[0].destroy.next();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(2);
+      expect(formService.guests()).toEqual([]);
+      finish(1, { email: 'two@acme.example', first_name: 'Two', last_name: 'Guest' });
+
+      expect(formService.guests().map((guest) => guest.email)).toEqual(['ada@acme.example', 'one@acme.example', 'two@acme.example']);
+    });
+
+    it('stops on a cancel, adds the rest and puts the unnamed back in the field', async () => {
+      fixture.componentInstance['onGuestsAdd']([chip('one@acme.example'), chip('ada@acme.example', 'Ada', 'Lovelace'), chip('two@acme.example')]);
+      finish(0);
+      await render();
+
+      expect(dialogOpen).toHaveBeenCalledTimes(1);
+      expect(formService.guests().map((guest) => guest.email)).toEqual(['ada@acme.example']);
+      expect(el('composer-guests-input-chips')?.textContent).toContain('one@acme.example');
+      expect(el('composer-guests-input-chips')?.textContent).toContain('two@acme.example');
+    });
   });
 
   it('names the group a guest came through', async () => {
