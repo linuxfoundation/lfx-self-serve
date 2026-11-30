@@ -2,8 +2,32 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <label [class]="tileClasses()" [lfxUiTooltip]="reason()" data-testid="ui-choicebox-label">
-  <!-- 2px top margin centres the 16px control on the 20px title line. -->
-  <span class="relative mt-[2px] inline-flex shrink-0">
+  @if (!controlAtEnd()) {
+    <ng-container *ngTemplateOutlet="control" />
+  }
+  @if (icon()) {
+    <span [class]="chipClasses()" aria-hidden="true" data-testid="ui-choicebox-icon"><i [class]="shownIcon()"></i></span>
+  }
+  <span class="flex min-w-0 flex-1 flex-col gap-[4px]">
+    <span [id]="titleId" [class]="titleClasses()" data-testid="ui-choicebox-title">
+      {{ label() }}
+      <ng-content select="lfx-ui-badge" />
+    </span>
+    @if (description()) {
+      <span [id]="descriptionId" class="copy-13 text-ui-neutral-600" data-testid="ui-choicebox-description">{{ description() }}</span>
+    }
+  </span>
+  @if (controlAtEnd()) {
+    <ng-container *ngTemplateOutlet="control" />
+  }
+  @if (reason()) {
+    <span [id]="reasonId" class="sr-only" data-testid="ui-choicebox-reason">{{ reason() }}</span>
+  }
+</label>
+
+<ng-template #control>
+  <!-- At the start, a 2px top margin centres the 16px control on the 20px title line; at the end the tile centres it. -->
+  <span class="relative inline-flex shrink-0" [class.mt-[2px]]="!controlAtEnd()">
     <input
       [type]="group.type()"
       [class]="controlClasses()"
@@ -25,16 +49,4 @@
       </svg>
     }
   </span>
-  <span class="flex min-w-0 flex-1 flex-col gap-[4px]">
-    <span [id]="titleId" [class]="titleClasses()" data-testid="ui-choicebox-title">
-      {{ label() }}
-      <ng-content select="lfx-ui-badge" />
-    </span>
-    @if (description()) {
-      <span [id]="descriptionId" class="copy-13 text-ui-neutral-600" data-testid="ui-choicebox-description">{{ description() }}</span>
-    }
-  </span>
-  @if (reason()) {
-    <span [id]="reasonId" class="sr-only" data-testid="ui-choicebox-reason">{{ reason() }}</span>
-  }
-</label>
+</ng-template>

@@ -132,6 +132,21 @@ describe('ComposerDetailsAccessRedesignComponent', () => {
       expect(checked(`composer-visibility-${MeetingVisibility.PRIVATE}`)).toBe(true);
       expect(checked('composer-restricted-true')).toBe(true);
     });
+
+    it('gives each access tile an icon chip, filled for the chosen one, with the radio at the end', () => {
+      formService.form().get('meeting_type')?.setValue(MeetingType.BOARD);
+      fixture.detectChanges();
+
+      const chip = (testId: string): HTMLElement => query(testId)!.querySelector('[data-testid="ui-choicebox-icon"]')!;
+      expect(chip(`composer-visibility-${MeetingVisibility.PRIVATE}`).className).toContain('bg-ui-neutral-600');
+      expect(chip(`composer-visibility-${MeetingVisibility.PRIVATE}`).querySelector('i')?.classList.value.split(' ').sort()).toEqual(
+        ['fa-solid', 'fa-lock'].sort()
+      );
+      expect(chip(`composer-visibility-${MeetingVisibility.PUBLIC}`).className).toContain('bg-ui-neutral-100');
+      expect(chip('composer-restricted-true').className).toContain('bg-ui-danger-600');
+      expect(chip('composer-restricted-true').querySelector('i')?.className).toContain('fa-shield-halved');
+      expect(query('composer-restricted-false')!.querySelector('label')!.lastElementChild?.querySelector('input')).not.toBeNull();
+    });
   });
 
   describe('organizer', () => {

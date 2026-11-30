@@ -9,6 +9,7 @@ import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-pas
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
 import type { TagSeverity } from './components.interface';
 import type { MeetingAttachment, PresignAttachmentResponse } from './meeting-attachment.interface';
+import type { UiChoiceboxIconTone } from './uikit.interface';
 
 // ============================================================================
 // V1 Legacy Summary Interfaces (still used by transformV1SummaryToV2)
@@ -982,11 +983,14 @@ export interface ComposerGroupRow {
   voting: boolean;
 }
 
-/** A voting status in the composer's per-group menu, with whether the meeting's filter includes it. */
-export interface ComposerVotingStatusOption {
-  label: string;
-  value: string;
-  checked: boolean;
+/** The icon chip on a redesigned composer access tile (visibility or join restriction). */
+export interface ComposerAccessIcon {
+  /** Icon at rest. */
+  icon: string;
+  /** Icon once the tile is chosen. */
+  checkedIcon: string;
+  /** Chip fill once the tile is chosen. */
+  tone: UiChoiceboxIconTone;
 }
 
 /**
