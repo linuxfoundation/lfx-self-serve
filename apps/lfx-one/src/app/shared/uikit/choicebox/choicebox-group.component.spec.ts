@@ -306,6 +306,8 @@ describe('UiChoiceboxGroupComponent and UiChoiceboxComponent', () => {
       expect(chip.querySelector('i')?.classList.contains('fa-light')).toBe(true);
       expect(tile(0).lastElementChild?.querySelector('[data-testid="ui-choicebox-input"]')).not.toBeNull();
       expect(tile(0).className).toContain('items-center');
+      // Fills its grid cell, so tiles in one row share the tallest one's height.
+      expect(tile(0).classList).toContain('h-full');
     });
 
     it('fills the chip with its tone and swaps the icon once chosen', async () => {
