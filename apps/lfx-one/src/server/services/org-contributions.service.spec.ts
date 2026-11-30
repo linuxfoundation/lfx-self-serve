@@ -18,6 +18,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-team-members.utils')),
   ...(await import('../../../../../packages/shared/src/utils/github-url.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
 }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }) } }));
 vi.mock('./valkey.service', () => ({ withOrgCache }));
@@ -672,5 +673,146 @@ describe('OrgContributionsService — organization scope', () => {
 
     expect(insights).toMatch(/^contributions:v5:[0-9a-f]{64}$/);
     expect(insights).not.toBe(all);
+  });
+});
+
+// lfx-self-serve#6367
+describe('OrgContributionsService — family roll-up reads', () => {
+  const ROLL_UP_KEY = 'family-001410000000000TOP';
+  const SIBLING = '001410000000000SIB';
+  const OTHER = '001410000000000OTH';
+  const req = {} as Parameters<OrgContributionsService['getFamilyContributions']>[0];
+  const NAMES: Record<string, string> = { [ACCOUNT]: 'Acme', [SIBLING]: 'Acme Labs', [OTHER]: 'Acme Systems' };
+  const familyOf = (accounts: string[], company?: string) =>
+    service.familyScope(
+      {
+        rollUpKey: ROLL_UP_KEY,
+        rootUid: '001410000000000TOP',
+        members: accounts.map((accountId) => ({ uid: accountId, accountId, name: NAMES[accountId], logoUrl: null })),
+        complete: false,
+        excludedCount: 2,
+      },
+      company
+    );
+  const contributionsKeys = () =>
+    withOrgCache.mock.calls.filter(([, key]) => (key as string).startsWith('contributions')).map(([org, key]) => [org as string, key as string]);
+  /** Accounts with an Insights organization, as their account context rows answer the family scope read. */
+  const withInsightsOrgs = (...accounts: string[]) =>
+    execute.mockImplementation(async (sql: string) =>
+      sql.includes('ORG_LENS_ACCOUNT_CONTEXT')
+        ? {
+            rows: accounts.map((accountId) => ({
+              ACCOUNT_ID: accountId,
+              CDEV_ORG_ID: `cdev-${accountId}`,
+              CDEV_ORG_NAME: 'Insights org',
+              RELATED_ORG_COUNT: 2,
+              HAS_INSIGHTS_ORG: true,
+            })),
+          }
+        : { rows: [] }
+    );
+
+  it('keys an entry by the roll-up and the exact account set it counts, so callers who read different organizations never share one', async () => {
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query());
+    await service.getFamilyContributions(req, familyOf([SIBLING, ACCOUNT]), query());
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING, OTHER]), query());
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING], SIBLING), query());
+
+    const [first, reordered, wider, narrowed] = contributionsKeys();
+    expect(first[0]).toBe(ROLL_UP_KEY);
+    expect(first[1]).toMatch(/^contributions-family:v1:[0-9a-f]{64}:family:[0-9a-f]{64}$/);
+    expect(reordered).toEqual(first);
+    expect(wider[1]).not.toBe(first[1]);
+    expect(narrowed[1]).not.toBe(first[1]);
+  });
+
+  it('binds every served account, and leaves the single-organization key and binds as they were', async () => {
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'commits' }));
+    expect(kpiCall().sql).toContain('account_id IN (?, ?)');
+    expect(kpiCall().binds).toEqual([ACCOUNT, SIBLING]);
+
+    execute.mockClear();
+    withOrgCache.mockClear();
+    await service.getContributions(ACCOUNT, query({ metric: 'commits' }));
+    expect(contributionsKeys()).toEqual([[ACCOUNT, expect.stringMatching(/^contributions:v5:[0-9a-f]{64}$/)]]);
+    expect(kpiCall().sql).toContain('account_id = ?');
+    expect(kpiCall().binds).toEqual([ACCOUNT]);
+  });
+
+  it('serves each company under its own organization scope: insights where it has an Insights organization, all where it has none', async () => {
+    withInsightsOrgs(ACCOUNT);
+
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'code', orgScope: 'insights' }));
+
+    const { sql, binds } = kpiCall();
+    const [insightsBranch, allBranch] = sql.split('UNION ALL');
+    expect(insightsBranch).toContain('insights_code_activities AS code_activities');
+    expect(insightsBranch).toContain('AND insights_code_activities > 0');
+    expect(insightsBranch).toContain('account_id = ?');
+    expect(allBranch).toContain(' code_activities AS code_activities');
+    expect(allBranch).not.toContain('insights_');
+    expect(binds).toEqual([ACCOUNT, SIBLING]);
+
+    execute.mockClear();
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'code', orgScope: 'all' }));
+    expect(kpiCall().sql).not.toContain('UNION ALL');
+    expect(kpiCall().sql).not.toContain('insights_');
+  });
+
+  it('carries each row organization, the family organizations and its coverage', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('repository_path,'))
+        return { rows: [{ ACCOUNT_ID: SIBLING, REPOSITORY_URL: 'https://github.com/o/r', REPOSITORY_PATH: 'o/r', TOTAL_RECORDS: 1 }] };
+      if (sql.includes('commit_message,')) return { rows: [{ ACCOUNT_ID: ACCOUNT, COMMIT_ID: 'c1', TOTAL_RECORDS: 1 }] };
+      return { rows: [] };
+    });
+
+    const repositories = await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query());
+    const commits = await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ view: 'commits' }));
+
+    expect(repositories.accountId).toBe(ROLL_UP_KEY);
+    expect(repositories.repositories[0].organization).toEqual({ accountId: SIBLING, name: NAMES[SIBLING] });
+    expect(commits.commits[0].organization).toEqual({ accountId: ACCOUNT, name: NAMES[ACCOUNT] });
+    expect(repositories.organizations?.map((organization) => organization.accountId)).toEqual([ACCOUNT, SIBLING]);
+    expect(repositories.rollUp).toEqual({ complete: false, excludedCount: 2 });
+
+    const single = await service.getContributions(ACCOUNT, query());
+    expect(single.repositories[0]).not.toHaveProperty('organization');
+    expect(single).not.toHaveProperty('rollUp');
+  });
+
+  it('orders by company position under the Company sort, binding the accounts in company-name order', async () => {
+    await service.getFamilyContributions(req, familyOf([SIBLING, ACCOUNT]), query({ sort: 'company', dir: 1, commitSort: 'company' }));
+
+    expect(repoCall().sql).toContain('ORDER BY CASE account_id WHEN ? THEN 0 WHEN ? THEN 1 END ASC, repository_url ASC, account_id ASC');
+    expect(feedCall().sql).toContain('ORDER BY CASE account_id WHEN ? THEN 0 WHEN ? THEN 1 END DESC, commit_id ASC, account_id ASC');
+    for (const { sql, binds } of [repoCall(), feedCall()]) {
+      expect(binds).toHaveLength((sql.match(/\?/g) ?? []).length);
+      expect(binds.slice(-2)).toEqual([ACCOUNT, SIBLING]);
+    }
+  });
+
+  it('reports the family organization scope: any Insights organization, the companies with none, and the related organizations added up', async () => {
+    withInsightsOrgs(SIBLING);
+
+    const scope = await service.getFamilyOrgScope(req, familyOf([ACCOUNT, SIBLING]));
+    expect(scope).toEqual({
+      accountId: ROLL_UP_KEY,
+      hasInsightsOrg: true,
+      insightsOrgId: null,
+      insightsOrgName: null,
+      relatedOrgCount: 2,
+      organizationsWithoutInsightsOrg: [{ accountId: ACCOUNT, name: NAMES[ACCOUNT] }],
+      rollUp: { complete: false, excludedCount: 2 },
+    });
+
+    const narrowed = await service.getFamilyOrgScope(req, familyOf([ACCOUNT, SIBLING], SIBLING));
+    expect(narrowed).toMatchObject({ hasInsightsOrg: true, insightsOrgId: `cdev-${SIBLING}`, organizationsWithoutInsightsOrg: [] });
+  });
+
+  it('passes a failed read on as an error', async () => {
+    execute.mockRejectedValue(new Error('Warehouse timeout'));
+
+    await expect(service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query())).rejects.toThrow('Warehouse timeout');
   });
 });
