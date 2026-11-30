@@ -3,7 +3,7 @@
 
 import { MEETING_INVITE_PRIMARY_SENTINEL } from '../constants/profile.constants';
 import { EMAIL_REGEX, MAILTO_SAFE_EMAIL_REGEX } from '../constants/regex.constants';
-import type { EmailListParseResult } from '../interfaces';
+import type { EmailListParseResult, NamedEmailAddress } from '../interfaces';
 
 /** True when `value` is a syntactically valid email address. Trims before testing. */
 export function isValidEmail(value: string | null | undefined): boolean {
@@ -196,4 +196,41 @@ export function parseEmailList(raw: string | null | undefined): EmailListParseRe
   }
 
   return result;
+}
+
+/**
+ * Read every address-like token out of a pasted guest list, in order: `Name <email>` entries keep their name, and the rest of the text is
+ * split on commas, semicolons and whitespace, keeping the tokens with an `@`. Tokens are not validated or de-duplicated here.
+ */
+export function parseNamedEmailList(raw: string | null | undefined): NamedEmailAddress[] {
+  const text = raw ?? '';
+  const found: NamedEmailAddress[] = [];
+  let cursor = 0;
+
+  for (const match of text.matchAll(/<([^<>\s]{1,320})>/g)) {
+    const before = text.slice(cursor, match.index);
+    // The name runs back to the previous separator; anything before that is a bare list.
+    const split = Math.max(before.lastIndexOf(','), before.lastIndexOf(';'), before.lastIndexOf('\n'));
+    found.push(...bareAddresses(before.slice(0, split + 1)));
+    found.push({ name: trimQuotes(before.slice(split + 1)), email: match[1] });
+    cursor = match.index + match[0].length;
+  }
+
+  found.push(...bareAddresses(text.slice(cursor)));
+  return found;
+}
+
+function bareAddresses(text: string): NamedEmailAddress[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((token) => token.replace(/^[<("'[]+/, '').replace(/[>)"'\].:]+$/, ''))
+    .filter((token) => token.includes('@'))
+    .map((email) => ({ name: '', email }));
+}
+
+function trimQuotes(value: string): string {
+  return value
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
 }
