@@ -6,7 +6,7 @@ import { VoteMajorityQuestionOutcome } from '@lfx-one/shared/interfaces';
 import { describeMajorityOutcome } from '@lfx-one/shared/utils';
 
 /**
- * The Majority verdict for one closed question (#6303): the winner with its share of the votes cast for an option and the
+ * The Majority verdict for one closed question (#6392): the winner with its share of the votes cast for an option and the
  * threshold it met, a tie, or no winner with the reason. Only a winner is emerald-styled.
  */
 @Component({

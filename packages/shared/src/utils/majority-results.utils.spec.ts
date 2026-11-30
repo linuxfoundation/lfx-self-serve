@@ -42,7 +42,7 @@ const rules = (quorumPercentage: number | null, winningThresholdPercentage: numb
   winningThresholdPercentage,
 });
 
-describe('toMajorityRules (#6303)', () => {
+describe('toMajorityRules (#6392)', () => {
   it('reads stored values and treats missing ones as not set', () => {
     expect(toMajorityRules({ quorum_percentage: 50, winning_threshold_percentage: 66 })).toEqual(rules(50, 66));
     expect(toMajorityRules({})).toEqual(rules(null, null));
@@ -50,7 +50,7 @@ describe('toMajorityRules (#6303)', () => {
   });
 });
 
-describe('computeMajorityQuorumStatus (#6303)', () => {
+describe('computeMajorityQuorumStatus (#6392)', () => {
   it.each([
     ['met', 7, 10, 50, { required: 50, turnoutPercent: 70, met: true, reached: true }],
     ['exactly met', 5, 10, 50, { required: 50, turnoutPercent: 50, met: true, reached: true }],
@@ -68,7 +68,7 @@ describe('computeMajorityQuorumStatus (#6303)', () => {
   });
 });
 
-describe('buildMajorityQuestionOutcomes (#6303)', () => {
+describe('buildMajorityQuestionOutcomes (#6392)', () => {
   const judge = (counts: Record<string, number>, cast: number, recipients: number, quorum: number | null, threshold: number | null, isClosed = true) =>
     buildMajorityQuestionOutcomes(results(counts, cast, recipients), rules(quorum, threshold), isClosed)[0];
 
@@ -121,7 +121,7 @@ describe('buildMajorityQuestionOutcomes (#6303)', () => {
   });
 });
 
-describe('describeMajorityOutcome (#6303)', () => {
+describe('describeMajorityOutcome (#6392)', () => {
   const describeFor = (counts: Record<string, number>, cast: number, recipients: number, quorum: number | null, threshold: number | null) =>
     describeMajorityOutcome(buildMajorityQuestionOutcomes(results(counts, cast, recipients), rules(quorum, threshold), true)[0]);
 
@@ -138,7 +138,7 @@ describe('describeMajorityOutcome (#6303)', () => {
   });
 });
 
-describe('applyMajorityOutcomeToQuestions (#6303)', () => {
+describe('applyMajorityOutcomeToQuestions (#6392)', () => {
   it('drops the plurality Winner tag when the threshold is missed and keeps the leading highlight', () => {
     const payload = results({ A: 3, B: 2 }, 5, 5);
     const questions = buildVoteResultsQuestions(payload, true);
@@ -164,7 +164,7 @@ describe('applyMajorityOutcomeToQuestions (#6303)', () => {
   });
 });
 
-describe('buildMajorityOverviewOutcome (#6303)', () => {
+describe('buildMajorityOverviewOutcome (#6392)', () => {
   const overview = (counts: Record<string, number>, cast: number, recipients: number, quorum: number | null, threshold: number | null) => {
     const payload = results(counts, cast, recipients);
     const question = buildVoteResultsQuestions(payload, true)[0];

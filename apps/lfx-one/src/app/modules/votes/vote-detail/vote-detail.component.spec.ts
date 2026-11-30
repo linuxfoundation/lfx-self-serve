@@ -4165,7 +4165,7 @@ describe('VoteDetailComponent', () => {
       expect(read<StatCardItem[]>(fixture, 'summaryCards')[0]).toMatchObject({ value: '2 / 4', subLine: '50% participation · 2 abstentions' });
     });
 
-    // A Majority vote with no quorum or threshold is judged like PCC: the leader wins (#6303).
+    // A Majority vote with no quorum or threshold is judged like PCC: the leader wins (#6392).
     it.each([PollType.GENERIC, PollType.MAJORITY])('shows the closed %s winner with a green bar and Winner tag', async (pollType) => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: pollType })));
       const fixture = await setupOverview();
@@ -4290,7 +4290,7 @@ describe('VoteDetailComponent', () => {
     });
   });
 
-  describe('Majority results (#6303)', () => {
+  describe('Majority results (#6392)', () => {
     const squash = (el: Element | null | undefined): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
     const setupMajority = (): Promise<ComponentFixture<VoteDetailComponent>> =>
       setup('browser', [
@@ -4412,6 +4412,52 @@ describe('VoteDetailComponent', () => {
     });
 
     describe('Overview', () => {
+      it('shows quorum met with the turnout above the bars and the verdict', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        const fixture = await setupMajority();
+        const card = testId(fixture, 'vote-detail-overview-results');
+
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-status"]'))).toBe('Quorum met (75% turnout, 50% required)');
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      });
+
+      it('says no quorum is required when none is set', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: undefined })));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('No quorum required (75% turnout)');
+      });
+
+      it('shows live turnout against the quorum while the vote is open', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE, quorum_percentage: 75 })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum not reached yet (25% turnout, 75% required)');
+        expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
+      });
+
+      it('shows the rules only while secret-ballot results are held', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ pseudo_anonymity: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
+        const fixture = await setupMajority();
+        const card = testId(fixture, 'vote-detail-overview-results');
+
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(testId(fixture, 'vote-majority-quorum-status')).toBeNull();
+      });
+
+      it('keeps the Abstain bar row under the bars of a closed one-question vote', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ allow_abstain: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...majorityResults(2, 1, 4, 4), num_abstained: 1 }));
+        const fixture = await setupMajority();
+
+        expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').size).toBe(0);
+        expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), meeting the 50% threshold.');
+        expect(testId(fixture, 'vote-detail-overview-abstain')?.querySelector('.bg-slate-300')).not.toBeNull();
+      });
+
       it('shows the verdict under the bars and drops the Winner tag when quorum is missed', async () => {
         voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 100 })));
         const fixture = await setupMajority();

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { VoteMajorityQuorumComponent } from './vote-majority-quorum.component';
 
-describe('VoteMajorityQuorumComponent (#6303)', () => {
+describe('VoteMajorityQuorumComponent (#6392)', () => {
   let fixture: ComponentFixture<VoteMajorityQuorumComponent>;
 
   const text = (id: string): string | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;

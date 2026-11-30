@@ -60,7 +60,7 @@ import { map, timer } from 'rxjs';
 import { VoteSendBallotsComponent } from '../components/vote-send-ballots/vote-send-ballots.component';
 import { VoteRankedQuestionResultsComponent } from '../components/vote-ranked-question-results/vote-ranked-question-results.component';
 
-/** The short reason line under a Majority "No winner" banner (#6303). */
+/** The short reason line under a Majority "No winner" banner (#6392). */
 function majorityReasonLabel(reason: VoteMajorityQuestionOutcome['reason']): string {
   switch (reason) {
     case 'quorum_not_met':
@@ -222,7 +222,7 @@ export class VotePresenterComponent {
   protected readonly showAbstain = computed(() => this.vote()?.allow_abstain === true);
   protected readonly isRanked = computed(() => isRankedPollType(this.vote()?.poll_type));
   protected readonly stats = computed(() => computeVoteParticipationStats(this.results()));
-  /** Majority votes (#6303): the live state shows turnout against the quorum, and the ended state the verdict once final results arrive. */
+  /** Majority votes (#6392): the live state shows turnout against the quorum, and the ended state the verdict once final results arrive. */
   protected readonly isMajority = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
   private readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
   /** Majority outcomes from final `/results` (only requested once ended); empty for other methods. */
@@ -328,7 +328,7 @@ export class VotePresenterComponent {
   }
 
   // === Private Initializers ===
-  /** Majority tallies colour a bar only for an option that met the rules (#6303); other methods keep the most-votes markers. */
+  /** Majority tallies colour a bar only for an option that met the rules (#6392); other methods keep the most-votes markers. */
   private initQuestions(): Signal<VoteResultsQuestion[]> {
     return computed(() => {
       const questions = buildVoteResultsQuestions(this.results(), true);

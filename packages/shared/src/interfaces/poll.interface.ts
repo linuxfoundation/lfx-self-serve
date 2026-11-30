@@ -1057,7 +1057,7 @@ export interface VoteReviewCommentPrompt {
   prompt: string;
 }
 
-/** A Majority vote's stored rules (#6303); `null` means the rule is not set. */
+/** A Majority vote's stored rules (#6392); `null` means the rule is not set. */
 export interface VoteMajorityRules {
   /** Required turnout percentage, or `null` for no quorum */
   quorumPercentage: number | null;
@@ -1065,7 +1065,7 @@ export interface VoteMajorityRules {
   winningThresholdPercentage: number | null;
 }
 
-/** Turnout against a Majority vote's quorum (#6303). */
+/** Turnout against a Majority vote's quorum (#6392). */
 export interface VoteMajorityQuorumStatus {
   /** Required turnout percentage, or `null` when no quorum is set */
   required: number | null;
@@ -1077,13 +1077,13 @@ export interface VoteMajorityQuorumStatus {
   reached: boolean;
 }
 
-/** Result of judging one Majority question (#6303). */
+/** Result of judging one Majority question (#6392). */
 export type VoteMajorityOutcomeResult = 'winner' | 'tie' | 'none';
 
-/** Why a closed Majority question has no winner (#6303). */
+/** Why a closed Majority question has no winner (#6392). */
 export type VoteMajorityNoWinnerReason = 'quorum_not_met' | 'threshold_not_met' | 'quorum_and_threshold_not_met' | 'no_votes';
 
-/** Majority verdict for one question (#6303), judged in the frontend because upstream computes none. */
+/** Majority verdict for one question (#6392), judged in the frontend because upstream computes none. */
 export interface VoteMajorityQuestionOutcome {
   /** Question identifier */
   questionId: string;

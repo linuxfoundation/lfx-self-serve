@@ -15,11 +15,11 @@ import type {
 import { computeParticipationPercent } from './vote-participation.utils';
 import { joinNames } from './vote-results.utils';
 
-// Majority judgement (#6303), a port of PCC's majority-poll-result, has-no-winner, no-winner-message and winning-choices.
+// Majority judgement (#6392), a port of PCC's majority-poll-result, has-no-winner, no-winner-message and winning-choices.
 // Upstream computes no Majority winner, so the frontend judges it from the results payload and the vote's stored rules.
 
 /**
- * Reads a Majority vote's stored rules (#6303)
+ * Reads a Majority vote's stored rules (#6392)
  * @param vote - The vote (GET /api/votes/:uid); a missing rule, or a missing vote, reads as not set
  * @returns The quorum and winning threshold, `null` when not set
  */
@@ -31,7 +31,7 @@ export function toMajorityRules(vote: Pick<Vote, 'quorum_percentage' | 'winning_
 }
 
 /**
- * Turnout against a Majority vote's quorum (#6303)
+ * Turnout against a Majority vote's quorum (#6392)
  * @description Turnout counts every response, abstentions included, against the invited electorate. The check uses the raw
  * ratio (`cast × 100 ≥ quorum × recipients`), never the display percentage, which caps an incomplete count at 99%. Zero
  * recipients never meet a quorum; no quorum always passes.
@@ -54,7 +54,7 @@ export function computeMajorityQuorumStatus(
 }
 
 /**
- * Judges every question of a Majority vote (#6303), matching PCC
+ * Judges every question of a Majority vote (#6392), matching PCC
  * @description While the vote is open nothing is declared: every outcome is `'none'` with no reason. Once closed, the checks
  * run in PCC's order: quorum (with the threshold reported too when both fail), then no votes for any option, then a null
  * threshold (the leader wins, or ties), then the leader's share of the votes cast for an option (abstentions excluded) against
@@ -105,7 +105,7 @@ export function buildMajorityQuestionOutcomes(results: VoteResultsResponse | nul
 }
 
 /**
- * Re-marks plurality question views with the Majority verdict (#6303), so a Winner or Tied tag only appears when the option
+ * Re-marks plurality question views with the Majority verdict (#6392), so a Winner or Tied tag only appears when the option
  * met the rules. `isLeading` is kept for the live highlight.
  * @param questions - Views from `buildVoteResultsQuestions`
  * @param outcomes - Outcomes from {@link buildMajorityQuestionOutcomes}
@@ -153,7 +153,7 @@ function noWinnerReason(outcome: VoteMajorityQuestionOutcome): string {
 }
 
 /**
- * The verdict sentence for a closed Majority question (#6303). It names its base, because the result bars show percentages
+ * The verdict sentence for a closed Majority question (#6392). It names its base, because the result bars show percentages
  * of all responses while the threshold counts only the votes cast for an option.
  * @param outcome - An outcome from {@link buildMajorityQuestionOutcomes}
  * @returns e.g. "A won with 4 votes (67% of votes cast for an option), meeting the 50% threshold."
@@ -171,7 +171,7 @@ export function describeMajorityOutcome(outcome: VoteMajorityQuestionOutcome): s
 }
 
 /**
- * Builds the vote detail Overview outcome for a closed Majority question (#6303)
+ * Builds the vote detail Overview outcome for a closed Majority question (#6392)
  * @description Same `VoteOverviewOutcome` the ranked methods use: Winner, Tied or No winner, how it was decided, and the other
  * options by votes (competition rank), capped to `VOTE_OVERVIEW_STANDINGS_LIMIT`.
  * @param question - The question's view from `buildVoteResultsQuestions`

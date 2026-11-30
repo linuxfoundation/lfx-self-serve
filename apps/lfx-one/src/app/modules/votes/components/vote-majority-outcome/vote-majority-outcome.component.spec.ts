@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { VoteMajorityOutcomeComponent } from './vote-majority-outcome.component';
 
-describe('VoteMajorityOutcomeComponent (#6303)', () => {
+describe('VoteMajorityOutcomeComponent (#6392)', () => {
   let fixture: ComponentFixture<VoteMajorityOutcomeComponent>;
 
   const banner = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="vote-majority-outcome-q1"]');

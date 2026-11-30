@@ -101,6 +101,7 @@
                           [icon]="resultsStatusTag().icon"
                           data-testid="vote-detail-overview-results-status" />
                       </div>
+                      <ng-container [ngTemplateOutlet]="majorityQuorumCard" />
                       <ng-container [ngTemplateOutlet]="overviewResultsSummary" />
                       <div class="flex justify-end border-t border-gray-100 pt-3">
                         <lfx-button
@@ -172,14 +173,7 @@
                           [abstainedHeld]="resultsHeld()"
                           testId="vote-detail-participation" />
                       }
-                      <!-- Majority rules and turnout against the quorum (#6303); held secret-ballot totals show the rules only. -->
-                      @if (isMajorityPoll() && hasLoadedResults()) {
-                        <lfx-vote-majority-quorum
-                          [status]="majorityQuorum()"
-                          [rules]="majorityRules()"
-                          [variant]="showMajorityVerdict() ? 'final' : 'live'"
-                          [held]="resultsHeld()" />
-                      }
+                      <ng-container [ngTemplateOutlet]="majorityQuorumCard" />
                       <ng-container [ngTemplateOutlet]="resultsBody" />
                     </div>
                   </lfx-card>
@@ -372,6 +366,17 @@
             <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" />
           }
         }
+      }
+    </ng-template>
+
+    <!-- Majority rules and turnout against the quorum, on the Overview and Results tabs (#6392); held secret-ballot totals show the rules only. -->
+    <ng-template #majorityQuorumCard>
+      @if (isMajorityPoll() && hasLoadedResults()) {
+        <lfx-vote-majority-quorum
+          [status]="majorityQuorum()"
+          [rules]="majorityRules()"
+          [variant]="showMajorityVerdict() ? 'final' : 'live'"
+          [held]="resultsHeld()" />
       }
     </ng-template>
 

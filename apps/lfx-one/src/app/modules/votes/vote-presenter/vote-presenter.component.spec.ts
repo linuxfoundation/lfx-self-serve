@@ -155,7 +155,7 @@ describe('VotePresenterComponent', () => {
     }
   );
 
-  describe('Majority (#6303)', () => {
+  describe('Majority (#6392)', () => {
     /** 10 invited, 7 cast (1 abstained): Approve=4, Reject=2 → Approve holds 67% of the votes cast for an option. */
     const majorityResults = (approve = 4, reject = 2, cast = 7, questionIds = ['q1']): VoteResultsResponse =>
       ({

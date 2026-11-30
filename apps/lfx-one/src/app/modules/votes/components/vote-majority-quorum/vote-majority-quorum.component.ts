@@ -6,7 +6,7 @@ import { VoteMajorityQuorumStatus, VoteMajorityRules } from '@lfx-one/shared/int
 import { formatMajorityRule } from '@lfx-one/shared/utils';
 
 /**
- * A Majority vote's rules and turnout against its quorum (#6303). `live` (an open vote, or final totals still pending) says
+ * A Majority vote's rules and turnout against its quorum (#6392). `live` (an open vote, or final totals still pending) says
  * whether turnout has reached the quorum so far; `final` says whether the vote met it. `held` (secret-ballot totals not yet
  * released) shows the rules only. Never declares a winner — the per-question verdict is `lfx-vote-majority-outcome`.
  */

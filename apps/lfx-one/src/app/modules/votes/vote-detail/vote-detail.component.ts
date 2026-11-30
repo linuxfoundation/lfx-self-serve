@@ -335,7 +335,7 @@ export class VoteDetailComponent {
   protected readonly isVoteClosed: Signal<boolean> = this.initIsVoteClosed();
   /** Overview results tag — a draft reads "Not open yet", never "Voting in progress"; final results read as complete (#6124). */
   protected readonly resultsStatusTag: Signal<{ value: string; severity: 'success' | 'secondary'; icon?: string }> = this.initResultsStatusTag();
-  /** Majority votes (#6303) are judged here against their quorum and winning threshold, because upstream computes no winner. */
+  /** Majority votes (#6392) are judged here against their quorum and winning threshold, because upstream computes no winner. */
   protected readonly isMajorityPoll: Signal<boolean> = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
   protected readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
   protected readonly majorityQuorum: Signal<VoteMajorityQuorumStatus> = computed(() => computeMajorityQuorumStatus(this.voteResults(), this.majorityRules()));
@@ -391,7 +391,7 @@ export class VoteDetailComponent {
       this.isMajorityPoll() ? this.showMajorityVerdict() : this.isVoteClosed()
     )
   );
-  /** Final ranked outcomes for the Overview results card by question id (#6124); empty until the vote has ended with final results. */
+  /** Final ranked (#6124) or multi-question Majority (#6392) outcomes for the Overview results card by question id; empty until the vote has ended with final results. */
   protected readonly overviewOutcomes: Signal<Map<string, VoteOverviewOutcome>> = this.initOverviewOutcomes();
   /** The lone generic question that renders as bars on the Overview results card; null for ranked and multi-question votes (#4769). */
   protected readonly overviewQuestion: Signal<VoteResultsQuestion | null> = computed(() => {
@@ -893,11 +893,13 @@ export class VoteDetailComponent {
     });
   }
 
-  /** Condorcet IRV reads the same view as its Results tab (#5969); IRV and Meek STV read the ranked views; Majority reads its verdict (#6303). */
+  /** Condorcet IRV reads the same view as its Results tab (#5969); IRV and Meek STV read the ranked views; Majority reads its verdict (#6392). */
   private initOverviewOutcomes(): Signal<Map<string, VoteOverviewOutcome>> {
     return computed(() => {
       const outcomes = new Map<string, VoteOverviewOutcome>();
       if (this.showMajorityVerdict()) {
+        // A one-question Majority vote shows its verdict under the bars, so it keeps the bar layout and the Abstain bar row.
+        if (this.overviewQuestion()) return outcomes;
         for (const question of this.questionsWithResults()) {
           const outcome = this.majorityOutcomes().get(question.questionId);
           if (outcome) outcomes.set(question.questionId, buildMajorityOverviewOutcome(question, outcome));
