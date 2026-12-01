@@ -6373,12 +6373,7 @@ describe('CampaignServiceClient google ads insight reads', () => {
   const audienceResult = { window: 'last_30_days', buckets: [], bucket_count: 0 };
 
   describe('HubSpot UTM transport', () => {
-    // These two are the ONE place in this service where argument POSITION carries meaning that
-    // typechecking cannot: `q` must be the fifth argument (query) and `{ name }` the sixth
-    // (body). A swap compiles cleanly, and the controller specs mock this layer -- so a POST
-    // carrying its payload in the query position would send no body at all and reach upstream
-    // as a request naming no campaign, with nothing failing until a live call.
-    it('adds the campaigns a broad search finds that name the event, so KubeCon-EU-2027 is offered (#6505)', async () => {
+    it('adds the campaigns a broad search finds that name the event, as related campaigns (#6505)', async () => {
       const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' };
       proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) =>
         query.q === 'Kubecon'
@@ -6389,24 +6384,30 @@ describe('CampaignServiceClient google ads insight reads', () => {
           : { campaigns: [europe2028], capped: false }
       );
 
-      const result = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
 
-      expect(result.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028', 'KubeCon-EU-2027']);
-      // The broad search's own `capped` does not decide whether absence is proven.
-      expect(result.capped).toBe(false);
+      // The event search's answer comes back as it was; the broad search only adds related campaigns.
+      expect(payload).toEqual({ campaigns: [europe2028], capped: false });
+      expect(related.map((c) => c.name)).toEqual(['KubeCon-EU-2027']);
     });
 
-    it('keeps the event search answer when the broad search fails', async () => {
+    it('returns the event search answer and no related campaigns when the broad search fails', async () => {
       proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) => {
         if (query.q === 'Kubecon') throw new Error('campaign-service unavailable');
         return { campaigns: [{ id: '1', name: 'Kubecon Cloudnativecon Europe 2028' }], capped: false };
       });
 
-      const result = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
 
-      expect(result.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
+      expect(payload.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
+      expect(related).toEqual([]);
     });
 
+    // These two are the ONE place in this service where argument POSITION carries meaning that
+    // typechecking cannot: `q` must be the fifth argument (query) and `{ name }` the sixth
+    // (body). A swap compiles cleanly, and the controller specs mock this layer -- so a POST
+    // carrying its payload in the query position would send no body at all and reach upstream
+    // as a request naming no campaign, with nothing failing until a live call.
     it('sends the search term as a QUERY parameter, not a body', async () => {
       proxyRequest.mockResolvedValue({ campaigns: [] });
 

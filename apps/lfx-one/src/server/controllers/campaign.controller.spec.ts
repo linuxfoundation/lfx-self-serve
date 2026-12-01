@@ -78,6 +78,7 @@ const {
   legacyKeywordActions,
   svcGetAudience,
   svcSearchHsCampaigns,
+  svcRelatedHsCampaigns,
   svcCreateHsCampaign,
   svcCreateSendWorkflow,
   legacyLookupUtm,
@@ -121,6 +122,7 @@ const {
   legacyKeywordActions: vi.fn(),
   svcGetAudience: vi.fn(),
   svcSearchHsCampaigns: vi.fn(),
+  svcRelatedHsCampaigns: vi.fn(() => []),
   svcCreateHsCampaign: vi.fn(),
   svcCreateSendWorkflow: vi.fn(),
   legacyLookupUtm: vi.fn(),
@@ -164,11 +166,15 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public applyKeywordActions = svcApplyKeywordActions;
       public getGoogleAdsAudience = svcGetAudience;
       public searchHubSpotCampaigns = svcSearchHsCampaigns;
-      // The lookup's own entry point; the broad search it adds is covered in campaign-service.service.spec.ts.
-      public searchHubSpotCampaignsForEvent = svcSearchHsCampaigns;
       public createHubSpotCampaign = svcCreateHsCampaign;
       public createSendWorkflow = svcCreateSendWorkflow;
       public getLinkedInAdsCreateAccount = svcGetLinkedInCreateAccount;
+      // The lookup's own entry point: the event search's answer, with the related campaigns the
+      // broad search adds (covered in campaign-service.service.spec.ts) from `svcRelatedHsCampaigns`.
+      public searchHubSpotCampaignsForEvent = async (...args: unknown[]) => ({
+        payload: await svcSearchHsCampaigns(...args),
+        related: svcRelatedHsCampaigns(),
+      });
     },
   };
 });
@@ -12788,6 +12794,20 @@ describe('CampaignController HubSpot UTM', () => {
       // doubling the upstream cost and keeping the legacy path live.
       expect(legacyLookupUtm).not.toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it('adds the related campaigns to the choices without changing the answer (#6505)', async () => {
+      isServerFeatureEnabled.mockImplementation(onlyUtm);
+      svcSearchHsCampaigns.mockResolvedValueOnce({ campaigns: [], capped: false });
+      svcRelatedHsCampaigns.mockReturnValueOnce([{ id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }]);
+
+      await controller.lookupHubSpotUtm(utmReq({ project: 'tlf', event_name: 'Kubecon Cloudnativecon Europe' }), res, next);
+
+      const body = vi.mocked(res.json).mock.calls[0][0] as { found: boolean; inconclusive: boolean; all_matches: { name: string }[] };
+      expect(body.all_matches.map((m) => m.name)).toEqual(['KubeCon-EU-2027']);
+      // A complete, empty event search still offers Create.
+      expect(body.found).toBe(false);
+      expect(body.inconclusive).toBe(false);
     });
 
     it('forwards the client capability flag to the mapper, and withholds without it', async () => {

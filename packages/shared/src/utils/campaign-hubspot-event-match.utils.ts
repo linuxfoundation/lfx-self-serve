@@ -46,9 +46,9 @@ export function hubspotEventSearchTerm(eventName: string): string | null {
  * name, regions abbreviated and the year aside, is a word of the event's name; there are at least two
  * such words, one of them four characters or more; and when the event carries a year, the campaign
  * carries the same one. So `KubeCon-EU-2027` names "KubeCon + CloudNativeCon Europe 2027", while
- * `KubeCon-NA-2026`, "KubeCon 2025 social" and a generic parent such as `KubeCon` do not. A match
- * withholds Create in favour of the listed campaign, so a name that could stand for a whole series
- * must not match.
+ * `KubeCon-NA-2026`, "KubeCon 2025 social" and a generic parent such as `KubeCon` do not. An event
+ * name with no year, as the registration URL's slug usually is, matches every edition, so the
+ * operator sees each and picks.
  */
 export function hubspotNameMatchesEvent(campaignName: string, eventName: string): boolean {
   const eventYear = hubspotNameYear(eventName);
@@ -59,18 +59,37 @@ export function hubspotNameMatchesEvent(campaignName: string, eventName: string)
 }
 
 /**
- * The event search's campaigns, then each campaign the broad search found that names the event and
- * the event search did not (#6505). The broad search alone would list every KubeCon campaign ever run,
- * so only the ones {@link hubspotNameMatchesEvent} accepts are added. A row with no string id or name
- * is left out of the broad rows; the event search's rows are kept as they came.
+ * The campaigns the broad search found that name the event and the event search did not return
+ * (#6505), each once. The broad search alone would list every KubeCon campaign ever run, so only the
+ * ones {@link hubspotNameMatchesEvent} accepts are kept. A row with no string id or name is left out.
  */
-export function withEventNamedCampaigns<T extends { id: unknown; name: unknown }>(eventRows: readonly T[], broadRows: readonly T[], eventName: string): T[] {
+export function relatedEventCampaigns<T extends { id: unknown; name: unknown }>(eventRows: readonly T[], broadRows: readonly T[], eventName: string): T[] {
   const seen = new Set(eventRows.map((row) => row?.id));
-  const added: T[] = [];
+  const related: T[] = [];
   for (const row of broadRows) {
     if (typeof row?.id !== 'string' || typeof row.name !== 'string' || seen.has(row.id) || !hubspotNameMatchesEvent(row.name, eventName)) continue;
     seen.add(row.id);
-    added.push(row);
+    related.push(row);
   }
-  return [...eventRows, ...added];
+  return related;
+}
+
+/**
+ * The lookup's answer with each related campaign added to its choices (#6505): one that has a UTM
+ * token and is not listed yet. Only the choices change. Whether a campaign was found, whether the
+ * search was complete, and with them whether Create is offered, stay the event search's, so a past
+ * edition matched by a year-less event name never holds back creating this edition's campaign.
+ */
+export function withRelatedMatches<R extends { all_matches: { name: string; hs_utm: string }[] }>(
+  result: R,
+  related: readonly { name: string; utm?: string }[]
+): R {
+  const listed = new Set(result.all_matches.map((match) => match.name));
+  const added: { name: string; hs_utm: string }[] = [];
+  for (const campaign of related) {
+    if (!campaign.utm || listed.has(campaign.name)) continue;
+    listed.add(campaign.name);
+    added.push({ name: campaign.name, hs_utm: campaign.utm });
+  }
+  return added.length === 0 ? result : { ...result, all_matches: [...result.all_matches, ...added] };
 }

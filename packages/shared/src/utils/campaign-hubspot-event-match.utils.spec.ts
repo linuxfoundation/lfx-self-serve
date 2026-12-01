@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { hubspotEventSearchTerm, hubspotNameMatchesEvent, hubspotNameYear, withEventNamedCampaigns } from './campaign-hubspot-event-match.utils';
+import {
+  hubspotEventSearchTerm,
+  hubspotNameMatchesEvent,
+  hubspotNameYear,
+  relatedEventCampaigns,
+  withRelatedMatches,
+} from './campaign-hubspot-event-match.utils';
 
 describe('hubspotNameMatchesEvent', () => {
   it.each([
@@ -47,14 +53,14 @@ describe('hubspotNameYear', () => {
   });
 });
 
-describe('withEventNamedCampaigns', () => {
+describe('relatedEventCampaigns', () => {
   const event = 'Kubecon Cloudnativecon Europe';
   const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028' };
 
-  it('adds the broad rows that name the event, once each, after the event rows', () => {
+  it('keeps the broad rows that name the event and the event search missed, once each', () => {
     const eu2027 = { id: '2', name: 'KubeCon-EU-2027' };
     const broad = [europe2028, eu2027, eu2027, { id: '3', name: 'KubeCon-NA-2026' }, { id: '4', name: 'KubeCon 2025 social' }];
-    expect(withEventNamedCampaigns([europe2028], broad, event).map((row) => row.id)).toEqual(['1', '2']);
+    expect(relatedEventCampaigns([europe2028], broad, event).map((row) => row.id)).toEqual(['2']);
   });
 
   it('leaves out a broad row with no string id or name', () => {
@@ -62,6 +68,26 @@ describe('withEventNamedCampaigns', () => {
       { id: 5, name: 'KubeCon-EU-2027' },
       { id: '6', name: null },
     ];
-    expect(withEventNamedCampaigns<{ id: unknown; name: unknown }>([], broad, event)).toEqual([]);
+    expect(relatedEventCampaigns<{ id: unknown; name: unknown }>([], broad, event)).toEqual([]);
+  });
+});
+
+describe('withRelatedMatches', () => {
+  const result = { found: false, inconclusive: false, all_matches: [{ name: 'Kubecon Cloudnativecon Europe 2028', hs_utm: 'eu-2028' }] };
+
+  it('adds each tokened related campaign not yet listed, and changes nothing else', () => {
+    const related = [{ name: 'KubeCon-EU-2027', utm: 'eu-2027' }, { name: 'KubeCon-EU-2026' }, { name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' }];
+    expect(withRelatedMatches(result, related)).toEqual({
+      found: false,
+      inconclusive: false,
+      all_matches: [
+        { name: 'Kubecon Cloudnativecon Europe 2028', hs_utm: 'eu-2028' },
+        { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+      ],
+    });
+  });
+
+  it('returns the answer itself when there is nothing to add', () => {
+    expect(withRelatedMatches(result, [])).toBe(result);
   });
 });
