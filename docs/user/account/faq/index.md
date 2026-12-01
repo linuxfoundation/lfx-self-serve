@@ -5,7 +5,7 @@ audience: [all]
 product_area: Account
 tags:
   [account, faq, api, mcp, settings, sidebar, theme, affiliations, cla, easycla, transactions, billing, privacy, contributions, github, lfid, merge-accounts]
-last_updated: 2026-11-20
+last_updated: 2026-12-01
 intercom_collection: Account
 ---
 
@@ -125,7 +125,7 @@ You can download a signed **ICLA** (Individual CLA) — open the **⋮** menu on
 
 ## How do I ask my employer's CLA manager to approve or remove my CCLA coverage?
 
-Open the **⋮** menu on the CCLA-covered row and choose **Request approval** (when you are no longer on the Approved List) or **Request Removal**. Select which CLA managers to notify, optionally add a message, and select **Send**. The request only notifies them — a manager makes the actual change in the Corporate CLA Console. See [How do I ask my CLA manager to approve or remove my CCLA coverage?](../my-clas/#how-do-i-ask-my-cla-manager-to-approve-or-remove-my-ccla-coverage).
+Open the **⋮** menu on the CCLA-covered row and choose **Request approval** (when you are no longer on the Approved List) or **Request Removal**. Select which CLA managers to notify, optionally add a message, and select **Send**. The request only notifies them — a manager makes the actual change on the company's [EasyCLA](../../company/easycla/) page in the Company lens. See [How do I ask my CLA manager to approve or remove my CCLA coverage?](../my-clas/#how-do-i-ask-my-cla-manager-to-approve-or-remove-my-ccla-coverage).
 
 ## What purchases appear in my transaction history?
 

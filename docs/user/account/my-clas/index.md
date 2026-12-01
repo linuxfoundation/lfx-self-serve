@@ -4,7 +4,7 @@ description: View your signed Individual CLAs and your Corporate CLA coverage in
 audience: [all]
 product_area: Account
 tags: [account, cla, easycla, icla, ccla, identities, signing]
-last_updated: 2026-11-11
+last_updated: 2026-12-01
 intercom_collection: Account
 ---
 
@@ -12,7 +12,7 @@ These steps apply to any signed-in user on LFX Self Serve.
 
 **CLAs** is a tab under the Profile & Account hub that lists the Contributor License Agreements (CLAs) EasyCLA has on file for you. A CLA is the agreement that covers your contributions to a Linux Foundation project that requires one. The CLAs tab answers: _which agreements have I signed, under which projects am I covered, and does any of them need attention?_
 
-From this tab you can also start signing a new CLA, and ask your employer's CLA managers to approve or remove your Corporate CLA coverage. Neither is completed here, but the two end differently: signing hands you off to the EasyCLA Contributor Console, while a manager request is submitted from this tab and a CLA manager then acts on it in the Corporate CLA Console. See [What Self Serve does not do](#what-self-serve-does-not-do).
+From this tab you can also start signing a new CLA, and ask your employer's CLA managers to approve or remove your Corporate CLA coverage. Neither is completed here, but the two end differently: signing hands you off to the EasyCLA Contributor Console, while a manager request is submitted from this tab and a CLA manager then acts on it in the Company lens. See [What Self Serve does not do](#what-self-serve-does-not-do).
 
 For broader EasyCLA concepts (what a CLA is, project and corporate consoles, troubleshooting), see the [EasyCLA documentation](https://docs.linuxfoundation.org/lfx/easycla).
 
@@ -106,7 +106,9 @@ Each row ends with a **⋮** menu listing only the actions available for that ag
 | **Request approval**       | On CCLA coverage that is no longer on your employer's **Approved List**                                                                      |
 | **Request Removal**        | On any CCLA coverage that is not **Revoked**                                                                                                 |
 | **Contact CLA Manager**    | On **Valid** or **Needs attention** CCLA coverage                                                                                            |
-| **Manage in CCLA Console** | On a CCLA row where EasyCLA records you as a CLA manager for that company's Corporate CLA                                                    |
+| **Manage in Company lens** | On a CCLA row where EasyCLA records you as a CLA manager for that company's Corporate CLA                                                    |
+
+**Manage in Company lens** opens that Corporate CLA on your employer's [EasyCLA](../../company/easycla/) page, where CLA managers approve and remove coverage. If Self Serve cannot tell which company holds the agreement, it opens EasyCLA for the company you have selected, or asks you to select one; switch to your employer there.
 
 You will not see a **⋮** on:
 
@@ -157,7 +159,7 @@ How each status on an existing CLA affects the identity step, once that agreemen
 
 ## How do I ask my CLA manager to approve or remove my CCLA coverage?
 
-Three actions, offered only on a row showing your CCLA coverage, reach the CLA managers who hold your employer's Corporate CLA. None of them changes the agreement itself; a manager acts on it in the Corporate CLA Console.
+Three actions, offered only on a row showing your CCLA coverage, reach the CLA managers who hold your employer's Corporate CLA. None of them changes the agreement itself; a manager acts on it in the Company lens, on the company's [EasyCLA](../../company/easycla/) page.
 
 - **Request approval** — offered when your CCLA coverage is no longer on your employer's Approved List. It asks the managers to approve you again.
 - **Request Removal** — offered on any CCLA coverage that is not Revoked. It asks the managers to remove your coverage, which starts the process of invalidating it on your behalf.
@@ -208,7 +210,7 @@ No for CCLA coverage. It's under your company's Corporate CLA (CCLA), so there i
 The CLAs tab shows your agreements and starts requests about them. It never:
 
 - **Runs the signing ceremony.** The agreement is presented and signed in the EasyCLA Contributor Console. Self Serve only hands you off to it.
-- **Approves, invalidates, or revokes an agreement.** Those changes are made by a CLA manager in the Corporate CLA Console, by a project maintainer, or by EasyCLA's own screening — never by this tab, including when you use **Request Removal**.
+- **Approves, invalidates, or revokes an agreement.** Those changes are made by a CLA manager in the Company lens, by a project maintainer, or by EasyCLA's own screening — never by this tab, including when you use **Request Removal**.
 - **Edits your employer's Approved List.**
 
 ## Related
@@ -217,4 +219,5 @@ The CLAs tab shows your agreements and starts requests about them. It never:
 - [Account FAQ](../faq/) — short answers to common account questions, including CLAs
 - [Identities](../identities/) — link the Email and GitHub accounts your CLAs are matched against; connected GitLab accounts are matched too
 - [Edit your profile](../../profile/edit-profile/) — name, photo, About Me, primary email, and location
+- [EasyCLA in the Company lens](../../company/easycla/) — where a CLA manager manages a company's Corporate CLAs
 - [EasyCLA documentation](https://docs.linuxfoundation.org/lfx/easycla) — CLA concepts, consoles, and troubleshooting outside Self Serve
