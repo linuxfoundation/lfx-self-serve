@@ -126,6 +126,7 @@ import {
   getMentorshipMentorProfileErrors,
   getMentorshipMentorRegisterErrors,
   getMentorshipTermDateErrors,
+  isMentorshipApplicationEndAfterStartMonth,
   isMentorshipTermEnded,
   mentorshipDateOnlyFloor,
   mentorshipDescriptionLength,
@@ -1046,6 +1047,21 @@ describe('getMentorshipEnrollTermDateErrors', () => {
     expect(getMentorshipEnrollTermDateErrors({ ...term, applicationEndDate: '2099-02-01' })).toEqual({
       applicationEndDate: 'Application end date must be on or after the application start date.',
     });
+  });
+});
+
+describe('isMentorshipApplicationEndAfterStartMonth', () => {
+  it.each([
+    ['2099-09-01', '2099-08-15', false],
+    ['2099-09-01', '2099-09-30', false],
+    ['2099-09-01', '2099-10-01', true],
+    ['2099-09-01', '2099-12-31', true],
+    ['2100-02-01', '2100-02-28', false],
+    ['2100-02-01', '2100-03-01', true],
+    ['', '2099-10-01', false],
+    ['2099-09-01', '', false],
+  ])('term starting %s with applications ending %s warns: %s', (startDate, applicationEndDate, expected) => {
+    expect(isMentorshipApplicationEndAfterStartMonth(startDate, applicationEndDate)).toBe(expected);
   });
 });
 
