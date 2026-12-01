@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, inject, input, OnInit, signal, type Signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, OnInit, signal, type Signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CalendarComponent } from '@components/calendar/calendar.component';
 import { FeatureToggleComponent } from '@components/feature-toggle/feature-toggle.component';
@@ -200,6 +200,28 @@ export class ComposerDateScheduleComponent implements OnInit {
 
     return ids.length ? ids.join(' ') : null;
   });
+
+  /**
+   * Re-syncs the derived cadence/timezone/custom-recurrence UI signals when hydration completes
+   * while this section is already mounted (reachable via `MeetingComposerContext.section` routing
+   * straight to `'date-schedule'`).
+   * @description `populateFormWithMeetingData()` patches `startDate`/`recurrenceType` with
+   * `{ emitEvent: false }` (GH-6472), so the `valueChanges` subscriptions in `ngOnInit()` that would
+   * normally refresh these signals never fire for a hydration patch. `formService.meeting()` is set
+   * deliberately LAST, once hydration is fully done, so it's a reliable "re-derive now" signal — and
+   * reading form values directly here (rather than reacting to the suppressed `valueChanges`) means
+   * this does not re-run `handleStartDateChange()`/`updateRecurrenceFormGroup()`, the destructive
+   * recompute GH-6472's fix exists to prevent.
+   */
+  public constructor() {
+    effect(() => {
+      this.formService.meeting();
+      const startDate = this.form().get('startDate')?.value as Date | null;
+      this.cadenceOptions.set(this.buildCadenceOptions(startDate));
+      this.timezoneOptions.set(this.buildTimezoneOptions(startDate ?? new Date()));
+      this.showCustomRecurrence.set(this.form().get('recurrenceType')?.value === 'custom');
+    });
+  }
 
   public ngOnInit(): void {
     const startDate = this.form().get('startDate')?.value as Date | null;

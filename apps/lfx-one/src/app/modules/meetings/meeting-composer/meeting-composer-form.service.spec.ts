@@ -2930,7 +2930,6 @@ describe('MeetingComposerFormService — save payload on an untouched Start date
   });
 });
 
-
 /**
  * Covers LFXV2-3393: upstream now rejects a meeting save with 409 once another write has landed since
  * this open read the meeting (PCC-1672/PCC-1676). The composer must surface that as something the
@@ -3114,18 +3113,19 @@ describe('MeetingComposerFormService — save conflict', () => {
  * origin, 1st Monday) to 2 (the stand-in's week, 2nd Monday). The fix patches the form with
  * `{ emitEvent: false }` during hydration so no reactive subscriber -- in this component or any
  * other -- can react to a value it didn't just type in.
+ *
+ * Both tests below defer the mocked `getMeeting()` response behind a `Subject` and call
+ * `emitMeeting()` only after `initialize()` has run and the real post-initialize form (and any
+ * subscriptions under test) are in place. `initialize()` replaces the form signal's FormGroup
+ * instance (`this.form.set(this.createMeetingFormGroup())`), so subscribing to
+ * `service.form().get(...)` before calling `initialize()` watches a FormGroup that gets discarded
+ * and never receives the hydration patch -- which would make the "no emission" assertion pass
+ * unconditionally, regardless of whether the `{ emitEvent: false }` fix is present.
  */
 describe('MeetingComposerFormService — hydration does not emit valueChanges (GH-6472)', () => {
-  const mountEditing = (meeting: Partial<Meeting>): MeetingComposerFormService => {
-    const getMeeting = vi.fn().mockReturnValue(
-      of({
-        id: 'meeting-1',
-        organizer: true,
-        timezone: 'America/New_York',
-        duration: 30,
-        ...meeting,
-      } as Meeting)
-    );
+  const mountEditing = (meeting: Partial<Meeting>): { service: MeetingComposerFormService; emitMeeting: () => void } => {
+    const meeting$ = new Subject<Meeting>();
+    const getMeeting = vi.fn().mockReturnValue(meeting$);
 
     TestBed.configureTestingModule({
       providers: [
@@ -3144,19 +3144,35 @@ describe('MeetingComposerFormService — hydration does not emit valueChanges (G
       ],
     });
 
-    return TestBed.inject(MeetingComposerFormService);
+    return {
+      service: TestBed.inject(MeetingComposerFormService),
+      emitMeeting: () => {
+        meeting$.next({
+          id: 'meeting-1',
+          organizer: true,
+          timezone: 'America/New_York',
+          duration: 30,
+          ...meeting,
+        } as Meeting);
+        meeting$.complete();
+      },
+    };
   };
 
-  it('never emits startDate or recurrenceType valueChanges while populating an edit form', () => {
-    const service = mountEditing({
+  it('never emits startDate, recurrenceType, or recurrence valueChanges while populating an edit form', () => {
+    const { service, emitMeeting } = mountEditing({
       title: 'Quarterly briefing',
       start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
       next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
       recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
     });
 
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Subscribed on the real, post-initialize FormGroup -- this is what actually proves the guard.
     const startDateEmissions: unknown[] = [];
     const recurrenceTypeEmissions: unknown[] = [];
+    const recurrenceEmissions: unknown[] = [];
     service
       .form()
       .get('startDate')!
@@ -3165,15 +3181,20 @@ describe('MeetingComposerFormService — hydration does not emit valueChanges (G
       .form()
       .get('recurrenceType')!
       .valueChanges.subscribe((value) => recurrenceTypeEmissions.push(value));
+    service
+      .form()
+      .get('recurrence')!
+      .valueChanges.subscribe((value) => recurrenceEmissions.push(value));
 
-    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
 
     expect(startDateEmissions).toEqual([]);
     expect(recurrenceTypeEmissions).toEqual([]);
+    expect(recurrenceEmissions).toEqual([]);
   });
 
   it('hydrates monthly_week from the true origin, not the displayed next-occurrence date', () => {
-    const service = mountEditing({
+    const { service, emitMeeting } = mountEditing({
       title: 'Quarterly briefing',
       start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
       next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
@@ -3181,6 +3202,7 @@ describe('MeetingComposerFormService — hydration does not emit valueChanges (G
     });
 
     service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
 
     expect(service.form().get('recurrence')?.get('monthly_week')?.value).toBe(1);
     expect(service.form().get('recurrence')?.get('monthly_week_day')?.value).toBe(2);

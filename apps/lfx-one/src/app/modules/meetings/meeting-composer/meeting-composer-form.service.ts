@@ -1383,24 +1383,13 @@ export class MeetingComposerFormService {
       );
     }
 
-    // Watch youtube_upload_enabled and enforce title length limit when enabled.
-    // This fires correctly on patchValue during edit-mode hydration because the form initialises
-    // youtube_upload_enabled as false and patchValue flips it to true, triggering valueChanges.
+    // Watch youtube_upload_enabled and enforce title length limit when enabled. Hydration patches
+    // this control with `{ emitEvent: false }` (see populateFormWithMeetingData), so this subscription
+    // never fires for an edit-mode load — populateFormWithMeetingData resyncs the validator directly
+    // after that patch instead of relying on this valueChanges callback.
     const youtubeControl = form.get('youtube_upload_enabled');
     if (youtubeControl) {
-      this.formSubscriptions.add(
-        youtubeControl.valueChanges.subscribe((youtubeEnabled: boolean) => {
-          const titleControl = form.get('title');
-          if (!titleControl) return;
-
-          if (youtubeEnabled) {
-            titleControl.addValidators(this.youtubeMaxLengthValidator);
-          } else {
-            titleControl.removeValidators(this.youtubeMaxLengthValidator);
-          }
-          titleControl.updateValueAndValidity();
-        })
-      );
+      this.formSubscriptions.add(youtubeControl.valueChanges.subscribe((youtubeEnabled: boolean) => this.syncYoutubeTitleValidator(form, youtubeEnabled)));
     }
 
     // Owned here rather than by the Date & Schedule section: the host's `@switch` destroys that
@@ -1462,6 +1451,18 @@ export class MeetingComposerFormService {
         merge(restrictedControl.valueChanges, attendeesTypeControl.valueChanges).subscribe(() => syncShowMeetingAttendeesLock(form, COMPOSER_ATTENDEE_LOCK))
       );
     }
+  }
+
+  private syncYoutubeTitleValidator(form: FormGroup, youtubeEnabled: boolean, options: { emitEvent: boolean } = { emitEvent: true }): void {
+    const titleControl = form.get('title');
+    if (!titleControl) return;
+
+    if (youtubeEnabled) {
+      titleControl.addValidators(this.youtubeMaxLengthValidator);
+    } else {
+      titleControl.removeValidators(this.youtubeMaxLengthValidator);
+    }
+    titleControl.updateValueAndValidity(options);
   }
 
   private syncCustomDurationValidators(form: FormGroup, duration: unknown): void {
@@ -2192,6 +2193,10 @@ export class MeetingComposerFormService {
       },
       { emitEvent: false }
     );
+
+    // The patch above suppresses `youtube_upload_enabled`'s valueChanges, so the title-length
+    // validator wired in wireFormSubscriptions() never (re-)fires for it — resync directly.
+    this.syncYoutubeTitleValidator(form, meeting.youtube_upload_enabled || false, { emitEvent: false });
 
     // The stored groups count as resolved on arrival. Their members were registered when the meeting
     // was saved and are hydrated with the rest of the guest list, so nothing is owed for them — and
