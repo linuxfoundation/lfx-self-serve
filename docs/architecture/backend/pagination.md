@@ -92,7 +92,7 @@ The `page_token` from the query service passes through unchanged.
 nonempty `group` committee name. Other keys and repeated values are rejected. Accepted Group
 names are trimmed before the caller-authorized indexed scan uses `committee_name:<group>`.
 The endpoint returns `{ active_votes, closing_soon, as_of }`. No invitation lookup or project enrichment
-is needed. Search, status, and pagination never affect these totals; foundation scope is the
+is needed. Search, status, Voting Type, and pagination never affect these totals; foundation scope is the
 selected foundation's project UID, not an expansion into descendants.
 
 `GET /api/votes?closing_soon=true` applies the shared active/deadline predicate to the complete
@@ -104,11 +104,13 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 
 `GET /api/votes/status-counts` returns `{ all, active, disabled, ended }` for the votes table's
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
-nonempty `name` search and an optional nonempty `group` committee name. Other keys and repeated
-values are rejected, and accepted values are trimmed. Unlike the summary, the search applies
-here, because each tab count must equal its tab's list total. One caller-authorized scan
-(`failOnPartial: true`) forwards `name` and `committee_name:<group>` upstream, then buckets rows
-with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
+nonempty `name` search, an optional nonempty `group` committee name, and an optional
+`poll_type` that must be exactly one known `PollType` value (#6361). Other keys, repeated values
+and unknown or differently cased voting types are rejected, and accepted name/group values are
+trimmed. Unlike the summary, search and Voting Type apply here, because each tab count must equal
+its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards `name` and
+`committee_name:<group>` upstream, applies the shared `matchesVotePollTypeFilter` locally, then
+buckets rows with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
 
@@ -123,6 +125,15 @@ without a recognized status clause, and the internal upstream-cursor passthrough
 existing behavior. Recognized indexed statuses are canonicalized in returned rows so
 status-dependent actions agree with the normalized predicates; unrecognized values are
 preserved.
+
+A `filters=poll_type:<x>` clause whose nonblank value normalizes (trim, lowercase) to a known
+`PollType` follows the same pattern (#6361): the BFF removes only that clause, drains the
+caller-authorized scan, and matches with the shared `normalizeVotePollType`, which reads a missing,
+null or blank stored `poll_type` as `generic` (Plurality). An exact upstream term would drop those
+legacy rows. Unknown stored methods match no specific type and remain only in unfiltered lists.
+`GET /api/votes/count` drains for a recognized type clause even without a status clause, and
+status and type clauses combine. Blank or unknown `poll_type:` clauses stay ordinary upstream
+terms. Stored methods are never rewritten.
 
 Returned vote-list rows are batch-decorated with effective `vote#writer` access, including committee-derived grants. Only the returned slice is checked; failed access checks default to `writer: false`. The reminder menu uses this per-row field, not the active project's writer flag. The reminder API independently enforces a strict writer check before reading voter identities.
 

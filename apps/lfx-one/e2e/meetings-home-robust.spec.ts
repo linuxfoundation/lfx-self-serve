@@ -8,7 +8,7 @@
 import { expect, Locator, test } from '@playwright/test';
 
 import { MEETINGS_HOME_TITLES as TITLES } from './fixtures/mock-data';
-import { gotoMeetingsHome, homeRow, homeRows, MEETINGS_HOME_TEST_OPTIONS, rightColumn } from './helpers/meetings-home.helper';
+import { gotoMeetingsHome, homeRow, homeRows, MEETINGS_HOME_TEST_OPTIONS, openMeetingsSearch, rightColumn } from './helpers/meetings-home.helper';
 
 async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   await expect(locator).toBeVisible();
@@ -45,7 +45,9 @@ test.describe('Meetings home page - Robust Tests', () => {
       await expect(page.getByTestId('ui-tab-count-past')).toHaveText('2');
       await expect(page.getByTestId('meetings-redesign-list-past')).toBeHidden();
 
-      await expect(page.getByTestId('meetings-redesign-search').getByRole('searchbox')).toBeVisible();
+      // Search starts as a button and opens into its field.
+      await expect(page.getByTestId('meetings-redesign-search-button').getByRole('button', { name: 'Search meetings' })).toBeVisible();
+      await expect(await openMeetingsSearch(page)).toBeVisible();
       await expect(page.getByTestId('meetings-home-filters-button').getByRole('button')).toHaveAttribute('aria-haspopup', 'dialog');
 
       const rail = rightColumn(page);
@@ -95,7 +97,7 @@ test.describe('Meetings home page - Robust Tests', () => {
   });
 
   test.describe('Overlays', () => {
-    test('Filters popover has every Upcoming control and a disabled Apply until the draft changes', async ({ page }) => {
+    test('Filters popover has every Upcoming control and no footer until a filter is applied', async ({ page }) => {
       await gotoMeetingsHome(page);
 
       await page.getByTestId('meetings-home-filters-button').click();
@@ -104,8 +106,7 @@ test.describe('Meetings home page - Robust Tests', () => {
         await expect(panel.getByTestId(`meetings-home-filters-${id}`)).toBeVisible();
       }
       await expect(panel.getByRole('switch')).toHaveCount(2);
-      await expect(panel.getByTestId('meetings-home-filters-apply').getByRole('button')).toBeDisabled();
-      await expect(panel.getByTestId('meetings-home-filters-reset')).toHaveCount(0);
+      await expect(panel.getByTestId('meetings-home-filters-footer')).toHaveCount(0);
     });
 
     test('Past Filters popover has only Project and Meeting type', async ({ page }) => {
@@ -172,6 +173,7 @@ test.describe('Meetings home page - Robust Tests', () => {
       await expect(page.getByTestId('meetings-home-empty-upcoming')).toBeVisible();
       await expect(page.getByTestId('meetings-home-list')).toHaveCount(0);
       await expect(page.getByTestId('meetings-redesign-search')).toHaveCount(0);
+      await expect(page.getByTestId('meetings-redesign-search-button')).toHaveCount(0);
       await expect(page.getByTestId('meetings-home-filters-button')).toHaveCount(0);
       await expect(rightColumn(page).getByTestId('meetings-home-next-card-empty')).toBeVisible();
     });
@@ -179,7 +181,7 @@ test.describe('Meetings home page - Robust Tests', () => {
     test('no results state carries the reset action', async ({ page }) => {
       await gotoMeetingsHome(page);
 
-      await page.getByTestId('meetings-redesign-search').getByRole('searchbox').fill('zzz-no-such-meeting');
+      await (await openMeetingsSearch(page)).fill('zzz-no-such-meeting');
       await expect(page.getByTestId('meetings-home-no-results')).toBeVisible();
       await expect(page.getByTestId('meetings-home-no-results-reset').getByRole('button')).toBeEnabled();
       await expect(page.getByTestId('meetings-home-list')).toHaveCount(0);
@@ -194,9 +196,10 @@ test.describe('Meetings home page - Robust Tests', () => {
       test('the tabs, search and Filters share one line without overflowing', async ({ page, isMobile }) => {
         test.skip(isMobile, 'A touch device docks the navbar open; covered by the touch tablet case');
         await gotoMeetingsHome(page);
+        await openMeetingsSearch(page);
 
         const bar = page.getByTestId('meetings-redesign-tabs-bar');
-        const tabs = await box(page.getByTestId('meetings-redesign-tabs'));
+        const tabs = await box(page.getByTestId('meetings-redesign-tabs').getByRole('tablist'));
         const search = await box(page.getByTestId('meetings-redesign-search'));
         const filters = await box(page.getByTestId('meetings-home-filters-button'));
         expect(search.y).toBeLessThan(tabs.y + tabs.height);
@@ -214,9 +217,10 @@ test.describe('Meetings home page - Robust Tests', () => {
 
     test('the navbar stays docked, so search and Filters wrap under the tabs inside the bar', async ({ page }) => {
       await gotoMeetingsHome(page);
+      await openMeetingsSearch(page);
 
       const bar = await box(page.getByTestId('meetings-redesign-tabs-bar'));
-      const tabs = await box(page.getByTestId('meetings-redesign-tabs'));
+      const tabs = await box(page.getByTestId('meetings-redesign-tabs').getByRole('tablist'));
       const search = await box(page.getByTestId('meetings-redesign-search'));
       const filters = await box(page.getByTestId('meetings-home-filters-button'));
       expect(search.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
@@ -296,6 +300,7 @@ test.describe('Meetings home page - Robust Tests', () => {
       const last = await box(page.getByTestId('meetings-redesign-folded-last-meeting'));
       expect(last.y).toBeGreaterThanOrEqual(next.y + next.height);
 
+      await openMeetingsSearch(page);
       const search = await box(page.getByTestId('meetings-redesign-search'));
       expect((await box(page.getByTestId('meetings-home-filters-button'))).y).toBeGreaterThanOrEqual(search.y + search.height);
       expect(Math.abs(search.width - (await box(page.getByTestId('meetings-redesign-tabs-bar'))).width)).toBeLessThanOrEqual(1);

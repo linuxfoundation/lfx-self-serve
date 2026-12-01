@@ -26,6 +26,7 @@ import {
   FAQ_INTAKE,
   ICP_INTAKE,
   LINKEDIN_POST_INTAKE,
+  AEO_GEO_INTAKE,
   MEMBER_360_API,
   LINKEDIN_SOURCE_MAX_WORDS,
 } from '@lfx-one/shared/constants';
@@ -50,8 +51,11 @@ import {
   ObjectStoreListEntry,
   MktgActiveRunStartOptions,
   MktgMember360QuestionsClaim,
+  MktgRunNotFailedConflict,
+  MktgRunSlot,
+  MktgRunSlotMarker,
 } from '@lfx-one/shared/interfaces';
-import { MKTG_RUN_ACTIVE, MKTG_RUN_ANSWERED, MKTG_RUN_CLOSED } from '@lfx-one/shared/constants/mktg-run.constants';
+import { MKTG_RUN_ACTIVE, MKTG_RUN_ANSWERED, MKTG_RUN_CLOSED, MKTG_RUN_NOT_FAILED } from '@lfx-one/shared/constants/mktg-run.constants';
 import { createMember360Redactor } from '@lfx-one/shared/server';
 import { isMktgRunPendingQuestions, mktgRunClaimAnswers } from '@lfx-one/shared/utils/mktg-document-store.utils';
 import {
@@ -66,6 +70,8 @@ import {
   mktgRunRenewAt,
   normalizeLinkedinShareAnswers,
   isMktgRunFailureReason,
+  isMktgDisplayName,
+  mktgRunNotFailedNotice,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
@@ -80,7 +86,10 @@ import {
 } from '../errors';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { buildMktgRunDocumentId } from '../utils/mktg-document-store.util';
+import { guildSessionDispatch, noteGuildSessionDispatch } from '../utils/mktg-guild-dispatch.util';
+import { redraftWasNotAccepted } from '../utils/mktg-redraft-start.util';
 import { classifyTransientStorageError } from '../utils/transient-storage-error.util';
+import { AeoGeoService } from './aeo-geo.service';
 import { LinkedinPostService } from './linkedin-post.service';
 import { Member360Service } from './member-360.service';
 import { BrandKitService } from './brand-kit.service';
@@ -95,6 +104,7 @@ import { ProjectService } from './project.service';
 import { MktgDocumentRedraftContextService } from './mktg-document-redraft-context.service';
 import { MktgDocumentCommentsService } from './mktg-document-comments.service';
 import { MktgDocumentAuthorService } from './mktg-document-author.service';
+import { MktgRunSlotService } from './mktg-run-slot.service';
 
 /** Private session-keyed starts and question turns; answer/state transitions use conditional object versions. */
 export class MktgDocumentRunService {
@@ -112,6 +122,7 @@ export class MktgDocumentRunService {
   private readonly redrafts = new MktgDocumentRedraftContextService();
   private readonly comments = new MktgDocumentCommentsService();
   private readonly authors = new MktgDocumentAuthorService();
+  private readonly slots = new MktgRunSlotService();
 
   public async resolveProject(req: Request, raw: unknown): Promise<string> {
     const uid = typeof raw === 'string' ? raw.trim() : '';
@@ -165,23 +176,58 @@ export class MktgDocumentRunService {
     await this.assertSingleActiveRun(req, project, type.agentKey, { continuingRunId: runId });
   }
 
-  /** Controllers call this before creating any Guild session, not after its accepted ACK. */
-  public async assertSingleActiveCatalogRun(req: Request, project: string, agentId: string, discard?: unknown): Promise<void> {
+  /** Controllers create the Guild session and record its run inside `start`, never before it or after its accepted ACK. */
+  public async withCatalogSlot<T>(req: Request, project: string, agentId: string, discard: unknown, start: () => Promise<T>): Promise<T> {
     const type = this.catalogDocumentType(agentId);
-    if (type) await this.assertSingleActiveRun(req, project, type.agentKey, { discard });
+    return type ? this.withActiveSlot(req, project, type.agentKey, { discard }, start) : start();
   }
 
-  public async assertSingleActiveOneOffRun(req: Request, project: string, agentId: string, discard?: unknown): Promise<void> {
-    await this.assertSingleActiveRun(req, project, this.oneOffType(agentId).agentKey, { discard });
+  public async withOneOffSlot<T>(req: Request, project: string, agentId: string, discard: unknown, start: () => Promise<T>): Promise<T> {
+    return this.withActiveSlot(req, project, this.oneOffType(agentId).agentKey, { discard }, start);
+  }
+
+  /**
+   * One start at a time per slot, and the first wins. The slot is reserved with a conditional write before its runs
+   * are read or anything is sent, so of two simultaneous starts one creates a Guild session and the other gets 409
+   * MKTG_RUN_ACTIVE. `start` creates the session and publishes its run record; the reservation is released once that
+   * record holds the slot. A start that fails before anything is sent, or that Guild refused (`redraftWasNotAccepted`),
+   * releases it at once. A send with no certain outcome (a timeout, a 2xx with no session id, a 5xx), or a session
+   * whose record could not be written, may be a run Guild holds that nobody can follow: the reservation is kept until
+   * it expires.
+   */
+  public async withActiveSlot<T>(
+    req: Request,
+    project: string,
+    agentKey: MktgDocumentAgentKey,
+    options: MktgActiveRunStartOptions,
+    start: () => Promise<T>
+  ): Promise<T> {
+    const held = await this.reserveActiveSlot(req, project, agentKey, options);
+    noteGuildSessionDispatch(req, 'none');
+    let started: T;
+    try {
+      started = await start();
+    } catch (error) {
+      const dispatch = guildSessionDispatch(req);
+      if (dispatch === 'none' || (dispatch === 'sent' && redraftWasNotAccepted(error, false))) {
+        await this.slots.release(req, held);
+      } else {
+        logger.warning(req, 'mktg_run_start', 'Guild may hold a session this start did not record — the slot stays reserved until it expires', {
+          project,
+          agentKey,
+          dispatch,
+          err: error,
+        });
+      }
+      throw error;
+    }
+    await this.slots.release(req, held);
+    return started;
   }
 
   /** A stale discard is another conflict, never permission to close a different run. */
   public async assertSingleActiveRun(req: Request, project: string, agentKey: MktgDocumentAgentKey, options: MktgActiveRunStartOptions = {}): Promise<void> {
-    if (options.discard !== undefined && (typeof options.discard !== 'string' || !MKTG_STARTED_RUN_ID_REGEX.test(options.discard))) {
-      throw ServiceValidationError.forField('discard', 'Select a valid active run to discard.');
-    }
-    const type = MKTG_DOCUMENT_TYPES.find((entry) => entry.agentKey === agentKey);
-    if (!type) throw ServiceValidationError.forField('agentKey', 'No registered document type.');
+    const type = this.slotType(agentKey, options);
     // Unlike the bounded navigation scan, a start must check the whole project listing.
     const entries = await this.discover(req, project, undefined, true);
     const active: MktgStoredStartedRun[] = [];
@@ -250,6 +296,8 @@ export class MktgDocumentRunService {
     }
     if (stored && (stored.record.agentKey !== type.agentKey || stored.record.sessionId !== sessionId || stored.record.creatorSubject !== creatorSubject))
       throw new AuthorizationError('This run does not belong to this requester and project.');
+    // A discarded or replaced run is read no further: a stale tab's poll must not store its late result (409 MKTG_RUN_CLOSED).
+    this.assertNotRetired(stored?.record.state);
     const record: MktgStartedRunRecord = stored?.record ?? {
       schema: MKTG_STARTED_RUN_SCHEMA,
       project,
@@ -273,7 +321,47 @@ export class MktgDocumentRunService {
         logger.warning(req, 'mktg_run_record_result', 'Result returned; tracking may retry on a Documents read', { project, err });
       }
     }
+    // First answer wins: a questions turn this record has claimed is not offered again while Guild still shows it open
+    // (its answers are being delivered, or their delivery failed after the claim, which stands). A second answer would
+    // only be refused (409 MKTG_RUN_ANSWERED), so the creator's poll reads what the record says: the run is writing.
+    if (stored && result.status === 'questions' && !!result.questionsId && result.questionsId === stored.record.answeredQuestionsId) {
+      return { status: 'pending', ...(result.activity && { activity: result.activity }) };
+    }
     return result;
+  }
+
+  /**
+   * A living document's result endpoint stores the document it reads, so the poll of a discarded or replaced run is
+   * refused before anything is read (409 MKTG_RUN_CLOSED), as `ownedOneOffResult` refuses a one-off's: a stale tab
+   * cannot bring that run back as a late revision. Owner proof precedes this check. The record is read in the partition
+   * the poll would store into, the caller's writable project, resolved as the write path resolves it: with none,
+   * nothing is stored and nothing is refused. A session with no record reads as before, and so does a poll whose
+   * record cannot be read for a moment (as `ownedOneOffResult`).
+   */
+  public async assertResultOpen(req: Request, sessionId: string, project?: string): Promise<void> {
+    const uid = project?.trim();
+    if (!uid || !MKTG_ARTIFACT_PARTITION_REGEX.test(uid)) return;
+    let partition: string | null = null;
+    try {
+      const authorized = await this.projects.getProjectById(req, uid, true);
+      if (authorized.writer && MKTG_ARTIFACT_PARTITION_REGEX.test(authorized.uid)) partition = authorized.uid;
+    } catch (err) {
+      logger.warning(req, 'mktg_run_result_open', 'Project unavailable; this result poll is not checked against its run record', { err });
+    }
+    if (!partition) return;
+    let stored: MktgStoredStartedRun | null = null;
+    try {
+      stored = await this.read(req, partition, `${this.prefix(partition)}${this.hash(sessionId)}.json`);
+    } catch (error) {
+      const classification = classifyTransientStorageError(error);
+      if (!classification.transient || error instanceof AuthorizationError || error instanceof ServiceValidationError) throw error;
+      logger.warning(req, 'mktg_run_result_open', 'Tracking read unavailable; this result poll is not checked against its run record', {
+        project: partition,
+        status: classification.status,
+        code: classification.code,
+      });
+    }
+    this.assertNotRetired(stored?.record.state);
   }
 
   /** Dedicated forms submit first; the saved session, not a browser capability, owns completion. */
@@ -284,7 +372,7 @@ export class MktgDocumentRunService {
   /**
    * Retain accepted turn IDs across sequential replay; a full ledger rejects a new turn, never evicts history.
    * Existing-session renewals advance the body and conditionally replace the observed ETag, fencing held
-   * result polls. Initial session admission remains separate from the active-slot reservation follow-up.
+   * result polls. A new session's record is published while its start still holds the slot (`withActiveSlot`).
    */
   public async start(
     req: Request,
@@ -468,12 +556,12 @@ export class MktgDocumentRunService {
             if (isMktgRunTerminal(record.state)) {
               this.remember(entry, mktgRunProgress(record), record);
             }
-            return this.publicProgress(req, record, record.state === 'failed' ? fullReply : undefined, activity);
+            return this.publicProgress(req, record, record.state === 'failed' ? fullReply : undefined, activity, coverage);
           } catch (error) {
             logger.warning(req, 'mktg_run_reconcile', 'One run could not be checked; retaining its last known state', { project, key: entry.key, err: error });
             this.skip(entry, coverage, knownUnfinished);
             if (coverage) coverage.lookupFailed = true;
-            return stored ? this.publicProgress(req, stored.record) : null;
+            return stored ? this.publicProgress(req, stored.record, undefined, undefined, coverage) : null;
           }
         })
       );
@@ -498,9 +586,11 @@ export class MktgDocumentRunService {
       throw ServiceValidationError.forField('refreshRun', 'Refresh must name one run on an explicit detail read.');
     }
     const snapshot: MktgDocumentRunSnapshot = { runs: [...progress.runs], ...(progress.progressUnavailable && { progressUnavailable: true }) };
+    // Selected reads share the list's partial-coverage rule: an unverified questions reader marks the detail unavailable.
+    const coverage: MktgDocumentRunCoverage = { uncheckedCount: 0, retainedRunIds: [] };
     if (refreshRunId) {
       try {
-        const refreshed = await this.refreshFailure(req, project, type.agentKey, documentId, refreshRunId);
+        const refreshed = await this.refreshFailure(req, project, type.agentKey, documentId, refreshRunId, coverage);
         snapshot.runs = snapshot.runs.filter((run) => run.runId !== refreshRunId);
         if (refreshed) snapshot.runs.unshift(refreshed);
       } catch (err) {
@@ -526,7 +616,8 @@ export class MktgDocumentRunService {
           type.agentKey,
           documentId,
           selectedRunId,
-          snapshot.runs.find((run) => run.runId === selectedRunId)
+          snapshot.runs.find((run) => run.runId === selectedRunId),
+          coverage
         );
         snapshot.runs = snapshot.runs.filter((run) => run.runId !== selectedRunId);
         if (selected) {
@@ -547,6 +638,7 @@ export class MktgDocumentRunService {
       }
     }
     const detail = typeof readDetail === 'function' ? await readDetail() : readDetail;
+    if (coverage.lookupFailed) snapshot.progressUnavailable = true;
     if (!detail && !snapshot.runs.length && !poll && !snapshot.progressUnavailable) return null;
     return { ...(detail ?? { project, type, documentId, revisions: [], approvedCurrent: null }), ...snapshot };
   }
@@ -580,7 +672,7 @@ export class MktgDocumentRunService {
               return;
             }
             const stored = await this.read(req, project, key);
-            const row = stored && matchesMktgRunProgress(await this.publicProgress(req, stored.record), agentKey, documentId);
+            const row = stored && matchesMktgRunProgress(await this.publicProgress(req, stored.record, undefined, undefined, coverage), agentKey, documentId);
             if (row && stored) {
               rows.set(id, row);
               staleWindow ||=
@@ -663,14 +755,21 @@ export class MktgDocumentRunService {
   }
 
   /** The Documents transport invokes this once for a selected failed run on detail navigation, never a timer/list read. */
-  public async refreshFailure(req: Request, project: string, agentKey: string, documentId: string, runId: string): Promise<MktgDocumentRunProgress | null> {
+  public async refreshFailure(
+    req: Request,
+    project: string,
+    agentKey: string,
+    documentId: string,
+    runId: string,
+    coverage?: MktgDocumentRunCoverage
+  ): Promise<MktgDocumentRunProgress | null> {
     const stored = await this.selected(req, project, agentKey, documentId, runId);
     if (stored.record.state !== 'failed') {
-      return this.publicProgress(req, stored.record);
+      return this.publicProgress(req, stored.record, undefined, undefined, coverage);
     }
     const result = await this.result(req, stored.record);
     const record = await this.advanceResult(req, stored, result);
-    return this.publicProgress(req, record, result.failureText ?? result.reply);
+    return this.publicProgress(req, record, result.failureText ?? result.reply, undefined, coverage);
   }
 
   /** Server-only creator ACK repair; confirmed absence is uncertain, never permission to create again. */
@@ -706,6 +805,30 @@ export class MktgDocumentRunService {
       });
       await this.mark(req, stored, 'writing', mktgRunRenewAt(stored.record, Date.now()), undefined, stored.record.answeredQuestionsId, 0);
     }
+  }
+
+  /**
+   * Closes a failed run as discarded so it leaves Started runs for everyone; no document or revision is written.
+   * First answer wins: a run someone else closed or retried first is refused with who did it and when.
+   */
+  public async dismiss(req: Request, project: string, agentKey: string, documentId: string, runId: string): Promise<void> {
+    const stored = await this.selected(req, project, agentKey, documentId, runId);
+    if (stored.record.state !== 'failed') {
+      // Already off every list with nobody else to name: no write and no audit.
+      const refused = await this.notFailedConflict(req, stored.record);
+      if (refused) throw refused;
+      return;
+    }
+    await this.settleRedraft(
+      req,
+      stored.record,
+      { status: 'failed', failureText: 'This run was dismissed.' },
+      await this.redrafts.forSession(req, stored.record.sessionId)
+    );
+    const closed = await this.mark(req, stored, 'discarded');
+    // A concurrent retry or another writer's dismiss landed before this write.
+    const lost = await this.notFailedConflict(req, closed);
+    if (lost) throw lost;
   }
 
   /** Caller resolves writer access and validates the creator token; only the returned CAS winner may send. */
@@ -890,6 +1013,49 @@ export class MktgDocumentRunService {
     });
   }
 
+  /**
+   * The answer to a dismiss of a run that is no longer failed, or null when a closed run has nobody else to name (the
+   * caller's own close, a superseded run, a completion with no retry on record). Who and when are resolved only here
+   * and are response-only: the record and the log keep the opaque subject. With nothing on record the details carry
+   * only the opaque run id, and the client re-reads Started runs for the current state.
+   */
+  private async notFailedConflict(req: Request, run: MktgStartedRunRecord): Promise<ConflictError | null> {
+    const viewer = getEffectiveSub(req);
+    const first = this.firstChange(run, viewer);
+    if (!first && isMktgRunClosed(run.state)) return null;
+    const options = { operation: 'mktg_run_dismiss', service: 'object_store' };
+    if (!first) {
+      return new ConflictError('Only a failed run can be dismissed.', MKTG_RUN_NOT_FAILED, {
+        ...options,
+        clientMessage: 'This run is no longer failed. Refresh to see where it stands.',
+        details: { runId: run.runId },
+      });
+    }
+    const changedByViewer = !!first.subject && first.subject === viewer;
+    const name = changedByViewer ? null : await this.displayName(req, first.subject);
+    const conflict: MktgRunNotFailedConflict = {
+      code: MKTG_RUN_NOT_FAILED,
+      runId: run.runId,
+      change: first.change,
+      // Never an identifier in place of a display name: the shared policy the client applies too.
+      changedBy: isMktgDisplayName(name) ? name : null,
+      changedByViewer,
+      changedAt: first.at && Number.isFinite(Date.parse(first.at)) ? first.at : null,
+    };
+    const { code, ...details } = conflict;
+    return new ConflictError('Only a failed run can be dismissed.', code, { ...options, clientMessage: mktgRunNotFailedNotice(conflict), details });
+  }
+
+  /** What is on record about who moved a failed run first: someone else's close, or the latest explicit retry. */
+  private firstChange(run: MktgStartedRunRecord, viewer: string | null): { change: MktgRunNotFailedConflict['change']; subject?: string; at?: string } | null {
+    if (run.state === 'discarded') {
+      return run.closedBySubject && run.closedBySubject !== viewer ? { change: 'closed', subject: run.closedBySubject, at: run.closedAt } : null;
+    }
+    // A newer run replaced a superseded one, and a failed run is still there to dismiss: neither has a first answer to name.
+    if (run.state === 'superseded' || run.state === 'failed' || !run.retriedAt) return null;
+    return { change: 'retried', subject: run.retriedBySubject, at: run.retriedAt };
+  }
+
   private async displayName(req: Request, subject?: string): Promise<string | null> {
     if (!subject) return null;
     const name = (await this.authors.resolveAuthor(req, subject))?.name?.trim();
@@ -901,15 +1067,23 @@ export class MktgDocumentRunService {
     req: Request,
     run: MktgStartedRunRecord,
     reply = run.failureText,
-    activity?: MktgRunActivity[]
+    activity?: MktgRunActivity[],
+    coverage?: MktgDocumentRunCoverage
   ): Promise<MktgDocumentRunProgress | null> {
     let writer = false;
     if (run.state === 'questions' && run.pendingQuestions && MKTG_DOCUMENT_TYPES.some((type) => type.agentKey === run.agentKey && type.kind === 'living')) {
       try {
-        const project = await this.projects.getProjectById(req, run.project, true);
+        // strictWriter: a failed access check reaches the catch below instead of degrading to a false denial.
+        const project = await this.projects.getProjectById(req, run.project, true, false, false, true);
         writer = project.writer === true && project.uid === run.project;
       } catch (err) {
-        logger.warning(req, 'mktg_run_questions_access', 'Questions omitted because writer access could not be verified', { project: run.project, err });
+        // An unverified reader is not a non-writer: the read is partial, so the client keeps the questions it already holds.
+        if (coverage) coverage.lookupFailed = true;
+        logger.warning(req, 'mktg_run_questions_access', 'Questions omitted and progress marked unavailable; writer access could not be verified', {
+          project: run.project,
+          run: run.runId,
+          err,
+        });
       }
     }
     return mktgRunProgress(run, reply, activity, getEffectiveSub(req) ?? undefined, writer);
@@ -1085,6 +1259,8 @@ export class MktgDocumentRunService {
           record.oneOff?.answers,
           record.oneOff?.sourceWords
         );
+      case AEO_GEO_INTAKE.endpoints.result:
+        return new AeoGeoService(attribution).getResult(req, record.sessionId, record.project);
       case `${MEMBER_360_API}/result`: {
         const result = await new Member360Service(attribution).result(req, record.sessionId, record.project);
         return Member360Service.toRunResult(result);
@@ -1110,12 +1286,23 @@ export class MktgDocumentRunService {
     const run = stored.record;
     const closedAt = state === 'discarded' || state === 'superseded' ? new Date().toISOString() : undefined;
     const discardedBySubject = state === 'discarded' ? getEffectiveSub(req) : null;
+    // Discard is open while impersonating, and that close is not the impersonated person's: it keeps its time and records no closer.
+    const closedBySubject = isImpersonating(req) ? null : discardedBySubject;
+    // Only an explicit retry moves a failed run back to writing: its actor and time stay on the record for a later refused dismiss.
+    // Retry is open while impersonating, and that retry is not the impersonated person's: it keeps its time and names nobody.
+    const retried = state === 'writing' && run.state === 'failed';
+    // A failure ends what the retry started: only a retry made after the latest failure stays on record.
+    const kept = state === 'failed' ? undefined : run;
+    const retriedBySubject = retried ? (!isImpersonating(req) && getEffectiveSub(req)) || undefined : kept?.retriedBySubject;
+    const retriedAt = retried ? retryAt : kept?.retriedAt;
     const turn = state === 'questions' ? pendingQuestions : null;
     // State must change the bytes/ETag too: metadata-only replacements can retain an S3 ETag.
     const body = JSON.stringify({
       ...run,
       state,
       retryAt,
+      retriedBySubject,
+      retriedAt,
       answeredQuestionsId: questionsId,
       persistRetries,
       failureText,
@@ -1129,12 +1316,14 @@ export class MktgDocumentRunService {
       {
         state,
         ...(closedAt && { 'closed-at': closedAt }),
-        ...(discardedBySubject && { 'closed-by': discardedBySubject }),
+        ...(closedBySubject && { 'closed-by': closedBySubject }),
         'started-at': run.startedAt,
         'prior-version': String(run.priorVersion),
         'attempt-id': run.attemptId ?? 'initial',
         'attempt-history': (run.acceptedAttemptIds ?? [run.attemptId ?? 'initial']).join(','),
         ...(retryAt && { 'retry-at': retryAt }),
+        ...(retriedBySubject && { 'retried-by': retriedBySubject }),
+        ...(retriedAt && { 'retried-at': retriedAt }),
         ...(revisionId && { 'revision-id': revisionId }),
         ...(run.priorRevisionId && { 'prior-revision-id': run.priorRevisionId }),
         ...(questionsId && { 'answered-questions-id': questionsId }),
@@ -1163,16 +1352,23 @@ export class MktgDocumentRunService {
     if (written && isMktgRunTerminal(state)) {
       logger.info(req, 'mktg_run_mark', 'Recorded terminal run state', { project: run.project, run: run.runId, state });
       if (state === 'discarded') {
-        logger.info(req, 'mktg_run_discard', 'Active run discarded before a new start', {
-          project: run.project,
-          runId: run.runId,
-          documentId: run.documentId,
-          agentKey: run.agentKey,
-          discardedBySubject,
-          creatorSubject: run.creatorSubject ?? null,
-          self: !!discardedBySubject && discardedBySubject === run.creatorSubject,
-          at: closedAt,
-        });
+        // Start discards only target active runs; a failed run is closed only by an explicit dismiss.
+        const dismissed = run.state === 'failed';
+        logger.info(
+          req,
+          dismissed ? 'mktg_run_dismiss_audit' : 'mktg_run_discard',
+          dismissed ? 'Failed run dismissed from Started runs' : 'Active run discarded before a new start',
+          {
+            project: run.project,
+            runId: run.runId,
+            documentId: run.documentId,
+            agentKey: run.agentKey,
+            discardedBySubject,
+            creatorSubject: run.creatorSubject ?? null,
+            self: !!discardedBySubject && discardedBySubject === run.creatorSubject,
+            at: closedAt,
+          }
+        );
       }
     }
     const current = await this.read(req, run.project, stored.key);
@@ -1409,6 +1605,9 @@ export class MktgDocumentRunService {
           attemptId,
           acceptedAttemptIds: this.acceptedAttempts(m, attemptId),
           retryAt: m['retry-at'],
+          // Metadata is the only source, as for the closer: a turn that rewrites it leaves no retry to name.
+          retriedBySubject: m['retried-by'] || undefined,
+          retriedAt: Number.isFinite(Date.parse(m['retried-at'] ?? '')) ? m['retried-at'] : undefined,
           answeredQuestionsId: m['answered-questions-id'],
           answeredBySubject: m['answered-by'],
           answeredBy: m['answered-by'] ?? record.answeredBy,
@@ -1448,26 +1647,74 @@ export class MktgDocumentRunService {
     return type?.kind === 'run' ? buildMktgRunDocumentId(sessionId) : MKTG_LIVING_DOCUMENT_ID;
   }
 
-  private async activeRunConflict(req: Request, record: MktgStartedRunRecord, type: MktgDocumentType): Promise<ConflictError> {
-    const startedByViewer = record.creatorSubject === getEffectiveSub(req);
-    const author = startedByViewer ? null : await this.authors.resolveAuthor(req, record.creatorSubject, 'mktg_run_start');
-    const startedBy = author?.name ?? 'Another writer';
+  /**
+   * Who holds the slot and since when. Only a published run record is named as a run (`activeRunId`, `state`,
+   * `documentId`): a reservation is a start with no run record yet, so its 409 carries who and when and no run to
+   * open or discard, and names nobody when the holder could not be read.
+   */
+  private async activeRunConflict(req: Request, holder: MktgStartedRunRecord | MktgRunSlotMarker | null, type: MktgDocumentType): Promise<ConflictError> {
+    const record = holder && 'runId' in holder ? holder : null;
+    const startedByViewer = !!holder && holder.creatorSubject === getEffectiveSub(req);
+    const author = !holder || startedByViewer ? null : await this.authors.resolveAuthor(req, holder.creatorSubject, 'mktg_run_start');
+    // A directory name that is an email, the stored subject or markup is never returned in a name's place.
+    const name = author?.name?.trim();
+    const startedBy = isMktgDisplayName(name) && name !== holder?.creatorSubject ? name : 'Another writer';
     const itemLabel = type.itemLabel.replace(/\s+run$/i, '');
-    const clientMessage = type.kind === 'run' || startedByViewer ? `Your ${itemLabel} run is in progress.` : `${startedBy}'s ${itemLabel} run is in progress.`;
+    const own = type.kind === 'run' || startedByViewer;
+    const whose = own ? 'Your' : `${startedBy}'s`;
+    // A one-off slot is the caller's own; a living slot with no readable holder is nobody's by name.
+    const starting = holder || own ? whose : 'Another';
     return new ConflictError(`A ${itemLabel} run is already in progress.`, MKTG_RUN_ACTIVE, {
       operation: 'mktg_run_start',
       service: 'object_store',
-      clientMessage,
+      clientMessage: record ? `${whose} ${itemLabel} run is in progress.` : `${starting} ${itemLabel} run is starting. Try again in a moment.`,
       details: {
-        activeRunId: record.runId,
-        state: record.state,
-        agentKey: record.agentKey,
-        documentId: record.documentId,
-        startedBy,
-        startedByViewer,
-        startedAt: record.startedAt,
+        agentKey: type.agentKey,
+        ...(record && { activeRunId: record.runId, state: record.state, documentId: record.documentId }),
+        ...(holder && { startedBy, startedByViewer, startedAt: holder.startedAt }),
       },
     });
+  }
+
+  /**
+   * Reserve the slot, then read its runs. A slot another start holds is refused at once and nothing is discarded: a
+   * published active run answers first (its 409 names a run the page can open or discard), else the reservation's
+   * holder. With the slot held the usual check runs, discard included; a refusal there releases the reservation.
+   */
+  private async reserveActiveSlot(
+    req: Request,
+    project: string,
+    agentKey: MktgDocumentAgentKey,
+    options: MktgActiveRunStartOptions
+  ): Promise<MktgRunSlotMarker> {
+    const type = this.slotType(agentKey, options);
+    const owner = options.creatorSubject !== undefined ? options.creatorSubject : getEffectiveSub(req);
+    const scope = type.kind === 'run' ? `creator:${owner ?? ''}` : `document:${options.documentId ?? MKTG_LIVING_DOCUMENT_ID}`;
+    // The project is a key segment: only a single-segment uid, as for every run record.
+    this.prefix(project);
+    const slot: MktgRunSlot = { project, agentKey, slotId: this.hash(scope) };
+    const { held, holder } = await this.slots.claim(req, slot, getEffectiveSub(req) ?? null);
+    if (!held) {
+      await this.assertSingleActiveRun(req, project, agentKey, { ...options, discard: undefined });
+      throw await this.activeRunConflict(req, holder, type);
+    }
+    try {
+      await this.assertSingleActiveRun(req, project, agentKey, options);
+    } catch (error) {
+      await this.slots.release(req, held);
+      throw error;
+    }
+    return held;
+  }
+
+  /** Untrusted discard input and the type are validated before any reservation or tracking mutation. */
+  private slotType(agentKey: MktgDocumentAgentKey, options: MktgActiveRunStartOptions): MktgDocumentType {
+    if (options.discard !== undefined && (typeof options.discard !== 'string' || !MKTG_STARTED_RUN_ID_REGEX.test(options.discard))) {
+      throw ServiceValidationError.forField('discard', 'Select a valid active run to discard.');
+    }
+    const type = MKTG_DOCUMENT_TYPES.find((entry) => entry.agentKey === agentKey);
+    if (!type) throw ServiceValidationError.forField('agentKey', 'No registered document type.');
+    return type;
   }
 
   /** Explicit selections are independent of the discovery window; known rows avoid a duplicate Guild read. */
@@ -1477,14 +1724,15 @@ export class MktgDocumentRunService {
     agentKey: string,
     documentId: string,
     runId: string,
-    known?: MktgDocumentRunProgress
+    known?: MktgDocumentRunProgress,
+    coverage?: MktgDocumentRunCoverage
   ): Promise<MktgDocumentRunProgress | null> {
     const stored = await this.selected(req, project, agentKey, documentId, runId);
     const closed = await this.closedProgress(req, stored.record);
     if (closed) return closed;
     if (stored.record.state === 'completed') return null;
     if (known) return known;
-    if (stored.record.state === 'failed') return this.publicProgress(req, stored.record);
+    if (stored.record.state === 'failed') return this.publicProgress(req, stored.record, undefined, undefined, coverage);
     const result = await this.result(req, stored.record);
     const record = await this.advanceResult(req, stored, result);
     const concurrentlyClosed = await this.closedProgress(req, record);
@@ -1493,7 +1741,7 @@ export class MktgDocumentRunService {
     const closedDuringResult = await this.closedProgress(req, latest.record);
     if (closedDuringResult) return closedDuringResult;
     const activity = record.creatorSubject && record.creatorSubject === getEffectiveSub(req) ? result.activity : undefined;
-    return this.publicProgress(req, record, record.state === 'failed' ? (result.failureText ?? result.reply) : undefined, activity);
+    return this.publicProgress(req, record, record.state === 'failed' ? (result.failureText ?? result.reply) : undefined, activity, coverage);
   }
 
   private closedMarker(record: MktgStartedRunRecord): MktgDocumentRunProgress | null {

@@ -9,6 +9,7 @@ import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-pas
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
 import type { TagSeverity } from './components.interface';
 import type { MeetingAttachment, PresignAttachmentResponse } from './meeting-attachment.interface';
+import type { UiChoiceboxIconTone } from './uikit.interface';
 
 // ============================================================================
 // V1 Legacy Summary Interfaces (still used by transformV1SummaryToV2)
@@ -127,6 +128,14 @@ export interface ImportantLinkFormValue {
 
 /** Voting-status values accepted by the meeting API for committee associations */
 export type MeetingAllowedVotingStatus = (typeof MEETING_ALLOWED_VOTING_STATUSES)[number];
+
+/** One group a meeting belongs to, with its canonical group-details link for the meeting card. */
+export interface MeetingGroupLink {
+  uid: string;
+  name: string;
+  /** Group-details link commands from the meeting's own project tier; null when the group has no uid to open, or the card is already on that group's page. */
+  commands: string[] | null;
+}
 
 /**
  * Committee payload for meeting API requests
@@ -307,13 +316,11 @@ export interface Meeting {
    * Share the guest list with guests in LFX. Calendar invites never list other guests, whatever
    * this is set to — each guest's invite names only the recipient. Board meetings can never
    * opt in — `isShowMeetingAttendeesLocked` disables the control and the BFF forces the field off on
-   * write. A restricted meeting keeps any explicit `true` the BFF receives from a caller allowed to
-   * edit it — in practice only the meeting v2 composer (`allowRestricted`) sends one, since the pre-v2
-   * wizard locks the control off — and any other write is forced off. In LFX it also decides whether an invitee who is not an organizer can see
-   * the guest list: `GET /api/meetings/:uid/my-meeting-registrants` returns `[]` to them when it is
-   * off — and always for Board and restricted meetings, whose lists stay hidden in LFX even when a
-   * restricted meeting opted in, so that opt-in currently has no effect a guest can see — and the meeting card and
-   * meeting page hide their guest lists to match.
+   * write. A restricted (invite-only) meeting can opt in like any other (#5438), and a write that omits
+   * the field keeps the stored value. In LFX it also decides whether an invitee who is not an
+   * organizer can see the guest list: `GET /api/meetings/:uid/my-meeting-registrants` returns `[]`
+   * to them when it is off, and always for Board meetings, whatever they store; the meeting card,
+   * meeting page and details drawer hide their guest lists to match.
    * `GET /api/meetings/:uid/registrants` (tolerant listing) and `GET /api/meetings/:uid/rsvp`
    * apply the same rule. Past-meeting participants ignore it and go to organizers and the people on
    * them instead, so meetings already held keep their attendance (#2827).
@@ -711,6 +718,29 @@ export interface MeetingRegistrationRemovalResult {
 }
 
 /**
+ * Outcome of adding the signed-in user to a meeting's guests from a meeting card.
+ * @description `added` when the invite was saved, with the registrant the API returned; `already-listed` when the
+ * confirmed roster already has the user, so nothing was posted; `unavailable` when the user could not be resolved as a
+ * guest: their profile has no email or no first and last name, or the meeting-invite email lookup failed or timed out.
+ */
+export interface MeetingSelfInviteResult {
+  status: 'added' | 'already-listed' | 'unavailable';
+  /** The saved registrant, present only for `added`. */
+  registrant?: MeetingRegistrant;
+  /** Matching roster rows for `already-listed`, used to reconcile an external re-invitation without replacing the count baseline. */
+  registrants?: MeetingRegistrant[];
+}
+
+/** A confirmed organizer-side self-row delete, reconciled against the drawer's complete roster. */
+export interface MeetingSelfRegistrationRemovalEvent {
+  meeting_id: string;
+  /** IDs successfully deleted through the organizer's guest drawer. */
+  removed_registrant_ids: string[];
+  /** Other matching registrations in the complete roster; these were not necessarily deletion attempts. */
+  remaining_registrant_ids: string[];
+}
+
+/**
  * Registrants matched by the signed-in user's other verified emails.
  */
 export interface MeetingRegistrantsByVerifiedEmails {
@@ -861,6 +891,34 @@ export interface MeetingRegistrantWithState extends MeetingRegistrant {
   tempId?: string;
   /** RSVP response status for this registrant */
   rsvpStatus?: RsvpResponse;
+  /** Added through "Add myself"; the only guest whose LFID and avatar go on the create body */
+  selfAdded?: boolean;
+}
+
+/**
+ * The signed-in user as a meeting guest, for the guest editors' "Add myself" action
+ * @description Built by `buildMeetingSelfGuest` from the session claims, the combined profile, the
+ * meeting-invite email preference and the current employer. `email` is the address the invite goes
+ * to; `matchEmails` holds the addresses those lookups returned, which `isMeetingSelfGuestListed`
+ * checks together with `username` to hide the action once the user is on the list.
+ */
+export interface MeetingSelfGuest {
+  /** Invite address: the meeting-invite preference, else the profile's primary email, else the session email */
+  email: string;
+  /** First name, or `''` when no source has one */
+  first_name: string;
+  /** Last name, or `''` when no source has one */
+  last_name: string;
+  /** Job title from the profile metadata */
+  job_title: string | null;
+  /** Current employer, else the profile's organization */
+  org_name: string | null;
+  /** LFID */
+  username: string | null;
+  /** Avatar URL */
+  avatar_url: string | null;
+  /** The user's emails the lookups returned (invite, primary, session), lower-cased and de-duplicated */
+  matchEmails: string[];
 }
 
 /**
@@ -901,6 +959,101 @@ export interface ComposerGuestRow {
    * can be removed: upstream cannot exclude a series guest from a single occurrence, so those are read-only.
    */
   removable: boolean;
+}
+
+/** A guest row in the redesigned composer: the shared row plus the `You` badge and the line after the email. */
+export interface ComposerRedesignGuestRow extends ComposerGuestRow {
+  /** Whether the guest is the signed-in user. */
+  isSelf: boolean;
+  /** `{email} · {meta}`: how the guest got here (group, series) or who they are, with empty parts dropped. */
+  subline: string;
+  /** Whether the row offers to resend the guest's invite: an edit, with the guest saved upstream. */
+  canResend: boolean;
+  /** Whether a resend for this guest is in flight. */
+  resending: boolean;
+}
+
+/** An address read from a pasted guest list, with the display name from a `Name <email>` entry ('' when there was none). */
+export interface NamedEmailAddress {
+  name: string;
+  email: string;
+}
+
+/** What a chip in the composer's guests input stands for: a directory person, an address not in the directory, or text that isn't an address. */
+export type ComposerGuestChipKind = 'person' | 'email' | 'invalid';
+
+/** A chip in the composer's guests input, carrying what the guest list needs once it is added. */
+export interface ComposerGuestChip {
+  kind: ComposerGuestChipKind;
+  /** The address as typed or found; the chip's identity, compared without case. */
+  email: string;
+  first_name: string;
+  last_name: string;
+  job_title: string | null;
+  org_name: string | null;
+  username: string | null;
+  /** The person's name for a `person` chip, the address otherwise. */
+  label: string;
+  initials: string;
+}
+
+/** A directory person in the guests input's dropdown. */
+export interface ComposerGuestOption {
+  email: string;
+  name: string;
+  /** `email · company`, without the company when it is unknown. */
+  subline: string;
+  initials: string;
+  /** Already on the meeting: shown ticked and can't be picked. */
+  invited: boolean;
+  /** In the field as a chip. */
+  selected: boolean;
+  chip: ComposerGuestChip;
+}
+
+/** A group in the redesigned composer's picker or its selected list. */
+export interface ComposerGroupRow {
+  uid: string;
+  name: string;
+  /** `{category} · {n} members`, with unknown parts dropped. */
+  meta: string;
+  /** Whether the voting-status filter applies to this group. */
+  voting: boolean;
+  /** Font Awesome class for the group's category. */
+  icon: string;
+  /** Emails of the group's members no longer on the guest list; set only when some are missing. */
+  missing?: string[];
+}
+
+/** A selected group's members against the guest list. */
+export interface ComposerGroupRoster {
+  total: number;
+  /** Emails of members who are not invited. */
+  missing: string[];
+}
+
+/** Where a composer menu opens from its trigger, and how tall it may grow there. */
+export interface ComposerMenuPlacement {
+  /** Whether it opens above the trigger. */
+  up: boolean;
+  /** Height cap in px, so it stays inside the visible part of the step. */
+  maxHeight: number;
+}
+
+/** The vertical extent of an element on screen, in px. */
+export interface ComposerMenuSpan {
+  top: number;
+  bottom: number;
+}
+
+/** The icon chip on a redesigned composer access tile (visibility or join restriction). */
+export interface ComposerAccessIcon {
+  /** Icon at rest. */
+  icon: string;
+  /** Icon once the tile is chosen. */
+  checkedIcon: string;
+  /** Chip fill once the tile is chosen. */
+  tone: UiChoiceboxIconTone;
 }
 
 /**
@@ -1088,6 +1241,10 @@ export interface PastMeeting extends Meeting {
   recording_share_url?: string;
   /** Whether an AI summary with content is visible to the viewer (organizers include awaiting approval) — /api/user/past-meetings?include=artifacts only; undefined when the lookup failed */
   has_ai_summary?: boolean;
+  /** Whether that summary still awaits the viewing organizer's approval — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
+  ai_summary_awaiting_approval?: boolean;
+  /** Uid of the summary those flags describe — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
+  ai_summary_uid?: string;
 }
 
 /** Angular router target for navigating to a specific meeting occurrence. */
@@ -1554,8 +1711,7 @@ export interface MeetingDeleteTypeResult {
   deleteType: MeetingDeleteType;
   /**
    * The occurrence picked in the dialog's picker.
-   * @description Set for `'occurrence'` while `meeting-v2-enabled` is on. The pre-v2 dialog has no picker and
-   * omits it, so the caller cancels the occurrence it opened the dialog on — never assume it is populated.
+   * @description Set for `'occurrence'`; omitted for `'series'`.
    */
   occurrenceId?: string;
 }
@@ -1684,6 +1840,12 @@ export interface TranscriptCue {
   speaker: string;
   /** Spoken text */
   text: string;
+}
+
+/** A transcript cue with its speaker's photo resolved once, for the transcript dialog. */
+export interface TranscriptCueRow extends TranscriptCue {
+  /** Photo URL from the matching participant, or empty for initials. */
+  photo: string;
 }
 
 /**
@@ -2035,6 +2197,16 @@ export interface PublicMeetingResponse {
   can_join: boolean;
 }
 
+/** What the redesigned `/meetings/:id` page shows: a state of its own, the details, or a hand-off to the legacy page. */
+export type MeetingPageView = 'loading' | 'error' | 'details' | 'fallback';
+
+/** Which `/meetings/:id` page the server rendered, handed to the browser so hydration picks the same one. */
+export interface MeetingPageRedesignDecision {
+  /** The `:id` route param the decision was made for. */
+  id: string;
+  enabled: boolean;
+}
+
 /**
  * SSR-serialized state for the meeting join page (GH-2041), following the same TransferState
  * pattern as {@link PublicProfilePageState}: seeds the client's first paint from the server's
@@ -2044,9 +2216,10 @@ export interface PublicMeetingResponse {
  * are carried alongside `meeting` because `MeetingJoinComponent.initializeMeeting()` sets them as
  * side effects of the same fetch — seeding the meeting alone would lose the past-meeting/full-access
  * branch on hydration.
- * `meeting` is `null` and `meetingLoadFailed` is `true` for the terminal, non-navigating error
- * branch (a 5xx/network failure) — without seeding that branch too, the client would hydrate
- * `meetingLoadFailed` back to `false` and tear down the SSR-rendered error view.
+ * `meeting` is `null` and `meetingLoadFailed` is `true` when the server's fetch failed without a
+ * not-found redirect (a 5xx/network failure). The server renders the loading skeleton rather than an
+ * error, and the client hydrates to that same skeleton while its own fetch retries; the error view
+ * appears only if the client's attempts fail too (#5907).
  */
 export interface MeetingJoinPageState {
   meeting: (Meeting & { project: PublicMeetingProject }) | null;
@@ -2177,7 +2350,15 @@ export interface PublicCalendarMeeting {
   duration: number;
   /** IANA timezone (e.g. "America/New_York") */
   timezone: string;
-  /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts */
+  /** Meeting type (e.g. "Board", "Technical"); drives chip colour and the type label */
+  meeting_type: string | null;
+  /** Invite-only: listed on the calendar, but only invited guests can join */
+  restricted: boolean;
+  /** Series recurrence pattern; null for a one-time meeting and on past-occurrence rows, which carry none upstream */
+  recurrence: MeetingRecurrence | null;
+  /** Agenda; only on live-series rows of non-restricted meetings, matching `GET /public/api/meetings/:id` */
+  description?: string;
+  /** Occurrence timestamps and status only — no titles, descriptions, or registrant counts; see `isMeetingOccurrenceCancelled` for cancelled ones */
   occurrences?: MeetingOccurrenceSummary[];
   /** Cancelled occurrence IDs from the live series (10-digit Unix-second keys) */
   cancelled_occurrences?: string[];
@@ -2212,8 +2393,8 @@ export interface PublicProjectMeetingsResponse {
   meetings: PublicCalendarMeeting[];
   /** Number of entries in `meetings` */
   total: number;
-  /** Slim project envelope; `name` is empty for an unknown or non-discoverable UID. Transient UID lookup failures return an error, not this envelope. */
-  project: { uid: string; name: string };
+  /** Slim project envelope; `name` is empty and `logo_url` null for an unknown or non-discoverable UID. Transient UID lookup failures return an error, not this envelope. */
+  project: { uid: string; name: string; logo_url: string | null };
 }
 
 /** Confidence-driven tab in the attendance reconciliation drawer */
@@ -2248,6 +2429,16 @@ export type MeetingComposerSectionId = (typeof MEETING_COMPOSER_SECTIONS)[number
  * section or renaming one of its fields fails the build here instead of drifting silently.
  */
 export type MeetingComposerSection = (typeof MEETING_COMPOSER_SECTIONS)[number];
+
+/** One row of the redesigned composer's start-time list. */
+export interface MeetingTimeSlot {
+  /** 12-hour label, e.g. `9:30 AM`. */
+  label: string;
+  /** Value written to `startTime`; a stored time keeps its own spelling. */
+  value: string;
+  /** Minutes after midnight, for ordering and matching. */
+  minuteOfDay: number;
+}
 
 /**
  * A rail row's derived display state for one composer section.
@@ -2291,12 +2482,33 @@ export interface MeetingComposerPreviewDateChip {
   month: string;
 }
 
+/** The composer preview's organizer line and the full list of names behind it. */
+export interface MeetingComposerPreviewOrganizer {
+  /** `Organized by You +2` */
+  label: string;
+  /** Every name the label stands for, comma-separated. */
+  tip: string;
+}
+
+/** A guest as the composer preview's organizer line reads it. */
+export interface MeetingComposerPreviewHost {
+  name: string;
+  email: string;
+  host: boolean;
+}
+
 /** A label + icon pair rendered as one row in the composer preview. */
 export interface MeetingComposerPreviewRow {
   label: string;
   icon: string;
   /** Set only where the icon renders as a filled chip (visibility), matching its card in the form. */
   color?: string;
+}
+
+/** Options for `MeetingComposerFormService.initialize()` that differ between composer surfaces. */
+export interface MeetingComposerInitOptions {
+  /** Create only: recording and AI summary start on. Meant for the redesigned modal; the drawer leaves it off. */
+  featureDefaultsOn?: boolean;
 }
 
 /**
@@ -2340,12 +2552,35 @@ export interface MeetingComposerEditScope {
   label?: string;
 }
 
+/** What the redesigned composer's scope note says an edit changes. */
+export interface MeetingComposerScopeNote {
+  /** `single` is a one-time meeting; the other two are the scopes of a recurring one. */
+  kind: 'single' | RecurringMeetingEditScope;
+  /** Title of the meeting as loaded. */
+  title: string;
+  /** Saved start of the meeting or occurrence; absent for a series. */
+  label?: string;
+}
+
+/** What the redesigned composer's delete dialog shows about the meeting it deletes. */
+export interface MeetingComposerDeleteDialogData {
+  meeting: Meeting;
+  /** Registered guests the delete notifies, as saved; `null` when the meeting carries no count. */
+  guestCount: number | null;
+}
+
+/** Project the redesigned composer names above its title. */
+export interface MeetingComposerProjectLabel {
+  name: string;
+  logoUrl: string;
+}
+
 /** Options for the show-attendees lock (`isShowMeetingAttendeesLocked` and its helpers). */
 export interface ShowMeetingAttendeesLockOptions {
   /**
    * Let restricted (invite-only) meetings opt in — only board meetings lock.
-   * @description Meeting v2 composer only (`meeting-v2-enabled`). Everything else — the pre-v2 wizard and
-   * every read of a stored meeting — keeps the default rule, so existing meetings are unaffected.
+   * @description Meeting composer only. Every read of a stored meeting keeps the default rule, so
+   * existing meetings are unaffected.
    */
   allowRestricted?: boolean;
 }
@@ -2429,3 +2664,75 @@ export interface MeetingCreateMenuRow {
  * column, where hanging the whole panel off to one side reads as belonging to something else.
  */
 export type MeetingCreateMenuAlign = 'right' | 'center';
+
+/**
+ * Options for a project-scoped meetings query.
+ * @description With `includeSubProjects`, a foundation or parent project's meetings also include
+ * those of every project beneath it (GH-5566); the server resolves the tree under the caller's own
+ * access. Off by default, so callers that need one project's meetings only are unaffected.
+ * `pageSize` asks for larger pages, for feeds that walk every page (the dashboard calendar and stat
+ * tiles), so a rolled-up foundation does not hit their page cap.
+ */
+export interface MeetingProjectQueryOptions {
+  includeSubProjects?: boolean;
+  pageSize?: number;
+  /** With `includeSubProjects`: limit the roll-up to these project UIDs (each must be in the tree). */
+  projectUids?: string[];
+  /** With `includeSubProjects` and no `projectUids`: only the root's own meetings, the dashboard's default view. */
+  rootOnly?: boolean;
+  /** With `includeSubProjects`: only meetings of this group (committee UID). */
+  committeeUid?: string | null;
+  /** With `includeSubProjects`: only meetings of groups with this category. */
+  groupType?: string | null;
+}
+
+/**
+ * Filters a roll-up meetings query narrows its project tree by (GH-5566).
+ * @description Parsed server-side from `project_uids`, `committee_uid` and `group_type`; all combine.
+ */
+export interface MeetingRollupFilters {
+  projectUids?: string[];
+  committeeUid?: string;
+  groupType?: string;
+}
+
+/** A project offered by the roll-up Project filter. */
+export interface MeetingRollupProjectOption {
+  uid: string;
+  name: string;
+  slug: string;
+}
+
+/** A group offered by the roll-up Group filter; `category` also feeds the Group type filter. */
+export interface MeetingRollupGroupOption {
+  uid: string;
+  name: string;
+  category: string | null;
+  project_uid: string;
+}
+
+/** Options for the roll-up filters of a foundation or parent project's meetings list. */
+export interface MeetingRollupFilterOptions {
+  projects: MeetingRollupProjectOption[];
+  groups: MeetingRollupGroupOption[];
+  /**
+   * Whether `projects` lists the whole tree: the walk missed no branch and every resolved project's details
+   * loaded. Only then does checking every listed project mean "all projects"; otherwise it stays a subset.
+   */
+  complete: boolean;
+}
+
+/**
+ * A user's saved project selection for one roll-up root (GH-5566).
+ * @description `null` when nothing is saved, so the page shows only the root's own meetings; an empty
+ * list is a saved choice of all projects.
+ */
+export interface MeetingRollupProjectsPreference {
+  project_uids: string[] | null;
+}
+
+/** Saves a user's project selection for one roll-up root; an empty list records all projects. */
+export interface MeetingRollupProjectsPreferenceRequest {
+  root_project_uid: string;
+  project_uids: string[];
+}

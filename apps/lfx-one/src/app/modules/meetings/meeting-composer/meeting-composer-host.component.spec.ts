@@ -11,6 +11,8 @@ import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 import { MEETING_COMPOSER_SECTIONS } from '@lfx-one/shared/constants';
 import type { Meeting, MeetingWriteAccess, UiToastConfig } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
+import { IntercomService } from '@services/intercom.service';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
 import { PersonaService } from '@services/persona.service';
@@ -46,6 +48,7 @@ describe('MeetingComposerHostComponent', () => {
   let meetingWriteAccess: WritableSignal<MeetingWriteAccess>;
   let currentPersona: WritableSignal<string>;
   let clearContextLens: ReturnType<typeof vi.fn>;
+  let setLauncherHidden: ReturnType<typeof vi.fn>;
 
   const createdMeeting = { id: 'meeting-1', title: 'Weekly sync' } as Meeting;
 
@@ -108,6 +111,7 @@ describe('MeetingComposerHostComponent', () => {
     meetingWriteAccess = signal<MeetingWriteAccess>({ contextUid: 'project-1', canWrite: true });
     currentPersona = signal('maintainer');
     clearContextLens = vi.fn();
+    setLauncherHidden = vi.fn();
 
     TestBed.configureTestingModule({
       providers: [
@@ -139,12 +143,14 @@ describe('MeetingComposerHostComponent', () => {
         },
         // The real service reads a cookie and an HTTP endpoint in its constructor; the host only ever
         // asks it which persona is active.
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
         { provide: PersonaService, useValue: { currentPersona } },
         // Only reached by the project-context fallback, which never runs while no meeting is loaded.
         { provide: ProjectService, useValue: {} },
         // The create picker's lens override is the only one the host ends; the real service reads
         // cookies and the router to work out a lens nothing here asks it for.
         { provide: LensService, useValue: { clearContextLens } },
+        { provide: IntercomService, useValue: { setLauncherHidden } },
         { provide: Router, useValue: { events: routerEvents, url: '/meetings', parseUrl: () => ({ queryParams: {} }), navigateByUrl } },
       ],
     });
@@ -255,6 +261,25 @@ describe('MeetingComposerHostComponent', () => {
       await flush();
 
       expect(clearContextLens).toHaveBeenCalledTimes(1);
+    });
+
+    // Intercom's launcher bubble covers the drawer footer's actions (#5416).
+    it('hides the Intercom launcher while the composer is open and restores it on close', async () => {
+      await openCreate();
+      expect(setLauncherHidden).toHaveBeenLastCalledWith(true);
+
+      component['onVisibleChange'](false);
+      await flush();
+
+      expect(setLauncherHidden).toHaveBeenLastCalledWith(false);
+    });
+
+    it('restores the Intercom launcher when the host is destroyed with the composer open', async () => {
+      await openCreate();
+
+      fixture.destroy();
+
+      expect(setLauncherHidden).toHaveBeenLastCalledWith(false);
     });
 
     it('leaves the override alone while the composer is still open', async () => {
@@ -763,6 +788,7 @@ describe('MeetingComposerHostComponent — a refused edit load', () => {
             activeContextUid: signal('project-1'),
           },
         },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
         { provide: PersonaService, useValue: { currentPersona: signal('maintainer') } },
         { provide: ProjectService, useValue: {} },
         { provide: LensService, useValue: { clearContextLens: vi.fn() } },
@@ -879,6 +905,7 @@ describe('MeetingComposerHostComponent — frozen while a save is in flight', ()
             activeContextUid: signal('project-1'),
           },
         },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
         { provide: PersonaService, useValue: { currentPersona: signal('maintainer') } },
         { provide: ProjectService, useValue: {} },
         // Agenda & Resources opens its template picker through this, and the last section is the

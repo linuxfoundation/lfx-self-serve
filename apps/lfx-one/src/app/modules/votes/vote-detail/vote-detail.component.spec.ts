@@ -6,11 +6,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { NO_ERRORS_SCHEMA, PLATFORM_ID, REQUEST_CONTEXT, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router';
 import { ExpandableTextComponent } from '@components/expandable-text/expandable-text.component';
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS, VOTE_DETAIL_RESULTS_POLL_OPTIONS } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
+import { CondorcetOutcome, IndexedVoteResponseStatus, PollStatus, PollType, VoteVoterStatus } from '@lfx-one/shared/enums';
 import {
   CommentResponseView,
   MyVoteBallot,
@@ -23,7 +24,10 @@ import {
   Vote,
   VoteDetailState,
   VoteDetailTabOption,
+  VoteMajorityQuestionOutcome,
+  VoteOverviewOutcome,
   VoteResultsResponse,
+  VoteVoter,
 } from '@lfx-one/shared/interfaces';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { VoteDescriptionPipe } from '../pipes/vote-description.pipe';
@@ -36,14 +40,18 @@ import { ExternalLinksDirective } from '@shared/directives/external-links.direct
 import { voteSlideToast } from '@shared/utils/slide-export.util';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, finalize, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteAbstainResultComponent } from '../components/vote-abstain-result/vote-abstain-result.component';
 import { VoteCommentItemComponent } from '../components/vote-comment-item/vote-comment-item.component';
+import { VoteCondorcetResultsComponent } from '../components/vote-condorcet-results/vote-condorcet-results.component';
 import { VoteDetailFactsComponent } from '../components/vote-detail-facts/vote-detail-facts.component';
 import { VoteDetailHeaderComponent } from '../components/vote-detail-header/vote-detail-header.component';
+import { VoteMajorityOutcomeComponent } from '../components/vote-majority-outcome/vote-majority-outcome.component';
+import { VoteMajorityQuorumComponent } from '../components/vote-majority-quorum/vote-majority-quorum.component';
 import { VoteOptionResultsComponent } from '../components/vote-option-results/vote-option-results.component';
+import { VoteOverviewOutcomeComponent } from '../components/vote-overview-outcome/vote-overview-outcome.component';
 import { VoteParticipationCardComponent } from '../components/vote-participation-card/vote-participation-card.component';
 import { VoteRankedQuestionResultsComponent } from '../components/vote-ranked-question-results/vote-ranked-question-results.component';
 import { VoteReminderDialogComponent } from '../components/vote-reminder-dialog/vote-reminder-dialog.component';
@@ -104,6 +112,8 @@ function httpError(status: number): Observable<never> {
 describe('VoteDetailComponent', () => {
   let voteService: {
     fetchVote: ReturnType<typeof vi.fn>;
+    getVote: ReturnType<typeof vi.fn>;
+    updateMyResponse: ReturnType<typeof vi.fn>;
     getMyVoteResponse: ReturnType<typeof vi.fn>;
     getMyVoteBallot: ReturnType<typeof vi.fn>;
     getVoteResults: ReturnType<typeof vi.fn>;
@@ -124,6 +134,7 @@ describe('VoteDetailComponent', () => {
     await TestBed.configureTestingModule({
       imports: [VoteDetailComponent],
       providers: [
+        provideNoopAnimations(),
         { provide: VoteService, useValue: voteService },
         { provide: UserService, useValue: { impersonating } },
         { provide: ProjectService, useValue: projectService },
@@ -168,6 +179,8 @@ describe('VoteDetailComponent', () => {
     impersonating.set(false);
     voteService = {
       fetchVote: vi.fn().mockReturnValue(of(makeVote())),
+      getVote: vi.fn().mockReturnValue(of(makeVote())),
+      updateMyResponse: vi.fn().mockReturnValue(of(undefined)),
       getMyVoteResponse: vi.fn().mockReturnValue(of(null)),
       getMyVoteBallot: vi.fn().mockReturnValue(of(null)),
       getVoteResults: vi.fn().mockReturnValue(of(makeResults())),
@@ -399,13 +412,605 @@ describe('VoteDetailComponent', () => {
       expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
     });
 
-    it('renders a ranked vote with the ranked note and distributions', async () => {
-      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV })));
+    it.each([PollType.INSTANT_RUNOFF_VOTE, PollType.MEEK_STV])('renders a %s vote with the ranked note and distributions', async (pollType) => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: pollType })));
       const fixture = await setup();
 
       expect(testId(fixture, 'vote-detail-results-ranked-method')).not.toBeNull();
       expect(element(fixture, 'lfx-vote-ranked-question-results')).not.toBeNull();
+      expect(element(fixture, 'lfx-vote-condorcet-results')).toBeNull();
       expect(element(fixture, 'lfx-vote-option-results')).toBeNull();
+    });
+
+    it('renders every option and zero exact counts for a named vote without rankings (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, pseudo_anonymity: false })));
+      const results = makeMethodResults();
+      results.poll_results[0].ranked_choice_votes = [];
+      voteService.getVoteResults.mockReturnValue(of(results));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+      expect(ranked.question().outcome).toBeNull();
+      expect(ranked.question().standings).toEqual([]);
+      expect(ranked.question().irvRounds).toBeNull();
+      for (const choiceId of ['choice-yes', 'choice-no']) {
+        const row = testId(fixture, `vote-results-ranked-choice-${choiceId}`)!;
+        expect(row.textContent).toContain('0 voters');
+        expect(row.textContent).toContain('No rankings recorded yet.');
+      }
+      const details = testId(fixture, 'vote-results-ranked-rank-counts-question-1') as HTMLDetailsElement;
+      expect(details).not.toBeNull();
+      expect(details.open).toBe(false);
+      expect(details.querySelector('summary')?.textContent).toContain('View exact rank counts');
+      expect(Array.from(details.querySelectorAll('thead th'), (cell) => cell.textContent?.trim())).toEqual(['Options', '1st', '2nd']);
+      expect(Array.from(details.querySelectorAll('tbody tr'), (row) => Array.from(row.querySelectorAll('th, td'), (cell) => cell.textContent?.trim()))).toEqual(
+        [
+          ['Yes', '0', '0'],
+          ['No', '0', '0'],
+        ]
+      );
+      expect(element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent).toContain('Voting in progress');
+      expect(element(fixture, 'lfx-vote-ranked-question-results button')).toBeNull();
+    });
+
+    it('does not render zero-count rows or the exact table when results are held (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, pseudo_anonymity: true })));
+      const results = makeMethodResults();
+      results.poll_results[0].ranked_choice_votes = [];
+      results.results_held = true;
+      voteService.getVoteResults.mockReturnValue(of(results));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+
+      expect(testId(fixture, 'vote-detail-results-held')).not.toBeNull();
+      expect(element(fixture, 'lfx-vote-ranked-question-results')).toBeNull();
+      expect(testId(fixture, 'vote-results-ranked-rank-counts-question-1')).toBeNull();
+    });
+
+    it('passes the active vote status to the ranked results so they read as in progress (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.showOutcome()).toBe(false);
+      expect(ranked.isEnded()).toBe(false);
+      expect(ranked.isDraft()).toBe(false);
+      expect(element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent).toContain('Voting in progress');
+    });
+
+    it('marks an ended ranked vote as ended, and shows the outcome instead of a status once final results load (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.isEnded()).toBe(true);
+      expect(ranked.isDraft()).toBe(false);
+      expect(ranked.showOutcome()).toBe(true);
+      expect(element(fixture, 'lfx-vote-ranked-question-results')?.textContent).not.toContain('Finalizing results');
+      expect(element(fixture, 'lfx-vote-ranked-question-results')?.textContent).not.toContain('Voting in progress');
+    });
+
+    it('marks a draft ranked vote as a draft so it reads as not open, never in progress (#6305)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.DISABLED })));
+      const fixture = await setup('browser', [VoteRankedQuestionResultsComponent]);
+      const ranked = fixture.debugElement.query(By.directive(VoteRankedQuestionResultsComponent)).componentInstance as VoteRankedQuestionResultsComponent;
+
+      expect(ranked.isDraft()).toBe(true);
+      expect(ranked.isEnded()).toBe(false);
+      const status = element(fixture, 'lfx-vote-ranked-question-results [role="status"]')?.textContent ?? '';
+      expect(status).toContain('Not open yet');
+      expect(status).not.toContain('Voting in progress');
+    });
+
+    it('renders a Condorcet IRV vote with the Condorcet results, never the ranked distributions (#5969)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV })));
+      const fixture = await setup();
+
+      expect(testId(fixture, 'vote-detail-results-ranked-method')).not.toBeNull();
+      expect(element(fixture, 'lfx-vote-condorcet-results')).not.toBeNull();
+      expect(element(fixture, 'lfx-vote-ranked-question-results')).toBeNull();
+      expect(element(fixture, 'lfx-vote-option-results')).toBeNull();
+    });
+  });
+
+  describe('Condorcet IRV results (#5969)', () => {
+    /** "No" wins per the voting service although "Yes" holds the most first choices. */
+    function condorcetResults(): VoteResultsResponse {
+      const results = makeMethodResults();
+      results.poll_results[0] = {
+        ...results.poll_results[0],
+        ranked_choice_votes: [
+          {
+            choice_id: 'choice-yes',
+            rank_counts: [
+              { rank: 1, count: 2 },
+              { rank: 2, count: 1 },
+            ],
+            condorcet_matrix: [{ choice_id: 'choice-yes', other_choice_id: 'choice-no', choice_id_wins: 1, other_choice_id_wins: 2, result: '' }],
+          },
+          {
+            choice_id: 'choice-no',
+            rank_counts: [
+              { rank: 1, count: 1 },
+              { rank: 2, count: 2 },
+            ],
+            condorcet_matrix: [{ choice_id: 'choice-no', other_choice_id: 'choice-yes', choice_id_wins: 2, other_choice_id_wins: 1, result: '' }],
+          },
+        ],
+        ranked_choice_winner_info: { poll_choices: [{ choice_id: 'choice-no', choice_text: 'No' }], condorcet_irv_used_for_eliminations: false },
+      };
+      return results;
+    }
+    const namedBallot = (uid: string, ranking: string[]): VoteVoter => ({
+      uid,
+      status: VoteVoterStatus.VOTED,
+      poll_answers: [
+        {
+          prompt: 'Approve the roadmap?',
+          question_id: 'question-1',
+          type: 'single_choice',
+          user_choice: [],
+          ranked_user_choice: ranking.map((choiceId, index) => ({ choice_id: choiceId, choice_text: choiceId, choice_rank: index + 1 })),
+        },
+      ],
+    });
+    const condorcetQuestion = (fixture: ComponentFixture<VoteDetailComponent>): VoteCondorcetResultsComponent =>
+      fixture.debugElement.query(By.directive(VoteCondorcetResultsComponent))?.componentInstance as VoteCondorcetResultsComponent;
+    const summary = (fixture: ComponentFixture<VoteDetailComponent>): string =>
+      testId(fixture, 'vote-detail-overview-summary-question-1')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+    beforeEach(() => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer: true } as Project));
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED, pseudo_anonymity: false })));
+      voteService.getVoteResults.mockReturnValue(of(condorcetResults()));
+      voteService.getVoteVoters.mockReturnValue(
+        of([namedBallot('ballot-1', ['choice-no', 'choice-yes']), namedBallot('ballot-2', ['choice-no', 'choice-yes'])])
+      );
+    });
+
+    it('renders the service winner and the named ballot patterns on the Results tab', async () => {
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      const question = condorcetQuestion(fixture).question();
+      expect(question.outcome).toBe(CondorcetOutcome.CONDORCET_WINNER);
+      expect(question.winnerNames).toEqual(['No']);
+      expect(question.ballotPatterns).toEqual([{ key: 'choice-no\u0000choice-yes', count: 2, ranking: ['No', 'Yes'] }]);
+      expect(condorcetQuestion(fixture).isClosed()).toBe(true);
+      expect(testId(fixture, 'vote-condorcet-outcome-heading')?.textContent).toContain('No won');
+      expect(testId(fixture, 'vote-condorcet-outcome-message')?.textContent).toContain('Preferred over every other option');
+      expect(voteService.getVoteVoters).toHaveBeenCalledWith('vote-1');
+    });
+
+    it('names the service winner on the Overview of a closed vote, not the first-choice leader', async () => {
+      const fixture = await setup('browser', [VoteOptionResultsComponent, VoteAbstainResultComponent]);
+      await fixture.whenStable();
+
+      expect(summary(fixture)).toBe('');
+      expect(testId(fixture, 'vote-detail-overview-outcome-question-1')).not.toBeNull();
+      expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').get('question-1')).toMatchObject({ label: 'Winner', winnerTexts: ['No'] });
+      expect(voteService.getVoteVoters).not.toHaveBeenCalled();
+    });
+
+    it('keeps the first-choice summary while the vote is open', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, pseudo_anonymity: false })));
+      const fixture = await setup('browser', [VoteOptionResultsComponent, VoteAbstainResultComponent]);
+      await fixture.whenStable();
+
+      expect(summary(fixture)).toBe('Most first choices: Yes (2 voters)');
+    });
+
+    it('reads ballots only after opening Results, and re-reads when returning from Overview', async () => {
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+      expect(voteService.getVoteVoters).not.toHaveBeenCalled();
+
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      await fixture.whenStable();
+      expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+
+      queryParamMap.next(convertToParamMap({ tab: 'overview' }));
+      await fixture.whenStable();
+      expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      await fixture.whenStable();
+      expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toHaveLength(1);
+    });
+
+    it('keeps the ballots read before leaving Results when the read on returning fails', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toHaveLength(1);
+
+      queryParamMap.next(convertToParamMap({ tab: 'overview' }));
+      await fixture.whenStable();
+      voteService.getVoteVoters.mockReturnValue(httpError(503));
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      await fixture.whenStable();
+
+      expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([{ key: 'choice-no\u0000choice-yes', count: 2, ranking: ['No', 'Yes'] }]);
+      expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).toBeNull();
+      expect(log).toHaveBeenCalledWith('Failed to load Condorcet ballots', { status: 503 });
+    });
+
+    it.each([
+      { name: 'a pseudo-anonymous vote', manager: true, vote: { pseudo_anonymity: true } },
+      { name: 'a vote with no privacy flag', manager: true, vote: { pseudo_anonymity: undefined } },
+      { name: 'a voter', manager: false, vote: {} },
+      { name: 'an Instant Runoff vote', manager: true, vote: { poll_type: PollType.INSTANT_RUNOFF_VOTE } },
+    ])('never reads ballots for $name', async ({ manager, vote }) => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer: manager } as Project));
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED, pseudo_anonymity: false, ...vote })));
+      voteService.getMyVoteResponse.mockReturnValue(of(makeResponse(IndexedVoteResponseStatus.RESPONDED)));
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      expect(voteService.getVoteVoters).not.toHaveBeenCalled();
+      expect(condorcetQuestion(fixture)?.question().ballotPatterns ?? null).toBeNull();
+    });
+
+    it('falls back to the unavailable note when the ballots read fails', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      voteService.getVoteVoters.mockReturnValue(httpError(500));
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toBeNull();
+      expect(condorcetQuestion(fixture).ballotsLoading()).toBe(false);
+      expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).not.toBeNull();
+      expect(log).toHaveBeenCalledWith('Failed to load Condorcet ballots', { status: 500 });
+    });
+
+    it('shows the ballots as loading, not unavailable, while the read is in flight', async () => {
+      const voters = new Subject<VoteVoter[]>();
+      voteService.getVoteVoters.mockReturnValue(voters);
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      expect(condorcetQuestion(fixture).ballotsLoading()).toBe(true);
+      expect(testId(fixture, 'vote-condorcet-ballots-loading')).not.toBeNull();
+      expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).toBeNull();
+
+      voters.next([namedBallot('ballot-1', ['choice-no', 'choice-yes'])]);
+      fixture.detectChanges();
+      expect(condorcetQuestion(fixture).ballotsLoading()).toBe(false);
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([{ key: 'choice-no\u0000choice-yes', count: 1, ranking: ['No', 'Yes'] }]);
+    });
+
+    it('never reads ballots for a draft, which has none yet', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.DISABLED, pseudo_anonymity: false })));
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      expect(voteService.getVoteVoters).not.toHaveBeenCalled();
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([]);
+      expect(testId(fixture, 'vote-condorcet-ballots-empty')).not.toBeNull();
+      expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).toBeNull();
+      expect(testId(fixture, 'vote-condorcet-not-open')).not.toBeNull();
+      expect(testId(fixture, 'vote-condorcet-in-progress')).toBeNull();
+    });
+
+    it('never restores another vote’s cached rankings after a failed ballot read', async () => {
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toHaveLength(1);
+
+      voteService.fetchVote.mockReturnValue(
+        of(makeVote({ uid: 'vote-2', poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED, pseudo_anonymity: false }))
+      );
+      voteService.getVoteVoters.mockReturnValue(httpError(503));
+      paramMap.next(convertToParamMap({ id: 'vote-2' }));
+      await fixture.whenStable();
+
+      expect(voteService.getVoteVoters).toHaveBeenLastCalledWith('vote-2');
+      expect(condorcetQuestion(fixture).question().ballotPatterns).toBeNull();
+      expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).not.toBeNull();
+    });
+
+    describe('live refresh', () => {
+      /** Ten recipients, so a few more ballots never reach the 100% participation that reads as closed. */
+      const liveResults = (votesCast: number): VoteResultsResponse => ({ ...condorcetResults(), num_recipients: 10, num_votes_cast: votesCast });
+      const activeVote = makeVote({ poll_type: PollType.CONDORCET_IRV, pseudo_anonymity: false });
+      const firstBallot = namedBallot('ballot-1', ['choice-no', 'choice-yes']);
+      const laterBallot = (uid: string): VoteVoter => namedBallot(uid, ['choice-yes', 'choice-no']);
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        voteService.fetchVote.mockReturnValue(of(activeVote));
+        voteService.getVoteResults.mockReturnValue(of(liveResults(1)));
+        voteService.getVoteVoters.mockReturnValue(of([firstBallot]));
+        queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      });
+
+      afterEach(() => {
+        TestBed.resetTestingModule();
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+
+      async function nextPoll(fixture: ComponentFixture<VoteDetailComponent>): Promise<void> {
+        await vi.advanceTimersByTimeAsync(VOTE_DETAIL_RESULTS_POLL_OPTIONS.intervalMs);
+        TestBed.tick();
+        fixture.detectChanges();
+      }
+
+      it('re-reads the ballots when the results poll reports more ballots, and again when the vote finalizes', async () => {
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([{ key: 'choice-no\u0000choice-yes', count: 1, ranking: ['No', 'Yes'] }]);
+
+        // Ballots refresh independently even when the results tally is unchanged.
+        await nextPoll(fixture);
+        expect(voteService.getVoteResults).toHaveBeenCalledTimes(2);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+
+        voteService.getVoteResults.mockReturnValue(of(liveResults(2)));
+        voteService.getVoteVoters.mockReturnValue(of([firstBallot, laterBallot('ballot-2')]));
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(3);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([
+          { key: 'choice-no\u0000choice-yes', count: 1, ranking: ['No', 'Yes'] },
+          { key: 'choice-yes\u0000choice-no', count: 1, ranking: ['Yes', 'No'] },
+        ]);
+        expect(condorcetQuestion(fixture).isClosed()).toBe(false);
+
+        // The vote ends elsewhere with the same tally; the final read still refreshes the ballots.
+        voteService.fetchVote.mockReturnValue(of({ ...activeVote, status: PollStatus.ENDED }));
+        voteService.getVoteVoters.mockReturnValue(of([firstBallot, laterBallot('ballot-2'), laterBallot('ballot-3')]));
+        await nextPoll(fixture);
+        expect(condorcetQuestion(fixture).isClosed()).toBe(true);
+        // The final live read and the closed-window restart may settle in either order.
+        const readsAtClosure = voteService.getVoteVoters.mock.calls.length;
+        expect(readsAtClosure).toBeGreaterThan(3);
+        expect(readsAtClosure).toBeLessThanOrEqual(5);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([
+          { key: 'choice-yes\u0000choice-no', count: 2, ranking: ['Yes', 'No'] },
+          { key: 'choice-no\u0000choice-yes', count: 1, ranking: ['No', 'Yes'] },
+        ]);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(readsAtClosure + 1);
+      });
+
+      it('re-reads the ballots when a revised ranking changes the rank counts but not the ballot count', async () => {
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+
+        // The only voter moves Yes to first: num_votes_cast stays 1 while both choices' rank counts change.
+        const revised = liveResults(1);
+        revised.poll_results[0] = {
+          ...revised.poll_results[0],
+          ranked_choice_votes: revised.poll_results[0].ranked_choice_votes?.map((rcv) => ({
+            ...rcv,
+            rank_counts: rcv.rank_counts.map((rc) => ({ ...rc, count: rc.count + (rcv.choice_id === 'choice-yes' ? 1 : -1) })),
+          })),
+        };
+        voteService.getVoteResults.mockReturnValue(of(revised));
+        voteService.getVoteVoters.mockReturnValue(of([laterBallot('ballot-1')]));
+        await nextPoll(fixture);
+
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([{ key: 'choice-yes\u0000choice-no', count: 1, ranking: ['Yes', 'No'] }]);
+      });
+
+      it('does not fetch ballots on Overview and clears cached data when privacy eligibility changes', async () => {
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        queryParamMap.next(convertToParamMap({ tab: 'overview' }));
+        await fixture.whenStable();
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+
+        voteService.fetchVote.mockReturnValue(of({ ...activeVote, pseudo_anonymity: true }));
+        await nextPoll(fixture);
+        expect(read(fixture, 'condorcetBallots')).toBeNull();
+        voteService.fetchVote.mockReturnValue(of(activeVote));
+        voteService.getVoteVoters.mockReturnValue(httpError(503));
+        await nextPoll(fixture);
+        queryParamMap.next(convertToParamMap({ tab: 'results' }));
+        await fixture.whenStable();
+
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toBeNull();
+        expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).not.toBeNull();
+      });
+
+      it('retains stale ballots after a failed refresh and recovers with the same tally', async () => {
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        voteService.getVoteResults.mockReturnValue(of(liveResults(2)));
+        voteService.getVoteVoters.mockReturnValue(httpError(503));
+        await nextPoll(fixture);
+
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([{ key: 'choice-no\u0000choice-yes', count: 1, ranking: ['No', 'Yes'] }]);
+        expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).toBeNull();
+        expect(testId(fixture, 'vote-condorcet-ballots-stale')?.textContent).toContain('Ballot rankings may be out of date');
+        expect(testId(fixture, 'vote-condorcet-ballots-stale')?.getAttribute('role')).toBe('status');
+
+        voteService.getVoteVoters.mockReturnValue(of([firstBallot, laterBallot('ballot-2')]));
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(3);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toHaveLength(2);
+        expect(testId(fixture, 'vote-condorcet-ballots-stale')).toBeNull();
+      });
+
+      it('refreshes cancelling ballot revisions that preserve every aggregate rank count', async () => {
+        const results = liveResults(3);
+        const ids = ['a', 'b', 'c'];
+        results.poll_results[0] = {
+          ...results.poll_results[0],
+          question: { ...results.poll_results[0].question, choices: ids.map((id) => ({ choice_id: id, choice_text: id.toUpperCase() })) },
+          ranked_choice_votes: ids.map((id, index) => ({
+            choice_id: id,
+            rank_counts: [1, 2, 3].map((rank) => ({ rank, count: 1 })),
+            condorcet_matrix: [{ choice_id: id, other_choice_id: ids[(index + 1) % 3], choice_id_wins: 2, other_choice_id_wins: 1, result: '' }],
+          })),
+        };
+        voteService.getVoteResults.mockReturnValue(of(results));
+        voteService.getVoteVoters.mockReturnValue(
+          of([namedBallot('1', ['a', 'b', 'c']), namedBallot('2', ['b', 'c', 'a']), namedBallot('3', ['c', 'a', 'b'])])
+        );
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        expect(
+          condorcetQuestion(fixture)
+            .question()
+            .ballotPatterns?.map((pattern) => pattern.ranking.join(''))
+        ).toEqual(['ABC', 'BCA', 'CAB']);
+
+        // All rank counts and num_votes_cast are identical, but every ballot pattern and pairwise majority reverses.
+        const revised = {
+          ...results,
+          poll_results: results.poll_results.map((pr) => ({
+            ...pr,
+            ranked_choice_votes: pr.ranked_choice_votes?.map((rcv) => ({
+              ...rcv,
+              condorcet_matrix: rcv.condorcet_matrix?.map((cell) => ({ ...cell, choice_id_wins: 1, other_choice_id_wins: 2 })),
+            })),
+          })),
+        };
+        voteService.getVoteResults.mockReturnValue(of(revised));
+        voteService.getVoteVoters.mockReturnValue(
+          of([namedBallot('1', ['a', 'c', 'b']), namedBallot('2', ['b', 'a', 'c']), namedBallot('3', ['c', 'b', 'a'])])
+        );
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        expect(
+          condorcetQuestion(fixture)
+            .question()
+            .ballotPatterns?.map((pattern) => pattern.ranking.join(''))
+        ).toEqual(['ACB', 'BAC', 'CBA']);
+        expect(condorcetQuestion(fixture).question().pairwise[0].cells[1].value).toBe('1–2');
+      });
+
+      it('cancels ballot reads while hidden or away from Results and on destruction', async () => {
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        TestBed.tick();
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+
+        queryParamMap.next(convertToParamMap({ tab: 'overview' }));
+        TestBed.tick();
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        queryParamMap.next(convertToParamMap({ tab: 'results' }));
+        TestBed.tick();
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(3);
+        fixture.destroy();
+        await vi.advanceTimersByTimeAsync(VOTE_DETAIL_RESULTS_POLL_OPTIONS.intervalMs);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(3);
+      });
+
+      it('does not overlap slow ballot reads and cancels an in-flight read on tab exit', async () => {
+        const pending = new Subject<VoteVoter[]>();
+        const cancelled = vi.fn();
+        voteService.getVoteVoters.mockReturnValue(pending.pipe(finalize(cancelled)));
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        await nextPoll(fixture);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+        queryParamMap.next(convertToParamMap({ tab: 'overview' }));
+        TestBed.tick();
+        expect(cancelled).toHaveBeenCalledTimes(1);
+      });
+
+      it('backs off transient failures and continues successful reads through the finalization window', async () => {
+        voteService.fetchVote.mockReturnValue(of({ ...activeVote, status: PollStatus.ENDED }));
+        voteService.getVoteVoters.mockReturnValue(httpError(503));
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        voteService.getVoteVoters.mockReturnValue(of([firstBallot]));
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(3);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toHaveLength(1);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(4);
+        expect(condorcetQuestion(fixture).ballotsConfirming()).toBe(true);
+      });
+
+      it.each([true, false])('uses the full final window for lagging indexed ballots (catches up: %s)', async (catchesUp) => {
+        voteService.fetchVote.mockReturnValue(of({ ...activeVote, status: PollStatus.ENDED }));
+        voteService.getVoteResults.mockReturnValue(of(liveResults(3)));
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        expect(testId(fixture, 'vote-condorcet-ballots-confirming')).not.toBeNull();
+        if (catchesUp) voteService.getVoteVoters.mockReturnValue(of([firstBallot, laterBallot('ballot-2'), laterBallot('ballot-3')]));
+        for (let attempt = 1; attempt < VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS; attempt++) await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS);
+        expect(testId(fixture, 'vote-condorcet-ballots-confirming')).toBeNull();
+        expect(condorcetQuestion(fixture).ballotsMismatch()).toBe(!catchesUp);
+        expect(!!testId(fixture, 'vote-condorcet-ballots-mismatch')).toBe(!catchesUp);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS);
+      });
+
+      it('keeps reading revised ballots at 100% participation while the vote is active', async () => {
+        voteService.getVoteResults.mockReturnValue(of({ ...liveResults(1), num_recipients: 1 }));
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        expect(read(fixture, 'isVoteClosed')).toBe(true);
+        expect(condorcetQuestion(fixture).ballotsConfirming()).toBe(false);
+        voteService.getVoteVoters.mockReturnValue(of([laterBallot('ballot-1')]));
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(2);
+        expect(condorcetQuestion(fixture).question().ballotPatterns).toEqual([{ key: 'choice-yes\u0000choice-no', count: 1, ranking: ['Yes', 'No'] }]);
+        await nextPoll(fixture);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(3);
+      });
+
+      it('bounds finalized ballot retries across visibility wakes', async () => {
+        voteService.fetchVote.mockReturnValue(of({ ...activeVote, status: PollStatus.ENDED }));
+        voteService.getVoteVoters.mockReturnValue(httpError(503));
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        for (let attempt = 1; attempt < VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS; attempt++) {
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+          document.dispatchEvent(new Event('visibilitychange'));
+          TestBed.tick();
+        }
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(VOTE_DETAIL_RESULTS_POLL_OPTIONS.backoffMaxMs);
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS);
+        fixture.detectChanges();
+        expect(testId(fixture, 'vote-condorcet-ballots-unavailable')).not.toBeNull();
+      });
+
+      it('stops retries on a permanent ballot-read access error', async () => {
+        voteService.getVoteVoters.mockReturnValue(httpError(403));
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        await nextPoll(fixture);
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(voteService.getVoteVoters).toHaveBeenCalledTimes(1);
+      });
+
+      it('says the result is being finalized while an ended vote waits for its final read', async () => {
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+        const finalRead = new Subject<VoteResultsResponse>();
+        voteService.fetchVote.mockReturnValue(of({ ...activeVote, status: PollStatus.ENDED }));
+        voteService.getVoteResults.mockReturnValue(finalRead);
+        await nextPoll(fixture);
+
+        expect(condorcetQuestion(fixture).isClosed()).toBe(false);
+        expect(testId(fixture, 'vote-condorcet-finalizing')).not.toBeNull();
+        expect(testId(fixture, 'vote-condorcet-in-progress')).toBeNull();
+      });
     });
   });
 
@@ -414,7 +1019,7 @@ describe('VoteDetailComponent', () => {
       queryParamMap.next(convertToParamMap({ tab: 'results' }));
       projectService.getProjectStrict.mockReturnValue(of({ writer: manager } as Project));
       voteService.fetchVote.mockReturnValue(
-        of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED, allow_abstain: true, pseudo_anonymity: false }))
+        of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED, allow_abstain: true, pseudo_anonymity: false }))
       );
       voteService.getMyVoteResponse.mockReturnValue(of(makeResponse(IndexedVoteResponseStatus.RESPONDED)));
       const results = makeMethodResults();
@@ -447,6 +1052,143 @@ describe('VoteDetailComponent', () => {
         expect(participation[0].nativeElement.compareDocumentPosition(questions[0].nativeElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
       expect(read(fixture, 'participationStats')).toMatchObject({ totalResponses: 3, abstainedVoters: 1 });
+    });
+  });
+
+  describe('ranked outcome (lfx-self-serve-ops#2005)', () => {
+    const squashed = (el: Element | null | undefined): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+    /** A Condorcet result whose winner info lists only the winner, as upstream sends it; C beats A beats B, while A has the most first choices. */
+    function condorcetResults(overrides: Partial<VoteResultsResponse> = {}): VoteResultsResponse {
+      const ids = ['choice-a', 'choice-b', 'choice-c'];
+      const strength = ['choice-c', 'choice-a', 'choice-b'];
+      const firstChoices: Record<string, number> = { 'choice-a': 3, 'choice-b': 0, 'choice-c': 1 };
+      return {
+        ...makeResults(),
+        poll_results: [
+          {
+            question: {
+              question_id: 'question-1',
+              prompt: 'Elect the synthetic chair',
+              type: 'single_choice',
+              choices: ids.map((id) => ({ choice_id: id, choice_text: `Candidate ${id.slice(-1).toUpperCase()}` })),
+            },
+            ranked_choice_votes: ids.map((id) => ({
+              choice_id: id,
+              rank_counts: [{ rank: 1, count: firstChoices[id] }],
+              condorcet_matrix: ids
+                .filter((other) => other !== id)
+                .map((other) => {
+                  const wins = strength.indexOf(id) < strength.indexOf(other) ? 3 : 1;
+                  return { choice_id: id, other_choice_id: other, choice_id_wins: wins, other_choice_id_wins: 4 - wins, result: `${wins}(${4 - wins})` };
+                }),
+            })),
+            ranked_choice_winner_info: { poll_choices: [{ choice_id: 'choice-c', choice_text: 'Candidate C' }], condorcet_irv_used_for_eliminations: false },
+          },
+        ],
+        ...overrides,
+      };
+    }
+
+    beforeEach(() => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer: true } as Project));
+    });
+
+    it('names every candidate and shows the winner banner and standings once the vote has ended', async () => {
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED })));
+      voteService.getVoteResults.mockReturnValue(of(condorcetResults()));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      expect(squashed(testId(fixture, 'vote-condorcet-outcome-heading'))).toBe('Candidate C won');
+      expect(squashed(testId(fixture, 'vote-condorcet-outcome-message'))).toBe('Preferred over every other option in head-to-head comparisons.');
+      // Angular drops inter-element whitespace, so standings rows compare with all whitespace removed.
+      const compact = (value: string): string => value.replace(/\s+/g, '');
+      expect(['choice-c', 'choice-a', 'choice-b'].map((id) => compact(squashed(testId(fixture, `vote-condorcet-standing-${id}`))))).toEqual(
+        [
+          '1st Candidate C Winner Won 2 out of 2 possible head-to-head matchups',
+          '2nd Candidate A Won 1 out of 2 possible head-to-head matchups',
+          '3rd Candidate B Won 0 out of 2 possible head-to-head matchups',
+        ].map(compact)
+      );
+      expect(squashed(testId(fixture, 'vote-condorcet-rank-summary'))).toContain('Candidate A');
+      expect(fixture.nativeElement.querySelector('lfx-vote-condorcet-results')?.textContent).not.toMatch(/choice-[abc]/);
+    });
+
+    it('names the winner on the Overview once the vote has ended (#6124)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED })));
+      voteService.getVoteResults.mockReturnValue(of(condorcetResults()));
+      const fixture = await setup('browser', [VoteOverviewOutcomeComponent]);
+      const outcome = testId(fixture, 'vote-detail-overview-outcome-question-1');
+
+      expect(testId(fixture, 'vote-detail-overview-summary-question-1')).toBeNull();
+      expect(squashed(outcome?.querySelector('[data-testid="vote-overview-outcome-label"]'))).toBe('Winner');
+      expect(squashed(outcome?.querySelector('[data-testid="vote-overview-outcome-names"]'))).toBe('Candidate C');
+      expect(squashed(outcome?.querySelector('[data-testid="vote-overview-outcome-explanation"]'))).toBe(
+        'Preferred over every other option in head-to-head comparisons.'
+      );
+      expect(outcome?.querySelectorAll('li')).toHaveLength(2);
+      expect(read<{ value: string; severity: string }>(fixture, 'resultsStatusTag')).toMatchObject({ value: 'Final results', severity: 'success' });
+    });
+
+    it('keeps the outcome hidden on an active vote, even at full participation', async () => {
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV })));
+      voteService.getVoteResults.mockReturnValue(of(condorcetResults({ num_recipients: 4, num_votes_cast: 4 })));
+      const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+      await fixture.whenStable();
+
+      expect(read(fixture, 'isVoteClosed')).toBe(true);
+      expect(testId(fixture, 'vote-condorcet-rank-summary')).not.toBeNull();
+      expect(testId(fixture, 'vote-condorcet-outcome-message')).toBeNull();
+      expect(testId(fixture, 'vote-condorcet-standings')).toBeNull();
+      expect(read<{ text: string }[]>(fixture, 'overviewSummary')[0].text).toBe('Most first choices: Candidate A (3 voters)');
+      expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').size).toBe(0);
+    });
+
+    describe('remote closure', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      });
+
+      afterEach(() => {
+        TestBed.resetTestingModule();
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+
+      it('keeps the outcome hidden after the vote ends until its final results load', async () => {
+        const pending = new Subject<VoteResultsResponse>();
+        queryParamMap.next(convertToParamMap({ tab: 'results' }));
+        voteService.fetchVote
+          .mockReturnValueOnce(of(makeVote({ poll_type: PollType.CONDORCET_IRV })))
+          .mockReturnValue(of(makeVote({ poll_type: PollType.CONDORCET_IRV, status: PollStatus.ENDED })));
+        voteService.getVoteResults.mockReturnValueOnce(of(condorcetResults())).mockReturnValueOnce(pending);
+        const fixture = await setup('browser', [VoteCondorcetResultsComponent]);
+
+        await vi.advanceTimersByTimeAsync(VOTE_DETAIL_RESULTS_POLL_OPTIONS.intervalMs);
+        TestBed.tick();
+        fixture.detectChanges();
+        expect(read(fixture, 'isEnded')).toBe(true);
+        expect(read(fixture, 'isVoteClosed')).toBe(false);
+        expect(read<{ value: string }>(fixture, 'resultsStatusTag').value).toBe('Totals pending');
+        expect(testId(fixture, 'vote-condorcet-rank-summary')).not.toBeNull();
+        expect(testId(fixture, 'vote-condorcet-outcome-message')).toBeNull();
+        expect(testId(fixture, 'vote-condorcet-standings')).toBeNull();
+        expect(read<{ text: string }[]>(fixture, 'overviewSummary')[0].text).toBe('Most first choices: Candidate A (3 voters)');
+        expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').size).toBe(0);
+
+        pending.next(condorcetResults());
+        pending.complete();
+        TestBed.tick();
+        fixture.detectChanges();
+        expect(read(fixture, 'isVoteClosed')).toBe(true);
+        expect(squashed(testId(fixture, 'vote-condorcet-outcome-heading'))).toBe('Candidate C won');
+        expect(squashed(testId(fixture, 'vote-condorcet-outcome-message'))).toBe('Preferred over every other option in head-to-head comparisons.');
+        expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').get('question-1')).toMatchObject({ result: 'winner' });
+      });
     });
   });
 
@@ -625,13 +1367,14 @@ describe('VoteDetailComponent', () => {
       expect(testId(fixture, 'vote-detail-my-ballot')).toBeNull();
     });
 
-    it('does not read a ballot for a manager', async () => {
+    it('keeps the manager page focused on results without loading a personal ballot', async () => {
       projectService.getProjectStrict.mockReturnValue(of({ writer: true } as Project));
       voteService.getMyVoteResponse.mockReturnValue(of(makeResponse(IndexedVoteResponseStatus.RESPONDED)));
       const fixture = await setup();
 
       expect(read(fixture, 'audience')).toBe('creator');
       expect(voteService.getMyVoteBallot).not.toHaveBeenCalled();
+      expect(testId(fixture, 'vote-detail-overview-results')).not.toBeNull();
       expect(testId(fixture, 'vote-detail-my-ballot')).toBeNull();
     });
 
@@ -643,6 +1386,42 @@ describe('VoteDetailComponent', () => {
       expect(testId(fixture, 'vote-detail-my-ballot')).toBeNull();
       expect(testId(fixture, 'vote-detail-my-ballot-error')?.textContent).toContain("Couldn't load your ballot.");
     });
+  });
+
+  it.each([false, true])('never offers ballot-changing controls on the vote page (manager %s)', async (manager) => {
+    projectService.getProjectStrict.mockReturnValue(of({ writer: manager } as Project));
+    voteService.fetchVote.mockReturnValue(of(makeVote({ allow_vote_change: true })));
+    voteService.getMyVoteResponse.mockReturnValue(of(makeResponse(IndexedVoteResponseStatus.RESPONDED)));
+    const ballot: MyVoteBallot = {
+      vote_response_uid: 'resp-1',
+      vote_uid: 'vote-1',
+      abstained: false,
+      poll_answers: [],
+      comment_responses: [],
+      can_change_vote: true,
+    };
+    voteService.getMyVoteBallot.mockReturnValue(of(ballot));
+    const fixture = await setup('browser', [VoteDetailHeaderComponent]);
+
+    expect(fixture.debugElement.query(By.directive(VoteDetailHeaderComponent))).not.toBeNull();
+    if (manager) {
+      expect(testId(fixture, 'vote-detail-my-ballot')).toBeNull();
+    } else {
+      expect(testId(fixture, 'vote-detail-my-ballot')).not.toBeNull();
+      expect(testId(fixture, 'vote-detail-my-ballot-error')).toBeNull();
+    }
+    // The drawer stays schema-stripped, so any [changeMode] binding lands in its properties and fails this test.
+    const drawer = fixture.debugElement.query(By.css('lfx-vote-cast-drawer'));
+    expect(drawer).not.toBeNull();
+    expect(drawer.properties['changeMode']).toBeUndefined();
+    expect(voteService.updateMyResponse).not.toHaveBeenCalled();
+    // Static `label="…"` lands in attributes and bound `[label]` in properties; check both.
+    const buttonLabels = [
+      ...fixture.debugElement.queryAll(By.css('lfx-button')).map((button) => String(button.properties['label'] ?? button.attributes['label'] ?? '')),
+      ...fixture.debugElement.queryAll(By.css('button')).map((button) => (button.nativeElement as HTMLElement).textContent ?? ''),
+    ];
+    expect(buttonLabels.filter((label) => /update/i.test(label))).toEqual([]);
+    expect(read(fixture, 'castDrawerVisible')).toBe(false);
   });
 
   describe('participation card', () => {
@@ -705,7 +1484,7 @@ describe('VoteDetailComponent', () => {
 
       expect(read<StatCardItem[]>(fixture, 'summaryCards')[2]).toMatchObject({ label: 'Did not vote', subLine: 'Voting is closed' });
       expect(testId(fixture, 'vote-detail-overview-callout')).toBeNull();
-      expect(read(fixture, 'resultsStatusTag')).toEqual({ value: 'Final results', severity: 'secondary' });
+      expect(read(fixture, 'resultsStatusTag')).toEqual({ value: 'Final results', severity: 'success', icon: 'fa-light fa-circle-check' });
     });
   });
 
@@ -1644,6 +2423,7 @@ describe('VoteDetailComponent', () => {
         'Synthetic comment r-2',
       ]);
       expect(questionLabels(fixture)).toEqual(['Anything else?', 'Any concerns?', 'Anything else?']);
+      expect(testId(fixture, 'vote-detail-overview-comment-prompt')).toBeNull();
       expect(rendered[0].querySelector('[data-testid="vote-results-comment-meta"]')?.textContent).toContain('Synthetic Voter r-4');
       expect(testId(fixture, 'vote-detail-overview-all-comments')).not.toBeNull();
 
@@ -1654,13 +2434,24 @@ describe('VoteDetailComponent', () => {
       );
     });
 
-    it('omits redundant question labels when the vote has one comment question', async () => {
-      projectService.getProjectStrict.mockReturnValue(of({ writer: true } as Project));
-      voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, pseudo_anonymity: false, poll_comment_prompts: [prompts[0]] })));
-      voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), comment_results: [{ prompt: prompts[0], responses: [named('r-1', 22)] }] }));
+    it.each([
+      { viewer: 'manager', anonymous: false },
+      { viewer: 'manager', anonymous: true },
+      { viewer: 'voter', anonymous: false },
+    ])('shows the single comment question once below the heading for a $viewer (anonymous: $anonymous)', async ({ viewer, anonymous }) => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer: viewer === 'manager' } as Project));
+      voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, pseudo_anonymity: anonymous, poll_comment_prompts: [prompts[0]] })));
+      voteService.getMyVoteResponse.mockReturnValue(of(makeResponse(IndexedVoteResponseStatus.RESPONDED)));
+      voteService.getVoteResults.mockReturnValue(
+        of({ ...makeResults(), comment_results: [{ prompt: prompts[0], responses: [named('r-1', 22), named('r-2', 21)] }] })
+      );
       const fixture = await setup('browser', [VoteCommentItemComponent]);
 
-      expect(items(fixture)).toHaveLength(1);
+      const prompt = testId(fixture, 'vote-detail-overview-comment-prompt');
+      expect(prompt?.textContent?.trim()).toBe('Any concerns?');
+      expect(prompt?.previousElementSibling?.querySelector('h2')?.textContent).toBe('What voters are saying');
+      expect(prompt?.nextElementSibling?.querySelectorAll('lfx-vote-comment-item')).toHaveLength(2);
+      expect(items(fixture)).toHaveLength(2);
       expect(questionLabels(fixture)).toEqual([]);
     });
 
@@ -3175,6 +3966,163 @@ describe('VoteDetailComponent', () => {
     });
   });
 
+  describe('overview outcome (#6124)', () => {
+    const squashed = (el: Element | null | undefined): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const setupOutcome = (): Promise<ComponentFixture<VoteDetailComponent>> =>
+      setup('browser', [VoteOverviewOutcomeComponent, VoteOptionResultsComponent, VoteAbstainResultComponent]);
+    const outcomes = (fixture: ComponentFixture<VoteDetailComponent>): Map<string, VoteOverviewOutcome> =>
+      read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes');
+    const inner = (fixture: ComponentFixture<VoteDetailComponent>, questionId: string, id: string): string =>
+      squashed(testId(fixture, `vote-detail-overview-outcome-${questionId}`)?.querySelector(`[data-testid="vote-overview-outcome-${id}"]`));
+
+    /** A final ranked tally: Yes beats No in round 1, with one abstention. */
+    function rankedFinalResults(questionIds: string[] = ['question-1']): VoteResultsResponse {
+      const base = makeMethodResults();
+      return {
+        ...base,
+        num_abstained: 1,
+        poll_results: questionIds.map((questionId) => ({
+          question: { ...base.poll_results[0].question, question_id: questionId, prompt: `Rank ${questionId}` },
+          ranked_choice_votes: [
+            { choice_id: 'choice-yes', rank_counts: [{ rank: 1, count: 2 }] },
+            { choice_id: 'choice-no', rank_counts: [{ rank: 1, count: 1 }] },
+          ],
+          ranked_choice_winner_info: { poll_choices: [{ choice_id: 'choice-yes', choice_text: 'Yes' }] },
+          irv_round_summary: [
+            {
+              round_number: 1,
+              votes: [
+                { choice_id: 'choice-yes', vote_count: 2 },
+                { choice_id: 'choice-no', vote_count: 1 },
+              ],
+              total_votes: 3,
+              exhausted_votes: 0,
+              threshold: 2,
+              message: '',
+            },
+          ],
+        })),
+      };
+    }
+
+    beforeEach(() => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer: true } as Project));
+    });
+
+    it('shows the winner banner, explanation and standings for an ended Instant Runoff vote', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED, allow_abstain: true })));
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults()));
+      const fixture = await setupOutcome();
+
+      expect(testId(fixture, 'vote-detail-overview-summary-question-1')).toBeNull();
+      expect(inner(fixture, 'question-1', 'label')).toBe('Winner');
+      expect(inner(fixture, 'question-1', 'names')).toBe('Yes');
+      expect(inner(fixture, 'question-1', 'explanation')).toBe('Won a majority of continuing ballots in round 1.');
+      expect(testId(fixture, 'vote-overview-outcome-standing-choice-no')).not.toBeNull();
+      expect(testId(fixture, 'vote-overview-outcome')?.getAttribute('aria-label')).toBe('Outcome');
+      expect(read(fixture, 'resultsStatusTag')).toEqual({ value: 'Final results', severity: 'success', icon: 'fa-light fa-circle-check' });
+    });
+
+    it('shows the elected options for an ended Meek STV vote', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.MEEK_STV, status: PollStatus.ENDED })));
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults()));
+      const fixture = await setupOutcome();
+
+      expect(inner(fixture, 'question-1', 'label')).toBe('Elected');
+      expect(inner(fixture, 'question-1', 'explanation')).toBe('Elected using Meek STV proportional counting.');
+      expect(squashed(testId(fixture, 'vote-overview-outcome-standing-choice-no'))).toContain('Not elected');
+    });
+
+    it('lists one compact line per question and keeps the text line for a question without an outcome', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED })));
+      const results = rankedFinalResults(['question-1', 'question-2']);
+      results.poll_results[1] = { ...results.poll_results[1], ranked_choice_votes: [], ranked_choice_winner_info: undefined };
+      voteService.getVoteResults.mockReturnValue(of(results));
+      const fixture = await setupOutcome();
+
+      const compact = testId(fixture, 'vote-detail-overview-outcome-question-1');
+      expect(compact?.querySelector('[data-testid="vote-overview-outcome"]')?.getAttribute('aria-label')).toBe('Q1 outcome');
+      expect(squashed(compact?.querySelector('lfx-tag'))).toBe('Winner');
+      expect(compact?.querySelector('[data-testid="vote-overview-outcome-explanation"]')).toBeNull();
+      expect(compact?.querySelector('ol')).toBeNull();
+      expect(testId(fixture, 'vote-detail-overview-outcome-question-2')).toBeNull();
+      expect(testId(fixture, 'vote-detail-overview-summary-question-2')).not.toBeNull();
+      expect([...outcomes(fixture).keys()]).toEqual(['question-1']);
+    });
+
+    it('shows abstentions as a text line whose count opens the abstainers on a named vote', async () => {
+      voteService.fetchVote.mockReturnValue(
+        of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED, allow_abstain: true, pseudo_anonymity: false }))
+      );
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults()));
+      const fixture = await setupOutcome();
+      const abstain = testId(fixture, 'vote-detail-overview-abstain');
+
+      expect(abstain?.tagName).toBe('P');
+      expect(squashed(abstain)).toBe('1 abstention · 33%');
+      expect(abstain?.querySelector('.bg-slate-300')).toBeNull();
+      (testId(fixture, 'vote-detail-overview-abstain-view-voters') as HTMLButtonElement).click();
+      expect(router.navigate).toHaveBeenLastCalledWith(
+        [],
+        expect.objectContaining({ queryParams: { tab: 'voters', voters_choice: 'status:abstained', voters_ballot: null } })
+      );
+    });
+
+    it.each([
+      { name: 'a manager on a pseudo-anonymous vote', writer: true, pseudoAnonymity: true },
+      { name: 'an invited voter on a named vote', writer: false, pseudoAnonymity: false },
+    ])('shows abstentions as plain text without a voters link for $name', async ({ writer, pseudoAnonymity }) => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer } as Project));
+      voteService.getMyVoteResponse.mockReturnValue(of(makeResponse(IndexedVoteResponseStatus.RESPONDED)));
+      voteService.fetchVote.mockReturnValue(
+        of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED, allow_abstain: true, pseudo_anonymity: pseudoAnonymity }))
+      );
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults()));
+      const fixture = await setupOutcome();
+      const abstain = testId(fixture, 'vote-detail-overview-abstain');
+
+      expect(outcomes(fixture).size).toBe(1);
+      expect(abstain?.tagName).toBe('P');
+      expect(squashed(abstain)).toBe('1 abstention · 33%');
+      expect(testId(fixture, 'vote-detail-overview-abstain-view-voters')).toBeNull();
+    });
+
+    it('keeps the first-choice line and the live abstain bar on an active ranked vote', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, allow_abstain: true })));
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults()));
+      const fixture = await setupOutcome();
+
+      expect(outcomes(fixture).size).toBe(0);
+      expect(squashed(testId(fixture, 'vote-detail-overview-summary-question-1'))).toBe('Most first choices: Yes (2 voters)');
+      expect(testId(fixture, 'vote-detail-overview-abstain')?.querySelector('.bg-slate-300')).not.toBeNull();
+      expect(read<{ value: string }>(fixture, 'resultsStatusTag').value).toBe('Voting in progress');
+    });
+
+    it('keeps the bars and live abstain bar for an ended generic vote, with the final tag', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, allow_abstain: true })));
+      voteService.getVoteResults.mockReturnValue(of({ ...makeMethodResults(), num_abstained: 1 }));
+      const fixture = await setupOutcome();
+
+      expect(outcomes(fixture).size).toBe(0);
+      expect(testId(fixture, 'vote-detail-overview-bars')).not.toBeNull();
+      expect(testId(fixture, 'vote-detail-overview-abstain')?.querySelector('.bg-slate-300')).not.toBeNull();
+      expect(read(fixture, 'resultsStatusTag')).toEqual({ value: 'Final results', severity: 'success', icon: 'fa-light fa-circle-check' });
+    });
+
+    it('keeps the neutral final tag on an active vote at full participation', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote()));
+      voteService.getVoteResults.mockReturnValue(of({ ...makeMethodResults(), num_votes_cast: 4 }));
+      const fixture = await setup();
+
+      expect(read(fixture, 'isVoteClosed')).toBe(true);
+      expect(read(fixture, 'resultsStatusTag')).toEqual({ value: 'Final results', severity: 'secondary' });
+      const tag = fixture.debugElement.query(By.css('[data-testid="vote-detail-overview-results-status"]'));
+      expect(tag.properties['value']).toBe('Final results');
+      expect(tag.properties['severity']).toBe('secondary');
+      expect(tag.properties['icon']).toBeUndefined();
+    });
+  });
+
   describe('overview results summary (#4450)', () => {
     // Render the real option and abstain rows so the bars are asserted, not stubbed.
     const setupOverview = (): Promise<ComponentFixture<VoteDetailComponent>> => setup('browser', [VoteOptionResultsComponent, VoteAbstainResultComponent]);
@@ -3233,6 +4181,20 @@ describe('VoteDetailComponent', () => {
       expect(testId(fixture, 'vote-detail-overview-option-choice-yes')?.querySelector('span')?.classList).toContain('break-words');
     });
 
+    /** Method results with every option at zero votes and no abstentions. */
+    const zeroCountResults = (): VoteResultsResponse => {
+      const results = makeMethodResults();
+      return {
+        ...results,
+        num_votes_cast: 0,
+        num_abstained: 0,
+        poll_results: results.poll_results.map((result) => ({
+          ...result,
+          generic_choice_votes: result.generic_choice_votes?.map((choice) => ({ ...choice, vote_count: 0, percentage: 0 })),
+        })),
+      };
+    };
+
     it.each([
       { status: PollStatus.ACTIVE, message: 'No votes recorded yet.' },
       { status: PollStatus.ENDED, message: 'No votes were submitted.' },
@@ -3248,26 +4210,28 @@ describe('VoteDetailComponent', () => {
       { status: PollStatus.ACTIVE, pollType: PollType.GENERIC, message: 'No votes recorded yet.' },
       { status: PollStatus.ENDED, pollType: PollType.GENERIC, message: 'No votes were submitted.' },
       { status: PollStatus.ACTIVE, pollType: PollType.MAJORITY, message: 'No votes recorded yet.' },
-      { status: PollStatus.ENDED, pollType: PollType.MAJORITY, message: 'No votes were submitted.' },
     ])('shows the empty state for $status $pollType votes with zero-count question results', async ({ status, pollType, message }) => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ status, poll_type: pollType })));
-      const results = makeMethodResults();
-      voteService.getVoteResults.mockReturnValue(
-        of({
-          ...results,
-          num_votes_cast: 0,
-          num_abstained: 0,
-          poll_results: results.poll_results.map((result) => ({
-            ...result,
-            generic_choice_votes: result.generic_choice_votes?.map((choice) => ({ ...choice, vote_count: 0, percentage: 0 })),
-          })),
-        })
-      );
+      voteService.getVoteResults.mockReturnValue(of(zeroCountResults()));
       const fixture = await setupOverview();
 
       expect(testId(fixture, 'vote-detail-results-empty')?.textContent?.trim()).toBe(message);
       expect(summary(fixture)).toBe('');
       expect(testId(fixture, 'vote-detail-overview-bars')).toBeNull();
+    });
+
+    // A final Majority vote explains its "No winner" on the Overview instead of the bare empty state (#6392).
+    it('shows the Majority verdict instead of the empty state for an ended Majority vote with zero-count question results', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: PollType.MAJORITY })));
+      voteService.getVoteResults.mockReturnValue(of(zeroCountResults()));
+      const fixture = await setupOverview();
+
+      expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
+      expect(testId(fixture, 'vote-detail-overview-bars')).not.toBeNull();
+      expect(read<Map<string, VoteMajorityQuestionOutcome>>(fixture, 'majorityOutcomes').get('question-1')).toMatchObject({
+        result: 'none',
+        reason: 'no_votes',
+      });
     });
 
     it.each([
@@ -3297,6 +4261,7 @@ describe('VoteDetailComponent', () => {
       expect(read<StatCardItem[]>(fixture, 'summaryCards')[0]).toMatchObject({ value: '2 / 4', subLine: '50% participation · 2 abstentions' });
     });
 
+    // A Majority vote with no quorum or threshold is judged like PCC: the leader wins (#6392).
     it.each([PollType.GENERIC, PollType.MAJORITY])('shows the closed %s winner with a green bar and Winner tag', async (pollType) => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: pollType })));
       const fixture = await setupOverview();
@@ -3418,6 +4383,235 @@ describe('VoteDetailComponent', () => {
       expect(button.nativeElement.getAttribute('label')).toBe('View full results');
       button.triggerEventHandler('onClick', undefined);
       expect(router.navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ tab: 'results' }) }));
+    });
+  });
+
+  describe('Majority results (#6392)', () => {
+    const squash = (el: Element | null | undefined): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const setupMajority = (): Promise<ComponentFixture<VoteDetailComponent>> =>
+      setup('browser', [
+        VoteOptionResultsComponent,
+        VoteAbstainResultComponent,
+        VoteMajorityQuorumComponent,
+        VoteMajorityOutcomeComponent,
+        VoteOverviewOutcomeComponent,
+      ]);
+    const majorityVote = (overrides: Partial<Vote> = {}): Vote =>
+      makeVote({ poll_type: PollType.MAJORITY, status: PollStatus.ENDED, quorum_percentage: 50, winning_threshold_percentage: 50, ...overrides });
+    /** 4 invited, 3 voted by default: Yes=2, No=1 → Yes holds 67% of the votes cast for an option. */
+    const majorityResults = (yes = 2, no = 1, cast = 3, recipients = 4): VoteResultsResponse => {
+      const results = makeMethodResults();
+      results.num_votes_cast = cast;
+      results.num_recipients = recipients;
+      results.poll_results[0].generic_choice_votes = [
+        { choice_id: 'choice-yes', vote_count: yes, percentage: 0 },
+        { choice_id: 'choice-no', vote_count: no, percentage: 0 },
+      ];
+      return results;
+    };
+    const resultsRow = (fixture: ComponentFixture<VoteDetailComponent>, choiceId: string): string => squash(testId(fixture, `vote-detail-option-${choiceId}`));
+    const overviewRow = (fixture: ComponentFixture<VoteDetailComponent>, choiceId: string): string =>
+      squash(testId(fixture, `vote-detail-overview-option-${choiceId}`));
+    const verdict = (fixture: ComponentFixture<VoteDetailComponent>): string => squash(testId(fixture, 'vote-majority-outcome-question-1'));
+
+    beforeEach(() => {
+      projectService.getProjectStrict.mockReturnValue(of({ writer: true } as Project));
+      voteService.getVoteResults.mockReturnValue(of(majorityResults()));
+    });
+
+    describe('Results tab', () => {
+      beforeEach(() => queryParamMap.next(convertToParamMap({ tab: 'results' })));
+
+      it('shows quorum met, the Winner tag and the verdict when quorum and threshold are met', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum met (75% turnout, 50% required)');
+        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(resultsRow(fixture, 'choice-yes')).toContain('Winner');
+        expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      });
+
+      it('shows no Winner tag and the reason when quorum is missed', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 100 })));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum not met (75% turnout, 100% required)');
+        expect(squash(testId(fixture, 'vote-majority-quorum-note'))).toBe("The vote didn't reach quorum, so no option wins.");
+        expect(resultsRow(fixture, 'choice-yes')).not.toContain('Winner');
+        expect(verdict(fixture)).toBe('No winner — the required quorum was not met.');
+      });
+
+      it('shows no Winner tag when the leader misses the threshold', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ winning_threshold_percentage: 75 })));
+        const fixture = await setupMajority();
+
+        expect(resultsRow(fixture, 'choice-yes')).not.toContain('Winner');
+        expect(verdict(fixture)).toBe('No winner — no option reached the 75% threshold.');
+      });
+
+      it('tags a tie that meets the threshold', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(2, 2, 4, 4)));
+        const fixture = await setupMajority();
+
+        expect(resultsRow(fixture, 'choice-yes')).toContain('Tied');
+        expect(resultsRow(fixture, 'choice-no')).toContain('Tied');
+        expect(verdict(fixture)).toBe('Yes and No are tied with 2 votes each (50% of votes cast for an option).');
+      });
+
+      it('shows live turnout against the quorum and no verdict while the vote is open, even at full turnout', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(3, 1, 4, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum reached so far (100% turnout, 50% required)');
+        expect(resultsRow(fixture, 'choice-yes')).not.toContain('Winner');
+        expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
+        expect(read(fixture, 'overviewSummary')).toEqual([expect.objectContaining({ text: 'Yes leads with 75%' })]);
+      });
+
+      it('says quorum is not reached yet on an open vote below it', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE, quorum_percentage: 75 })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum not reached yet (25% turnout, 75% required)');
+      });
+
+      it('shows the rules only while secret-ballot results are held', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ pseudo_anonymity: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(testId(fixture, 'vote-majority-quorum-status')).toBeNull();
+        expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
+      });
+
+      it('reads a Majority vote with no stored rules as no quorum and plurality', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: undefined, winning_threshold_percentage: undefined })));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: No quorum · Winning threshold: None (plurality)');
+        expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), the most votes of any option.');
+      });
+
+      it('renders no Majority card for a plurality vote', async () => {
+        voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: PollType.GENERIC })));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-majority-quorum')).toBeNull();
+        expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
+        expect(resultsRow(fixture, 'choice-yes')).toContain('Winner');
+      });
+    });
+
+    describe('Overview', () => {
+      it('shows quorum met with the turnout above the bars and the verdict', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        const fixture = await setupMajority();
+        const card = testId(fixture, 'vote-detail-overview-results');
+
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-status"]'))).toBe('Quorum met (75% turnout, 50% required)');
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      });
+
+      it('says no quorum is required when none is set', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: undefined })));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('No quorum required (75% turnout)');
+      });
+
+      it('shows live turnout against the quorum while the vote is open', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE, quorum_percentage: 75 })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum not reached yet (25% turnout, 75% required)');
+        expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
+      });
+
+      it('shows the rules only while secret-ballot results are held', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ pseudo_anonymity: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
+        const fixture = await setupMajority();
+        const card = testId(fixture, 'vote-detail-overview-results');
+
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(testId(fixture, 'vote-majority-quorum-status')).toBeNull();
+      });
+
+      it('keeps the Abstain bar row under the bars of a closed one-question vote', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ allow_abstain: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...majorityResults(2, 1, 4, 4), num_abstained: 1 }));
+        const fixture = await setupMajority();
+
+        expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').size).toBe(0);
+        expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), meeting the 50% threshold.');
+        expect(testId(fixture, 'vote-detail-overview-abstain')?.querySelector('.bg-slate-300')).not.toBeNull();
+      });
+
+      it('shows the verdict under the bars and drops the Winner tag when quorum is missed', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 100 })));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-detail-overview-bars')).not.toBeNull();
+        expect(overviewRow(fixture, 'choice-yes')).not.toContain('Winner');
+        expect(verdict(fixture)).toBe('No winner — the required quorum was not met.');
+      });
+
+      it('lists a Majority outcome per question on a multi-question vote', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ winning_threshold_percentage: 75 })));
+        const results = majorityResults();
+        results.poll_results.push({
+          ...results.poll_results[0],
+          question: { ...results.poll_results[0].question, question_id: 'question-2', prompt: 'Second?' },
+        });
+        voteService.getVoteResults.mockReturnValue(of(results));
+        const fixture = await setupMajority();
+        const outcomes = read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes');
+
+        expect(outcomes.get('question-1')).toMatchObject({ result: 'none', label: 'No winner', explanation: null, standings: [], hiddenCount: 0 });
+        expect(testId(fixture, 'vote-detail-overview-outcome-question-2')).not.toBeNull();
+        expect(testId(fixture, 'vote-detail-overview-summary-question-1')).toBeNull();
+      });
+
+      it('shows the No winner verdict instead of the empty state when no ballots were cast', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(0, 0, 0, 4)));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
+        expect(testId(fixture, 'vote-detail-overview-bars')).not.toBeNull();
+        expect(verdict(fixture)).toBe('No winner — the required quorum was not met.');
+      });
+
+      it('lists a No winner outcome per question when no ballots were cast on a multi-question vote', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote()));
+        const results = majorityResults(0, 0, 0, 4);
+        results.poll_results.push({
+          ...results.poll_results[0],
+          question: { ...results.poll_results[0].question, question_id: 'question-2', prompt: 'Second?' },
+        });
+        voteService.getVoteResults.mockReturnValue(of(results));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-detail-results-empty')).toBeNull();
+        expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').get('question-2')).toMatchObject({ result: 'none', label: 'No winner' });
+        expect(testId(fixture, 'vote-detail-overview-outcome-question-1')).not.toBeNull();
+        expect(testId(fixture, 'vote-detail-overview-outcome-question-2')).not.toBeNull();
+      });
+
+      it('keeps the empty state while an open Majority vote has no ballots', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(0, 0, 0, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-detail-results-empty'))).toBe('No votes recorded yet.');
+      });
     });
   });
 });

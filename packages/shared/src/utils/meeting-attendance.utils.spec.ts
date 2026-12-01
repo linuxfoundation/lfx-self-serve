@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MeetingVisibility } from '../enums';
 import { MeetingHomeRow, MeetingOccurrence, PastMeeting } from '../interfaces';
-import { getMeetingHomeAttendance } from './meeting-attendance.utils';
+import { countMeetingRsvpSummary, getMeetingHomeAttendance, getPastMeetingAttendance } from './meeting-attendance.utils';
 
 const START = '2026-11-10T15:00:00Z';
 
@@ -104,7 +104,7 @@ describe('getMeetingHomeAttendance', () => {
     expect(attendance).toEqual({
       label,
       ariaLabel: label,
-      segments: [{ kind: 'attended', percent: (attended / invited) * 100 }],
+      segments: [{ kind: poor ? 'attendedPoor' : 'attended', percent: (attended / invited) * 100 }],
       answers: [],
       noResponse: null,
       poor,
@@ -122,5 +122,30 @@ describe('getMeetingHomeAttendance', () => {
     ['past with no participants', row({ attendance_summary: { invited: 0, attended: 0 } }), true],
   ])('returns null for %s', (_name, meetingRow, past) => {
     expect(getMeetingHomeAttendance(meetingRow, past)).toBeNull();
+  });
+});
+
+describe('getPastMeetingAttendance', () => {
+  it('flags a meeting fewer than half attended, with no answers under the bar', () => {
+    expect(getPastMeetingAttendance({ invited: 20, attended: 9 })).toEqual({
+      label: '9 of 20 attended · 45%',
+      ariaLabel: '9 of 20 attended · 45%',
+      segments: [{ kind: 'attendedPoor', percent: 45 }],
+      answers: [],
+      noResponse: null,
+      poor: true,
+    });
+  });
+});
+
+describe('countMeetingRsvpSummary', () => {
+  it('tallies answers and counts the rest as no response', () => {
+    const registrants = [
+      { rsvp: { response_type: 'accepted' } },
+      { rsvp: { response_type: 'maybe' } },
+      { rsvp: { response_type: 'declined' } },
+      { rsvp: null },
+    ];
+    expect(countMeetingRsvpSummary(registrants)).toEqual({ invited: 4, yes: 1, maybe: 1, no: 1, no_response: 1 });
   });
 });

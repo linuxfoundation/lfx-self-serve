@@ -17,8 +17,10 @@ import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
+import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
+import { MeetingsHomeFeed } from '../../services/meetings-home-feed';
 import { MeetingHomeRowComponent } from './meeting-home-row.component';
 
 const START = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -69,9 +71,11 @@ function buildRow(meeting: Meeting, overrides: Partial<MeetingHomeRow> = {}): Me
 }
 
 describe('MeetingHomeRowComponent', () => {
+  const feedScope = { showsProject: signal(true) };
   let navigateByUrl: ReturnType<typeof vi.fn>;
   let navigate: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
+  let openDetails: ReturnType<typeof vi.fn>;
   let getPublicMeetingJoinUrl: ReturnType<typeof vi.fn>;
   const viewerUsername = signal<string | null>('viewer');
 
@@ -95,6 +99,7 @@ describe('MeetingHomeRowComponent', () => {
     navigateByUrl = vi.fn().mockResolvedValue(true);
     navigate = vi.fn().mockResolvedValue(true);
     open = vi.fn();
+    openDetails = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/123' }));
     vi.stubGlobal(
       'ResizeObserver',
@@ -108,7 +113,11 @@ describe('MeetingHomeRowComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { navigateByUrl, navigate } },
-        { provide: MeetingsHomeStore, useValue: { lastMeeting: signal(null), now: signal(new Date()) } },
+        {
+          provide: MeetingsHomeStore,
+          useValue: { lastMeeting: signal(null), approvedSummaries: signal(new Map()), now: signal(new Date()), selfInviteOf: () => undefined },
+        },
+        { provide: MeetingsHomeFeed, useValue: feedScope },
         { provide: MeetingOwnInviteResendService, useValue: { isResendingOwn: () => false } },
         { provide: MeetingService, useValue: { removedRegistrationMeetingIds: signal(new Set<string>()), getPublicMeetingJoinUrl } },
         { provide: MeetingRsvpService, useValue: { submittingMeetingIds: signal(new Set<string>()) } },
@@ -118,15 +127,58 @@ describe('MeetingHomeRowComponent', () => {
         },
         { provide: MeetingsHomeEditService, useValue: { isChecking: () => false } },
         { provide: MeetingsHomeDeleteService, useValue: {} },
+        { provide: MeetingsHomeDetailsService, useValue: { open: openDetails } },
       ],
     });
   });
 
   afterEach(() => {
+    feedScope.showsProject.set(true);
     vi.unstubAllGlobals();
   });
 
   describe('upcoming', () => {
+    it('names no project on a single project list', async () => {
+      feedScope.showsProject.set(false);
+      const fixture = await render(buildRow(buildMeeting()));
+      feedScope.showsProject.set(true);
+
+      expect(query(fixture, 'meetings-home-row-project')).toBeNull();
+      expect(text(fixture, 'meetings-home-row-title')).toBe('Series title');
+    });
+
+    it('names the project once the list starts naming them, as on a foundation', async () => {
+      feedScope.showsProject.set(false);
+      const fixture = await render(buildRow(buildMeeting()));
+      expect(query(fixture, 'meetings-home-row-project')).toBeNull();
+
+      feedScope.showsProject.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(text(fixture, 'meetings-home-row-project-name')).toBe('Kubernetes');
+    });
+
+    it('watches a project name that appears after the row first renders, for its truncation tooltip', async () => {
+      const observed: Element[] = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          public observe = vi.fn((element: Element) => observed.push(element));
+          public unobserve = vi.fn();
+          public disconnect = vi.fn();
+        }
+      );
+      feedScope.showsProject.set(false);
+      const fixture = await render(buildRow(buildMeeting()));
+
+      feedScope.showsProject.set(true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(observed).toContain(query(fixture, 'meetings-home-row-project-name'));
+    });
+
     it('renders the date tile, project, title and meta line', async () => {
       const fixture = await render(buildRow(buildMeeting()));
 
@@ -200,7 +252,7 @@ describe('MeetingHomeRowComponent', () => {
       [{ visibility: MeetingVisibility.PUBLIC, restricted: false }, []],
       [{ visibility: MeetingVisibility.PRIVATE, restricted: false }, ['private']],
       [{ visibility: MeetingVisibility.PUBLIC, restricted: true }, ['restricted']],
-      [{ visibility: MeetingVisibility.PRIVATE, restricted: true }, ['private', 'restricted']],
+      [{ visibility: MeetingVisibility.PRIVATE, restricted: true }, ['restricted', 'private']],
     ])('shows the visibility badges for %j', async (overrides, kinds) => {
       const fixture = await render(buildRow(buildMeeting(overrides)));
       const badges = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('[data-testid^="meetings-home-row-visibility-"]'));
@@ -305,16 +357,30 @@ describe('MeetingHomeRowComponent', () => {
       });
     });
 
-    it('opens the meeting page in a new tab with the password and date', async () => {
-      const fixture = await render(buildRow(buildMeeting()));
-      const url = `/meetings/123?password=secret&occurrence=${START.getTime()}`;
+    it('opens the details drawer on a click and keeps the meeting page link, in a new tab with the password and date', async () => {
+      const row = buildRow(buildMeeting());
+      const fixture = await render(row);
+      const title = query(fixture, 'meetings-home-row-title');
 
-      expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toBe(url);
-      expect(query(fixture, 'meetings-home-row-title')?.getAttribute('target')).toBe('_blank');
+      expect(title?.getAttribute('href')).toBe(`/meetings/123?password=secret&occurrence=${START.getTime()}`);
+      expect(title?.getAttribute('target')).toBe('_blank');
       query(fixture, 'meetings-home-row-when')?.click();
+      title?.click();
 
-      expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer');
+      expect(openDetails).toHaveBeenCalledTimes(2);
+      expect(openDetails).toHaveBeenCalledWith(row, 'row');
+      expect(open).not.toHaveBeenCalled();
       expect(navigateByUrl).not.toHaveBeenCalled();
+    });
+
+    it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }])('leaves a modified title click to the link (%o)', async (modifier) => {
+      const fixture = await render(buildRow(buildMeeting()));
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, ...modifier });
+
+      query(fixture, 'meetings-home-row-title')?.dispatchEvent(click);
+
+      expect(click.defaultPrevented).toBe(false);
+      expect(openDetails).not.toHaveBeenCalled();
     });
 
     it('jumps to the project without opening the row', async () => {
@@ -326,7 +392,7 @@ describe('MeetingHomeRowComponent', () => {
       eyebrow?.click();
 
       expect(navigateByUrl).toHaveBeenCalledWith('/project/overview?project=kubernetes');
-      expect(open).not.toHaveBeenCalled();
+      expect(openDetails).not.toHaveBeenCalled();
     });
 
     it('opens the row menu without opening the row', async () => {
@@ -334,7 +400,7 @@ describe('MeetingHomeRowComponent', () => {
 
       query(fixture, 'meetings-home-row-actions-trigger')?.querySelector('button')?.click();
 
-      expect(open).not.toHaveBeenCalled();
+      expect(openDetails).not.toHaveBeenCalled();
       expect(navigateByUrl).not.toHaveBeenCalled();
     });
 
@@ -374,12 +440,14 @@ describe('MeetingHomeRowComponent', () => {
       const fixture = await render(buildRow(buildMeeting({ is_invite_responses_enabled: true }), { myRsvp: null }));
 
       expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
-      expect(classes(fixture, 'meetings-home-row-rsvp-cell')).toEqual(
-        expect.arrayContaining(['col-[2/-1]', 'row-start-2', '@[481px]:col-[3/4]', '@[481px]:row-start-1'])
+      // At 480px or less the cell unwraps: the RSVP sits left on line 2.
+      expect(classes(fixture, 'meetings-home-row-rsvp-cell')).toEqual(expect.arrayContaining(['contents', '@[481px]:col-[3/4]', '@[481px]:row-start-1']));
+      expect(query(fixture, 'meetings-home-row-rsvp-cell')?.querySelector('lfx-meeting-rsvp-controls')?.parentElement?.className).toContain(
+        'justify-self-start'
       );
       expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-rsvp-accepted"]')).componentInstance.size()).toBe('small');
       query(fixture, 'meetings-home-rsvp')?.click();
-      expect(open).not.toHaveBeenCalled();
+      expect(openDetails).not.toHaveBeenCalled();
       expect(navigateByUrl).not.toHaveBeenCalled();
     });
 
@@ -399,12 +467,16 @@ describe('MeetingHomeRowComponent', () => {
 
       expect(join?.querySelector('button')?.getAttribute('aria-label')).toBe('Join Series title');
       expect(join?.querySelector('button')?.className).toContain('h-ui-xsmall');
+      // At 480px or less Join sits right on the row's last line, above the attendance cell it shares.
+      expect(join?.className).toContain('row-start-3');
+      expect(join?.className).toContain('z-[1]');
+      expect(join?.className).toContain('justify-self-end');
       expect(getPublicMeetingJoinUrl).toHaveBeenCalledWith('123', 'secret', { email: 'real@example.test' });
       join?.querySelector('button')?.click();
 
       expect(open).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/zoom\.example\.test\/j\/123\?uname=Real%20Viewer/), '_blank', 'noopener,noreferrer');
-      expect(navigateByUrl).not.toHaveBeenCalled();
+      expect(openDetails).not.toHaveBeenCalled();
     });
 
     it('falls back to the meeting page with the password when the join link fails to load', async () => {
@@ -483,25 +555,79 @@ describe('MeetingHomeRowComponent', () => {
       expect(classes(past, 'meetings-home-row-artifacts-cell')).toEqual(
         expect.arrayContaining(['col-[2/-1]', 'row-start-2', '@[481px]:col-[3/4]', '@[481px]:row-start-1', 'hidden', 'has-[div]:flex'])
       );
+      // At 480px or less the buttons sit left and wrap, so a phone row never overflows.
+      expect(classes(past, 'meetings-home-row-artifacts-cell')).toEqual(
+        expect.arrayContaining(['justify-self-start', '[&>*>div]:shrink', '[&>*>div]:flex-wrap', '@[481px]:[&>*>div]:flex-nowrap'])
+      );
     });
 
-    it('opens the meeting page in place for invitees', async () => {
-      const fixture = await render(buildRow(buildMeeting({ meeting_and_occurrence_id: '123-1759334400000' })), 'past');
+    it('opens the details drawer on a click and links invitees to the meeting page in place', async () => {
+      const row = buildRow(buildMeeting({ meeting_and_occurrence_id: '123-1759334400000' }));
+      const fixture = await render(row, 'past');
 
+      expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toBe('/meetings/123-1759334400000');
       expect(query(fixture, 'meetings-home-row-title')?.getAttribute('target')).toBeNull();
       query(fixture, 'meetings-home-row')?.click();
 
-      expect(navigateByUrl).toHaveBeenCalledWith('/meetings/123-1759334400000');
-      expect(open).not.toHaveBeenCalled();
+      expect(openDetails).toHaveBeenCalledWith(row, 'row');
+      expect(navigateByUrl).not.toHaveBeenCalled();
     });
 
-    it('opens the admin details page with the project for organizers', async () => {
+    describe('a date still in its join buffer', () => {
+      const ended = (): string => new Date(Date.now() - 70 * 60_000).toISOString();
+
+      it('keeps the grey band with RSVP, Join and the upcoming link and menu', async () => {
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-date-month')?.className).toContain('bg-gray-200');
+        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-artifacts')).toBeNull();
+        expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toContain('password=secret');
+        expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.view()).toBe('upcoming');
+      });
+
+      it("shows the past row's Recording and AI Summary beside RSVP and Join", async () => {
+        const record = buildMeeting({
+          meeting_and_occurrence_id: '123-1',
+          has_recording: true,
+          recording_share_url: 'https://zoom.example/rec',
+          has_ai_summary: true,
+        });
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: true }), {
+          startTime: ended(),
+          myRsvp: null,
+          inJoinBuffer: true,
+          pastRow: buildRow(record, { key: '123-1' }),
+        });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-recording')).toBeTruthy();
+        expect(query(fixture, 'meetings-home-row-summary')).toBeTruthy();
+        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+      });
+
+      it('shows the AI Summary alone when there are no RSVP controls', async () => {
+        const record = buildMeeting({ meeting_and_occurrence_id: '123-1', has_ai_summary: true });
+        const row = buildRow(buildMeeting({ is_invite_responses_enabled: false }), {
+          startTime: ended(),
+          inJoinBuffer: true,
+          pastRow: buildRow(record, { key: '123-1' }),
+        });
+        const fixture = await render(row, 'past');
+        const cell = query(fixture, 'meetings-home-row-summary')?.closest('.justify-self-start');
+
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
+        expect(cell?.className).toContain('has-[[data-testid=meetings-home-row-artifacts]]:flex');
+      });
+    });
+
+    it('links organizers to the admin details page with the project', async () => {
       const fixture = await render(buildRow(buildMeeting({ meeting_and_occurrence_id: '123-1759334400000', organizer: true })), 'past');
 
-      query(fixture, 'meetings-home-row-title')?.click();
-
-      expect(navigateByUrl).toHaveBeenCalledTimes(1);
-      expect(navigateByUrl).toHaveBeenCalledWith('/project/meetings/123-1759334400000/details?project=kubernetes');
+      expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toBe('/project/meetings/123-1759334400000/details?project=kubernetes');
     });
   });
 });

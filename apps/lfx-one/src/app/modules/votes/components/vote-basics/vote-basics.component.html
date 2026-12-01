@@ -25,8 +25,20 @@
           <!-- Vote Title -->
           <div class="flex flex-col gap-1">
             <label for="vote-title" class="text-sm font-medium text-gray-700"> {{ voteLabel.singular }} Title <span class="text-red-500">*</span> </label>
-            <lfx-input-text [form]="form()" size="small" control="title" id="vote-title" placeholder="e.g., Approve Q4 2024 Budget" dataTest="vote-title-input">
+            <lfx-input-text
+              [form]="form()"
+              size="small"
+              control="title"
+              id="vote-title"
+              placeholder="e.g., Approve Q4 2024 Budget"
+              dataTest="vote-title-input"
+              [describedBy]="prefilledTitle() ? 'vote-title-prefilled-hint' : null">
             </lfx-input-text>
+            @if (prefilledTitle()) {
+              <p id="vote-title-prefilled-hint" class="text-xs text-gray-500" data-testid="vote-title-prefilled-hint">
+                Pre-filled for this {{ committeeLabel.singular | lowercase }} — edit freely.
+              </p>
+            }
             @if (form().get('title')?.touched && form().get('title')?.errors?.['required']) {
               <p class="text-red-500 text-xs">{{ voteLabel.singular }} title is required.</p>
             }
@@ -45,8 +57,14 @@
               [placeholder]="'Provide context or additional details about this ' + (voteLabel.singular | lowercase)"
               [rows]="4"
               styleClass="w-full min-h-32"
+              [ariaDescribedBy]="prefilledDescription() ? 'vote-description-prefilled-hint' : undefined"
               data-testid="vote-description-textarea">
             </lfx-textarea>
+            @if (prefilledDescription()) {
+              <p id="vote-description-prefilled-hint" class="text-xs text-gray-500" data-testid="vote-description-prefilled-hint">
+                Pre-filled for this {{ committeeLabel.singular | lowercase }} — edit freely.
+              </p>
+            }
           </div>
         </div>
       </div>
@@ -112,6 +130,116 @@
             }
             <p class="text-xs text-gray-400">Defines who within the selected {{ committeeLabel.singular | lowercase }} will be eligible to vote.</p>
           </div>
+
+          <!-- Only enabled methods can be chosen for new votes; an existing vote keeps its locked method. -->
+          <div class="flex flex-col gap-1">
+            <label for="vote-method" class="text-sm font-medium text-gray-700"> Voting Method <span class="text-red-500">*</span> </label>
+            <lfx-select
+              styleClass="w-full"
+              appendTo="body"
+              inputId="vote-method"
+              [form]="form()"
+              control="poll_type"
+              [options]="methodDisplayOptions()"
+              optionLabel="label"
+              optionValue="value"
+              optionDisabled="disabled"
+              data-testid="vote-method-select">
+              <ng-template #item let-option>
+                {{ option.label }}
+                @if (option.disabled) {
+                  <span class="text-xs text-gray-500">— Coming soon</span>
+                }
+              </ng-template>
+            </lfx-select>
+            <p class="text-xs text-gray-400" data-testid="vote-method-description">{{ selectedMethodDescription() }}</p>
+            @if (isEditMode()) {
+              <p class="text-xs text-gray-400" data-testid="vote-method-locked">The voting method can't be changed after the vote is created.</p>
+            }
+            @if (minVotersWarning(); as warning) {
+              <lfx-message severity="warn" icon="fa-light fa-triangle-exclamation" [text]="warning" data-testid="vote-basics-min-voters-warning"></lfx-message>
+            } @else if (eligibleVoterCountState().status === 'error') {
+              <lfx-message
+                severity="info"
+                icon="fa-light fa-circle-info"
+                text="We couldn't check how many people are eligible to vote."
+                data-testid="vote-basics-min-voters-unchecked"></lfx-message>
+            }
+          </div>
+
+          <!-- Majority rules (#6303): PCC's presets plus a Custom whole percentage from 1 to 100. -->
+          @if (isMajority()) {
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="vote-basics-majority-rules">
+              <div class="flex flex-col gap-1">
+                <label for="vote-quorum" class="text-sm font-medium text-gray-700"> Quorum </label>
+                <lfx-select
+                  styleClass="w-full"
+                  appendTo="body"
+                  inputId="vote-quorum"
+                  [form]="form()"
+                  control="quorum_percentage"
+                  [options]="quorumOptions"
+                  optionLabel="label"
+                  optionValue="value"
+                  data-testid="vote-basics-quorum">
+                </lfx-select>
+                @if (isQuorumCustom()) {
+                  @let showQuorumError = !!form().errors?.['majorityRules']?.quorum && !!form().get('quorum_percentage_custom')?.touched;
+                  <lfx-input-text
+                    [form]="form()"
+                    control="quorum_percentage_custom"
+                    type="number"
+                    inputmode="numeric"
+                    size="small"
+                    inputId="vote-quorum-custom"
+                    placeholder="Enter a percentage (1–100)"
+                    ariaLabel="Custom quorum percentage"
+                    [invalid]="showQuorumError"
+                    [describedBy]="showQuorumError ? 'vote-quorum-error' : null"
+                    data-testid="vote-basics-quorum-custom">
+                  </lfx-input-text>
+                  @if (showQuorumError) {
+                    <p id="vote-quorum-error" class="text-red-500 text-xs" data-testid="vote-basics-quorum-error">Enter a whole number from 1 to 100.</p>
+                  }
+                }
+                <p class="text-xs text-gray-400">Share of eligible voters who must take part (votes and abstentions) for the vote to count.</p>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="vote-threshold" class="text-sm font-medium text-gray-700"> Winning Threshold </label>
+                <lfx-select
+                  styleClass="w-full"
+                  appendTo="body"
+                  inputId="vote-threshold"
+                  [form]="form()"
+                  control="winning_threshold_percentage"
+                  [options]="thresholdOptions"
+                  optionLabel="label"
+                  optionValue="value"
+                  data-testid="vote-basics-threshold">
+                </lfx-select>
+                @if (isThresholdCustom()) {
+                  @let showThresholdError = !!form().errors?.['majorityRules']?.threshold && !!form().get('winning_threshold_percentage_custom')?.touched;
+                  <lfx-input-text
+                    [form]="form()"
+                    control="winning_threshold_percentage_custom"
+                    type="number"
+                    inputmode="numeric"
+                    size="small"
+                    inputId="vote-threshold-custom"
+                    placeholder="Enter a percentage (1–100)"
+                    ariaLabel="Custom winning threshold percentage"
+                    [invalid]="showThresholdError"
+                    [describedBy]="showThresholdError ? 'vote-threshold-error' : null"
+                    data-testid="vote-basics-threshold-custom">
+                  </lfx-input-text>
+                  @if (showThresholdError) {
+                    <p id="vote-threshold-error" class="text-red-500 text-xs" data-testid="vote-basics-threshold-error">Enter a whole number from 1 to 100.</p>
+                  }
+                }
+                <p class="text-xs text-gray-400">Share of the votes cast for an option that the leading option needs to win.</p>
+              </div>
+            </div>
+          }
 
           <!-- Close Date -->
           <div class="flex flex-col gap-1">
@@ -198,6 +326,24 @@
               data-testid="vote-allow-abstain-select">
             </lfx-select>
             <p class="text-xs text-gray-400">Allow voters to abstain from voting instead of selecting an option.</p>
+          </div>
+
+          <!-- Allow voters to change their vote (#4723) -->
+          <div class="flex flex-col gap-1">
+            <label for="allow-vote-change" class="text-sm font-medium text-gray-700"> Allow voters to change their vote </label>
+            <lfx-select
+              styleClass="w-full"
+              appendTo="body"
+              [form]="form()"
+              control="allow_vote_change"
+              inputId="allow-vote-change"
+              [options]="allowVoteChangeOptions"
+              optionLabel="label"
+              optionValue="value"
+              placeholder="Select whether voters can change their vote"
+              data-testid="vote-allow-vote-change-select">
+            </lfx-select>
+            <p class="text-xs text-gray-400">Voters can change their choices, comment or abstention until the vote ends.</p>
           </div>
         </div>
       </div>

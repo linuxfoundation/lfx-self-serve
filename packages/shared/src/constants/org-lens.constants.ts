@@ -46,7 +46,7 @@ export const FOUNDATION_LOGO_SQUARE_PALETTE: readonly string[] = [
 ];
 
 /** 503 copy when the BFF could not verify the caller's access to an organization (grant roster or authorizer unavailable). */
-export const ORG_ACCESS_UNVERIFIABLE_MESSAGE = "Couldn't verify your access to this organization right now. Please try again.";
+export const ORG_ACCESS_UNVERIFIABLE_MESSAGE = "Couldn't verify your access to this company right now. Please try again.";
 
 /** How long a copy-to-clipboard confirmation stays on screen in the Org Lens person-detail drawer. */
 export const PERSON_DRAWER_COPIED_RESET_MS = 2000;
@@ -62,6 +62,12 @@ export const ORG_MAINTAINER_ROLES_MONTHLY_EXCLUDING_COLUMN = 'ACTIVE_ROLES_EXCLU
 
 /** ORG_CODE_CONTRIBUTIONS' lifetime first commit per account and repository without CDP team members' commits, read under Exclude (lfx-self-serve#4685). */
 export const ORG_REPO_FIRST_NON_TEAM_COMMIT_COLUMN = 'ORG_REPO_FIRST_NON_TEAM_COMMIT_TS';
+
+/** ORG_CODE_ACTIVITY_DAILY's lifetime first code-contribution day per account and repository, by anyone (lfx-self-serve#6370). */
+export const ORG_REPO_FIRST_CODE_CONTRIBUTION_COLUMN = 'org_repo_first_code_contribution_date';
+
+/** The same day without CDP team members' activity, read under Exclude team members. */
+export const ORG_REPO_FIRST_NON_TEAM_CODE_CONTRIBUTION_COLUMN = 'org_repo_first_non_team_code_contribution_date';
 
 /**
  * Project Detail's sparkline tables: the account's value without CDP team members, read under the default

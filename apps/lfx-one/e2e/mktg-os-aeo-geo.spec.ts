@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { expect, test } from '@playwright/test';
-import { AUDIT_PROJECT, PAGE_LOAD_TIMEOUT, setupAudit } from './helpers/mktg-os-aeo-geo.helper';
+import { AUDIT_ACTIVE_RUN, AUDIT_PROJECT, PAGE_LOAD_TIMEOUT, setupAudit } from './helpers/mktg-os-aeo-geo.helper';
+import { activeRunConfirmDialog } from './helpers/mktg-os-confirm-dialog.helper';
 import { aeoGeoEnvelopeFixture } from '@lfx-one/shared/utils/aeo-geo.fixture';
 import { FOUNDATION_MESSAGE_PRINT_BODY_CLASS } from '@lfx-one/shared/constants';
 import { expectMktgPrintFrame, finishMktgPrintFrame, mktgPrintFrame, stubMktgPrintFrame } from './helpers/mktg-print.helper';
@@ -128,6 +129,70 @@ test.describe('AEO/GEO audit content', () => {
     await page.screenshot({ path: testInfo.outputPath('reopened-report.png'), fullPage: true });
   });
 
+  test('prints the typed report with its title first, the running head, code spans as code and a spaced source role', async ({ page }, testInfo) => {
+    await stubMktgPrintFrame(page);
+    const app = await setupAudit(page, { previous: true, typed: true });
+    const recorded = aeoGeoEnvelopeFixture().report;
+    if (!recorded) {
+      throw new Error('Recorded report fixture is missing.');
+    }
+    await app.go('/aeo-geo');
+    await page.getByRole('link', { name: 'Open report from', exact: false }).click();
+    await expect(page.getByTestId('mktg-document-view-verdict')).toHaveText(recorded.verdict);
+    // The web view renders the finding's Markdown code span as code, with no literal backtick (the same renderer prints).
+    const webDetail = page.getByTestId('mktg-document-view-report-summary').getByTestId('mktg-aeo-typed-finding-detail-0');
+    await expect(webDetail.locator('code')).toHaveText('User-agent: *');
+    await expect(webDetail).not.toContainText('`');
+    await page.getByTestId('mktg-document-view-download').getByRole('button').click();
+    await expectMktgPrintFrame(page, FOUNDATION_MESSAGE_PRINT_BODY_CLASS, '[data-testid="mktg-document-view-print"]');
+    const printArticle = mktgPrintFrame(page).locator('[data-testid="mktg-document-view-print"] article.lfx-framework-print');
+    // The title opens the report: the first text of the sheet's body (its head group carries the running head), before the
+    // score card the web view leads with.
+    const headline = printArticle.getByTestId('mktg-document-view-print-headline');
+    await expect(headline).toHaveText(recorded.headline);
+    await expect(printArticle.locator('lfx-aeo-geo-report h2')).toHaveCount(0);
+    expect(
+      await headline.evaluate((title) => {
+        const body = title.closest('.lfx-print-sheet-body');
+        const overall = body?.querySelector('[data-testid="mktg-document-view-print-overall"]');
+        const walker = body && body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        let firstText: Node | null = null;
+        while (walker && (firstText = walker.nextNode())) {
+          if (firstText.textContent?.trim()) break;
+        }
+        return {
+          firstTextInTitle: !!firstText && title.contains(firstText),
+          titleBeforeOverall: !!overall && !!(title.compareDocumentPosition(overall) & Node.DOCUMENT_POSITION_FOLLOWING),
+        };
+      })
+    ).toEqual({ firstTextInTitle: true, titleBeforeOverall: true });
+    await expect(printArticle.getByTestId('mktg-document-view-print-subline')).toContainText('AEO/GEO report — 15 Oct 2026 · 2 key pages named');
+    await expect(printArticle.getByTestId('mktg-document-view-print-subline')).not.toContainText('stored under');
+    // The running head sits in the sheet's head group (repeated per page by Chromium): project, document, date; no version.
+    const runningHead = printArticle.getByTestId('mktg-print-sheet-head').getByTestId('mktg-print-running-head');
+    await expect(runningHead).toHaveText(`${AUDIT_PROJECT.name} AEO/GEO report · 15 Oct 2026`);
+    await expect(runningHead).not.toContainText(/version|v1/i);
+    await expect(printArticle.getByTestId('mktg-print-sheet-foot')).toHaveCount(0);
+    // The code span prints as code, and the article's text carries no literal backtick: neither in the text nor drawn by the
+    // typography plugin's `code::before`/`code::after` pseudo-content, which the report's stylesheet switches off.
+    const printedCode = printArticle.getByTestId('mktg-aeo-typed-finding-detail-0').locator('code');
+    await expect(printedCode).toHaveText('User-agent: *');
+    await expect(printArticle).not.toContainText('`');
+    expect(
+      await printedCode.evaluate((code) => ({
+        before: getComputedStyle(code, '::before').content,
+        after: getComputedStyle(code, '::after').content,
+      }))
+    ).toEqual({ before: 'none', after: 'none' });
+    // A space between the source link and its role, and the finding and recommendation blocks are kept whole on a page.
+    await expect(printArticle.getByTestId('mktg-aeo-typed-sources').locator('li').first()).toHaveText(
+      `${recorded.sources[0].url} (${recorded.sources[0].role})`
+    );
+    await expect(printArticle.getByTestId('mktg-aeo-typed-findings').locator('.lfx-aeo-report-block').first()).toHaveCSS('break-inside', 'avoid');
+    await expect(printArticle.getByTestId('mktg-aeo-typed-findings').locator('h3')).toHaveCSS('break-after', 'avoid');
+    await page.screenshot({ path: testInfo.outputPath('typed-report-print.png'), fullPage: true });
+  });
+
   test('asks one round on the run page, resumes it on re-entry, then writes and renders a typed report on the document', async ({ page }, testInfo) => {
     const mobile = testInfo.project.name === 'mobile-chrome';
     await page.setViewportSize({ width: mobile ? 390 : 1440, height: 900 });
@@ -190,6 +255,76 @@ test.describe('AEO/GEO audit content', () => {
     await expect(report.getByTestId('mktg-aeo-typed-sources')).toContainText('https://project.example/');
     await expect(page.getByTestId('mktg-document-view-document')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('typed-audit-report.png'), fullPage: true });
+  });
+
+  test('a second start says whose audit is running and since when; only Discard and start over replaces it', async ({ page }, testInfo) => {
+    const app = await setupAudit(page);
+    app.state.activeRun = true;
+    await app.go('/aeo-geo');
+    await page.getByTestId('mktg-aeo-run-submit').click();
+    const dialog = activeRunConfirmDialog(page);
+    await expect(dialog).toContainText('Your AEO/GEO report run is in progress', { timeout: PAGE_LOAD_TIMEOUT });
+    await expect(dialog).toContainText('Started 19 Oct 2026');
+    await expect(page.getByTestId('mktg-aeo-run-error')).toHaveCount(0);
+    expect(app.sessions.size).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath('audit-active-run.png'), fullPage: true });
+    const replacement = page.waitForRequest(
+      (request) => request.url().endsWith('/aeo-geo/generate') && request.postDataJSON().discard === AUDIT_ACTIVE_RUN.activeRunId
+    );
+    await dialog.getByRole('button', { name: 'Discard and start over', exact: true }).click();
+    expect((await replacement).postDataJSON().answers).toMatchObject({ project_uid: AUDIT_PROJECT.uid });
+    await expect(page.getByTestId('mktg-aeo-run-activity')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT });
+    await expect(dialog).toHaveCount(0);
+    expect(app.sessions.size).toBe(1);
+  });
+
+  test('a second answer is refused: the notice says who answered first, and the report opens', async ({ page }, testInfo) => {
+    const app = await setupAudit(page, { questions: true });
+    await app.go('/aeo-geo');
+    await page.getByTestId('mktg-aeo-run-submit').click();
+    await expect(page.getByTestId('mktg-run-questions-progress')).toContainText('Question 1 of 4', { timeout: PAGE_LOAD_TIMEOUT });
+    // Another window of the same requester answers first; this one still shows the questions.
+    app.state.answeredBy = 'Synthetic Auditor';
+    for (let step = 0; step < 3; step++) await page.getByTestId('mktg-run-questions-next').click();
+    await page.getByTestId('mktg-run-questions-send').click();
+    await expect(page.getByText('Synthetic Auditor already answered these — the agent is writing.', { exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('audit-answered-elsewhere.png'), fullPage: true });
+    await expect(page).toHaveURL(/\/documents\/aeo-geo\/run-/, { timeout: PAGE_LOAD_TIMEOUT });
+    await expect(page.getByTestId('mktg-document-view-generating')).toBeVisible();
+    expect(app.answers).toHaveLength(1);
+    expect(app.answers[0].questionsId).toMatch(/^[a-f0-9]{64}$/);
+    expect(app.sessions.size).toBe(1);
+  });
+
+  test('only the exclude question takes "none": any other question refuses it, and the exclude answer is sent as typed', async ({ page }, testInfo) => {
+    const app = await setupAudit(page, { questions: true, exclude: true });
+    await app.go('/aeo-geo');
+    await page.getByTestId('mktg-aeo-run-submit').click();
+    await expect(page.getByTestId('mktg-run-questions-progress')).toContainText('Question 1 of 5', { timeout: PAGE_LOAD_TIMEOUT });
+    // "none" says nothing about the audience: the stepper stays on the question and says an answer is needed.
+    const audience = page.locator('textarea[data-test="mktg-run-questions-answer-aeo-audience"]');
+    const suggested = await audience.inputValue();
+    await audience.fill('none');
+    await page.getByTestId('mktg-run-questions-next').click();
+    await expect(page.getByTestId('mktg-run-questions-error-aeo-audience')).toBeVisible();
+    await expect(page.getByTestId('mktg-run-questions-progress')).toContainText('Question 1 of 5');
+    await audience.fill(suggested);
+    for (let step = 0; step < 4; step++) await page.getByTestId('mktg-run-questions-next').click();
+    await expect(page.getByTestId('mktg-run-questions-progress')).toContainText('Question 5 of 5 · exclude');
+    // The agent had nothing to suggest, so the box opens empty, and an empty answer is still refused.
+    const exclude = page.locator('textarea[data-test="mktg-run-questions-answer-aeo-exclude"]');
+    await expect(exclude).toHaveValue('');
+    await page.getByTestId('mktg-run-questions-send').click();
+    await expect(page.getByTestId('mktg-run-questions-error-aeo-exclude')).toBeVisible();
+    expect(app.answers).toHaveLength(0);
+    await exclude.fill('none');
+    await page.screenshot({ path: testInfo.outputPath('audit-exclude-none.png'), fullPage: true });
+    await page.getByTestId('mktg-run-questions-send').click();
+    await expect(page).toHaveURL(/\/documents\/aeo-geo\/run-/, { timeout: PAGE_LOAD_TIMEOUT });
+    expect(app.answers).toHaveLength(1);
+    expect(app.answers[0].answers.map((answer) => answer.id)).toEqual(['audience', 'comparison-targets', 'priority-queries', 'project-identity', 'exclude']);
+    expect(app.answers[0].answers.map((answer) => answer.origin)).toEqual(['accepted', 'accepted', 'accepted', 'accepted', 'requester']);
+    expect(app.answers[0].answers.at(-1)?.text).toBe('none');
   });
 
   test('a document-side refusal clears writing recovery and permits a fresh audit', async ({ page }, testInfo) => {

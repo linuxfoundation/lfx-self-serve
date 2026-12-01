@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PollStatus, VoteResponseStatus } from '../enums/poll.enum';
+import { PollStatus, PollType, VoteResponseStatus } from '../enums/poll.enum';
 import type { PollCommentResponse, UserVote, Vote, VoteStatusCounts } from '../interfaces/poll.interface';
 
 /**
@@ -56,6 +56,24 @@ export function isVoteEndedEarly(vote: Pick<Vote, 'early_end_time'>): boolean {
 export function normalizePollStatus(status: string | null | undefined): PollStatus | undefined {
   const normalized = (status ?? '').toLowerCase();
   return (Object.values(PollStatus) as string[]).includes(normalized) ? (normalized as PollStatus) : undefined;
+}
+
+/**
+ * Normalize a stored voting method for filtering (#6361).
+ * @description Missing, null or blank `poll_type` reads as {@link PollType.GENERIC} (Plurality), the
+ * same default the Vote details card displays. Recognized values compare after trim and lowercase.
+ * Unknown non-empty values return `undefined`, so they match no specific Voting Type and stay
+ * visible only under All Voting Types. The stored value is never rewritten.
+ */
+export function normalizeVotePollType(pollType: string | null | undefined): PollType | undefined {
+  const normalized = (pollType ?? '').trim().toLowerCase();
+  if (!normalized) return PollType.GENERIC;
+  return (Object.values(PollType) as string[]).includes(normalized) ? (normalized as PollType) : undefined;
+}
+
+/** True when the vote passes the Voting Type filter; a null or absent filter keeps every vote. */
+export function matchesVotePollTypeFilter(vote: { poll_type?: string | null }, pollType: PollType | null | undefined): boolean {
+  return !pollType || normalizeVotePollType(vote.poll_type) === pollType;
 }
 
 /**

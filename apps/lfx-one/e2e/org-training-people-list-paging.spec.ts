@@ -23,7 +23,7 @@ import {
 
 test.setTimeout(120_000);
 
-const TRAINEES_URL = '/org/people?tab=training';
+const TRAINEES_URL = '/company/people?tab=training';
 const TABLE_TOTAL = SYNTHETIC_TRAINEE_COUNT;
 const OUTSIDE_TOTAL = SYNTHETIC_OUTSIDE_LEARNER_COUNT;
 const STATS = syntheticTrainingStats();
@@ -33,6 +33,12 @@ let guard: OrgTrainingApiGuard;
 async function openTrainees(page: Page, url: string = TRAINEES_URL): Promise<void> {
   guard = await gotoOrgPageWithTrainees(page, url);
   await expect(page.getByTestId('org-people-trainees-rows')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
+}
+
+/** The list of learners not on the people list starts collapsed; open it before using its paginator. */
+async function openOutside(page: Page): Promise<void> {
+  await page.getByTestId('org-people-trainees-outside-toggle').click();
+  await expect(page.getByTestId('org-people-trainees-outside-toggle')).toHaveAttribute('aria-expanded', 'true');
 }
 
 const tablePaginator = (page: Page): Locator => page.getByTestId('org-people-trainees-paginator');
@@ -90,6 +96,7 @@ test.describe('People › Trainees — paging and people-list tiles', () => {
 
   test('the outside list pages on its own paginator, independently of the table', async ({ page }) => {
     await openTrainees(page);
+    await openOutside(page);
     const table = tablePaginator(page);
     const outside = outsidePaginator(page);
 
@@ -108,6 +115,7 @@ test.describe('People › Trainees — paging and people-list tiles', () => {
 
   test('rows per page 25 and 50 through the real dropdown, on each paginator on its own', async ({ page }) => {
     await openTrainees(page);
+    await openOutside(page);
     const table = tablePaginator(page);
     const outside = outsidePaginator(page);
 
@@ -128,6 +136,7 @@ test.describe('People › Trainees — paging and people-list tiles', () => {
 
   test('the table returns to page 1 on search, a filter pick, a range change and a sort; the outside list on search and range', async ({ page }) => {
     await openTrainees(page);
+    await openOutside(page);
     const table = tablePaginator(page);
     const outside = outsidePaginator(page);
     const search = page.getByPlaceholder('Search trainees...');
@@ -204,7 +213,7 @@ test.describe('Org Overview — Education tiles', () => {
   ];
 
   test('show the stubbed stats with unit, window and as-of date', async ({ page }) => {
-    guard = await gotoOrgPageWithTrainees(page, '/org/overview');
+    guard = await gotoOrgPageWithTrainees(page, '/company/overview');
     for (const tile of tiles) {
       const card = page.getByTestId(tile.testId);
       await expect(card).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
@@ -217,12 +226,12 @@ test.describe('Org Overview — Education tiles', () => {
 
   for (const tile of tiles) {
     test(`${tile.name}: click and Enter open the Training page`, async ({ page }) => {
-      guard = await gotoOrgPageWithTrainees(page, '/org/overview');
+      guard = await gotoOrgPageWithTrainees(page, '/company/overview');
       const card = page.getByTestId(tile.testId);
       await expect(card).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
 
       await card.click();
-      await expect(page).toHaveURL(/\/org\/(?:[^/]+\/)?training(?:\?.*)?$/);
+      await expect(page).toHaveURL(/\/company\/(?:[^/]+\/)?training(?:\?.*)?$/);
       await expect(page.getByTestId('org-training-page')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
 
       await page.goBack();
@@ -230,7 +239,7 @@ test.describe('Org Overview — Education tiles', () => {
       await expect(action).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
       await action.focus();
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/org\/(?:[^/]+\/)?training(?:\?.*)?$/);
+      await expect(page).toHaveURL(/\/company\/(?:[^/]+\/)?training(?:\?.*)?$/);
     });
   }
 });

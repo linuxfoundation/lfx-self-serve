@@ -618,6 +618,61 @@ describe('UserService.getPendingActions RSVP gating (GH-1951)', () => {
   });
 });
 
+describe('UserService.attachViewerRsvps', () => {
+  const req = {} as unknown as Request;
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const projectRows = (): Meeting[] =>
+    [
+      { id: 'meeting-1', start_time: tomorrow, duration: 60 },
+      { id: 'meeting-2', start_time: tomorrow, duration: 60 },
+    ] as unknown as Meeting[];
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    getUsernameFromAuth.mockReset().mockResolvedValue('testuser');
+    getEffectiveEmail.mockReset().mockReturnValue('viewer@example.com');
+  });
+
+  it('sets the viewer answer on registered rows and confirms empty values on the rest', async () => {
+    const rsvp: Partial<MeetingRsvp> = { id: 'rsvp-1', meeting_id: 'meeting-1', registrant_id: 'reg-1', response_type: 'accepted', scope: 'all' };
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_meeting_registrant') return queryPage([{ uid: 'reg-1', meeting_id: 'meeting-1' }]);
+      if (params?.type === 'v1_meeting_rsvp') return queryPage([rsvp]);
+      return queryPage([]);
+    });
+    const rows = projectRows();
+
+    await new UserService().attachViewerRsvps(req, rows, 'get_meetings');
+
+    expect(rows.map((m) => [m.my_rsvp?.id ?? m.my_rsvp, m.my_registrant_ids, m.my_rsvps?.length])).toEqual([
+      ['rsvp-1', ['reg-1'], 1],
+      [null, [], 0],
+    ]);
+  });
+
+  it('leaves the fields undefined and makes no request without a viewer identity', async () => {
+    getUsernameFromAuth.mockResolvedValue(null);
+    getEffectiveEmail.mockReturnValue(null);
+    const rows = projectRows();
+
+    await new UserService().attachViewerRsvps(req, rows, 'get_meetings');
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+    expect(rows[0]).not.toHaveProperty('my_rsvp');
+  });
+
+  it('leaves the fields undefined when the lookup fails', async () => {
+    proxyRequest.mockRejectedValue(new Error('upstream down'));
+    const rows = projectRows();
+
+    const committeeIds = await new UserService().attachViewerRsvps(req, rows, 'get_meetings');
+
+    expect(committeeIds.size).toBe(0);
+    expect(rows[0].my_rsvp).toBeUndefined();
+    expect(rows[0].my_registrant_ids).toBeUndefined();
+  });
+});
+
 describe('UserService.getUserMeetings my_rsvp enrichment', () => {
   const req = {} as unknown as Request;
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -1655,6 +1710,45 @@ describe('UserService.enrichPastMeetingsWithUserAttendance', () => {
   });
 });
 
+describe('UserService.attachPastMeetingArtifacts', () => {
+  const req = {} as unknown as Request;
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+  });
+
+  it('flags project feed rows by meeting_and_occurrence_id, not by their past meeting uid', async () => {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting_recording') {
+        return queryPage([
+          { meeting_and_occurrence_id: 'm1:1', sessions: [{ uuid: 's', start_time: yesterday, total_size: 1, share_url: 'https://zoom.example/rec/1' }] },
+        ]);
+      }
+      if (params?.type === 'v1_past_meeting_summary')
+        return queryPage([{ id: 'summary-1', meeting_and_occurrence_id: 'm1:1', content: 'Notes', approved: true }]);
+      return queryPage([]);
+    });
+    const rows = [
+      { id: 'past-uid-1', meeting_and_occurrence_id: 'm1:1', start_time: yesterday },
+      { id: 'past-uid-2', meeting_and_occurrence_id: 'm2:1', start_time: yesterday },
+    ] as unknown as PastMeeting[];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows.map((m) => [m.has_recording, m.recording_share_url, m.has_ai_summary])).toEqual([
+      [true, 'https://zoom.example/rec/1', true],
+      [false, undefined, false],
+    ]);
+  });
+
+  it('makes no request for rows without an occurrence id', async () => {
+    await new UserService().attachPastMeetingArtifacts(req, [{ id: 'past-uid-1' } as unknown as PastMeeting], 'get_past_meetings');
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('UserService.getUserPastMeetings artifact flags', () => {
   const req = {} as unknown as Request;
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -1715,6 +1809,7 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
       ['m2:1', false, undefined, false],
       ['m3:1', false, undefined, false],
     ]);
+    expect(result.map((m) => m.ai_summary_awaiting_approval)).toEqual([false, undefined, undefined]);
     for (const type of ['v1_past_meeting_recording', 'v1_past_meeting_summary']) {
       expect(proxyRequest).toHaveBeenCalledWith(
         req,
@@ -1730,7 +1825,7 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
     mockIndexes(
       [pastMeeting('invited:1'), pastMeeting('organized:1')],
       [],
-      [summary('invited:1', { approved: false }), summary('organized:1', { approved: false })]
+      [summary('invited:1', { approved: false, uid: 'sum-invited' }), summary('organized:1', { approved: false, uid: 'sum-organized' })]
     );
     Object.assign(service, {
       accessCheckService: {
@@ -1741,6 +1836,8 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
     const result = await service.getUserPastMeetings(req, 'user@example.com', undefined, undefined, { includeArtifacts: true });
 
     expect(Object.fromEntries(result.map((m) => [m.id, m.has_ai_summary]))).toEqual({ 'invited:1': false, 'organized:1': true });
+    expect(Object.fromEntries(result.map((m) => [m.id, m.ai_summary_awaiting_approval]))).toEqual({ 'invited:1': undefined, 'organized:1': true });
+    expect(Object.fromEntries(result.map((m) => [m.id, m.ai_summary_uid]))).toEqual({ 'invited:1': undefined, 'organized:1': 'sum-organized' });
   });
 
   it('does not flag a whitespace-only summary', async () => {

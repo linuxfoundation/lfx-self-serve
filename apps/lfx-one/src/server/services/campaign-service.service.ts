@@ -12,6 +12,8 @@ import {
   CAMPAIGN_SERVICE_MULTI_CAMPAIGN_CAPABLE_PLATFORMS,
   CAMPAIGN_TACTIC_OPTIONS,
   CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN,
+  CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN,
+  CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN,
   CAMPAIGN_SERVICE_STALE_BRIEF_REFUSAL_PATTERN,
   CAMPAIGN_GOALS,
   CAMPAIGN_NEGATIVE_KEYWORD_OUTCOMES,
@@ -37,17 +39,28 @@ import {
   googleAdsBoundExtensionText,
   googleAdsToLower,
   googleAdsTrimSpace,
+  CREATIVE_ASSET_DOCUMENT_MIME_TYPE,
+  CREATIVE_ASSET_VIDEO_MIME_TYPE,
   isCreativeAssetMimeType,
   isGoogleAdsServableUrl,
   JOB_LOST_MESSAGE,
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
+  LINKEDIN_AD_ACCOUNT_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
-import { emailLinkDestinations, escapeHtml, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
+import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
+import {
+  emailLinkDestinations,
+  escapeHtml,
+  extractHttpLinks,
+  hasVisibleHtmlText,
+  sanitizeDisplayText,
+  stripResourceLoadingHtml,
+} from '@lfx-one/shared/utils/html-utils';
 import type {
   ApiResponse,
   BriefMetrics,
@@ -76,6 +89,7 @@ import type {
   CampaignTactic,
   CampaignProgramType,
   CampaignServiceAccountMonitor,
+  CampaignServiceMonitorScope,
   CampaignServiceAudience,
   CampaignServiceCampaign,
   CampaignServiceCampaignMetrics,
@@ -83,7 +97,17 @@ import type {
   CampaignServiceAccessibleAccounts,
   CampaignServiceGoogleAdsConversionActions,
   CampaignServiceGoogleAdsGeoTargetSuggestions,
+  CampaignServiceGoogleAdsAudiences,
   CampaignServiceGoogleAdsUserLists,
+  CampaignServiceMetaCustomAudiences,
+  CampaignServiceRedditCustomAudiences,
+  CampaignServiceRedditPixels,
+  CampaignServiceLinkedInAudiences,
+  CampaignServiceLinkedInConversions,
+  CampaignServiceLinkedInLeadForms,
+  LinkedInTargetingSearchFacet,
+  CampaignServiceMetaLeadForms,
+  CampaignServiceLinkedInAdsCreateAccount,
   CampaignServiceConnection,
   CampaignServiceCreateResult,
   CampaignSendWorkflowRequest,
@@ -107,15 +131,18 @@ import type {
   CampaignToggleStatus,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
+  CreativeAssetUploadMimeType,
   CreativeAssetPlan,
   CreativeAssetUploadResult,
   CreativeSlotAssignment,
   CreativeSlotGap,
   GenerateEmailCopyResult,
+  GoogleAdsAudienceReadType,
   HubSpotEmailSearchResult,
   HubSpotMarketingEmail,
   KeywordActionPlatform,
   LinkedInBriefCopy,
+  LinkedInCreateAccountRead,
   ListAudiencesResult,
   LinkedInCreativeVariant,
   MetaAdVariant,
@@ -125,8 +152,14 @@ import type {
   RedditAdVariant,
   RedditBriefCopy,
   StoredCreativeAsset,
+  StoredCreativeDocument,
+  StoredCreativeVideo,
+  CampaignServiceLinkedInTargetingEntities,
+  CampaignServiceMetaTargetingSearch,
+  MetaTargetingSearchType,
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
+import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
 import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
@@ -652,8 +685,9 @@ export function canCreateMetaInstagramDsa(): boolean {
 }
 
 /**
- * Whether this deployment's create path can carry Google `audienceSegments` at all — the
- * deployment half of `CampaignListResult.googleAudienceSegmentsEnabled`, whose other half
+ * Whether this deployment's create path can carry Google `audienceSegments` or
+ * `campaignAudienceSegments` at all — the deployment half of
+ * `CampaignListResult.googleAudienceSegmentsEnabled`, whose other half
  * (`global_marketing_ops` on the project) the controller decides. Only the campaign-service
  * create path reads the key: the legacy creator never does, and would create the campaign
  * without the user lists while reporting success.
@@ -696,6 +730,119 @@ export function canUseRedditCreativeAssets(): boolean {
  */
 export function canSetRedditConversionPixel(): boolean {
   return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a Reddit `conversions` create may carry `conversionEvent` (#6108 row 2, campaign-service #549). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_EVENT`, which follows campaign-service's
+ * own `REDDIT_CONVERSION_EVENT_ENABLED`: campaign-service refuses the field while that is off, and the legacy creator ignores it.
+ */
+export function canSetRedditConversionEvent(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditConversionEvent);
+}
+
+/**
+ * Whether a Reddit create may carry `customAudienceIds` / `excludedCustomAudienceIds`, and the picker's read is served
+ * (#6108 row 1, campaign-service #549). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES`, which follows campaign-service's own
+ * `REDDIT_CUSTOM_AUDIENCES_ENABLED`: campaign-service refuses both while that is off, and the legacy creator ignores the
+ * fields. The caller also needs `global_marketing_ops` on the project, checked by the controller.
+ */
+export function canSetRedditCustomAudiences(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditCustomAudiences);
+}
+
+/**
+ * Whether a Reddit create may carry `excludedSubreddits` / `excludedGeoTargets` (#6108 row 3, campaign-service #549).
+ * Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_EXCLUSIONS`, which follows
+ * campaign-service's own `REDDIT_TARGETING_EXCLUSIONS_ENABLED`: campaign-service refuses both while that is off, and the
+ * legacy creator ignores them.
+ */
+export function canSetRedditTargetingExclusions(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingExclusions);
+}
+
+/**
+ * Whether a Reddit create may carry `subCountryGeoTargets` (#6108 row 7, campaign-service #549). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO`, which follows campaign-service's
+ * own `REDDIT_SUBCOUNTRY_GEO_ENABLED`: campaign-service refuses the field while that is off, and the legacy creator
+ * ignores it.
+ */
+export function canSetRedditSubCountryGeo(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditSubCountryGeo);
+}
+
+/**
+ * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4,
+ * campaign-service #573), so the Implement tab may offer them for editing. Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows campaign-service's own
+ * `REDDIT_TARGETING_RESOLUTION_ENABLED`.
+ */
+export function canResolveRedditTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditTargetingResolution);
+}
+
+/**
+ * Whether a Reddit create may carry `placements` / `platforms` / `expandTargeting` (#6108 row 5, campaign-service #549).
+ * Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PLACEMENTS`, which follows
+ * campaign-service's own `REDDIT_PLACEMENT_TARGETING_ENABLED`: campaign-service refuses all three while that is off, and
+ * the legacy creator ignores them.
+ */
+export function canSetRedditPlacements(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditPlacements);
+}
+
+/**
+ * Whether a Reddit create may carry `budgetType` (#6108 row 5, campaign-service #549). Needs the campaign-service create
+ * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_DAILY_BUDGET`, which follows campaign-service's own
+ * `REDDIT_DAILY_BUDGET_ENABLED`: campaign-service refuses the field while that is off, `lifetime` included, and the
+ * legacy creator ignores it.
+ */
+export function canSetRedditBudgetType(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditDailyBudget);
+}
+
+/**
+ * Whether a Reddit create that authors its post makes one ad per variant (#6108 row 6, campaign-service #549). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_AD_PER_VARIANT`, which follows campaign-service's
+ * own `REDDIT_AD_PER_VARIANT_ENABLED`: only then does campaign-service read more than the first variant, and refuse more
+ * than 5 or a blank or over-long headline.
+ */
+export function canSetRedditAdPerVariant(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditAdPerVariant);
+}
+
+/**
+ * Whether a Reddit create may carry `gender` / `languages` / `schedule` (#6108 row 9, campaign-service #549). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_GENDER_LANGUAGE_DAYPARTING`, which follows
+ * campaign-service's own `REDDIT_GENDER_LANGUAGE_DAYPARTING_ENABLED`: campaign-service refuses all three while that is
+ * off, and the legacy creator ignores them.
+ */
+export function canSetRedditDemographics(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting);
+}
+
+/**
+ * Whether a Reddit create may carry `videoAssetId` and `thumbnailAssetId`, a video post from stored assets (#6108 row 8,
+ * campaign-service #549). Needs the Reddit creative asset path (`canUseRedditCreativeAssets`, which includes the
+ * campaign-service create path and says URL signing is configured), since Reddit fetches the video and its thumbnail
+ * from signed URLs, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO`, which follows campaign-service's own
+ * `REDDIT_VIDEO_ENABLED`: campaign-service refuses both fields while either is missing, and the legacy creator ignores
+ * them. Also admits an MP4 to the creative-asset upload.
+ */
+export function canSetRedditVideo(): boolean {
+  return canUseRedditCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditVideo);
+}
+
+/**
+ * Whether the Reddit pixel picker's read is served (#6108 row 5, campaign-service #549). Needs the campaign-service create
+ * path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_PIXEL_LIST`, which follows campaign-service's own
+ * `REDDIT_PIXEL_LIST_ENABLED`: campaign-service refuses the read while that is off. The caller also needs
+ * `global_marketing_ops` on the project, checked by the controller. Sending the chosen pixel stays
+ * {@link canSetRedditConversionPixel}'s call.
+ */
+export function canListRedditPixels(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceRedditPixelList);
 }
 
 /**
@@ -748,6 +895,314 @@ export function canUseLinkedInCreativeAssets(): boolean {
 }
 
 /**
+ * campaign-service's `get-linkedin-ads-create-account` answer (#581), checked and camel-cased. An unreadable
+ * default fails with 502 rather than naming an account the create does not use; a grant whose id is not the
+ * bare account number `adAccountId` takes, the default repeated, or a repeat is dropped rather than offered.
+ */
+export function toLinkedInCreateAccount(payload: CampaignServiceLinkedInAdsCreateAccount, operation: string): LinkedInCreateAccountRead {
+  if (typeof payload?.account_id !== 'string' || !LINKEDIN_AD_ACCOUNT_ID_PATTERN.test(payload.account_id) || !Array.isArray(payload.selectable_accounts)) {
+    throw new MicroserviceError('campaign-service returned an unreadable LinkedIn create account.', 502, 'BAD_GATEWAY', {
+      operation,
+      service: 'campaign_service_client',
+    });
+  }
+  const label = (value: unknown, accountId: string): string => (typeof value === 'string' && value.trim() !== '' ? value : accountId);
+  const grants = payload.selectable_accounts
+    .filter(
+      (a, i, all) =>
+        typeof a?.account_id === 'string' &&
+        LINKEDIN_AD_ACCOUNT_ID_PATTERN.test(a.account_id) &&
+        a.account_id !== payload.account_id &&
+        all.findIndex((other) => other?.account_id === a.account_id) === i
+    )
+    .map((a) => ({ accountId: a.account_id, orgId: typeof a.org_id === 'string' ? a.org_id : '', label: label(a.label, a.account_id), isDefault: false }));
+  return {
+    defaultAccount: {
+      accountId: payload.account_id,
+      orgId: typeof payload.org_id === 'string' ? payload.org_id : '',
+      label: label(payload.label, payload.account_id),
+      isDefault: true,
+    },
+    grants,
+    selectionEnabled: payload.account_selection_enabled === true,
+    source: payload.source === 'project' ? 'project' : 'system',
+  };
+}
+
+/**
+ * Whether a LinkedIn create may name its ad account in `linkedInConfig.adAccountId` (#5809), and
+ * whether `GET /api/campaigns/linkedin/create-account` answers.
+ *
+ * Needs the campaign-service create path AND the account-selection flag. The legacy creator reads
+ * the account from the mounted `linkedin.json`, which is unrelated to the project's connection, so
+ * with the cutover dark the field keeps being dropped. Whether a choice is actually offered also
+ * depends on campaign-service (`account_selection_enabled`) and on the caller holding
+ * `global_marketing_ops`; the controller decides those per request.
+ */
+export function canChooseLinkedInAdAccount(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInAccountSelection);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.targeting` (#5905), and whether
+ * `GET /api/campaigns/meta/custom-audiences` answers. Needs the campaign-service create path AND the
+ * audience-targeting flag: the legacy creator never reads the block. Whether the caller may name custom
+ * audiences (`global_marketing_ops`) the controller decides per request.
+ */
+export function canSetMetaAudienceTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAudienceTargeting);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.callToAction`, `conversionEvent` and `optimizationGoal` (#5934),
+ * one flag each, each also needing the campaign-service create path: the legacy creator never reads them.
+ */
+export function canSetMetaCallToAction(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCallToAction);
+}
+export function canSetMetaConversionEvent(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaConversionEvent);
+}
+export function canSetMetaOptimizationGoal(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaOptimizationGoal);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.leadFormId`, and whether `GET /api/campaigns/meta/lead-forms`
+ * answers (#5940). Needs the campaign-service create path AND the lead-form flag: the legacy creator never
+ * reads the form. Whether the caller may use forms (`global_marketing_ops`) the controller decides per request.
+ */
+export function canSetMetaLeadForm(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaLeadForms);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.targeting.interests`, `behaviors` with `workPositions`, and
+ * `locales` (#5904 row 4), one flag each, each also needing the campaign-service create path.
+ */
+export function canSetMetaInterestTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaInterestTargeting);
+}
+export function canSetMetaBehaviorTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaBehaviorTargeting);
+}
+export function canSetMetaLocaleTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaLocaleTargeting);
+}
+/** Whether a Meta create may carry `metaConfig.targeting.regions` and `cities` (#5904 row 6; campaign-service#671). */
+export function canSetMetaRegionTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaRegionTargeting);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.targeting.devicePlatforms` and `userOs` (#5904 row 6), one flag each,
+ * each also needing the campaign-service create path: the legacy creator never reads them.
+ */
+export function canSetMetaDeviceTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaDeviceTargeting);
+}
+export function canSetMetaOsTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaOsTargeting);
+}
+
+/**
+ * Whether a Meta create may carry `metaConfig.adSchedule` and `frequencyCap` (#5904 row 5), one flag each, each also
+ * needing the campaign-service create path: the legacy creator never reads them.
+ */
+export function canSetMetaAdSchedule(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaAdSchedule);
+}
+export function canSetMetaFrequencyCap(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaFrequencyCap);
+}
+
+/** Whether a Meta create may carry `metaConfig.format: 'carousel'` (#6331; campaign-service#550 gap 10). */
+export function canSetMetaCarousel(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaCarousel);
+}
+
+/**
+ * Whether a Meta variant may carry a `videoAssetId`, a video ad (#6332; campaign-service#550 gap 9). Needs the Meta
+ * creative asset path (`canUseMetaCreativeAssets`, which includes the campaign-service create path), since the video is
+ * an asset uploaded to the brief, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_META_VIDEO`, which follows campaign-service's own
+ * `META_VIDEO_ENABLED`: campaign-service refuses the field while that is off, and the legacy creator ignores it. Also
+ * admits an MP4 to the creative-asset upload.
+ */
+export function canSetMetaVideo(): boolean {
+  return canUseMetaCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMetaVideo);
+}
+/** Whether `GET /api/campaigns/meta/targeting-search` answers: only while some list it fills can be sent. */
+export function canSearchMetaTargeting(): boolean {
+  return canSetMetaInterestTargeting() || canSetMetaBehaviorTargeting() || canSetMetaLocaleTargeting() || canSetMetaRegionTargeting();
+}
+
+/** Whether a targeting search of `type` may be sent: the flag of the list its options fill. */
+export function canSearchMetaTargetingType(type: MetaTargetingSearchType): boolean {
+  return metaTargetingSearchAllowed(type, {
+    interest: canSetMetaInterestTargeting(),
+    behavior: canSetMetaBehaviorTargeting(),
+    locale: canSetMetaLocaleTargeting(),
+    region: canSetMetaRegionTargeting(),
+  });
+}
+
+/**
+ * Whether a LinkedIn create may carry `linkedInConfig.targetingProfileEdit` (#5546): the selected
+ * targeting profile with entries removed.
+ *
+ * Needs only the campaign-service create path. campaign-service builds its LinkedIn runtime config
+ * from the `targetingProfiles` the request carries (`internal/dispatch/linkedin.go`), so the
+ * controller can hand it the edited profile. The LEGACY creator reads the mounted ConfigMap and
+ * never this key, so with the cutover dark an edit would be dropped while the create still reported
+ * success.
+ */
+export function canEditLinkedInTargeting(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn create may carry `linkedInConfig.dailyCapUsd` (#5774), a daily cap beside a
+ * lifetime budget. `cutoverOwnsCreate()` and nothing else, like `canEditLinkedInTargeting`: only
+ * campaign-service sends the cap (linuxfoundation/lfx-v2-campaign-service#607), and the LEGACY
+ * creator would drop it and spend without the cap.
+ */
+export function canSetLinkedInDailyCap(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn variant may carry its ad `name` and `description` (#5764 row 17, campaign-service #588, #589).
+ * `cutoverOwnsCreate()` and nothing else, like `canSetLinkedInDailyCap`: campaign-service has taken both since v1.0.38
+ * with no flag of its own, and the LEGACY creator ignores them.
+ */
+export function canSetLinkedInVariantCopy(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
+ * Whether a LinkedIn variant may carry a `callToAction` (#5764 row 16, campaign-service #588). Needs the campaign-service
+ * create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CALL_TO_ACTION`, which follows campaign-service's own
+ * `LINKEDIN_ADS_CALL_TO_ACTION_ENABLED`: campaign-service refuses the field while that is off.
+ */
+export function canSetLinkedInCallToAction(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInCallToAction);
+}
+
+/**
+ * Whether a LinkedIn create may be a Text Ads campaign (#5764 row 19, campaign-service #586). Needs the campaign-service
+ * create path with bidding (`canCreateWithBidding`), since a text create must carry a manual bid, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TEXT_ADS`, which follows campaign-service's own `LINKEDIN_ADS_TEXT_ADS_ENABLED`:
+ * campaign-service refuses the format while that is off, and the legacy creator ignores it.
+ */
+export function canSetLinkedInTextAds(): boolean {
+  return canCreateWithBidding() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInTextAds);
+}
+
+/**
+ * Whether a LinkedIn variant may carry a `videoAssetId`, a video ad (#5764 row 18, campaign-service #586). Needs the
+ * LinkedIn creative asset path (`canUseLinkedInCreativeAssets`, which includes the campaign-service create path), since
+ * the video is an asset uploaded to the brief, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_VIDEO`, which follows
+ * campaign-service's own `LINKEDIN_ADS_VIDEO_ENABLED`: campaign-service refuses the field while that is off, and the
+ * legacy creator ignores it.
+ */
+export function canSetLinkedInVideoAds(): boolean {
+  return canUseLinkedInCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInVideo);
+}
+
+/**
+ * Whether a LinkedIn create's automatic `bidding` may carry a `targetAmount`, its target cost
+ * (linuxfoundation/lfx-v2-campaign-service#674). Needs bidding (`canCreateWithBidding`, which includes the campaign-service
+ * create path), since the target travels inside `bidding`, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TARGET_COST`, which
+ * follows campaign-service's own `LINKEDIN_ADS_TARGET_COST_ENABLED`: campaign-service refuses the field while that is off,
+ * and the legacy creator ignores it.
+ */
+export function canSetLinkedInTargetCost(): boolean {
+  return canCreateWithBidding() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInTargetCost);
+}
+
+/**
+ * Whether a LinkedIn create may carry its own `targeting` (#5764 rows 8–11, campaign-service #552). Needs the
+ * campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TARGETING`, which follows campaign-service's own
+ * `LINKEDIN_ADS_TARGETING_ENABLED`: campaign-service refuses the field while that is off, and the legacy creator ignores it.
+ */
+export function canSetLinkedInTargeting(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInTargeting);
+}
+
+/**
+ * Whether a LinkedIn create may carry `objective` and `conversions` (#5764 rows 2 and 4, campaign-service #552, #582).
+ * Needs the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CONVERSIONS`, which follows
+ * campaign-service's own `LINKEDIN_ADS_CONVERSIONS_ENABLED`: campaign-service refuses `conversions` while that is off, and
+ * the legacy creator ignores both. Bidding plays no part: only a manual bid needs it, and `bidding` is gated on its own.
+ */
+export function canSetLinkedInConversions(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInConversions);
+}
+
+/**
+ * Whether a LinkedIn create may be a Lead Gen Form campaign: `objective: "lead_generation"`, `leadGenForm` and
+ * `leadGenCallToAction` (campaign-service#664). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_LEAD_GEN`, which follows campaign-service's own `LINKEDIN_ADS_LEAD_GEN_ENABLED`:
+ * campaign-service refuses all three while that is off, and the legacy creator ignores them. Bidding plays no part: a
+ * lead gen create takes automatic bidding, which an omitted `bidding` already is.
+ */
+export function canSetLinkedInLeadGen(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInLeadGen);
+}
+
+/**
+ * Whether a LinkedIn create may be a carousel: `format: "carousel"`, `carouselCards` and `carouselIntroText`
+ * (campaign-service#665). Needs the LinkedIn creative asset path (`canUseLinkedInCreativeAssets`, which includes the
+ * campaign-service create path), since each card's image is an asset stored for the brief, AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_CAROUSEL`, which follows campaign-service's own `LINKEDIN_ADS_CAROUSEL_ENABLED`:
+ * campaign-service refuses the fields while that is off, and the legacy creator ignores them.
+ */
+export function canSetLinkedInCarousel(): boolean {
+  return canUseLinkedInCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInCarousel);
+}
+
+/**
+ * Whether a LinkedIn create may be a document ad: `format: "document"`, `documentAssetId`, `documentTitle` and
+ * `documentIntroText` (campaign-service#665), and whether the creative-asset upload takes a PDF. Needs the LinkedIn
+ * creative asset path (`canUseLinkedInCreativeAssets`, which includes the campaign-service create path), since the PDF is
+ * an asset stored for the brief, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DOCUMENT`, which follows campaign-service's own
+ * `LINKEDIN_ADS_DOCUMENT_ENABLED`: campaign-service refuses the fields while that is off, and the legacy creator ignores them.
+ */
+export function canSetLinkedInDocument(): boolean {
+  return canUseLinkedInCreativeAssets() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInDocument);
+}
+
+/**
+ * Whether a LinkedIn create may boost an existing organization post: `format: "boost"` with `boostPost`
+ * (campaign-service#673). Needs the campaign-service create path (`cutoverOwnsCreate`), since the legacy creator ignores
+ * the fields, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_BOOST`, which follows campaign-service's own
+ * `LINKEDIN_ADS_BOOST_POST_ENABLED`: campaign-service refuses the fields while that is off.
+ */
+export function canSetLinkedInBoost(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInBoost);
+}
+
+/**
+ * Whether a LinkedIn create may choose Audience Expansion and the LinkedIn Audience Network: `audienceExpansionEnabled`
+ * and `offsiteDeliveryEnabled` (campaign-service#667). Needs the campaign-service create path (`cutoverOwnsCreate`), since
+ * the legacy creator ignores the fields, AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DELIVERY_OPTIONS`, which follows
+ * campaign-service's own `LINKEDIN_ADS_DELIVERY_OPTIONS_ENABLED`: campaign-service refuses the fields while that is off.
+ */
+export function canSetLinkedInDeliveryOptions(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInDeliveryOptions);
+}
+
+/**
+ * Whether a LinkedIn create may pair `objective: "traffic"` with a manual bid (campaign-service#676). Needs the
+ * campaign-service create path (`cutoverOwnsCreate`) AND `LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_TRAFFIC_MANUAL_BID`, which
+ * follows campaign-service's own `LINKEDIN_ADS_TRAFFIC_MANUAL_BID_ENABLED`: campaign-service refuses the pair while that
+ * is off.
+ */
+export function canSetLinkedInTrafficManualBid(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceLinkedInTrafficManualBid);
+}
+
+/**
  * Whether a create may select X (`twitter-ads`) and carry a `twitterConfig`.
  *
  * Needs the campaign-service create path to serve the create AND the X-create flag. The cutover
@@ -785,6 +1240,43 @@ export function canUseMicrosoftCreativeAssets(): boolean {
  * asset stored before it has none. A fabricated 0 would read to a slot matcher as "fails every
  * minimum", which is a different and wrong answer, so an absent or unusable value stays absent.
  */
+/** Raw bytes base64-encoded per chunk: a multiple of 3, so each chunk's encoding ends without padding and they join. */
+const UPLOAD_BASE64_CHUNK_BYTES = 3 * 256 * 1024;
+
+/**
+ * The `upload-creative-asset` JSON body, `{"content_type":…,"bytes":"<base64>"}`, written straight into one buffer of its
+ * final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64 string,
+ * the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ */
+export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer): Buffer {
+  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},"bytes":"`, 'utf8');
+  const tail = Buffer.from('"}', 'utf8');
+  const encodedLength = Math.ceil(bytes.byteLength / 3) * 4;
+  const body = Buffer.allocUnsafe(head.byteLength + encodedLength + tail.byteLength);
+  let offset = head.copy(body, 0);
+  for (let start = 0; start < bytes.byteLength; start += UPLOAD_BASE64_CHUNK_BYTES) {
+    offset += body.write(bytes.subarray(start, start + UPLOAD_BASE64_CHUNK_BYTES).toString('base64'), offset, 'latin1');
+  }
+  tail.copy(body, offset);
+  return body;
+}
+
+/**
+ * A stored MP4 (#5764 row 18) or PDF (campaign-service#665) as the library lists it, or `null` when the entry is not one
+ * of this brief's. Neither records a file name or pixel size.
+ */
+function toStoredCreativeFile(asset: CampaignServiceCreativeAsset | undefined, briefId: string): StoredCreativeVideo | StoredCreativeDocument | null {
+  const usable =
+    typeof asset?.id === 'string' &&
+    asset.id.length > 0 &&
+    typeof asset.brief_id === 'string' &&
+    asset.brief_id.toLowerCase() === briefId.toLowerCase() &&
+    typeof asset.byte_size === 'number' &&
+    Number.isFinite(asset.byte_size) &&
+    typeof asset.checksum === 'string';
+  return usable ? { id: asset.id, byteSize: asset.byte_size, checksum: asset.checksum } : null;
+}
+
 function toStoredCreativeAsset(asset: CampaignServiceCreativeAsset | undefined, briefId: string): StoredCreativeAsset | null {
   const usable =
     typeof asset?.id === 'string' &&
@@ -966,15 +1458,55 @@ export class CampaignServiceClient {
         redditCreativeEnabled: canCreateRedditCreative(),
         redditAssetUploadEnabled: canUseRedditCreativeAssets(),
         redditConversionPixelEnabled: canSetRedditConversionPixel(),
+        redditConversionEventEnabled: canSetRedditConversionEvent(),
+        redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
+        redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        redditTargetingResolutionEnabled: canResolveRedditTargeting(),
+        redditPlacementsEnabled: canSetRedditPlacements(),
+        redditBudgetTypeEnabled: canSetRedditBudgetType(),
+        redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
+        redditDemographicsEnabled: canSetRedditDemographics(),
+        redditVideoEnabled: canSetRedditVideo(),
+        redditPixelListEnabled: canListRedditPixels(),
         googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
         metaCreativeEnabled: cutoverOwnsCreate(),
         metaAssetUploadEnabled: canUseMetaCreativeAssets(),
         linkedInAssetUploadEnabled: canUseLinkedInCreativeAssets(),
+        linkedInTargetingEditEnabled: canEditLinkedInTargeting(),
+        linkedInAccountSelectionEnabled: canChooseLinkedInAdAccount(),
+        linkedInDailyCapEnabled: canSetLinkedInDailyCap(),
+        linkedInVariantCopyEnabled: canSetLinkedInVariantCopy(),
+        linkedInCallToActionEnabled: canSetLinkedInCallToAction(),
+        linkedInTextAdsEnabled: canSetLinkedInTextAds(),
+        linkedInVideoAdsEnabled: canSetLinkedInVideoAds(),
+        linkedInTargetCostEnabled: canSetLinkedInTargetCost(),
+        linkedInTargetingEnabled: canSetLinkedInTargeting(),
+        linkedInConversionsEnabled: canSetLinkedInConversions(),
+        linkedInLeadGenEnabled: canSetLinkedInLeadGen(),
+        linkedInCarouselEnabled: canSetLinkedInCarousel(),
+        linkedInDocumentEnabled: canSetLinkedInDocument(),
+        linkedInBoostEnabled: canSetLinkedInBoost(),
+        linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
+        linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
         twitterCreateEnabled: canCreateTwitter(),
         metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
+        metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
+        metaCallToActionEnabled: canSetMetaCallToAction(),
+        metaConversionEventEnabled: canSetMetaConversionEvent(),
+        metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+        metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
+        metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
+        metaLocaleTargetingEnabled: canSetMetaLocaleTargeting(),
+        metaRegionTargetingEnabled: canSetMetaRegionTargeting(),
+        metaDeviceTargetingEnabled: canSetMetaDeviceTargeting(),
+        metaOsTargetingEnabled: canSetMetaOsTargeting(),
+        metaAdScheduleEnabled: canSetMetaAdSchedule(),
+        metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
+        metaCarouselEnabled: canSetMetaCarousel(),
+        metaVideoEnabled: canSetMetaVideo(),
         // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
         googleAudienceSegmentsEnabled: false,
         googleGeoSearchEnabled: canSearchGoogleGeoTargets(),
@@ -1037,15 +1569,55 @@ export class CampaignServiceClient {
       redditCreativeEnabled: canCreateRedditCreative(),
       redditAssetUploadEnabled: canUseRedditCreativeAssets(),
       redditConversionPixelEnabled: canSetRedditConversionPixel(),
+      redditConversionEventEnabled: canSetRedditConversionEvent(),
+      redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
+      redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      redditTargetingResolutionEnabled: canResolveRedditTargeting(),
+      redditPlacementsEnabled: canSetRedditPlacements(),
+      redditBudgetTypeEnabled: canSetRedditBudgetType(),
+      redditAdPerVariantEnabled: canSetRedditAdPerVariant(),
+      redditDemographicsEnabled: canSetRedditDemographics(),
+      redditVideoEnabled: canSetRedditVideo(),
+      redditPixelListEnabled: canListRedditPixels(),
       googleAssetUploadEnabled: canUseGoogleCreativeAssets(),
       metaCreativeEnabled: cutoverOwnsCreate(),
       metaAssetUploadEnabled: canUseMetaCreativeAssets(),
       linkedInAssetUploadEnabled: canUseLinkedInCreativeAssets(),
+      linkedInTargetingEditEnabled: canEditLinkedInTargeting(),
+      linkedInAccountSelectionEnabled: canChooseLinkedInAdAccount(),
+      linkedInDailyCapEnabled: canSetLinkedInDailyCap(),
+      linkedInVariantCopyEnabled: canSetLinkedInVariantCopy(),
+      linkedInCallToActionEnabled: canSetLinkedInCallToAction(),
+      linkedInTextAdsEnabled: canSetLinkedInTextAds(),
+      linkedInVideoAdsEnabled: canSetLinkedInVideoAds(),
+      linkedInTargetCostEnabled: canSetLinkedInTargetCost(),
+      linkedInTargetingEnabled: canSetLinkedInTargeting(),
+      linkedInConversionsEnabled: canSetLinkedInConversions(),
+      linkedInLeadGenEnabled: canSetLinkedInLeadGen(),
+      linkedInCarouselEnabled: canSetLinkedInCarousel(),
+      linkedInDocumentEnabled: canSetLinkedInDocument(),
+      linkedInBoostEnabled: canSetLinkedInBoost(),
+      linkedInDeliveryOptionsEnabled: canSetLinkedInDeliveryOptions(),
+      linkedInTrafficManualBidEnabled: canSetLinkedInTrafficManualBid(),
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
       twitterCreateEnabled: canCreateTwitter(),
       metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
+      metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
+      metaCallToActionEnabled: canSetMetaCallToAction(),
+      metaConversionEventEnabled: canSetMetaConversionEvent(),
+      metaOptimizationGoalEnabled: canSetMetaOptimizationGoal(),
+      metaInterestTargetingEnabled: canSetMetaInterestTargeting(),
+      metaBehaviorTargetingEnabled: canSetMetaBehaviorTargeting(),
+      metaLocaleTargetingEnabled: canSetMetaLocaleTargeting(),
+      metaRegionTargetingEnabled: canSetMetaRegionTargeting(),
+      metaDeviceTargetingEnabled: canSetMetaDeviceTargeting(),
+      metaOsTargetingEnabled: canSetMetaOsTargeting(),
+      metaAdScheduleEnabled: canSetMetaAdSchedule(),
+      metaFrequencyCapEnabled: canSetMetaFrequencyCap(),
+      metaCarouselEnabled: canSetMetaCarousel(),
+      metaVideoEnabled: canSetMetaVideo(),
       // Per caller, so never granted here: `CampaignController.listBriefCampaigns` sets it.
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: canSearchGoogleGeoTargets(),
@@ -1347,7 +1919,7 @@ export class CampaignServiceClient {
 
     return brief === null
       ? { status: 'unreadable', briefId: found.brief.id, brief: null, etag: found.etag, approved }
-      : { status: 'loaded', briefId: found.brief.id, brief, etag: found.etag, approved };
+      : { status: 'loaded', briefId: found.brief.id, brief, etag: found.etag, approved, storedEventName: briefDispatchEventName(found.brief) };
   }
 
   /**
@@ -1390,7 +1962,42 @@ export class CampaignServiceClient {
     // answered at all.
     return brief === null
       ? { status: 'unreadable', briefId: response.data.id, brief: null, etag: readBriefValidator(response), approved }
-      : { status: 'loaded', briefId: response.data.id, brief, etag: readBriefValidator(response), approved };
+      : {
+          status: 'loaded',
+          briefId: response.data.id,
+          brief,
+          etag: readBriefValidator(response),
+          approved,
+          storedEventName: briefDispatchEventName(response.data),
+        };
+  }
+
+  /**
+   * The addresses a NEWSLETTER brief's notes carry: the only links its issue may keep.
+   *
+   * Read from the stored brief by id, so the list is the one campaign-service wrote the issue
+   * from rather than one a request supplied. `null` ONLY for a brief that was read and is not a
+   * newsletter's: that body keeps the host rule it always had. A brief that was not found, could
+   * not be opened or could not be read answers `[]`, which vouches for nothing. It may be a
+   * newsletter, and answering `null` there would hand its body the looser host rule (the button's
+   * host and LF-owned links) at the very boundary the preview judged by the notes: a transient
+   * read failure must lose links, never gain them. A failed read is not thrown, because the
+   * callers are a copy generation and a draft staging that are still correct with fewer links.
+   */
+  public async newsletterNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<string[] | null> {
+    try {
+      const loaded = await this.loadBriefById(req, projectSlug, briefId);
+      if (loaded.status !== 'loaded' || loaded.brief === null) {
+        return [];
+      }
+      if (loaded.brief.deliveryType !== 'newsletter') {
+        return null;
+      }
+      return extractHttpLinks(loaded.brief.eventDetails?.sourceText);
+    } catch (error) {
+      logger.warning(req, 'newsletter_note_links', 'Could not read the brief for its notes; no link is vouched for', { err: error });
+      return [];
+    }
   }
 
   /**
@@ -1631,6 +2238,18 @@ export class CampaignServiceClient {
         typeof firstButtonUrl === 'string' ? firstButtonUrl : '',
         LF_OWNED_EMAIL_LINK_DOMAINS.map((domain) => `https://${domain}/`)
       );
+      // A NEWSLETTER issue is the exception to all of the above. It has no button destination and
+      // no event page: its links are the addresses in the operator's notes, each on whatever site
+      // the item lives on. Judged by the host rule, every one of them lost its href, and the issue
+      // reached the preview and the draft as a newsletter with no links. So a newsletter body is
+      // held to the notes' own addresses instead, one by one, read from the stored brief.
+      //
+      // Which rule applies is the STORED brief's call, never the requested stage's: upstream writes
+      // a newsletter brief's copy as a newsletter whatever stage the request names (or none), so a
+      // stage test let an omitted or mismatched stage put a newsletter through the host rule and
+      // strip its links. `null` is a brief read and found not to be a newsletter (the host rule);
+      // `[]` is one that could not be read, which vouches for nothing.
+      const noteLinks = await this.newsletterNoteLinks(req, projectSlug, briefId);
 
       const body = sections
         .filter(
@@ -1670,6 +2289,9 @@ export class CampaignServiceClient {
           // earlier comment in this file claimed an upstream allow-list covered it; that
           // allow-list exists only on the wizard path, which this is not.
           // The button is the only base a relative href may resolve against (#3306).
+          if (noteLinks !== null) {
+            return stripResourceLoadingHtml(section.html, [], '', noteLinks);
+          }
           return stripResourceLoadingHtml(section.html, generatedDestinations, typeof firstButtonUrl === 'string' ? firstButtonUrl : '');
         })
         .join('');
@@ -2144,12 +2766,18 @@ export class CampaignServiceClient {
         ) {
           return { enabled: true, jobId: null, error: CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE };
         }
-        // The one refusal worth naming: an invalid bid (#3299). Matched on the service's own wording,
-        // so nothing else upstream sends is rendered — see `CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN`.
-        const biddingRefusal =
-          error instanceof MicroserviceError && error.statusCode === 400 ? CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN.exec(error.message) : null;
-        if (biddingRefusal !== null) {
-          return { enabled: true, jobId: null, error: `Campaign creation was rejected and nothing was created: ${biddingRefusal[0]}` };
+        // The refusals worth naming: an invalid bid (#3299), a Reddit community or interest Reddit does not know
+        // (#6108 row 4), and a Reddit region, city or DMA Reddit cannot target (row 7). Matched on the service's own
+        // wording, so nothing else upstream sends is rendered — see `CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN`,
+        // `CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN` and `CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN`.
+        const namedRefusal =
+          error instanceof MicroserviceError && error.statusCode === 400
+            ? (CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN.exec(error.message) ??
+              CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN.exec(error.message) ??
+              CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN.exec(error.message))
+            : null;
+        if (namedRefusal !== null) {
+          return { enabled: true, jobId: null, error: `Campaign creation was rejected and nothing was created: ${namedRefusal[0]}` };
         }
         return { enabled: true, jobId: null, error: 'Campaign creation was rejected and nothing was created. Please try again.' };
       }
@@ -2421,11 +3049,11 @@ export class CampaignServiceClient {
     req: Request,
     projectSlug: string,
     briefId: string,
-    contentType: CreativeAssetMimeType,
+    contentType: CreativeAssetUploadMimeType,
     image: Buffer
   ): Promise<CreativeAssetUploadResult> {
     const path = `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/creative-assets`;
-    const body = Buffer.from(JSON.stringify({ content_type: contentType, bytes: image.toString('base64') }), 'utf8');
+    const body = creativeAssetUploadBody(contentType, image);
 
     logger.debug(req, 'upload_creative_asset', 'Uploading creative asset to campaign-service', {
       brief_id: briefId,
@@ -2452,7 +3080,8 @@ export class CampaignServiceClient {
       asset.id.length > 0 &&
       typeof asset.brief_id === 'string' &&
       asset.brief_id.toLowerCase() === briefId.toLowerCase() &&
-      isCreativeAssetMimeType(asset.mime_type) &&
+      // The type stored must be the type sent: an MP4 named as an image, or the reverse, would fail the create later.
+      asset.mime_type === contentType &&
       typeof asset.byte_size === 'number' &&
       typeof asset.checksum === 'string';
     if (!usable) {
@@ -2465,13 +3094,13 @@ export class CampaignServiceClient {
         operation: 'upload_creative_asset',
         service: 'campaign_service_client',
         path,
-        clientMessage: 'The image upload could not be confirmed. Please try again.',
+        clientMessage: 'The upload could not be confirmed. Please try again.',
       });
     }
 
     return {
       id: asset.id,
-      mimeType: asset.mime_type as CreativeAssetMimeType,
+      mimeType: contentType,
       byteSize: asset.byte_size,
       checksum: asset.checksum,
       // The STATUS is authoritative upstream (201 stored, 200 already existed); `created` mirrors it.
@@ -2524,7 +3153,26 @@ export class CampaignServiceClient {
       Number.isFinite(list.bytes_used) &&
       typeof list.bytes_limit === 'number' &&
       Number.isFinite(list.bytes_limit);
-    const assets = countable ? list.assets.map((asset) => toStoredCreativeAsset(asset, briefId)) : [];
+    // A LinkedIn video (#5764 row 18) or a Reddit video post's MP4 (#6108 row 8) shares the brief's store but is no image any image slot can use, so it is listed
+    // apart, as `videos`, where it can be deleted to free the quota. `count` and `bytesUsed` stay upstream's.
+    const isVideo = (asset: CampaignServiceCreativeAsset | undefined) => asset?.mime_type === CREATIVE_ASSET_VIDEO_MIME_TYPE;
+    // Likewise a PDF (campaign-service#665), which only a LinkedIn document ad uses, listed as `documents`.
+    const isDocument = (asset: CampaignServiceCreativeAsset | undefined) => asset?.mime_type === CREATIVE_ASSET_DOCUMENT_MIME_TYPE;
+    const assets = countable ? list.assets.filter((asset) => !isVideo(asset) && !isDocument(asset)).map((asset) => toStoredCreativeAsset(asset, briefId)) : [];
+    // An unusable video or PDF entry is dropped and logged rather than failing the read: the images every slot needs come first.
+    const listedFiles = (kind: string, isKind: (asset: CampaignServiceCreativeAsset | undefined) => boolean) => {
+      const listed = countable ? list.assets.filter(isKind).map((asset) => toStoredCreativeFile(asset, briefId)) : [];
+      const usable = listed.filter((file): file is StoredCreativeVideo | StoredCreativeDocument => file !== null);
+      if (usable.length < listed.length) {
+        logger.warning(req, 'list_creative_assets', `Upstream listed a ${kind} entry this app cannot use; it is left out`, {
+          brief_id: briefId,
+          dropped: listed.length - usable.length,
+        });
+      }
+      return usable;
+    };
+    const videos = listedFiles('video', isVideo);
+    const documents = listedFiles('document', isDocument);
     if (!countable || assets.some((asset) => asset === null)) {
       logger.warning(req, 'list_creative_assets', 'Upstream answered the asset list with an unusable body', {
         brief_id: briefId,
@@ -2541,6 +3189,8 @@ export class CampaignServiceClient {
 
     return {
       assets: assets as StoredCreativeAsset[],
+      videos,
+      documents,
       count: list.count,
       countLimit: list.count_limit,
       bytesUsed: list.bytes_used,
@@ -2764,18 +3414,19 @@ export class CampaignServiceClient {
    * search: the service's own design warns that reading it that way invites optimising the walk
    * away, reintroducing the false absence the cap exists to prevent.
    *
-   * The filtered walk is COMPLETE-OR-ERROR, not unbounded. `SearchEmails` (campaign-service
-   * `internal/platform/hubspot/email.go`) caps at `maxListPages = 200` and, on exhausting it,
-   * returns "exceeded 200 pages; refusing to page unbounded" rather than a partial list. So a
-   * filtered search either sees every page or fails; it never quietly returns a subset. That is
-   * why `possiblyTruncated` is only meaningful for the EMPTY query — the capped screen is the one
-   * case where a partial result is returned as if complete.
+   * The filtered walk is BOUNDED, not complete. `SearchEmails` and `SearchEmailsAnyPhrase`
+   * (campaign-service `internal/platform/hubspot/email.go`) read at most `maxFilteredScan` rows
+   * (`maxFilteredPages` pages), newest first: about a year of mail on a busy portal. Reaching the
+   * bound WITH matches returns them; reaching it with NONE is a 503 (`ErrSearchIncomplete`)
+   * rather than an empty list, so a filtered search never reports a false absence. A narrower
+   * query reads the same rows, which is why `possiblyTruncated` ("search to narrow it") is only
+   * meaningful for the EMPTY unscoped query and its 500-row cap.
    *
    * `enabled: false` for a project with no usable HubSpot connection, matching `saveBrief` and
    * `createCampaigns`: an absent connection is the steady state everywhere the channel is not set
    * up, so it must not surface as an error. The caller renders "connect HubSpot" for it.
    */
-  public async searchHubSpotEmails(req: Request, projectSlug: string, query: string): Promise<HubSpotEmailSearchResult> {
+  public async searchHubSpotEmails(req: Request, projectSlug: string, query: string, match: readonly string[] = []): Promise<HubSpotEmailSearchResult> {
     if (projectSlug === '') {
       // Refused rather than defaulted, for the reason `loadBrief` refuses: `/projects//…` is a
       // DIFFERENT route that 404s at the gateway, and a gateway 404 is not the service saying
@@ -2784,16 +3435,34 @@ export class CampaignServiceClient {
     }
 
     const path = `/projects/${encodePathSegment(projectSlug)}/connection-hubspot/emails`;
+    // `match` is the picker's brand-and-event scope: whole-word phrases, ANY of which an email's
+    // name or subject must carry. Sent as a repeated param (`match=a&match=b`), which is how
+    // campaign-service reads an array. Upstream refuses `q` and `match` together, so a scoped
+    // search never carries a query.
+    const scoped = match.length > 0;
+    let params: Record<string, unknown> | undefined;
+    if (scoped) {
+      params = { match: [...match] };
+    } else if (query !== '') {
+      params = { q: query };
+    }
     try {
       // Query params go in the FIFTH argument. `proxyRequestWithResponse(req, service, path,
       // method, query, data)` — passing them sixth would send them as a body, which a GET
       // discards, and the search would silently return the unfiltered list.
+      //
+      // The 45s budget is above campaign-service's own 40s search deadline: a filtered walk reads
+      // 20 pages sequentially (15-16s on the LF portal), and the shared 30s default could abort a
+      // slow walk the service was about to answer.
       const response = await this.microserviceProxy.proxyRequestWithResponse<{ emails?: CampaignServiceMarketingEmail[] }>(
         req,
         'LFX_V2_CAMPAIGN_SERVICE',
         path,
         'GET',
-        query === '' ? undefined : { q: query }
+        params,
+        undefined,
+        undefined,
+        { timeoutMs: HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS }
       );
       // Rows without an id are DROPPED, not mapped to `id: ''`. This is the value the staging
       // config's required `sourceEmailId` takes, so an id-less row is a choice the user cannot
@@ -2817,7 +3486,8 @@ export class CampaignServiceClient {
       const emails = wire.filter((email) => typeof email.id === 'string' && email.id !== '').map(fromMarketingEmail);
       // Derived here because the wire cannot express it: a capped 500 and a complete 500 are the
       // same bytes. Only an EMPTY query is capped, so a filtered search is never flagged.
-      return { enabled: true, emails, error: null, possiblyTruncated: query === '' && wireCount >= UNFILTERED_EMAIL_CAP };
+      // A scoped search is FILTERED, so it is never the capped first screen, whatever its size.
+      return { enabled: true, emails, error: null, possiblyTruncated: !scoped && query === '' && wireCount >= UNFILTERED_EMAIL_CAP };
     } catch (error) {
       // A missing connection is not a failure of this request: campaign-service answers its own
       // typed 404 — "no HubSpot connection configured for this project" — which is exactly the
@@ -3255,44 +3925,81 @@ export class CampaignServiceClient {
   }
 
   /**
-   * The Google Ads account monitor (`monitor-google-ads-account`). Read through the project's OWN
-   * connection only, as the Meta monitor below is, so a project without one gets a 404. Unlike Meta,
-   * upstream returns only the campaigns campaign-service recorded for the project, and refuses with a
-   * 409 when one of them was created under a different customer than `accountId`.
+   * The Google Ads account monitor (`monitor-google-ads-account`). Upstream returns only the campaigns
+   * campaign-service recorded for the project, and refuses with a 409 `campaign_account_mismatch` when
+   * one of them was created under a different customer than the one read.
+   *
+   * `accountId` UNDEFINED omits `account_id` (#5622, campaign-service #592): upstream then reads the
+   * customer the project's campaigns were created under, through the project's own row when it is
+   * configured for that customer and otherwise the LF system account, and returns it as `account_id`
+   * (empty, with no campaigns, when the project has none). campaign-service before 1.0.36 requires
+   * `account_id` and answers its omission with a 400 `missing_field`.
    *
    * `days` is sent as given: upstream REJECTS a value outside 7–90 rather than clamping, so the
    * caller clamps (the controller does).
    */
-  public async getGoogleAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'google-ads', projectSlug, accountId, days);
+  public async getGoogleAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string | undefined,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'google-ads', projectSlug, accountId, days, scope);
   }
 
   /**
    * The Meta Ads account monitor (`monitor-meta-ads-account`).
    *
-   * ACCOUNT-scoped, unlike every other read here: `projectSlug` selects whose stored connection
-   * reads the account — the project's OWN only, never the LF system fallback, so a project without
-   * one gets a 404 — and campaign-service refuses an `accountId` that connection is not bound to.
-   * Every campaign the credential sees on the account comes back, not only this project's.
+   * PROJECT-scoped: only the campaigns campaign-service recorded for the project come back, and a
+   * project with none gets an empty monitor. `accountId` is required upstream (an omitted one is
+   * refused here, before any request). It is read with the project's own connection when that is
+   * configured for it, and otherwise with the LF system credential, which reads only the account it
+   * is configured for (linuxfoundation/lfx-v2-campaign-service#616, from 1.0.37); any other account,
+   * for a project with no usable connection of its own, is a 404.
    *
    * `days` is sent as given: upstream REJECTS a value outside 7–90 rather than clamping, so the
    * caller clamps (the controller does).
    */
-  public async getMetaAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'meta-ads', projectSlug, accountId, days);
+  public async getMetaAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string | undefined,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'meta-ads', projectSlug, accountId, days, scope);
   }
 
   /**
-   * The LinkedIn Ads account monitor (`monitor-linkedin-ads-account`). Same scoping as
-   * `getMetaAdsAccountMonitor`. Its `pacing_pct` is deliberately unrounded upstream.
+   * The LinkedIn Ads account monitor (`monitor-linkedin-ads-account`). Its `pacing_pct` is
+   * deliberately unrounded upstream.
+   *
+   * PROJECT-scoped like Meta's. `accountId` is optional from campaign-service 1.0.37
+   * (linuxfoundation/lfx-v2-campaign-service#628, #5889): omitted, campaign-service reads the account
+   * the project's campaigns were created under, through the LF system credential when the project has
+   * no usable connection of its own, and names it as `account_id` (empty, with no campaigns, when the
+   * project has none recorded). An older campaign-service answers the omission with a 400 `missing_field`.
    */
-  public async getLinkedInAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'linkedin-ads', projectSlug, accountId, days);
+  public async getLinkedInAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string | undefined,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'linkedin-ads', projectSlug, accountId, days, scope);
   }
 
-  /** The Reddit Ads account monitor (`monitor-reddit-ads-account`). Same scoping as `getMetaAdsAccountMonitor`. */
-  public async getRedditAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'reddit-ads', projectSlug, accountId, days);
+  /** The Reddit Ads account monitor (`monitor-reddit-ads-account`). Same scoping and account rules as `getMetaAdsAccountMonitor`. */
+  public async getRedditAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string | undefined,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'reddit-ads', projectSlug, accountId, days, scope);
   }
 
   /**
@@ -3312,8 +4019,14 @@ export class CampaignServiceClient {
    * the one monitor with a 409: more than 200 campaigns active in the window, or an account timezone
    * off the whole UTC hour (`reason` says which).
    */
-  public async getTwitterAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'twitter-ads', projectSlug, accountId, days);
+  public async getTwitterAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'twitter-ads', projectSlug, accountId, days, scope);
   }
 
   /**
@@ -3413,6 +4126,27 @@ export class CampaignServiceClient {
   }
 
   /**
+   * The LinkedIn ad account a create for this project uses, and the accounts `linkedInConfig.adAccountId`
+   * may name (`get-linkedin-ads-create-account`, linuxfoundation/lfx-v2-campaign-service#581). A database
+   * read on campaign-service: nothing is sent to LinkedIn. Answered on `campaign_manager`. Failures are left
+   * to the caller.
+   */
+  public async getLinkedInAdsCreateAccount(req: Request, projectSlug: string): Promise<CampaignServiceLinkedInAdsCreateAccount> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A LinkedIn ad account read requires the project it belongs to.', {
+        operation: 'get_linkedin_ads_create_account',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceLinkedInAdsCreateAccount>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/linkedin-ads/create-account`,
+      'GET'
+    );
+  }
+
+  /**
    * The user lists on the Google Ads account a create for this project uses (`list-google-ads-user-lists`,
    * linuxfoundation/lfx-v2-campaign-service#508), for the Implement tab's audience segment picker (#5244).
    * Upstream answers it on `global_marketing_ops` of the path project, the relation the BFF checks first;
@@ -3431,6 +4165,246 @@ export class CampaignServiceClient {
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/google-ads/user-lists`,
       'GET'
+    );
+  }
+
+  /**
+   * The custom audiences (lookalikes included) of the Meta ad account a create for this project uses
+   * (`list-meta-custom-audiences`, linuxfoundation/lfx-v2-campaign-service#550), for the Implement tab's
+   * Meta audience picker (#5905). `q`, when given, keeps names containing it, ignoring case. Upstream answers
+   * it on `global_marketing_ops` of the path project, the relation the BFF checks first; at most 500 sorted by
+   * name, with `truncated`. Failures are left to the caller, which falls back to typed ids.
+   */
+  public async listMetaCustomAudiences(req: Request, projectSlug: string, q?: string): Promise<CampaignServiceMetaCustomAudiences> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A custom audience read requires the project it belongs to.', {
+        operation: 'list_meta_custom_audiences',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaCustomAudiences>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/custom-audiences`,
+      'GET',
+      q === undefined ? undefined : { q }
+    );
+  }
+
+  /**
+   * The custom audiences on the Reddit ad account a create for this project uses (`list-reddit-ads-custom-audiences`,
+   * linuxfoundation/lfx-v2-campaign-service#549), for the Implement tab's Reddit audience picker (#6108 row 1). Upstream
+   * answers it on `global_marketing_ops` of the path project, the relation the BFF checks first, and takes no search:
+   * every audience, sorted by name, with `truncated` when Reddit had more pages. Failures are left to the caller.
+   */
+  public async listRedditCustomAudiences(req: Request, projectSlug: string): Promise<CampaignServiceRedditCustomAudiences> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A custom audience read requires the project it belongs to.', {
+        operation: 'list_reddit_custom_audiences',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceRedditCustomAudiences>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/reddit-ads/custom-audiences`,
+      'GET'
+    );
+  }
+
+  /**
+   * The conversion pixels on the Reddit ad account a create for this project uses (`list-reddit-ads-pixels`,
+   * linuxfoundation/lfx-v2-campaign-service#549), for the `conversionPixelId` picker (#6108 row 5). Upstream answers it on
+   * `global_marketing_ops` of the path project, the relation the BFF checks first: every pixel, with `truncated` when
+   * Reddit had more pages. Failures are left to the caller.
+   */
+  public async listRedditPixels(req: Request, projectSlug: string): Promise<CampaignServiceRedditPixels> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A pixel read requires the project it belongs to.', {
+        operation: 'list_reddit_pixels',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceRedditPixels>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/reddit-ads/pixels`,
+      'GET'
+    );
+  }
+
+  /**
+   * The Instant Forms of the Facebook Page a Meta create for this project uses (`list-meta-lead-forms`,
+   * linuxfoundation/lfx-v2-campaign-service#550), for the Implement tab's lead form picker (#5940). Every
+   * status is listed, sorted by name. Upstream answers it on `global_marketing_ops` of the path project, the
+   * relation the BFF checks first. Failures are left to the caller.
+   */
+  public async listMetaLeadForms(req: Request, projectSlug: string): Promise<CampaignServiceMetaLeadForms> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A lead form read requires the project it belongs to.', {
+        operation: 'list_meta_lead_forms',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaLeadForms>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/lead-forms`,
+      'GET'
+    );
+  }
+
+  /**
+   * LinkedIn targeting entities matching `query` for one facet (`search-linkedin-ads-targeting-entities`, #585, #643):
+   * the Implement tab's location search uses `facet=locations` (#5545), and its targeting editor the other searchable
+   * facets (`LINKEDIN_TARGETING_SEARCH_FACETS`, #5764 rows 8–11). Unflagged upstream; answered on
+   * `campaign_manager` of the path project, with the project's LinkedIn connection or LF's system credential. At most
+   * 100 entities, cached upstream for 6 hours per facet and query. A LinkedIn throttle answers 503 and is not retried.
+   * Failures are left to the caller.
+   */
+  public async searchLinkedInTargetingEntities(
+    req: Request,
+    projectSlug: string,
+    facet: 'locations' | LinkedInTargetingSearchFacet,
+    query: string
+  ): Promise<CampaignServiceLinkedInTargetingEntities> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A targeting search requires the project it is made for.', {
+        operation: 'search_linkedin_targeting_entities',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceLinkedInTargetingEntities>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/linkedin-ads/targeting-entities`,
+      'GET',
+      { facet, query }
+    );
+  }
+
+  /**
+   * The ad segments on the LinkedIn ad account a create for this project uses (`list-linkedin-ads-audiences`, #585), for
+   * the Implement tab's targeting editor (#5764 rows 8–11). Answered upstream only on `global_marketing_ops` of the
+   * path project; EXPIRED and FAILED segments are left out, and the rest come sorted by name. `accountId`, when given,
+   * names the ad account (sent as `account_id`; campaign-service refuses one the project cannot create in), and omitted
+   * it is the project's default account. Failures are left to the caller.
+   */
+  public async listLinkedInAudiences(req: Request, projectSlug: string, accountId?: string): Promise<CampaignServiceLinkedInAudiences> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'An audience read requires the project it is made for.', {
+        operation: 'list_linkedin_audiences',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceLinkedInAudiences>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/linkedin-ads/audiences`,
+      'GET',
+      accountId === undefined ? undefined : { account_id: accountId }
+    );
+  }
+
+  /**
+   * The conversion rules on the LinkedIn ad account a create for this project uses (`list-linkedin-ads-conversions`,
+   * #552), for the Implement tab's conversion picker (#5764 row 4). Answered upstream only on `global_marketing_ops` of
+   * the path project; disabled rules are listed with `enabled: false`, all sorted by name. `accountId`, when given, names
+   * the ad account (sent as `account_id`), and omitted it is the project's default account. Failures are left to the
+   * caller.
+   */
+  public async listLinkedInConversions(req: Request, projectSlug: string, accountId?: string): Promise<CampaignServiceLinkedInConversions> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A conversion rule read requires the project it is made for.', {
+        operation: 'list_linkedin_conversions',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceLinkedInConversions>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/linkedin-ads/conversions`,
+      'GET',
+      accountId === undefined ? undefined : { account_id: accountId }
+    );
+  }
+
+  /**
+   * The Lead Gen Forms on the LinkedIn ad account a create for this project uses (`list-linkedin-ads-lead-forms`, #664),
+   * for the Implement tab's form picker. Answered upstream only on `global_marketing_ops` of the path project; archived
+   * forms are left out, the rest sorted by name. `accountId`, when given, names the ad account (sent as `account_id`), and
+   * omitted it is the project's default account. Failures are left to the caller.
+   */
+  public async listLinkedInLeadForms(req: Request, projectSlug: string, accountId?: string): Promise<CampaignServiceLinkedInLeadForms> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A lead form read requires the project it is made for.', {
+        operation: 'list_linkedin_lead_forms',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceLinkedInLeadForms>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/linkedin-ads/lead-forms`,
+      'GET',
+      accountId === undefined ? undefined : { account_id: accountId }
+    );
+  }
+
+  /**
+   * One page of Meta's targeting taxonomy for the Implement tab's detailed-targeting picker (#5904 row 4):
+   * `search-meta-targeting-options` (linuxfoundation/lfx-v2-campaign-service#612), at most 50 options, cached
+   * upstream for an hour per query. Upstream answers it on `campaign_manager` of the path project, with the same
+   * credentials a create uses. A Meta throttle answers 503 and is not retried. Failures are left to the caller.
+   */
+  public async searchMetaTargetingOptions(
+    req: Request,
+    projectSlug: string,
+    type: MetaTargetingSearchType,
+    query: string
+  ): Promise<CampaignServiceMetaTargetingSearch> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A targeting search requires the project it is made for.', {
+        operation: 'search_meta_targeting_options',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceMetaTargetingSearch>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/meta-ads/targeting-search`,
+      'GET',
+      { type, query }
+    );
+  }
+
+  /**
+   * One kind of audience resource on the account a create for this project uses (`list-google-ads-audiences`,
+   * linuxfoundation/lfx-v2-campaign-service#504, #517): Audiences (`type=audience`) for the Implement tab's
+   * Demand Gen audience and Performance Max audience signal pickers (#5244, #5262), or custom audiences,
+   * custom affinity segments or user interests for its Display audience pickers (#5262). `q`, when given,
+   * keeps entries whose name contains it, ignoring case. Upstream answers it on `global_marketing_ops` of the
+   * path project, the relation the BFF checks first; it returns up to 500 usable entries sorted by name, with
+   * `truncated` set when more matched. Failures are left to the caller.
+   */
+  public async listGoogleAdsAudiences(
+    req: Request,
+    projectSlug: string,
+    type: GoogleAdsAudienceReadType = 'audience',
+    q?: string
+  ): Promise<CampaignServiceGoogleAdsAudiences> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'An Audience read requires the project it belongs to.', {
+        operation: 'list_google_ads_audiences',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleAdsAudiences>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/google-ads/audiences`,
+      'GET',
+      q === undefined ? { type } : { type, q }
     );
   }
 
@@ -3491,15 +4465,21 @@ export class CampaignServiceClient {
     );
   }
 
-  /** The shared account-monitor GET. The provider segment comes from the calling method, never the request. */
+  /**
+   * The shared account-monitor GET. The provider segment comes from the calling method, never the request.
+   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672,
+   * `global_marketing_ops` only); absent, the read is project-scoped as before.
+   */
   private async getAccountMonitor(
     req: Request,
     provider: CampaignServiceMonitorProvider,
     projectSlug: string,
-    accountId: string,
-    days: number
+    accountId: string | undefined,
+    days: number,
+    scope?: CampaignServiceMonitorScope
   ): Promise<CampaignServiceAccountMonitor> {
-    if (projectSlug === '' || accountId === '') {
+    // Only Google Ads (#5622) and LinkedIn (#5889) may omit the account; every other monitor reads a named account.
+    if (projectSlug === '' || accountId === '' || (accountId === undefined && provider !== 'google-ads' && provider !== 'linkedin-ads')) {
       throw ServiceValidationError.forField(
         projectSlug === '' ? 'project' : 'accountKey',
         'An account monitor read requires both the project and the account it reads.',
@@ -3512,7 +4492,10 @@ export class CampaignServiceClient {
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/connection-${provider}/account-monitor`,
       'GET',
-      { account_id: accountId, days }
+      {
+        ...(accountId === undefined ? { days } : { account_id: accountId, days }),
+        ...(scope === undefined ? {} : { scope }),
+      }
     );
   }
 
@@ -4405,8 +5388,9 @@ function countryNameFor(countryCode: string | undefined): string {
  * round-trip: everything the Implementation tab reads off `CampaignBriefOutput` must survive a
  * save and a reload.
  *
- * `targeting` carries the campaign-level planning fields — goal, budget, the HubSpot UTM and the
- * Drive folder. `BriefInput` has no first-class home for them, and dropping them would make a
+ * `targeting` carries the campaign-level planning fields — goal, budget and the HubSpot UTM.
+ * Briefs saved before the Drive folder field was removed may still hold `driveFolderUrl` here;
+ * nothing reads it. `BriefInput` has no first-class home for them, and dropping them would make a
  * reloaded brief quietly less complete than the one the user approved. They are grouped under
  * `targeting` because it is the only opaque slot whose meaning ("how this campaign is aimed and
  * paid for") they fit; if the design later grows real fields for them, this is the one function
@@ -4465,9 +5449,48 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       campaignGoal: brief.campaignGoal,
       totalBudget: brief.totalBudget,
       hsUtm: brief.hsUtm,
-      driveFolderUrl: brief.driveFolderUrl,
     },
   };
+}
+
+/**
+ * The event name campaign-service composes a create's names from, read off a stored brief the way
+ * `decodeBriefFields` (`internal/dispatch/reddit.go`, v1.0.31) reads it: `event_details`, then `copy`;
+ * in each, the trimmed `eventName`, else the trimmed `name`, else the raw `name`, each only while
+ * nothing earlier has set a value. A blob that is not an object, or whose `eventName`, `name`,
+ * `registrationUrl` or `hsToken` is neither a string nor null, fails Go's decode and is skipped
+ * whole. Keys match ignoring case, as `encoding/json` matches them, and a later key wins.
+ *
+ * Returned untrimmed, as Go keeps it, which differs from trimmed only for a whitespace-only `name`,
+ * a brief upstream then refuses outright. `fromBriefResponse` reads `event_details.name` only, so its
+ * name can differ from this one, and this one is what the Google ad group names are built on.
+ */
+export function briefDispatchEventName(found: Pick<CampaignServiceBrief, 'event_details' | 'copy'>): string {
+  let eventName = '';
+  for (const blob of [found.event_details, found.copy]) {
+    if (blob === undefined) continue;
+    const fields = goBriefFields(blob);
+    if (fields === null) continue;
+    if (eventName === '') eventName = googleAdsTrimSpace(fields.eventName);
+    if (eventName === '') eventName = googleAdsTrimSpace(fields.name);
+    if (googleAdsTrimSpace(eventName) === '') eventName = fields.name;
+  }
+  return eventName;
+}
+
+/** The two name fields of `briefFields` as `json.Unmarshal` fills them, or `null` where it errors. */
+function goBriefFields(blob: unknown): { eventName: string; name: string } | null {
+  const fields = { eventName: '', name: '' };
+  if (blob === null) return fields;
+  if (typeof blob !== 'object' || Array.isArray(blob)) return null;
+  for (const [key, value] of Object.entries(blob as Record<string, unknown>)) {
+    const field = ['eventname', 'name', 'registrationurl', 'hstoken'].find((tag) => tag === key.toLowerCase());
+    if (field === undefined || value === null) continue;
+    if (typeof value !== 'string') return null;
+    if (field === 'eventname') fields.eventName = value;
+    if (field === 'name') fields.name = value;
+  }
+  return fields;
 }
 
 /**
@@ -4577,7 +5600,6 @@ export function fromBriefResponse(found: CampaignServiceBrief): CampaignBriefOut
     campaignGoal: CAMPAIGN_GOALS.some((o) => o.id === targeting['campaignGoal']) ? (targeting['campaignGoal'] as CampaignGoal) : null,
     totalBudget: typeof targeting['totalBudget'] === 'number' && Number.isFinite(targeting['totalBudget']) ? targeting['totalBudget'] : null,
     hsUtm: typeof targeting['hsUtm'] === 'string' ? targeting['hsUtm'] : null,
-    driveFolderUrl: typeof targeting['driveFolderUrl'] === 'string' ? targeting['driveFolderUrl'] : '',
     // Read from the COLUMN, not from `targeting`. An earlier revision stored it in that free-form
     // blob to avoid a migration, which kept it invisible to the storage key — so one event could
     // hold only one brief. Validated against the union rather than cast, for the reason

@@ -8,7 +8,14 @@ import { CardComponent } from '@components/card/card.component';
 import { VOTE_METHOD_LABELS } from '@lfx-one/shared/constants';
 import { PollStatus, PollType } from '@lfx-one/shared/enums';
 import { Vote } from '@lfx-one/shared/interfaces';
-import { formatVoteDeadline, getUserTimezone, getVoteEndedEarlyDetailTooltip, isVoteEndedEarly, normalizePollStatus } from '@lfx-one/shared/utils';
+import {
+  formatMajorityRule,
+  formatVoteDeadline,
+  getUserTimezone,
+  getVoteEndedEarlyDetailTooltip,
+  isVoteEndedEarly,
+  normalizePollStatus,
+} from '@lfx-one/shared/utils';
 import { DueDateLabelColorPipe } from '@pipes/due-date-label-color.pipe';
 import { DueDateLabelPipe } from '@pipes/due-date-label.pipe';
 import { LongTimezonePipe } from '@pipes/long-timezone.pipe';
@@ -16,7 +23,8 @@ import { TooltipModule } from 'primeng/tooltip';
 
 /**
  * "Vote details" side card of the vote detail page (#3913): created date, group, method, close date and countdown,
- * invited voters, and the voting-question and comment-prompt counts (#5022). Presentational.
+ * invited voters, the voting-question and comment-prompt counts (#5022), and a Majority vote's quorum and winning threshold (#6303).
+ * Presentational.
  */
 @Component({
   selector: 'lfx-vote-detail-facts',
@@ -53,6 +61,10 @@ export class VoteDetailFactsComponent {
     const pollType = this.vote().poll_type ?? PollType.GENERIC;
     return VOTE_METHOD_LABELS[pollType] || pollType;
   });
+  /** Majority votes (#6303) list their rules after the method; an unset rule reads "No quorum" or "None (plurality)". */
+  protected readonly isMajority: Signal<boolean> = computed(() => this.vote().poll_type === PollType.MAJORITY);
+  protected readonly quorumText: Signal<string> = computed(() => formatMajorityRule(this.vote().quorum_percentage, 'quorum'));
+  protected readonly thresholdText: Signal<string> = computed(() => formatMajorityRule(this.vote().winning_threshold_percentage, 'threshold'));
   /** The instant shown in the close date: the early end for a vote that ended, otherwise the scheduled deadline. */
   protected readonly closeTime: Signal<string | undefined> = computed(() => {
     const vote = this.vote();

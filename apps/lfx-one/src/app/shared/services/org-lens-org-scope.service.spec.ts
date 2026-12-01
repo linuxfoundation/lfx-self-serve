@@ -6,6 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Account, OrgLensOrgScope } from '@lfx-one/shared/interfaces';
+import { orgRollUpAccount } from '@lfx-one/shared/utils';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,6 +65,20 @@ describe('OrgLensOrgScopeService', () => {
     await expect(two).resolves.toEqual(scope('org-2'));
   });
 
+  it("reads a roll-up's picked company apart from the whole family, sending it as company", async () => {
+    const family = firstValueFrom(service.getOrgScope('family-0014100000MgaAAAAA'));
+    const company = firstValueFrom(service.getOrgScope('family-0014100000MgaAAAAA', 'acc-2'));
+    http.expectOne((request) => request.url === '/api/orgs/family-0014100000MgaAAAAA/lens/org-scope' && !request.params.has('company')).flush(scope('family'));
+    http
+      .expectOne((request) => request.url === '/api/orgs/family-0014100000MgaAAAAA/lens/org-scope' && request.params.get('company') === 'acc-2')
+      .flush(scope('acc-2'));
+
+    await expect(family).resolves.toEqual(scope('family'));
+    await expect(company).resolves.toEqual(scope('acc-2'));
+    await expect(firstValueFrom(service.getOrgScope('family-0014100000MgaAAAAA', 'acc-2'))).resolves.toEqual(scope('acc-2'));
+    http.expectNone(() => true);
+  });
+
   it('answers null for a failed read and asks again next time', async () => {
     const failed = firstValueFrom(service.getOrgScope('org-1'));
     http.expectOne('/api/orgs/org-1/lens/org-scope').flush('boom', { status: 500, statusText: 'Server Error' });
@@ -93,6 +108,17 @@ describe('OrgLensOrgScopeService', () => {
     await flush();
     http.expectNone('/api/orgs/org-1/lens/org-scope');
     expect(service.current()).toEqual(scope('org-1'));
+  });
+
+  it('requests nothing for a family roll-up, and clears the previous account', async () => {
+    selectedAccount.set(account('org-1'));
+    await flush();
+    http.expectOne('/api/orgs/org-1/lens/org-scope').flush(scope('org-1'));
+
+    selectedAccount.set(orgRollUpAccount('0014100000MgaAAAAA'));
+    await flush();
+    http.expectNone(() => true);
+    expect(service.current()).toBeNull();
   });
 
   it('clears current while a newly selected account loads, so the previous account never shows', async () => {

@@ -15,6 +15,8 @@ export interface UiTabItem {
   countLabel?: string;
   /** Font Awesome class string for an icon before the label, 14px (13px in small default tabs), for example `fa-brands fa-github`. */
   icon?: string;
+  /** Colour role of a 7px dot before the label, such as a group type's colour. Also shown in the collapsed select. */
+  dotTone?: UiTone;
   /** Greys the tab out and blocks selection. Arrow keys, Home and End still move focus onto it so its reason tooltip opens; it stays out of the initial tab stop. */
   disabled?: boolean;
   /** Tooltip explaining why a disabled tab is unavailable. Shown on hover; ignored while the tab is enabled. */
@@ -27,7 +29,7 @@ export type UiDensitySize = 'default' | 'small';
 /** Size of a uikit note: the shared density, or `tiny` (24px, 12px text) inside rows, cards and data blocks. */
 export type UiNoteSize = UiDensitySize | 'tiny';
 
-/** Size of uikit tabs: `default` is 14px, `small` is 13px with tighter bottom padding (Meetings). The secondary variant ignores it. */
+/** Size of uikit tabs: `default` is 14px, `small` is 13px with tighter bottom padding. The secondary variant ignores it. */
 export type UiTabsSize = UiDensitySize;
 
 /** Look of uikit tabs: `default` is an underline on a rule, `secondary` is 32px pills. */
@@ -70,6 +72,28 @@ export interface UiAvatarItem {
   src?: string;
   /** Colour role that tints the initials circle, to tell people apart in dense lists. */
   tone?: UiAvatarTone;
+}
+
+/** Shape of a uikit avatar: `circle` for people, `rounded` for entities, `logo` for the bordered company logo box. */
+export type UiAvatarShape = 'circle' | 'rounded' | 'logo';
+
+/** Weight of a uikit avatar's initials. */
+export type UiAvatarInitialsWeight = 'medium' | 'semibold';
+
+/** One numbered page button of a uikit pagination. */
+export interface UiPaginationPage {
+  /** Zero-based page index. */
+  index: number;
+  /** The one-based number shown on the button. */
+  label: string;
+  /** Accessible name, such as `Page 3`. */
+  ariaLabel: string;
+  /** A round button for up to three digits; a pill for longer page numbers. */
+  round: boolean;
+  /** Secondary for the current page, tertiary for the others. */
+  variant: UiButtonVariant;
+  /** `page` on the current page, for `aria-current`. */
+  ariaCurrent: 'page' | null;
 }
 
 /** A status pinned to the top right of a uikit avatar, such as an RSVP answer or attendance. */
@@ -170,6 +194,9 @@ export type UiToggleSize = 'default' | 'medium' | 'large';
 /** Colour of a uikit toggle when on. `warning` and `danger` flag settings with consequences. */
 export type UiToggleTone = 'accent' | 'warning' | 'danger';
 
+/** Side of a uikit toggle its label sits on: `end` after the switch, or `start` before it with the switch at the row's end. */
+export type UiToggleLabelPosition = 'start' | 'end';
+
 /** Size of the uikit loading dots: 4, 5 or 7px dots. */
 export type UiLoadingDotsSize = 'sm' | 'md' | 'lg';
 
@@ -181,6 +208,16 @@ export type UiInputType = 'text' | 'email' | 'url' | 'tel' | 'password' | 'searc
 
 /** Virtual keyboard hint of a uikit text input, the native `inputmode` values. */
 export type UiInputMode = 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search';
+
+/** Makes a `lfx-ui-input` the combobox of a listbox drawn beside it, so focus stays in the field while arrows move the highlight. */
+export interface UiInputCombobox {
+  /** The listbox's id. */
+  controls: string;
+  /** Whether the listbox shows. */
+  expanded: boolean;
+  /** The highlighted option's id, or `null` when none is. */
+  activeDescendant: string | null;
+}
 
 /** Scroll axis of the uikit scroller: a snapping rail, a fading list, or a free two-axis pane. */
 export type UiScrollerDirection = 'horizontal' | 'vertical' | 'both';
@@ -251,6 +288,12 @@ export type UiButtonVariant = 'primary' | 'secondary' | 'secondary-accent' | 'te
 /** Size of a uikit button: `tiny` 24px, `small` 28px, `default` 32px or `large` 40px tall. */
 export type UiButtonSize = 'tiny' | 'small' | 'default' | 'large';
 
+/** Which trigger edge a uikit menu lines up with: `start` extends toward the end, `end` extends back toward the start. */
+export type UiMenuAlign = 'start' | 'end';
+
+/** Which host edge a uikit popover lines up with; `center` centers it under the host. */
+export type UiPopoverAlign = UiMenuAlign | 'center';
+
 /** Size of a uikit switch (segmented control): `tiny` 24px, `small` 32px or `medium` 40px tall. */
 export type UiSwitchSize = UiControlSize;
 
@@ -259,6 +302,12 @@ export type UiChoiceboxType = 'radio' | 'checkbox';
 
 /** Number of equal columns in a uikit choicebox group. */
 export type UiChoiceboxColumns = 1 | 2 | 3;
+
+/** Fill of a uikit choicebox's icon chip once the tile is chosen; the chip is neutral until then. */
+export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+
+/** Which side of a uikit choicebox tile holds its radio or checkbox. */
+export type UiChoiceboxControlPosition = 'start' | 'end';
 
 /** Heading level (`aria-level`) of a uikit component's title, such as the collapse triggers and the empty state title. */
 export type UiHeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
@@ -404,6 +453,9 @@ export interface UiFocusable {
 
 /** Padding of a uikit popover panel: the default 16px, or none for content that runs edge to edge. */
 export type UiPopoverPadding = 'default' | 'none';
+
+/** Which side of its host a uikit hover card prefers; it flips to the other when it does not fit. */
+export type UiHoverCardSide = 'top' | 'bottom';
 
 /** Size of a uikit empty state: `default` for pages and lists, `small` for cards, side panels and popovers. */
 export type UiEmptyStateSize = 'default' | 'small';

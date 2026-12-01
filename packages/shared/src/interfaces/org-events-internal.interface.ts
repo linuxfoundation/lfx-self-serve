@@ -1,8 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { OrgEventsAttributionColumnSuffix } from './org-events-filters.interface';
-
 // Internal Snowflake query-row shapes for the Org Lens Events backend service.
 // These mirror raw column names returned by the queries in org-lens-events.service.ts.
 // They live in the shared package because AGENTS.md prohibits module-level interfaces
@@ -20,13 +18,17 @@ export interface OrgEventRow {
   EVENT_COUNTRY: string | null;
   EVENT_URL: string | null;
   EVENT_REGISTRATION_URL: string | null;
-  /** `ALL_COUNT_<ATTRIBUTION>` / `REGISTERED_COUNT_<ATTRIBUTION>` / `ATTENDED_COUNT_<ATTRIBUTION>` of the served option, aliased. */
+  /** `ALL_COUNT_VERIFIED` / `REGISTERED_COUNT_VERIFIED` / `ATTENDED_COUNT_VERIFIED` of the picked participation, aliased. */
   ORG_ATTENDEE_COUNT: number;
   EVENT_REGISTRATIONS_GOAL: number | null;
   ORG_SPEAKER_ACCEPTED_COUNT: number;
   ORG_SPEAKER_SUBMITTED_COUNT: number;
   IS_ORG_SPONSOR: boolean;
   TOTAL_RECORDS: number;
+}
+
+export interface OrgFamilyEventRow extends OrgEventRow {
+  ACCOUNT_ID: string;
 }
 
 /** Raw row returned by the org events summary (stat strip) Snowflake query. */
@@ -57,11 +59,6 @@ export interface OrgEventSpeakersDrawerRow {
   EVENT_NAME: string | null;
 }
 
-/** Row of the coverage read: one flag per account, repeated on every `ORG_EVENT_PARTICIPATION_SUMMARY` row. */
-export interface OrgEventsCoverageRow {
-  HAS_COMPANY_EMAIL_COVERAGE: boolean | null;
-}
-
 /** Person × event row from `ORG_EVENT_PARTICIPATION` (attendee predicate, ended events, range window); everyone credited is listed. */
 export interface OrgEventParticipationRow {
   PARTICIPANT_REF: number;
@@ -78,11 +75,11 @@ export interface OrgEventParticipationRow {
   EVENT_END_DATE: Date | string | null;
   FOUNDATION_ID: string | null;
   FOUNDATION_NAME: string | null;
-  /** `true` when the person has an accepted talk the served attribution credits (projected through the speaker predicate). */
+  /** `true` when the person has an accepted talk Employee match credits to the organization (the speaker predicate). */
   IS_SPEAKER: boolean | null;
 }
 
-/** Row from `ORG_EVENT_PARTICIPATION_SUMMARY` for one (account, range, attribution, participation). */
+/** Row from `ORG_EVENT_PARTICIPATION_SUMMARY` for one (account, range, participation), Employee match only. */
 export interface OrgEventParticipationSummaryRow {
   ATTENDEES_COUNT: number | null;
   SPEAKERS_COUNT: number | null;
@@ -110,19 +107,12 @@ export interface EventAttendeesRaw {
   eventRows: EventAttendeeEventOptionRow[];
 }
 
-/** A per-attribution metric column of `ORG_EVENT_PARTICIPATION_MONTHLY` the Overview reads. */
-export type OrgEventAttendanceMetricColumn =
-  | `ATTENDEES_REGISTERED_${OrgEventsAttributionColumnSuffix}`
-  | `ATTENDEES_ALL_${OrgEventsAttributionColumnSuffix}`
-  | `SPEAKERS_${OrgEventsAttributionColumnSuffix}`
-  | `TOTAL_ATTENDEES_REGISTERED_${OrgEventsAttributionColumnSuffix}`
-  | `TOTAL_ATTENDEES_ALL_${OrgEventsAttributionColumnSuffix}`
-  | `TOTAL_SPEAKERS_${OrgEventsAttributionColumnSuffix}`;
+/** A metric column of `ORG_EVENT_PARTICIPATION_MONTHLY` the Overview reads: the Employee match (`VERIFIED`) columns only. */
+export type OrgEventAttendanceMetricColumn = 'ATTENDEES_ALL_VERIFIED' | 'SPEAKERS_VERIFIED' | 'TOTAL_ATTENDEES_ALL_VERIFIED' | 'TOTAL_SPEAKERS_VERIFIED';
 
 /** Row of `ORG_EVENT_PARTICIPATION_MONTHLY` (Overview Event Attendees / Event Speakers cards). */
 export type OrgEventAttendanceMonthlyRow = Record<OrgEventAttendanceMetricColumn, number | null> & {
   ACCOUNT_ID: string;
   ACCOUNT_NAME: string;
   MONTH_START_DATE: Date;
-  HAS_COMPANY_EMAIL_COVERAGE: boolean | null;
 };

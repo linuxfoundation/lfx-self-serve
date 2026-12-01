@@ -9,9 +9,10 @@ import type { Account, OrgLensFoundationProject, OrgLensFoundationsAndProjectsRe
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
+import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PlausibleService } from '@services/plausible.service';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
@@ -48,11 +49,14 @@ function response(projects: OrgLensFoundationProject[]): OrgLensFoundationsAndPr
         membershipTierDisplayName: 'Platinum Membership',
         projectCount: projects.length,
         badges: { orgRole: 'Member', votingStatus: 'Voting', governanceParticipation: 'Active', governanceAttendancePct: 1 },
+        governanceSeats: { boardMember: true, committeeMember: false },
         projects,
       },
     ],
   };
 }
+
+const employeeView = signal(false);
 
 async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>> {
   TestBed.resetTestingModule();
@@ -65,7 +69,8 @@ async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFi
         useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' }) },
       },
       { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response(projects)) } },
-      { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/org', ...segments] } },
+      { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+      { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
       { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
     ],
   }).compileComponents();
@@ -122,10 +127,48 @@ describe('OrgOverviewFoundationsAndProjectsComponent project navigation', () => 
   it('opens the project with no organization scope, by click and by keyboard, whatever the address names', async () => {
     for (const url of ['/', '/?orgScope=all']) {
       const clicked = await navigateFrom(url, (component, row) => component.onProjectRowClick(row));
-      expect(clicked.mock.calls).toEqual([[['/org', 'projects', 'k8s']]]);
+      expect(clicked.mock.calls).toEqual([[['/company', 'projects', 'k8s']]]);
 
       const keyed = await navigateFrom(url, (component, row) => component.onProjectRowKeydown(new KeyboardEvent('keydown', { key: 'Enter' }), row));
-      expect(keyed.mock.calls).toEqual([[['/org', 'projects', 'k8s']]]);
+      expect(keyed.mock.calls).toEqual([[['/company', 'projects', 'k8s']]]);
     }
+  });
+});
+
+// Epic #5845: the all employee view has no Memberships page, so the section must not link to it.
+describe('OrgOverviewFoundationsAndProjectsComponent all employee view', () => {
+  const link = (fixture: ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>) =>
+    fixture.nativeElement.querySelector('[data-testid="org-overview-foundations-and-projects-view-all-link"]');
+
+  it('links to the Memberships page for a full-view user', async () => {
+    employeeView.set(false);
+    expect(link(await render([project('k8s')]))).not.toBeNull();
+  });
+
+  it('renders no link to the hidden Memberships page for an employee-view user', async () => {
+    employeeView.set(true);
+    const fixture = await render([project('k8s')]);
+    employeeView.set(false);
+    expect(link(fixture)).toBeNull();
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent all employee view columns', () => {
+  const headers = (fixture: ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>): string[] =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('thead tr')[0].querySelectorAll('th')).map((th) => th.textContent?.trim() ?? '');
+
+  afterEach(() => employeeView.set(false));
+
+  it('replaces Company Role, Voting Status and Governance Participation with Board Member and Committee Member', async () => {
+    employeeView.set(true);
+    const fixture = await render([project('k8s')]);
+
+    expect(headers(fixture)).toEqual(['Foundation', 'Board Member', 'Committee Member']);
+  });
+
+  it('keeps the role, voting and governance columns outside the all employee view', async () => {
+    const fixture = await render([project('k8s')]);
+
+    expect(headers(fixture)).toEqual(['Foundation', 'Company Role', 'Voting Status', 'Governance Participation']);
   });
 });

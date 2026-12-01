@@ -17,17 +17,19 @@ import type {
   ManualGuestDialogResult,
   MeetingCommittee,
   MeetingRegistrantWithState,
+  MeetingSelfGuest,
 } from '@lfx-one/shared/interfaces';
 import {
   avatarInitials,
   getSavedAttendeeVisibility,
   getShowMeetingAttendeesLockedNote,
   isMeetingInviteResponsesEnabled,
-  isShowMeetingAttendeesLocked,
+  isMeetingSelfGuestListed,
   isSameOccurrenceId,
 } from '@lfx-one/shared/utils';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
+import { UserService } from '@services/user.service';
 import { controlValueSignal } from '@shared/utils/form-control-signals.util';
 import { updateTruncatedKeys } from '@shared/utils/truncation.util';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -59,11 +61,12 @@ export class ComposerGuestsComponent {
   private readonly messageService = inject(MessageService);
   private readonly confirmationService = inject(ConfirmationService);
   /** Adds and removes are otherwise silent rows changing below; it re-announces a repeated message, which a bound region would not. */
-  private readonly liveAnnouncer = inject(LiveAnnouncer);
+  protected readonly liveAnnouncer = inject(LiveAnnouncer);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   protected readonly formService = inject(MeetingComposerFormService);
   protected readonly inviteResend = inject(MeetingInviteResendService);
+  private readonly userService = inject(UserService);
 
   public readonly form = input.required<FormGroup>();
 
@@ -84,22 +87,16 @@ export class ComposerGuestsComponent {
   protected readonly showAttendeesToggleNote: Signal<string | null> = computed(() =>
     getShowMeetingAttendeesLockedNote(this.meetingTypeValue(), this.restrictedValue(), COMPOSER_ATTENDEE_LOCK)
   );
-  /** The organizer's saved sharing decision, for the group picker; `null` on a create. */
   /**
    * The loaded meeting's sharing decision for the group picker; `null` when there is none to report.
-   * @description Read through the default (pre-v2) lock, like hydration. A board meeting still reports no
-   * decision, as everywhere else. A restricted meeting — locked before the composer allowed sharing — reads
-   * as decided *off* instead, so a linked group's default can't switch sharing on for an existing meeting
-   * just because it was opened here.
+   * @description Read through the composer lock, like hydration, so the picker and the toggle agree. A
+   * restricted meeting reports its stored choice (a missing flag reads as decided *off*), so a linked
+   * group's default can't switch sharing on for an existing meeting just because it was opened here. A
+   * board meeting reports no decision, as everywhere else; `null` on a create.
    */
-  protected readonly savedAttendeeVisibility: Signal<boolean | null> = computed(() => {
-    const meeting = this.formService.meeting();
-    const saved = getSavedAttendeeVisibility(meeting);
-    if (saved !== null || !meeting) {
-      return saved;
-    }
-    return isShowMeetingAttendeesLocked(meeting.meeting_type, meeting.restricted, COMPOSER_ATTENDEE_LOCK) ? null : false;
-  });
+  protected readonly savedAttendeeVisibility: Signal<boolean | null> = computed(() =>
+    getSavedAttendeeVisibility(this.formService.meeting(), COMPOSER_ATTENDEE_LOCK)
+  );
 
   /**
    * The committees currently on the form, for the group manager to render as selected.
@@ -215,7 +212,7 @@ export class ComposerGuestsComponent {
    * @description Built from every live guest, not just the visible ones: editing one occurrence hides guests
    * scoped to other occurrences, and adding one of them here again could be rejected upstream at save time.
    */
-  private readonly invitedEmails: Signal<Set<string>> = computed(
+  protected readonly invitedEmails: Signal<Set<string>> = computed(
     () =>
       new Set(
         this.formService
@@ -224,6 +221,27 @@ export class ComposerGuestsComponent {
           .map((guest) => guest.email?.toLowerCase() ?? '')
       )
   );
+
+  /** The signed-in user as a guest, for "Add myself"; `null` until the lookup resolves, and on the server. */
+  protected readonly selfGuest: Signal<MeetingSelfGuest | null> = toSignal(this.userService.getMeetingSelfGuest(), { initialValue: null });
+
+  /**
+   * Whether to offer "Add myself".
+   * @description Hidden while the list is loading or failed to load, since it may be incomplete, and when
+   * the user is already invited under one of their known emails or their LFID, so they can't get a second
+   * invite at another address. Checked against every live guest, like the duplicate guard in `addDirectGuest`.
+   */
+  protected readonly canAddSelf: Signal<boolean> = computed(() => {
+    const self = this.selfGuest();
+    if (!self || this.formService.guestsLoading() || this.formService.guestsLoadFailed()) {
+      return false;
+    }
+
+    return !isMeetingSelfGuestListed(
+      self,
+      this.formService.guests().filter((guest) => guest.state !== 'deleted')
+    );
+  });
 
   /**
    * The removals Undo can still put back; `null` once the list has changed in any other way.
@@ -271,6 +289,28 @@ export class ComposerGuestsComponent {
 
   protected onOpenManualDialog(): void {
     this.openManualDialog(null);
+  }
+
+  /**
+   * Adds the signed-in user as a regular guest, with their profile details.
+   * @description The add payload requires both names, so a profile missing one opens the manual dialog
+   * prefilled instead, as a search pick does. The guest added that way is an ordinary one: the LFID and
+   * avatar are only sent for a guest whose identity came straight from the user's own profile.
+   */
+  protected onAddSelf(): void {
+    const self = this.selfGuest();
+    if (!self) return;
+
+    const details = { email: self.email, first_name: self.first_name, last_name: self.last_name, job_title: self.job_title, org_name: self.org_name };
+    if (!self.first_name || !self.last_name) {
+      this.openManualDialog(details);
+      return;
+    }
+
+    const added = this.addDirectGuest({ ...details, host: false, username: self.username, avatar_url: self.avatar_url, selfAdded: true });
+    if (added?.tempId) {
+      this.focusGuestRemoveButton(added.tempId);
+    }
   }
 
   /** Puts back every guest removed since the last add or dismiss, exactly as the list was before them. */
@@ -417,6 +457,69 @@ export class ComposerGuestsComponent {
     this.truncatedGroupChips.set(updateTruncatedKeys(this.truncatedGroupChips(), trackId, event.currentTarget as HTMLElement));
   }
 
+  protected addDirectGuest(formValue: Record<string, unknown>, announce = true): MeetingRegistrantWithState | null {
+    const email = (formValue['email'] as string | null) ?? '';
+
+    if (email && this.invitedEmails().has(email.toLowerCase())) {
+      const onScreen = this.visibleGuests().some((guest) => guest.email?.toLowerCase() === email.toLowerCase());
+      const detail = onScreen ? `${email} is already on the guest list.` : `${email} is already invited to another occurrence of this meeting.`;
+      this.messageService.add({ severity: 'warn', summary: 'Already invited', detail });
+      return null;
+    }
+
+    const guest: MeetingRegistrantWithState = {
+      ...this.formService.newGuestDefaults(),
+      email,
+      first_name: (formValue['first_name'] as string | null) ?? '',
+      last_name: (formValue['last_name'] as string | null) ?? '',
+      job_title: (formValue['job_title'] as string | null) || null,
+      org_name: (formValue['org_name'] as string | null) || null,
+      host: (formValue['host'] as boolean | null) ?? false,
+      avatar_url: (formValue['avatar_url'] as string | null) || null,
+      username: (formValue['username'] as string | null) || null,
+      type: 'direct',
+      ...(formValue['selfAdded'] === true ? { selfAdded: true } : {}),
+    };
+
+    this.formService.updateGuests((current) => [guest, ...current]);
+    // Undo restores the list as it was before the removals, so it would drop this guest again.
+    this.removalBatch.set(null);
+    if (announce) {
+      void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
+    }
+    return guest;
+  }
+
+  /**
+   * Opens the manual guest dialog and adds the guest it returns.
+   * @description With `onDone`, the guest is handed there instead, once the dialog is destroyed: PrimeNG won't open a second one until then.
+   */
+  protected openManualDialog(prefill: Record<string, unknown> | null, onDone?: (guest: Record<string, unknown> | null) => void): void {
+    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
+      header: 'Add guest manually',
+      width: 'min(560px, 94vw)',
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      data: { prefill },
+    }) as DynamicDialogRef;
+
+    let returned: Record<string, unknown> | null = null;
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
+      returned = result?.guest ?? null;
+      if (returned && !onDone) {
+        this.addDirectGuest(returned);
+      }
+    });
+    if (onDone) {
+      dialogRef.onDestroy.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => onDone(returned));
+    }
+  }
+
+  protected guestLabel(guest: MeetingRegistrantWithState): string {
+    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
+  }
+
   /**
    * Matches the start of any word in the name, the secondary line (email · title · org) or the email — so "a"
    * narrows to Anna and Andre rather than every name containing an "a" — and also the start of each whole
@@ -499,50 +602,6 @@ export class ComposerGuestsComponent {
     return guest.occurrence_id ? 'This occurrence' : 'All occurrences';
   }
 
-  private openManualDialog(prefill: Record<string, unknown> | null): void {
-    const dialogRef = this.dialogService.open(ManualGuestDialogComponent, {
-      header: 'Add guest manually',
-      width: 'min(560px, 94vw)',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { prefill },
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
-      if (result?.guest) {
-        this.addDirectGuest(result.guest);
-      }
-    });
-  }
-
-  private addDirectGuest(formValue: Record<string, unknown>): void {
-    const email = (formValue['email'] as string | null) ?? '';
-
-    if (email && this.invitedEmails().has(email.toLowerCase())) {
-      const onScreen = this.visibleGuests().some((guest) => guest.email?.toLowerCase() === email.toLowerCase());
-      const detail = onScreen ? `${email} is already on the guest list.` : `${email} is already invited to another occurrence of this meeting.`;
-      this.messageService.add({ severity: 'warn', summary: 'Already invited', detail });
-      return;
-    }
-
-    const guest: MeetingRegistrantWithState = {
-      ...this.formService.newGuestDefaults(),
-      email,
-      first_name: (formValue['first_name'] as string | null) ?? '',
-      last_name: (formValue['last_name'] as string | null) ?? '',
-      job_title: (formValue['job_title'] as string | null) || null,
-      org_name: (formValue['org_name'] as string | null) || null,
-      host: (formValue['host'] as boolean | null) ?? false,
-      type: 'direct',
-    };
-
-    this.formService.updateGuests((current) => [guest, ...current]);
-    // Undo restores the list as it was before the removals, so it would drop this guest again.
-    this.removalBatch.set(null);
-    void this.liveAnnouncer.announce(`${this.guestLabel(guest)} added to the guest list.`, 'polite');
-  }
-
   /** Whether the list is still exactly as the batch's latest removal left it, under the same groups. */
   private isBatchCurrent(batch: ComposerGuestRemovalBatch): boolean {
     return batch.signature === this.guestListSignature() && batch.committeeKey === this.committeeKey();
@@ -586,9 +645,5 @@ export class ComposerGuestsComponent {
       },
       { injector: this.injector }
     );
-  }
-
-  private guestLabel(guest: MeetingRegistrantWithState): string {
-    return [guest.first_name, guest.last_name].filter(Boolean).join(' ') || guest.email || 'Guest';
   }
 }

@@ -8,7 +8,13 @@ import {
   MKTG_STARTED_RUN_ID_REGEX,
   MKTG_DOCUMENT_COMMENT_ID_REGEX,
 } from '@lfx-one/shared/constants';
-import { MktgDocumentType, MktgRestoreRevisionRequest, MktgRestoreRevisionResponse, MktgRetryDocumentRunRequest } from '@lfx-one/shared/interfaces';
+import {
+  MktgDismissDocumentRunRequest,
+  MktgDocumentType,
+  MktgRestoreRevisionRequest,
+  MktgRestoreRevisionResponse,
+  MktgRetryDocumentRunRequest,
+} from '@lfx-one/shared/interfaces';
 import { findMktgDocumentType, readMktgRedraftRequest } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -225,10 +231,28 @@ export class MktgDocumentsController {
       next(this.invalidField(req, operation, 'revisionId', 'revisionId is required and must be a revision id'));
       return;
     }
+    const expectedCurrentId = req.body?.expectedCurrentId;
+    if (expectedCurrentId !== undefined && !this.readRevisionId(expectedCurrentId)) {
+      next(this.invalidField(req, operation, 'expectedCurrentId', 'expectedCurrentId must be a revision id'));
+      return;
+    }
+    const expectedCurrentChangedAt = req.body?.expectedCurrentChangedAt;
+    if (expectedCurrentChangedAt !== undefined && !this.readInstant(expectedCurrentChangedAt)) {
+      next(this.invalidField(req, operation, 'expectedCurrentChangedAt', 'expectedCurrentChangedAt must be a timestamp'));
+      return;
+    }
     const startTime = logger.startOperation(req, operation, { agent: params.type.agentKey, document: params.documentId });
     try {
       const project = await this.resolveWritableProject(req, params.projectUid, operation);
-      const revision = await this.documentStore.approveRevision(req, project, params.type, params.documentId, revisionId);
+      const revision = await this.documentStore.approveRevision(
+        req,
+        project,
+        params.type,
+        params.documentId,
+        revisionId,
+        expectedCurrentId,
+        expectedCurrentChangedAt
+      );
       if (!revision) {
         throw new ResourceNotFoundError('Marketing OS document revision', revisionId, { operation, service: 'mktg_documents_controller', path: req.path });
       }
@@ -257,10 +281,28 @@ export class MktgDocumentsController {
       return;
     }
 
+    const expectedCurrentId = body.expectedCurrentId;
+    if (expectedCurrentId !== undefined && !this.readRevisionId(expectedCurrentId)) {
+      next(this.invalidField(req, operation, 'expectedCurrentId', 'expectedCurrentId must be a revision id'));
+      return;
+    }
+    const expectedCurrentChangedAt = body.expectedCurrentChangedAt;
+    if (expectedCurrentChangedAt !== undefined && !this.readInstant(expectedCurrentChangedAt)) {
+      next(this.invalidField(req, operation, 'expectedCurrentChangedAt', 'expectedCurrentChangedAt must be a timestamp'));
+      return;
+    }
     const startTime = logger.startOperation(req, operation, { agent: params.type.agentKey, document: params.documentId });
     try {
       const project = await this.resolveWritableProject(req, params.projectUid, operation);
-      const restored = await this.documentStore.restoreRevision(req, project, params.type, params.documentId, revisionId);
+      const restored = await this.documentStore.restoreRevision(
+        req,
+        project,
+        params.type,
+        params.documentId,
+        revisionId,
+        expectedCurrentId,
+        expectedCurrentChangedAt
+      );
       if (!restored) {
         await this.requireDocument(req, project, params.type, params.documentId, operation);
         throw new ResourceNotFoundError('Marketing OS document revision', revisionId, { operation, service: 'mktg_documents_controller', path: req.path });
@@ -309,6 +351,31 @@ export class MktgDocumentsController {
         });
       logger.success(req, operation, startTime, { project });
       res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Close a failed run so it leaves Started runs for everyone; no document or revision changes, and the 204 has no body. */
+  public async dismissRun(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'mktg_run_dismiss';
+    const body = (req.body ?? {}) as Partial<MktgDismissDocumentRunRequest>;
+    const params = this.readDocumentParams(req, body.project, operation);
+    if (params instanceof Error) {
+      next(params);
+      return;
+    }
+    const runId = req.params['runId'];
+    if (typeof runId !== 'string' || !MKTG_STARTED_RUN_ID_REGEX.test(runId)) {
+      next(this.invalidField(req, operation, 'runId', 'runId must name a recorded run'));
+      return;
+    }
+    const startTime = logger.startOperation(req, operation, {});
+    try {
+      const project = await this.resolveWritableProject(req, params.projectUid, operation);
+      await this.documentRuns.dismiss(req, project, params.type.agentKey, params.documentId, runId);
+      logger.success(req, operation, startTime, { project });
+      res.status(204).end();
     } catch (error) {
       next(error);
     }
@@ -401,6 +468,11 @@ export class MktgDocumentsController {
 
   private readRevisionId(raw: unknown): string | null {
     return typeof raw === 'string' && MKTG_REVISION_ID_REGEX.test(raw) ? raw : null;
+  }
+
+  /** The selection instant a client echoes back; compared as an opaque string, so only its shape is checked. */
+  private readInstant(raw: unknown): string | null {
+    return typeof raw === 'string' && raw.length <= 40 && !Number.isNaN(Date.parse(raw)) ? raw : null;
   }
 
   /**

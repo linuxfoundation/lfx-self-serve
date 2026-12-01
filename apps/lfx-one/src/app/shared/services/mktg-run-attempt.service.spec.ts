@@ -56,6 +56,50 @@ describe('MktgRunAttemptService', () => {
     }
   });
 
+  it('sees another window of the same profile answer the block through storage, past this window held copy', () => {
+    const questionsId = 'd'.repeat(64);
+    const attempt = {
+      runId: 'b'.repeat(64),
+      priorVersion: 0,
+      session: { agentId: request.agentId, sessionId: 'synthetic-session', ownerToken: 'synthetic-proof' },
+    };
+    const pending = { attempt, questionsId, questions: [] };
+    service.save({ request, attempt, pendingQuestions: pending, state: 'questions', updatedAt: new Date().toISOString() });
+    expect(service.answeredInAnotherWindow(request.projectUid, request.agentId, questionsId)).toBe(false);
+    // The sibling window's accepted send: its own service writes storage; this window's memory still holds the block.
+    const sibling = TestBed.runInInjectionContext(() => new MktgRunAttemptService());
+    sibling.save({ request, attempt, answered: { questions: [], answers: [], questionsId }, state: 'writing', updatedAt: new Date().toISOString() });
+    expect(service.load(request.projectUid, request.agentId)?.pendingQuestions?.questionsId).toBe(questionsId);
+    expect(service.answeredInAnotherWindow(request.projectUid, request.agentId, questionsId)).toBe(true);
+    expect(service.answeredInAnotherWindow(request.projectUid, request.agentId, 'e'.repeat(64))).toBe(false);
+    // A save that retires this window's block spreads the stored round for THAT block back in, so the sibling's marker survives.
+    service.save({
+      request,
+      attempt,
+      ...service.storedAnswered(request.projectUid, request.agentId, questionsId),
+      pendingQuestions: undefined,
+      state: 'writing',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(service.storedAnswered(request.projectUid, request.agentId, questionsId).answered?.questionsId).toBe(questionsId);
+    expect(service.answeredInAnotherWindow(request.projectUid, request.agentId, questionsId)).toBe(true);
+    // An OLDER round's marker is never carried into a newer block's retiring save: a resume would take its id as the ignore-id.
+    const newer = 'e'.repeat(64);
+    expect(service.storedAnswered(request.projectUid, request.agentId, newer)).toEqual({ answered: undefined });
+    service.save({
+      request,
+      attempt,
+      pendingQuestions: { attempt, questionsId: newer, questions: [] },
+      ...service.storedAnswered(request.projectUid, request.agentId, newer),
+      state: 'questions',
+      updatedAt: new Date().toISOString(),
+    });
+    expect(service.storedAnswered(request.projectUid, request.agentId, questionsId)).toEqual({ answered: undefined });
+    expect(service.answeredInAnotherWindow(request.projectUid, request.agentId, questionsId)).toBe(false);
+    user.set({ sub: 'other-subject' } as User);
+    expect(service.answeredInAnotherWindow(request.projectUid, request.agentId, questionsId)).toBe(false);
+  });
+
   it('restores only the exact subject/revision redraft nonce, with no source text or serialized endpoint', () => {
     const scope = { projectUid: request.projectUid, agentKey: 'foundation-message' as const, documentId: 'living', revisionId: `000001-${'a'.repeat(64)}` };
     const intent = { scope, clientRequestId: 'send-one', commentIds: ['comment-one'], priorVersion: 1, updatedAt: new Date().toISOString() };
@@ -97,6 +141,36 @@ describe('MktgRunAttemptService', () => {
     restored.saveRedraft(intent);
     restored.clear(oneOff.projectUid, oneOff.agentId, restored.subject(), oneOff.documentId);
     expect(restored.loadRedraft(scope)).toEqual(intent);
+  });
+
+  it('clears a redraft by its own send: memory and storage are each compared with the id, so a newer send for the same revision stays', () => {
+    const scope = { projectUid: request.projectUid, agentKey: 'foundation-message' as const, documentId: 'living', revisionId: `000001-${'a'.repeat(64)}` };
+    const closed = { scope, clientRequestId: 'send-one', commentIds: ['comment-one'], priorVersion: 1, updatedAt: new Date().toISOString() };
+    const newer = { ...closed, clientRequestId: 'send-two' };
+    const key = service['redraftKey'](scope, service.subject());
+    // The send still owns the revision: both copies go.
+    service.saveRedraft(closed);
+    service.clearRedraftSend(scope, closed.clientRequestId);
+    expect(service.loadRedraft(scope)).toBeNull();
+    expect(window.localStorage.getItem(key)).toBeNull();
+    // Another window replaced the stored send; this window's memory still holds the closed one.
+    service.saveRedraft(closed);
+    const other = TestBed.runInInjectionContext(() => new MktgRunAttemptService());
+    other.saveRedraft(newer);
+    expect(service.loadRedraft(scope)).toEqual(closed);
+    service.clearRedraftSend(scope, closed.clientRequestId);
+    expect(JSON.parse(window.localStorage.getItem(key) ?? 'null')).toEqual(newer);
+    expect(service.loadRedraft(scope)).toEqual(newer);
+    // Each copy is judged on its own: a stale stored copy of the closed send goes while memory keeps the newer one.
+    window.localStorage.setItem(key, JSON.stringify(closed));
+    other.clearRedraftSend(scope, closed.clientRequestId);
+    expect(window.localStorage.getItem(key)).toBeNull();
+    expect(other.loadRedraft(scope)).toEqual(newer);
+    // A stored entry that cannot be read is not known to be this send.
+    window.localStorage.setItem(key, '{');
+    other.clearRedraftSend(scope, newer.clientRequestId);
+    expect(window.localStorage.getItem(key)).toBe('{');
+    expect(other.loadRedraft(scope)).toBeNull();
   });
 
   it.each(['a'.repeat(64), 'b'.repeat(8), 'invalid-digest'])('validates a one-off answered digest at save and reload: %s', (digest) => {

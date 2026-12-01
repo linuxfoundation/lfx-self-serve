@@ -10,6 +10,7 @@ import { EMPTY_ORG_TRAINEES_RESPONSE } from '@lfx-one/shared/constants';
 import type {
   OrgLensTimeRange,
   OrgTraineeDetailRow,
+  OrgTraineePair,
   OrgTraineeRowVm,
   OrgTraineesResponse,
   OrgTrainingFilterOptions,
@@ -28,11 +29,12 @@ import { TraineesComponent } from './trainees.component';
 
 const ORG = SYNTHETIC_ORG_ACCOUNT_ID;
 
-function detail(personKey: string, courseId: string, status: OrgTraineeDetailRow['status'], overrides: Partial<OrgTraineeDetailRow> = {}): OrgTraineeDetailRow {
+type WarehouseRow = Omit<OrgTraineePair, 'lastActivityTs'> & { activityTs: string };
+
+function detail(personKey: string, courseId: string, status: OrgTraineePair['status'], overrides: Partial<WarehouseRow> = {}): WarehouseRow {
   return {
     personKey,
     status,
-    courseOrCertId: `${status}:${personKey}:${courseId}`,
     courseId,
     courseName: courseId,
     foundationId: 'foundation-a',
@@ -45,6 +47,23 @@ function detail(personKey: string, courseId: string, status: OrgTraineeDetailRow
     activityTs: '2026-09-01T00:00:00.000Z',
     ...overrides,
   };
+}
+
+function withPairs(rows: readonly WarehouseRow[]): Pick<OrgTraineesResponse, 'pairs' | 'details'> {
+  const pairs = new Map<string, OrgTraineePair>();
+  for (const row of [...rows].sort((a, b) => a.activityTs.localeCompare(b.activityTs))) {
+    const key = `${row.personKey}|${row.courseId}`;
+    const { activityTs, ...attributes } = row;
+    const certified = row.status === 'Certified' || pairs.get(key)?.status === 'Certified';
+    pairs.set(key, { ...attributes, status: certified ? 'Certified' : 'Enrolled', lastActivityTs: activityTs });
+  }
+  const details: OrgTraineeDetailRow[] = rows.map((row) => ({
+    personKey: row.personKey,
+    courseId: row.courseId,
+    status: row.status,
+    activityTs: row.activityTs,
+  }));
+  return { pairs: [...pairs.values()], details };
 }
 
 const PEOPLE = [
@@ -92,7 +111,7 @@ function responseFor(range: OrgLensTimeRange): OrgTraineesResponse {
     accountId: ORG,
     timeRange: range,
     trainees: PEOPLE.filter((person) => details.some((d) => d.personKey === person.personKey)),
-    details,
+    ...withPairs(details),
     asOf: '2026-10-30T09:48:21.094Z',
   };
 }
@@ -151,6 +170,8 @@ describe('TraineesComponent', () => {
 
   const el = (): HTMLElement => fixture.nativeElement;
   const router = (): Router => TestBed.inject(Router);
+  const outsideToggle = (): HTMLElement | null => el().querySelector('[data-testid="org-people-trainees-outside-toggle"]');
+  const outsideNote = (): HTMLElement | null => el().querySelector('[data-testid="org-people-trainees-outside-note"]');
   const stat = (name: string): string => el().querySelector(`[data-testid="org-training-stat-${name}-value"]`)?.textContent?.trim() ?? '';
   const listed = (): string[] =>
     [...el().querySelectorAll<HTMLElement>('tbody tr[role="button"]')].map((tr) => tr.getAttribute('data-testid')!.replace('org-people-trainees-row-', ''));
@@ -190,6 +211,12 @@ describe('TraineesComponent', () => {
     await settle();
   }
 
+  // The list of learners not on the people list starts collapsed; its toggle opens or closes it.
+  async function openOutside(): Promise<void> {
+    el().querySelector<HTMLElement>('[data-testid="org-people-trainees-outside-toggle"]')!.click();
+    await settle();
+  }
+
   beforeEach(() => {
     getTrainees = vi.fn((_orgUid: string, range: OrgLensTimeRange) => of(responseFor(range)));
     getTrainingStats = vi.fn((_orgUid: string, query: OrgTrainingStatsQuery) => of(statsFor(query)));
@@ -225,6 +252,29 @@ describe('TraineesComponent', () => {
       expect(stat('courses-in-progress')).toBe('2');
       expect(stat('completion-rate')).toBe('50%');
       expect(el().querySelector('[data-testid="org-training-stat-courses-taken-caption"]')?.textContent).toContain('all time');
+    });
+
+    it('shows the people-list tiles first and reveals the other stats on the link', async () => {
+      await mount('/?tab=training&range=all');
+      const visibleTiles = (): string[] =>
+        [...el().querySelectorAll<HTMLElement>('[data-testid^="org-training-stat-"][role="note"]')]
+          .filter((node) => !node.classList.contains('hidden'))
+          .map((node) => node.getAttribute('data-testid')!);
+      const toggle = (): HTMLElement => el().querySelector<HTMLElement>('[data-testid="org-training-stats-toggle"]')!;
+
+      expect(visibleTiles()).toEqual([
+        'org-training-stat-people-with-training-activity',
+        'org-training-stat-courses-taken',
+        'org-training-stat-certified-people',
+      ]);
+      expect(toggle().textContent).toContain('Show 7 more stats');
+      // A hidden tile still carries its number, so opening the strip never changes a value.
+      expect(stat('courses-in-progress')).toBe('2');
+
+      toggle().click();
+      await settle();
+      expect(visibleTiles()).toHaveLength(10);
+      expect(toggle().textContent).toContain('Show fewer stats');
     });
 
     it('refetches the rows and the stats when the range in the URL changes, without another navigation', async () => {
@@ -330,6 +380,28 @@ describe('TraineesComponent', () => {
       });
     });
 
+    it('shows the load error with Retry for a response without pairs from a server on the previous release, and recovers on retry', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      getTrainees.mockImplementation((_orgUid: string, range: OrgLensTimeRange) => {
+        const legacy: Partial<OrgTraineesResponse> = { ...responseFor(range) };
+        delete legacy.pairs;
+        return of(legacy as OrgTraineesResponse);
+      });
+      await mount('/?tab=training');
+
+      expect(el().querySelector('[data-testid="org-people-trainees-error"]')).not.toBeNull();
+      expect(listed()).toEqual([]);
+      expect(error).toHaveBeenCalled();
+
+      getTrainees.mockImplementation((_orgUid: string, range: OrgLensTimeRange) => of(responseFor(range)));
+      (el().querySelector('[data-testid="org-people-trainees-error"] button') as HTMLElement).click();
+      await settle();
+
+      expect(el().querySelector('[data-testid="org-people-trainees-error"]')).toBeNull();
+      expect(listed().sort()).toEqual(['p-1', 'p-2', 'p-3']);
+      error.mockRestore();
+    });
+
     it('keeps a URL filter with no rows in the range applied and shows the zeros the stats call returns, not an error', async () => {
       getTrainingStats.mockImplementation((_orgUid: string, query: OrgTrainingStatsQuery) =>
         of({
@@ -416,25 +488,26 @@ describe('TraineesComponent', () => {
     });
   });
 
-  describe('course names resolved over the pair', () => {
-    const respond = (details: OrgTraineeDetailRow[]) =>
-      getTrainees.mockReturnValue(of({ ...EMPTY_ORG_TRAINEES_RESPONSE, accountId: ORG, timeRange: '730d', trainees: [PEOPLE[0]], details, asOf: null }));
+  describe('the pairs as the server resolves them', () => {
+    const pair = (courseId: string, overrides: Partial<OrgTraineePair> = {}): OrgTraineePair => {
+      const { activityTs, ...attributes } = detail('p-1', courseId, 'Enrolled');
+      return { ...attributes, lastActivityTs: activityTs, ...overrides };
+    };
+    const respond = (pairs: OrgTraineePair[], details: OrgTraineeDetailRow[] = []) =>
+      getTrainees.mockReturnValue(of({ ...EMPTY_ORG_TRAINEES_RESPONSE, accountId: ORG, timeRange: '730d', trainees: [PEOPLE[0]], pairs, details, asOf: null }));
     const recent = (): string => cell('p-1', 7);
+    const subRows = async (): Promise<string[]> => {
+      el().querySelector<HTMLElement>('[data-testid="org-people-trainees-row-p-1"]')!.click();
+      await settle();
+      return [...el().querySelectorAll('[data-testid="org-people-trainees-row-p-1-detail-row"] tbody tr')].map(
+        (tr) => tr.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+      );
+    };
 
-    it('names the Most Recent Course and its foundation from the resolved pair, not from the latest raw row', async () => {
+    it('names the Most Recent Course and its foundation from the pair with the latest activity', async () => {
       respond([
-        detail('p-1', 'c-1', 'Enrolled', {
-          courseName: 'Alpha Name',
-          foundationId: 'f-1',
-          foundationName: 'Old Foundation',
-          activityTs: '2026-01-01T00:00:00.000Z',
-        }),
-        detail('p-1', 'c-1', 'Certified', {
-          courseName: 'Zulu Name',
-          foundationId: 'f-2',
-          foundationName: 'New Foundation',
-          activityTs: '2026-09-01T00:00:00.000Z',
-        }),
+        pair('c-1', { courseName: 'Alpha Name', foundationName: 'Old Foundation', lastActivityTs: '2026-01-01T00:00:00.000Z' }),
+        pair('c-2', { courseName: 'Zulu Name', foundationName: 'New Foundation', lastActivityTs: '2026-09-01T00:00:00.000Z' }),
       ]);
       await mount('/?tab=training');
 
@@ -443,23 +516,63 @@ describe('TraineesComponent', () => {
       expect(recent()).not.toContain('Alpha Name');
     });
 
-    it('lets a real name beat a row without one, so the course filter matches what the stats count', async () => {
-      respond([detail('p-1', 'c-1', 'Enrolled', { courseName: null }), detail('p-1', 'c-1', 'Certified', { courseName: 'Real Name' })]);
-      await mount('/?tab=training&course=Real%20Name');
+    it('on a tie in the latest activity, names the certified course', async () => {
+      respond([pair('c-1', { courseName: 'Alpha Name' }), pair('c-2', { courseName: 'Zulu Name', status: 'Certified' })]);
+      await mount('/?tab=training');
 
-      expect(listed()).toEqual(['p-1']);
-      expect(recent()).toContain('Real Name');
+      expect(recent()).toContain('Zulu Name');
     });
 
-    it('falls back to the course id only when no row of the pair has a name, and never matches a course filter then', async () => {
-      respond([detail('p-1', 'c-orphan', 'Enrolled', { courseName: null })]);
+    it('counts a certified Certification, a certified Training and an enrolled course into their own columns', async () => {
+      respond([
+        pair('c-1', { status: 'Certified', productType: 'Certification' }),
+        pair('c-2', { status: 'Certified', productType: 'Training' }),
+        pair('c-3', { status: 'Enrolled', productType: 'Certification' }),
+      ]);
+      await mount('/?tab=training');
+
+      // columns: chevron, name, status, courses, certs, trainings, in progress, recent
+      expect([3, 4, 5, 6].map((i) => cell('p-1', i))).toEqual(['3', '1', '1', '1']);
+    });
+
+    it('falls back to the course id when the pair has no name, and never matches a course filter then', async () => {
+      respond([pair('c-orphan', { courseName: null })]);
       await mount('/?tab=training');
       expect(recent()).toContain('c-orphan');
 
       TestBed.resetTestingModule();
-      respond([detail('p-1', 'c-orphan', 'Enrolled', { courseName: null })]);
+      respond([pair('c-orphan', { courseName: null })]);
       await mount('/?tab=training&course=c-orphan');
       expect(listed()).toEqual([]);
+    });
+
+    it('dates each sub-table row from the first enrollment and the first certificate of its pair', async () => {
+      respond(
+        [pair('c-1', { courseName: 'Dated Course', status: 'Certified', productType: 'Certification' })],
+        [
+          { personKey: 'p-1', courseId: 'c-1', status: 'Enrolled', activityTs: '2026-05-10T00:00:00.000Z' },
+          { personKey: 'p-1', courseId: 'c-1', status: 'Enrolled', activityTs: '2026-02-10T00:00:00.000Z' },
+          { personKey: 'p-1', courseId: 'c-1', status: 'Certified', activityTs: '2026-06-10T00:00:00.000Z' },
+        ]
+      );
+      await mount('/?tab=training');
+
+      const [row] = await subRows();
+      expect(row).toContain('Dated Course');
+      expect(row).toContain('Certification');
+      expect(row).toContain('Feb 2026');
+      expect(row).toContain('Jun 2026');
+      expect(row).not.toContain('May 2026');
+    });
+
+    it('still lists a pair whose rows did not arrive, with dashes for its dates', async () => {
+      respond([pair('c-1', { courseName: 'Undated Course' })]);
+      await mount('/?tab=training');
+
+      const rows = await subRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toContain('Undated Course');
+      expect(rows[0]).toContain('—');
     });
   });
 
@@ -512,7 +625,7 @@ describe('TraineesComponent', () => {
         of({
           ...responseFor(range),
           trainees: [PEOPLE[0]],
-          details: [detail('p-1', 'lfs101', 'Enrolled', { foundationId: 'lf' })],
+          ...withPairs([detail('p-1', 'lfs101', 'Enrolled', { foundationId: 'lf' })]),
           // Name and one status each, nothing else; sent unsorted so the list's own order shows.
           outsideLearners: [
             { personKey: 'outside:1', name: 'Zoe Outside', status: 'Certified' },
@@ -523,11 +636,34 @@ describe('TraineesComponent', () => {
       );
     });
 
-    it('lists them apart from the table, by name, with a name and a status and nothing to expand', async () => {
+    it('keeps them collapsed behind a header with the count, and opens the list with its review note on click', async () => {
       await mount('/?tab=training');
 
       expect(listed()).toEqual(['p-1']);
       expect(outsideList()?.querySelector('h3')?.textContent).toContain('Learners not on the people list (3)');
+      expect(outsideToggle()?.getAttribute('aria-expanded')).toBe('false');
+      expect(outsideNames()).toEqual([]);
+      expect(outsideNote()).toBeNull();
+      expect(outsideList()!.querySelector('[data-testid="org-people-trainees-outside-paginator"]')).toBeNull();
+
+      await openOutside();
+      expect(outsideToggle()?.getAttribute('aria-expanded')).toBe('true');
+      expect(outsideNote()?.textContent).toContain('not on its people list');
+      expect(outsideNote()?.textContent).toContain('can appear more than once');
+      expect(outsideNote()?.textContent).toContain('company admin');
+      expect(outsideNames()).toEqual(['Bea Outside', 'Zoe Outside', 'Name not available']);
+
+      await openOutside();
+      expect(outsideToggle()?.getAttribute('aria-expanded')).toBe('false');
+      expect(outsideNames()).toEqual([]);
+      expect(outsideNote()).toBeNull();
+    });
+
+    it('lists them apart from the table, by name, with a name and a status and nothing to expand', async () => {
+      await mount('/?tab=training');
+      await openOutside();
+
+      expect(listed()).toEqual(['p-1']);
       expect(outsideNames()).toEqual(['Bea Outside', 'Zoe Outside', 'Name not available']);
       const items = [...outsideList()!.querySelectorAll('li')].map((li) => li.textContent ?? '');
       expect(items[1]).toContain('Certified');
@@ -543,11 +679,13 @@ describe('TraineesComponent', () => {
       expect(filteredNote()?.textContent).toContain('follow the time range and the name search');
     });
 
-    it('narrows them by the name search', async () => {
+    it('narrows them by the name search, in the header count and in the open list', async () => {
       await mount('/?tab=training');
       await search('bea');
 
       expect(listed()).toEqual([]);
+      expect(outsideList()?.querySelector('h3')?.textContent).toContain('(1)');
+      await openOutside();
       expect(outsideNames()).toEqual(['Bea Outside']);
       expect(emptyText()).toBe('No one on the people list matches the search.');
     });
@@ -555,6 +693,7 @@ describe('TraineesComponent', () => {
     it('keeps the generic filter copy for a search nobody matches, and says so plainly in the list', async () => {
       await mount('/?tab=training');
       await search('nobody-matches');
+      await openOutside();
 
       expect(emptyText()).toBe('No trainees match the current filters.');
       expect(el().querySelector('[data-testid="org-people-trainees-outside-empty"]')?.textContent?.trim()).toBe('No one in this list matches the search.');
@@ -594,11 +733,13 @@ describe('TraineesComponent', () => {
           timeRange: range,
           trainees: manyPeople(count),
           // One course each, every other person in a second foundation, so a filter can narrow the list.
-          details: manyPeople(count).map((person, i) =>
-            detail(person.personKey, `course-${i}`, 'Enrolled', {
-              foundationId: i % 2 === 0 ? 'foundation-a' : 'lf',
-              foundationName: i % 2 === 0 ? 'foundation-a' : 'lf',
-            })
+          ...withPairs(
+            manyPeople(count).map((person, i) =>
+              detail(person.personKey, `course-${i}`, 'Enrolled', {
+                foundationId: i % 2 === 0 ? 'foundation-a' : 'lf',
+                foundationName: i % 2 === 0 ? 'foundation-a' : 'lf',
+              })
+            )
           ),
           outsideLearners: Array.from({ length: outside }, (_, i) => ({
             personKey: `outside:${i + 1}`,
@@ -800,6 +941,7 @@ describe('TraineesComponent', () => {
       it('pages them on their own, with the heading keeping the full count', async () => {
         respondWith(3, 35);
         await mount('/?tab=training');
+        await openOutside();
 
         expect(outsideList()?.querySelector('h3')?.textContent).toContain('(35)');
         expect(outsideCount()).toBe(10);
@@ -817,6 +959,7 @@ describe('TraineesComponent', () => {
       it('changes its own rows per page without touching the table', async () => {
         respondWith(30, 60);
         await mount('/?tab=training');
+        await openOutside();
         await pickOutsidePageSize(50);
 
         expect(outsideCount()).toBe(50);
@@ -827,6 +970,7 @@ describe('TraineesComponent', () => {
       it('goes back to its first page on a search and on a range change, keeping its rows per page', async () => {
         respondWith(3, 60);
         await mount('/?tab=training');
+        await openOutside();
         await pickOutsidePageSize(25);
         await nextOutside();
         expect(outsideReport()).toBe('Showing 26 to 50 of 60');
@@ -846,16 +990,21 @@ describe('TraineesComponent', () => {
       it('goes back to its first page when the organization changes', async () => {
         respondWith(3, 35);
         await mount('/?tab=training');
+        await openOutside();
         await nextOutside();
 
         account.set({ uid: 'another-org', accountName: 'Another' });
         await settle();
+        // A new organization starts collapsed again, on its first page.
+        expect(outsideNames()).toEqual([]);
+        await openOutside();
         expect(outsideReport()).toBe('Showing 1 to 10 of 35');
       });
 
       it('shows names and statuses only, with no identifier beyond the opaque key', async () => {
         respondWith(3, 12);
         await mount('/?tab=training');
+        await openOutside();
 
         const items = [...outsideList()!.querySelectorAll('li')];
         expect(items.every((li) => /^Learner\d+(Enrolled|Certified)$/.test((li.textContent ?? '').replace(/\s+/g, '')))).toBe(true);
@@ -871,7 +1020,7 @@ describe('TraineesComponent', () => {
         of({
           ...responseFor(range),
           trainees: [PEOPLE[0]],
-          details: [detail('p-1', 'lfs101', 'Enrolled'), detail('outside:2', 'cka', 'Certified', { productType: 'Certification' })],
+          ...withPairs([detail('p-1', 'lfs101', 'Enrolled'), detail('outside:2', 'cka', 'Certified', { productType: 'Certification' })]),
         })
       );
       await mount('/?tab=training');

@@ -607,6 +607,18 @@ export interface MktgRunResultBody {
 export interface MktgRunQuestionDraft {
   index: number;
   answers: Record<string, string>;
+  /**
+   * True once at least one answer differs, trimmed, from what the form opened with (the
+   * question's suggestion or the earlier try's answer): the requester has typed.
+   */
+  dirty?: boolean;
+}
+
+/** A questions block with the draft typed into it, kept read-only once someone else answered the block. */
+export interface MktgRunKeptDraft {
+  questionsId: string;
+  questions: MktgRunQuestion[];
+  draft: MktgRunQuestionDraft;
 }
 
 /** Browser-local capability for resuming a pending one-off document; never placed in a URL. */
@@ -620,10 +632,20 @@ export interface MktgPendingDocumentRun {
   agentId: string;
   projectUid: string;
   documentId: string;
+  /** Public opaque selector of the tracked run, when the server recorded one; never a capability. */
+  runId?: string;
   sessionId: string;
   ownerToken: string;
   savedAt: string;
+  /**
+   * When a view first began waiting for this run's storage (ISO). The storage wait's completion budget is absolute from
+   * here, so research and answering time are not spent from it and a tab return or focus never moves it.
+   */
+  waitStartedAt?: string;
 }
+
+/** Reads this browser's capability for a run's document (the pending-document store); null where it holds none. */
+export type MktgRunCapabilityLookup = (project: string, documentId: string) => Pick<MktgPendingDocumentRun, 'agentId'> | null;
 
 /** Response of an agent's `generate` endpoint — the session to poll. */
 export interface MktgRunSessionResponse {
@@ -894,9 +916,12 @@ export type MktgAssetViewKind = 'messaging-framework' | 'boilerplates' | 'faq';
 export interface MktgFrameworkAsset {
   kind: 'messaging-framework';
   content: FoundationMessageContent;
-  report: FoundationMessageReport;
+  /** The run's report from the revision's sidecar; null when the sidecar has none (a hand-copied record): nothing is made up in its place. */
+  report: FoundationMessageReport | null;
   checks: FoundationMessageChecks;
   mode: FoundationMessageMode;
+  /** The day the run read its sources (`inputs_record.date_read`, YYYY-MM-DD); null when the record lacks a valid one. The print's "figures as of". */
+  dateRead?: string | null;
 }
 
 /**

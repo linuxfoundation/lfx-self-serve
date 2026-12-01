@@ -13,6 +13,7 @@ import {
   CommitteeInvite,
   CommitteeJoinApplication,
   CommitteeMember,
+  CommitteeMemberBulkCreateResult,
   CommitteeOrganizationReference,
   CommitteeSettingsData,
   CommitteeUpdateData,
@@ -29,6 +30,7 @@ import {
   MyPendingApplication,
   PaginatedResponse,
   QueryServiceCountResponse,
+  UpdateDocumentRequest,
 } from '@lfx-one/shared/interfaces';
 import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 import { catchError, map, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
@@ -142,8 +144,17 @@ export class CommitteeService {
    * still observe a stale result. Mirrors MeetingService.getMeetingDetail. `auditor: true` adds the
    * caller-scoped `committee#auditor` boolean (GH-2407) and caches under an `:aud`-suffixed key so the
    * payload never replays to a caller that didn't ask for it; writes evict both variants.
+   * `strictWriter: true` asks the BFF to fail rather than degrade `writer` to `false` when the access
+   * check cannot complete (#5731). That read always goes to the network and never touches the cache, so a
+   * transient failure cannot replay and an access probe never replaces an ordinary cached payload.
    */
-  public getCommitteeDetail(id: string, options?: { skipCache?: boolean; auditor?: boolean }): Observable<Committee> {
+  public getCommitteeDetail(id: string, options?: { skipCache?: boolean; auditor?: boolean; strictWriter?: boolean }): Observable<Committee> {
+    if (options?.strictWriter) {
+      const strictParams = new HttpParams().set('strict_writer', 'true');
+      return this.http.get<Committee>(`/api/committees/${encodeURIComponent(id)}`, {
+        params: options.auditor ? strictParams.set('auditor', 'true') : strictParams,
+      });
+    }
     const cacheKey = options?.auditor ? `${id}:aud` : id;
     const cached = this.lookupCommitteeDetailCache(cacheKey);
     if (!options?.skipCache && cached && Date.now() - cached.cachedAt < COMMITTEE_DETAIL_CACHE_TTL_MS) {
@@ -155,7 +166,8 @@ export class CommitteeService {
     const params = options?.auditor ? new HttpParams().set('auditor', 'true') : undefined;
     // Preserve the single-argument call shape when no params apply — existing callers (and their
     // cache-key/test expectations) pass no options object at all.
-    const get$ = params ? this.http.get<Committee>(`/api/committees/${id}`, { params }) : this.http.get<Committee>(`/api/committees/${id}`);
+    const url = `/api/committees/${encodeURIComponent(id)}`;
+    const get$ = params ? this.http.get<Committee>(url, { params }) : this.http.get<Committee>(url);
     const request$ = get$.pipe(
       tap({
         next: (committee) => this.aliasCommitteeDetailCache(cacheKey, committee),
@@ -200,7 +212,7 @@ export class CommitteeService {
   /**
    * Fetches a committee by ID without updating shared service state. Shares the short-TTL
    * detail cache via {@link getCommitteeDetail} so tap-free probes (writerGuard, committee
-   * sub-pages, meeting-manage's committee check) don't duplicate an in-flight detail fetch.
+   * sub-pages) don't duplicate an in-flight detail fetch.
    */
   public fetchCommittee(id: string): Observable<Committee> {
     return this.getCommitteeDetail(id);
@@ -235,6 +247,23 @@ export class CommitteeService {
     const params = options?.skipNotification ? new HttpParams().set('skip_notification', 'true') : undefined;
 
     return this.http.post<CommitteeMember>(`/api/committees/${committeeId}/members`, memberData, { params }).pipe(
+      take(1),
+      tap(() => this.evictCommitteeDetailCache(committeeId))
+    );
+  }
+
+  /**
+   * Adds up to 100 members in one request and returns one result per row, in submission order
+   * (GH-5111). `options.skipNotification` applies to every row, as for createCommitteeMember.
+   */
+  public bulkCreateCommitteeMembers(
+    committeeId: string,
+    members: CreateCommitteeMemberRequest[],
+    options?: CreateCommitteeMemberOptions
+  ): Observable<CommitteeMemberBulkCreateResult> {
+    const params = options?.skipNotification ? new HttpParams().set('skip_notification', 'true') : undefined;
+
+    return this.http.post<CommitteeMemberBulkCreateResult>(`/api/committees/${encodeURIComponent(committeeId)}/members/bulk`, { members }, { params }).pipe(
       take(1),
       tap(() => this.evictCommitteeDetailCache(committeeId))
     );
@@ -322,6 +351,13 @@ export class CommitteeService {
       take(1),
       catchError(() => of([] as MyPendingApplication[]))
     );
+  }
+
+  /** Withdraws the caller's own pending application; {@link submitApplication} reopens the same record. */
+  public withdrawApplication(committeeId: string, applicationId: string): Observable<CommitteeJoinApplication> {
+    return this.http
+      .post<CommitteeJoinApplication>(`/api/committees/${encodeURIComponent(committeeId)}/applications/${encodeURIComponent(applicationId)}/withdraw`, null)
+      .pipe(take(1));
   }
 
   /** Lists join applications for a committee (from query index). */
@@ -416,6 +452,22 @@ export class CommitteeService {
     return this.http.delete<void>(`/api/committees/${committeeId}/documents/${documentId}`, { params }).pipe(take(1));
   }
 
+  /**
+   * Renames and/or moves a group folder, link or uploaded file. `parent_uid: null` moves it to the root; a field left out is
+   * left as it is. The BFF answers 409 when another document in the group already has the name.
+   */
+  public updateCommitteeDocument(
+    committeeId: string,
+    documentId: string,
+    documentType: CommitteeDocumentType,
+    changes: UpdateDocumentRequest
+  ): Observable<CommitteeDocument> {
+    const params = new HttpParams().set('type', documentType);
+    return this.http
+      .patch<CommitteeDocument>(`/api/committees/${encodeURIComponent(committeeId)}/documents/${encodeURIComponent(documentId)}`, changes, { params })
+      .pipe(take(1));
+  }
+
   // ── My Committees ─────────────────────────────────────────────────────────
 
   /**
@@ -441,6 +493,11 @@ export class CommitteeService {
         return of([]);
       })
     );
+  }
+
+  /** The caller's groups across every project, like {@link getMyCommittees}, but a failed request errors so the caller can show a failure state. */
+  public getMyCommitteesOrError(): Observable<MyCommittee[]> {
+    return this.http.get<MyCommittee[]>('/api/committees/my-committees');
   }
 
   /** Lightweight alternative to {@link getMyCommittees} — returns only UIDs. Use when only set-membership checks (e.g. member badges) are needed. */

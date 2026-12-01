@@ -3,6 +3,7 @@
 
 import type { OrgCommitFilters } from './org-commit-filters.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
+import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgKeyContactAssignment } from './org-people-key-contacts.interface';
 import type { OrgAllEmployeeCommitteeMembership, OrgPeopleDirectoryView, OrgScopeFilter, OrgTeamMembersFilter } from './org-people.interface';
 
@@ -28,6 +29,11 @@ export interface PersonDrawerContext {
   avatarColorClass?: string;
   /** LF username for openers without a personKey: resolved server-side to one roster person for activity, falling back to the company-address lookup. Never an email address. */
   username?: string | null;
+  /**
+   * Salesforce key-contact record ids (`OrgKeyContactAssignment.contactUid`) of the person's key contact roles. Without a
+   * personKey, the company-address lookup reads the company addresses on these records (plus `username`'s, when given).
+   */
+  keyContactIds?: readonly string[];
   profileUrl?: string | null;
   sourceIconClass?: string | null;
   defaultTab?: PersonDrawerTab;
@@ -47,12 +53,19 @@ export interface PersonDrawerContext {
   teamMembers?: OrgTeamMembersFilter;
   /** The opener's Organization scope pick, sent with `codeFilters` (lfx-self-serve-ops#1219): the Code tab counts the same organizations' code. */
   orgScope?: OrgScopeFilter;
+  /**
+   * The organization the person is read under when it is not the selected one: a roll-up row's company, since a person
+   * is read per organization. Followed only while the selection the drawer was opened under stays selected.
+   */
+  organization?: OrgLensRowOrganization;
 }
 
 /** One rendered address line in the drawer header. */
 export interface PersonDrawerEmail {
   email: string;
   isPrimary: boolean;
+  /** Known only from a corporate key-contact record, not from a verified LF-account address; the drawer hints it. */
+  fromKeyContactRecord: boolean;
   /**
    * Precomputed `mailto:` target, or `null` when the address carries URI delimiters that would turn one
    * recipient into several (or into a header field). Such an address still renders — as plain text, and

@@ -26,14 +26,15 @@ import type {
 } from '../interfaces/mentorship-admin.interface';
 
 /**
- * Allowed program statuses. Ordered by lifecycle so a `.sort` on this array
- * yields the same order the admin filter dropdown renders.
+ * Allowed program statuses, in the order the admin filter dropdown renders them.
  */
-export const MENTORSHIP_PROGRAM_STATUSES = ['open', 'pending-review', 'completed', 'rejected', 'hidden'] as const;
+export const MENTORSHIP_PROGRAM_STATUSES = ['accepting', 'in-progress', 'upcoming', 'pending-review', 'completed', 'rejected', 'hidden'] as const;
 
 /** Human-readable labels for each program status (used by badge + filter). */
 export const MENTORSHIP_PROGRAM_STATUS_LABELS: Record<MentorshipProgramStatus, string> = {
-  open: 'Open',
+  accepting: 'Accepting',
+  'in-progress': 'In Progress',
+  upcoming: 'Upcoming',
   'pending-review': 'Pending Review',
   completed: 'Completed',
   rejected: 'Rejected',
@@ -46,7 +47,9 @@ export const MENTORSHIP_PROGRAM_STATUS_LABELS: Record<MentorshipProgramStatus, s
  * future shared status-pill component can consume both maps unchanged.
  */
 export const MENTORSHIP_PROGRAM_STATUS_BADGE_CLASSES: Record<MentorshipProgramStatus, string> = {
-  open: 'bg-emerald-100 text-emerald-700',
+  accepting: 'bg-emerald-100 text-emerald-700',
+  'in-progress': 'bg-blue-100 text-blue-700',
+  upcoming: 'bg-violet-100 text-violet-700',
   'pending-review': 'bg-amber-100 text-amber-700',
   completed: 'bg-gray-100 text-gray-600',
   rejected: 'bg-red-100 text-red-700',
@@ -185,7 +188,7 @@ export const MENTORSHIP_ADMIN_DECISION_IN_FLIGHT_MESSAGE = 'Another change is st
  * `MENTORSHIP_ADMIN_REOPEN_REFUSED_MESSAGE` and the mentorship user docs: change them together.
  */
 export const MENTORSHIP_ADMIN_DECISION_REFUSED_REASONS: readonly MentorshipUpstreamReasonMessage[] = [
-  { match: 'already holds an accepted mentorship', message: "the mentee is already accepted in another mentorship that hasn't ended." },
+  { match: 'already holds an accepted mentorship', message: 'the mentee is still accepted in another mentorship.' },
   { match: 'not open for this term', message: 'the term is closed.' },
   { match: 'program is hidden', message: 'the program is hidden. Unhide it, then try again.' },
   { match: 'applications under review', message: 'the mentee already has three applications under review.' },
@@ -372,8 +375,11 @@ export const MENTORSHIP_ADMIN_TERM_DELETED_MESSAGE = 'Term deleted.';
 export const MENTORSHIP_ADMIN_TERM_WRITE_FAILED_MESSAGE = "The term couldn't be saved. Please try again.";
 export const MENTORSHIP_ADMIN_TERM_WRITE_IN_FLIGHT_MESSAGE = 'Another term change is still being saved.';
 
-/** Statuses a program admin may hide: both are upstream `published`. A `hidden` program may be unhidden. */
-export const MENTORSHIP_PROGRAM_HIDEABLE_STATUSES: readonly MentorshipProgramStatus[] = ['open', 'completed'];
+/** Statuses of a program upstream holds as `published`: the ones its public page shows. */
+export const MENTORSHIP_PROGRAM_PUBLISHED_STATUSES: readonly MentorshipProgramStatus[] = ['accepting', 'in-progress', 'upcoming', 'completed'];
+
+/** Statuses a program admin may hide: every published one. A `hidden` program may be unhidden. */
+export const MENTORSHIP_PROGRAM_HIDEABLE_STATUSES: readonly MentorshipProgramStatus[] = MENTORSHIP_PROGRAM_PUBLISHED_STATUSES;
 export const MENTORSHIP_PROGRAM_HIDE_DESCRIPTION = 'Hide this program from public view. Mentees can no longer find it or apply.';
 export const MENTORSHIP_PROGRAM_UNHIDE_DESCRIPTION = 'Make this program publicly visible again so mentees can find it and apply.';
 export const MENTORSHIP_PROGRAM_HIDE_CONFIRM =
@@ -454,10 +460,10 @@ export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MIN_SEARCH_LENGTH = 2;
 /** Longest trimmed search `POST .../mentor-candidates` accepts: the longest valid email address. */
 export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MAX_SEARCH_LENGTH = 254;
 
-/** Helper text under the Mentors tab invite search. */
-export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_HELP_TEXT = 'Search by name, LF username, or full email address.';
-
-/** Shown when a full-email search finds no one: that address has no LF account. */
+/**
+ * The toast for an invite upstream refuses with a 422 and no known reason (an LF username with no account). A full-email
+ * search that finds no one shows `MENTORSHIP_ADMIN_MENTOR_CANDIDATES_EMAIL_INVITE_MESSAGE` and offers an email invite.
+ */
 export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE =
   'No LF account found. Ask them to create one at sso.linuxfoundation.org, then invite them by email or username.';
 
@@ -468,7 +474,7 @@ export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE =
 export const MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS: readonly MentorshipUpstreamReasonMessage[] = [
   {
     match: 'belongs to another mentorship user',
-    message: "This person's LF email address is already used by another Mentorship account, so they can't be invited.",
+    message: "This person's LF email address is already used by another Mentorship user, so they can't be invited.",
   },
 ];
 
@@ -478,6 +484,49 @@ export const MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS: readonly Mentorship
  */
 export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_MATCH_MESSAGE =
   'No one matches that search. Name search only finds people already in Mentorship; try their exact LF username or full email address.';
+
+/** Shown in the Invite a mentor dialog when a full-email search finds no one: no LF account uses the address. */
+export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_EMAIL_INVITE_MESSAGE = 'No LF account uses this email';
+
+/** The Mentors tab button that opens the Invite a mentor dialog. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_BUTTON_LABEL = 'Invite mentor';
+
+/** Header of the Invite a mentor dialog. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_DIALOG_HEADER = 'Invite a mentor';
+
+/** Under the Invite a mentor dialog's header: the two ways to invite. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_DIALOG_SUBTITLE = 'Search LF users, or enter an email to invite someone new.';
+
+/** Placeholder of the Invite a mentor dialog's search. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_SEARCH_PLACEHOLDER = 'Name, LF username or email';
+
+/** The Invite a mentor dialog's empty state, before a search of at least two characters. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_PROMPT = 'Start typing a name, LF username or email.';
+
+/** Leads the email invite's steps in the Invite a mentor dialog, so the admin reads them as the invitee's to do, not their own. */
+export const MENTORSHIP_ADMIN_MENTOR_EMAIL_INVITE_STEPS_INTRO = 'Once you send it, the invitee will need to:';
+
+/** The steps the invitation email lists, in order; the Invite a mentor dialog shows the same ones for an email invite, after `MENTORSHIP_ADMIN_MENTOR_EMAIL_INVITE_STEPS_INTRO`. */
+export const MENTORSHIP_ADMIN_MENTOR_EMAIL_INVITE_STEPS: readonly string[] = [
+  'Create an LF account with this email',
+  'Set up a mentor profile',
+  'Accept the invitation',
+];
+
+/** Send button of the Invite a mentor dialog with an LF user picked. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_SEND_LABEL = 'Send invite';
+
+/** Send button of the Invite a mentor dialog when it offers an email with no LF account. */
+export const MENTORSHIP_ADMIN_MENTOR_EMAIL_INVITE_SEND_LABEL = 'Send email invite';
+
+/** Shown once an invitation is sent to an email address with no LF account. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITED_BY_EMAIL_MESSAGE = 'Invitation sent. They need to create an LF account with this email address to accept it.';
+
+/** Under the address of a Mentors tab row invited by email: the invitee has no LF account yet. */
+export const MENTORSHIP_ADMIN_MENTOR_ACCOUNT_PENDING_LABEL = 'Awaiting LF account';
+
+/** Longest email address the BFF forwards on an invite. */
+export const MENTORSHIP_ADMIN_MENTOR_INVITE_EMAIL_MAX_LENGTH = 254;
 
 /** Shown, without a request, when a pasted search is longer than `MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MAX_SEARCH_LENGTH`. */
 export const MENTORSHIP_ADMIN_MENTOR_CANDIDATES_TOO_LONG_MESSAGE = 'That search is too long. Use at most 254 characters.';

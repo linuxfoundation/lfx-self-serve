@@ -248,7 +248,13 @@
               <article [class]="card" data-testid="brand-kit-web-view-colorway">
                 <div class="h-32" [class]="sample" [ngClass]="{ 'border border-gray-200': colorway.light }" [style.background]="colorway.ground">
                   <div class="flex h-full w-full items-center justify-center" [style.filter]="colorway.logoFilter || null">
-                    <ng-container *ngTemplateOutlet="logoTpl; context: { $implicit: colorway.logo, what: 'Logo' }" />
+                    @if (colorway.missing) {
+                      <span [class]="colorway.light ? 'text-xs text-gray-500' : 'text-xs text-white/80'" data-testid="brand-kit-web-view-colorway-missing">{{
+                        colorway.missing
+                      }}</span>
+                    } @else {
+                      <ng-container *ngTemplateOutlet="logoTpl; context: { $implicit: colorway.logo, what: 'Logo' }" />
+                    }
                   </div>
                 </div>
                 <span class="text-sm text-gray-800">{{ colorway.name }}</span>
@@ -756,6 +762,8 @@
         id="brand-kit-web-view-panel-sources"
         aria-labelledby="brand-kit-web-view-tab-sources"
         data-testid="brand-kit-web-view-panel-sources">
+        <!-- The rows this revision inherited from the version it revises: listed in each card after the run's own, with the version that produced them. -->
+        @let inherited = inheritedView();
         <div [class]="card">
           <h3 [class]="cardTitle">Sources read</h3>
           @if (v.report.sources_read.length > 0) {
@@ -766,9 +774,10 @@
                 </li>
               }
             </ul>
-          } @else {
+          } @else if (inherited.read.length === 0) {
             <p [class]="caption" data-testid="brand-kit-web-view-sources-read-empty">Nothing was read.</p>
           }
+          <lfx-mktg-report-inherited group="read" [view]="inherited" />
         </div>
         @let sources = sourcesView();
         <!-- The agent's own words for what failed, what is missing and what it noticed; the UI never rewrites a reason.
@@ -790,9 +799,10 @@
                 </li>
               }
             </ul>
-          } @else {
+          } @else if (inherited.failed.length === 0) {
             <p [class]="caption" data-testid="brand-kit-web-view-sources-failed-empty">{{ sourcesEmpty.failed }}</p>
           }
+          <lfx-mktg-report-inherited group="failed" [view]="inherited" />
         </div>
         <div [class]="card">
           <h3 [class]="cardTitle">{{ sourcesTitles.missing }}</h3>
@@ -811,9 +821,10 @@
                 </li>
               }
             </ul>
-          } @else {
+          } @else if (inherited.missing.length === 0) {
             <p [class]="caption" data-testid="brand-kit-web-view-missing-assets-empty">{{ sourcesEmpty.missing }}</p>
           }
+          <lfx-mktg-report-inherited group="missing" [view]="inherited" />
         </div>
         <div [class]="card">
           <h3 [class]="cardTitle">{{ sourcesTitles.warnings }}</h3>
@@ -840,9 +851,10 @@
                 </li>
               }
             </ul>
-          } @else {
+          } @else if (inherited.warnings.length === 0) {
             <p [class]="caption" data-testid="brand-kit-web-view-warnings-empty">{{ sourcesEmpty.warnings }}</p>
           }
+          <lfx-mktg-report-inherited group="warnings" [view]="inherited" />
         </div>
         <div [class]="card">
           <h3 [class]="cardTitle">{{ sourcesTitles.conflicts }}</h3>
@@ -927,10 +939,10 @@
     typeface and logo.
   </p>
 
-  <!-- The same native portrait chapters as the family PDF; the screen view stays unchanged. -->
+  <!-- The portrait book Download PDF prints; the screen view stays unchanged. -->
   @if (printView(); as approvedPrint) {
     <div [class]="printOnlyClass" data-testid="brand-kit-web-view-print">
-      <lfx-mktg-brand-kit-print [view]="approvedPrint" [brand]="printBrand()" [projectName]="projectName()" />
+      <lfx-mktg-brand-kit-print [view]="approvedPrint" [brand]="printBrand()" [projectName]="projectName()" [approval]="printApproval()" />
     </div>
   }
 </section>

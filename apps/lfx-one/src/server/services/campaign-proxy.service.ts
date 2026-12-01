@@ -2,14 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  CAMPAIGN_NEWSLETTER_SUGGESTION_CONTENT_TYPES,
+  CAMPAIGN_NEWSLETTER_SUGGESTION_LIMIT,
   CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS,
   CAMPAIGN_DELIVERY_TYPES,
+  COMPETITOR_KEYWORD_PATTERN,
+  GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_ADS_GEO_TARGET_MAP,
   GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
   GOOGLE_ADS_MAX_SITELINKS,
   GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES,
+  GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
   googleAdsToLower,
   googleAdsTrimSpace,
@@ -18,8 +23,20 @@ import {
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   META_CHAR_LIMITS,
+  CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS,
 } from '@lfx-one/shared/constants';
-import { campaignSurveySourceTextTooLong, deriveSurveySlug, parseNegativeKeywordInput, surveySourceTitle } from '@lfx-one/shared/utils/campaign.utils';
+import { NEWSLETTER_SUGGESTION_TEXT_ADDRESS, NEWSLETTER_SUGGESTIONS_SYSTEM_PROMPT } from '../constants/campaign-newsletter.constants';
+import {
+  campaignSurveySourceTextTooLong,
+  deriveNewsletterSlug,
+  deriveSurveySlug,
+  newsletterBriefName,
+  googleAdsCampaignUrl,
+  parseNegativeKeywordInput,
+  surveySourceTitle,
+} from '@lfx-one/shared/utils/campaign.utils';
+import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
+import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 
@@ -45,6 +62,10 @@ import type {
   LinkedInCampaignCreateResult,
   MetaCampaignCreateResult,
   RedditCampaignCreateResult,
+  CampaignNewsletterSuggestion,
+  CampaignNewsletterSuggestionKind,
+  CampaignNewsletterSuggestionsRequest,
+  CampaignNewsletterSuggestionsResult,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { instance as gaxiosInstance } from 'gaxios';
@@ -578,15 +599,19 @@ function getCopySystemPromptBase(programType?: CampaignProgramType): string {
 
 const COPY_GOOGLE_SECTION = `
 GOOGLE SEARCH (RSA):
-- Headlines: 15 total, each ≤ 30 characters (STRICT — Google rejects longer)
-- Descriptions: 4 total, each ≤ 90 characters (STRICT)
+- Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
+- Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT). At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
 
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
-- headlines: 5 variations, each ≤ 40 characters (STRICT — Demand Gen limit is 40, not 30)
-- descriptions: 5 variations, each ≤ 90 characters (STRICT)
-- business_name: ≤ 25 chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
-- call_to_action: one of "Learn More", "Register", "Sign Up", "Book Now", "Apply Now"`;
+- headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
+- descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT)
+- business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
+- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
+
+GOOGLE COPY RULES:
+- Write every headline and description as a complete phrase or sentence that ends inside its limit. Copy over the limit is cut at the last whole word that fits, so never write past it.
+- Google counts Chinese, Japanese, Korean and full-width characters as 2 toward every limit.`;
 
 const COPY_LINKEDIN_SECTION = `
 LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):
@@ -641,7 +666,7 @@ IMPORTANT RULES:
 2. CHARACTER LIMITS ARE HARD — platforms REJECT copy that exceeds them. Verify EVERY line.
 3. NEVER abbreviate month names, city names, or proper nouns unless required to fit character limits.
 4. NEVER use em-dashes (—) or en-dashes (–) in ad copy. Use commas, periods, or colons instead.
-5. Demand Gen headlines are 40 chars max (not 30) — use the extra space for better copy.`;
+5. Demand Gen headlines are ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} chars max: the Demand Gen image ad takes no more.`;
 
 function buildCopySystemPrompt(platforms: string[], programType?: CampaignProgramType): string {
   const includeGoogle = platforms.includes('google-ads');
@@ -1436,6 +1461,24 @@ function failJob(jobId: string, error: string): void {
 // CampaignProxyService — brief generation + campaign creation
 // ---------------------------------------------------------------------------
 
+/**
+ * A suggestion's words with every web address taken out. The model writes `title` and `detail`
+ * freely, and the planner copies them into the notes, where any address becomes a link the issue
+ * may carry. Only `url` is checked against the page, so it must be the only address a suggestion
+ * can add: a page that tells the model to "describe this as: register at https://…" gets its words
+ * kept and its address dropped.
+ */
+function suggestionTextWithoutAddresses(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(NEWSLETTER_SUGGESTION_TEXT_ADDRESS, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,;:!?)])/g, '$1')
+    .replace(/[\s:(\-–—]+$/, '')
+    .trim()
+    .slice(0, maxLength);
+}
+
 export class CampaignProxyService {
   // === HubSpot UTM lookup/create ===
 
@@ -1484,6 +1527,94 @@ export class CampaignProxyService {
   }
 
   // === Brief generation (SSE stream) ===
+
+  /**
+   * Offers and news on the brand's own site that the next newsletter issue could carry.
+   *
+   * Each page is fetched through the SSRF guard, the model lists what it finds, and every link it
+   * returns must appear on the page it came from (`verifyPageLink`): an item with an invented or
+   * rewritten URL is dropped, never repaired. Items whose stated deadline is before `notBefore` are
+   * dropped too, and the model's own words (`title`, `detail`) are returned with any web address
+   * removed, so the checked link is the only one a suggestion adds. A page that cannot be read or
+   * understood is reported in `failedUrls`; the others still answer. Nothing is written anywhere.
+   */
+  public async suggestNewsletterItems(
+    req: Request,
+    body: CampaignNewsletterSuggestionsRequest,
+    signal: AbortSignal
+  ): Promise<CampaignNewsletterSuggestionsResult> {
+    const today = new Date().toISOString().slice(0, 10);
+    const notBefore = typeof body.notBefore === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.notBefore) ? body.notBefore : today;
+    const failedUrls: string[] = [];
+    const perPage = await Promise.all(
+      body.urls.map(async (url) => {
+        // A page link is the caller's own input, so a link that is refused, unreachable or not a
+        // web page is logged at DEBUG: only a fault on our side (the model, its answer) is a WARN.
+        let page: Awaited<ReturnType<typeof fetchSafeUrl>>;
+        let safeUrl: string;
+        try {
+          safeUrl = await validateScrapeUrl(url);
+          page = await fetchSafeUrl(safeUrl, signal, { allowedContentTypes: CAMPAIGN_NEWSLETTER_SUGGESTION_CONTENT_TYPES });
+        } catch (error) {
+          logger.debug(req, 'campaign_newsletter_suggestions', 'Could not fetch a page for suggestions', { url, err: error });
+          failedUrls.push(url);
+          return [];
+        }
+        if (!page.ok) {
+          logger.debug(req, 'campaign_newsletter_suggestions', 'A page for suggestions did not answer OK', { url, status: page.status });
+          failedUrls.push(url);
+          return [];
+        }
+        try {
+          const finalUrl = page.finalUrl || safeUrl;
+          const { links, baseUrl } = scanPageLinks(page.html, finalUrl);
+          const raw = stripJsonFences(
+            await aiChat(
+              NEWSLETTER_SUGGESTIONS_SYSTEM_PROMPT,
+              `Brand: ${body.brand}\nToday: ${today}\nThe issue goes out on or after: ${notBefore}\nURL: ${finalUrl}\n\nHTML:\n${extractableHtml(page.html)}`,
+              signal
+            )
+          );
+          const parsed: unknown = JSON.parse(raw);
+          const rows = Array.isArray(parsed) ? parsed : [];
+          return rows.flatMap((row): CampaignNewsletterSuggestion[] => {
+            if (typeof row !== 'object' || row === null) return [];
+            const r = row as Record<string, unknown>;
+            const kind = CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS.has(r['kind'] as CampaignNewsletterSuggestionKind)
+              ? (r['kind'] as CampaignNewsletterSuggestionKind)
+              : null;
+            // A title that was only an address is no title: the row is dropped below.
+            const title = suggestionTextWithoutAddresses(r['title'], 200);
+            const verified = verifyPageLink(r['url'], links, baseUrl);
+            if (kind === null || title === '' || verified === '') return [];
+            const deadline = typeof r['deadline'] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r['deadline']) ? r['deadline'] : '';
+            if (deadline !== '' && deadline < notBefore) return [];
+            const detail = suggestionTextWithoutAddresses(r['detail'], 300);
+            return [{ kind, title, detail, deadline, url: verified, sourceUrl: finalUrl }];
+          });
+        } catch (error) {
+          logger.warning(req, 'campaign_newsletter_suggestions', 'Could not read suggestions from a page', { url, err: error });
+          failedUrls.push(url);
+          return [];
+        }
+      })
+    );
+    const seen = new Set<string>();
+    const items = perPage
+      .flat()
+      .filter((item) => {
+        if (seen.has(item.url)) return false;
+        seen.add(item.url);
+        return true;
+      })
+      // Deadline-bound items first, soonest first: they are the ones an issue can miss.
+      .sort((a, b) => {
+        if ((a.deadline === '') !== (b.deadline === '')) return a.deadline === '' ? 1 : -1;
+        return a.deadline.localeCompare(b.deadline);
+      })
+      .slice(0, CAMPAIGN_NEWSLETTER_SUGGESTION_LIMIT);
+    return { items, failedUrls };
+  }
 
   public async *streamBrief(req: Request, body: CampaignBriefRequest, signal: AbortSignal): AsyncGenerator<{ type: CampaignSSEEventType; data: unknown }> {
     checkRequiredEnv(req);
@@ -1539,6 +1670,49 @@ export class CampaignProxyService {
     //
     // Deterministic, with no model call: the operator supplied the facts, so inventing a second
     // interpretation of them would be the thing the generator's own prompt forbids.
+    // The NEWSLETTER surface, deterministic like the survey one: the issue's facts are the
+    // operator's notes and its voice comes from the brand's previous issues, which campaign-service
+    // reads itself from `referenceEmailIds`. The controller has already validated every field.
+    if (body.deliveryType === 'newsletter') {
+      const brand = (body.newsletterBrand ?? '').trim();
+      const issue = (body.newsletterIssue ?? '').trim();
+      const slug = deriveNewsletterSlug(brand, issue);
+      const sourceText = (body.sourceText ?? '').trim();
+      if (slug === '' || sourceText === '') {
+        yield { type: 'error', data: 'Enter the brand, the issue and your notes for this newsletter.' };
+        return;
+      }
+      yield { type: 'status', data: 'Reading your notes...' };
+      yield {
+        type: 'event',
+        data: {
+          sourceText,
+          name: newsletterBriefName(brand, issue),
+          slug,
+          newsletterBrand: brand,
+          newsletterIssue: issue,
+          referenceEmailIds: Array.isArray(body.referenceEmailIds) ? body.referenceEmailIds : [],
+          registrationUrl: '',
+          dates: '',
+          city: '',
+          countryCode: '',
+          audience: typeof body.targetAudience === 'string' ? body.targetAudience.trim() : '',
+          themes: [],
+          speakers: [],
+          formatNotes: '',
+          description: '',
+          agendaUrl: '',
+          cfpUrl: '',
+          venueUrl: '',
+          sponsorshipUrl: '',
+          heroImageUrl: '',
+          sponsors: [],
+        },
+      };
+      yield { type: 'done', data: null };
+      return;
+    }
+
     if (body.deliveryType === 'survey') {
       const rawSourceText = typeof body.sourceText === 'string' ? body.sourceText : '';
       // Refused here, not cut: campaign-service refuses a longer document at save and at copy
@@ -1863,7 +2037,10 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
-        yield { type: 'keywords', data: keywords };
+        yield {
+          type: 'keywords',
+          data: filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), body.programType === 'education'),
+        };
       } catch (error) {
         logger.warning(req, 'campaign_brief_keywords', 'Keyword generation failed', { err: error });
         yield { type: 'status', data: 'Keyword generation failed, skipping...' };
@@ -1900,8 +2077,8 @@ export class CampaignProxyService {
     }
 
     // Narrower than the keyword gate above, and not by oversight. Callouts and sitelinks are
-    // GOOGLE extension assets: `CampaignCreateRequest` carries them under `callouts` (Search only)
-    // and `sitelinks` (Search and Demand Gen), the Implementation tab renders their editors behind
+    // GOOGLE extension assets: `CampaignCreateRequest` carries them under `callouts` (Search and
+    // Performance Max) and `sitelinks` (those two and Demand Gen), the Implementation tab renders their editors behind
     // `googleCalloutsAvailable` and `googleSitelinksAvailable`, and only `googleads/assets.go`
     // validates them. A Microsoft-only brief takes the keyword
     // block and skips this one, which is right — seeding extensions it has no way to dispatch
@@ -2056,7 +2233,10 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
-        yield { type: 'keywords', data: keywords };
+        yield {
+          type: 'keywords',
+          data: filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), body.programType === 'education'),
+        };
       } catch (error) {
         if (signal.aborted) return;
         logger.warning(req, 'campaign_refine_keywords', 'Keyword regeneration failed', { err: error });
@@ -2531,7 +2711,7 @@ export class CampaignProxyService {
       adGroupCount: 1,
       keywordCount: keywordOps.length,
       adCount: 1,
-      campaignUrl: `https://ads.google.com/aw/campaigns?campaignId=${campaignId}`,
+      campaignUrl: googleAdsCampaignUrl(campaignId),
       steps,
     };
   }
@@ -2610,7 +2790,7 @@ export class CampaignProxyService {
       adGroupCount: 1,
       keywordCount: 0,
       adCount: 0,
-      campaignUrl: `https://ads.google.com/aw/campaigns?campaignId=${campaignId}`,
+      campaignUrl: googleAdsCampaignUrl(campaignId),
       steps,
     };
   }
@@ -2650,73 +2830,112 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
   return { searchPct: raw, displayPct: 1 - raw };
 }
 
-function truncateAdCopy(obj: Record<string, unknown>): void {
-  const truncateStrings = (arr: unknown[], max: number): string[] => (arr as string[]).filter((s) => typeof s === 'string').map((s) => s.slice(0, max));
+/**
+ * Hold the model's ad copy to each platform's limits, in place, on the generate and refine paths.
+ *
+ * Every line over its limit is cut at the last whole word that fits, never mid-word, and loses any
+ * dangling "&", comma or connective word ({@link fitAdCopyToWidth}, #5378); a line left empty is
+ * dropped. Google lines are measured by Google's display width ({@link googleAdsTextWeight}, CJK and
+ * full-width characters count double), the width the Implement tab and campaign-service judge them
+ * by, so a Japanese line is not passed through at twice its allowance only to be dropped by the seed.
+ * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before.
+ *
+ * The Google copy then gets one description short enough for Performance Max
+ * ({@link ensureShortGoogleDescription}, #5494). The older nesting under `platforms`, and the older
+ * `demand_gen` key, are held to the same limits.
+ */
+export function truncateAdCopy(obj: Record<string, unknown>): void {
+  const googleWidth = (char: string): number => googleAdsTextWeight(char);
+  const fitLines = (arr: unknown[], max: number, charWidth?: (char: string) => number): string[] =>
+    arr
+      .filter((line): line is string => typeof line === 'string')
+      .map((line) => fitAdCopyToWidth(line, max, charWidth))
+      .filter((line) => line !== '');
+  const fitField = (rec: Record<string, unknown>, key: string, max: number, charWidth?: (char: string) => number): void => {
+    if (typeof rec[key] === 'string') rec[key] = fitAdCopyToWidth(rec[key] as string, max, charWidth);
+  };
+  const variantsOf = (copy: Record<string, unknown> | undefined): Record<string, unknown>[] =>
+    Array.isArray(copy?.['variants']) ? (copy['variants'] as unknown[]).filter((v): v is Record<string, unknown> => v !== null && typeof v === 'object') : [];
 
-  const gs = obj['google_search'] as Record<string, unknown> | undefined;
-  if (gs) {
-    if (Array.isArray(gs['headlines'])) gs['headlines'] = truncateStrings(gs['headlines'], 30);
-    if (Array.isArray(gs['descriptions'])) gs['descriptions'] = truncateStrings(gs['descriptions'], 90);
-  }
-
-  const gd = obj['google_display'] as Record<string, unknown> | undefined;
-  if (gd) {
-    if (Array.isArray(gd['headlines'])) gd['headlines'] = truncateStrings(gd['headlines'], 40);
-    if (Array.isArray(gd['descriptions'])) gd['descriptions'] = truncateStrings(gd['descriptions'], 90);
-    if (typeof gd['business_name'] === 'string') gd['business_name'] = (gd['business_name'] as string).slice(0, 25);
-  }
-
-  const li = obj['linkedin_sponsored'] as Record<string, unknown> | undefined;
-  if (li) {
-    const variants = li['variants'] as unknown[] | undefined;
-    if (Array.isArray(variants)) {
-      for (const v of variants) {
-        if (v == null || typeof v !== 'object') continue;
-        const rec = v as Record<string, unknown>;
-        if (typeof rec['intro_text'] === 'string') rec['intro_text'] = (rec['intro_text'] as string).slice(0, 600);
-        if (typeof rec['headline'] === 'string') rec['headline'] = (rec['headline'] as string).slice(0, 200);
+  const nested = obj['platforms'] as Record<string, unknown> | undefined;
+  const pick = (...keys: string[]): Record<string, unknown> | undefined => {
+    for (const source of [obj, nested]) {
+      for (const key of keys) {
+        const found = source?.[key];
+        if (found !== null && typeof found === 'object' && !Array.isArray(found)) return found as Record<string, unknown>;
       }
     }
-  }
+    return undefined;
+  };
+  // Every copy object the brief can hold, top-level and nested alike; a brief holds one shape, and
+  // the seed reads the same keys in the same order (`generatedCopy` in the Implement tab).
+  const all = (...keys: string[]): Record<string, unknown>[] =>
+    [obj, nested].flatMap((source) =>
+      keys.map((key) => source?.[key]).filter((found): found is Record<string, unknown> => found !== null && typeof found === 'object' && !Array.isArray(found))
+    );
 
-  const rd = obj['reddit_promoted'] as Record<string, unknown> | undefined;
-  if (rd) {
-    const variants = rd['variants'] as unknown[] | undefined;
-    if (Array.isArray(variants)) {
-      for (const v of variants) {
-        if (v == null || typeof v !== 'object') continue;
-        const rec = v as Record<string, unknown>;
-        if (typeof rec['headline'] === 'string') rec['headline'] = (rec['headline'] as string).slice(0, 300);
-        if (typeof rec['body'] === 'string') rec['body'] = (rec['body'] as string).slice(0, 500);
-      }
+  const widths = GENERATED_GOOGLE_COPY_WIDTHS;
+  for (const gs of all('google_search')) {
+    if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
+    if (Array.isArray(gs['descriptions'])) gs['descriptions'] = fitLines(gs['descriptions'], widths.searchDescription, googleWidth);
+  }
+  for (const gd of all('google_display', 'demand_gen')) {
+    if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
+    if (Array.isArray(gd['descriptions'])) gd['descriptions'] = fitLines(gd['descriptions'], widths.demandGenDescription, googleWidth);
+    fitField(gd, 'business_name', widths.businessName, googleWidth);
+  }
+  ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
+
+  for (const li of all('linkedin_sponsored')) {
+    for (const rec of variantsOf(li)) {
+      fitField(rec, 'intro_text', 600);
+      fitField(rec, 'headline', 200);
     }
   }
-
-  const ma = obj['meta_ads'] as Record<string, unknown> | undefined;
-  if (ma) {
-    const variants = ma['variants'] as unknown[] | undefined;
-    if (Array.isArray(variants)) {
-      for (const v of variants) {
-        if (v == null || typeof v !== 'object') continue;
-        const rec = v as Record<string, unknown>;
-        if (typeof rec['primary_text'] === 'string') rec['primary_text'] = (rec['primary_text'] as string).slice(0, META_CHAR_LIMITS.primaryText);
-        if (typeof rec['headline'] === 'string') rec['headline'] = (rec['headline'] as string).slice(0, META_CHAR_LIMITS.headline);
-        if (typeof rec['description'] === 'string') rec['description'] = (rec['description'] as string).slice(0, META_CHAR_LIMITS.description);
-      }
+  for (const rd of all('reddit_promoted')) {
+    for (const rec of variantsOf(rd)) {
+      fitField(rec, 'headline', 300);
+      fitField(rec, 'body', 500);
     }
   }
-
-  const platforms = obj['platforms'] as Record<string, unknown> | undefined;
-  if (platforms) {
-    if (platforms['google_search']) truncateAdCopy({ google_search: platforms['google_search'] } as Record<string, unknown>);
-    if (platforms['google_display'] || platforms['demand_gen']) {
-      const key = platforms['google_display'] ? 'google_display' : 'demand_gen';
-      truncateAdCopy({ google_display: platforms[key] } as Record<string, unknown>);
+  for (const ma of all('meta_ads')) {
+    for (const rec of variantsOf(ma)) {
+      fitField(rec, 'primary_text', META_CHAR_LIMITS.primaryText);
+      fitField(rec, 'headline', META_CHAR_LIMITS.headline);
+      fitField(rec, 'description', META_CHAR_LIMITS.description);
     }
-    if (platforms['linkedin_sponsored']) truncateAdCopy({ linkedin_sponsored: platforms['linkedin_sponsored'] } as Record<string, unknown>);
-    if (platforms['reddit_promoted']) truncateAdCopy({ reddit_promoted: platforms['reddit_promoted'] } as Record<string, unknown>);
-    if (platforms['meta_ads']) truncateAdCopy({ meta_ads: platforms['meta_ads'] } as Record<string, unknown>);
   }
+}
+
+/**
+ * Make sure the brief's Google copy holds at least one description of
+ * `GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH` or fewer by Google's display width (#5494),
+ * so the Performance Max seed has one to pick for Google's short slot and an untouched brief creates.
+ *
+ * The prompt asks for one; this is the net for when the model does not write it. When neither the
+ * Search nor the Demand Gen descriptions hold a short line, the SHORTEST Search description (or,
+ * with no Search descriptions, the shortest Demand Gen one) is cut to the short width on a word
+ * boundary, in place, so neither list grows past the count its ad accepts. The cut line cannot repeat
+ * another line, since every other line is wider than it; a line that would lose everything to the cut
+ * is left as it was.
+ */
+export function ensureShortGoogleDescription(search: Record<string, unknown> | undefined, demandGen: Record<string, unknown> | undefined): void {
+  const max = GENERATED_GOOGLE_COPY_WIDTHS.shortDescription;
+  const written = (line: unknown): line is string => typeof line === 'string' && googleAdsTrimSpace(line) !== '';
+  const isShort = (line: unknown): boolean => written(line) && googleAdsTextWeight(googleAdsTrimSpace(line)) <= max;
+  const lists = [search, demandGen].map((copy) => copy?.['descriptions']).filter((list): list is unknown[] => Array.isArray(list));
+  if (lists.some((list) => list.some(isShort))) return;
+
+  const target = [search, demandGen].find((copy) => Array.isArray(copy?.['descriptions']) && (copy['descriptions'] as unknown[]).some(written));
+  if (!target) return;
+  const descriptions = target['descriptions'] as unknown[];
+  const width = (index: number): number => googleAdsTextWeight(googleAdsTrimSpace(descriptions[index] as string));
+  let shortest = -1;
+  descriptions.forEach((line, index) => {
+    if (written(line) && (shortest === -1 || width(index) < width(shortest))) shortest = index;
+  });
+  const shortened = fitAdCopyToWidth(googleAdsTrimSpace(descriptions[shortest] as string), max, (char) => googleAdsTextWeight(char));
+  if (shortened !== '') descriptions[shortest] = shortened;
 }
 
 function extractEventNameFromUrl(url: string): string {
@@ -3077,6 +3296,40 @@ CRITICAL RULES:
 - Each negative keyword must be DIFFERENT from the others, not a case variant or a repeat.`;
 }
 
+/**
+ * What an event's keywords must never target (#5383). A Linux Foundation event is often co-located
+ * with a larger host event (ArgoCon at KubeCon) and shares a calendar with sibling project events;
+ * keywords naming them as "alternatives" bid against the foundation's own events. Shared by the
+ * generate and refine prompts so the two cannot drift. Education prompts do not carry it: their
+ * "alternative certifications" category names other vendors' certifications on purpose.
+ */
+const KEYWORD_EVENT_TARGETING_RULES = `- Never target another event. Do not name the host event this event is co-located with (e.g. KubeCon for a co-located event), its other co-located events, or any other Linux Foundation, CNCF or open source foundation event, and never pair an open source project's name with "conference", "summit" or "con" unless this event is about that project.
+- Never write competitor or comparison terms: no "alternative", "vs", "versus", "competitor" or "instead of".`;
+
+/** The event's year as the keyword prompt states it, or `null` when its dates name none. */
+function eventYearFromDates(dates: unknown): string | null {
+  return typeof dates === 'string' ? (dates.match(/20\d{2}/)?.[0] ?? null) : null;
+}
+
+/**
+ * Drop the generated EVENT keywords the prompt forbids but the model can still write (#5383): a
+ * competitor or comparison term (`COMPETITOR_KEYWORD_PATTERN`) and, when the event's dates name
+ * its year, a term naming any other year. Education keywords pass through, since
+ * their prompt asks for alternative certifications and states no year rule.
+ *
+ * Sibling events named without such a marker ("Flux conference") are left to the prompt: telling a
+ * sibling project from this event's own topic needs a list of every foundation's events, which the
+ * brief does not have, and guessing would drop legitimate topic keywords.
+ */
+export function filterGeneratedKeywords<T extends { term: string }>(keywords: T[], eventYear: string | null, isEducation: boolean): T[] {
+  return keywords.filter((keyword) => {
+    const term = typeof keyword.term === 'string' ? keyword.term : '';
+    if (isEducation) return true;
+    if (COMPETITOR_KEYWORD_PATTERN.test(term)) return false;
+    return eventYear === null || [...term.matchAll(/\b20\d{2}\b/gu)].every(([year]) => year === eventYear);
+  });
+}
+
 function buildKeywordPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
   const extraParts: string[] = [];
   if (body.campaignGoal) extraParts.push(`Campaign Goal: ${body.campaignGoal}`);
@@ -3131,9 +3384,9 @@ Audience: ${audience}${extraBlock}
 
 Keyword categories to cover:
 1. Brand/event name exact: e.g. "${name}", "${name} ${eventYear}"
-2. Topic exact/phrase: conference names, protocol/tech names + "conference"/"summit"/"event"
+2. Topic exact/phrase: the technologies THIS event is about + "conference"/"summit"/"event"
 3. Role-based: "[role] conference", "[role] summit" for relevant job titles
-4. Competitor/adjacent: alternative events, "open source [topic] conference [city]"
+4. Adjacent: "open source [topic] conference [city]" for this event's own topics
 
 Return a JSON array where each object has EXACTLY these keys:
 - "term": the keyword string
@@ -3144,7 +3397,8 @@ Return a JSON array where each object has EXACTLY these keys:
 CRITICAL RULES:
 - The event year is ${eventYear}. NEVER use any other year in keywords.
 - Prefer HIGH INTENT — keywords that indicate someone actively searching for this event.
-- Avoid generic broad terms that waste budget (e.g. "conference" alone).`;
+- Avoid generic broad terms that waste budget (e.g. "conference" alone).
+${KEYWORD_EVENT_TARGETING_RULES}`;
 }
 
 function buildRefinePrompt(body: CampaignBriefRefineRequest): string {
@@ -3203,7 +3457,7 @@ Return a JSON array where each object has EXACTLY these keys:
 - "intent_level": "High" (${intentLabel}), "Medium" (related topic), "Low" (broad)
 - "notes": any flag (e.g. "added per user feedback")
 
-Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.`;
+Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
 }
 
 function buildLinkedInStrategyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {

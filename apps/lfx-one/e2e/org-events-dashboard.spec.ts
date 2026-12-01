@@ -5,7 +5,7 @@ import { expect, Page, test } from '@playwright/test';
 
 import { SYNTHETIC_ORG_ACCOUNT_ID, SYNTHETIC_ORG_NAME } from './fixtures/mock-data/synthetic-org.mock';
 
-const ORG_EVENTS_URL = '/org/events';
+const ORG_EVENTS_URL = '/company/events';
 const DATA_LOAD_TIMEOUT = 30_000;
 const MOCK_ACCOUNT_ID = SYNTHETIC_ORG_ACCOUNT_ID;
 
@@ -115,7 +115,7 @@ async function stubOrgEventsRoutes(page: Page): Promise<void> {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ totalEvents: 12, pastEvents: 3, upcomingEvents: 9, servedAttribution: 'verified' }),
+      body: JSON.stringify({ totalEvents: 12, pastEvents: 3, upcomingEvents: 9 }),
     })
   );
 
@@ -182,7 +182,6 @@ async function stubOrgEventsRoutes(page: Page): Promise<void> {
         total: 12,
         pageSize: 10,
         offset,
-        servedAttribution: 'verified',
       }),
     });
   });
@@ -195,7 +194,6 @@ async function stubOrgEventsRoutes(page: Page): Promise<void> {
         eventId: 'event-1',
         eventName: 'Open Source Summit',
         total: 3,
-        servedAttribution: 'verified',
         // Opaque positional ids, as the server sends them — the address never reaches the client. Everyone credited is listed.
         data: [
           { contactId: '0', name: 'Jane Doe', jobTitle: null },
@@ -272,9 +270,9 @@ test.describe('Org Events Dashboard', () => {
     // The org's own registrant count only. The goal is no longer in the payload at all (#4432).
     await expect(page.getByTestId('org-event-attendees-event-1')).toHaveText('3');
     // And the HEADER drops "/ Goal" too. `showGoal` reads the payload, so shortening it to
-    // `!== null` would leave external admins reading "My Org / Goal" with the cell assertion above
+    // `!== null` would leave external admins reading "My Company / Goal" with the cell assertion above
     // still passing — `undefined !== null` is true. The exact match is what catches that.
-    await expect(page.getByTestId('org-events-panel-past').getByText('My Org', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('org-events-panel-past').getByText('My Company', { exact: true })).toBeVisible();
     await expect(page.getByTestId('org-event-action-event-1')).toHaveCount(0);
   });
 
@@ -339,7 +337,7 @@ test.describe('Org Events Dashboard', () => {
       const panel = page.getByTestId(`org-events-panel-${tab}`);
       await expect(panel).toBeVisible();
 
-      await expect(panel.getByText('My Org / Goal')).toBeVisible();
+      await expect(panel.getByText('My Company / Goal')).toBeVisible();
       await expect(panel.getByTestId('org-event-attendees-event-1')).toHaveText('3 / 1,500');
       await expect(panel.getByTestId('org-event-attendees-event-2')).toHaveText('0 / 2,200');
     }
@@ -351,8 +349,8 @@ test.describe('Org Events Dashboard', () => {
 
     // Upcoming tab: the cell is the org's count alone; no goal is served or rendered (#4432).
     await expect(page.getByTestId('org-event-attendees-event-1')).toHaveText('3');
-    // Header too — the exact match fails on "My Org / Goal", which the cell assertion cannot see.
-    await expect(page.getByTestId('org-events-panel-upcoming').getByText('My Org', { exact: true })).toBeVisible();
+    // Header too — the exact match fails on "My Company / Goal", which the cell assertion cannot see.
+    await expect(page.getByTestId('org-events-panel-upcoming').getByText('My Company', { exact: true })).toBeVisible();
 
     await page.getByTestId('org-event-attendees-event-1').getByRole('button').click();
     await expect(page.getByTestId('event-attendees-drawer-title')).toBeVisible();
@@ -370,7 +368,7 @@ test.describe('Org Events Dashboard', () => {
     await expect(page.getByTestId('event-speaker-0')).toBeVisible();
   });
 
-  test('filter bar defaults: Range only on the Past tab, Count disabled on Upcoming, Counted by behind More filters', async ({ page }) => {
+  test('filter bar defaults: Range only on the Past tab, Count disabled on Upcoming, no Counted by', async ({ page }) => {
     await gotoOrgEventsPage(page);
     await expect(page.getByTestId('org-events-page')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
 
@@ -379,9 +377,9 @@ test.describe('Org Events Dashboard', () => {
     await expect(page.locator('[data-test="org-events-scope-filter"]')).toBeVisible();
     await expect(page.getByTestId('org-events-participation-filter')).toHaveAttribute('title', /Upcoming events have no attendance yet/);
 
-    await expect(page.getByTestId('org-events-more-filters')).toBeHidden();
-    await page.getByTestId('org-events-more-filters-toggle').click();
-    await expect(page.locator('[data-test="org-events-attribution-filter"]')).toBeVisible();
+    // Events count Employee match only (lfx-self-serve-ops#1441): no Counted by control and nothing behind More filters.
+    await expect(page.locator('[data-test="org-events-attribution-filter"]')).toHaveCount(0);
+    await expect(page.getByTestId('org-events-more-filters-toggle')).toHaveCount(0);
 
     await page.getByTestId('org-events-stat-past').click();
     await expect(page.locator('[data-test="org-events-time-range-filter"]')).toBeVisible();
@@ -401,39 +399,40 @@ test.describe('Org Events Dashboard', () => {
         url.searchParams.get('isPast') === 'true' &&
         url.searchParams.get('range') === '90d' &&
         url.searchParams.get('participation') === 'attended' &&
-        url.searchParams.get('attribution') === 'account' &&
+        !url.searchParams.has('attribution') &&
         url.searchParams.get('eventScope') === 'all' &&
         url.searchParams.get('foundation') === 'foundation-cncf'
       );
     });
-    await page.goto(`${ORG_EVENTS_URL}?tab=past&range=90d&participation=attended&attribution=account&eventScope=all&foundation=foundation-cncf`, {
+    await page.goto(`${ORG_EVENTS_URL}?tab=past&range=90d&participation=attended&eventScope=all&foundation=foundation-cncf`, {
       waitUntil: 'domcontentloaded',
     });
     skipWhenAuthMissing(page);
     await pastRequest;
 
-    // A non-default Counted by is visible on the collapsed link.
-    await expect(page.getByTestId('org-events-more-filters-toggle')).toContainText('More filters (1)');
-
     await page.getByTestId('org-events-clear-filters').click();
-    await expect(page).not.toHaveURL(/range=|participation=|attribution=|eventScope=|foundation=/);
+    await expect(page).not.toHaveURL(/range=|participation=|eventScope=|foundation=/);
     await expect(page).toHaveURL(/tab=past/);
   });
 
-  test('says so when Counted by fell back to the account', async ({ page }) => {
-    await gotoOrgEventsPage(page);
-    await expect(page.getByTestId('org-events-page')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
-    await expect(page.getByTestId('org-events-attribution-unavailable')).toHaveCount(0);
+  // Events count Employee match only: an old link with any ?attribution= (Self-reported only, All, or the values
+  // lfx-self-serve#5315 retired) reads the default and never forwards the param.
+  for (const legacy of ['self_reported', 'all', 'company_email', 'account']) {
+    test(`ignores the legacy ?attribution=${legacy}`, async ({ page }) => {
+      await seedSelectedOrgCookie(page);
+      await stubOrgEventsRoutes(page);
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      skipWhenAuthMissing(page);
 
-    // The notice follows the list response itself, not the tiles' summary read.
-    await page.route(`**/api/orgs/${MOCK_ACCOUNT_ID}/lens/events?**`, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [], total: 0, pageSize: 10, offset: 0, servedAttribution: 'account' }),
-      })
-    );
-    await page.goto(`${ORG_EVENTS_URL}?tab=past&attribution=company_email`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByTestId('org-events-attribution-unavailable')).toContainText('No company-email data is available');
-  });
+      const pastRequest = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith(`/api/orgs/${MOCK_ACCOUNT_ID}/lens/events`) && url.searchParams.get('isPast') === 'true';
+      });
+      await page.goto(`${ORG_EVENTS_URL}?tab=past&attribution=${legacy}`, { waitUntil: 'domcontentloaded' });
+      skipWhenAuthMissing(page);
+      const request = await pastRequest;
+
+      expect(new URL(request.url()).searchParams.has('attribution')).toBe(false);
+    });
+  }
 });

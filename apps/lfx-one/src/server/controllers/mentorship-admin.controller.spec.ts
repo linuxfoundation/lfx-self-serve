@@ -62,9 +62,9 @@ describe('MentorshipAdminController', () => {
     it('passes the trimmed search, status and paging to the service', async () => {
       const read = vi.spyOn(MentorshipAdminService.prototype, 'getPrograms').mockResolvedValue({ data: [], total: 0 });
 
-      await controller.getPrograms(buildReq({ search: '  grid ', status: 'open', offset: '12', limit: '24' }), res, next);
+      await controller.getPrograms(buildReq({ search: '  grid ', status: 'in-progress', offset: '12', limit: '24' }), res, next);
 
-      expect(read).toHaveBeenCalledWith(expect.anything(), { search: 'grid', status: 'open', offset: 12, limit: 24 });
+      expect(read).toHaveBeenCalledWith(expect.anything(), { search: 'grid', status: 'in-progress', offset: 12, limit: 24 });
     });
 
     it('never logs the search text', async () => {
@@ -96,7 +96,7 @@ describe('MentorshipAdminController', () => {
       const read = vi.spyOn(MentorshipAdminService.prototype, 'getPrograms');
 
       await controller.getPrograms(buildReq({ search: ['a', 'b'] }), res, next);
-      await controller.getPrograms(buildReq({ status: ['open', 'hidden'] }), res, next);
+      await controller.getPrograms(buildReq({ status: ['accepting', 'hidden'] }), res, next);
       await controller.getPrograms(buildReq({ offset: ['0', '12'] }), res, next);
 
       expect(vi.mocked(next).mock.calls.map(([error]) => (error as { statusCode?: number }).statusCode)).toEqual([400, 400, 400]);
@@ -571,12 +571,21 @@ describe('MentorshipAdminController', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    it('forwards only the LFID, never an email or a user id', async () => {
+    it('forwards only the LFID, never a user id', async () => {
       const invite = vi.spyOn(MentorshipAdminService.prototype, 'inviteProgramMentor').mockResolvedValue('mem_1');
 
-      await controller.inviteProgramMentor(buildWrite({ lfid: 'ada', email: 'ada@example.org', user_id: 'u1' }), writeRes, next);
+      await controller.inviteProgramMentor(buildWrite({ lfid: 'ada', user_id: 'u1' }), writeRes, next);
 
       expect(invite).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, { lfid: 'ada' });
+    });
+
+    it('invites the trimmed email of someone with no LF account and answers 204', async () => {
+      const invite = vi.spyOn(MentorshipAdminService.prototype, 'inviteProgramMentor').mockResolvedValue('mem_1');
+
+      await controller.inviteProgramMentor(buildWrite({ email: ' new.mentor@example.org ', user_id: 'u1' }), writeRes, next);
+
+      expect(invite).toHaveBeenCalledWith(expect.anything(), PROGRAM_ID, { email: 'new.mentor@example.org' });
+      expect(writeRes.status).toHaveBeenCalledWith(204);
     });
 
     it.each([
@@ -584,6 +593,9 @@ describe('MentorshipAdminController', () => {
       ['a blank lfid', { lfid: '   ' }, { programId: PROGRAM_ID }],
       ['a non-string lfid', { lfid: 42 }, { programId: PROGRAM_ID }],
       ['an lfid over 100 characters', { lfid: 'a'.repeat(101) }, { programId: PROGRAM_ID }],
+      ['both an lfid and an email', { lfid: 'ada', email: 'ada@example.org' }, { programId: PROGRAM_ID }],
+      ['an invalid email', { email: 'not an email' }, { programId: PROGRAM_ID }],
+      ['an email over 254 characters', { email: `${'a'.repeat(250)}@example.org` }, { programId: PROGRAM_ID }],
       ['a programId that is not a UUID', { lfid: 'ada' }, { programId: 'not-a-uuid' }],
     ])('rejects %s with a 400', async (_label, body, params) => {
       const invite = vi.spyOn(MentorshipAdminService.prototype, 'inviteProgramMentor');

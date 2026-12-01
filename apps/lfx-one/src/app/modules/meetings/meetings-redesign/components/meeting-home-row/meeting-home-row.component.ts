@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
 import {
@@ -29,11 +30,14 @@ import {
   getMeetingWhenParts,
 } from '@lfx-one/shared/utils';
 import { UserService } from '@services/user.service';
+import { Observable, switchMap } from 'rxjs';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
+import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
+import { MeetingsHomeFeed } from '../../services/meetings-home-feed';
 import { MeetingsHomeJoinService } from '../../services/meetings-home-join.service';
 import { MeetingsHomeResizeService } from '../../services/meetings-home-resize.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
@@ -46,7 +50,7 @@ import { MeetingRsvpControlsComponent } from '../meeting-rsvp-controls/meeting-r
 
 /**
  * One row of the meetings home list: date tile with visibility badges, project eyebrow, title and two meta lines.
- * @description Clicking the row opens the meeting; the project eyebrow opens the project instead.
+ * @description Clicking the row opens the meeting details drawer; the project eyebrow opens the project instead.
  */
 @Component({
   selector: 'lfx-meeting-home-row',
@@ -73,6 +77,9 @@ export class MeetingHomeRowComponent {
   private readonly resize = inject(MeetingsHomeResizeService);
   private readonly store = inject(MeetingsHomeStore);
   private readonly joinService = inject(MeetingsHomeJoinService);
+  private readonly details = inject(MeetingsHomeDetailsService);
+  // A single project's list names no project on its rows; the drawer still does.
+  private readonly feed = inject(MeetingsHomeFeed, { optional: true });
   private readonly titleElement = viewChild.required<ElementRef<HTMLElement>>('titleElement');
   private readonly projectNameElement = viewChild<ElementRef<HTMLElement>>('projectName');
 
@@ -81,13 +88,18 @@ export class MeetingHomeRowComponent {
 
   protected readonly titleTruncated = signal(false);
   protected readonly projectTruncated = signal(false);
-  protected readonly past: Signal<boolean> = computed(() => this.view() === 'past');
-  protected readonly link: Signal<MeetingHomeRowLink> = computed(() => getMeetingHomeRowLink(this.row(), this.view()));
+  /** A Past row of a date that ended but is still in its join buffer: it keeps the upcoming row's RSVP, Join and menu. */
+  protected readonly live: Signal<boolean> = computed(() => this.view() === 'past' && this.row().inJoinBuffer === true);
+  protected readonly rowView: Signal<MeetingDashboardView> = computed(() => (this.live() ? 'upcoming' : this.view()));
+  protected readonly past: Signal<boolean> = computed(() => this.rowView() === 'past');
+  protected readonly link: Signal<MeetingHomeRowLink> = computed(() => getMeetingHomeRowLink(this.row(), this.rowView()));
   // Public needs no badge on the tile.
   protected readonly visibilityBadges: Signal<MeetingVisibilityInfo[]> = computed(() =>
     getMeetingVisibilityBadges(this.row().meeting).filter((badge) => badge.kind !== MeetingVisibilityKind.PUBLIC)
   );
-  protected readonly project: Signal<MeetingHomeRowProject | null> = computed(() => getMeetingHomeRowProject(this.row().meeting));
+  protected readonly project: Signal<MeetingHomeRowProject | null> = computed(() =>
+    this.feed?.showsProject() === false ? null : getMeetingHomeRowProject(this.row().meeting)
+  );
   protected readonly when: Signal<string[]> = this.initWhen();
   protected readonly meetingType: Signal<MeetingHomeRowType | null> = computed(() => getMeetingHomeRowType(this.row().meeting));
   protected readonly groups: Signal<string[]> = computed(() => getMeetingGroupNames(this.row().meeting));
@@ -104,26 +116,21 @@ export class MeetingHomeRowComponent {
   protected readonly joinUrl: Signal<string | null> = this.joinService.joinUrl(this.upcomingRow, this.joinable);
 
   public constructor() {
-    afterNextRender(() => {
-      const title = this.titleElement().nativeElement;
-      const projectName = this.projectNameElement()?.nativeElement;
-      const stop = this.resize.observe(projectName ? [title, projectName] : [title], () => {
-        this.titleTruncated.set(title.scrollWidth > title.clientWidth);
-        this.projectTruncated.set(!!projectName && projectName.scrollWidth > projectName.clientWidth);
-      });
-      this.destroyRef.onDestroy(stop);
-    });
+    this.initTruncation();
   }
 
   protected open(): void {
     // Releasing a text selection inside the row is not a click on it.
     if (window.getSelection()?.toString()) return;
-    const { url, newTab } = this.link();
-    if (newTab) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } else {
-      void this.router.navigateByUrl(url);
-    }
+    this.details.open(this.row(), 'row');
+  }
+
+  /** A plain click on the title opens the drawer; a modified click keeps the link's own behaviour. */
+  protected onTitleClick(event: MouseEvent): void {
+    event.stopPropagation();
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    this.details.open(this.row(), 'row');
   }
 
   protected join(): void {
@@ -150,5 +157,23 @@ export class MeetingHomeRowComponent {
       const { startTime, durationMinutes } = this.row();
       return getMeetingWhenParts(startTime, durationMinutes);
     });
+  }
+
+  /** Watches the title, and the project name whenever the row shows one, for text cut off by its width. */
+  private initTruncation(): void {
+    toObservable(computed(() => ({ title: this.titleElement().nativeElement, projectName: this.projectNameElement()?.nativeElement })))
+      .pipe(
+        switchMap(
+          ({ title, projectName }) =>
+            new Observable<void>(() =>
+              this.resize.observe(projectName ? [title, projectName] : [title], () => {
+                this.titleTruncated.set(title.scrollWidth > title.clientWidth);
+                this.projectTruncated.set(!!projectName && projectName.scrollWidth > projectName.clientWidth);
+              })
+            )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
   }
 }
