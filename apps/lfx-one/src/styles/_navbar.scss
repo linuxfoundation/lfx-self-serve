@@ -705,6 +705,14 @@
     padding: 0 12px;
   }
 
+  // The page you're on (Profile, or any Account & Settings page) is a filled slate pill (#6494).
+  .lfxn__me-action--split.is-active,
+  .lfxn__me-action--split.is-active:hover {
+    background: theme('colors.gray.500');
+    color: theme('colors.white');
+    font-weight: 500;
+  }
+
   .lfxn__me-sep {
     flex: 0 0 1px;
     margin: 8px 0;
@@ -1578,6 +1586,12 @@
     &:hover {
       background: var(--ui-neutral-alpha-50);
     }
+  }
+
+  .lfxn__me-action--split.is-active,
+  .lfxn__me-action--split.is-active:hover {
+    background: var(--ui-neutral-alpha-100);
+    color: var(--ui-neutral-900);
   }
 
   // Navigation menu. Section labels are neutral-500, a design choice: stronger than the spec's neutral-400.
