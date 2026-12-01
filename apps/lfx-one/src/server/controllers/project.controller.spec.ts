@@ -416,7 +416,7 @@ describe('ProjectController.getWriterSummary', () => {
     expect(projectSvc.getCompleteWriterSummary).toHaveBeenCalledWith(req);
     expect(projectSvc.getWriterSummary).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(summary);
-    expect(logger.success).toHaveBeenCalledWith(req, 'get_writer_summary', 0, { has_writer_foundation: true, has_writer_project: true });
+    expect(logger.success).toHaveBeenCalledWith(req, 'get_writer_summary', 0, { has_writer_foundation: true, has_writer_project: true, incomplete: false });
     expect(next).not.toHaveBeenCalled();
   });
 

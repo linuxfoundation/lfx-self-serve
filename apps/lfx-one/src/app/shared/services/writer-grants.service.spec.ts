@@ -122,6 +122,23 @@ describe('WriterGrantsService', () => {
       expect(service.hasWriterFoundation()).toBe(true);
     });
 
+    it('keeps the confirmed grants of an incomplete answer but still flags it for a retry (#6419)', () => {
+      getWriterSummary.mockReturnValue(of({ hasWriterFoundation: true, hasWriterProject: false, incomplete: true } as WriterSummary));
+      userService.authenticated.set(true);
+      const service = TestBed.inject(WriterGrantsService);
+
+      TestBed.inject(ApplicationRef).tick();
+      expect(service.summaryResolved()).toBe(true);
+      expect(service.hasWriterFoundation()).toBe(true);
+      expect(service.lookupFailed()).toBe(true);
+
+      getWriterSummary.mockReturnValue(of({ hasWriterFoundation: true, hasWriterProject: true } as WriterSummary));
+      service.retrySummary().subscribe();
+
+      expect(service.lookupFailed()).toBe(false);
+      expect(service.hasWriterProject()).toBe(true);
+    });
+
     it('shares one in-flight retry between concurrent callers', () => {
       userService.authenticated.set(true);
       const service = TestBed.inject(WriterGrantsService);

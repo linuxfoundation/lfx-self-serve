@@ -25,7 +25,9 @@ export const WRITER_SUMMARY_CACHE_SWEEP_MS = 60_000;
 
 /**
  * Most writer-held direct grants whose children the server reads when resolving inherited writer
- * access (#6419) — bounds the child-listing queries per lookup.
+ * access (#6419) — bounds the child-listing queries per lookup. Parents are read one at a time, and the
+ * walk stops once the missing grant is found or `WRITER_SUMMARY_MAX_CHILD_CHECKS` is spent. Each listing
+ * is itself permission-filtered by the query service, so it is part of the lookup's cost.
  */
 export const WRITER_SUMMARY_MAX_EXPANSION_PARENTS = 10;
 
@@ -33,7 +35,7 @@ export const WRITER_SUMMARY_MAX_EXPANSION_PARENTS = 10;
 export const WRITER_SUMMARY_CHILD_PAGE_SIZE = 50;
 
 /**
- * Most child projects access-checked during inherited-writer expansion (#6419), in one strict batch —
- * caps the permission checks that step can add to a lookup.
+ * Most child projects access-checked during inherited-writer expansion (#6419), shared across the
+ * parents' strict batches — caps the `writer_guard` checks that step can add to a lookup.
  */
 export const WRITER_SUMMARY_MAX_CHILD_CHECKS = 25;

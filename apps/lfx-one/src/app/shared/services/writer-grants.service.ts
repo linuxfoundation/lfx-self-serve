@@ -58,9 +58,11 @@ export class WriterGrantsService {
   private retrySummary$: Observable<void> | null = null;
 
   /**
-   * True when the latest lookup failed (error or timeout) instead of answering. The grants
-   * stay as they were, but a consumer that would read "no writer grant" as "no access" should offer a
-   * retry ({@link retrySummary}) instead. Cleared by the next answer.
+   * True when the latest lookup failed (error or timeout) instead of answering, or answered only in
+   * part (`WriterSummary.incomplete`: a server step failed, so a `false` is unconfirmed). The grants
+   * stay as they were (an incomplete answer still widens them), but a consumer that would read "no
+   * writer grant" as "no access" should offer a retry ({@link retrySummary}) instead. Cleared by the
+   * next complete answer.
    */
   public readonly lookupFailed: Signal<boolean> = this.lookupFailedInternal.asReadonly();
 
@@ -100,9 +102,12 @@ export class WriterGrantsService {
     return this.retrySummary$;
   }
 
-  /** Records a lookup outcome: `null` is a failed lookup, anything else an answer to widen with. */
+  /**
+   * Records a lookup outcome: `null` is a failed lookup, anything else an answer to widen with. An
+   * `incomplete` answer widens with its confirmed grants but still counts as failed, so a retry is offered.
+   */
   private applySummary(summary: WriterSummary | null): void {
-    this.lookupFailedInternal.set(summary === null);
+    this.lookupFailedInternal.set(summary === null || summary.incomplete === true);
     if (summary) this.widen(summary);
   }
 

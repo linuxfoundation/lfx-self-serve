@@ -107,6 +107,7 @@ export class ProjectController {
       logger.success(req, 'get_writer_summary', startTime, {
         has_writer_foundation: summary.hasWriterFoundation,
         has_writer_project: summary.hasWriterProject,
+        incomplete: summary.incomplete === true,
       });
 
       res.json(summary);

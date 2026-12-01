@@ -644,7 +644,7 @@ describe('ProjectService — create picker methods', () => {
         .mockImplementationOnce(() => Promise.reject(new Error('query down')));
 
       const degraded = await service.getCompleteWriterSummary(userReq('expansion-user'));
-      expect(degraded).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(degraded).toEqual({ hasWriterFoundation: true, hasWriterProject: false, incomplete: true });
       expect(warning).toHaveBeenCalledWith(expect.anything(), 'get_complete_writer_summary', expect.stringContaining('expansion failed'), expect.anything());
 
       const recovered = await service.getCompleteWriterSummary(userReq('expansion-user'));
@@ -659,7 +659,7 @@ describe('ProjectService — create picker methods', () => {
 
       const result = await service.getCompleteWriterSummary(userReq('no-root'));
 
-      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true });
+      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true, incomplete: true });
       expect(checkSingleAccessStrict).not.toHaveBeenCalled();
       expect(directReads()).toBe(1);
 
@@ -675,7 +675,7 @@ describe('ProjectService — create picker methods', () => {
 
       const result = await service.getCompleteWriterSummary(userReq('probe-fail'));
 
-      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true });
+      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true, incomplete: true });
       expect(warning).toHaveBeenCalledWith(
         expect.anything(),
         'get_complete_writer_summary',
@@ -695,10 +695,57 @@ describe('ProjectService — create picker methods', () => {
         checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
       }
 
-      expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual(NONE);
+      expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual({ ...NONE, incomplete: true });
       checkSingleAccessStrict.mockResolvedValueOnce(true);
       expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual(BOTH);
       expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops listing parents once one parent's children answer the missing grant", async () => {
+      serveQueries([foundation('fdn-a'), foundation('fdn-b')], { 'fdn-a': [nonFoundation('child-a')], 'fdn-b': [nonFoundation('child-b')] });
+      grantWriter(['fdn-a', 'fdn-b', 'child-a']);
+
+      const result = await service.getCompleteWriterSummary(userReq('first-parent-answers'));
+
+      expect(result).toEqual(BOTH);
+      expect(childReads()).toEqual([expect.objectContaining({ parent: 'project:fdn-a' })]);
+    });
+
+    it('shares the child-check budget across parents and stops listing once it is spent', async () => {
+      const kids = (prefix: string): Partial<Project>[] => Array.from({ length: 20 }, (_, i) => nonFoundation(`${prefix}-${i}`));
+      serveQueries([foundation('fdn-a'), foundation('fdn-b'), foundation('fdn-c')], { 'fdn-a': kids('a'), 'fdn-b': kids('b'), 'fdn-c': kids('c') });
+      grantWriter(['fdn-a', 'fdn-b', 'fdn-c']);
+
+      const result = await service.getCompleteWriterSummary(userReq('budget-user'));
+
+      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(childReads().map((params) => params['parent'])).toEqual(['project:fdn-a', 'project:fdn-b']);
+      const childBatches = checkAccessStrict.mock.calls.slice(1).map((call) => (call[1] as unknown[]).length);
+      expect(childBatches).toEqual([20, WRITER_SUMMARY_MAX_CHILD_CHECKS - 20]);
+    });
+
+    it('moves on to the next parent when one listing fails, without caching the answer', async () => {
+      serveQueries([foundation('fdn-a'), foundation('fdn-b')], { 'fdn-b': [nonFoundation('child-b')] });
+      grantWriter(['fdn-a', 'fdn-b', 'child-b']);
+      const served = proxyRequest.getMockImplementation()!;
+      proxyRequest.mockImplementation((...args: Parameters<typeof served>) =>
+        args[4]?.['parent'] === 'project:fdn-a' ? Promise.reject(new Error('query down')) : served(...args)
+      );
+
+      const result = await service.getCompleteWriterSummary(userReq('one-parent-fails'));
+
+      // Both booleans confirmed, so the answer is complete, but a failed step still keeps it out of the cache.
+      expect(result).toEqual(BOTH);
+      expect(result).not.toHaveProperty('incomplete');
+      expect(childReads().map((params) => params['parent'])).toEqual(['project:fdn-a', 'project:fdn-b']);
+      await service.getCompleteWriterSummary(userReq('one-parent-fails'));
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it('marks an uncached degraded answer incomplete too', async () => {
+      checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
+
+      expect(await service.getCompleteWriterSummary(req)).toEqual({ ...NONE, incomplete: true });
     });
 
     it('runs uncached when the request carries no identity', async () => {

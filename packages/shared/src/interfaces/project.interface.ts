@@ -381,6 +381,13 @@ export interface PendingSurveyRow {
 export interface WriterSummary {
   hasWriterFoundation: boolean;
   hasWriterProject: boolean;
+  /**
+   * Set on a `GET /api/projects/writer-summary` answer when a lookup step failed (the ROOT probe or
+   * an inherited-grant listing/check) while a boolean is still `false`, so that `false` is
+   * unconfirmed (#6419). The `true` values are still confirmed: `WriterGrantsService` keeps them and
+   * still offers a retry. Never set by the direct-only gw-embed summary.
+   */
+  incomplete?: boolean;
 }
 
 /**
