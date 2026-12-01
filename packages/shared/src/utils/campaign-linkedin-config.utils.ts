@@ -24,7 +24,6 @@ const LINKEDIN_CONFIG_REQUEST_KEYS = [
   'targetingProfile',
   'variants',
   'project',
-  'driveFolderUrl',
   'adAccountId',
   'selectedAdAccountId',
   'bidding',
