@@ -98,7 +98,7 @@ The campaign does not serve in the places listed here.
 - To exclude a city, region, metro or postal code, type its numeric Google geo target id in **Geo target id** and choose **Exclude**.
 - Each excluded place shows as a chip. Select its **×** to remove it.
 - You can exclude up to 500 places. This limit is separate from the 500 places you can target.
-- A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then nearby high-intent countries, or the US and Canada for an event in North America. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
+- A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then nearby high-intent countries, or the US and Canada (plus Mexico for an event there) for an event in North America. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
 
 ## More demographics
 
