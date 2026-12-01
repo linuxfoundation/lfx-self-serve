@@ -93,8 +93,9 @@
               edits will be lost. ·
               <button
                 type="button"
-                class="font-medium underline hover:no-underline"
+                class="font-medium underline hover:no-underline disabled:cursor-not-allowed disabled:opacity-50"
                 data-testid="meeting-composer-save-conflict-reload"
+                [disabled]="formService.submitting()"
                 (click)="formService.reloadAfterConflict()">
                 Reload
               </button>

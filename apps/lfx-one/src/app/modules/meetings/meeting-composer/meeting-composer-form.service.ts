@@ -774,13 +774,28 @@ export class MeetingComposerFormService {
   }
 
   /**
-   * Reloads the page after a {@link saveConflict}, discarding the organizer's edits on their explicit choice.
-   * @description A full reload rather than a partial re-fetch: it goes through this page's own normal load
-   * path (participants, committees, parsed recurrence, attachments all included) instead of a hand-maintained
-   * re-fetch that could drift from what that path reconstructs.
+   * Reopens the composer fresh after a {@link saveConflict}, discarding the organizer's edits on their
+   * explicit choice.
+   * @description Not `window.location.reload()`: the composer's edit deep link (`MeetingComposerRouteComponent`)
+   * immediately `replaceUrl`s the address bar to the meetings list, so a real page reload would land there,
+   * not back in the composer -- it would close the editor instead of showing the latest version as promised.
+   * Re-`open()`ing with a shallow copy of the current context instead goes through the exact in-app path
+   * every other open of this composer does: the host's own subscription on `composer.context()` calls
+   * `initialize()` again, which re-fetches the meeting and resets the form (participants, committees, parsed
+   * recurrence, attachments, and `saveConflict` itself, all included) -- the copy only exists to give the
+   * signal a new reference to notice, since the context's own field values haven't changed.
+   * A no-op if the composer isn't open or a save is in flight: reinitializing mid-save would reset the very
+   * state `submit()`'s in-flight attachment/registrant writes are reading, same reasoning as disabling Save.
    */
   public reloadAfterConflict(): void {
-    window.location.reload();
+    if (this.submitting()) {
+      return;
+    }
+
+    const context = this.composer.context();
+    if (context) {
+      this.composer.open({ ...context });
+    }
   }
 
   /**
@@ -868,6 +883,11 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // Clear a conflict banner left over from a previous failed attempt: the organizer chose to retry
+    // rather than reload, so the stale warning must not keep offering Reload while this new save is
+    // itself in flight (that button is also guarded on submitting(), but this is the real fix --
+    // there is no reason for the old banner to survive a deliberate retry).
+    this.saveConflict.set(false);
     const existingMeetingId = this.meetingId();
     const save$: Observable<Meeting | null> =
       this.isEditMode() && existingMeetingId
@@ -1733,6 +1753,8 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // See submit()'s identical line: clears a leftover conflict banner on a deliberate retry.
+    this.saveConflict.set(false);
 
     // The occurrence itself is only written when one of its own fields changed: upstream stores every
     // occurrence update as an override of the series, so a guests-only save must not create one.

@@ -3021,18 +3021,82 @@ describe('MeetingComposerFormService — save conflict', () => {
     expect(service.saveConflict()).toBe(false);
   });
 
-  it('reloadAfterConflict reloads the page', () => {
-    const originalLocation = Object.getOwnPropertyDescriptor(window, 'location');
-    const reload = vi.fn();
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, reload } });
+  // A late 409 for a save the organizer has since moved on from (by reopening the composer, which
+  // bumps `generation`) is not this meeting's problem to reload over -- reloading would discard the
+  // *new* open they're on now, not recover the old one. The existing isStale wording already covers
+  // the toast; this proves the same exclusion holds for the saveConflict branch, per @lfx-one's review.
+  it('does not raise saveConflict for a 409 that resolves after the composer moved on', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    const pending = new Subject<void>();
+    updateMeeting.mockReturnValue(pending);
 
-    try {
+    service.submit().subscribe();
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    pending.error(new HttpErrorResponse({ status: 409 }));
+
+    expect(service.saveConflict()).toBe(false);
+  });
+
+  it('clears a leftover saveConflict when the organizer retries instead of reloading', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    service.submit().subscribe();
+    expect(service.saveConflict()).toBe(true);
+
+    // Retrying (not reloading) must not leave the old banner up while this new save is in flight --
+    // both Reload buttons are also guarded on submitting(), but the banner itself should not linger.
+    updateMeeting.mockReturnValueOnce(new Subject<void>());
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(false);
+  });
+
+  describe('reloadAfterConflict', () => {
+    let composer: MeetingComposerService;
+
+    beforeEach(() => {
+      composer = TestBed.inject(MeetingComposerService);
+    });
+
+    it('reopens the composer with a fresh context instead of reloading the page', () => {
+      // No meetingUid: this describe block's MeetingService stub carries no getMeeting, same reason
+      // the save-conflict tests above set meetingId directly rather than passing it to initialize().
+      const context = { mode: 'edit' as const, projectUid: 'project-1' };
+      composer.open(context);
+      const open = vi.spyOn(composer, 'open');
+      service.initialize(context);
+      service.saveConflict.set(true);
+
       service.reloadAfterConflict();
-      expect(reload).toHaveBeenCalledTimes(1);
-    } finally {
-      if (originalLocation) {
-        Object.defineProperty(window, 'location', originalLocation);
-      }
-    }
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(context);
+      expect(open.mock.calls[0][0]).not.toBe(context);
+    });
+
+    it('does nothing while a save is in flight', () => {
+      const context = { mode: 'edit' as const, projectUid: 'project-1' };
+      composer.open(context);
+      const open = vi.spyOn(composer, 'open');
+      service.initialize(context);
+      service.saveConflict.set(true);
+      service.submitting.set(true);
+
+      service.reloadAfterConflict();
+
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the composer is not open', () => {
+      const open = vi.spyOn(composer, 'open');
+
+      service.reloadAfterConflict();
+
+      expect(open).not.toHaveBeenCalled();
+    });
   });
 });

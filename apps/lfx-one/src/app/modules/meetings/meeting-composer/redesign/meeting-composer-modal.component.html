@@ -153,6 +153,7 @@
              exactly as the organizer left it until they choose Reload -- never discarded silently. -->
         @if (formService.saveConflict()) {
           <div
+            role="alert"
             class="flex flex-wrap items-center justify-between gap-[12px] border-t border-red-200 bg-red-50 px-[max(40px,calc((100%-760px)/2))] py-[10px] max-[972px]:px-[24px] max-[640px]:px-[20px]"
             data-testid="meeting-composer-save-conflict">
             <span class="text-[13px] text-red-700">
@@ -163,6 +164,7 @@
               variant="danger-tertiary"
               size="small"
               data-testid="meeting-composer-save-conflict-reload"
+              [disabled]="formService.submitting()"
               (click)="formService.reloadAfterConflict()">
               Reload
             </lfx-ui-button>
