@@ -1,6 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Signal } from '@angular/core';
+
+import type { ACCOUNT_SETTINGS_SECTIONS, PERSONAL_INFORMATION_FIELD_LIMITS } from '../constants/profile.constants';
+import type { Badge } from './badge.interface';
+import type { UiTone } from './uikit.interface';
+import type { UserMetadata } from './user-profile.interface';
+
 /**
  * Developer settings token info returned by GET /api/profile/developer.
  *
@@ -9,6 +16,76 @@
 export interface DeveloperTokenInfo {
   token: string;
   type: string;
+}
+
+/** One page in the Account & Settings left nav and on its landing page (#6067). */
+export interface AccountSettingsNavItem {
+  /** Route segment under `/account`, e.g. `identities`. */
+  route: string;
+  label: string;
+  /** Font Awesome classes for the nav item and the landing row's tile. */
+  icon: string;
+  /** One-line description shown on the landing page. */
+  blurb: string;
+}
+
+/** How a profile pill draws its 48px picture: `logo` sits in a ringed tile, `image` (a badge) stands on its own. */
+export type ProfilePillTile = 'logo' | 'image';
+
+/** One section of the settings page: Email settings, Password or Developer settings. */
+export type AccountSettingsSection = (typeof ACCOUNT_SETTINGS_SECTIONS)[keyof typeof ACCOUNT_SETTINGS_SECTIONS];
+
+/**
+ * An Account & Settings page with fields the header save bar saves and reverts (#6070). The page registers itself with
+ * `AccountUnsavedChangesService` while it is shown.
+ */
+/**
+ * A profile change kept in session storage while a Flow C redirect authorizes it. The shell that the redirect returns to replays
+ * `userMetadata`; `avatarPending` asks the user to pick the photo again, since a file can't be kept.
+ */
+export interface PendingProfileSave {
+  savedAt: number;
+  userMetadata?: Partial<UserMetadata>;
+  avatarPending?: boolean;
+}
+
+/** A Linux.com forwarding address chosen on Account & Settings, kept while its save leaves for Flow C. */
+export interface PendingLinuxForward {
+  savedAt: number;
+  forwardTo: string;
+}
+
+/** A Personal information field that has a length limit. */
+export type PersonalInformationLimitedField = keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS;
+
+/** A primary email chosen on Personal information, kept while its save leaves for Flow C. */
+export interface PendingPrimaryEmail {
+  savedAt: number;
+  email: string;
+}
+
+export interface AccountPageForm {
+  /** True while the fields differ from what is saved. */
+  dirty: Signal<boolean>;
+  /** True while a save is in flight. */
+  saving: Signal<boolean>;
+  save(): void;
+  /** Puts the fields back to what is saved. */
+  revert(): void;
+}
+
+/** A path plus the optional `#fragment` it lands on. */
+export interface AccountSettingsTarget {
+  path: string;
+  fragment?: string;
+}
+
+/** A labelled group of Account & Settings pages ("Account", "Settings"). */
+export interface AccountSettingsNavGroup {
+  /** Stable key for tracking and test ids. */
+  id: string;
+  label: string;
+  items: AccountSettingsNavItem[];
 }
 
 /**
@@ -313,7 +390,7 @@ export type MaintainerConfirmationResult = 'maintainer' | 'contributor';
 /**
  * Social identity providers supported for OAuth verification flow
  */
-export type SocialProvider = 'github' | 'google' | 'linkedin';
+export type SocialProvider = 'github' | 'gitlab' | 'google' | 'linkedin';
 
 /**
  * Pending social connection stored in session during Flow C chain
@@ -665,8 +742,20 @@ export type EmailVerificationStatus = 'already_connected';
 /**
  * Email outcome appended to the Flow C callback's authorization-success redirect when a pending
  * email verification was replayed. Presentation-only — it carries no email, code, or token.
+ * `already_linked` means the code was proven but the address is linked to an LFX account.
  */
-export type EmailVerificationCallbackStatus = EmailVerificationStatus | 'retry_required';
+export type EmailVerificationCallbackStatus = EmailVerificationStatus | 'retry_required' | 'already_linked';
+
+/** Private, short-lived callback context. Contains only the caller's proven address, never an OTP/token. */
+export interface LinkedEmailSupportContext {
+  email: string;
+  expiresAt: number;
+}
+
+/** One-shot authenticated response; unavailable/expired context returns an empty object. */
+export interface LinkedEmailSupportDraft {
+  email?: string;
+}
 
 /**
  * Response from NATS email OTP verification request. A new-address success carries the identity
@@ -778,3 +867,70 @@ export interface CdpProjectAffiliation {
   roles: CdpProjectAffiliationRole[];
   affiliations: CdpProjectAffiliationEntry[];
 }
+
+/** A badge as the Profile page's Recognitions section shows it (#6084). */
+export interface ProfileRecognitionItem {
+  badge: Badge;
+  /** The Credly link, or null when it isn't an http(s) URL. */
+  href: string | null;
+  /** "Mon YYYY" the badge was issued. */
+  issued: string;
+}
+
+/** A role the Profile page can show for a project (#6085): the hub's two, until the data carries more. */
+export type ProfileInvolvementRole = 'Maintainer' | 'Contributor';
+
+/** A project on the Profile page's Foundations & projects involvement section (#6085). */
+export interface ProfileInvolvementItem {
+  id: string;
+  name: string;
+  logo: string;
+  role: ProfileInvolvementRole;
+  /** True while any role in the project is still open. */
+  current: boolean;
+  /** "Since 2021" or "2019 – 2022"; '' when no date is known. */
+  years: string;
+  /** "Since Mar 2021" or "Jan 2019 – Jun 2022", for the card; '' when no date is known. */
+  period: string;
+  /** ISO start date, for sorting. */
+  start: string;
+}
+
+/** Load state of the Profile page's Foundations & projects involvement section (#6085). */
+export interface ProfileInvolvementState {
+  loading: boolean;
+  error: boolean;
+  items: ProfileInvolvementItem[];
+}
+
+/** A group seat on the Profile page's Group participation section (#6086). */
+export interface ProfileGroupItem {
+  uid: string;
+  /** Router commands to the group's page, and the project it opens under, as the Groups page links it. */
+  commands: string[];
+  queryParams: Record<string, string> | null;
+  /** The card's accessible name: the group, then its org when known. */
+  ariaLabel: string;
+  /** The foundation or project the group belongs to, and its logo. */
+  org: string;
+  orgLogo: string;
+  name: string;
+  description: string;
+  /** Board, Technical, Committee, Working group, or the group's own category. */
+  type: string;
+  typeTone: UiTone;
+  /** The user's role in the group, e.g. "Chair" or "Member". */
+  role: string;
+  /** "12 members" or "1 member". */
+  members: string;
+}
+
+/** Load state of the Profile page's Group participation section (#6086). */
+export interface ProfileGroupsState {
+  loading: boolean;
+  error: boolean;
+  items: ProfileGroupItem[];
+}
+
+/** What the Profile page's openprofile card knows of the public profile (#6083): `unknown` when the read failed. */
+export type ProfileOpenprofileState = 'public' | 'private' | 'unknown';

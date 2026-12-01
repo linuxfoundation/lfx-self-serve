@@ -121,6 +121,52 @@ describe('MeetingsHomeDeleteService', () => {
       expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
     });
 
+    it('cancels a given date without asking for the scope and reports whether it was cancelled', () => {
+      const results: boolean[] = [];
+      service.cancelOccurrence(row(SERIES, SECOND), SECOND, 'drawer').subscribe((cancelled) => results.push(cancelled));
+
+      expect(openedWith(MeetingDeleteScopeModalComponent)).toBeUndefined();
+      expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({
+        row: row(SERIES, SECOND),
+        occurrence: SECOND,
+        origin: 'drawer',
+      });
+      confirmResult.next(true);
+
+      expect(results).toEqual([true]);
+      expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', SECOND.occurrence_id);
+    });
+
+    it('cancels a date without a meetings list behind it, as on the meeting page', () => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          MeetingsHomeDeleteService,
+          { provide: UserService, useValue: userService },
+          { provide: UiModalService, useValue: { open: modalOpen } },
+          { provide: UiToastService, useValue: { show: toastShow } },
+        ],
+      });
+      const results: boolean[] = [];
+      TestBed.inject(MeetingsHomeDeleteService)
+        .cancelOccurrence(row(SERIES, SECOND), SECOND)
+        .subscribe((cancelled) => results.push(cancelled));
+      confirmResult.next(true);
+
+      expect(results).toEqual([true]);
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
+      expect(userService.refreshUserMeetings).toHaveBeenCalled();
+    });
+
+    it('reports a dismissed cancel as not cancelled', () => {
+      const results: boolean[] = [];
+      service.cancelOccurrence(row(SERIES, SECOND), SECOND).subscribe((cancelled) => results.push(cancelled));
+      confirmResult.next(undefined);
+
+      expect(results).toEqual([false]);
+      expect(store.removeOccurrence).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['a picked date that no longer resolves, instead of cancelling another one', SERIES, '2599999999'],
       ['that no upcoming date is left to cancel', { ...SERIES, occurrences: [] }, undefined],

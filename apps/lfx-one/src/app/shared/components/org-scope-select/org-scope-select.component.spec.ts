@@ -6,7 +6,14 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 import { SelectComponent } from '@components/select/select.component';
-import { ORG_SCOPE_ALL_TOOLTIP, ORG_SCOPE_CODE_ONLY_NOTE, ORG_SCOPE_UNAVAILABLE_NOTE } from '@lfx-one/shared/constants';
+import {
+  ORG_SCOPE_ALL_TOOLTIP,
+  ORG_SCOPE_CODE_ONLY_NOTE,
+  ORG_SCOPE_ROLL_UP_ALL_TOOLTIP,
+  ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP,
+  ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE,
+  ORG_SCOPE_UNAVAILABLE_NOTE,
+} from '@lfx-one/shared/constants';
 import type { OrgLensOrgScope, OrgScopeFilter } from '@lfx-one/shared/interfaces';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { Tooltip } from 'primeng/tooltip';
@@ -31,7 +38,12 @@ describe('OrgScopeSelectComponent', () => {
   const select = (): SelectComponent => fixture.debugElement.query(By.directive(SelectComponent)).componentInstance;
   const el = (): HTMLElement => fixture.nativeElement;
 
-  async function mount({ info = SCOPE as OrgLensOrgScope | null, note = null as string | null } = {}): Promise<void> {
+  async function mount({
+    info = SCOPE as OrgLensOrgScope | null,
+    note = null as string | null,
+    scope = undefined as OrgLensOrgScope | null | undefined,
+    rollUp = false,
+  } = {}): Promise<void> {
     current.set(info);
     await TestBed.configureTestingModule({
       imports: [OrgScopeSelectComponent],
@@ -41,6 +53,8 @@ describe('OrgScopeSelectComponent', () => {
     fixture.componentRef.setInput('form', form);
     fixture.componentRef.setInput('dataTest', 'page-org-scope');
     fixture.componentRef.setInput('note', note);
+    if (scope !== undefined) fixture.componentRef.setInput('scope', scope);
+    fixture.componentRef.setInput('rollUp', rollUp);
     await fixture.whenStable();
   }
 
@@ -56,8 +70,8 @@ describe('OrgScopeSelectComponent', () => {
     expect(select().form()).toBe(form);
     expect(select().control()).toBe('orgScope');
     expect(select().options()).toEqual([
-      { label: 'Insights organization', value: 'insights' },
-      { label: 'All related organizations (4)', value: 'all' },
+      { label: 'Insights company', value: 'insights' },
+      { label: 'All related companies (4)', value: 'all' },
     ]);
   });
 
@@ -68,7 +82,7 @@ describe('OrgScopeSelectComponent', () => {
       select()
         .options()
         .map((option: { label: string }) => option.label)
-    ).toEqual(['Insights organization', 'All related organizations']);
+    ).toEqual(['Insights company', 'All related companies']);
   });
 
   it('names the Insights organization in the tooltip under insights, and says every related organization under all', async () => {
@@ -118,6 +132,36 @@ describe('OrgScopeSelectComponent', () => {
 
     expect(el().querySelector('[data-testid="page-org-scope-unavailable"]')).toBeNull();
     expect(select().styleClass()).toBe('w-full');
+  });
+
+  describe('a family roll-up (#6368)', () => {
+    const FAMILY: OrgLensOrgScope = { accountId: 'family-1', hasInsightsOrg: true, insightsOrgId: null, insightsOrgName: null, relatedOrgCount: 9 };
+
+    it("follows the page's scope instead of the selected account's, and speaks of each company in the tooltip", async () => {
+      await mount({ info: null, scope: FAMILY, rollUp: true, note: 'Beta has no LFX Insights page, so it counts all its related companies.' });
+
+      expect(select().options()[1].label).toBe('All related companies (9)');
+      expect(select().tooltip()).toBe(`${ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP} Beta has no LFX Insights page, so it counts all its related companies.`);
+
+      form.controls.orgScope.setValue('all');
+      await fixture.whenStable();
+
+      expect(select().tooltip()).toBe(`${ORG_SCOPE_ROLL_UP_ALL_TOOLTIP} Beta has no LFX Insights page, so it counts all its related companies.`);
+    });
+
+    it('says none of the companies has an LFX Insights page when the family has none', async () => {
+      await mount({ scope: { ...FAMILY, hasInsightsOrg: false }, rollUp: true });
+
+      const info = fixture.debugElement.query(By.css('[data-testid="page-org-scope-unavailable"]'));
+      expect(info.nativeElement.getAttribute('aria-label')).toBe(ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE);
+      expect(select().tooltip()).toBe(ORG_SCOPE_ROLL_UP_ALL_TOOLTIP);
+    });
+
+    it("leaves the options unnamed while the page's scope is still loading, even with the selected account's known", async () => {
+      await mount({ scope: null, rollUp: true });
+
+      expect(select().options()[1].label).toBe('All related companies');
+    });
   });
 
   it('asks the scope service to retry a failed metadata read when it is created', async () => {

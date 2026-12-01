@@ -18,6 +18,16 @@
           <dt class="shrink-0 text-gray-500">Voting method</dt>
           <dd class="min-w-0 break-words text-right font-medium text-gray-900">{{ methodLabel() }}</dd>
         </div>
+        @if (isMajority()) {
+          <div class="flex items-start justify-between gap-4 py-2" data-testid="vote-detail-facts-quorum">
+            <dt class="shrink-0 text-gray-500">Quorum</dt>
+            <dd class="min-w-0 break-words text-right font-medium text-gray-900">{{ quorumText() }}</dd>
+          </div>
+          <div class="flex items-start justify-between gap-4 py-2" data-testid="vote-detail-facts-threshold">
+            <dt class="shrink-0 text-gray-500">Winning threshold</dt>
+            <dd class="min-w-0 break-words text-right font-medium text-gray-900">{{ thresholdText() }}</dd>
+          </div>
+        }
         @if (closeDateText()) {
           <div class="flex items-start justify-between gap-4 py-2" data-testid="vote-detail-facts-close-date">
             <dt class="shrink-0 text-gray-500">Close date</dt>

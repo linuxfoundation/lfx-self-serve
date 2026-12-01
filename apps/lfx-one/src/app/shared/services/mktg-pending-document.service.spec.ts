@@ -68,14 +68,26 @@ describe('MktgPendingDocumentService', () => {
     expect(restored.loadActive('project-1', AEO_GEO_INTAKE.agentId)).toBeNull();
     expect(restored.markWriting(run())).toBe(false);
   });
-  it('posts answers to the existing session and document without generating again', () => {
+  it('names the run to discard only on a confirmed restart, and keeps the tracked run id with the capability', () => {
+    const runId = 'd'.repeat(64);
+    post.mockReturnValue(of({ sessionId: 'session-1', ownerToken: 'owner-proof', documentId: DOCUMENT_ID, runId }));
+    service.start(AEO_GEO_INTAKE, 'project-1', { domain: 'project.example' }, 'e'.repeat(64)).subscribe();
+    expect(post).toHaveBeenCalledWith(AEO_GEO_INTAKE.endpoints.generate, {
+      project: 'project-1',
+      answers: { domain: 'project.example' },
+      discard: 'e'.repeat(64),
+    });
+    expect(service.load('project-1', DOCUMENT_ID)?.runId).toBe(runId);
+  });
+  it('posts answers for one questions turn to the existing session and document without generating again', () => {
     const answers = [{ id: 'audience', text: 'Platform engineers.', origin: 'requester' as const }];
-    service.answerQuestions(run(), AEO_GEO_INTAKE, answers).subscribe();
+    service.answerQuestions(run(), AEO_GEO_INTAKE, 'c'.repeat(64), answers).subscribe();
     expect(post).toHaveBeenCalledExactlyOnceWith(AEO_GEO_INTAKE.endpoints.answers, {
       project: 'project-1',
       documentId: DOCUMENT_ID,
       sessionId: 'session-1',
       ownerToken: 'owner-proof',
+      questionsId: 'c'.repeat(64),
       answers,
     });
   });
@@ -160,6 +172,24 @@ describe('MktgPendingDocumentService', () => {
     expect(localStorage.getItem(`${prefix}other-project:undated`)).toBeNull();
     expect(localStorage.getItem(otherUser)).not.toBeNull();
   });
+  it('anchors the storage wait once, persists it with the record and returns the same anchor on every later wait', () => {
+    service.start(AEO_GEO_INTAKE, 'project-1', { domain: 'project.example' }).subscribe();
+    const stored = service.load('project-1', DOCUMENT_ID);
+    expect(stored?.waitStartedAt).toBeUndefined();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T10:00:00.000Z'));
+    const first = service.markWaitStarted(run());
+    expect(first.waitStartedAt).toBe('2026-01-01T10:00:00.000Z');
+    vi.setSystemTime(new Date('2026-01-01T10:09:50.000Z'));
+    // A reload finds the same anchor: a later wait (a tab return, a focus) never moves the budget.
+    const restored = TestBed.runInInjectionContext(() => new MktgPendingDocumentService());
+    expect(restored.markWaitStarted(run()).waitStartedAt).toBe('2026-01-01T10:00:00.000Z');
+    expect(restored.load('project-1', DOCUMENT_ID)?.waitStartedAt).toBe('2026-01-01T10:00:00.000Z');
+    // A record of another session is not anchored (and not rewritten): the caller gets its run back unchanged.
+    expect(restored.markWaitStarted({ ...run(), sessionId: 'session-2' }).waitStartedAt).toBeUndefined();
+    vi.useRealTimers();
+  });
+
   it('removes a corrupt exact record instead of keeping its capability at rest', () => {
     const key = `${MKTG_PENDING_DOCUMENT_STORAGE_PREFIX}:synthetic-user:project-1:${DOCUMENT_ID}`;
     localStorage.setItem(key, '{broken JSON');

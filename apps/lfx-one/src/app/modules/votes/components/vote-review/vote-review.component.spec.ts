@@ -4,6 +4,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { PollType } from '@lfx-one/shared/enums';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteReviewComponent } from './vote-review.component';
@@ -24,6 +25,7 @@ describe('VoteReviewComponent — description formatting (#4727)', () => {
       close_time: new FormControl(''),
       timezone: new FormControl('UTC'),
       allow_abstain: new FormControl(false),
+      allow_vote_change: new FormControl(true),
       questions: new FormArray([]),
       commentPrompts: new FormArray([]),
     });
@@ -147,5 +149,153 @@ describe('VoteReviewComponent — description formatting (#4727)', () => {
     expect(fixture.componentInstance.description()).toBe(raw);
     expect(description()?.textContent).toBe(raw);
     expect(form.get('description')?.value).toBe(raw);
+  });
+});
+
+describe('VoteReviewComponent — allow vote change row (#4723)', () => {
+  let fixture: ComponentFixture<VoteReviewComponent>;
+
+  async function render(allowVoteChange: boolean): Promise<HTMLElement | null> {
+    const form = new FormGroup({
+      title: new FormControl('Charter ratification'),
+      description: new FormControl(''),
+      timezone: new FormControl('UTC'),
+      allow_abstain: new FormControl(false),
+      allow_vote_change: new FormControl(allowVoteChange),
+      questions: new FormArray([]),
+      commentPrompts: new FormArray([]),
+    });
+    fixture = TestBed.createComponent(VoteReviewComponent);
+    fixture.componentRef.setInput('form', form);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.nativeElement.querySelector('[data-testid="vote-review-allow-vote-change"]');
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ imports: [VoteReviewComponent], providers: [provideNoopAnimations()] });
+  });
+
+  afterEach(() => fixture?.destroy());
+
+  it.each([
+    [true, 'Yes'],
+    [false, 'No'],
+  ])('shows allow_vote_change %s as %s', async (allowVoteChange, label) => {
+    const row = await render(allowVoteChange);
+
+    expect(row?.textContent?.trim()).toBe(label);
+  });
+});
+
+describe('VoteReviewComponent — voting method (#2921)', () => {
+  let fixture: ComponentFixture<VoteReviewComponent>;
+
+  const element = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+
+  async function render(
+    pollType: PollType,
+    disabled = false,
+    rules: Record<string, unknown> = {},
+    responseType: 'single' | 'multiple' = 'single'
+  ): Promise<void> {
+    const pollTypeControl = new FormControl(pollType);
+    if (disabled) {
+      pollTypeControl.disable();
+    }
+    const form = new FormGroup({
+      title: new FormControl('Chair election'),
+      description: new FormControl(''),
+      timezone: new FormControl('UTC'),
+      poll_type: pollTypeControl,
+      allow_abstain: new FormControl(false),
+      allow_vote_change: new FormControl(true),
+      quorum_percentage: new FormControl('quorum_percentage' in rules ? rules['quorum_percentage'] : null),
+      quorum_percentage_custom: new FormControl(rules['quorum_percentage_custom'] ?? null),
+      winning_threshold_percentage: new FormControl('winning_threshold_percentage' in rules ? rules['winning_threshold_percentage'] : 50),
+      winning_threshold_percentage_custom: new FormControl(rules['winning_threshold_percentage_custom'] ?? null),
+      questions: new FormArray([
+        new FormGroup({
+          question: new FormControl('Who should chair the board?'),
+          response_type: new FormControl(responseType),
+          options: new FormArray([new FormControl('Alice'), new FormControl('Bob')]),
+        }),
+      ]),
+      commentPrompts: new FormArray([]),
+    });
+    fixture = TestBed.createComponent(VoteReviewComponent);
+    fixture.componentRef.setInput('form', form);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ imports: [VoteReviewComponent], providers: [provideNoopAnimations()] });
+  });
+
+  afterEach(() => fixture?.destroy());
+
+  it.each([
+    [PollType.GENERIC, 'Plurality', 'Single selection (radio buttons)'],
+    [PollType.CONDORCET_IRV, 'Condorcet IRV', 'Ranked'],
+    [PollType.MAJORITY, 'Majority', 'Single selection (radio buttons)'],
+    [PollType.INSTANT_RUNOFF_VOTE, 'Instant Runoff', 'Ranked'],
+    [PollType.MEEK_STV, 'Meek STV', 'Ranked'],
+  ])('shows %s as "%s" with response type "%s"', async (pollType, methodLabel, responseLabel) => {
+    await render(pollType);
+
+    expect(element('vote-review-method')?.textContent?.trim()).toBe(methodLabel);
+    expect(element('vote-review-question-1')?.textContent).toContain(responseLabel);
+  });
+
+  it('shows the locked method of a vote being edited', async () => {
+    await render(PollType.CONDORCET_IRV, true);
+
+    expect(element('vote-review-method')?.textContent?.trim()).toBe('Condorcet IRV');
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it('shows preset rules under the method', async () => {
+      await render(PollType.MAJORITY, false, { quorum_percentage: 50, winning_threshold_percentage: 75 });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('50%');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('75%');
+    });
+
+    it('shows None as "No quorum" and "None (plurality)", and resolves Custom', async () => {
+      await render(PollType.MAJORITY, true, { quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: null });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('60%');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('None (plurality)');
+
+      await render(PollType.MAJORITY, false, { quorum_percentage: null, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 });
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('No quorum');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('66%');
+    });
+
+    it('distinguishes invalid Custom rules from None when editing', async () => {
+      await render(PollType.MAJORITY, true, {
+        quorum_percentage: 'custom',
+        quorum_percentage_custom: null,
+        winning_threshold_percentage: 'custom',
+        winning_threshold_percentage_custom: 150,
+      });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('Invalid custom value');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('Invalid custom value');
+    });
+
+    it('labels a multiple-selection question as single selection, as it is sent', async () => {
+      await render(PollType.MAJORITY, false, {}, 'multiple');
+
+      expect(element('vote-review-question-1')?.textContent).toContain('Single selection (radio buttons)');
+    });
+
+    it('hides the rules for other methods', async () => {
+      await render(PollType.GENERIC, false, { quorum_percentage: 50 });
+
+      expect(element('vote-review-quorum')).toBeNull();
+      expect(element('vote-review-threshold')).toBeNull();
+    });
   });
 });

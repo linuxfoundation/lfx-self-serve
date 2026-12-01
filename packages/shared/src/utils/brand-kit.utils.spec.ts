@@ -27,16 +27,20 @@ import {
 import { BrandKitChapters, BrandKitEnvelope, BrandKitRedraftFormPayload, BrandKitTokens } from '../interfaces/brand-kit.interface';
 import { brandKitBuiltFrom } from './brand-kit-book.utils';
 import { brandKitReportV2Envelope, brandKitReportV2Fixture } from './__fixtures__/brand-kit-report-v2.fixture';
+import { BRAND_KIT_FIXTURE_LOCKUP_SVG } from './__fixtures__/brand-kit-revision.fixture';
 import {
   brandKitBookPages,
   brandKitFontStack,
   brandKitGoogleFontsUrl,
   brandKitLogoFileKind,
+  brandKitLogoImage,
   brandKitQuestionsId,
   brandKitRevisionOf,
   brandKitSvgDataUrl,
   brandKitSvgIsMonochrome,
   brandKitSvgWithViewBox,
+  brandKitSvgAspect,
+  brandKitSvgViewBox,
   brandKitSymbolImage,
   brandKitVoiceOfFramework,
   brandKitWebsiteHost,
@@ -57,25 +61,6 @@ import {
 } from './brand-kit.utils';
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" width="200" height="60"><rect fill="#4D4E4E" width="200" height="60"/></svg>';
-/**
- * K's fixture lockup (BRAND_KIT_FIXTURE_LOCKUP_SVG on feat/pdf-portrait-kit), as a test literal here: a mark of two
- * shapes and a wordmark bar in the kit's charcoal and orange, three inks.
- */
-const BRAND_KIT_FIXTURE_LOCKUP_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 36">' +
-  '<circle cx="18" cy="18" r="14" fill="#F37625"/>' +
-  '<path d="M18 8l8 10-8 10-8-10z" fill="#FFFFFF"/>' +
-  '<rect x="42" y="12" width="70" height="6" rx="3" fill="#4D4E4E"/>' +
-  '<rect x="42" y="22" width="44" height="4" rx="2" fill="#767576"/>' +
-  '</svg>';
-/** A synthetic lockup with a design tool's export structure (as the Agentic AI Foundation's primary is written). */
-const BRAND_KIT_EXPORTED_LOCKUP_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 838 203" height="203" width="838">' +
-  '<g clip-path="url(#clip0_synthetic)">' +
-  '<path fill="black" d="M91 55C91 35 75 19 55 19C35 19 19 35 19 55C19 75 35 91 55 91C75 91 91 75 91 55Z"></path>' +
-  '<path fill="black" d="M91 147C91 127 75 111 55 111C35 111 19 127 19 147C19 167 35 183 55 183C75 183 91 167 91 147Z"></path>' +
-  '<path fill="black" d="M140 60H190V140H140Z"></path>' +
-  '</g><defs><clipPath id="clip0_synthetic"><rect fill="white" height="203" width="838"></rect></clipPath></defs></svg>';
 
 function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
@@ -1023,6 +1008,15 @@ describe('the kit of a revision', () => {
   });
 });
 
+/** A synthetic lockup with a design tool's export structure (as the Agentic AI Foundation's primary is written). */
+const BRAND_KIT_EXPORTED_LOCKUP_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 838 203" height="203" width="838">' +
+  '<g clip-path="url(#clip0_synthetic)">' +
+  '<path fill="black" d="M91 55C91 35 75 19 55 19C35 19 19 35 19 55C19 75 35 91 55 91C75 91 91 75 91 55Z"></path>' +
+  '<path fill="black" d="M91 147C91 127 75 111 55 111C35 111 19 127 19 147C19 167 35 183 55 183C75 183 91 167 91 147Z"></path>' +
+  '<path fill="black" d="M140 60H190V140H140Z"></path>' +
+  '</g><defs><clipPath id="clip0_synthetic"><rect fill="white" height="203" width="838"></rect></clipPath></defs></svg>';
+
 describe('the book', () => {
   it('lays out 16 pages: the cover, the contents, the chapter pages and the back cover, with running heads', () => {
     const pages = brandKitBookPages();
@@ -1044,6 +1038,15 @@ describe('the book', () => {
     const symbol = brandKitSymbolImage({ primary: { ref: 'logo.svg', svg: SVG }, stacked: null, symbol: null, reversed: null }, '0 0 60 60');
     expect(symbol?.ref).toBe('logo.svg');
     expect(symbol?.src).toContain(encodeURIComponent('viewBox="0 0 60 60"'));
+    // The crop's aspect is the viewBox's; a file's is its root viewBox's; a PNG's or a viewBox-less SVG's is unknown.
+    expect(symbol?.aspect).toBe(1);
+    expect(brandKitLogoImage({ ref: 'logo.svg', svg: SVG })?.aspect).toBe(200 / 60);
+    expect(brandKitLogoImage({ ref: 'logo.png', svg: null })?.aspect).toBeNull();
+    expect(brandKitLogoImage({ ref: 'bare.svg', svg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1"/></svg>' })?.aspect).toBeNull();
+    expect(brandKitSvgViewBox('<svg viewBox=" 0,0 120 , 36 "/>')).toEqual({ width: 120, height: 36 });
+    expect(brandKitSvgViewBox('<svg viewBox="0 0 0 36"/>')).toBeNull();
+    expect(brandKitSvgAspect('0 0 60 60')).toBe(1);
+    expect(brandKitSvgAspect('nonsense')).toBeNull();
     expect(brandKitSymbolImage({ primary: { ref: 'logo.png', svg: null }, stacked: null, symbol: null, reversed: null }, '0 0 60 60')).toBeNull();
   });
 

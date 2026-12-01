@@ -44,29 +44,27 @@
         <lfx-button
           label="Export to Google Slides"
           icon="fa-light fa-presentation-screen"
-          [outlined]="pdfEnabled()"
+          [outlined]="true"
           [loading]="slidesExport.busy()"
           [disabled]="!slidesExport.canExport()"
           ariaLabel="Export the messaging framework to Google Slides"
           data-testid="mktg-framework-view-export-slides"
           (onClick)="slidesExport.onExport()" />
       </span>
-      @if (pdfEnabled()) {
-        <span
-          [pTooltip]="pdfTooltip()"
-          tooltipPosition="bottom"
-          tooltipEvent="both"
-          [attr.aria-label]="pdfTooltip() || null"
-          [attr.tabindex]="pdfTooltip() ? 0 : null">
-          <lfx-button
-            label="Download PDF"
-            icon="fa-light fa-file-pdf"
-            [disabled]="!printView()"
-            ariaLabel="Download the approved current messaging framework as a PDF"
-            data-testid="mktg-framework-view-download-pdf"
-            (onClick)="onDownloadPdf()" />
-        </span>
-      }
+      <span
+        [pTooltip]="pdfTooltip()"
+        tooltipPosition="bottom"
+        tooltipEvent="both"
+        [attr.aria-label]="pdfTooltip() || null"
+        [attr.tabindex]="pdfTooltip() ? 0 : null">
+        <lfx-button
+          label="Download PDF"
+          icon="fa-light fa-file-pdf"
+          [disabled]="!printView()"
+          ariaLabel="Download the approved current messaging framework as a PDF"
+          data-testid="mktg-framework-view-download-pdf"
+          (onClick)="onDownloadPdf()" />
+      </span>
     }
   </ng-template>
 
@@ -309,6 +307,8 @@
           id="mktg-framework-panel-sources"
           aria-labelledby="mktg-framework-tab-sources"
           data-testid="mktg-framework-view-panel-sources">
+          <!-- The rows this revision inherited from the version it revises: listed in each card after the run's own, with the version that produced them. -->
+          @let inherited = inheritedView();
           <div class="bg-white border border-gray-200 rounded-xl p-4 flex flex-col gap-2">
             <h3 class="text-sm font-semibold text-gray-900">Sources read</h3>
             @if (report()?.sources_read?.length) {
@@ -319,27 +319,39 @@
                   </li>
                 }
               </ul>
-            } @else {
+            } @else if (inherited.read.length === 0) {
               <p class="text-xs text-gray-500" data-testid="mktg-framework-view-sources-read-empty">Nothing was read.</p>
             }
+            <lfx-mktg-report-inherited group="read" [view]="inherited" />
           </div>
+          <!-- The agent's own words for what failed: a v2 report's findings (source, plain reason, small detail, as the kit's Failed sources card),
+               a v1 report's list as before. The UI never rewrites a reason. -->
+          @let findingsView = reportFindings();
           <div class="bg-white border border-gray-200 rounded-xl p-4 flex flex-col gap-2">
             <h3 class="text-sm font-semibold text-gray-900">Could not be read</h3>
-            @if (report()?.sources_failed?.length) {
+            @if (findingsView.failed.length) {
               <ul class="flex flex-col gap-1.5 text-sm" data-testid="mktg-framework-view-sources-failed">
-                @for (failed of report()?.sources_failed; track failed.name) {
+                @for (failed of findingsView.failed; track $index) {
                   <li class="flex flex-col">
-                    <span class="text-gray-800 break-all">{{ failed.name }}</span>
-                    <span class="text-xs text-amber-700">{{ failed.reason }}</span>
+                    <span class="text-gray-800 break-all">{{ failed.title }}</span>
+                    <span class="text-xs text-amber-700">{{ failed.text }}</span>
+                    @if (failed.detail) {
+                      <span class="text-xs text-gray-500" data-testid="mktg-framework-view-sources-failed-detail">{{ failed.detail }}</span>
+                    }
                   </li>
                 }
               </ul>
-            } @else {
+            } @else if (inherited.failed.length === 0) {
               <p class="text-xs text-gray-500" data-testid="mktg-framework-view-sources-failed-empty">{{ noSourceFailedNote }}</p>
             }
+            <lfx-mktg-report-inherited group="failed" [view]="inherited" />
           </div>
+          <!-- A v2 report: the kit's Missing assets and Warnings cards, the inherited rows after the run's own; a v1 report that inherited neither adds nothing here. -->
+          @if (findingsView.hasFindings || inherited.missing.length > 0 || inherited.warnings.length > 0) {
+            <lfx-mktg-report-findings [view]="findingsView" [inherited]="inherited" />
+          }
           <div class="bg-white border border-gray-200 rounded-xl p-4 flex flex-col gap-2">
-            <h3 class="text-sm font-semibold text-gray-900">Gaps</h3>
+            <h3 class="text-sm font-semibold text-gray-900">{{ gapsTitle }}</h3>
             @if (report()?.gaps?.length) {
               <ul class="flex flex-col gap-1 list-disc pl-5 text-sm text-gray-800" data-testid="mktg-framework-view-gaps">
                 @for (gap of report()?.gaps; track gap) {

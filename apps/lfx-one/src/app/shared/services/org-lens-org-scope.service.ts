@@ -1,10 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type { OrgLensOrgScope } from '@lfx-one/shared/interfaces';
+import { isOrgRollUpSegment } from '@lfx-one/shared/utils';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap } from 'rxjs';
 
 import { AccountContextService } from './account-context.service';
@@ -29,20 +31,22 @@ export class OrgLensOrgScopeService {
 
   public readonly current: Signal<OrgLensOrgScope | null> = this.initCurrent();
 
-  public getOrgScope(orgUid: string): Observable<OrgLensOrgScope | null> {
-    const cached = this.byOrg.get(orgUid);
+  public getOrgScope(orgUid: string, company = ''): Observable<OrgLensOrgScope | null> {
+    const key = company ? `${orgUid}|${company}` : orgUid;
+    const cached = this.byOrg.get(key);
     if (cached) return cached;
-    const read = this.http.get<OrgLensOrgScope>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/org-scope`).pipe(
+    const options = company ? { params: new HttpParams().set(ORG_CONTRIBUTIONS_COMPANY_QUERY_PARAM, company) } : {};
+    const read = this.http.get<OrgLensOrgScope>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/org-scope`, options).pipe(
       catchError((error: unknown) => {
         console.error('[OrgLensOrgScopeService] failed to load the organization scope; offering both scopes, unnamed', error);
         // A failed read is not kept, so the next visit asks again.
-        this.byOrg.delete(orgUid);
-        this.failedOrgUids.add(orgUid);
+        this.byOrg.delete(key);
+        this.failedOrgUids.add(key);
         return of(null);
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );
-    this.byOrg.set(orgUid, read);
+    this.byOrg.set(key, read);
     return read;
   }
 
@@ -66,7 +70,8 @@ export class OrgLensOrgScopeService {
         switchMap(([orgUid]) => {
           this.selectedOrgUid = orgUid;
           // `null` first, so the previous account's name, count and availability never show while this one loads.
-          return orgUid ? this.getOrgScope(orgUid).pipe(startWith(null)) : of(null);
+          // A family roll-up is not one organization and has no organization scope to read.
+          return orgUid && !isOrgRollUpSegment(orgUid) ? this.getOrgScope(orgUid).pipe(startWith(null)) : of(null);
         })
       ),
       { initialValue: null }

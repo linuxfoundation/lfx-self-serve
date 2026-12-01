@@ -5,8 +5,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, input, model, NO_ERRORS_SCHEMA, output, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter, Router } from '@angular/router';
-import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
+import { provideRouter, Router, RouterLink } from '@angular/router';
+import { PollStatus, PollType, VoteResponseStatus } from '@lfx-one/shared';
 import { VOTE_INVITATION_COUNT_REFRESH_MS } from '@lfx-one/shared/constants';
 import { Lens, MyVotesResponse, ProjectContext, Vote, VoteListResponse, VoteStatusCounts, VoteSummary } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -22,6 +22,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
+import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
 import { VotesDashboardComponent } from './votes-dashboard.component';
 
@@ -30,9 +31,10 @@ import { VotesDashboardComponent } from './votes-dashboard.component';
 class StubVoteCastDrawerComponent {
   public readonly voteId = input<string | null>(null);
   public readonly listVote = input<Vote | null>(null);
-  public readonly readOnly = input<boolean>(false);
+  public readonly changeMode = input<boolean>(false);
   public readonly visible = model<boolean>(false);
   public readonly voteSubmitted = output<string>();
+  public readonly ballotUnavailable = output<string>();
 }
 
 const NOW = Date.parse('2026-01-10T12:00:00Z');
@@ -66,11 +68,12 @@ describe('VotesDashboardComponent personal summary', () => {
   let canWrite: WritableSignal<boolean>;
   let getMyVotes: ReturnType<typeof vi.fn>;
   let hasVotesAwaitingInvitationCount: ReturnType<typeof vi.fn>;
+  let cancellationCompleted: Subject<void>;
   const cards = () => dashboard['myVoteStatCards']();
   const rows = () => table['displayedVotes']().map((row) => row.uid);
   const tabPills = () =>
     Array.from(fixture.nativeElement.querySelectorAll('[data-testid="votes-status-tabs"] [data-testid^="filter-pill-"]') as NodeListOf<HTMLElement>);
-  const tabLabels = () => tabPills().map((pill) => pill.textContent!.trim());
+  const tabLabels = () => tabPills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim());
   const tabAccessibleNames = () => tabPills().map((pill) => pill.getAttribute('aria-label'));
   const element = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
   const settle = async () => {
@@ -94,6 +97,7 @@ describe('VotesDashboardComponent personal summary', () => {
     canWrite = signal(false);
     getMyVotes = vi.fn(() => of({ votes: feed, complete: true }));
     hasVotesAwaitingInvitationCount = vi.fn(() => false);
+    cancellationCompleted = new Subject<void>();
     TestBed.configureTestingModule({
       imports: [VotesDashboardComponent],
       providers: [
@@ -103,6 +107,8 @@ describe('VotesDashboardComponent personal summary', () => {
         {
           provide: VoteService,
           useValue: {
+            cancellingVoteUids: signal(new Set<string>()),
+            voteCancellationCompleted$: cancellationCompleted,
             getMyVotes,
             mergeRecentlyOpenedVotes: (votes: Vote[]) => votes,
             mergeRecentlyCreatedVotes: (votes: Vote[]) => votes,
@@ -154,9 +160,49 @@ describe('VotesDashboardComponent personal summary', () => {
     table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance;
   }
 
+  it.each<Lens>(['project', 'foundation', 'me'])('refreshes the current lens on cancellation completion (%s)', async (lens) => {
+    if (lens !== 'me') await management(lens);
+    const refresh = vi.spyOn(dashboard as unknown as { refreshVotes: () => void }, 'refreshVotes');
+    cancellationCompleted.next();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+    cancellationCompleted.next();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the personal feed when a management cancellation completes after switching to Me', async () => {
+    await management();
+    const pending = new Subject<void>();
+    pending.subscribe(() => cancellationCompleted.next());
+    activeLens.set('me');
+    await settle();
+    getMyVotes.mockClear();
+    getMyVotes.mockReturnValue(of({ votes: feed.filter((row) => row.uid !== 'soon'), complete: true }));
+    pending.next();
+    pending.complete();
+    await settle();
+    expect(getMyVotes).toHaveBeenCalledTimes(1);
+    expect(rows()).not.toContain('soon');
+    expect(table.canCancelVotes()).toBe(false);
+  });
+
   it.each<Lens>(['project', 'foundation'])('enables participation progress in the %s lens', async (lens) => {
     await management(lens);
     expect(table.showParticipationProgress()).toBe(true);
+  });
+
+  it('offers row-menu Cancel vote on the project and foundation lens, never the Me lens (#5968)', async () => {
+    expect(table.canCancelVotes()).toBe(false);
+
+    await management('project');
+    expect(table.canCancelVotes()).toBe(true);
+    await management('foundation');
+    expect(table.canCancelVotes()).toBe(true);
+
+    activeLens.set('me');
+    await settle();
+    table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance;
+    expect(table.canCancelVotes()).toBe(false);
   });
 
   it('re-fetches the page and counts while a just-opened vote is still counting invitations (GH-4078)', async () => {
@@ -638,7 +684,13 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(rows()).toEqual(['responded', 'soon']);
     expect(table.first()).toBe(0);
     expect(table.rowsPerPage()).toBe(25);
-    expect(table.searchForm.getRawValue()).toEqual({ search: 'Ballot', group: 'Alpha Group', foundationFilter: 'foundation-a', projectFilter: 'project-a' });
+    expect(table.searchForm.getRawValue()).toEqual({
+      search: 'Ballot',
+      group: 'Alpha Group',
+      pollType: null,
+      foundationFilter: 'foundation-a',
+      projectFilter: 'project-a',
+    });
     expect([dashboard['foundationFilter'](), dashboard['projectFilter']()]).toEqual(['foundation-a', 'project-a']);
     await selectSummary('closing-soon');
     expect(rows()).toEqual(['responded', 'soon', 'later']);
@@ -818,6 +870,45 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(card?.textContent?.includes('Create')).toBe(writer);
       expect(element('votes-create-button') !== null).toBe(writer);
     });
+
+    it('makes the header Create Vote a menu button and keeps the empty-state link on plurality (#2921)', async () => {
+      canWrite.set(true);
+      vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated).mockReturnValue(of({ data: [], total_records: 0 }));
+      await freshDashboard('project');
+      element('filter-pill-all')!.click();
+      await settle();
+
+      const trigger = element('votes-create-button')!.querySelector('button')!;
+      expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      const cta = fixture.debugElement.query(By.css('[data-testid="votes-empty-state-card"] lfx-button')).injector.get(RouterLink);
+      expect(cta.urlTree?.toString()).toBe('/votes/create');
+    });
+
+    it('toggles the Create Vote dropdown from the header trigger (#2921)', async () => {
+      canWrite.set(true);
+      await freshDashboard('project');
+      const menu = fixture.debugElement.query(By.directive(VoteCreateMenuComponent)).componentInstance as VoteCreateMenuComponent;
+      const toggle = vi.spyOn(menu, 'toggle').mockImplementation(() => undefined);
+
+      element('votes-create-button')!.querySelector('button')!.click();
+
+      expect(toggle).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the create form with the method chosen in the Create Vote dropdown (#2921, #2936, #6303)', async () => {
+      canWrite.set(true);
+      await freshDashboard('project');
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const menu = fixture.debugElement.query(By.directive(VoteCreateMenuComponent)).componentInstance as VoteCreateMenuComponent;
+
+      for (const pollType of [PollType.CONDORCET_IRV, PollType.INSTANT_RUNOFF_VOTE, PollType.MAJORITY]) {
+        navigate.mockClear();
+        menu.methodSelected.emit(pollType);
+
+        expect(navigate).toHaveBeenCalledExactlyOnceWith(['/votes', 'create'], { queryParams: { poll_type: pollType } });
+      }
+    });
   });
 
   it('preserves plain status labels in the Org lens where counts are not sourced', async () => {
@@ -851,17 +942,17 @@ describe('VotesDashboardComponent personal summary', () => {
 
       expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, expected, ['status:active'], undefined);
       expect(count).toHaveBeenCalledExactlyOnceWith('project-a', expected, ['status:active']);
-      expect(statusCounts).toHaveBeenCalledExactlyOnceWith('project-a', expected, undefined);
+      expect(statusCounts).toHaveBeenCalledExactlyOnceWith('project-a', expected, undefined, null);
       expect(table.searchForm.controls.search.value).toBe(search);
     });
   }
 
-  it.each<Lens>(['project', 'foundation'])('requests %s tab counts by scope, search and Group only, and shows failures as plain labels', async (lens) => {
+  it.each<Lens>(['project', 'foundation'])('requests %s tab counts by scope, search, Group and type; shows failures as plain labels', async (lens) => {
     const service = TestBed.inject(VoteService);
     const counts = vi.mocked(service.getVoteStatusCountsByProject);
     await management(lens);
-    expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined);
-    expect(tabLabels()).toEqual(['All (9)', 'Active (4)', 'Draft (2)', 'Ended (3)']);
+    expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
+    expect(tabLabels()).toEqual(['All 9', 'Active 4', 'Draft 2', 'Ended 3']);
 
     counts.mockClear();
     counts.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
@@ -874,8 +965,8 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(rows()).toEqual(['first-page']);
     dashboard['refreshVotes']();
     await settle();
-    expect(tabLabels()).toEqual(['All (9)', 'Active (4)', 'Draft (2)', 'Ended (3)']);
-    expect(tabAccessibleNames()).toEqual(tabLabels());
+    expect(tabLabels()).toEqual(['All 9', 'Active 4', 'Draft 2', 'Ended 3']);
+    expect(tabAccessibleNames()).toEqual(['All, 9 votes', 'Active, 4 votes', 'Draft, 2 votes', 'Ended, 3 votes']);
 
     counts.mockClear();
     table['onStatusTabChange'](PollStatus.ENDED);
@@ -886,7 +977,100 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(counts).not.toHaveBeenCalled();
     table.searchForm.patchValue({ search: ' Ballot ', group: 'Synthetic Board' });
     await settle();
-    expect(counts).toHaveBeenCalledExactlyOnceWith('project-a', 'Ballot', 'Synthetic Board');
+    expect(counts).toHaveBeenCalledExactlyOnceWith('project-a', 'Ballot', 'Synthetic Board', null);
+    counts.mockClear();
+    table.searchForm.controls.pollType.setValue(PollType.MEEK_STV);
+    await settle();
+    expect(counts).toHaveBeenCalledExactlyOnceWith('project-a', 'Ballot', 'Synthetic Board', PollType.MEEK_STV);
+  });
+
+  describe('Voting Type filter (#6361)', () => {
+    it.each<Lens>(['project', 'foundation'])(
+      'returns the %s list to page 1 and sends the type to the list, total and tab counts but not the summary',
+      async (lens) => {
+        const service = TestBed.inject(VoteService);
+        await management(lens);
+        dashboard['onPageChange']({ first: 10, rows: 10 });
+        await settle();
+        expect(rows()).toEqual(['second-page']);
+        const list = vi.mocked(service.getVotesByProjectPaginated);
+        const total = vi.mocked(service.getVotesCountByProject);
+        const counts = vi.mocked(service.getVoteStatusCountsByProject);
+        const summary = vi.mocked(service.getVotesSummaryByProject);
+        list.mockClear();
+        total.mockClear();
+        counts.mockClear();
+        summary.mockClear();
+
+        table.searchForm.patchValue({ group: 'Synthetic Board', pollType: PollType.CONDORCET_IRV });
+        await settle();
+
+        const filters = ['status:active', 'committee_name:Synthetic Board', 'poll_type:condorcet_irv'];
+        expect(dashboard['currentFirst']()).toBe(0);
+        expect(table.first()).toBe(0);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined);
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, filters);
+        expect(counts).toHaveBeenLastCalledWith('project-a', undefined, 'Synthetic Board', PollType.CONDORCET_IRV);
+        // Summary tiles follow the Group scope only; Voting Type never changes their meaning.
+        expect(summary).toHaveBeenCalledTimes(1);
+        expect(summary).toHaveBeenLastCalledWith('project-a', 'Synthetic Board');
+
+        summary.mockClear();
+        table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+        await settle();
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'committee_name:Synthetic Board', 'poll_type:generic']);
+        expect(summary).not.toHaveBeenCalled();
+      }
+    );
+
+    it('keeps a type-only filter as an active server filter and preserves it through a summary shortcut', async () => {
+      const service = TestBed.inject(VoteService);
+      await management();
+      table['onStatusTabChange']('all');
+      await settle();
+      expect(dashboard['hasActiveFilters']()).toBe(false);
+      table.searchForm.controls.pollType.setValue(PollType.MAJORITY);
+      await settle();
+      expect(dashboard['hasActiveFilters']()).toBe(true);
+      expect(table.serverFiltersActive()).toBe(true);
+
+      await selectSummary('active');
+      expect(dashboard['filters']()).toMatchObject({ status: PollStatus.ACTIVE, pollType: PollType.MAJORITY });
+      expect(vi.mocked(service.getVotesCountByProject)).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'poll_type:majority']);
+
+      table['resetFilters']();
+      await settle();
+      expect(table.searchForm.controls.pollType.value).toBeNull();
+      expect(dashboard['filters']().pollType).toBeNull();
+    });
+
+    it('narrows personal rows and tab counts by Voting Type while summary tiles keep their totals', async () => {
+      getMyVotes.mockReturnValue(
+        of({
+          votes: feed.map((item) => (item.uid === 'soon' || item.uid === 'ended' ? { ...item, poll_type: PollType.INSTANT_RUNOFF_VOTE } : item)),
+          complete: true,
+        })
+      );
+      dashboard['refreshVotes']();
+      await settle();
+      const cardsBefore = cards().map((card) => card.value);
+      table['onStatusTabChange']('all');
+      table.searchForm.controls.pollType.setValue(PollType.INSTANT_RUNOFF_VOTE);
+      await settle();
+      expect(rows()).toEqual(['soon', 'ended']);
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 2, active: 1, disabled: 0, ended: 1 });
+      expect(cards().map((card) => card.value)).toEqual(cardsBefore);
+
+      table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+      await settle();
+      // Votes without a stored method count as Plurality.
+      expect(rows()).toEqual(['responded', 'later', 'beta', 'blank', 'outside']);
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 5, disabled: 0, ended: 0 });
+
+      await selectSummary('needs-vote');
+      expect(table.searchForm.controls.pollType.value).toBe(PollType.GENERIC);
+      expect(rows().every((uid) => uid !== 'soon')).toBe(true);
+    });
   });
 
   it.each<Lens>(['project', 'foundation'])('shows plain %s tab labels while counts are pending, then only positive counts', async (lens) => {
@@ -906,15 +1090,15 @@ describe('VotesDashboardComponent personal summary', () => {
     request.complete();
     await settle();
     expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 1, disabled: 0, ended: 4 });
-    expect(tabLabels()).toEqual(['All (5)', 'Active (1)', 'Draft', 'Ended (4)']);
-    expect(tabAccessibleNames()).toEqual(tabLabels());
+    expect(tabLabels()).toEqual(['All 5', 'Active 1', 'Draft', 'Ended 4']);
+    expect(tabAccessibleNames()).toEqual(['All, 5 votes', 'Active, 1 vote', 'Draft', 'Ended, 4 votes']);
     expect(element(`filter-pill-${PollStatus.DISABLED}`)).not.toBeNull();
   });
 
   it('counts the personal list by foundation/project/Group/search, ignoring quick filters and the status tab', async () => {
     const counts = () => dashboard['tabStatusCounts']();
     expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
-    expect(tabLabels()).toEqual(['All (7)', 'Active (6)', 'Ended (1)']);
+    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1']);
     await selectSummary('needs-vote');
     expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
     table['onStatusTabChange'](PollStatus.ENDED);
@@ -991,7 +1175,7 @@ describe('VotesDashboardComponent personal summary', () => {
     table.searchForm.patchValue({ search: '' });
     await settle();
     expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
-    expect(tabLabels()).toEqual(['All (7)', 'Active (6)', 'Ended (1)']);
+    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1']);
   });
 
   it('does not infer an empty Active status from an incomplete feed containing only ended votes', async () => {
@@ -1079,20 +1263,20 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(drawer()?.visible()).toBe(true);
       expect(drawer()?.voteId()).toBe('soon');
       expect(drawer()?.listVote()?.uid).toBe('soon');
-      expect(drawer()?.readOnly()).toBe(false);
+      expect(drawer()?.changeMode()).toBe(false);
     });
 
-    it('opens the cast drawer in read-only review mode for an active vote the viewer already voted on (#4331)', async () => {
+    it('opens the cast drawer in change-review mode for an active vote the viewer already voted on (#4723)', async () => {
       table.viewVote.emit('responded');
       await settle();
 
       expect(navigate).not.toHaveBeenCalled();
       expect(drawer()?.visible()).toBe(true);
       expect(drawer()?.voteId()).toBe('responded');
-      expect(drawer()?.readOnly()).toBe(true);
+      expect(drawer()?.changeMode()).toBe(true);
     });
 
-    it.each(['missing row', 'failed refresh'])('keeps review locked after a %s', async (scenario) => {
+    it.each(['missing row', 'failed refresh'])('keeps the recorded-ballot mode after a %s', async (scenario) => {
       table.viewVote.emit('responded');
       await settle();
       getMyVotes.mockReturnValueOnce(
@@ -1104,7 +1288,7 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(drawer()?.visible()).toBe(true);
       expect(drawer()?.voteId()).toBe('responded');
       expect(drawer()?.listVote()).toBeNull();
-      expect(drawer()?.readOnly()).toBe(true);
+      expect(drawer()?.changeMode()).toBe(true);
     });
 
     it('clears review mode on close and opens a first ballot editable', async () => {
@@ -1112,13 +1296,13 @@ describe('VotesDashboardComponent personal summary', () => {
       await settle();
       drawer()!.visible.set(false);
       await settle();
-      expect(dashboard['castDrawerReadOnly']()).toBe(false);
+      expect(dashboard['castDrawerReviewMode']()).toBe(false);
 
       table.viewVote.emit('soon');
       await settle();
       expect(drawer()?.visible()).toBe(true);
       expect(drawer()?.voteId()).toBe('soon');
-      expect(drawer()?.readOnly()).toBe(false);
+      expect(drawer()?.changeMode()).toBe(false);
     });
 
     it('keeps a submitted ballot voted when reviewed (#4331)', async () => {
@@ -1126,7 +1310,7 @@ describe('VotesDashboardComponent personal summary', () => {
       table.viewVote.emit('responded');
       await settle();
       expect(getMyVotes).toHaveBeenCalledTimes(loadsBeforeReview);
-      expect(drawer()?.readOnly()).toBe(true);
+      expect(drawer()?.changeMode()).toBe(true);
 
       expect(element('votes-your-vote-responded')?.getAttribute('aria-label')).toBe('Voted');
       expect(element('votes-cast-responded')?.textContent).toContain('Review');
@@ -1163,10 +1347,10 @@ describe('VotesDashboardComponent personal summary', () => {
       await settle();
       element('votes-cast-soon')!.querySelector<HTMLButtonElement>('button')!.click();
       await settle();
-      // Review on the just-voted row reopens the drawer to review the locked ballot (#4331), rather than navigating.
+      // Review on the just-voted row reopens the drawer to review or update the recorded ballot (#4723), rather than navigating.
       expect(navigate).not.toHaveBeenCalled();
       expect(drawer()?.visible()).toBe(true);
-      expect(drawer()?.readOnly()).toBe(true);
+      expect(drawer()?.changeMode()).toBe(true);
       expect(feed.find((item) => item.uid === 'soon')?.response_status).toBe(VoteResponseStatus.AWAITING_RESPONSE);
     });
 
@@ -1183,6 +1367,20 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(element('votes-load-error')).toBeNull();
       expect(element('votes-your-vote-soon')?.getAttribute('aria-label')).toBe('Voted');
       expect(element('votes-cast-soon')?.textContent).toContain('Review');
+    });
+
+    it('refreshes the list without marking the vote voted when an update is rejected (#5964)', async () => {
+      table.viewVote.emit('soon');
+      await settle();
+      const callsBefore = getMyVotes.mock.calls.length;
+
+      drawer()!.ballotUnavailable.emit('soon');
+      await settle();
+
+      expect(getMyVotes).toHaveBeenCalledTimes(callsBefore + 1);
+      expect(element('votes-your-vote-soon')?.getAttribute('aria-label')).not.toBe('Voted');
+      expect(element('votes-cast-soon')?.textContent?.trim()).toBe('Vote');
+      expect(dashboard['submittedVoteIds']().has('soon')).toBe(false);
     });
 
     it('marks the emitted vote UID, never another selected ballot, and retains multiple submissions', async () => {

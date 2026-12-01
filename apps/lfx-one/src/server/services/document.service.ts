@@ -19,7 +19,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
-import { fetchAllQueryResources } from '../helpers/query-service.helper';
+import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
 import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
@@ -161,7 +161,10 @@ export class DocumentService {
    * artifacts and meeting attachments, recordings, transcripts and summaries — without fetching rows.
    * Folders are not counted: they are indexed as their own `committee_link_folder` type, separate from
    * `committee_link`. The total is all-or-nothing: if any source fails or reports `has_more`, this
-   * throws so the caller can hide the badge instead of presenting a partial total as exact.
+   * throws so the caller can hide the badge instead of presenting a partial total as exact. The one
+   * exception is the query service's documented "unsatisfiable filter" 400 (the filter names a
+   * dimension no indexed document of that type carries): it is raised only for a zero result, so that
+   * source genuinely counts as 0 (#6184).
    */
   public async getCommitteeDocumentCount(req: Request, committeeUid: string): Promise<number> {
     logger.debug(req, 'get_committee_document_count', 'Counting committee documents', { committee_uid: committeeUid });
@@ -190,6 +193,14 @@ export class DocumentService {
           }
           return count;
         } catch (err) {
+          if (isUnsatisfiableFilterError(err)) {
+            logger.debug(req, 'get_committee_document_count', 'Source filter is unsatisfiable, counting it as zero', {
+              committee_uid: committeeUid,
+              type: params.type,
+              error: err instanceof Error ? err.message : 'Unknown error',
+            });
+            return 0;
+          }
           logger.warning(req, 'get_committee_document_count', 'Failed to count a document source, the total is unavailable', {
             committee_uid: committeeUid,
             type: params.type,
@@ -271,6 +282,10 @@ export class DocumentService {
         ...(pageToken && { page_token: pageToken }),
       })
     ).catch((err) => {
+      if (isUnsatisfiableFilterError(err)) {
+        logger.debug(req, 'get_my_documents', 'groupsio_artifact filter is unsatisfiable, no mailing list documents', { tags });
+        return [];
+      }
       logger.warning(req, 'get_my_documents', 'Failed to fetch groupsio artifacts', {
         tags,
         error: err instanceof Error ? err.message : 'Unknown error',
@@ -280,11 +295,12 @@ export class DocumentService {
 
     logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', { tags, artifact_count: artifacts.length });
 
-    const mailingListNameMap = await this.fetchMailingListNames(req, artifacts);
+    const mailingListByGroupId = await this.fetchMailingLists(req, artifacts);
 
     return artifacts.map((a): MyDocumentItem => {
       const url = a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url);
-      const mailingListName = a.group_id ? mailingListNameMap.get(a.group_id) : undefined;
+      const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
+      const mailingListName = mailingList?.title;
       return {
         id: `groupsio_artifact:${a.artifact_id}`,
         name: a.filename || a.link_url || mailingListName || a.artifact_id,
@@ -296,6 +312,7 @@ export class DocumentService {
         date: a.last_posted_at || a.created_at || '',
         url,
         mailingListId: a.group_id ? String(a.group_id) : undefined,
+        mailingListUid: mailingList?.uid,
         fileType: a.media_type,
       };
     });
@@ -306,7 +323,7 @@ export class DocumentService {
    * groupsio_mailing_list lookups using project_uid tags, then matching on the
    * numeric group_id field. Returns a map of group_id (number) → mailing list title.
    */
-  private async fetchMailingListNames(req: Request, artifacts: GroupsIOArtifactQueryResult[]): Promise<Map<number, string>> {
+  private async fetchMailingLists(req: Request, artifacts: GroupsIOArtifactQueryResult[]): Promise<Map<number, { title: string; uid: string }>> {
     const projectUids = [...new Set(artifacts.map((a) => a.project_uid).filter(Boolean) as string[])];
     if (projectUids.length === 0) return new Map();
 
@@ -332,12 +349,12 @@ export class DocumentService {
       )
     );
 
-    const nameMap = new Map<number, string>();
+    const listByGroupId = new Map<number, { title: string; uid: string }>();
     for (const [i, result] of batchResults.entries()) {
       if (result.status === 'fulfilled') {
         for (const ml of result.value) {
           if (ml.group_id != null && ml.title) {
-            nameMap.set(ml.group_id, ml.title);
+            listByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
           }
         }
       } else {
@@ -347,7 +364,7 @@ export class DocumentService {
         });
       }
     }
-    return nameMap;
+    return listByGroupId;
   }
 
   // ─── Foundation Name Resolution ─────────────────────────────────────────────
@@ -434,6 +451,10 @@ export class DocumentService {
           ...(pageToken && { page_token: pageToken }),
         })
       ).catch((err) => {
+        if (isUnsatisfiableFilterError(err)) {
+          logger.debug(req, 'get_my_documents', 'v1_meeting_attachment filter is unsatisfiable, no meeting attachments', { committee_uid: committeeUid });
+          return [];
+        }
         logger.warning(req, 'get_my_documents', 'Failed to fetch meeting attachments by committee parent ref', {
           committee_uid: committeeUid,
           error: err instanceof Error ? err.message : 'Unknown error',
@@ -503,6 +524,10 @@ export class DocumentService {
         ...(pageToken && { page_token: pageToken }),
       })
     ).catch((err) => {
+      if (isUnsatisfiableFilterError(err)) {
+        logger.debug(req, 'get_my_documents', `${type} filter is unsatisfiable, no ${resourceLabel}`, { committee_uid: committeeUid });
+        return [];
+      }
       logger.warning(req, 'get_my_documents', `Failed to fetch ${resourceLabel} by committee parent ref`, {
         committee_uid: committeeUid,
         error: err instanceof Error ? err.message : 'Unknown error',

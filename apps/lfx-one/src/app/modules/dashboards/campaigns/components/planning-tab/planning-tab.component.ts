@@ -2,27 +2,51 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser, Location, NgClass } from '@angular/common';
-import { Component, computed, DestroyRef, inject, input, OnInit, output, PLATFORM_ID, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  OnInit,
+  output,
+  PLATFORM_ID,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
+import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import {
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
   CAMPAIGN_GOALS,
+  CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT,
+  CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX,
+  CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS,
+  CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS,
   CAMPAIGN_PLATFORMS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
+  isGoogleAdsServableUrl,
 } from '@lfx-one/shared/constants';
 import {
+  briefSlugYearCandidates,
   campaignSurveySourceTextLength,
   campaignSurveySourceTextTooLong,
   canonicalHttpUrl,
   coerceCampaignEventDetails,
+  deriveNewsletterSlug,
   deriveSurveySlug,
+  extractHttpLinks,
   normaliseForMatch,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -36,6 +60,7 @@ import {
   finalize,
   map,
   merge,
+  Observable,
   of,
   skip,
   Subject,
@@ -45,8 +70,12 @@ import {
 } from 'rxjs';
 
 import type {
+  AudienceLastSentEmail,
+  AudienceNewsletterBrand,
+  CampaignNewsletterSuggestion,
   CampaignBriefEditRequest,
   CampaignBriefLoadResult,
+  CampaignBriefLookupHit,
   CampaignBriefOutput,
   CampaignBriefRefineRequest,
   CampaignDeliveryType,
@@ -89,11 +118,29 @@ import type {
  */
 const isDefiniteRefusal = (status: number): boolean => status === 400 || status === 401 || status === 403 || status === 404;
 
+/**
+ * Whether an operator-typed Registration URL (#5490) is one every ad platform accepts.
+ *
+ * https only, because Meta refuses an http destination and a brief's URL serves every platform it
+ * is created on. Written out as `https://` and then a host character, because WHATWG `URL` reads
+ * `https:example.com` and `https:///example.com` as having a host while Go's `url.Parse`, which the
+ * platforms validate with, finds none in either. A public host on
+ * a default port, via `canonicalHttpUrl`; and no user name or password, which every platform's
+ * validator refuses (the BFF's `describeDestinationUrl` mirrors them). Last, the Google destination
+ * rule campaign-service applies (`isGoogleAdsServableUrl`): it refuses what Go's parser rejects, such
+ * as a `;` in the query, a malformed percent escape, or an empty `@` userinfo.
+ */
+function isHttpsRegistrationUrl(value: string): boolean {
+  if (!/^https:\/\/[^/\\]/i.test(value) || canonicalHttpUrl(value) === '' || !isGoogleAdsServableUrl(value)) return false;
+  const parsed = new URL(value);
+  return parsed.username === '' && parsed.password === '';
+}
+
 type PlanningStep = 'input' | 'generating' | 'review';
 
 @Component({
   selector: 'lfx-planning-tab',
-  imports: [ReactiveFormsModule, ButtonComponent, InputTextComponent, TextareaComponent, NgClass],
+  imports: [ReactiveFormsModule, ButtonComponent, InputTextComponent, SelectComponent, TextareaComponent, UiCheckboxComponent, NgClass],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
 })
@@ -103,6 +150,7 @@ export class PlanningTabComponent implements OnInit {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly fb = inject(FormBuilder);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
@@ -170,6 +218,16 @@ export class PlanningTabComponent implements OnInit {
   public readonly savedBriefRefreshToken = input(0);
 
   /**
+   * The ids of the stored briefs this session owns: the parent's `knownBriefIds` (#5492).
+   *
+   * The parent's save refuses only a brief it does NOT own, so the review step uses this to say the
+   * generated brief can't be saved over an offer exactly when that is true: a brief just saved, or
+   * restored, here is the parent's to update and does not block anything. Empty by default, which
+   * treats every stored brief as someone else's.
+   */
+  public readonly ownedBriefIds = input<ReadonlySet<string>>(new Set<string>());
+
+  /**
    * Whether this deployment can create X campaigns — `CampaignListResult.twitterCreateEnabled`, read
    * by the parent for the open brief. `CAMPAIGN_PLATFORMS` keeps X `disabled: true` as the static
    * default, and only an explicit yes lifts it here. `null` (no brief saved yet) defers to
@@ -226,6 +284,30 @@ export class PlanningTabComponent implements OnInit {
 
   /** Survey & Report: planned from a pasted source document rather than a scraped event page. */
   protected readonly isSurvey = computed(() => this.deliveryType() === 'survey');
+
+  /** Newsletter: one issue of a brand's newsletter, planned from notes and the brand's previous issues. */
+  protected readonly isNewsletter = computed(() => this.deliveryType() === 'newsletter');
+
+  /**
+   * An event email (not a survey, not a newsletter). Its Campaign Details card is hidden: Goal,
+   * Target Audience and Value Prop are read only by the PAID prompt builders, every one of which is
+   * gated off for email, so on this surface they were three inputs that changed nothing.
+   */
+  protected readonly isEventEmail = computed(() => this.deliveryType() === 'email');
+
+  /**
+   * Where the planner hands off to. An email-like surface goes to its Audience tab first -- except
+   * a newsletter, which has none and reuses its previous issue's lists on Implement.
+   */
+  private readonly handoffTarget = computed<'audience' | 'implement'>(() => (this.isEmailLike() && !this.isNewsletter() ? 'audience' : 'implement'));
+  protected readonly proceedLabel = computed(() => (this.handoffTarget() === 'audience' ? 'Choose Audience' : 'Proceed to Implement'));
+  protected readonly proceedAriaLabel = computed(() =>
+    this.handoffTarget() === 'audience' ? 'Choose the send audience for this brief' : 'Proceed to implement with this brief'
+  );
+  protected readonly saveProceedLabel = computed(() => (this.handoffTarget() === 'audience' ? 'Save & Choose Audience' : 'Save & Proceed to Implement'));
+  protected readonly saveProceedAriaLabel = computed(() =>
+    this.handoffTarget() === 'audience' ? 'Save edits and choose the send audience' : 'Save edits and proceed to implement'
+  );
 
   /**
    * The URL card's wording. On survey the field is not a page to scrape but the link the call to
@@ -289,18 +371,117 @@ export class PlanningTabComponent implements OnInit {
     // surface, and requiring it unconditionally would make the paid and email forms invalid for a
     // field they never show. `canGenerate` applies the requirement on the one surface that has it.
     sourceText: [''],
+    // The NEWSLETTER surface's identity: the brand as its HubSpot newsletters are named, and the
+    // issue. Not required by validators for the reason `sourceText` is not; `canGenerate` applies it.
+    newsletterBrand: [''],
+    newsletterIssue: [''],
     campaignGoal: ['conversions'],
     targetAudience: [''],
     valueProp: [''],
     totalBudget: [''],
-    driveFolderUrl: [''],
   });
+  /** The pages the suggestions panel reads, as typed. Its own form: it is not part of the brief. */
+  protected readonly suggestionsForm = this.fb.nonNullable.group({ sources: [''] });
 
   // === WritableSignals ===
   protected readonly step = signal<PlanningStep>('input');
+
+  /** The brand's previous sent newsletters, newest first: the template and the content references. */
+  protected readonly newsletterReferences = signal<AudienceLastSentEmail[]>([]);
+  protected readonly newsletterReferencesState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  /** The newsletter brand and issue as typed, and the brief slug they name. */
+  protected readonly newsletterBrandValue = toSignal(this.briefForm.controls.newsletterBrand.valueChanges, {
+    initialValue: this.briefForm.controls.newsletterBrand.value,
+  });
+  private readonly newsletterIssueValue = toSignal(this.briefForm.controls.newsletterIssue.valueChanges, {
+    initialValue: this.briefForm.controls.newsletterIssue.value,
+  });
+  protected readonly newsletterSlug = computed(() => deriveNewsletterSlug(this.newsletterBrandValue() ?? '', this.newsletterIssueValue() ?? ''));
+  /**
+   * The brand dropdown: brands that have SENT a newsletter from this portal, most recent first.
+   * Read once per project (the first read walks the portal, tens of seconds; the server caches it).
+   */
+  protected readonly newsletterBrands = signal<AudienceNewsletterBrand[]>([]);
+  protected readonly newsletterBrandsState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  protected readonly newsletterBrandOptions = computed(() =>
+    this.newsletterBrands().map((row) => ({
+      label: row.latestSentAt ? `${row.brand} (last sent ${row.latestSentAt.slice(0, 10)})` : row.brand,
+      value: row.brand,
+    }))
+  );
+  protected readonly suggestionsState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  protected readonly suggestions = signal<CampaignNewsletterSuggestion[]>([]);
+  protected readonly suggestionsFailedUrls = signal<string[]>([]);
+  /** The pages that could not be read, as one line for the partial-result notice. */
+  protected readonly suggestionsFailedUrlsText = computed(() => this.suggestionsFailedUrls().join(', '));
+  protected readonly suggestionsError = signal('');
+  /** Suggestions already added to the notes, so each is added once. */
+  protected readonly addedSuggestionUrls = signal<ReadonlySet<string>>(new Set<string>());
+  /** The suggestions as the list renders them: each with whether it is already in the notes. */
+  protected readonly suggestionRows = computed(() => {
+    const added = this.addedSuggestionUrls();
+    return this.suggestions().map((item) => ({ item, added: added.has(item.url), addLabel: added.has(item.url) ? 'Added' : 'Add to notes' }));
+  });
+  protected readonly suggestionKindLabels = CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS;
+  protected readonly suggestionMaxUrls = CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS;
+  /** Previous issues the operator unticked; every other loaded issue is a reference. */
+  protected readonly excludedReferenceIds = signal<ReadonlySet<string>>(new Set<string>());
+  /**
+   * The brand the loaded references were read for. The lookup waits for the brand to settle, so
+   * for a moment after an edit the loaded issues are another brand's: they must not be sent, nor
+   * pick the clone template, until the new brand's read replaces them.
+   */
+  protected readonly newsletterReferencesBrand = signal('');
+  /** Whether the brand field has moved away from the brand the loaded references belong to. */
+  protected readonly newsletterReferencesStale = computed(
+    () => this.isNewsletter() && (this.newsletterBrandValue() ?? '').trim() !== this.newsletterReferencesBrand()
+  );
+  /** The references sent with the brief, newest first; the first is the issue's clone template. None while stale. */
+  protected readonly selectedReferenceIds = computed(() =>
+    this.newsletterReferencesStale()
+      ? []
+      : this.newsletterReferences()
+          .filter((email) => !this.excludedReferenceIds().has(email.emailId))
+          .slice(0, CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT)
+          .map((email) => email.emailId)
+  );
+  /** The previous-issue picker's rows: each issue with its send day, its tick and the template mark. */
+  protected readonly newsletterReferenceRows = computed(() => {
+    const excluded = this.excludedReferenceIds();
+    const templateId = this.selectedReferenceIds()[0] ?? '';
+    return this.newsletterReferences().map((email) => ({
+      email,
+      sentDay: email.sentAt ? email.sentAt.slice(0, 10) : '',
+      included: !excluded.has(email.emailId),
+      isTemplate: templateId === email.emailId,
+    }));
+  });
   protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(['google-ads']));
   protected readonly statusMessages = signal<string[]>([]);
   protected readonly eventDetails = signal<CampaignEventDetails | null>(null);
+  /**
+   * The previous issue the newsletter brief is cloned from, for the brief review: its name when
+   * the brand's issues are loaded, its HubSpot id otherwise (a restored brief), and a plain
+   * statement when the brief names none, since Implement cannot stage without one.
+   */
+  protected readonly newsletterTemplateLabel = computed(() => {
+    const templateId = this.eventDetails()?.referenceEmailIds?.[0] ?? '';
+    if (templateId === '') {
+      return 'No previous issue is ticked, so there is no draft to clone. Tick one above and generate the brief again.';
+    }
+    const name = this.newsletterReferences().find((email) => email.emailId === templateId)?.emailName ?? '';
+    return name !== '' ? name : `HubSpot email ${templateId}`;
+  });
+  /** The notes box was filled from the brief already saved for this issue, and not edited since. */
+  protected readonly notesFromSavedBrief = signal(false);
+  /** How many links the notes carry: the only links the issue can have. */
+  protected readonly newsletterNoteLinksLabel = computed(() => {
+    const count = extractHttpLinks(this.eventDetails()?.sourceText).length;
+    if (count === 0) {
+      return 'No link in the notes, so the issue will have none. Add each item’s link to its line to have it linked.';
+    }
+    return `${count} link${count === 1 ? '' : 's'} in the notes. The issue links to these and to nothing else.`;
+  });
 
   /**
    * Email-brief editing (LFXV2-2770).
@@ -343,6 +524,24 @@ export class PlanningTabComponent implements OnInit {
     audience: [''],
     registrationUrl: [''],
   });
+
+  /**
+   * The paid brief editor's Registration URL (#5490), as a FormGroup for the `lfx-input-text`
+   * wrapper, the same reason `emailEditForm` is one.
+   *
+   * The scrape leaves `registrationUrl` empty when the event page has no registration link yet, and
+   * every ad platform refuses a create whose saved brief has no destination. This field is the one
+   * place an operator can set or correct it: Save & Proceed saves it with the brief, and the create
+   * reads it from there.
+   */
+  protected readonly paidEditForm = this.fb.group({
+    registrationUrl: [''],
+  });
+
+  /** Why the paid brief edit could not be saved: the Registration URL was changed to something that is not a full https:// address. */
+  protected readonly paidEditError = signal<string>('');
+  /** The Registration URL refusal, scrolled into view by `revealPaidEditError` since Save & Proceed sits below the copy editor. */
+  private readonly paidEditErrorMessage = viewChild<ElementRef<HTMLElement>>('paidEditErrorMessage');
   protected readonly copyBuffer = signal('');
   protected readonly structuredCopy = signal<Record<string, unknown> | null>(null);
   protected readonly hsUtm = signal<string | null>(null);
@@ -638,6 +837,68 @@ export class PlanningTabComponent implements OnInit {
     return warning ?? '';
   });
 
+  /**
+   * Set when the current answer came from `lookUpGeneratedSlug`, the lookup keyed on the slug the
+   * planner's brief will be saved under (#5492); `readAt` is the refresh token it was read under.
+   * Cleared by every other answer `applySavedBrief` records.
+   *
+   * Only the URL lookup reads it: an answer of its own still in flight when Generate was pressed (a
+   * year guess, a `none`) and read under the same token is older than this one, and must not replace
+   * or clear it.
+   */
+  private readonly generatedSlugOffer = signal<{ readAt: number } | null>(null);
+
+  /**
+   * The slug the current found or unreadable answer is stored under, whichever lookup found it; null
+   * for a miss or a failed lookup. An unreadable answer carries no brief to read the slug from, so it
+   * is recorded with the answer (see `applySavedBrief`).
+   */
+  private readonly savedBriefSlug = signal<string | null>(null);
+
+  /** `savedBriefId` as a signal, so the ownership check below re-runs when it changes. */
+  private readonly savedBriefIdSignal = signal<string | null>(null);
+
+  /**
+   * Whether the stored brief is on the slug the planner's brief will be saved under and is not this
+   * session's (#5492): the brief the parent's save would refuse to overwrite. Whichever lookup found
+   * it, the URL lookup's year guess included.
+   *
+   * Ownership matters as much as the slug. After a Proceed the parent bumps the refresh token, the
+   * URL lookup runs again and can find the very brief just saved, which the parent owns and updates
+   * freely; that one blocks nothing.
+   */
+  private readonly storedBriefBlocksSave = computed(() => {
+    const slug = this.eventDetails()?.slug ?? '';
+    const storedSlug = this.savedBriefSlug();
+    if (slug === '' || storedSlug !== slug) {
+      return false;
+    }
+    const briefId = this.savedBriefIdSignal();
+    return briefId === null || !this.ownedBriefIds().has(briefId);
+  });
+
+  /** The review step's "can't be saved over it" offer: a found brief that blocks the save. */
+  protected readonly savedBriefBlocksSave = computed(() => this.savedBrief() !== null && this.storedBriefBlocksSave());
+
+  /** The review step's unreadable-brief warning: an unreadable brief that blocks the save. */
+  protected readonly savedBriefWarningBlocksSave = computed(
+    () => this.savedBrief() === null && this.savedBriefWarning() !== null && this.storedBriefBlocksSave()
+  );
+  /**
+   * The review step's announcement: what its banner says, no more and no less, and nothing before
+   * the review step (#5551). With a brief to offer, the banner shows the offer, says the generated
+   * brief can't be saved over it when that blocks the save (`savedBriefBlocksSave`), and shows any
+   * warning. With none, it shows the warning only when the unreadable brief blocks the save
+   * (`savedBriefWarningBlocksSave`), so one stored under another edition is not announced either.
+   */
+  protected readonly reviewSavedBriefAnnouncement = computed(() => {
+    // Silent off the review step, where its region stays mounted (see the template), and while editing a saved brief.
+    if (this.step() !== 'review' || this.editingExistingBrief()) return '';
+    if (this.savedBrief() === null) return this.savedBriefWarningBlocksSave() ? (this.savedBriefWarning() ?? '') : '';
+    const announcement = this.savedBriefAnnouncement();
+    return this.savedBriefBlocksSave() ? `${announcement} The generated brief can't be saved over it as it is.` : announcement;
+  });
+
   /** The id of the brief `savedBrief` holds. Kept in step with it; see `applySavedBrief`. */
   private savedBriefId: string | null = null;
 
@@ -669,6 +930,13 @@ export class PlanningTabComponent implements OnInit {
    * very first lookup is correctly NOT newer than a record the parent wrote before bumping.
    */
   private savedBriefReadAt = 0;
+
+  /**
+   * The previous issues a SAVED newsletter brief was styled on, held until the brand's issues are
+   * loaded so the same ones can be ticked (`applySavedNewsletterReferences`). Null when no saved
+   * newsletter brief is on offer.
+   */
+  private savedNewsletterReferenceIds: readonly string[] | null = null;
 
   /**
    * The brief `editingExistingBrief` opened, kept whole so Proceed can carry what this planner does
@@ -756,6 +1024,16 @@ export class PlanningTabComponent implements OnInit {
     if (this.isSurvey()) {
       return (this.sourceTextValue() ?? '').trim() !== '' && !this.sourceTextTooLong();
     }
+    // A newsletter is named by its brand and issue and written from the notes alone.
+    if (this.isNewsletter()) {
+      return (
+        this.newsletterSlug() !== '' &&
+        (this.sourceTextValue() ?? '').trim() !== '' &&
+        !this.sourceTextTooLong() &&
+        this.newsletterReferencesState() !== 'loading' &&
+        !this.newsletterReferencesStale()
+      );
+    }
     return this.isEmailLike() || this.selectedPlatforms().size > 0;
   });
   protected readonly isGenerating = computed(() => this.step() === 'generating');
@@ -769,6 +1047,8 @@ export class PlanningTabComponent implements OnInit {
 
   // === Private State ===
   private briefSubscription: Subscription | null = null;
+  /** The suggestions read in flight, cancelled when a newer one starts or the brand or foundation changes. */
+  private suggestionsRequest: Subscription | null = null;
 
   /**
    * The active foundation slug, coalesced to `''` when there is no context.
@@ -855,6 +1135,101 @@ export class PlanningTabComponent implements OnInit {
     });
     this.urlInput$.pipe(debounceTime(500), takeUntilDestroyed(this.destroyRef)).subscribe((eventName) => this.lookupHubSpot(eventName));
 
+    // The brand dropdown's rows, loaded when the newsletter surface is shown for a project.
+    combineLatest([this.deliveryType$, this.activeFoundationSlug$])
+      .pipe(
+        filter(([delivery, project]) => delivery === 'newsletter' && project !== '' && isPlatformBrowser(this.platformId)),
+        map(([, project]) => project),
+        distinctUntilChanged(),
+        switchMap((project) => {
+          this.newsletterBrandsState.set('loading');
+          return this.campaignService.getAudienceNewsletterBrands(project).pipe(
+            map((brands) => {
+              this.newsletterBrandsState.set('loaded');
+              return brands;
+            }),
+            catchError(() => {
+              this.newsletterBrandsState.set('failed');
+              return of<AudienceNewsletterBrand[]>([]);
+            })
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((brands) => this.newsletterBrands.set(brands));
+
+    // The newsletter surface has no link: the url control is disabled there, so the form's validity
+    // does not wait on a field the surface never shows, and enabled again on every other surface.
+    this.deliveryType$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((delivery) => {
+      const url = this.briefForm.controls.url;
+      if (delivery === 'newsletter') {
+        url.disable();
+      } else if (url.disabled) {
+        url.enable();
+      }
+    });
+    // Brand and issue are the newsletter brief's identity, so each edit re-runs the saved-brief lookup.
+    merge(this.briefForm.controls.newsletterBrand.valueChanges, this.briefForm.controls.newsletterIssue.valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.isNewsletter()) {
+          this.refreshBriefLookup('');
+        }
+      });
+    // The brand's previous issues, re-read when the brand settles. A failed read leaves the issue
+    // plannable from the notes alone; it never blocks Generate.
+    //
+    // Keyed on the foundation and the surface as well as the brand. Issue ids belong to one
+    // foundation's HubSpot portal, so a foundation switch with the brand still typed must drop the
+    // previous foundation's issues and read again: left in place, their ids went into the next
+    // brief as `referenceEmailIds` and Implement tried to clone an email from the other portal.
+    combineLatest([
+      this.briefForm.controls.newsletterBrand.valueChanges.pipe(
+        debounceTime(500),
+        map((brand) => (brand ?? '').trim()),
+        distinctUntilChanged()
+      ),
+      this.activeFoundationSlug$,
+      this.deliveryType$.pipe(map((delivery) => delivery === 'newsletter')),
+    ])
+      .pipe(
+        distinctUntilChanged((a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]),
+        switchMap(([brand, project, isNewsletter]) => {
+          this.excludedReferenceIds.set(new Set<string>());
+          // Cleared before the read, not when it answers: until then the ticked ids are the
+          // previous key's, and Generate would send them.
+          this.newsletterReferences.set([]);
+          this.newsletterReferencesBrand.set(brand);
+          // The previous brand's suggestions, and any read of them still in flight, go too.
+          this.suggestionsRequest?.unsubscribe();
+          this.suggestionsRequest = null;
+          this.suggestions.set([]);
+          this.suggestionsState.set('idle');
+          if (!isNewsletter || brand === '' || project === '' || !isPlatformBrowser(this.platformId)) {
+            this.newsletterReferencesState.set('idle');
+            return of<AudienceLastSentEmail[]>([]);
+          }
+          this.newsletterReferencesState.set('loading');
+          return this.campaignService.getAudienceBrandNewsletters(project, brand, CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT).pipe(
+            map((emails) => {
+              this.newsletterReferencesState.set('loaded');
+              return emails;
+            }),
+            catchError(() => {
+              this.newsletterReferencesState.set('failed');
+              return of<AudienceLastSentEmail[]>([]);
+            })
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((emails) => {
+        this.newsletterReferences.set(emails);
+        this.prefillSuggestionSources(emails);
+        // A saved brief for this issue may have arrived first: tick the issues it was styled on.
+        this.applySavedNewsletterReferences();
+      });
+
     // An observable of the input rather than an effect: opening the editor writes a dozen signals,
     // and it must happen once per request, not whenever something it reads changes.
     this.editRequest$
@@ -918,14 +1293,11 @@ export class PlanningTabComponent implements OnInit {
         // Taken from the REQUEST rather than read at response time, so an answer dispatched
         // before a parent-side write cannot claim to post-date it.
         switchMap(([slug, project, delivery, stage, token]) =>
-          this.campaignService.loadBrief(slug, project, delivery, stage).pipe(
-            map((result) => ({ slug, project, delivery, stage, token, result })),
-            catchError(() => of({ slug, project, delivery, stage, token, result: null }))
-          )
+          this.findSavedBrief(slug, project, delivery, stage).pipe(map((hit) => ({ slug, project, delivery, stage, token, hit })))
         ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ slug, project, delivery, stage, token, result }) => {
+      .subscribe(({ slug, project, delivery, stage, token, hit }) => {
         // `delivery` joins the staleness check for the same reason `slug` and `project` are in it:
         // `switchMap` cancels the previous REQUEST, but a response already in flight when the user
         // flips Paid <-> Email still arrives, and it answers a question about the other surface.
@@ -934,7 +1306,15 @@ export class PlanningTabComponent implements OnInit {
         if (slug !== this.currentSlug || project !== this.activeFoundationSlug() || delivery !== this.deliveryType() || stage !== this.emailStage()) {
           return;
         }
-        this.applySavedBrief(result, token);
+        // A lookup on the save key has answered under this same refresh token, so this answer (still
+        // in flight when Generate was pressed) is the older guess about the same event and must not
+        // replace or clear it (#5492). A later parent write bumps the token, and the re-lookup then
+        // applies as usual.
+        const generatedOffer = this.generatedSlugOffer();
+        if (generatedOffer !== null && generatedOffer.readAt === token) {
+          return;
+        }
+        this.applySavedBrief(hit.result, token, hit.matchedSlug);
       });
 
     // Clear the offer the MOMENT the foundation changes, not when the re-lookup answers. Between
@@ -955,6 +1335,9 @@ export class PlanningTabComponent implements OnInit {
       // still valid but the portal answering it is not.
       this.reset();
       this.savedBrief.set(null);
+      this.generatedSlugOffer.set(null);
+      this.savedBriefSlug.set(null);
+      this.savedBriefIdSignal.set(null);
       this.savedBriefId = null;
       this.savedBriefEtag = null;
       this.savedBriefApproved = false;
@@ -1054,6 +1437,9 @@ export class PlanningTabComponent implements OnInit {
         // key that row belongs to the stage that was selected when it was looked up. So it is
         // cleared here, after the reset that preserves it.
         this.savedBrief.set(null);
+        this.generatedSlugOffer.set(null);
+        this.savedBriefSlug.set(null);
+        this.savedBriefIdSignal.set(null);
         this.savedBriefId = null;
         this.savedBriefEtag = null;
         this.savedBriefApproved = false;
@@ -1156,6 +1542,79 @@ export class PlanningTabComponent implements OnInit {
     return Array.isArray(value) ? value.filter((v) => v != null) : null;
   }
 
+  /** Read the pages for offers and news the issue could carry. Read-only; nothing is added until the operator clicks. */
+  protected onFindSuggestions(): void {
+    const brand = (this.newsletterBrandValue() ?? '').trim();
+    const project = this.activeFoundationSlug();
+    const urls = this.suggestionsForm.controls.sources.value
+      .split(/[\s,]+/)
+      .map((url) => url.trim())
+      .filter((url) => /^https?:\/\//i.test(url))
+      .slice(0, CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS);
+    if (brand === '' || project === '') {
+      return;
+    }
+    if (urls.length === 0) {
+      this.suggestionsState.set('failed');
+      this.suggestionsError.set('Enter at least one page link, starting with https://.');
+      return;
+    }
+    this.rememberSuggestionSources(brand, urls.join(', '));
+    this.suggestionsState.set('loading');
+    this.suggestionsError.set('');
+    // One read at a time, and only its own brand's: an answer that lands after the operator moved
+    // to another brand or foundation would put unrelated offers in front of the new notes.
+    this.suggestionsRequest?.unsubscribe();
+    const isCurrent = (): boolean => (this.newsletterBrandValue() ?? '').trim() === brand && this.activeFoundationSlug() === project;
+    this.suggestionsRequest = this.campaignService
+      .suggestNewsletterItems(project, { urls, brand })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (!isCurrent()) {
+            return;
+          }
+          this.suggestions.set(result.items);
+          this.suggestionsFailedUrls.set(result.failedUrls);
+          this.suggestionsState.set('loaded');
+        },
+        error: (error: unknown) => {
+          console.error('Failed to read newsletter suggestions:', error);
+          if (!isCurrent()) {
+            return;
+          }
+          this.suggestions.set([]);
+          this.suggestionsState.set('failed');
+          this.suggestionsError.set('The pages could not be read. Check the links and try again.');
+        },
+      });
+  }
+
+  /** Append one suggestion to the notes as a single line, with its link, for the operator to edit. */
+  protected onAddSuggestion(item: CampaignNewsletterSuggestion): void {
+    if (this.addedSuggestionUrls().has(item.url)) {
+      return;
+    }
+    const until = item.deadline ? ` (until ${item.deadline})` : '';
+    const detail = item.detail ? ` — ${item.detail}` : '';
+    const line = `${item.title}${detail}${until}: ${item.url}`;
+    const current = (this.briefForm.controls.sourceText.value ?? '').replace(/\s+$/, '');
+    this.briefForm.controls.sourceText.setValue(current === '' ? line : `${current}\n${line}`);
+    this.briefForm.controls.sourceText.markAsDirty();
+    this.addedSuggestionUrls.set(new Set([...this.addedSuggestionUrls(), item.url]));
+  }
+
+  /** Tick or untick one previous issue as a content reference. */
+  protected onToggleNewsletterReference(emailId: string): void {
+    const next = new Set(this.excludedReferenceIds());
+    if (next.has(emailId)) {
+      next.delete(emailId);
+    } else {
+      next.add(emailId);
+    }
+    this.excludedReferenceIds.set(next);
+  }
+
   protected onUrlInput(): void {
     const url = this.briefForm.controls.url.value.trim();
     const eventName = this.extractEventName(url);
@@ -1167,20 +1626,20 @@ export class PlanningTabComponent implements OnInit {
     //
     // This derivation is NOT identical to the write path's. `deriveEventSlug` reads
     // `brief.eventDetails.slug`, which the generator produced from the scraped event page,
-    // while this reads the pasted URL's last path segment. They agree whenever the scraper
-    // echoes the segment, which is the ordinary case — but a normalized slug (different case,
-    // stripped punctuation, a redirect to a canonical path) makes the lookup MISS a brief that
-    // exists, and the user is offered nothing rather than a restore.
+    // while this reads the pasted URL's last path segment. They agree whenever the generator
+    // echoes the segment, which is the ordinary case, but it often adds the event's year
+    // (the KubeCon Europe page is stored as `kubecon-cloudnativecon-europe-2027`), and then the
+    // bare lookup misses a brief that exists (#5492).
     //
-    // A miss is NOT merely a wasted regeneration, and an earlier version of this comment was
-    // wrong to say so. `saveBrief` runs its own `findBrief` keyed on the GENERATED slug, so
-    // after the user regenerates, the save finds the row this lookup missed and PUTs over it —
-    // the saved edits are gone and Restore was never offered. The two paths agreeing matters
-    // for durability, not just for convenience.
+    // Two things close most of that gap without changing the key. `findSavedBrief` retries a
+    // miss with the year-suffixed slugs, and `lookUpGeneratedSlug` looks the generated slug up
+    // once generation finishes, so the offer appears on the review step at the latest. The key
+    // stays the generated slug on purpose: a URL reused every year would otherwise put each
+    // edition on last year's row, campaigns included.
     //
-    // Not closed here because the fix is not local: the read would have to key off the
-    // generated brief, which does not exist until after generation and so cannot serve the
-    // pre-generation offer this feature is for. Tracked as LFXV2-3200.
+    // A miss no longer loses work either way. The save runs its own `findBrief` on the generated
+    // slug and REFUSES a brief this page does not own (LFXV2-3200); it does not save over it. On
+    // the paid planner the refusal offers Open to edit and Replace saved brief (#4983).
     //
     // Cleared only when the slug changes AND a lookup will follow to replace what was cleared.
     //
@@ -1533,6 +1992,15 @@ export class PlanningTabComponent implements OnInit {
       // Survey only. Sent trimmed and omitted elsewhere, so the paid and email requests stay
       // byte-identical to what they were before this surface existed.
       ...(this.isSurvey() ? { sourceText: (this.briefForm.controls.sourceText.value ?? '').trim() } : {}),
+      // Newsletter only: the issue's identity, its notes, and the previous issues it is styled on.
+      ...(this.isNewsletter()
+        ? {
+            sourceText: (this.briefForm.controls.sourceText.value ?? '').trim(),
+            newsletterBrand: this.briefForm.controls.newsletterBrand.value.trim(),
+            newsletterIssue: this.briefForm.controls.newsletterIssue.value.trim(),
+            referenceEmailIds: this.selectedReferenceIds(),
+          }
+        : {}),
       // Still omitted for email — `[]` would claim the user deselected every channel rather than
       // that ad channels do not apply here. With `deliveryType` above, the server no longer has
       // to infer anything from its absence.
@@ -1571,6 +2039,9 @@ export class PlanningTabComponent implements OnInit {
           if (!this.generateIsCurrent(generation)) return;
           if (this.step() === 'generating') {
             this.step.set('review');
+            // A stream that ended without `done` reaches the review step here instead, and needs the
+            // same check `done` makes; `lookUpGeneratedSlug` skips a slug already offered.
+            this.lookUpGeneratedSlug();
           }
         },
       });
@@ -1579,6 +2050,11 @@ export class PlanningTabComponent implements OnInit {
   protected onProceedToImplementation(): void {
     if (this.isEditing()) {
       this.saveEdits();
+      // Refused (a changed Registration URL that is not a full https:// address): the editor stays
+      // open with its error, and the handoff stops, as the email editor's refusal stops it below.
+      if (this.isEditing()) {
+        return;
+      }
     }
     // Same reason as the paid flush above: the emitted `eventDetails` is what generation is told
     // to use verbatim, so an editor still open here would send the UNCORRECTED scrape while the
@@ -1624,7 +2100,6 @@ export class PlanningTabComponent implements OnInit {
       negativeKeywords: this.negativeKeywords().length > 0 ? this.negativeKeywords() : undefined,
       hsUtm: this.hsUtm(),
       totalBudget: budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : null,
-      driveFolderUrl: this.briefForm.controls.driveFolderUrl.value.trim(),
       campaignGoal: (this.briefForm.controls.campaignGoal.value as CampaignGoal) || null,
       selectedPlatforms: [...this.selectedPlatforms()],
       linkedInCopy: this.getLinkedInCopy(),
@@ -1791,10 +2266,27 @@ export class PlanningTabComponent implements OnInit {
     this.editDisplayBusinessName.set((display?.['business_name'] as string) ?? '');
     this.editDisplayCta.set((display?.['call_to_action'] as string) ?? '');
     this.editKeywords.set(this.keywords().map((kw) => ({ ...kw })));
+    this.paidEditForm.setValue({ registrationUrl: this.eventDetails()?.registrationUrl ?? '' });
+    this.paidEditError.set('');
     this.isEditing.set(true);
   }
 
   protected saveEdits(): void {
+    // Judged first, so a refusal leaves every edit unapplied and the editor open with its message.
+    const details = this.eventDetails();
+    const editedUrl = (this.paidEditForm.controls.registrationUrl.value ?? '').trim();
+    // `?? ''`: an older or partial brief carries no `registrationUrl`, as `enterEditMode` allows.
+    const urlChanged = details !== null && editedUrl !== (details.registrationUrl ?? '').trim();
+    if (urlChanged && !isHttpsRegistrationUrl(editedUrl)) {
+      this.paidEditError.set('Enter the full registration link, starting with https://.');
+      this.revealPaidEditError();
+      return;
+    }
+    this.paidEditError.set('');
+    if (urlChanged) {
+      this.eventDetails.set({ ...details, registrationUrl: editedUrl });
+    }
+
     const copy = { ...(this.structuredCopy() ?? {}) };
     const search = { ...((this.getSearchCopy() as Record<string, unknown>) ?? {}) };
     const display = { ...((this.getDisplayCopy() as Record<string, unknown>) ?? {}) };
@@ -1829,6 +2321,7 @@ export class PlanningTabComponent implements OnInit {
   }
 
   protected cancelEdit(): void {
+    this.paidEditError.set('');
     this.isEditing.set(false);
   }
 
@@ -1936,6 +2429,46 @@ export class PlanningTabComponent implements OnInit {
           this.isRefineStreaming.set(false);
         },
       });
+  }
+
+  /**
+   * Pre-fill the pages to check: what this viewer last checked for the brand, else the site the
+   * brand's newest issue links to. Never over what the operator has typed.
+   */
+  private prefillSuggestionSources(emails: AudienceLastSentEmail[]): void {
+    const control = this.suggestionsForm.controls.sources;
+    this.suggestions.set([]);
+    this.suggestionsState.set('idle');
+    this.addedSuggestionUrls.set(new Set<string>());
+    if (control.dirty) {
+      return;
+    }
+    const brand = (this.newsletterBrandValue() ?? '').trim();
+    const remembered = this.readSuggestionSources(brand);
+    control.setValue(remembered || (emails[0]?.sourceUrl ?? ''));
+  }
+
+  /** Per-viewer convenience only: storage may be blocked, and the panel works without it. */
+  private readSuggestionSources(brand: string): string {
+    if (!isPlatformBrowser(this.platformId) || brand === '') {
+      return '';
+    }
+    try {
+      return window.localStorage.getItem(CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX + brand.toLowerCase()) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  private rememberSuggestionSources(brand: string, value: string): void {
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX + brand.toLowerCase(), value);
+    } catch {
+      // Storage blocked or full: the pages are simply not remembered.
+    }
   }
 
   private handleRefineSSEEvent(event: SSEEvent<CampaignSSEEventType>, feedback: string): void {
@@ -2089,7 +2622,6 @@ export class PlanningTabComponent implements OnInit {
       // without one instead of gaining 'conversions' nobody chose.
       campaignGoal: brief.campaignGoal ?? '',
       totalBudget: brief.totalBudget === null ? '' : String(brief.totalBudget),
-      driveFolderUrl: brief.driveFolderUrl,
     });
     this.briefForm.controls.url.disable();
     this.isRefining.set(false);
@@ -2113,7 +2645,11 @@ export class PlanningTabComponent implements OnInit {
   private leaveExistingBrief(): void {
     this.editBase = null;
     this.editingExistingBrief.set(false);
-    this.briefForm.controls.url.enable();
+    // Not on the newsletter surface: it has no link field, and an enabled (required, empty) url
+    // control left Generate disabled after a failed generation or New Brief.
+    if (!this.isNewsletter()) {
+      this.briefForm.controls.url.enable();
+    }
   }
 
   /**
@@ -2121,7 +2657,7 @@ export class PlanningTabComponent implements OnInit {
    * fields applied over it.
    *
    * The event comes from the STORED brief, whatever the planner holds, because the row is keyed on its
-   * slug (see `editingExistingBrief`). The extension lists fall back to the stored ones, because
+   * slug (see `editingExistingBrief`); only its Registration URL is taken from the planner (#5490). The extension lists fall back to the stored ones, because
    * Proceed reports an empty list as absent and this planner has no editor that could have emptied
    * them. LinkedIn copy falls back the same way when no variant could be rebuilt from the copy.
    */
@@ -2133,7 +2669,10 @@ export class PlanningTabComponent implements OnInit {
     return {
       ...base,
       ...built,
-      eventDetails: base.eventDetails,
+      // The stored event, with the one field the editor may change: the Registration URL (#5490). It
+      // is not part of the row's key — `deriveEventSlug` reads `eventDetails.slug` — so changing it
+      // leaves the brief on its event.
+      eventDetails: { ...base.eventDetails, registrationUrl: built.eventDetails.registrationUrl },
       googleCallouts: built.googleCallouts ?? base.googleCallouts,
       googleSitelinks: built.googleSitelinks ?? base.googleSitelinks,
       negativeKeywords: built.negativeKeywords ?? base.negativeKeywords,
@@ -2167,9 +2706,15 @@ export class PlanningTabComponent implements OnInit {
    * Record what the brief lookup found.
    *
    * `null` is the transport failure `catchError` mapped — distinct from every `status` the
-   * server can report, and the only one that means "we do not know".
+   * server can report, and the only one that means "we do not know". `matchedSlug` is the slug the
+   * answer was looked up under, recorded for a found or unreadable brief (#5492).
    */
-  private applySavedBrief(result: CampaignBriefLoadResult | null, readAt: number): void {
+  private applySavedBrief(result: CampaignBriefLoadResult | null, readAt: number, matchedSlug: string): void {
+    // Every answer is from the URL lookup unless `lookUpGeneratedSlug` marks it again after this call.
+    this.generatedSlugOffer.set(null);
+    const stored = result !== null && (result.status === 'loaded' || result.status === 'unreadable');
+    this.savedBriefSlug.set(stored ? matchedSlug : null);
+    this.savedBriefIdSignal.set(stored ? (result?.briefId ?? null) : null);
     if (result === null) {
       this.savedBrief.set(null);
       this.savedBriefId = null;
@@ -2200,6 +2745,59 @@ export class PlanningTabComponent implements OnInit {
     this.savedBriefReadAt = readAt;
 
     this.savedBriefWarning.set(this.warningFor(result));
+    this.prefillFromSavedNewsletter(result.status === 'loaded' ? result.brief : null);
+  }
+
+  /**
+   * Fill the newsletter planner from the brief already saved for this brand and issue.
+   *
+   * The notes are the operator's own text for the issue, and coming back to a saved issue showed
+   * an empty notes box beside the offer to restore it, which reads as the notes having been lost
+   * and left no way to change one line and generate again short of retyping all of them. Only an
+   * untouched, empty box is filled: notes someone has started typing are theirs.
+   *
+   * The issues the saved brief was styled on are ticked as it had them. They are held until the
+   * brand's issues are loaded, because that read is the slow one and usually lands second.
+   */
+  private prefillFromSavedNewsletter(saved: CampaignBriefOutput | null): void {
+    this.savedNewsletterReferenceIds = null;
+    const wasFromSavedBrief = this.notesFromSavedBrief();
+    this.notesFromSavedBrief.set(false);
+    if (!this.isNewsletter() || saved === null) {
+      return;
+    }
+    const details = saved.eventDetails;
+    const notes = this.briefForm.controls.sourceText;
+    const savedNotes = (details?.sourceText ?? '').trim();
+    const current = (notes.value ?? '').trim();
+    if (savedNotes !== '' && notes.pristine && current === '') {
+      notes.setValue(savedNotes);
+      this.notesFromSavedBrief.set(true);
+    } else if (wasFromSavedBrief && savedNotes !== '' && notes.pristine && current === savedNotes) {
+      // The same saved issue read again: the box still holds that fill, untouched, so it is still
+      // the saved brief's. Dropping the flag here kept the notes on a later issue change (only a
+      // flagged fill is taken back) and hid where they came from.
+      this.notesFromSavedBrief.set(true);
+    }
+    const referenceIds = details?.referenceEmailIds ?? [];
+    if (referenceIds.length > 0) {
+      this.savedNewsletterReferenceIds = referenceIds;
+      this.applySavedNewsletterReferences();
+    }
+  }
+
+  /**
+   * Tick the previous issues the saved brief was styled on, once both are known. When none of them
+   * is among the brand's loaded issues (they have all aged out of the list), every loaded issue
+   * stays ticked rather than none.
+   */
+  private applySavedNewsletterReferences(): void {
+    const saved = this.savedNewsletterReferenceIds;
+    const loaded = this.newsletterReferences();
+    if (saved === null || !loaded.some((email) => saved.includes(email.emailId))) {
+      return;
+    }
+    this.excludedReferenceIds.set(new Set(loaded.filter((email) => !saved.includes(email.emailId)).map((email) => email.emailId)));
   }
 
   /**
@@ -2255,14 +2853,122 @@ export class PlanningTabComponent implements OnInit {
       if (slug !== this.currentSlug) {
         this.currentSlug = slug;
         this.savedBrief.set(null);
+        this.generatedSlugOffer.set(null);
+        this.savedBriefSlug.set(null);
+        this.savedBriefIdSignal.set(null);
         this.savedBriefId = null;
         this.savedBriefEtag = null;
         this.savedBriefApproved = false;
         this.savedBriefReadAt = 0;
         this.savedBriefWarning.set(null);
+        this.clearSavedNewsletterPrefill();
       }
       this.slugInput$.next(slug);
     }
+  }
+
+  /**
+   * Take back what was filled from a saved newsletter brief once the planner is about another
+   * issue. Notes that are still exactly the prefill would otherwise ride along to an issue they
+   * were never written for; notes the operator has edited are theirs and stay.
+   */
+  private clearSavedNewsletterPrefill(): void {
+    if (this.savedNewsletterReferenceIds !== null) {
+      this.excludedReferenceIds.set(new Set<string>());
+    }
+    this.savedNewsletterReferenceIds = null;
+    const notes = this.briefForm.controls.sourceText;
+    if (this.notesFromSavedBrief() && notes.pristine) {
+      notes.setValue('');
+    }
+    this.notesFromSavedBrief.set(false);
+  }
+
+  /**
+   * The stored brief for `slug`, or for the first year-suffixed variant of it that has one (#5492).
+   *
+   * A brief is saved under the generator's `eventDetails.slug`, which often adds the event's year
+   * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
+   * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
+   * found, unreadable or failed answer is the answer. A survey is skipped, since its slug is not a
+   * URL segment and the generator does not write it.
+   *
+   * `null` is a transport failure, as the subscription that applies this expects.
+   */
+  private findSavedBrief(slug: string, project: string, delivery: CampaignDeliveryType, stage: CampaignSendStage | ''): Observable<CampaignBriefLookupHit> {
+    const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
+      this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
+        map((result): CampaignBriefLookupHit => ({ result, matchedSlug: candidate })),
+        catchError(() => of({ result: null, matchedSlug: candidate }))
+      );
+    // Nor a newsletter: its slug already names the issue.
+    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, new Date().getFullYear());
+    return candidates.reduce(
+      (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
+      lookup(slug)
+    );
+  }
+
+  /**
+   * After a generation finishes, look for a brief stored under the slug the generator wrote, when
+   * that differs from the one the URL lookup used (#5492).
+   *
+   * The save is keyed on the generated slug, so a brief the URL lookup could not find is still
+   * found here, and offered on the review step before the user proceeds rather than only surfacing
+   * as the save's refusal. It runs even when the URL lookup already offered a brief under a
+   * DIFFERENT slug, since that one is not the brief the save collides with; a brief found here
+   * takes its place, being the one Proceed would be refused over. Skipped when the offer is
+   * already for the generated slug, in existing-brief mode, and for a survey (see `findSavedBrief`).
+   *
+   * Only a found or unreadable brief is applied. A miss or a failed request leaves the page as it
+   * is: the save runs its own lookup on this slug and refuses an unowned brief either way, so a
+   * warning here would add nothing.
+   */
+  private lookUpGeneratedSlug(): void {
+    const generatedSlug = this.eventDetails()?.slug ?? '';
+    const urlSlug = this.currentSlug;
+    if (
+      this.isSurvey() ||
+      this.isNewsletter() ||
+      generatedSlug.trim() === '' ||
+      generatedSlug === urlSlug ||
+      this.offerIsFor(generatedSlug) ||
+      this.editingExistingBrief()
+    ) {
+      return;
+    }
+    const project = this.activeFoundationSlug();
+    const delivery = this.deliveryType();
+    const stage = this.emailStage();
+    const token = this.savedBriefRefreshToken();
+    const generation = this.generateGeneration;
+    this.campaignService
+      .loadBrief(generatedSlug, project, delivery, stage)
+      .pipe(
+        catchError(() => of(null)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((result) => {
+        // Dropped once the page has moved on (a new generation, another event, foundation or send),
+        // or once an offer for this same slug has gone up in the meantime.
+        const moved =
+          this.offerIsFor(generatedSlug) ||
+          generation !== this.generateGeneration ||
+          urlSlug !== this.currentSlug ||
+          project !== this.activeFoundationSlug() ||
+          delivery !== this.deliveryType() ||
+          stage !== this.emailStage();
+        if (moved || result === null || result.status === 'none') {
+          return;
+        }
+        this.applySavedBrief(result, token, generatedSlug);
+        this.generatedSlugOffer.set({ readAt: token });
+      });
+  }
+
+  /** Whether the brief on offer is the one stored under `slug` (the stored slug is the row's key). */
+  private offerIsFor(slug: string): boolean {
+    return this.savedBrief()?.eventDetails.slug === slug;
   }
 
   private extractEventName(url: string): string {
@@ -2281,6 +2987,10 @@ export class PlanningTabComponent implements OnInit {
    * function, so the guard cannot compare a different derivation than the lookup made.
    */
   private slugForLookup(url: string): string {
+    // A newsletter issue is keyed on brand and issue, the derivation the BFF writes it under.
+    if (this.isNewsletter()) {
+      return this.newsletterSlug();
+    }
     if (!this.isSurvey()) {
       return this.extractSlug(url);
     }
@@ -2883,8 +3593,14 @@ export class PlanningTabComponent implements OnInit {
         break;
       case 'done':
         this.step.set('review');
+        this.lookUpGeneratedSlug();
         break;
     }
+  }
+
+  /** Bring the Registration URL refusal into view once it renders: Save & Proceed sits below the long copy editor. */
+  private revealPaidEditError(): void {
+    afterNextRender(() => this.paidEditErrorMessage()?.nativeElement.scrollIntoView({ block: 'center' }), { injector: this.injector });
   }
 
   private safeNumber(value: unknown): number {

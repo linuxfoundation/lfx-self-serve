@@ -42,13 +42,14 @@ describe('ProgramDetailComponent', () => {
       slug: 'example-program',
       name: 'Example Program',
       projectName: 'Example Foundation',
-      status: 'open',
+      status: 'accepting',
       stats: { mentors: 2, mentees: 1, graduated: 0 },
       createdOn: '2026-05-01',
       updatedOn: '2026-07-02',
     },
     tabCounts: { currentMentees: 2, pastMentees: null, mentors: 0, terms: 1 },
     terms: [{ id: 'trm_fall26', name: 'Fall 2026', status: 'open' }],
+    submitter: { name: 'Jane Doe', email: 'jane.doe@example.org', avatarUrl: null },
   });
 
   const menteesPage = (): MentorshipAdminMenteesResponse => ({

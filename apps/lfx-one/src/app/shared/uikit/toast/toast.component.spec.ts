@@ -81,6 +81,16 @@ describe('UiToastComponent', () => {
     expect(toast().classList).toContain('shadow-modal');
   });
 
+  it.each([
+    ['default', ['min-h-[56px]', 'gap-[12px]', 'pl-[16px]', 'pr-[12px]'], ['gap-[10px]']],
+    ['error', ['min-h-[56px]', 'gap-[12px]', 'pl-[16px]', 'pr-[12px]'], ['gap-[10px]']],
+    ['dark', ['gap-[10px]', 'pl-[14px]', 'pr-[16px]'], ['min-h-[56px]', 'gap-[12px]']],
+  ] as const)('gives the %s variant its box spacing', async (variant, present, absent) => {
+    await setup((instance) => instance.variant.set(variant));
+    expect(Array.from(toast().classList)).toEqual(expect.arrayContaining([...present, 'py-[12px]']));
+    absent.forEach((cls) => expect(toast().classList).not.toContain(cls));
+  });
+
   it('hugs its content up to the 420px library width, then wraps', async () => {
     await setup();
     expect(toast().classList).toContain('w-fit');
@@ -109,6 +119,25 @@ describe('UiToastComponent', () => {
       await setup((instance) => instance.description.set('Second line.'));
       expect(toast().querySelector('[data-testid="ui-toast-icon"]')).toBeNull();
       expect(toast().querySelector('[data-testid="ui-toast-description"]')?.className).toBe('block copy-13');
+    });
+
+    it('draws its actions as small filled buttons with hover, pressed and focus states, 16px off the text', async () => {
+      await setup((instance) => {
+        instance.variant.set('dark');
+        instance.actions.set([{ label: 'View meeting', run: vi.fn() }]);
+      });
+      const action = toast().querySelector('[data-testid="ui-toast-action"]') as HTMLElement;
+      expect(Array.from(action.classList)).toEqual(
+        expect.arrayContaining([
+          'h-ui-xsmall',
+          'bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)]',
+          'hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)]',
+          'active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)]',
+          'text-ui-background-100',
+          'focus-visible:shadow-ui-accent-400',
+        ])
+      );
+      expect(toast().querySelector('[data-testid="ui-toast-actions"]')?.classList).toContain('ml-[16px]');
     });
 
     it('dismisses itself after 3 seconds', async () => {

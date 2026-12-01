@@ -128,4 +128,129 @@ describe('CommitteeService detail cache aliases', () => {
 
     expect(http.get).toHaveBeenCalledTimes(2);
   });
+
+  it('sends strict-writer reads to the network without reading or replacing a cached entry (#5731)', () => {
+    service.getCommitteeDetail(SLUG).subscribe();
+    service.getCommitteeDetail(SLUG, { strictWriter: true }).subscribe();
+    service.getCommitteeDetail(SLUG, { strictWriter: true }).subscribe();
+    service.getCommitteeDetail(SLUG).subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(3);
+    const strictParams = http.get.mock.calls[1][1]?.params as HttpParams;
+    expect(strictParams.get('strict_writer')).toBe('true');
+    expect(strictParams.has('auditor')).toBe(false);
+  });
+
+  it.each([undefined, { auditor: true }, { strictWriter: true }, { strictWriter: true, auditor: true }])(
+    'encodes the detail ID as one URL path segment with options %j',
+    (options) => {
+      service.getCommitteeDetail('group/with ?#%', options).subscribe();
+
+      expect(http.get.mock.calls[0][0]).toBe('/api/committees/group%2Fwith%20%3F%23%25');
+    }
+  );
+
+  it('does not cache a failed strict-writer read', () => {
+    http.get.mockReturnValueOnce(throwError(() => new Error('access check unavailable')));
+    service.getCommitteeDetail(UID, { strictWriter: true }).subscribe({ error: vi.fn() });
+    service.getCommitteeDetail(UID).subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
+    expect(http.get.mock.calls[1]).toEqual([`/api/committees/${UID}`]);
+  });
+});
+
+describe('CommitteeService.bulkCreateCommitteeMembers', () => {
+  const UID = '7cad5a8d-19d0-41a4-81a6-043453daf9ee';
+  const members = [{ email: 'ada@example.com' }, { email: 'grace@example.com' }];
+  const result = { results: [], added: 0, skipped: 0, failed: 0 };
+
+  let service: CommitteeService;
+  let http: { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    http = { get: vi.fn(), post: vi.fn(() => of(result)) };
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('posts the rows to the bulk route without skip_notification by default', () => {
+    let received: unknown;
+    service.bulkCreateCommitteeMembers(UID, members).subscribe((value) => (received = value));
+
+    expect(http.post).toHaveBeenCalledWith(`/api/committees/${UID}/members/bulk`, { members }, { params: undefined });
+    expect(received).toBe(result);
+  });
+
+  it('encodes the committee ID as one URL path segment', () => {
+    service.bulkCreateCommitteeMembers('group/with ?#', members).subscribe();
+
+    expect(http.post).toHaveBeenCalledWith('/api/committees/group%2Fwith%20%3F%23/members/bulk', { members }, { params: undefined });
+  });
+
+  it('sets skip_notification when notifications are off', () => {
+    service.bulkCreateCommitteeMembers(UID, members, { skipNotification: true }).subscribe();
+
+    const params = http.post.mock.calls[0][2]?.params as HttpParams;
+    expect(params.get('skip_notification')).toBe('true');
+  });
+
+  it('evicts the cached committee detail after the write', () => {
+    http.get.mockReturnValue(of({ uid: UID } as Committee));
+    service.getCommitteeDetail(UID).subscribe();
+    service.bulkCreateCommitteeMembers(UID, members).subscribe();
+    service.getCommitteeDetail(UID).subscribe();
+
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CommitteeService.updateCommitteeDocument', () => {
+  let service: CommitteeService;
+  let patch: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    patch = vi.fn().mockReturnValue(of({ uid: 'doc-1', type: 'link', name: 'Renamed' }));
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch, delete: vi.fn() } }] });
+    service = TestBed.inject(CommitteeService);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('patches the document with the changes, naming its type in the query', () => {
+    let result: unknown = null;
+    service.updateCommitteeDocument('committee-1', 'doc-1', 'link', { name: 'Renamed' }).subscribe((doc) => (result = doc));
+
+    expect(patch).toHaveBeenCalledTimes(1);
+    const [url, body, options] = patch.mock.calls[0];
+    expect(url).toBe('/api/committees/committee-1/documents/doc-1');
+    expect(body).toEqual({ name: 'Renamed' });
+    expect((options.params as HttpParams).get('type')).toBe('link');
+    expect(result).toEqual({ uid: 'doc-1', type: 'link', name: 'Renamed' });
+  });
+
+  it('encodes the ids it puts in the path', () => {
+    service.updateCommitteeDocument('a/b', 'c d?e', 'file', { name: 'Renamed' }).subscribe();
+
+    expect(patch.mock.calls[0][0]).toBe('/api/committees/a%2Fb/documents/c%20d%3Fe');
+  });
+
+  it('sends a move to the root as a null folder', () => {
+    service.updateCommitteeDocument('committee-1', 'doc-1', 'file', { parent_uid: null }).subscribe();
+
+    expect(patch.mock.calls[0][1]).toEqual({ parent_uid: null });
+  });
+
+  it('passes a conflict from the BFF on to the caller', () => {
+    patch.mockReturnValue(throwError(() => ({ status: 409 })));
+    let error: unknown = null;
+
+    service.updateCommitteeDocument('committee-1', 'doc-1', 'folder', { name: 'Taken' }).subscribe({ error: (err) => (error = err) });
+
+    expect(error).toEqual({ status: 409 });
+  });
 });

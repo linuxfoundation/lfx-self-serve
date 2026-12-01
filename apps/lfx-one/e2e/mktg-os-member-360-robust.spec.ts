@@ -4,8 +4,9 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
-import { json, MEMBER_360_DOCUMENT_ID, openMember360, setupMember360 } from './helpers/member-360.helper';
+import { json, MEMBER_360_DOCUMENT_ID, member360Progress, openMember360, setupMember360, stubMember360Progress } from './helpers/member-360.helper';
 import { member360Revision } from './fixtures/mock-data/member-360.mock';
+import { MKTG_POLL_RETRYING_TEXT } from '@lfx-one/shared/constants';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.describe.configure({ timeout: 60000 });
@@ -52,6 +53,7 @@ for (const width of [1440, 1280, 390]) {
     if (!envelope) throw new Error('Member 360 fixture is missing');
     envelope.tabs.member_ranking[1].days_to_renewal = 120;
     envelope.tabs.member_ranking[1].annual_value = null;
+    envelope.tabs.member_ranking.forEach((row, index) => (row.rank = 193 + index));
     envelope.content_sha256 = createHash('sha256').update(JSON.stringify(envelope.tabs)).digest('hex');
     await page.route(`**/api/mktg-agents/documents/member-360/${MEMBER_360_DOCUMENT_ID}**`, (route) => json(route, view));
     await openMember360(page, `documents/member-360/${MEMBER_360_DOCUMENT_ID}`);
@@ -113,7 +115,20 @@ for (const width of [1440, 1280, 390]) {
       expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
       await expect(cell).not.toHaveCSS('text-overflow', 'ellipsis');
     }
-    await page.getByTestId('member-360-expand-1').click();
+    // A three-digit rank stays on one line inside its column: the cells' break-words once split it digit by digit.
+    for (const rank of await page.getByTestId('member-360-rank').all()) {
+      await expect(rank).toHaveText(/^\s*19\d\s*$/);
+      const fit = await rank.evaluate((element) => {
+        const cell = element.closest('td');
+        if (!cell) throw new Error('Rank cell is missing');
+        const box = element.getBoundingClientRect();
+        const cellBox = cell.getBoundingClientRect();
+        return { height: box.height, lineHeight: parseFloat(getComputedStyle(element).lineHeight), right: box.right, cellRight: cellBox.right };
+      });
+      expect(fit.height).toBeLessThan(fit.lineHeight * 1.5);
+      expect(fit.right).toBeLessThanOrEqual(fit.cellRight);
+    }
+    await page.getByTestId('member-360-expand-193').click();
     for (const heading of ['Gaps', 'Rationale', 'Evidence']) {
       const column = page.getByTestId('member-360-row-detail').getByText(heading, { exact: true });
       await column.scrollIntoViewIfNeeded();
@@ -155,6 +170,111 @@ for (const width of [1280, 390]) {
   });
 }
 
+// 390px holds the longest live heading on one line (#5467). Where a row is too narrow for it, the heading breaks before the count, never inside the
+// team name. Which narrow widths that is depends on the layout around the card (a desktop browser keeps the collapsed nav rail, a phone has none),
+// so only 390px pins the line count: every width checks that a heading takes one line when it fits its row and two when it does not.
+for (const width of [390, 360]) {
+  test(`at ${width}px a long team header keeps its name on one line and a free-text deadline wraps inside the Actions card`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await setupMember360(page, { stored: true }); // Includes suppressCookieBanner(page).
+    const view = member360Revision();
+    const envelope = view.member360;
+    if (!envelope) throw new Error('Member 360 fixture is missing');
+    const template = envelope.tabs.actions_by_team[0];
+    const spaced = 'when the board meets to approve the renewal plan for next year';
+    const unbroken = 'AfterTheBoardApprovesTheRenewalPlanForTheNextFinancialYear';
+    // The live shape that wrapped (#5467): the longest team name with a three-digit count. Deadlines are free text in the contract.
+    envelope.tabs.actions_by_team = [
+      { ...template, owner: 'Member Success', suggested_deadline: spaced },
+      { ...template, owner: 'Member Success', suggested_deadline: unbroken },
+      ...Array.from({ length: 200 }, () => ({ ...template, owner: 'Member Success' as const })),
+      { ...template, owner: 'Sales' },
+      { ...template, owner: 'Marketing' },
+    ];
+    envelope.content_sha256 = createHash('sha256').update(JSON.stringify(envelope.tabs)).digest('hex');
+    await page.route(`**/api/mktg-agents/documents/member-360/${MEMBER_360_DOCUMENT_ID}**`, (route) => json(route, view));
+    await openMember360(page, `documents/member-360/${MEMBER_360_DOCUMENT_ID}`);
+    const card = page.getByTestId('member-360-actions');
+    const team = page.getByTestId('member-360-team-member-success');
+    await expect(team.getByRole('heading')).toHaveText('Member Success · 202 actions');
+    // Free text sorts after every dated action, so it sits below the fold.
+    await team.getByTestId('member-360-show-all-member-success').click();
+    await expect(team.getByTestId('member-360-action-row')).toHaveCount(202);
+    const layout = await card.evaluate((element) => {
+      const lineCount = (target: Element) => Math.round(target.getBoundingClientRect().height / parseFloat(getComputedStyle(target).lineHeight));
+      const text = (target: Element) => target.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+      return {
+        headers: Array.from(element.querySelectorAll('h4'), (heading) => {
+          const box = heading.closest('[data-testid^="member-360-team-"]');
+          const copy = box?.querySelector('[data-testid^="member-360-copy-"]')?.getBoundingClientRect();
+          const name = heading.querySelector('[data-testid="member-360-team-name"]');
+          const count = name?.nextElementSibling;
+          const row = heading.parentElement;
+          if (!box || !copy || !name || !count || !row) throw new Error('Team box, heading row, team name, count or Copy list button is missing');
+          // An inline box has one rectangle per line it sits on.
+          const wrap = () => ({ lines: lineCount(heading), nameLines: name.getClientRects().length, countLines: count.getClientRects().length });
+          // The width the heading needs on one line: from the start of the name to the end of the count, in a hidden copy that cannot break.
+          const oneLine = heading.cloneNode(true) as HTMLElement;
+          oneLine.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap;';
+          row.append(oneLine);
+          const needed = oneLine.children[1].getBoundingClientRect().right - oneLine.children[0].getBoundingClientRect().left;
+          oneLine.remove();
+          const title = heading.getBoundingClientRect();
+          const style = getComputedStyle(box);
+          const inner = box.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+          const natural = {
+            text: text(heading),
+            ...wrap(),
+            needed,
+            available: row.getBoundingClientRect().width,
+            titleInsideBox: title.right <= inner + 0.5,
+            copyInsideBox: copy.right <= inner + 0.5,
+            copyClearOfTitle: copy.left >= title.right - 0.5 || copy.top >= title.bottom - 0.5,
+          };
+          // The same heading in a row with room for the count only, so the break is measured in every browser and layout, whatever width
+          // the page leaves the card: a two-word name is wider than that row and still holds one line.
+          row.style.width = `${Math.ceil(count.getBoundingClientRect().width) + 1}px`;
+          const squeezed = wrap();
+          row.style.width = '';
+          return { ...natural, squeezed };
+        }),
+        dues: Array.from(element.querySelectorAll('[data-testid="member-360-action-due"]'), (due) => ({ text: text(due), lines: lineCount(due) })),
+        outsideRow: Array.from(element.querySelectorAll('[data-testid="member-360-action-row"]')).flatMap((row) => {
+          const right = row.getBoundingClientRect().right;
+          return Array.from(row.querySelectorAll('*'))
+            .filter((part) => part.getBoundingClientRect().right > right + 0.5)
+            .map(text);
+        }),
+        cardScrolls: element.scrollWidth > element.clientWidth,
+      };
+    });
+    expect(layout.headers.map((header) => header.text)).toEqual(['Sales · 1 action', 'Marketing · 1 action', 'Member Success · 202 actions']);
+    for (const header of layout.headers) {
+      info.annotations.push({ type: 'heading', description: `${header.text}: needs ${header.needed.toFixed(1)}px of ${header.available}px` });
+      // One line when the row has the room and two when it does not; the name and the count are each whole, inside the box and clear of Copy list.
+      expect(header, header.text).toMatchObject({
+        lines: header.needed <= header.available ? 1 : 2,
+        nameLines: 1,
+        countLines: 1,
+        titleInsideBox: true,
+        copyInsideBox: true,
+        copyClearOfTitle: true,
+        // Too narrow for one line: the name on the first, the count on the second.
+        squeezed: { lines: 2, nameLines: 1, countLines: 1 },
+      });
+    }
+    if (width === 390) expect(layout.headers.map((header) => header.lines)).toEqual([1, 1, 1]);
+    // A date keeps one line; free text wraps under the row instead of running out of the card, even with nowhere to break.
+    expect(layout.dues).toHaveLength(204);
+    expect(layout.dues.filter((due) => due.lines !== 1).map((due) => due.text)).toEqual([`Due ${unbroken}`, `Due ${spaced}`]);
+    expect(layout.outsideRow).toEqual([]);
+    expect(layout.cardScrolls).toBe(false);
+    const bounds = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, viewport: innerWidth }));
+    expect(bounds.scroll).toBeLessThanOrEqual(bounds.viewport);
+    await page.screenshot({ path: info.outputPath(`actions-${width}.png`), fullPage: true });
+  });
+}
+
 test('non-writer sees an access message, never a run form', async ({ page }, info) => {
   await setupMember360(page, { writer: false });
   await openMember360(page);
@@ -163,7 +283,33 @@ test('non-writer sees an access message, never a run form', async ({ page }, inf
   await page.screenshot({ path: info.outputPath('no-access.png'), fullPage: true });
 });
 
-test('the document has a loading state, then a recoverable read error', async ({ page }, info) => {
+test('the in-progress view and the Start over intake keep their test-id structure', async ({ page }, info) => {
+  await setupMember360(page);
+  const detail = member360Progress('writing');
+  await page.route('**/api/mktg-agents/documents?*', (route) => json(route, { project: 'sample-project', groups: [], runs: detail.runs }));
+  await stubMember360Progress(page, () => detail);
+  await page.route('**/api/mktg-agents/member-360/result', (route) => json(route, { status: 'pending', activity: detail.runs?.[0]?.activity }));
+  await openMember360(page);
+  // The open run carries the choice: one row, holding the Start over action, beside the activity pane.
+  await expect(page.getByTestId('member-360-generating')).toBeVisible();
+  await expect(page.getByTestId('member-360-run-choice')).toHaveCount(1);
+  await expect(page.getByTestId('member-360-run-choice').getByTestId('member-360-start-over')).toHaveCount(1);
+  await expect(page.getByTestId('member-360-waiting-notice')).toHaveCount(0);
+  await page.getByTestId('member-360-start-over').getByRole('button').click();
+  // Start over: the notice holds the way back, the intake sits beside it, and the activity pane and its choice are gone.
+  const notice = page.getByTestId('member-360-waiting-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice.getByTestId('member-360-waiting-open')).toHaveCount(1);
+  await expect(notice.getByTestId('member-360-waiting-open').getByRole('button')).toBeEnabled();
+  await expect(page.getByTestId('member-360-intake')).toBeVisible();
+  await expect(page.getByTestId('member-360-intake').getByTestId('member-360-run')).toHaveCount(1);
+  await expect(notice.getByTestId('member-360-intake')).toHaveCount(0);
+  await expect(page.getByTestId('member-360-generating')).toHaveCount(0);
+  await expect(page.getByTestId('member-360-run-choice')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('start-over-structure.png'), fullPage: true });
+});
+
+test('the document has a loading state, then keeps checking a transient read failure on its own with no Retry button', async ({ page }, info) => {
   await setupMember360(page, { stored: true });
   let release: (() => void) | undefined;
   const pending = new Promise<void>((resolve) => {
@@ -177,8 +323,9 @@ test('the document has a loading state, then a recoverable read error', async ({
   await expect(page.getByTestId('mktg-document-view-loading')).toContainText('Loading the document');
   await expect(page.getByTestId('member-360-download')).toHaveCount(0);
   release?.();
-  await expect(page.getByTestId('mktg-document-view-error')).toContainText('could not be loaded');
-  await expect(page.getByTestId('mktg-document-view-retry')).toBeVisible();
+  await expect(page.getByTestId('mktg-document-view-refresh-warning')).toContainText(MKTG_POLL_RETRYING_TEXT);
+  await expect(page.getByTestId('mktg-document-view-retry')).toHaveCount(0);
+  await expect(page.getByTestId('mktg-document-view-loading')).toBeVisible();
   await expect(page.getByTestId('member-360-download')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('document-error.png'), fullPage: true });
 });
@@ -207,7 +354,7 @@ test('evidence and method disclosures are keyboard accessible', async ({ page },
   await page.keyboard.press('Enter');
   await expect(method).toHaveAttribute('open', '');
   await expect(method.locator('summary')).toHaveText('Method');
-  await expect(method).toContainText('Routing rule version');
+  await expect(method).toContainText('Routing rules:');
   await page.screenshot({ path: info.outputPath('evidence-and-method.png'), fullPage: true });
 });
 

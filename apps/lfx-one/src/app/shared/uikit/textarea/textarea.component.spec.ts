@@ -47,12 +47,26 @@ describe('UiTextareaComponent', () => {
     expect(field().getAttribute('aria-label')).toBeNull();
   });
 
+  it('marks a required field with a red asterisk that screen readers skip', async () => {
+    const mark = (): HTMLElement | null => host.querySelector('[data-testid="ui-textarea-required"]');
+    expect(mark()).toBeNull();
+
+    await set('required', true);
+
+    expect(mark()?.textContent).toBe(' *');
+    expect(mark()?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('uses ariaLabel when there is no visible label', async () => {
     await set('label', '');
     await set('ariaLabel', 'Release notes');
 
     expect(host.querySelector('[data-testid="ui-textarea-label"]')).toBeNull();
     expect(field().getAttribute('aria-label')).toBe('Release notes');
+  });
+
+  it('greys the placeholder with neutral-400', () => {
+    expect(field().classList).toContain('placeholder:text-ui-neutral-400');
   });
 
   it('writes typed text to the value model', async () => {
