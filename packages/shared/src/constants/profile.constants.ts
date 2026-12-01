@@ -208,6 +208,17 @@ export const CDP_DISPLAYABLE_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['gi
 export const AUTH0_LINKED_ONLY_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['gitlab+username']);
 
 /**
+ * Coloured brand logos for identity providers, shown on Account & Settings in place of their monochrome icons (#6498). A
+ * provider with none here, such as email, keeps its icon.
+ */
+export const IDENTITY_PROVIDER_LOGOS: Readonly<Record<string, string>> = {
+  github: '/images/brands/github.svg',
+  gitlab: '/images/brands/gitlab.svg',
+  google: '/images/brands/google.svg',
+  linkedin: '/images/brands/linkedin.svg',
+};
+
+/**
  * CDP platform to icon class mapping
  */
 export const CDP_PLATFORM_ICONS: Record<string, string> = {
