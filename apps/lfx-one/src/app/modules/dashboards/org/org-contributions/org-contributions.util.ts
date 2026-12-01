@@ -136,7 +136,7 @@ export function describeContributionsCaption(
     return `Code contributions (commits, pull requests, reviews and comments) by contributors affiliated with ${companyName}${scope}, ${window}. ${orgScope} Bots excluded.`;
   }
   const branch = filters.commitScope === 'merged' ? 'only commits on the main branch' : 'on any branch (including pull-request commits not yet merged)';
-  const countDefinition = rollUp ? ` ${ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION}` : '';
+  const countDefinition = rollUp?.family ? ` ${ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION}` : '';
   return `Commits authored by contributors affiliated with ${companyName}, ${branch}${scope}, counted once each, ${window}. ${orgScope} Bots excluded.${countDefinition}`;
 }
 

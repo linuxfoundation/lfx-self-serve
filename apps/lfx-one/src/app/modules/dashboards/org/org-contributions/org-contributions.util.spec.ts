@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION } from '@lfx-one/shared/constants';
 import type { OrgCommitFilters, OrgContributionCommitRow, OrgContributionRepoRow, OrgScopeFilter } from '@lfx-one/shared/interfaces';
 
 import {
@@ -62,6 +63,15 @@ describe('describeContributionsCaption in a roll-up (#6368)', () => {
     ).toBe(
       'Code contributions (commits, pull requests, reviews and comments) by contributors affiliated with Beta in LF and non-LF projects, from Oct 21, 2025 to Oct 21, 2026 (UTC). Every company related to this one, in every repository. Bots excluded.'
     );
+  });
+
+  it('has no count definition under commits when one company is picked', () => {
+    expect(
+      describeContributionsCaption({ projectScope: 'all', commitScope: 'all', metric: 'commits', orgScope: 'all' }, 'Beta', window, {
+        family: false,
+        scopeNote: null,
+      })
+    ).not.toContain(ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION);
   });
 });
 
