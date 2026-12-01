@@ -48,6 +48,5 @@ export class AccountClaRequestDialogComponent extends ContactClaManagerComponent
     if (error === 'too-long') return `Message must be ${this.messageMaxLength} characters or fewer.`;
     return '';
   });
-  /** Where a CLA manager of this CCLA manages it in the Company lens; empty for everyone else. */
   protected readonly lensPath = canManageCclaInCompanyLens(this.request.agreement) ? companyLensClaPath(this.request.agreement) : '';
 }
