@@ -446,8 +446,10 @@ export class OrgLensKeyContactsService {
       await this.microserviceProxy.proxyRequest(req, 'LFX_V2_SERVICE', path, 'DELETE', undefined, undefined, etag ? { 'If-Match': etag } : undefined);
     } catch (deleteError) {
       // A failed DELETE may still have committed upstream (e.g. a failure after the write), so check
-      // before treating the role as untouched.
-      const stillExists = await this.contactStillExists(req, ctx.membershipUid, contactUid);
+      // before treating the role as untouched. After a transport failure (timeout, dropped connection)
+      // the DELETE may still land after the check, so a contact that reads as present proves nothing.
+      const transportFailure = deleteError instanceof MicroserviceError && deleteError.transportFailure === true;
+      const stillExists = transportFailure ? undefined : await this.contactStillExists(req, ctx.membershipUid, contactUid);
       if (stillExists === true) {
         throw deleteError;
       }

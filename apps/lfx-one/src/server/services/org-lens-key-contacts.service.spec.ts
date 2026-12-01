@@ -332,6 +332,8 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
     deleteFailsAfterCommit?: boolean;
     // DELETE fails and nothing is removed.
     deleteFailsNoop?: boolean;
+    // The BFF stops waiting on the DELETE (transport timeout) while it is still in flight upstream.
+    deleteTimesOutInFlight?: boolean;
     // The follow-up read cannot tell whether the contact exists.
     existenceCheckFails?: boolean;
   }
@@ -353,6 +355,7 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
         if (method === 'DELETE') {
           writes.push('delete');
           if (opts.deleteFailsNoop) throw new Error('upstream unavailable');
+          if (opts.deleteTimesOutInFlight) throw new MicroserviceError('Request timeout after 30000ms', 408, 'TIMEOUT', { transportFailure: true });
           oldHolderPresent = false;
           if (opts.deleteFailsAfterCommit) throw new Error('post-commit failure');
           return undefined;
@@ -453,6 +456,15 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
     await expect(replace()).rejects.toThrow('upstream unavailable');
 
     expect(writes).toEqual(['delete']);
+  });
+
+  it('asks for a reload when the DELETE times out, even though the contact still reads as present', async () => {
+    const writes = stubWrites({ deleteTimesOutInFlight: true });
+
+    await expect(replace()).rejects.toThrow(/could not be confirmed/);
+
+    expect(writes).toEqual(['delete']);
+    expect(rosterDrops()).toBeGreaterThanOrEqual(1);
   });
 
   it('asks for a reload when a failed DELETE cannot be confirmed either way', async () => {
