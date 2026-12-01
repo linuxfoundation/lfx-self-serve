@@ -155,6 +155,21 @@ describe('EnrollTermDialogComponent', () => {
       expect(close).toHaveBeenCalledWith(expect.objectContaining({ applicationEndDate: `${year}-10-01` }));
     });
 
+    it('shows once the dates are fixed after a refused save', () => {
+      build({ mode: 'add' });
+      const year = String(new Date().getFullYear() + 2);
+
+      fillSeptemberToDecember(year, `${year}-06-15`);
+      component().onSubmit();
+      fixture.detectChanges();
+      expect(component().dateErrors()['applicationEndDate']).toBeTruthy();
+      expect(warning()).toBeNull();
+
+      fillSeptemberToDecember(year, `${year}-10-01`);
+
+      expect(warning()).not.toBeNull();
+    });
+
     it('shows when a saved term whose window already runs into the term is opened for editing', () => {
       build({
         mode: 'edit',

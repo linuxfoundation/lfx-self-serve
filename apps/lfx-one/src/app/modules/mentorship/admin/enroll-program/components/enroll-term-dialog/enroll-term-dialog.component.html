@@ -129,7 +129,8 @@
     </div>
   </div>
 
-  @if (showApplicationEndWarning() && !(showErrors() && (form.controls.applicationEndDate.invalid || dateErrors()['applicationEndDate']))) {
+  <!-- Only the control's own state hides it: dateErrors is set on submit and would stay stale after the dates change. -->
+  @if (showApplicationEndWarning() && !(showErrors() && form.controls.applicationEndDate.invalid)) {
     <div
       class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
       role="status"
