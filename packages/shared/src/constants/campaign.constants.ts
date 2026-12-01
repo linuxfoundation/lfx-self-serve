@@ -2739,6 +2739,15 @@ export const GOOGLE_ADS_LANGUAGE_LABELS = {
 export const GOOGLE_ADS_MAX_LANGUAGES = 40;
 
 /**
+ * The languages a Google campaign starts with (#6451): English, so an untouched campaign does not serve in every
+ * language. The operator can remove it or add others; a restored draft keeps what it saved.
+ */
+export const GOOGLE_DEFAULT_LANGUAGES: readonly string[] = ['EN'];
+
+/** The most countries a brief's Google recommendation seeds (#6451); the reviewer asked for the top 10–15. */
+export const GOOGLE_MAX_SEEDED_GEO_TARGETS = 15;
+
+/**
  * A Google Ads language entry that is a raw language constant id rather than an ISO 639-1 code.
  *
  * `resolveLanguageList` tells its two accepted forms apart by SHAPE — "an ISO 639-1 code is letters,

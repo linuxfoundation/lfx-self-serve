@@ -5765,7 +5765,7 @@ const STRUCTURED_VARIANT_BLOCKS: readonly (readonly [string, readonly string[]])
  * touch. The others are cast straight into typed signals the template iterates.
  */
 const STRUCTURED_STRING_LISTS: readonly (readonly [string, readonly string[]])[] = [
-  ['google_search', ['headlines', 'descriptions']],
+  ['google_search', ['headlines', 'descriptions', 'recommended_geos']],
   ['meta_ads', ['recommended_geos']],
   ['reddit_promoted', ['recommended_subreddits', 'recommended_interests', 'recommended_keywords', 'recommended_geos']],
 ];

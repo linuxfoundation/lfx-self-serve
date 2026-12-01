@@ -115,6 +115,7 @@ import {
   GOOGLE_ADS_MAX_CONVERSION_ACTIONS,
   GOOGLE_ADS_MAX_GEO_TARGETS,
   GOOGLE_ADS_MAX_LANGUAGES,
+  GOOGLE_DEFAULT_LANGUAGES,
   GOOGLE_ADS_MAX_PERFORMANCE_MAX_SEARCH_THEMES,
   GOOGLE_ADS_MAX_PRICE_EXTENSIONS,
   GOOGLE_ADS_MAX_PRICE_OFFERINGS,
@@ -669,6 +670,7 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  googleBriefGeoSeed,
   metaCreateRefusal,
   metaDraftFields,
   metaDraftRestore,
@@ -2912,12 +2914,11 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * The languages the Google campaign serves in, as ISO 639-1 codes.
    *
-   * Empty is a real and SAFE answer with no fallback behind it, which is the difference from
-   * {@link googleGeoTargets}: upstream reads an absent language list as Google's own default, which
-   * is to serve in every language. So this list only ever narrows, and leaving it alone leaves the
-   * campaign exactly as it is created today.
+   * Starts as {@link GOOGLE_DEFAULT_LANGUAGES} (English, #6451) rather than empty: upstream reads an absent
+   * language list as Google's own default, which is to serve in every language. The operator can still remove
+   * it, and empty stays a real and safe answer with no fallback behind it. A restored draft keeps what it saved.
    */
-  protected readonly googleLanguages = signal<string[]>([]);
+  protected readonly googleLanguages = signal<string[]>([...GOOGLE_DEFAULT_LANGUAGES]);
   protected readonly googleMaxLanguages = GOOGLE_ADS_MAX_LANGUAGES;
   /**
    * The Google campaign's ad-schedule windows and device bid adjustments, edited in
@@ -11394,6 +11395,10 @@ export class ImplementationTabComponent implements OnInit {
     const redditSeed = redditBriefSeed(brief);
     if (redditSeed) this.setRedditBriefLists(redditSeed);
 
+    // The brief's Google countries (#6451), from the same Search block the copy comes from (either brief shape), only
+    // codes the country picker offers. None leaves the event-country fallback.
+    this.googleGeoTargets.set(googleBriefGeoSeed(this.generatedCopy(brief, ['google_search'])?.['recommended_geos']));
+
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
       this.metaVariants.set(metaSeed.variants);
@@ -11582,7 +11587,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googlePostalGeoTargets.set([]);
     this.googlePostalGeoLabels.set({});
     this.googleProximityTargets.set([]);
-    this.googleLanguages.set([]);
+    this.googleLanguages.set([...GOOGLE_DEFAULT_LANGUAGES]);
     this.googleAdSchedules.set([]);
     this.googleDeviceBidModifiers.set([]);
     this.googleExcludedAgeRanges.set([]);

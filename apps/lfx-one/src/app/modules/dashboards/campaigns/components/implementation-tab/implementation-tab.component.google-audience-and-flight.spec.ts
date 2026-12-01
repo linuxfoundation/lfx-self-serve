@@ -432,6 +432,8 @@ describe('ImplementationTabComponent google request with no targeting touched', 
         headlines: ['Join us at KubeCon'],
         descriptions: ['Register today for KubeCon EU 2026.'],
         geoTargets: ['US'],
+        // English by default (#6451), the one difference from the request sent before languages existed.
+        languages: ['EN'],
         platforms: ['google-ads'],
       })
     );
