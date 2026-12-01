@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentors, invite, approve, decline, requests]
 last_generated: 2026-10-26
-last_updated: 2026-11-23
+last_updated: 2026-12-01
 intercom_collection: Mentorship
 ---
 
@@ -34,14 +34,16 @@ The **Mentors** tab is where you bring mentors onto a program and act on the req
 
 5. Use the row action. Which one a row offers depends on the mentor's status:
 
-   | Status              | Row action                                             |
-   | ------------------- | ------------------------------------------------------ |
-   | Requested, Pending  | **Approve** or **Decline**                             |
-   | Invited             | **Revoke invite** — the mentor can no longer accept it |
-   | Approved            | **Remove** — they can request to join again later      |
-   | Declined, Withdrawn | None                                                   |
+   | Status              | Row action                                                                    |
+   | ------------------- | ----------------------------------------------------------------------------- |
+   | Requested, Pending  | **Approve** or **Decline**                                                    |
+   | Invited             | **Revoke invite** — the mentor can no longer accept it                        |
+   | Approved            | **Remove** — they can request to join again later                             |
+   | Declined, Withdrawn | **Invite again** — the mentor gets a new invitation email and becomes Invited |
 
    Each action asks you to confirm before it is applied.
+
+   **Invite again** is how you undo a decline or a removal made by mistake. The mentor still has to accept the new invitation; you can't approve them directly. It shows only while you can invite mentors (see [Before you begin](#before-you-begin)).
 
 The tab is paged ten mentors at a time.
 
@@ -70,7 +72,7 @@ On an approved program (**Accepting**, **In Progress**, **Upcoming** or **Comple
 | "Mentors can only be invited to a published program."                                                            | The program is not approved: it is not **Accepting**, **In Progress**, **Upcoming** or **Completed**.                               |
 | "This person is already on the program."                                                                         | They are already invited to, or a mentor of, the program.                                                                           |
 | "This mentor changed. The list has been refreshed."                                                              | The mentor's status moved on before your action was saved. Check it before acting again.                                            |
-| The mentor says their invitation link does not work                                                              | The invitation was already answered or revoked. Invite them again: inviting the same person or email address resends the email.     |
+| The mentor says their invitation link does not work                                                              | The invitation was already answered or revoked. Select **Invite again** on their row to send a new invitation email.                |
 | The mentor says the invitation is "for a different account"                                                      | For an email invitation, they signed in with an LF account that doesn't use the invited address. They need the account that does.   |
 
 ## Related
