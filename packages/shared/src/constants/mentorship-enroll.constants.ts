@@ -30,6 +30,9 @@ export const MENTORSHIP_RICH_TEXT_TOO_LARGE_MESSAGE = 'This text is too long or 
 export const MENTORSHIP_TERM_NAME_MAX = 50;
 /** Id prefix the term dialog stamps on a term the wizard has added but upstream has not saved yet. */
 export const MENTORSHIP_NEW_TERM_ID_PREFIX = 'term-new-';
+/** Warning in the term dialog when the application window runs past the term's start month. It does not block saving. */
+export const MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING =
+  'Applications will stay open after the term starts. The program shows as "Accepting Applications" until this date.';
 export const MENTORSHIP_MAX_OPEN_TERMS = 4;
 export const MENTORSHIP_CUSTOM_PREREQ_NAME_MAX = 20;
 export const MENTORSHIP_CUSTOM_PREREQ_DESCRIPTION_MAX = 500;

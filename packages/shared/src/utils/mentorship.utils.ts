@@ -315,6 +315,15 @@ export function lastDayOfMentorshipMonth(isoMonthStart: string): string {
 }
 
 /**
+ * Whether the application window stays open after the last day of the term's start month, so the program keeps
+ * showing as "Accepting Applications" well into the term. A warning only: the hard limit is the term's end month.
+ */
+export function isMentorshipApplicationEndAfterStartMonth(startDate: string, applicationEndDate: string): boolean {
+  if (!isMentorshipIsoDate(startDate) || !isMentorshipIsoDate(applicationEndDate)) return false;
+  return applicationEndDate > lastDayOfMentorshipMonth(startDate);
+}
+
+/**
  * The wizard form as the upstream create body. Technologies go to `industry` as one `', '`-joined string and never
  * into `skills`; terms and prerequisites carry no id (upstream generates its own). The caller sends this only once the
  * form says the terms are accepted, so `termsAccepted` is always `true`.
