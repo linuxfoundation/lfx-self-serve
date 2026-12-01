@@ -4,10 +4,10 @@
 import { DIALOG_DATA } from '@angular/cdk/dialog';
 import { Component, computed, inject, Signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
-import { environment } from '@environments/environment';
+import { RouterLink } from '@angular/router';
 import { ACCOUNT_CLAS_COPY } from '@lfx-one/shared/constants';
 import { AccountClaRequestDialogData } from '@lfx-one/shared/interfaces';
-import { canManageInCclaConsole, cclaConsoleUrl } from '@lfx-one/shared/utils';
+import { canManageCclaInCompanyLens, companyLensClaPath } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
@@ -20,11 +20,20 @@ import { ContactClaManagerComponent } from '../../../profile/clas/contact-cla-ma
 /**
  * The CCLA request dialog of Account & Settings › CLAs (#6077): ask the company's CLA managers to add you to, or remove you from,
  * a Corporate CLA's approval list, or send them a message. It keeps the hub dialog's manager list, message rules and sending by
- * extending it, with the design's copy and a link to manage the CCLA in its console.
+ * extending it, with the design's copy and a link to manage the CCLA in the Company lens.
  */
 @Component({
   selector: 'lfx-account-cla-request-dialog',
-  imports: [ReactiveFormsModule, UiModalComponent, UiButtonComponent, UiCheckboxComponent, UiNoteComponent, UiSkeletonComponent, UiTextareaComponent],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    UiModalComponent,
+    UiButtonComponent,
+    UiCheckboxComponent,
+    UiNoteComponent,
+    UiSkeletonComponent,
+    UiTextareaComponent,
+  ],
   templateUrl: './account-cla-request-dialog.component.html',
 })
 export class AccountClaRequestDialogComponent extends ContactClaManagerComponent {
@@ -39,8 +48,6 @@ export class AccountClaRequestDialogComponent extends ContactClaManagerComponent
     if (error === 'too-long') return `Message must be ${this.messageMaxLength} characters or fewer.`;
     return '';
   });
-  /** The company's Corporate CLA Console page for this project, when it can be managed there. */
-  protected readonly consoleUrl = canManageInCclaConsole(this.request.agreement)
-    ? cclaConsoleUrl(environment.urls.corporateConsole, this.request.agreement.foundationSfid, this.request.agreement.projectSfid)
-    : '';
+  /** Where a CLA manager of this CCLA manages it in the Company lens; empty for everyone else. */
+  protected readonly lensPath = canManageCclaInCompanyLens(this.request.agreement) ? companyLensClaPath(this.request.agreement) : '';
 }

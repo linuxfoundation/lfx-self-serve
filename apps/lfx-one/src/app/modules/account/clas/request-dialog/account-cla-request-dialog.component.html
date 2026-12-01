@@ -13,7 +13,7 @@
         }
         to add you to the
         <strong class="font-semibold text-ui-neutral-900">{{ project }}</strong> Corporate CLA approval list. You’re covered once a manager approves it in the
-        Corporate CLA Console.
+        Company lens.
       }
       @case ('removal') {
         We’ll ask the CLA managers
@@ -67,15 +67,14 @@
     </div>
   }
 
-  @if (consoleUrl) {
+  @if (lensPath) {
     <a
-      [href]="consoleUrl"
-      target="_blank"
-      rel="noopener noreferrer"
+      [routerLink]="lensPath"
+      (click)="onCancel()"
       class="inline-flex items-center gap-[6px] self-start text-[13px] font-medium leading-[18px] text-ui-accent-600 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
-      data-testid="account-cla-request-console">
-      Manage in CCLA Console
-      <i class="fa-light fa-arrow-up-right-from-square text-[12px]" aria-hidden="true"></i>
+      data-testid="account-cla-request-lens">
+      Manage in Company lens
+      <i class="fa-light fa-building text-[12px]" aria-hidden="true"></i>
     </a>
   }
 

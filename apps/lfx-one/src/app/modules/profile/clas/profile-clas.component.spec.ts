@@ -360,13 +360,14 @@ describe('ProfileClasComponent', () => {
     expect(menuItems('s-attn').map((item) => item.label)).toEqual([eclaDownloadLabel, 'Request approval', 'Request Removal', 'Contact CLA Manager']);
   });
 
-  it('offers Manage in CCLA Console last on a manager-flagged row', async () => {
+  it('offers Manage in Company lens last on a manager-flagged row, opening the CLA group under the employer', async () => {
     await render([
       agreement({
         id: 's-ecla',
         kind: 'ECLA',
         pdfAvailable: false,
         companyName: 'Acme',
+        companySfid: '0014100000Te1EXAAA',
         claGroupId: 'g-anuket-005',
         claManager: true,
         foundationSfid: 'a09P000000DsCE5IAN',
@@ -374,16 +375,29 @@ describe('ProfileClasComponent', () => {
     ]);
 
     const items = menuItems('s-ecla');
-    expect(items.map((item) => item.label)).toEqual([eclaDownloadLabel, 'Request Removal', 'Contact CLA Manager', 'Manage in CCLA Console']);
+    expect(items.map((item) => item.label)).toEqual([eclaDownloadLabel, 'Request Removal', 'Contact CLA Manager', 'Manage in Company lens']);
 
-    // PrimeNG's menu renders no `rel`, so the item opens through `command` to keep noopener/noreferrer.
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     items.at(-1)?.command?.({} as never);
-    expect(open).toHaveBeenCalledWith('https://lfx.dev.platform.linuxfoundation.org/foundation/a09P000000DsCE5IAN/cla', '_blank', 'noopener,noreferrer');
+    expect(navigate).toHaveBeenCalledWith('/company/0014100000Te1EXAAA/easycla/g-anuket-005');
+    expect(open).not.toHaveBeenCalled();
+    navigate.mockRestore();
     open.mockRestore();
   });
 
-  it('hides Manage in CCLA Console on ICLA, on a missing CLA group id, and when the row is not manager-flagged', async () => {
+  it('opens the lens EasyCLA home when the row carries no employer Salesforce id', async () => {
+    await render([agreement({ id: 's-ecla', kind: 'ECLA', pdfAvailable: false, companyName: 'Acme', claGroupId: 'g-anuket-005', claManager: true })]);
+
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    menuItems('s-ecla')
+      .at(-1)
+      ?.command?.({} as never);
+    expect(navigate).toHaveBeenCalledWith('/company/easycla');
+    navigate.mockRestore();
+  });
+
+  it('hides Manage in Company lens on ICLA, on a missing CLA group id, and when the row is not manager-flagged', async () => {
     await render([agreement({ id: 's-icla', kind: 'ICLA', pdfAvailable: true, claGroupId: 'g-anuket-005', claManager: true })]);
     expect(menuItems('s-icla').map((item) => item.label)).toEqual(['Download PDF']);
 
@@ -416,7 +430,7 @@ describe('ProfileClasComponent', () => {
       'Request approval',
       'Request Removal',
       'Contact CLA Manager',
-      'Manage in CCLA Console',
+      'Manage in Company lens',
     ]);
     expect(menuItems('s-attn').every((item) => item.disabled)).toBe(true);
     expect(actionsTrigger('s-attn')).not.toBeNull();
@@ -437,8 +451,8 @@ describe('ProfileClasComponent', () => {
     ]);
 
     // Both items are on the first paint — nothing is awaited, so no row can lag another.
-    expect(menuItems('s-1').map((item) => item.label)).toContain('Manage in CCLA Console');
-    expect(menuItems('s-2').map((item) => item.label)).toContain('Manage in CCLA Console');
+    expect(menuItems('s-1').map((item) => item.label)).toContain('Manage in Company lens');
+    expect(menuItems('s-2').map((item) => item.label)).toContain('Manage in Company lens');
     expect(getClaManagersSpy).not.toHaveBeenCalled();
   });
 

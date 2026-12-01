@@ -84,7 +84,7 @@ export interface MyClaAgreement {
   foundationSfid?: string;
   /**
    * CLA group UUID the agreement was signed against (producer `claGroupID`).
-   * Omitted when upstream sent none. Used to gate the CCLA Console item (#1575);
+   * Omitted when upstream sent none. Used to gate the Manage in Company lens item (#1575);
    * display still uses `claGroupName`.
    */
   claGroupId?: string;
@@ -96,6 +96,11 @@ export interface MyClaAgreement {
   claManager?: boolean;
   /** Employer company name — present for ECLA only. */
   companyName?: string;
+  /**
+   * Employer's Salesforce account id (producer `companySFID`) — ECLA only, and only when it is
+   * account-shaped. Addresses the company in the Company lens; absent, the link falls back to the lens home.
+   */
+  companySfid?: string;
   /**
    * RFC3339 instant the agreement was signed. A bare `YYYY-MM-DD` is accepted
    * and rendered as that UTC calendar day. Empty string when the producer sent

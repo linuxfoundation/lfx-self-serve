@@ -6,11 +6,11 @@ import { describe, expect, it } from 'vitest';
 import type { MyClaAgreement } from '../interfaces/cla.interface';
 import {
   canContactClaManager,
-  canManageInCclaConsole,
+  canManageCclaInCompanyLens,
   canRequestClaApproval,
   canRequestClaRemoval,
-  cclaConsoleUrl,
   claRowActions,
+  companyLensClaPath,
 } from './cla-manager-actions.utils';
 
 function agreement(overrides: Partial<MyClaAgreement> = {}): MyClaAgreement {
@@ -72,53 +72,48 @@ describe('canContactClaManager', () => {
   });
 });
 
-describe('canManageInCclaConsole', () => {
+describe('canManageCclaInCompanyLens', () => {
   const managerEcla = { claGroupId: 'g-anuket-005', claManager: true };
 
   it('is true for a non-Revoked ECLA when the row is manager-flagged and the CLA group id is present', () => {
-    expect(canManageInCclaConsole(agreement({ status: 'valid', ...managerEcla }))).toBe(true);
-    expect(canManageInCclaConsole(agreement({ status: 'needs_attention', ...managerEcla }))).toBe(true);
-    expect(canManageInCclaConsole(agreement({ status: 'invalidated', ...managerEcla }))).toBe(true);
-    expect(canManageInCclaConsole(agreement({ status: 'unknown', ...managerEcla }))).toBe(true);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'valid', ...managerEcla }))).toBe(true);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'needs_attention', ...managerEcla }))).toBe(true);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'invalidated', ...managerEcla }))).toBe(true);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'unknown', ...managerEcla }))).toBe(true);
   });
 
   it('is false for non-managers, ICLA, Revoked, and a missing CLA group id', () => {
-    expect(canManageInCclaConsole(agreement({ status: 'valid', ...managerEcla, claManager: false }))).toBe(false);
-    expect(canManageInCclaConsole(agreement({ status: 'valid', claGroupId: 'g-anuket-005' }))).toBe(false);
-    expect(canManageInCclaConsole(agreement({ kind: 'ICLA', pdfAvailable: true, ...managerEcla }))).toBe(false);
-    expect(canManageInCclaConsole(agreement({ status: 'revoked', ...managerEcla }))).toBe(false);
-    expect(canManageInCclaConsole(agreement({ status: 'valid', claManager: true }))).toBe(false);
-    expect(canManageInCclaConsole(agreement({ status: 'valid', claManager: true, claGroupId: '   ' }))).toBe(false);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'valid', ...managerEcla, claManager: false }))).toBe(false);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'valid', claGroupId: 'g-anuket-005' }))).toBe(false);
+    expect(canManageCclaInCompanyLens(agreement({ kind: 'ICLA', pdfAvailable: true, ...managerEcla }))).toBe(false);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'revoked', ...managerEcla }))).toBe(false);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'valid', claManager: true }))).toBe(false);
+    expect(canManageCclaInCompanyLens(agreement({ status: 'valid', claManager: true, claGroupId: '   ' }))).toBe(false);
   });
 });
 
-describe('cclaConsoleUrl', () => {
-  const base = 'https://lfx.dev.platform.linuxfoundation.org';
+describe('companyLensClaPath', () => {
+  const company = '0014100000Te1EXAAA';
 
-  it('strips every trailing slash from the configured base', () => {
-    expect(cclaConsoleUrl(`${base}///`, 'found-1')).toBe(`${base}/foundation/found-1/cla`);
-    expect(cclaConsoleUrl('///')).toBe('/company/dashboard');
+  it('addresses the CLA group under the employer in the Company lens', () => {
+    expect(companyLensClaPath({ companySfid: company, claGroupId: 'g-anuket-005' })).toBe(`/company/${company}/easycla/g-anuket-005`);
+    expect(companyLensClaPath({ companySfid: ` ${company} `, claGroupId: ' g-anuket-005 ' })).toBe(`/company/${company}/easycla/g-anuket-005`);
   });
 
-  it('joins a foundation-level CLA group as /foundation/{id}/cla', () => {
-    expect(cclaConsoleUrl(`${base}/`, 'a09P000000DsCE5IAN')).toBe(`${base}/foundation/a09P000000DsCE5IAN/cla`);
-    expect(cclaConsoleUrl(base, 'a09P000000DsCE5IAN', 'a09P000000DsCE5IAN')).toBe(`${base}/foundation/a09P000000DsCE5IAN/cla`);
+  it('encodes the CLA group id so it cannot reshape the path', () => {
+    expect(companyLensClaPath({ companySfid: company, claGroupId: '../x?y#z' })).toBe(`/company/${company}/easycla/..%2Fx%3Fy%23z`);
   });
 
-  it('joins a project-level CLA group under its foundation', () => {
-    expect(cclaConsoleUrl(base, 'found-parent', 'proj-sfid-1')).toBe(`${base}/foundation/found-parent/project/proj-sfid-1/cla`);
+  it('falls back to the lens EasyCLA home without an account-shaped company id', () => {
+    expect(companyLensClaPath({ claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
+    expect(companyLensClaPath({ companySfid: '  ', claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
+    expect(companyLensClaPath({ companySfid: 'a09P000000DsCE5IAN', claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
+    expect(companyLensClaPath({ companySfid: `${company}/../x`, claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
   });
 
-  it('falls back to the company dashboard when neither Salesforce id is present', () => {
-    expect(cclaConsoleUrl(`${base}/`)).toBe(`${base}/company/dashboard`);
-    expect(cclaConsoleUrl(base, '  ', '')).toBe(`${base}/company/dashboard`);
-  });
-
-  // Both console routes are keyed on the foundation, so a project id alone addresses nothing.
-  // Putting it in the foundation segment would mint a URL that 404s instead of landing somewhere real.
-  it('falls back to the company dashboard when only a project id is present', () => {
-    expect(cclaConsoleUrl(base, undefined, 'proj-sfid-1')).toBe(`${base}/company/dashboard`);
-    expect(cclaConsoleUrl(base, '  ', 'proj-sfid-1')).toBe(`${base}/company/dashboard`);
+  it('falls back to the lens EasyCLA home without a CLA group id', () => {
+    expect(companyLensClaPath({ companySfid: company })).toBe('/company/easycla');
+    expect(companyLensClaPath({ companySfid: company, claGroupId: '   ' })).toBe('/company/easycla');
   });
 });
 

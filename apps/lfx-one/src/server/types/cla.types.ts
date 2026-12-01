@@ -39,6 +39,8 @@ export interface EasyClaMyCla {
   claManager?: boolean;
   /** Employer company name — ECLA only. */
   companyName?: string;
+  /** Employer's Salesforce account id — ECLA only, omitted by producers that predate it (#6461). */
+  companySFID?: string;
   /** Employer signing-entity name — ECLA only. */
   signingEntityName?: string;
   userID?: string;
