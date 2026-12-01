@@ -9,6 +9,7 @@ import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeD
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
+import { hubspotEventSearchTerm, withEventNamedCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
@@ -155,6 +156,7 @@ import type {
   CampaignPlatform,
   CampaignProximityTarget,
   CampaignSendWorkflowRequest,
+  CampaignServiceHubSpotCampaigns,
   CampaignCallExtension,
   CampaignPriceExtension,
   CampaignPromotion,
@@ -4218,7 +4220,7 @@ export class CampaignController {
           return;
         }
 
-        const payload = await this.campaignServiceClient.searchHubSpotCampaigns(req, projectSlug, eventName);
+        const payload = await this.searchHubSpotCampaignsForEvent(req, projectSlug, eventName);
         const result = toUtmLookupResult(payload, eventName, clientUnderstandsTokenlessFound);
         // `matches` is upstream's raw fuzzy count; `found` is whether one candidate was
         // CONFIDENT enough to auto-apply -- an exact normalized match, alone in that, from a
@@ -6854,6 +6856,33 @@ export class CampaignController {
       res.json(data);
     } catch (error) {
       next(opts.mapError?.(error) ?? toAccountMonitorClientError(error, opts.platformLabel, opts.operation));
+    }
+  }
+
+  /**
+   * The event's own HubSpot campaign search, plus the campaigns a broad search finds that name the
+   * event word by word (#6505). HubSpot needs every query word in the name, so "Kubecon Cloudnativecon
+   * Europe" never returns `KubeCon-EU-2027`, the way LF names its campaigns.
+   *
+   * The broad search only ADDS candidates, and `capped` stays the event search's: the broad term
+   * matches far more than the event, so its truncation says nothing about this event. An added
+   * candidate makes the answer inconclusive (`toUtmLookupResult`), which withholds Create, so the
+   * operator picks the existing campaign instead of creating a duplicate. A failed broad search
+   * leaves the event search's answer as it was.
+   */
+  private async searchHubSpotCampaignsForEvent(req: Request, projectSlug: string, eventName: string): Promise<CampaignServiceHubSpotCampaigns> {
+    const payload = await this.campaignServiceClient.searchHubSpotCampaigns(req, projectSlug, eventName);
+    const term = hubspotEventSearchTerm(eventName);
+    if (term === null || !Array.isArray(payload?.campaigns)) return payload;
+    try {
+      const broad = await this.campaignServiceClient.searchHubSpotCampaigns(req, projectSlug, term);
+      if (!Array.isArray(broad?.campaigns)) return payload;
+      return { ...payload, campaigns: withEventNamedCampaigns(payload.campaigns, broad.campaigns, eventName) };
+    } catch (error) {
+      logger.warning(req, 'hubspot_utm_lookup', 'Broad HubSpot campaign search failed; the event search stands', {
+        err: error instanceof Error ? error.message : String(error),
+      });
+      return payload;
     }
   }
 
