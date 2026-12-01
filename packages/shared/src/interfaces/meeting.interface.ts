@@ -803,7 +803,7 @@ export interface CreateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
-  /** `optional` for an optional guest; omitted on update keeps the stored value */
+  /** `optional` for an optional guest; omitted means required */
   attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string;
