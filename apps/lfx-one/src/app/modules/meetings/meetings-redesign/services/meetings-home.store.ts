@@ -9,6 +9,7 @@ import {
   MEETING_SELF_INVITE_RECONCILIATION_DELAYS_MS,
   MEETINGS_HOME_DEFAULT_FILTERS,
   MEETINGS_HOME_NO_PAST_FILTERS,
+  MEETINGS_HOME_ENDED_PAST_POLL_MS,
   MEETINGS_HOME_PAGE_SIZE,
 } from '@lfx-one/shared/constants';
 import {
@@ -36,10 +37,14 @@ import {
   getMeetingGroupCategories,
   getMeetingGroupType,
   getMeetingSeriesUid,
+  getPastMeetingResourceId,
+  getPastMeetingStartTimeMs,
   getRsvpTimestampMs,
   groupMeetingsByDayBucket,
+  hasMeetingHomeRowEnded,
   isMeetingHomeRowPendingRsvp,
   isPastMeetingSummaryAwaitingApproval,
+  mergeEndedMeetingHomeRows,
   selectApplicableRsvp,
   sortPastMeetingsDescending,
   toPastMeetingHomeRow,
@@ -106,6 +111,13 @@ export class MeetingsHomeStore {
   private readonly lastMeetingLoadingState: WritableSignal<boolean> = signal(true);
   private readonly lastMeetingFailedState: WritableSignal<boolean> = signal(false);
   private readonly retry$ = new Subject<void>();
+  // A poll for an ended date's artifacts is in flight: it shows no skeleton and its failure no toast.
+  private pastPolled = false;
+  private latestPastPolled = false;
+  // The last first-page load was a poll that refreshed page 1 in place, so the later pages stay.
+  private pastKeepsPages = false;
+  // Records the in-place refresh pushed off page 1, kept ahead of the later pages.
+  private pastDisplaced: PastMeeting[] = [];
   private refreshFailedToast: UiToastRef | null = null;
   private readonly selfInviteRetry$ = new Subject<void>();
   private selfInviteSyncToast: UiToastRef | null = null;
@@ -184,16 +196,40 @@ export class MeetingsHomeStore {
     this.pastFailedState,
     this.initPastReloads(),
     // A failed changed search leaves no list to keep, so no toast says one was kept.
-    () => this.pastChangedSearchFailed
+    () => {
+      const polled = this.pastPolled;
+      this.pastPolled = false;
+      return this.pastChangedSearchFailed || polled;
+    },
+    () => this.pastPolled
   );
-  private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({ source: this.pastFirstPage, computation: () => [] as PastMeeting[] });
-  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => [...this.pastFirstPage(), ...this.pastNextPages()]);
+  private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({
+    source: () => ({ first: this.pastFirstPage(), key: this.feed.key() }),
+    computation: (source, previous): PastMeeting[] =>
+      this.pastKeepsPages && previous && previous.source.key === source.key ? [...this.pastDisplaced, ...previous.value] : [],
+  });
+  // A page 1 refreshed in place can repeat a record that moved to a later page.
+  private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => {
+    const seen = new Set<string>();
+    return [...this.pastFirstPage(), ...this.pastNextPages()].filter((meeting) => {
+      const id = getPastMeetingResourceId(meeting);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  });
   // The fast latest-past feed paints the Last meeting card before the full past list arrives.
   private readonly latestPastMeetings: Signal<PastMeeting[]> = this.initFeed(
-    () => this.feed.latestPast(),
+    () => this.feed.latestPast().pipe(tap(() => (this.latestPastPolled = false))),
     this.feed.pastRefresh$,
     this.lastMeetingLoadingState,
-    this.lastMeetingFailedState
+    this.lastMeetingFailedState,
+    of(undefined),
+    () => {
+      const polled = this.latestPastPolled;
+      this.latestPastPolled = false;
+      return polled;
+    }
   );
   // The latest-past feed has no attendance counts; the full past feed's record of the same meeting does.
   private readonly pastAttendanceById: Signal<Map<string, PastMeetingAttendanceSummary>> = computed(
@@ -217,10 +253,16 @@ export class MeetingsHomeStore {
   /** Local day (`YYYY-MM-DD`) the calendar shows back to; a paged past feed loads pages until its rows reach it. */
   private readonly pastCalendarFromState: WritableSignal<string | null> = linkedSignal({ source: this.feed.key, computation: () => null });
 
-  /** One row per active upcoming date, soonest first. */
+  /** One row per active upcoming date, soonest first, dates still in their join buffer after the end included. */
   public readonly upcomingRows: Signal<MeetingHomeRow[]> = this.initUpcomingRows();
   /** One row per past meeting, most recent first. */
   public readonly pastRows: Signal<MeetingHomeRow[]> = this.initPastRows();
+  /** Upcoming dates whose scheduled end passed but whose join buffer has not; the Past list sorts them newest first. */
+  private readonly endedRows: Signal<MeetingHomeRow[]> = computed(() => this.upcomingRows().filter((row) => hasMeetingHomeRowEnded(row, this.now())));
+  /** The Upcoming tab's rows: dates whose scheduled end has not passed. */
+  public readonly upcomingListRows: Signal<MeetingHomeRow[]> = computed(() => this.upcomingRows().filter((row) => !hasMeetingHomeRowEnded(row, this.now())));
+  /** The Past tab's rows: dates that ended but can still be joined on top, each merged with its past row when the feed has one. */
+  public readonly pastListRows: Signal<MeetingHomeRow[]> = computed(() => mergeEndedMeetingHomeRows(this.endedRows(), this.pastRows()));
   /** Upcoming dates the viewer can still answer, soonest first, whatever the search and filters. */
   public readonly pendingRsvpRows: Signal<MeetingHomeRow[]> = this.initPendingRsvpRows();
   /** Past meetings come a page at a time and are searched on the server. */
@@ -246,10 +288,10 @@ export class MeetingsHomeStore {
       (this.tab() === 'past' && this.pastSearchFailed())
   );
   /** The active tab's rows before search and filters. */
-  public readonly tabRows: Signal<MeetingHomeRow[]> = computed(() => (this.tab() === 'past' ? this.pastRows() : this.upcomingRows()));
+  public readonly tabRows: Signal<MeetingHomeRow[]> = computed(() => (this.tab() === 'past' ? this.pastListRows() : this.upcomingListRows()));
   /** Rows the Filters popover takes its options from: the tab's rows, or the last past rows loaded without server filters. */
   public readonly filterOptionRows: Signal<MeetingHomeRow[]> = this.initFilterOptionRows();
-  /** The soonest date not yet over, else the soonest one, whatever the search and filters; it anchors the Next meeting card. */
+  /** The soonest date not yet over, whatever the search and filters; it anchors the Next meeting card. */
   public readonly nextRow: Signal<MeetingHomeRow | null> = this.initNextRow();
   /** The next date and the dates not yet over that overlap it, soonest first; the Next meeting card pages through them. */
   public readonly concurrentNextRows: Signal<MeetingHomeRow[]> = this.initConcurrentNextRows();
@@ -334,6 +376,10 @@ export class MeetingsHomeStore {
   public readonly pastQueryPending: Signal<boolean> = computed(
     () => this.pagedPast && this.search().trim() !== this.pastQuery() && this.search().trim() !== this.pastFailedQuery()
   );
+  /** The loaded past rows may not be every past meeting: a paged search or server filters loaded them, or more pages remain. */
+  public readonly pastPartial: Signal<boolean> = computed(
+    () => this.pagedPast && (this.pastQuery() !== '' || this.isNarrowed(this.pastFilters()) || this.pastPageToken() !== undefined)
+  );
   public readonly hasActiveQuery: Signal<boolean> = computed(() => this.search().trim() !== '' || countAppliedMeetingFilters(this.filters()) > 0);
   /** One chip per applied filter. */
   public readonly filterChips: Signal<MeetingFilterChip[]> = computed(() =>
@@ -342,6 +388,7 @@ export class MeetingsHomeStore {
 
   public constructor() {
     this.initPastAutoLoad();
+    this.initEndedPastPoll();
     this.initSelfInviteReconciliation();
   }
 
@@ -488,6 +535,23 @@ export class MeetingsHomeStore {
     return toSignal(interval(60_000).pipe(map(() => new Date())), { initialValue: new Date() });
   }
 
+  /** Polls the first Past page while any date is between its end and the end of its join buffer, so its artifacts appear. */
+  private initEndedPastPoll(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    toObservable(computed(() => this.endedRows().length > 0))
+      .pipe(
+        distinctUntilChanged(),
+        switchMap((ended) => (ended ? interval(MEETINGS_HOME_ENDED_PAST_POLL_MS) : EMPTY)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => {
+        this.pastPolled = true;
+        this.latestPastPolled = true;
+        // Re-fetches both past feeds; a paged one refreshes its first page in place.
+        this.userService.refreshUserPastMeetings();
+      });
+  }
+
   /** A stale initial refresh gets three delayed follow-ups, never an unbounded poll. */
   private initSelfInviteReconciliation(): void {
     if (!isPlatformBrowser(this.platformId)) return;
@@ -551,7 +615,8 @@ export class MeetingsHomeStore {
     loading: WritableSignal<boolean>,
     failed: WritableSignal<boolean>,
     reload$: Observable<unknown> = of(undefined),
-    quietFailure: () => boolean = () => false
+    quietFailure: () => boolean = () => false,
+    quietReload: () => boolean = () => false
   ): Signal<T[]> {
     if (!isPlatformBrowser(this.platformId)) return signal<T[]>([]);
     let previousIdentity: string | null = null;
@@ -565,7 +630,8 @@ export class MeetingsHomeStore {
           if (identityChanged) loaded = false;
           // A reload from the error state (Retry) returns to it on failure, rather than a toast over an empty list.
           let fromError = failed();
-          loading.set(true);
+          // A background poll keeps the list on screen instead of the skeleton.
+          if (!quietReload()) loading.set(true);
           failed.set(false);
           const request$ = defer(load).pipe(
             tap({
@@ -644,7 +710,7 @@ export class MeetingsHomeStore {
     return computed(() => {
       if (this.tab() !== 'past') return this.upcomingRows();
       // Narrowed rows add values the unfiltered snapshot may lack, for when roll-up options fail.
-      return this.isNarrowed(this.pastServerFilters()) ? [...this.toPastRows(this.pastOptionMeetings()), ...this.pastRows()] : this.pastRows();
+      return this.isNarrowed(this.pastServerFilters()) ? [...this.toPastRows(this.pastOptionMeetings()), ...this.pastListRows()] : this.pastListRows();
     });
   }
 
@@ -658,14 +724,36 @@ export class MeetingsHomeStore {
 
   /** The cursor and its query change only when a first page succeeds, so a failed reload keeps the rows and cursor it had. */
   private loadFirstPastPage(): Observable<PastMeeting[]> {
-    const version = ++this.pastQueryVersion;
     const query = this.search().trim();
     const filters = this.pastServerFilters();
-    this.pastNextPage?.unsubscribe();
-    this.pastLoadingMore.set(false);
+    // A poll of the loaded query refreshes page 1 and keeps the cursor, later pages and any page in flight.
+    const inPlace =
+      this.feed.pagedPast &&
+      this.pastPolled &&
+      this.pastMeetings().length > 0 &&
+      query === this.pastQuery() &&
+      this.samePastFilters(filters, this.pastFilters());
+    const version = inPlace ? this.pastQueryVersion : ++this.pastQueryVersion;
+    if (!inPlace) {
+      this.pastNextPage?.unsubscribe();
+      this.pastLoadingMore.set(false);
+    }
     return this.feed.past(query, filters).pipe(
       tap((page) => {
+        this.pastPolled = false;
         if (version !== this.pastQueryVersion) return;
+        this.pastKeepsPages = inPlace;
+        if (inPlace) {
+          const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
+          const old = this.pastFirstPage();
+          const known = new Set([...old, ...this.pastNextPages()].map((meeting) => getPastMeetingResourceId(meeting)));
+          // Each new record pushes one off the end of page 1; a missing record above the new page's end was removed upstream.
+          const arrivals = page.meetings.filter((meeting) => !known.has(getPastMeetingResourceId(meeting))).length;
+          const end = Math.min(...page.meetings.map((meeting) => getPastMeetingStartTimeMs(meeting) ?? Infinity));
+          const pushed = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)) && (getPastMeetingStartTimeMs(meeting) ?? Infinity) <= end);
+          this.pastDisplaced = arrivals && page.pageToken ? pushed.slice(-arrivals) : [];
+          return;
+        }
         this.pastQuery.set(query);
         this.pastFilters.set(filters);
         this.pastFailedQuery.set(null);
@@ -770,9 +858,8 @@ export class MeetingsHomeStore {
 
   private initNextRow(): Signal<MeetingHomeRow | null> {
     return computed(() => {
-      const rows = this.upcomingRows();
-      const nowMs = this.now().getTime();
-      return rows.find((row) => Date.parse(row.startTime) + row.durationMinutes * 60_000 > nowMs) ?? rows[0] ?? null;
+      // A date that ended is listed on Past, so the card never falls back to it.
+      return this.upcomingListRows()[0] ?? null;
     });
   }
 

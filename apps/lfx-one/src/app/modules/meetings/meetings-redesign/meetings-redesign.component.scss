@@ -14,6 +14,11 @@
   .meetings-search.is-closing {
     animation: meetings-search-out 0.18s ease both;
   }
+
+  // Held at its start until the field is painted, so the page's work on open does not use up the grow.
+  .meetings-search.is-held {
+    animation-play-state: paused;
+  }
 }
 
 @keyframes meetings-search-in {

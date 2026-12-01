@@ -17,7 +17,7 @@ import {
   VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
 import {
   CreateVoteRequest,
   CreateVoteResponseRequest,
@@ -60,7 +60,9 @@ import {
   computeResultPercentage,
   countVotesByStatus,
   isVoteClosingSoon,
+  matchesVotePollTypeFilter,
   normalizePollStatus,
+  normalizeVotePollType,
   partitionVoteSummaryRecipients,
   sortCommentResponsesByRecency,
   sortCommentResponsesByText,
@@ -208,8 +210,10 @@ export class VoteService {
    * Client `page_size`/`page_token`/`order` never go upstream: `page_token` is the BFF's own opaque
    * `offset:<n>` cursor (clients already treat the token as opaque) and `order` is the legacy param
    * the query-service ignores. `filters`/`filters_or`/`parent`/`tags`/`name` still narrow the
-   * drained set upstream, except a recognized `status:<PollStatus>` filter: that predicate runs
-   * locally with the same status normalization as the summary and the status-tab counts (#3687). Ordering holds across pagination and filters.
+   * drained set upstream, except a recognized `status:<PollStatus>` or `poll_type:<PollType>` filter:
+   * those predicates run locally with the same status normalization as the summary and the status-tab
+   * counts (#3687) and the same Voting Type normalization as the table (#6361), so a legacy vote with
+   * no `poll_type` still matches Plurality. Ordering holds across pagination and filters.
    * Recently-opened interplay (GH-2730/GH-1558 review): a vote opened inside
    * the index-lag window still reads `disabled` in the drained set, so the status tier places it after
    * the active block and the client's `mergeRecentlyOpenedVotes` rebadge can't reposition it (or
@@ -279,13 +283,13 @@ export class VoteService {
 
   /**
    * Per-status totals for the votes table's status tabs (#3687) over the complete management scope,
-   * narrowed by the same `name` search and Group filter the list sends. One drain replaces a count
+   * narrowed by the same `name` search, Group filter and Voting Type (#6361) the list sends. One drain replaces a count
    * request per tab, and bucketing with `countVotesByStatus` keeps each count equal to its tab's
    * normalized list total. No project enrichment: only `status` is read.
    */
-  public async getVoteStatusCounts(req: Request, parent: string, name?: string, group?: string): Promise<VoteStatusCounts> {
+  public async getVoteStatusCounts(req: Request, parent: string, name?: string, group?: string, pollType?: PollType): Promise<VoteStatusCounts> {
     const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(name && { name }), ...(group && { filters: [`committee_name:${group}`] }) });
-    return countVotesByStatus(votes);
+    return countVotesByStatus(votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType)));
   }
 
   /**
@@ -339,9 +343,9 @@ export class VoteService {
       query_params: Object.keys(query),
     });
 
-    // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do);
-    // an exact upstream count would miss them.
-    if (this.getRecognizedStatusFilter(query)) {
+    // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do) and
+    // Voting Type filters count legacy missing-type votes as Plurality; an exact upstream count would miss both.
+    if (this.getRecognizedStatusFilter(query) || this.getRecognizedPollTypeFilter(query)) {
       // Count is scope-wide even if a caller supplies list pagination parameters.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { page_size: _pageSize, page_token: _pageToken, ...scope } = query;
@@ -1589,15 +1593,36 @@ export class VoteService {
     return typeof clause === 'string' && clause.startsWith('status:') ? normalizePollStatus(clause.slice('status:'.length)) : undefined;
   }
 
+  /** The first `poll_type:<x>` filter clause whose nonblank value normalizes to a known `PollType`, or null. */
+  private getRecognizedPollTypeFilter(query: Record<string, unknown>): PollType | null {
+    const rawFilters = query['filters'];
+    const filters = Array.isArray(rawFilters) ? rawFilters : [rawFilters];
+    for (const clause of filters) {
+      const pollType = this.parsePollTypeFilterClause(clause);
+      if (pollType) return pollType;
+    }
+    return null;
+  }
+
+  // A blank clause value stays an upstream term: only an explicit method selects the local predicate.
+  private parsePollTypeFilterClause(clause: unknown): PollType | undefined {
+    if (typeof clause !== 'string' || !clause.startsWith('poll_type:')) return undefined;
+    const value = clause.slice('poll_type:'.length);
+    return value.trim() ? normalizeVotePollType(value) : undefined;
+  }
+
   /** Offset pages and totals must reject incomplete scans rather than silently undercount. */
   private async fetchScopedIndexedVotes(req: Request, upstreamParams: Record<string, unknown>): Promise<Vote[]> {
     const status = this.getRecognizedStatusFilter(upstreamParams);
+    const pollType = this.getRecognizedPollTypeFilter(upstreamParams);
     const params = { ...upstreamParams };
-    if (status) {
-      // Preserve every other upstream filter, but do not discard mixed-case rows before normalization.
+    if (status || pollType) {
+      // Preserve every other upstream filter, but do not discard mixed-case or missing-type rows before normalization.
       const rawFilters = params['filters'];
       const filters = Array.isArray(rawFilters) ? rawFilters : [rawFilters];
-      const remaining = filters.filter((clause) => this.parseStatusFilterClause(clause) !== status);
+      const remaining = filters.filter(
+        (clause) => (!status || this.parseStatusFilterClause(clause) !== status) && (!pollType || this.parsePollTypeFilterClause(clause) !== pollType)
+      );
       if (remaining.length) params['filters'] = remaining;
       else delete params['filters'];
     }
@@ -1613,7 +1638,9 @@ export class VoteService {
       { failOnPartial: true }
     );
     const votes = drained.map((vote) => this.normalizeIndexedVote(req, vote));
-    return status ? votes.filter((vote) => normalizePollStatus(vote.status) === status) : votes;
+    return status || pollType
+      ? votes.filter((vote) => (!status || normalizePollStatus(vote.status) === status) && matchesVotePollTypeFilter(vote, pollType))
+      : votes;
   }
 
   /**

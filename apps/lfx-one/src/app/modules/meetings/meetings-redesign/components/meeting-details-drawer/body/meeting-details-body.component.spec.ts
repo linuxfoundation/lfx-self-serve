@@ -5,6 +5,7 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RecurrenceType } from '@lfx-one/shared/enums';
 import { Meeting, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
@@ -105,6 +106,13 @@ describe('MeetingDetailsBodyComponent', () => {
 
     expect(find('meeting-details-title')?.textContent?.trim()).toBe('Synthetic sync');
     expect(find('meeting-details-title')?.tagName).toBe('H1');
+    // In two columns the side card sticks 24px under the page's top bar.
+    expect(find('meeting-details-side')?.classList).toContain('@[720px]:sticky');
+    expect(find('meeting-details-side')?.classList).toContain('@[720px]:top-[calc(var(--md-head)+var(--md-side-gap,20px))]');
+    expect(find('meeting-details-body')?.parentElement?.classList).toContain('[--md-side-gap:24px]');
+    // Above the columns, so the side card starts level with the badges.
+    expect(find('meeting-details-title-block')?.contains(find('meeting-details-title'))).toBe(false);
+    expect(fixture.debugElement.query(By.css('[data-testid="meeting-details-copy-link"]')).componentInstance.variant()).toBe('tertiary');
     expect(find('meeting-details-header-compact')).toBeNull();
     expect(find('meeting-details-tabs')).not.toBeNull();
     expect(find('meeting-details-agenda')?.classList.contains('hidden')).toBe(false);
@@ -115,6 +123,17 @@ describe('MeetingDetailsBodyComponent', () => {
     const link = fixture.nativeElement.querySelector('[data-testid="meeting-details-header"] [data-testid="meeting-details-project"]') as HTMLElement;
     link.click();
     expect(navigate).toHaveBeenCalled();
+  });
+
+  it('marks a private, restricted meeting with a light shield for Restricted and a light lock for Private', async () => {
+    configure({ ...ROW, meeting: { ...MEETING, visibility: 'private', restricted: true } as Meeting });
+
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+    const icon = (testId: string): string | undefined => fixture.nativeElement.querySelector(`[data-testid="${testId}"] i`)?.className;
+
+    expect(icon('meeting-details-visibility-restricted')).toBe('fa-light fa-shield-halved');
+    expect(icon('meeting-details-visibility-private')).toBe('fa-light fa-lock');
   });
 
   describe('the ⋯ menu', () => {

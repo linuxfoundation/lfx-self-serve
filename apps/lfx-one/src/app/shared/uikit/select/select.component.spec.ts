@@ -164,6 +164,7 @@ describe('UiSelectComponent', () => {
 
   it('shows the placeholder until something is picked, then the label of the option', async () => {
     expect(host.querySelector('[data-testid="ui-select-placeholder"]')?.textContent).toContain('Pick a foundation');
+    expect(host.querySelector('[data-testid="ui-select-placeholder"]')?.classList).toContain('text-ui-neutral-400');
 
     await set('value', 'openssf');
 

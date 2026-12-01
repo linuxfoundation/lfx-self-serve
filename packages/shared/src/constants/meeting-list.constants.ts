@@ -15,6 +15,9 @@ import type {
   MeetingsHomeFilters,
   MeetingsHomePastFilters,
   MeetingVisibilityInfo,
+  PublicCalendarModalAction,
+  PublicCalendarModalActionStyle,
+  PublicCalendarModalDetails,
   UiBadgeTone,
 } from '../interfaces';
 
@@ -26,6 +29,9 @@ export const NO_MEETING_JOIN_LINK: MeetingJoinLink = { url: null, error: null, c
 
 /** Rows the meetings home list loads per page. */
 export const MEETINGS_HOME_PAGE_SIZE = 20;
+
+/** How often the meetings home re-fetches its first Past page while a date that ended is still in its join buffer. */
+export const MEETINGS_HOME_ENDED_PAST_POLL_MS = 90_000;
 
 /** Gap in px between the tabs rule and a day heading; must match the day-group separator's -mt-[20px] and pt-[20px]. */
 export const MEETINGS_HOME_DAY_HEADING_GAP_PX = 20;
@@ -103,7 +109,6 @@ export const MEETING_HOME_ATTENDANCE_BG_CLASSES: Record<MeetingHomeAttendanceKin
   no: 'bg-red-500',
   attended: 'bg-blue-500',
   attendedPoor: 'bg-amber-500',
-  absent: 'bg-gray-300',
 };
 
 /** Visibility badge icon and tooltip copy per kind. */
@@ -118,14 +123,21 @@ export const MEETING_VISIBILITY_INFO: Record<MeetingVisibilityKind, MeetingVisib
     kind: MeetingVisibilityKind.PRIVATE,
     title: 'Private',
     description: 'Meeting not publicly discoverable. Only invited people can find this meeting across the app or the project calendar.',
-    icon: 'fa-solid fa-shield-halved',
+    icon: 'fa-solid fa-lock',
   },
   [MeetingVisibilityKind.RESTRICTED]: {
     kind: MeetingVisibilityKind.RESTRICTED,
     title: 'Restricted',
     description: 'Only invited people can join',
-    icon: 'fa-solid fa-lock',
+    icon: 'fa-solid fa-shield-halved',
   },
+};
+
+/** Badge icon of each visibility in the meeting details drawer; light, unlike the small solid row pips. */
+export const MEETING_DETAILS_VISIBILITY_ICONS: Record<MeetingVisibilityKind, string> = {
+  [MeetingVisibilityKind.PUBLIC]: 'fa-light fa-globe',
+  [MeetingVisibilityKind.PRIVATE]: 'fa-light fa-lock',
+  [MeetingVisibilityKind.RESTRICTED]: 'fa-light fa-shield-halved',
 };
 
 /** Badge tone of each visibility in the meeting details drawer. */
@@ -234,3 +246,28 @@ export const MEETINGS_HOME_CALENDAR_START_HOUR = 8;
 
 /** Chips a month view cell shows before "+N more". */
 export const MEETINGS_HOME_CALENDAR_MONTH_CHIPS = 3;
+
+/** Label, look and icon of each public calendar modal action. */
+export const PUBLIC_CALENDAR_MODAL_ACTIONS: Record<PublicCalendarModalAction, PublicCalendarModalActionStyle> = {
+  join: { label: 'Join meeting', variant: 'primary', icon: 'fa-light fa-video' },
+  'add-to-calendar': { label: 'Add to calendar', variant: 'secondary', icon: 'fa-light fa-calendar-plus' },
+  register: { label: 'Register', variant: 'primary', icon: '' },
+  'sign-in': { label: 'Sign in', variant: 'secondary-accent', icon: '' },
+  'sign-in-register': { label: 'Sign in to register', variant: 'secondary-accent', icon: '' },
+  'sign-in-summary': { label: 'Sign in for summary', variant: 'secondary-accent', icon: '' },
+  'sign-in-watch': { label: 'Sign in to watch', variant: 'secondary-accent', icon: '' },
+  'view-summary': { label: 'View summary', variant: 'secondary', icon: 'fa-light fa-sparkles' },
+  'watch-recording': { label: 'Watch recording', variant: 'recording', icon: 'fa-light fa-play' },
+};
+
+/** The public calendar modal's details before or without anything loaded. */
+export const PUBLIC_CALENDAR_MODAL_NO_DETAILS: PublicCalendarModalDetails = {
+  loading: false,
+  failed: false,
+  invited: false,
+  access: false,
+  recording: false,
+  summary: false,
+  shareUrl: null,
+  description: '',
+};

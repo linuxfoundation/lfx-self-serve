@@ -28,7 +28,7 @@
       </lfx-ui-menu-item>
     }
     @if (canRemove()) {
-      <lfx-ui-menu-item icon="fa-light fa-user-minus" (triggered)="confirmRemove()" data-testid="meetings-home-row-actions-remove"
+      <lfx-ui-menu-item icon="fa-light fa-user-xmark" (triggered)="confirmRemove()" data-testid="meetings-home-row-actions-remove"
         >Remove Myself</lfx-ui-menu-item
       >
     }
@@ -67,7 +67,7 @@
       >
       <lfx-ui-button
         variant="danger"
-        icon="fa-light fa-user-minus"
+        icon="fa-light fa-user-xmark"
         [loading]="removing()"
         (click)="remove()"
         data-testid="meetings-home-row-actions-remove-confirm"

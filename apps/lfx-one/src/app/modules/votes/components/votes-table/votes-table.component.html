@@ -7,8 +7,9 @@
 
   @if (loading() || votes().length > 0 || isFiltered() || !resultsComplete()) {
     <div class="px-5 pt-4 pb-3">
-      <div class="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
-        <div class="flex-1 min-w-0">
+      <div class="flex flex-col md:flex-row md:flex-wrap md:items-center gap-3 md:gap-4">
+        <!-- min-w keeps search usable when the filters wrap onto a second row on tablet widths. -->
+        <div class="flex-1 min-w-0 md:min-w-48">
           <lfx-input-text
             [form]="searchForm"
             control="search"
@@ -59,6 +60,17 @@
             [filter]="true"
             filterPlaceholder="Search groups..."
             data-testid="votes-group-filter"></lfx-select>
+        </div>
+
+        <div class="w-full sm:w-auto sm:shrink-0">
+          <lfx-select
+            [form]="searchForm"
+            control="pollType"
+            size="small"
+            [options]="pollTypeOptions"
+            ariaLabel="Voting Type"
+            styleClass="w-full"
+            data-testid="votes-type-filter"></lfx-select>
         </div>
 
         <ng-content select="[tableActions]"></ng-content>

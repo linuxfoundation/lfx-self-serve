@@ -51,6 +51,9 @@ export class UiToastComponent {
   protected readonly dismissClasses: Signal<string> = this.initDismissClasses();
   protected readonly messageClasses: Signal<string> = this.initMessageClasses();
   protected readonly descriptionClasses: Signal<string> = this.initDescriptionClasses();
+  protected readonly actionsClasses: Signal<string> = computed(() =>
+    this.variant() === 'dark' ? 'ml-[16px] flex shrink-0 gap-[8px]' : 'flex shrink-0 gap-[8px]'
+  );
 
   private readonly resolvedDuration: Signal<number> = this.initResolvedDuration();
   private remaining = 0;
@@ -158,6 +161,7 @@ export class UiToastComponent {
           const primary =
             'bg-ui-accent-500 text-ui-white hover:bg-[color-mix(in_srgb,var(--ui-accent-500)_86%,var(--ui-slate-900))] active:bg-[color-mix(in_srgb,var(--ui-accent-500)_76%,var(--ui-slate-900))]';
           const accent = action.primary && this.variant() === 'default';
+          if (this.variant() === 'dark') return { action, classes: this.darkActionClasses() };
           return { action, classes: `${shape} ${accent ? primary : this.quietInk()}` };
         })
     );
@@ -208,6 +212,12 @@ export class UiToastComponent {
   // shortcut: native buttons in the default-size tertiary look, with its exact 4px focus halo. revisit: when lfx-ui-button gets an on-colour variant (white ink)
   private buttonBase(): string {
     return 'inline-flex h-ui-small cursor-pointer items-center justify-center whitespace-nowrap border border-transparent transition-colors duration-ui-base ease-ui-standard motion-reduce:transition-none focus:outline-none focus-visible:shadow-[0_0_0_4px] focus-visible:shadow-ui-accent-100 forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]';
+  }
+
+  // Small filled button with a 2px ring, as the dark feedback toast draws its actions.
+  // shortcut: background-100 mixed in at 12/24/32% for rest, hover and pressed. revisit: when the library ships alpha tokens.
+  private darkActionClasses(): string {
+    return 'inline-flex h-ui-xsmall cursor-pointer items-center justify-center gap-[4px] whitespace-nowrap rounded-[11px] border border-transparent bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)] px-[8px] button-14 text-[13px]/[18px] text-ui-background-100 transition-colors duration-ui-fast ease-ui-standard hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)] active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)] focus:outline-none focus-visible:shadow-[0_0_0_2px] focus-visible:shadow-ui-accent-400 motion-reduce:transition-none forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[color:Highlight]';
   }
 
   // shortcut: literal white at 16% for the hover on success and error toasts. revisit: when the library ships a white-alpha token.

@@ -3,8 +3,10 @@
 
 import type { OrgCommitFilters } from './org-commit-filters.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
+import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgContributorFoundationOption } from './org-people-contributors.interface';
 import type { OrgScopeFilter, OrgTeamMembersFilter } from './org-people.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
 
 // Org Lens → Code Contributions page (LFXV2-1894). Source of truth is LFX Insights
 // (CrowdSource pipeline ingesting GitHub / GitLab / Gerrit). All shapes here are
@@ -15,6 +17,9 @@ export type ContributionSource = 'git' | 'github' | 'gitlab' | 'gerrit';
 
 /** Sortable columns on the Repositories table. */
 export type ContributionsSortColumn = 'commits' | 'firstCommit' | 'lastCommit';
+
+/** Roll-up only: sorts the Repositories table or the Commits feed by company name; a single-organization read refuses it. */
+export type ContributionsCompanySortColumn = 'company';
 
 /** Sort direction — `1` ascending, `-1` descending. */
 export type ContributionsSortDirection = 1 | -1;
@@ -47,6 +52,8 @@ export interface OrgContributionRepoRow {
   firstCommitTs: string | null;
   /** Latest commit by any affiliated org member within scope. */
   lastCommitTs: string | null;
+  /** Roll-up only: the company whose commits or code contributions the row counts; one row per repository and company. */
+  organization?: OrgLensRowOrganization;
 }
 
 /** Project filter option. A pick matches that project only, never its sub-projects (lfx-self-serve#4559). */
@@ -89,6 +96,8 @@ export interface OrgContributionCommitRow {
   message: string;
   /** Upstream commit URL for the linked message. */
   commitUrl: string | null;
+  /** Roll-up only: the company the commit is credited to; one row per commit and company. */
+  organization?: OrgLensRowOrganization;
 }
 
 /** Bundled GET response for `/api/orgs/:orgUid/lens/contributions`. Server-paginated. */
@@ -112,6 +121,18 @@ export interface OrgContributionsResponse {
   totalRecords: number;
   /** Commits feed rows matching the active filters — drives the Commits pager + tab count. */
   commitsTotalRecords: number;
+  /** Roll-up only: every organization of the family the caller can read, alphabetical; the Company filter's options. */
+  organizations?: OrgLensRowOrganization[];
+  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+/** `members` are the organizations a family read counts; `organizations` are all those of the family the caller can read. */
+export interface OrgContributionsFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
 }
 
 /** Composed filter/pagination state — serialized to URL query params and to the BFF request. `metric` switches the KPI, Repositories and option counts; the Commits feed always lists commits. */
@@ -131,9 +152,9 @@ export interface OrgContributionsQuery extends OrgCommitFilters {
   teamMembers: OrgTeamMembersFilter;
   /** Insights organization (default) or every related organization (lfx-self-serve-ops#1219) — which organizations' code every count, option list and table credits. */
   orgScope: OrgScopeFilter;
-  sort: ContributionsSortColumn;
+  sort: ContributionsSortColumn | ContributionsCompanySortColumn;
   dir: ContributionsSortDirection;
-  commitSort: ContributionsCommitSortColumn;
+  commitSort: ContributionsCommitSortColumn | ContributionsCompanySortColumn;
   commitDir: ContributionsSortDirection;
   /** 1-based page index for the active `view` table. */
   page: number;
@@ -166,6 +187,8 @@ export interface OrgContributionRepoRowVm {
   lastCommitTs: string | null;
   /** Pre-formatted `MMM dd, yyyy` of `lastCommitTs`, or em-dash. */
   lastCommitLabel: string;
+  organization?: OrgLensRowOrganization;
+  rowKey: string;
 }
 
 /** Multi-select option carrying a commit-count subtext (projects / employees filters). */
@@ -217,4 +240,6 @@ export interface OrgContributionCommitRowVm {
   initials: string;
   /** Tailwind background class for the avatar circle. */
   avatarColorClass: string;
+  organization?: OrgLensRowOrganization;
+  rowKey: string;
 }

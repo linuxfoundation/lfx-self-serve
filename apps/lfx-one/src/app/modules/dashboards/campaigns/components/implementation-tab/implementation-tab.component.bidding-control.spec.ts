@@ -55,7 +55,6 @@ describe('ImplementationTabComponent bidding control', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   function component(f: ComponentFixture<ImplementationTabComponent> = fixture): Record<string, any> {

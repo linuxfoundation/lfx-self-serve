@@ -12,6 +12,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { GroupsIOMailingList, MyVotesQuickFilter, PollStatus, Vote, VoteResponseStatus, VoteStatusCounts } from '@lfx-one/shared';
 import { VOTE_CLOSE_CONFIRMATION, VOTE_DELETE_ENDED, VOTE_DELETE_ENDED_MESSAGE } from '@lfx-one/shared/constants';
+import { PollType } from '@lfx-one/shared/enums';
 import { SendVoteSummaryResponse, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -129,25 +130,28 @@ describe('VotesTableComponent — status tab counts', () => {
   function pills(): HTMLButtonElement[] {
     return Array.from(fixture.nativeElement.querySelectorAll('[data-testid="votes-status-tabs"] [data-testid^="filter-pill-"]'));
   }
-  const labels = (): string[] => pills().map((pill) => pill.textContent!.trim());
+  // Visible text with whitespace collapsed, so a pill with a count badge reads e.g. "Active 3".
+  const labels = (): string[] => pills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim());
+  const badges = (): (string | null)[] => pills().map((pill) => pill.querySelector('[data-testid^="filter-pills-count-"]')?.textContent?.trim() ?? null);
   const accessibleNames = (): (string | null)[] => pills().map((pill) => pill.getAttribute('aria-label'));
 
-  it('appends positive counts and leaves a confirmed zero as the plain label', () => {
-    expect(labels()).toEqual(['All (5)', 'Active (3)', 'Draft', 'Ended (2)']);
-    expect(accessibleNames()).toEqual(labels());
+  it('shows positive counts as badges and leaves a confirmed zero as the plain label', () => {
+    expect(labels()).toEqual(['All 5', 'Active 3', 'Draft', 'Ended 2']);
+    expect(badges()).toEqual(['5', '3', null, '2']);
+    expect(accessibleNames()).toEqual(['All, 5 votes', 'Active, 3 votes', 'Draft', 'Ended, 2 votes']);
   });
 
   it('keeps a count of exactly 1 visible beside zero totals', async () => {
     host.counts.set({ all: 1, active: 0, disabled: 1, ended: 0 });
     await settle();
-    expect(labels()).toEqual(['All (1)', 'Active', 'Draft (1)', 'Ended']);
-    expect(accessibleNames()).toEqual(labels());
+    expect(labels()).toEqual(['All 1', 'Active', 'Draft 1', 'Ended']);
+    expect(accessibleNames()).toEqual(['All, 1 vote', 'Active', 'Draft, 1 vote', 'Ended']);
   });
 
   it('omits the Draft tab when the view does not expose drafts', async () => {
     host.showDraft.set(false);
     await settle();
-    expect(labels()).toEqual(['All (5)', 'Active (3)', 'Ended (2)']);
+    expect(labels()).toEqual(['All 5', 'Active 3', 'Ended 2']);
   });
 
   it('renders unavailable counts as plain labels without a placeholder', async () => {
@@ -155,7 +159,8 @@ describe('VotesTableComponent — status tab counts', () => {
     await settle();
     expect(labels()).toEqual(['All', 'Active', 'Draft', 'Ended']);
     expect(accessibleNames()).toEqual(labels());
-    expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]').textContent).not.toMatch(/[–(]/);
+    expect(badges()).toEqual([null, null, null, null]);
+    expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]').textContent).not.toMatch(/[–(\d]/);
   });
 
   it('follows count updates from loading to positive to zero and back to loading', async () => {
@@ -165,8 +170,8 @@ describe('VotesTableComponent — status tab counts', () => {
 
     host.counts.set({ all: 4, active: 1, disabled: 2, ended: 1 });
     await settle();
-    expect(labels()).toEqual(['All (4)', 'Active (1)', 'Draft (2)', 'Ended (1)']);
-    expect(accessibleNames()).toEqual(labels());
+    expect(labels()).toEqual(['All 4', 'Active 1', 'Draft 2', 'Ended 1']);
+    expect(accessibleNames()).toEqual(['All, 4 votes', 'Active, 1 vote', 'Draft, 2 votes', 'Ended, 1 vote']);
 
     host.counts.set({ all: 0, active: 0, disabled: 0, ended: 0 });
     await settle();
@@ -227,13 +232,13 @@ describe('VotesTableComponent — status tab counts on initial load', () => {
     await fixture.whenStable();
     const pills = (): HTMLButtonElement[] =>
       Array.from(fixture.nativeElement.querySelectorAll('[data-testid="votes-status-tabs"] [data-testid^="filter-pill-"]'));
-    expect(pills().map((pill) => pill.textContent!.trim())).toEqual(['All', 'Active', 'Draft', 'Ended']);
+    expect(pills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['All', 'Active', 'Draft', 'Ended']);
     expect(pills().map((pill) => pill.getAttribute('aria-label'))).toEqual(['All', 'Active', 'Draft', 'Ended']);
 
     fixture.componentInstance.counts.set({ all: 2, active: 2, disabled: 0, ended: 0 });
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(pills().map((pill) => pill.textContent!.trim())).toEqual(['All (2)', 'Active (2)', 'Draft', 'Ended']);
+    expect(pills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['All 2', 'Active 2', 'Draft', 'Ended']);
   });
 });
 
@@ -446,6 +451,85 @@ describe('VotesTableComponent — personal summary filters', () => {
     await settle(true);
     expect(rows()).toEqual(['other']);
   });
+
+  describe('Voting Type filter (#6361)', () => {
+    const TYPED_VOTES = [
+      vote('legacy'),
+      vote('generic', { poll_type: PollType.GENERIC }),
+      vote('irv', { poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+      vote('irv-other', { poll_type: PollType.INSTANT_RUNOFF_VOTE, committee_name: 'Other Group' }),
+      vote('irv-ended', { poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED }),
+      vote('irv-budget', { poll_type: PollType.INSTANT_RUNOFF_VOTE, name: 'Budget' }),
+      // @ts-expect-error An unknown indexed method intentionally violates the PollType enum.
+      vote('unknown', { poll_type: 'approval' }),
+    ];
+
+    async function renderTyped(): Promise<void> {
+      await render();
+      fixture.componentRef.setInput('votes', TYPED_VOTES);
+      await settle(true);
+    }
+
+    it('renders an accessible Voting Type dropdown right after All Groups with every recognized method', async () => {
+      await render();
+      const group = fixture.nativeElement.querySelector('[data-testid="votes-group-filter"]') as HTMLElement;
+      const type = fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]') as HTMLElement;
+      expect(type).toBeTruthy();
+      expect(group.parentElement!.nextElementSibling).toBe(type.parentElement);
+      expect(type.querySelector('[aria-label="Voting Type"]')).toBeTruthy();
+      expect(type.textContent).toContain('All Voting Types');
+      expect(table['pollTypeOptions'].map((option) => [option.label, option.value])).toEqual([
+        ['All Voting Types', null],
+        ['Plurality vote', PollType.GENERIC],
+        ['Majority vote', PollType.MAJORITY],
+        ['Ranked choice (Condorcet IRV)', PollType.CONDORCET_IRV],
+        ['Instant runoff vote', PollType.INSTANT_RUNOFF_VOTE],
+        ['Meek STV', PollType.MEEK_STV],
+      ]);
+    });
+
+    it('filters the complete client feed to Plurality, including legacy and excluding unknown methods', async () => {
+      await renderTyped();
+      table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+      await settle(true);
+      expect(rows()).toEqual(['legacy', 'generic']);
+    });
+
+    it('intersects Voting Type with search, group and status', async () => {
+      await renderTyped();
+      table.searchForm.patchValue({ search: 'board', group: 'Alpha Group', pollType: PollType.INSTANT_RUNOFF_VOTE });
+      await settle(true);
+      expect(rows()).toEqual(['irv', 'irv-ended']);
+      await tab(PollStatus.ENDED);
+      await settle(true);
+      expect(rows()).toEqual(['irv-ended']);
+    });
+
+    it('emits a type-only change once and leaves lazy server rows unfiltered', async () => {
+      await renderTyped();
+      const emitted: (PollType | null | undefined)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.pollType));
+      table.searchForm.controls.pollType.setValue(PollType.CONDORCET_IRV);
+      await settle(true);
+      table.searchForm.controls.pollType.setValue(PollType.CONDORCET_IRV);
+      await settle(true);
+      expect(emitted).toEqual([PollType.CONDORCET_IRV]);
+      fixture.componentRef.setInput('lazy', true);
+      await settle();
+      expect(rows()).toEqual(TYPED_VOTES.map((v) => v.uid));
+    });
+
+    it('shows filtered-empty copy with controls and clears the type through Reset filters', async () => {
+      await renderTyped();
+      table.searchForm.controls.pollType.setValue(PollType.MAJORITY);
+      await settle(true);
+      expect(emptyState()?.textContent).toContain('No votes match your filters');
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]')).toBeTruthy();
+      await clickReset();
+      expect(table.searchForm.controls.pollType.value).toBeNull();
+      expect(rows()).toEqual(TYPED_VOTES.map((v) => v.uid));
+    });
+  });
 });
 
 describe('VotesTableComponent — empty-state copy', () => {
@@ -515,10 +599,11 @@ describe('VotesTableComponent — empty-state copy', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]')).toBeTruthy();
     });
 
-    it.each(['search', 'group', 'quick filter', 'scope'])(`prefers no-match copy over status copy for %s (lazy: ${lazy})`, async (kind) => {
+    it.each(['search', 'group', 'voting type', 'quick filter', 'scope'])(`prefers no-match copy over status copy for %s (lazy: ${lazy})`, async (kind) => {
       await renderEmpty(PollStatus.ACTIVE, lazy);
       if (kind === 'search') table.searchForm.controls.search.setValue('absent');
       if (kind === 'group') table.searchForm.controls.group.setValue('Alpha Group');
+      if (kind === 'voting type') table.searchForm.controls.pollType.setValue(PollType.MEEK_STV);
       if (kind === 'quick filter') fixture.componentRef.setInput('quickFilter', 'closing-soon');
       if (kind === 'scope') fixture.componentRef.setInput('scopeActive', true);
       await settle();

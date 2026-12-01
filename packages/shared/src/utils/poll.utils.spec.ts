@@ -5,12 +5,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PollStatus } from '../enums';
+import { PollStatus, PollType } from '../enums';
 import type { PollCommentResponse } from '../interfaces/poll.interface';
 import {
   countVotesByStatus,
   getVoteEndedEarlyDetailTooltip,
+  matchesVotePollTypeFilter,
   normalizePollStatus,
+  normalizeVotePollType,
   sortCommentResponsesByRecency,
   sortCommentResponsesByText,
 } from './poll.utils';
@@ -39,6 +41,52 @@ describe('normalizePollStatus', () => {
   it('returns undefined for a value that is not a real PollStatus member', () => {
     expect(normalizePollStatus('archived')).toBeUndefined();
     expect(normalizePollStatus('')).toBeUndefined();
+  });
+});
+
+describe('normalizeVotePollType', () => {
+  it.each(Object.values(PollType))('returns the recognized method %s unchanged', (pollType) => {
+    expect(normalizeVotePollType(pollType)).toBe(pollType);
+  });
+
+  it.each([
+    ['  CONDORCET_IRV ', PollType.CONDORCET_IRV],
+    ['Meek_STV', PollType.MEEK_STV],
+    ['Generic', PollType.GENERIC],
+  ])('trims and lowercases %j to its recognized method', (raw, expected) => {
+    expect(normalizeVotePollType(raw)).toBe(expected);
+  });
+
+  it.each([null, undefined, '', '   '])('reads a legacy missing or blank method %j as Plurality', (raw) => {
+    expect(normalizeVotePollType(raw)).toBe(PollType.GENERIC);
+  });
+
+  it.each(['approval', 'ranked choice'])('returns undefined for the unknown non-empty method %j', (raw) => {
+    expect(normalizeVotePollType(raw)).toBeUndefined();
+  });
+});
+
+describe('matchesVotePollTypeFilter', () => {
+  it.each([null, undefined])('keeps every vote, including unknown methods, when the filter is %j', (filter) => {
+    expect(matchesVotePollTypeFilter({ poll_type: 'approval' }, filter)).toBe(true);
+    expect(matchesVotePollTypeFilter({}, filter)).toBe(true);
+  });
+
+  it('matches legacy missing-method votes under Plurality only', () => {
+    expect(matchesVotePollTypeFilter({}, PollType.GENERIC)).toBe(true);
+    expect(matchesVotePollTypeFilter({ poll_type: null }, PollType.GENERIC)).toBe(true);
+    expect(matchesVotePollTypeFilter({}, PollType.CONDORCET_IRV)).toBe(false);
+  });
+
+  it('excludes unknown methods from every specific Voting Type', () => {
+    for (const pollType of Object.values(PollType)) {
+      expect(matchesVotePollTypeFilter({ poll_type: 'approval' }, pollType)).toBe(false);
+    }
+  });
+
+  it('matches a recognized method only to its own Voting Type', () => {
+    expect(matchesVotePollTypeFilter({ poll_type: 'INSTANT_RUNOFF_VOTE' }, PollType.INSTANT_RUNOFF_VOTE)).toBe(true);
+    expect(matchesVotePollTypeFilter({ poll_type: PollType.INSTANT_RUNOFF_VOTE }, PollType.MEEK_STV)).toBe(false);
   });
 });
 

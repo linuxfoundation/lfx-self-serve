@@ -25,7 +25,15 @@ describe('redditDraftFields', () => {
     uploadError: 'Too big.',
     uploadFailedBriefId: '',
     videoGoal: 'VIDEO_VIEW_15S',
+    videoPost: { videoAssetId: 'v-1', videoBriefId: 'b1', thumbnailAssetId: 'i-1', thumbnailBriefId: 'b1' },
     conversionEvent: 'SIGN_UP',
+    customAudiences: { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] },
+    targetingExclusions: { excludedSubreddits: ['politics'], excludedGeoTargets: ['CA'] },
+    subCountryGeoTargets: ['US-CA', '662'],
+    demographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
+    editedTargetingLists: { subreddits: ['kubernetes'], interests: ['technology_v3'] },
+    delivery: { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP', 'MOBILE_WEB'], expandTargeting: false },
+    editedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
   };
 
   it('carries every typed value, the pixel and the upload slot as held', () => {
@@ -44,8 +52,34 @@ describe('redditDraftFields', () => {
       redditImageUploadFailedMessage: '',
       redditImageUploadFailedBriefId: '',
       redditVideoGoal: 'VIDEO_VIEW_15S',
+      redditVideoPost: { videoAssetId: 'v-1', videoBriefId: 'b1', thumbnailAssetId: 'i-1', thumbnailBriefId: 'b1' },
       redditConversionEvent: 'SIGN_UP',
+      redditCustomAudienceIds: ['aud_in'],
+      redditExcludedCustomAudienceIds: ['aud_out'],
+      redditExcludedSubreddits: ['politics'],
+      redditExcludedGeoTargets: ['CA'],
+      redditSubCountryGeoTargets: ['US-CA', '662'],
+      redditDemographics: { gender: 'FEMALE', languages: ['EN'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] },
+      redditEditedSubreddits: ['kubernetes'],
+      redditEditedInterests: ['technology_v3'],
+      redditBudgetType: 'daily',
+      redditPlacements: ['FEED'],
+      redditPlatforms: ['DESKTOP', 'MOBILE_WEB'],
+      redditExpandTargeting: false,
+      redditEditedVariants: [{ headline: 'Edited headline', body: 'Brief body' }, { headline: 'Second' }],
     });
+  });
+
+  it('leaves unedited subreddits, interests and variants out, so the brief re-seeds them', () => {
+    const fields = redditDraftFields({ ...state, editedTargetingLists: null, editedVariants: null });
+    expect(fields).not.toHaveProperty('redditEditedSubreddits');
+    expect(fields).not.toHaveProperty('redditEditedInterests');
+    expect(fields).not.toHaveProperty('redditEditedVariants');
+  });
+
+  it('leaves a video post with nothing picked out (#6108 row 8)', () => {
+    const empty = { videoAssetId: '', videoBriefId: '', thumbnailAssetId: '', thumbnailBriefId: '' };
+    expect(redditDraftFields({ ...state, videoPost: empty })).not.toHaveProperty('redditVideoPost');
   });
 
   it.each([
@@ -53,6 +87,14 @@ describe('redditDraftFields', () => {
     ['b1', 'Too big.'],
   ])('carries the failure message only with the brief it failed for (%j)', (failedBriefId, message) => {
     expect(redditDraftFields({ ...state, uploadFailedBriefId: failedBriefId }).redditImageUploadFailedMessage).toBe(message);
+  });
+
+  it('leaves the regions, cities and DMAs out until one is added, so an unused draft is unchanged', () => {
+    expect(redditDraftFields({ ...state, subCountryGeoTargets: [] })).not.toHaveProperty('redditSubCountryGeoTargets');
+  });
+
+  it('leaves the gender, languages and schedule out until one is set, so an unused draft is unchanged', () => {
+    expect(redditDraftFields({ ...state, demographics: { gender: '', languages: [], schedule: [] } })).not.toHaveProperty('redditDemographics');
   });
 });
 
@@ -141,6 +183,117 @@ describe('redditDraftRestore', () => {
   });
 });
 
+// The field rules are `redditVideoPostFromDraft`'s (campaign-reddit-video.utils.spec.ts); this tests the key.
+describe('redditDraftRestore: video post', () => {
+  it.each<[string, unknown, unknown]>([
+    ['no key (an older draft)', undefined, undefined],
+    [
+      'the picks',
+      { videoAssetId: 'v-1', videoBriefId: 'b1', thumbnailAssetId: 'i-1', thumbnailBriefId: 'b1' },
+      { videoAssetId: 'v-1', videoBriefId: 'b1', thumbnailAssetId: 'i-1', thumbnailBriefId: 'b1' },
+    ],
+  ])('restores %s', (_name, stored, expected) => {
+    expect(redditDraftRestore(draft({ redditVideoPost: stored } as RedditDraftSnapshot)).videoPost).toEqual(expected);
+  });
+});
+
+describe('redditDraftRestore: custom audiences', () => {
+  it.each<[string, Partial<RedditDraftSnapshot>, unknown]>([
+    [
+      'both lists',
+      { redditCustomAudienceIds: ['a1'], redditExcludedCustomAudienceIds: ['b1'] },
+      { customAudienceIds: ['a1'], excludedCustomAudienceIds: ['b1'] },
+    ],
+    ['one list, the other empty', { redditExcludedCustomAudienceIds: ['b1'] }, { customAudienceIds: [], excludedCustomAudienceIds: ['b1'] }],
+    ['neither key (an older draft)', {}, undefined],
+  ])('restores %s', (_name, over, expected) => {
+    expect(redditDraftRestore(draft(over)).customAudiences).toEqual(expected);
+  });
+
+  it.each([
+    ['only the strings of a stored list', ['a1', 7, null], { customAudienceIds: ['a1'], excludedCustomAudienceIds: [] }],
+    ['a list stored as text', 'a1', undefined],
+  ])('restores %s', (_name, stored, expected) => {
+    // @ts-expect-error -- a draft is replayed from stored JSON whose inner shape is not validated
+    expect(redditDraftRestore(draft({ redditCustomAudienceIds: stored })).customAudiences).toEqual(expected);
+  });
+});
+
+describe('redditDraftRestore: targeting exclusions', () => {
+  it.each<[string, unknown, unknown, unknown]>([
+    ['both lists', ['politics'], ['CA'], { excludedSubreddits: ['politics'], excludedGeoTargets: ['CA'] }],
+    ['one list, the other empty', undefined, ['CA'], { excludedSubreddits: [], excludedGeoTargets: ['CA'] }],
+    ['only the strings of a stored list', ['politics', 7], undefined, { excludedSubreddits: ['politics'], excludedGeoTargets: [] }],
+    ['neither key (an older draft)', undefined, undefined, undefined],
+  ])('restores %s', (_name, subs, geos, expected) => {
+    // @ts-expect-error -- a draft is replayed from stored JSON whose inner shape is not validated
+    expect(redditDraftRestore(draft({ redditExcludedSubreddits: subs, redditExcludedGeoTargets: geos })).targetingExclusions).toEqual(expected);
+  });
+});
+
+describe('redditDraftRestore: regions, cities and DMAs', () => {
+  it.each<[string, unknown, unknown]>([
+    ['no key (an older draft), so the empty list stands', undefined, undefined],
+    ['a value that is not a list', 'US-CA', undefined],
+    ['only the strings of a list', ['US-CA', 3, null, '662'], ['US-CA', '662']],
+  ])('restores %s', (_name, stored, expected) => {
+    expect(redditDraftRestore(draft({ redditSubCountryGeoTargets: stored } as RedditDraftSnapshot)).subCountryGeoTargets).toEqual(expected);
+  });
+});
+
+describe('redditDraftRestore: gender, languages and schedule', () => {
+  it.each<[string, unknown, unknown]>([
+    ['no key (an older draft), so the defaults stand', undefined, undefined],
+    ['the choices as stored', { gender: 'MALE', languages: ['DE'], schedule: [] }, { gender: 'MALE', languages: ['DE'], schedule: [] }],
+  ])('restores %s', (_name, stored, expected) => {
+    expect(redditDraftRestore(draft({ redditDemographics: stored } as RedditDraftSnapshot)).demographics).toEqual(expected);
+  });
+});
+
+describe('redditDraftRestore: edited subreddits and interests', () => {
+  it.each<[string, unknown, unknown, unknown]>([
+    ['both lists', ['kubernetes'], ['technology_v3'], { subreddits: ['kubernetes'], interests: ['technology_v3'] }],
+    ['a cleared list beside a missing one', [], undefined, { subreddits: [], interests: [] }],
+    ['only the strings of a stored list', ['kubernetes', 7], undefined, { subreddits: ['kubernetes'], interests: [] }],
+    ['neither key (an older draft), so the seed stands', undefined, undefined, undefined],
+  ])('restores %s', (_name, subs, interests, expected) => {
+    // @ts-expect-error -- a draft is replayed from stored JSON whose inner shape is not validated
+    expect(redditDraftRestore(draft({ redditEditedSubreddits: subs, redditEditedInterests: interests })).editedTargetingLists).toEqual(expected);
+  });
+});
+
+// Each key is read on its own; the capability gate is `redditDeliveryInEffect`'s (campaign-reddit-delivery.utils.spec.ts).
+describe('redditDraftRestore: delivery choices', () => {
+  const ALL = { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true };
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['none of the keys (an older draft), so the defaults stand', {}, undefined],
+    [
+      'every choice',
+      { redditBudgetType: 'daily', redditPlacements: ['FEED'], redditPlatforms: ['MOBILE_WEB'], redditExpandTargeting: false },
+      { budgetType: 'daily', placements: ['FEED'], platforms: ['MOBILE_WEB'], expandTargeting: false },
+    ],
+    ['one key, the rest at their defaults', { redditExpandTargeting: false }, { ...ALL, expandTargeting: false }],
+    ['an unknown budget type as lifetime', { redditBudgetType: 'weekly' }, ALL],
+    ['only the known values of a list, in order', { redditPlatforms: ['MOBILE_WEB', 'ALL', 'DESKTOP'] }, { ...ALL, platforms: ['DESKTOP', 'MOBILE_WEB'] }],
+    ['an empty list as every value', { redditPlacements: [] }, ALL],
+    ['a list that is not one as every value', { redditPlacements: 'FEED' }, ALL],
+    ['an expandTargeting that is not a boolean as on', { redditExpandTargeting: 'false' }, ALL],
+  ])('restores %s', (_name, stored, expected) => {
+    expect(redditDraftRestore(draft(stored as RedditDraftSnapshot)).delivery).toEqual(expected);
+  });
+});
+
+// The entry rules are `redditAdVariantsFromDraft`'s (campaign-reddit-ad-variants.utils.spec.ts); this tests the key.
+describe('redditDraftRestore: edited ad variants', () => {
+  it.each<[string, unknown, unknown]>([
+    ['no key (an older draft), so the seed stands', undefined, undefined],
+    ['every variant was removed', [], []],
+    ['the edits', [{ headline: 'One', body: 'b' }, { headline: 'Two' }], [{ headline: 'One', body: 'b' }, { headline: 'Two' }]],
+  ])('restores %s', (_name, stored, expected) => {
+    expect(redditDraftRestore(draft({ redditEditedVariants: stored } as RedditDraftSnapshot)).editedVariants).toEqual(expected);
+  });
+});
+
 describe('redditBriefReset', () => {
   it('sets every typed value to its default and empties the brief lists', () => {
     expect(redditBriefReset()).toEqual({
@@ -149,7 +302,13 @@ describe('redditBriefReset', () => {
       callToAction: '',
       objective: DEFAULT_REDDIT_OBJECTIVE,
       videoGoal: '',
+      videoPost: { videoAssetId: '', videoBriefId: '', thumbnailAssetId: '', thumbnailBriefId: '' },
       conversionEvent: 'PURCHASE',
+      customAudiences: { customAudienceIds: [], excludedCustomAudienceIds: [] },
+      targetingExclusions: { excludedSubreddits: [], excludedGeoTargets: [] },
+      subCountryGeoTargets: [],
+      demographics: { gender: '', languages: [], schedule: [] },
+      delivery: { budgetType: 'lifetime', placements: ['FEED', 'COMMENTS_PAGE'], platforms: ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'], expandTargeting: true },
       budgetUsd: DEFAULT_REDDIT_BUDGET_USD,
       variants: [],
       subreddits: [],

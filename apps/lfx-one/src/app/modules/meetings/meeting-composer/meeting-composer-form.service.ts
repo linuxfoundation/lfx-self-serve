@@ -41,6 +41,7 @@ import {
   MeetingAttachment,
   MeetingAttachmentOperationResults,
   MeetingComposerContext,
+  MeetingComposerInitOptions,
   MeetingComposerLoadFailure,
   MeetingComposerMode,
   MeetingComposerSection,
@@ -426,7 +427,7 @@ export class MeetingComposerFormService {
   }
 
   /** Resets every piece of composer state and, in edit mode, hydrates from the saved meeting. */
-  public initialize(context: MeetingComposerContext): void {
+  public initialize(context: MeetingComposerContext, options: MeetingComposerInitOptions = {}): void {
     this.formSubscriptions.unsubscribe();
     this.formSubscriptions = new Subscription();
     this.reset$.next();
@@ -490,6 +491,14 @@ export class MeetingComposerFormService {
       }
     }
 
+    // Create only, and only for the surfaces that ask: recording and AI summary start on.
+    if (context.mode === 'create' && options.featureDefaultsOn) {
+      const form = this.form();
+      form.patchValue({ recording_enabled: true, zoom_ai_enabled: true });
+      form.get('transcript_enabled')?.enable();
+      form.get('youtube_upload_enabled')?.enable();
+    }
+
     // Set after the subscriptions are wired so the type's visibility/restriction defaults still apply.
     if (context.mode === 'create' && context.meetingType) {
       this.form().get('meeting_type')?.setValue(context.meetingType);
@@ -531,6 +540,12 @@ export class MeetingComposerFormService {
     }
 
     this.suppressedGuestEmails.update((current) => new Set(current).add(email.toLowerCase()));
+  }
+
+  /** Lets group reconciliation invite these removed group guests again, for a group's Add all. */
+  public unsuppressGuestEmails(emails: readonly string[]): void {
+    const restored = new Set(emails.map((email) => email.toLowerCase()));
+    this.suppressedGuestEmails.update((current) => new Set([...current].filter((email) => !restored.has(email))));
   }
 
   public isSectionValid(section: MeetingComposerSectionId): boolean {

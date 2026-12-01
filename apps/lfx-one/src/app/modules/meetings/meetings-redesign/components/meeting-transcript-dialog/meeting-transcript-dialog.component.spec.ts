@@ -3,7 +3,7 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Meeting, MeetingHomeRow, MeetingTranscriptDialogData, PastMeetingTranscriptContent } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingHomeRow, MeetingTranscriptDialogData, PastMeetingParticipant, PastMeetingTranscriptContent } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,14 +36,18 @@ describe('MeetingTranscriptDialogComponent', () => {
 
   const render = async (
     content$: Observable<PastMeetingTranscriptContent>,
-    data: Partial<MeetingTranscriptDialogData> = {}
+    data: Partial<MeetingTranscriptDialogData> = {},
+    participants$: Observable<PastMeetingParticipant[]> = of([])
   ): Promise<ComponentFixture<MeetingTranscriptDialogComponent>> => {
     getContent = vi.fn().mockReturnValue(content$);
     TestBed.configureTestingModule({
       providers: [
         { provide: DIALOG_DATA, useValue: { row: ROW, pastMeetingId: 'synthetic-past-meeting', ...data } },
         { provide: DialogRef, useValue: { id: 'synthetic-dialog', close: vi.fn() } },
-        { provide: MeetingService, useValue: { getPastMeetingTranscriptContent: getContent } },
+        {
+          provide: MeetingService,
+          useValue: { getPastMeetingTranscriptContent: getContent, getPastMeetingParticipants: vi.fn().mockReturnValue(participants$) },
+        },
       ],
     });
     const fixture = TestBed.createComponent(MeetingTranscriptDialogComponent);
@@ -79,6 +83,27 @@ describe('MeetingTranscriptDialogComponent', () => {
     expect(queryAll(fixture, 'meeting-transcript-dialog-text').map((el) => el.textContent?.trim())).toEqual(['Hello everyone.', 'No speaker here.']);
     expect(query(fixture, 'ui-avatar')?.textContent?.trim()).toBe('AT');
     expect(query(fixture, 'ui-modal-actions')?.children).toHaveLength(0);
+  });
+
+  it("shows a speaker's photo from the participants, and initials when the load fails", async () => {
+    const alpha = { first_name: 'Alpha', last_name: 'Tester', avatar_url: 'https://example.com/alpha.png' } as PastMeetingParticipant;
+    const withPhoto = await render(of({ content: VTT }), {}, of([alpha]));
+    expect(query(withPhoto, 'ui-avatar-image')?.getAttribute('src')).toBe('https://example.com/alpha.png');
+    expect(withPhoto.componentInstance['cueRows']()).toEqual([
+      expect.objectContaining({ speaker: 'Alpha Tester', photo: 'https://example.com/alpha.png' }),
+      expect.objectContaining({ speaker: '', photo: '' }),
+    ]);
+
+    TestBed.resetTestingModule();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failed = await render(
+      of({ content: VTT }),
+      {},
+      throwError(() => new Error('synthetic failure'))
+    );
+    expect(query(failed, 'ui-avatar-image')).toBeNull();
+    expect(query(failed, 'ui-avatar')?.textContent?.trim()).toBe('AT');
+    consoleError.mockRestore();
   });
 
   it('shows the loading line until the transcript arrives', async () => {

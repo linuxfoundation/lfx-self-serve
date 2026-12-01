@@ -61,6 +61,8 @@ export class VoteBallotFormComponent {
   protected readonly openedComments = signal<ReadonlySet<string>>(new Set());
 
   protected readonly abstain: Signal<boolean> = toSignal(this.abstainControl.valueChanges, { initialValue: this.abstainControl.value });
+  /** Every ranking control (drag, arrows, add/remove, rank all) stays locked while abstaining or while the ballot submits (#6166). */
+  protected readonly rankingLocked: Signal<boolean> = computed(() => this.abstain() || this.submitting());
   protected readonly questions: Signal<PollQuestion[]> = computed(() => this.ballot().poll_questions ?? []);
   protected readonly isRankedPoll: Signal<boolean> = computed(() => isRankedPollType(this.ballot().poll_type));
   /** Only named recorded ballots may prefill answers; private ballots retain their existing non-prefill policy. */
@@ -150,15 +152,17 @@ export class VoteBallotFormComponent {
   }
 
   protected onRankedDrop(questionId: string, event: CdkDragDrop<string[]>): void {
+    if (this.rankingLocked()) return;
     this.reorder(questionId, event.previousIndex, event.currentIndex);
   }
 
   protected moveRank(questionId: string, fromIndex: number, toIndex: number): void {
+    if (this.rankingLocked()) return;
     this.reorder(questionId, fromIndex, toIndex);
   }
 
   protected toggleRankedChoice(questionId: string, choiceId: string): void {
-    if (!this.preservesRecordedChoices() || this.abstain() || this.submitting()) return;
+    if (!this.preservesRecordedChoices() || this.rankingLocked()) return;
     const question = this.questions().find((item) => item.question_id === questionId);
     const control = this.form.get(questionId);
     if (question?.type !== 'multiple_choice' || !question.choices.some((choice) => choice.choice_id === choiceId) || !control) return;
@@ -168,7 +172,7 @@ export class VoteBallotFormComponent {
   }
 
   protected rankAllChoices(questionId: string): void {
-    if (!this.preservesRecordedChoices() || this.abstain() || this.submitting()) return;
+    if (!this.preservesRecordedChoices() || this.rankingLocked()) return;
     const question = this.questions().find((item) => item.question_id === questionId);
     const control = this.form.get(questionId);
     if (question?.type !== 'single_choice' || !control) return;

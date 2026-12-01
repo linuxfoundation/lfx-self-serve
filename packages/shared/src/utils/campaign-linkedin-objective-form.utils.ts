@@ -8,6 +8,7 @@ import {
   LINKEDIN_CONVERSIONS_LOADING_MESSAGE,
   LINKEDIN_CONVERSIONS_OWNER_MESSAGE,
   LINKEDIN_CONVERSIONS_RESTRICTED_MESSAGE,
+  LINKEDIN_LEAD_GEN_OBJECTIVE,
   LINKEDIN_MAX_CONVERSIONS,
   LINKEDIN_OBJECTIVES,
 } from '../constants/campaign.constants';
@@ -15,15 +16,23 @@ import type {
   LinkedInCampaignCreateRequest,
   LinkedInConversionRule,
   LinkedInConversionsState,
+  LinkedInLeadGenObjective,
   LinkedInObjective,
   LinkedInObjectiveCreateInput,
   LinkedInObjectiveDraft,
 } from '../interfaces/campaign.interface';
+import {
+  linkedInLeadGenChosen,
+  linkedInLeadGenCreateRefusal,
+  linkedInLeadGenDraftFromStored,
+  linkedInLeadGenFieldsForCreate,
+} from './campaign-linkedin-lead-gen-form.utils';
 import { linkedInObjectiveRefusal } from './campaign-linkedin-objective.utils';
 
 /**
  * The Implement tab's LinkedIn objective and conversion rules (#5764 rows 2 and 4): what the create sends, when it is
- * held, what the picker offers and says, and what a stored draft restores. The create's own checks are
+ * held, what the picker offers and says, and what a stored draft restores (its target cost included; the target cost's
+ * own rules are in `campaign-linkedin-target-cost.utils.ts`). The create's own checks are
  * `linkedInObjectiveRefusal`, reused here against the request the tab would send.
  */
 
@@ -32,20 +41,32 @@ export function emptyLinkedInObjectiveDraft(): LinkedInObjectiveDraft {
   return { objective: null, conversions: [], conversionsOwner: null };
 }
 
-/** The objective a select value names, or `null` (the default) for any other value. */
-export function linkedInObjectiveChoice(value: unknown): LinkedInObjective | null {
+/**
+ * Whether the picker shows the objective: on an explicit yes, and while a choice is held after it is withdrawn, so the
+ * operator can set it back to the default.
+ */
+export function linkedInObjectiveShown(draft: LinkedInObjectiveDraft, available: boolean): boolean {
+  return available || draft.objective !== null;
+}
+
+/** The objective a select value names (lead generation included), or `null` (the default) for any other value. */
+export function linkedInObjectiveChoice(value: unknown): LinkedInObjective | LinkedInLeadGenObjective | null {
+  if (value === LINKEDIN_LEAD_GEN_OBJECTIVE) return LINKEDIN_LEAD_GEN_OBJECTIVE;
   return (LINKEDIN_OBJECTIVES as readonly unknown[]).includes(value) ? (value as LinkedInObjective) : null;
 }
 
 /**
  * The `objective` and `conversions` a create sends: nothing while the capability is off or no objective is chosen, so a
  * create without a choice sends exactly what it always did; the conversion rules only with the `conversions`
- * objective, and only when some are picked.
+ * objective, and only when some are picked. Lead generation rides its own capability (`leadGenAvailable`) and sends
+ * `linkedInLeadGenFieldsForCreate`.
  */
 export function linkedInObjectiveFieldsForCreate(
   draft: LinkedInObjectiveDraft,
-  available: boolean
-): Pick<LinkedInCampaignCreateRequest, 'objective' | 'conversions'> {
+  available: boolean,
+  leadGenAvailable = false
+): Pick<LinkedInCampaignCreateRequest, 'objective' | 'conversions' | 'leadGenForm' | 'leadGenCallToAction'> {
+  if (linkedInLeadGenChosen(draft)) return leadGenAvailable ? linkedInLeadGenFieldsForCreate(draft) : {};
   if (!available || draft.objective === null) return {};
   if (draft.objective === 'conversions' && draft.conversions.length > 0) return { objective: draft.objective, conversions: [...draft.conversions] };
   return { objective: draft.objective };
@@ -71,15 +92,31 @@ export function linkedInConversionsOwnerRefusal(draft: LinkedInObjectiveDraft, o
  * Why the LinkedIn objective holds Create, or `null` (#5764 rows 2 and 4). Nothing chosen holds nothing. A choice this
  * deployment no longer offers is held rather than dropped, rules picked for another owner are held, and otherwise the
  * request the tab would send (with its bidding) is checked by `linkedInObjectiveRefusal`, as the create route will.
+ * Lead generation is `linkedInLeadGenCreateRefusal`'s.
  */
 export function linkedInObjectiveCreateRefusal(input: LinkedInObjectiveCreateInput): string | null {
   const { draft, available, owner, bidding } = input;
   if (draft.objective === null) return null;
+  if (linkedInLeadGenChosen(draft))
+    return linkedInLeadGenCreateRefusal(draft, { available: input.leadGenAvailable === true, owner, bidding, format: input.format });
   if (!available) return 'LinkedIn Ads: the campaign objective is not available right now. Choose "Set by bidding" as the objective.';
   const ownerRefusal = linkedInConversionsOwnerRefusal(draft, owner);
   if (ownerRefusal !== null) return `LinkedIn Ads: ${ownerRefusal}`;
-  const refused = linkedInObjectiveRefusal({ ...linkedInObjectiveFieldsForCreate(draft, true), ...(bidding ? { bidding } : {}) }, true);
+  const refused = linkedInObjectiveRefusal(
+    { ...linkedInObjectiveFieldsForCreate(draft, true), ...(bidding ? { bidding } : {}) },
+    true,
+    input.trafficManualBidAvailable === true
+  );
   return refused === null ? null : `LinkedIn Ads: ${refused.message}`;
+}
+
+/**
+ * What the LinkedIn bidding control says Manual creates, when it is not its usual Website conversions campaign: a
+ * Website visits campaign while the traffic objective is chosen and this deployment can send it with a manual bid
+ * (campaign-service#676). `null` keeps the usual text.
+ */
+export function linkedInManualBidDescription(objective: LinkedInObjectiveDraft['objective'], trafficManualBidAvailable: boolean): string | null {
+  return objective === 'traffic' && trafficManualBidAvailable ? 'Creates a website-visits campaign with a manual cost-per-click bid.' : null;
 }
 
 /** Whether another conversion rule may be picked: campaign-service tracks at most `LINKEDIN_MAX_CONVERSIONS`. */
@@ -127,9 +164,14 @@ export function linkedInObjectiveDraftFromStored(raw: unknown): LinkedInObjectiv
   const stored = record['conversions'];
   const conversions = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
   const owner = record['conversionsOwner'];
+  const targetCost = record['targetCost'];
   return {
     objective: linkedInObjectiveChoice(record['objective']),
     conversions,
     conversionsOwner: conversions.length > 0 && typeof owner === 'string' ? owner : null,
+    // The target cost as typed (campaign-service#674), only as text: the create's check holds a bad one.
+    ...(typeof targetCost === 'string' && targetCost !== '' ? { targetCost } : {}),
+    // The lead gen form and button (campaign-service#664), only as text.
+    ...linkedInLeadGenDraftFromStored(record),
   };
 }

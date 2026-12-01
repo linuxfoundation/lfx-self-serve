@@ -121,6 +121,25 @@ describe('UiToastComponent', () => {
       expect(toast().querySelector('[data-testid="ui-toast-description"]')?.className).toBe('block copy-13');
     });
 
+    it('draws its actions as small filled buttons with hover, pressed and focus states, 16px off the text', async () => {
+      await setup((instance) => {
+        instance.variant.set('dark');
+        instance.actions.set([{ label: 'View meeting', run: vi.fn() }]);
+      });
+      const action = toast().querySelector('[data-testid="ui-toast-action"]') as HTMLElement;
+      expect(Array.from(action.classList)).toEqual(
+        expect.arrayContaining([
+          'h-ui-xsmall',
+          'bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)]',
+          'hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)]',
+          'active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)]',
+          'text-ui-background-100',
+          'focus-visible:shadow-ui-accent-400',
+        ])
+      );
+      expect(toast().querySelector('[data-testid="ui-toast-actions"]')?.classList).toContain('ml-[16px]');
+    });
+
     it('dismisses itself after 3 seconds', async () => {
       await setup((instance) => instance.variant.set('dark'));
       await advance(2999);

@@ -555,7 +555,10 @@ export const MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH = 100;
 /** Shown when a mentor change hits a 409: the mentor's status moved on, so the list reloads. */
 export const MENTORSHIP_ADMIN_MENTOR_CHANGED_MESSAGE = 'This mentor changed. The list has been refreshed.';
 
-/** Mentors tab row actions by the mentor's status, in display order. Upstream's DELETE only withdraws an approved mentor, so Remove covers it. */
+/**
+ * Mentors tab row actions by the mentor's status, in display order. Upstream's DELETE only withdraws an approved mentor,
+ * so Remove covers it. Invite again re-sends the invite, which upstream answers by setting the same row back to invited.
+ */
 export const MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS: Record<MentorshipAdminMentorStatus, readonly MentorshipAdminMentorAction[]> = {
   requested: [
     { key: 'accept', label: 'Approve', status: 'approved' },
@@ -567,8 +570,8 @@ export const MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS: Record<MentorshipAdminMe
   ],
   invited: [{ key: 'revoke', label: 'Revoke invite', status: 'declined' }],
   approved: [{ key: 'remove', label: 'Remove', status: 'withdrawn' }],
-  declined: [],
-  withdrawn: [],
+  declined: [{ key: 'reinvite', label: 'Invite again' }],
+  withdrawn: [{ key: 'reinvite', label: 'Invite again' }],
 };
 
 export const MENTORSHIP_ADMIN_MENTOR_ACTION_CONFIRM_MESSAGES: Record<MentorshipAdminMentorAction['key'], string> = {
@@ -576,6 +579,7 @@ export const MENTORSHIP_ADMIN_MENTOR_ACTION_CONFIRM_MESSAGES: Record<MentorshipA
   decline: 'Decline this mentor for the program?',
   revoke: 'Revoke this invite? The mentor can no longer accept it.',
   remove: 'Remove this mentor from the program? They can request to join again later.',
+  reinvite: 'Invite this mentor again? They get a new invitation email and become Invited until they respond.',
 };
 
 export const MENTORSHIP_ADMIN_MENTOR_ACTION_SUCCESS_MESSAGES: Record<MentorshipAdminMentorAction['key'], string> = {
@@ -583,6 +587,7 @@ export const MENTORSHIP_ADMIN_MENTOR_ACTION_SUCCESS_MESSAGES: Record<MentorshipA
   decline: 'Mentor declined.',
   revoke: 'Invite revoked.',
   remove: 'Mentor removed.',
+  reinvite: MENTORSHIP_ADMIN_MENTOR_INVITED_MESSAGE,
 };
 
 /** Icon and colour of each Mentors tab row action. */
@@ -591,6 +596,7 @@ export const MENTORSHIP_ADMIN_MENTOR_ACTION_APPEARANCE: Record<MentorshipAdminMe
   decline: { icon: 'fa-light fa-circle-xmark', styleClass: 'text-amber-600 hover:text-amber-700' },
   revoke: { icon: 'fa-light fa-ban', styleClass: 'text-amber-600 hover:text-amber-700' },
   remove: { icon: 'fa-light fa-user-minus', styleClass: 'text-red-600 hover:text-red-700' },
+  reinvite: { icon: 'fa-light fa-paper-plane', styleClass: 'text-blue-600 hover:text-blue-700' },
 };
 
 export const MENTORSHIP_MENTEE_STATUS_LABELS: Record<MentorshipMenteeStatus, string> = {

@@ -86,6 +86,7 @@ import {
   votePresenterPath,
   buildVoteAnswerSummary,
   buildVoteBasicsDefaults,
+  formatMajorityRule,
   getDefaultVoteCloseDate,
 } from './vote.utils';
 
@@ -102,6 +103,10 @@ function formValue(overrides: Partial<VoteFormValue> = {}): VoteFormValue {
     timezone: 'UTC',
     allow_abstain: false,
     allow_vote_change: true,
+    quorum_percentage: null,
+    quorum_percentage_custom: null,
+    winning_threshold_percentage: 50,
+    winning_threshold_percentage_custom: null,
     questions: [{ question: 'Who should join?', response_type: 'single', options: ['Alice', 'Bob'] }],
     commentPrompts: [],
     ...overrides,
@@ -379,6 +384,7 @@ describe('voting method in the request builders (#2921)', () => {
     ['buildDraftVoteRequest', buildDraftVoteRequest],
   ] as const)('%s sends poll_type', (_name, build) => {
     expect(build(rankedForm(), 'project-uid').poll_type).toBe(PollType.CONDORCET_IRV);
+    expect(build(rankedForm({ poll_type: PollType.INSTANT_RUNOFF_VOTE }), 'project-uid').poll_type).toBe(PollType.INSTANT_RUNOFF_VOTE);
     expect(build(formValue(), 'project-uid').poll_type).toBe(PollType.GENERIC);
   });
 
@@ -387,11 +393,18 @@ describe('voting method in the request builders (#2921)', () => {
     ['buildDraftUpdateVoteRequest', buildDraftUpdateVoteRequest],
   ] as const)('%s never sends poll_type, so the stored method is kept', (_name, build) => {
     expect('poll_type' in build(rankedForm(), 'project-uid')).toBe(false);
+    expect('poll_type' in build(rankedForm({ poll_type: PollType.INSTANT_RUNOFF_VOTE }), 'project-uid')).toBe(false);
     expect('poll_type' in build(formValue(), 'project-uid')).toBe(false);
   });
 
   it.each(voteRequestBuilders)('%s sends every Condorcet IRV question as multiple_choice', (_name, build) => {
     const request = build(rankedForm(), 'project-uid');
+
+    expect(request.poll_questions?.map((question) => question.type)).toEqual(['multiple_choice', 'multiple_choice']);
+  });
+
+  it.each(voteRequestBuilders)('%s sends every Instant Runoff question as multiple_choice (#2936)', (_name, build) => {
+    const request = build(rankedForm({ poll_type: PollType.INSTANT_RUNOFF_VOTE }), 'project-uid');
 
     expect(request.poll_questions?.map((question) => question.type)).toEqual(['multiple_choice', 'multiple_choice']);
   });
@@ -476,6 +489,8 @@ describe('parseVoteMethodParam (#2921)', () => {
   it.each([
     ['generic', PollType.GENERIC],
     ['condorcet_irv', PollType.CONDORCET_IRV],
+    ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
+    ['majority', PollType.MAJORITY],
     ['meek_stv', PollType.GENERIC],
     ['bogus', PollType.GENERIC],
     [null, PollType.GENERIC],
@@ -499,6 +514,37 @@ describe('mapVoteToFormValue', () => {
 
   it('round-trips allow_abstain: true into the form value', () => {
     expect(mapVoteToFormValue(vote({ allow_abstain: true })).allow_abstain).toBe(true);
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it.each([
+      [
+        'presets',
+        { quorum_percentage: 50, winning_threshold_percentage: 75 },
+        { quorum_percentage: 50, quorum_percentage_custom: null, winning_threshold_percentage: 75, winning_threshold_percentage_custom: null },
+      ],
+      [
+        'custom values',
+        { quorum_percentage: 60, winning_threshold_percentage: 66 },
+        { quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 },
+      ],
+      [
+        'absent rules as None',
+        {},
+        { quorum_percentage: null, quorum_percentage_custom: null, winning_threshold_percentage: null, winning_threshold_percentage_custom: null },
+      ],
+    ] as const)('hydrates %s on a Majority vote', (_label, rules, expected) => {
+      expect(mapVoteToFormValue(vote({ poll_type: PollType.MAJORITY, ...rules }))).toMatchObject(expected);
+    });
+
+    it('gives a non-Majority vote the create defaults (no quorum, 50% threshold)', () => {
+      expect(mapVoteToFormValue(vote({ poll_type: PollType.GENERIC, quorum_percentage: 60 }))).toMatchObject({
+        quorum_percentage: null,
+        quorum_percentage_custom: null,
+        winning_threshold_percentage: 50,
+        winning_threshold_percentage_custom: null,
+      });
+    });
   });
 
   it('hydrates poll_type, defaulting to plurality when the vote has none (#2921)', () => {
@@ -612,16 +658,23 @@ describe('mapVoteToCloneFormValue', () => {
     expect(form.title).toBe('Copy of Board election');
   });
 
-  it.each(['2025-06-01T00:00:00Z', '2025-04-01T00:00:00Z'])(
-    'maps a majority clone to plurality for deadline %s without changing the source method',
-    (endTime) => {
-      const source = vote({ poll_type: PollType.MAJORITY, end_time: endTime });
+  it.each(['2025-06-01T00:00:00Z', '2025-04-01T00:00:00Z'])('keeps a majority clone as Majority with its rules for deadline %s (#6303)', (endTime) => {
+    const source = vote({ poll_type: PollType.MAJORITY, end_time: endTime, quorum_percentage: 60, winning_threshold_percentage: 75 });
+    const form = mapVoteToCloneFormValue(source, NOW);
 
-      expect(mapVoteToCloneFormValue(source, NOW).poll_type).toBe(PollType.GENERIC);
-      expect(mapVoteToFormValue(source).poll_type).toBe(PollType.MAJORITY);
-      expect(source.poll_type).toBe(PollType.MAJORITY);
-    }
-  );
+    expect(form.poll_type).toBe(PollType.MAJORITY);
+    expect(form).toMatchObject({
+      quorum_percentage: 'custom',
+      quorum_percentage_custom: 60,
+      winning_threshold_percentage: 75,
+      winning_threshold_percentage_custom: null,
+    });
+    expect(buildCreateVoteRequest(form, 'project-uid')).toMatchObject({
+      poll_type: PollType.MAJORITY,
+      quorum_percentage: 60,
+      winning_threshold_percentage: 75,
+    });
+  });
 
   it('carries the source vote allow_vote_change: false into the clone', () => {
     expect(mapVoteToCloneFormValue(vote({ allow_vote_change: false }), NOW).allow_vote_change).toBe(false);
@@ -1315,6 +1368,7 @@ describe('buildRankedQuestionViews', () => {
     const [view] = buildRankedQuestionViews(resultsWith([rankedQuestion()]), PollType.CONDORCET_IRV);
     expect(view.questionId).toBe('q1');
     expect(view.prompt).toBe('Rank the candidates');
+    expect(view.ranks).toEqual([1, 2]);
     expect(view.choiceDistributions).toEqual([
       {
         choiceId: 'c1',
@@ -1325,7 +1379,81 @@ describe('buildRankedQuestionViews', () => {
           { rank: 2, count: 1, percentage: 25 },
         ],
       },
-      { choiceId: 'c2', choiceText: 'Candidate Two', totalRanked: 0, rankCounts: [] },
+      {
+        choiceId: 'c2',
+        choiceText: 'Candidate Two',
+        totalRanked: 0,
+        rankCounts: [
+          { rank: 1, count: 0, percentage: 0 },
+          { rank: 2, count: 0, percentage: 0 },
+        ],
+      },
+    ]);
+  });
+
+  it('lists every option in ballot order with a count for each rank (#6305)', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([
+        rankedQuestion({
+          question: {
+            question_id: 'q1',
+            prompt: 'Rank the candidates',
+            type: 'single_choice',
+            choices: ['c1', 'c2', 'c3'].map((id) => ({ choice_id: id, choice_text: `Candidate ${id}` })),
+          },
+          // Payload order is unstable, ranks can be missing, and an option nobody ranked can be absent.
+          ranked_choice_votes: [
+            { choice_id: 'c3', rank_counts: [{ rank: 3, count: 2 }] },
+            { choice_id: 'c1', rank_counts: [{ rank: 1, count: 2 }] },
+          ],
+        }),
+      ]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.choiceDistributions.map((row) => row.choiceId)).toEqual(['c1', 'c2', 'c3']);
+    expect(view.choiceDistributions.map((row) => row.rankCounts.map((rc) => rc.count))).toEqual([
+      [2, 0, 0],
+      [0, 0, 0],
+      [0, 0, 2],
+    ]);
+    expect(view.choiceDistributions[2].rankCounts[2]).toEqual({ rank: 3, count: 2, percentage: 100 });
+    expect(view.choiceDistributions[1].totalRanked).toBe(0);
+  });
+
+  it('keeps ranks reported beyond the number of options', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([rankedQuestion({ ranked_choice_votes: [{ choice_id: 'c1', rank_counts: [{ rank: 3, count: 1 }] }] })]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.ranks).toEqual([1, 2, 3]);
+    expect(view.choiceDistributions[0].rankCounts.map((rc) => rc.rank)).toEqual([1, 2, 3]);
+    expect(view.choiceDistributions[0].rankCounts[2]).toEqual({ rank: 3, count: 1, percentage: 100 });
+  });
+
+  it('adds only the reported out-of-range rank, never the gap up to it, so the view stays bounded (#6305)', () => {
+    const [view] = buildRankedQuestionViews(
+      resultsWith([
+        rankedQuestion({
+          ranked_choice_votes: [
+            { choice_id: 'c1', rank_counts: [{ rank: 1, count: 1 }] },
+            { choice_id: 'c2', rank_counts: [{ rank: 1_000_000_000, count: 1 }] },
+          ],
+        }),
+      ]),
+      PollType.INSTANT_RUNOFF_VOTE
+    );
+    expect(view.ranks).toEqual([1, 2, 1_000_000_000]);
+    expect(view.choiceDistributions.map((row) => row.rankCounts.map((rc) => [rc.rank, rc.count]))).toEqual([
+      [
+        [1, 1],
+        [2, 0],
+        [1_000_000_000, 0],
+      ],
+      [
+        [1, 0],
+        [2, 0],
+        [1_000_000_000, 1],
+      ],
     ]);
   });
 
@@ -1352,23 +1480,51 @@ describe('buildRankedQuestionViews', () => {
       ]),
       PollType.INSTANT_RUNOFF_VOTE
     );
-    expect(view.choiceDistributions.map((d) => d.choiceText)).toEqual(['Candidate One', 'Late Candidate', 'c4']);
+    expect(view.choiceDistributions.map((d) => d.choiceText)).toEqual(['Candidate One', 'Candidate Two', 'Late Candidate', 'c4']);
     expect(view.outcome?.winnerTexts).toEqual(['Late Candidate']);
   });
 
-  it('treats missing ranked votes as no distributions and no outcome', () => {
-    const question = rankedQuestion();
-    delete question.ranked_choice_votes;
-    const [view] = buildRankedQuestionViews(resultsWith([question]), PollType.CONDORCET_IRV);
-    expect(view.choiceDistributions).toEqual([]);
-    expect(view.outcome).toBeNull();
-    expect(view.standings).toEqual([]);
+  describe.each([PollType.INSTANT_RUNOFF_VOTE, PollType.MEEK_STV, PollType.CONDORCET_IRV])('%s without rankings', (pollType) => {
+    it.each(['empty', 'absent'])('keeps configured choices and zero counts when ranked rows are %s (#6305)', (rows) => {
+      const question = rankedQuestion({ ranked_choice_votes: [] });
+      if (rows === 'absent') delete question.ranked_choice_votes;
+      const [view] = buildRankedQuestionViews(resultsWith([question]), pollType);
+
+      expect(view.ranks).toEqual([1, 2]);
+      expect(view.choiceDistributions).toEqual(
+        question.question.choices!.map((choice) => ({
+          choiceId: choice.choice_id,
+          choiceText: choice.choice_text,
+          totalRanked: 0,
+          rankCounts: [
+            { rank: 1, count: 0, percentage: 0 },
+            { rank: 2, count: 0, percentage: 0 },
+          ],
+        }))
+      );
+      expect(view.outcome).toBeNull();
+      expect(view.standings).toEqual([]);
+      expect(view.irvRounds).toBeNull();
+    });
+
+    it('keeps the empty question state when there are no configured choices or ranked rows', () => {
+      const question = rankedQuestion({ ranked_choice_votes: [] });
+      question.question.choices = [];
+      const [view] = buildRankedQuestionViews(resultsWith([question]), pollType);
+
+      expect(view.ranks).toEqual([]);
+      expect(view.choiceDistributions).toEqual([]);
+      expect(view.outcome).toBeNull();
+      expect(view.standings).toEqual([]);
+      expect(view.irvRounds).toBeNull();
+    });
   });
 
   it('builds no outcome for a poll type that is not ranked', () => {
     const [view] = buildRankedQuestionViews(resultsWith([rankedQuestion()]), PollType.GENERIC);
     expect(view.outcome).toBeNull();
     expect(view.standings).toEqual([]);
+    expect(view.irvRounds).toBeNull();
   });
 
   describe('outcome and standings (lfx-self-serve-ops#2005)', () => {
@@ -1447,6 +1603,7 @@ describe('buildRankedQuestionViews', () => {
         ['Candidate F', 6, null, 1, 6],
         ['Candidate G', 7, null, 0, 6],
       ]);
+      expect(view.irvRounds).toBeNull();
     });
 
     it('shares a rank for equal head-to-head wins, in ballot order, and marks tied winners', () => {
@@ -1530,6 +1687,13 @@ describe('buildRankedQuestionViews', () => {
         ['b', 3, 'eliminated', 2, 2, 3],
         ['d', 4, 'eliminated', 1, 0, 3],
       ]);
+      // #6152: the fallback's round-by-round count, rows in standings order
+      expect(view.irvRounds?.rows.map((row) => row.choiceId)).toEqual(['a', 'c', 'b', 'd']);
+      expect(view.irvRounds?.steps.map((step) => [step.kind, step.choiceTexts])).toEqual([
+        ['eliminated', ['Candidate D']],
+        ['eliminated', ['Candidate B']],
+        ['winner', ['Candidate A']],
+      ]);
     });
 
     it('orders an Instant Runoff winner, survivors and eliminations without head-to-head counts', () => {
@@ -1545,6 +1709,18 @@ describe('buildRankedQuestionViews', () => {
         ['c', 2, 'survivor', null, null],
         ['b', 3, 'eliminated', 2, null],
         ['d', 4, 'eliminated', 1, null],
+      ]);
+      // #6152: the round-by-round count, rows in standings order, with the final round's winner marked
+      expect(view.irvRounds?.rounds.map((column) => [column.roundNumber, column.isFinal])).toEqual([
+        [1, false],
+        [2, false],
+        [3, true],
+      ]);
+      expect(view.irvRounds?.rows.map((row) => [row.choiceId, row.cells[2].status])).toEqual([
+        ['a', 'winner'],
+        ['c', 'continuing'],
+        ['b', 'out'],
+        ['d', 'out'],
       ]);
     });
 
@@ -1623,6 +1799,7 @@ describe('buildRankedQuestionViews', () => {
         ['b', 3, 'not_elected', null],
         ['d', 3, 'not_elected', null],
       ]);
+      expect(view.irvRounds).toBeNull();
     });
 
     it('lists a Meek STV seat missing from the rounds last among the elected, without a round', () => {
@@ -1674,7 +1851,7 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', choiceDistributions: [], outcome, standings };
+    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -1795,6 +1972,8 @@ describe('buildVoteResultsSummary (#4450)', () => {
     prompt: `Prompt ${questionId}`,
     outcome,
     standings: [],
+    irvRounds: null,
+    ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
       choiceId,
       choiceText: choiceId,
@@ -3136,6 +3315,19 @@ describe('computeParticipationSegments', () => {
   });
 });
 
+describe('formatMajorityRule (#6303)', () => {
+  it.each([
+    [50, 'quorum', '50%'],
+    [60, 'threshold', '60%'],
+    [null, 'quorum', 'No quorum'],
+    [undefined, 'quorum', 'No quorum'],
+    [null, 'threshold', 'None (plurality)'],
+    [undefined, 'threshold', 'None (plurality)'],
+  ] as const)('%s (%s) -> %s', (value, kind, expected) => {
+    expect(formatMajorityRule(value, kind)).toBe(expected);
+  });
+});
+
 describe('rankedAnswerChoices', () => {
   it('prefers nonempty ranked choices and sorts without mutating their recorded array', () => {
     const ranked: UserChoice[] = [
@@ -3183,5 +3375,64 @@ describe('rankedAnswerChoices', () => {
 
   it('returns no preferences when neither answer array is populated', () => {
     expect(rankedAnswerChoices({ question_id: 'q1', prompt: 'Rank candidates', type: 'multiple_choice' })).toEqual([]);
+  });
+});
+
+describe('Majority request rules (#6303)', () => {
+  const majority = (overrides: Partial<VoteFormValue> = {}): VoteFormValue => formValue({ poll_type: PollType.MAJORITY, ...overrides });
+  const builders = [
+    ['buildCreateVoteRequest', buildCreateVoteRequest],
+    ['buildDraftVoteRequest', buildDraftVoteRequest],
+    ['buildUpdateVoteRequest', buildUpdateVoteRequest],
+    ['buildDraftUpdateVoteRequest', buildDraftUpdateVoteRequest],
+  ] as const;
+
+  it.each(builders)('%s sends preset rules for a Majority vote', (_name, build) => {
+    const request = build(majority({ quorum_percentage: 25, winning_threshold_percentage: 75 }), 'project-uid');
+    expect(request.quorum_percentage).toBe(25);
+    expect(request.winning_threshold_percentage).toBe(75);
+  });
+
+  it.each(builders)('%s resolves Custom to the typed number', (_name, build) => {
+    const request = build(
+      majority({ quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 }),
+      'project-uid'
+    );
+    expect(request).toMatchObject({ quorum_percentage: 60, winning_threshold_percentage: 66 });
+  });
+
+  it.each(builders)('%s omits a rule set to None', (_name, build) => {
+    const request = build(majority({ quorum_percentage: null, winning_threshold_percentage: null }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request).not.toHaveProperty('winning_threshold_percentage');
+  });
+
+  it.each(builders)('%s omits an invalid custom number', (_name, build) => {
+    const request = build(majority({ quorum_percentage: 'custom', quorum_percentage_custom: 0 }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request.winning_threshold_percentage).toBe(50);
+  });
+
+  it.each(builders)('%s never sends rules for a non-Majority vote', (_name, build) => {
+    const request = build(formValue({ poll_type: PollType.GENERIC, quorum_percentage: 50, winning_threshold_percentage: 75 }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request).not.toHaveProperty('winning_threshold_percentage');
+  });
+
+  it('update builders resend the rules and still never send poll_type', () => {
+    const value = majority({ quorum_percentage: 50, winning_threshold_percentage: 50 });
+    for (const request of [buildUpdateVoteRequest(value, 'project-uid'), buildDraftUpdateVoteRequest(value, 'project-uid')]) {
+      expect(request).toMatchObject({ quorum_percentage: 50, winning_threshold_percentage: 50 });
+      expect(request).not.toHaveProperty('poll_type');
+    }
+  });
+
+  it('sends every Majority question as single_choice, even one marked multiple', () => {
+    const request = buildCreateVoteRequest(majority({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid');
+    expect(request.poll_questions?.[0]?.type).toBe('single_choice');
+    expect(
+      buildCreateVoteRequest(formValue({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid')
+        .poll_questions?.[0]?.type
+    ).toBe('multiple_choice');
   });
 });

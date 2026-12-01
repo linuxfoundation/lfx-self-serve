@@ -36,6 +36,7 @@ import {
   TouchedChangeEvent,
 } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
+import { FileUploadComponent } from '@components/file-upload/file-upload.component';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -52,6 +53,7 @@ import {
   CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES,
   CREATIVE_ASSET_MIME_TYPES,
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
+  CREATIVE_ASSET_VIDEO_MIME_TYPE,
   CREATIVE_ASSET_WRONG_TYPE_MESSAGE,
   isCreativeAssetMimeType,
   LINKEDIN_CHAR_LIMITS,
@@ -113,6 +115,7 @@ import {
   GOOGLE_ADS_MAX_CONVERSION_ACTIONS,
   GOOGLE_ADS_MAX_GEO_TARGETS,
   GOOGLE_ADS_MAX_LANGUAGES,
+  GOOGLE_DEFAULT_LANGUAGES,
   GOOGLE_ADS_MAX_PERFORMANCE_MAX_SEARCH_THEMES,
   GOOGLE_ADS_MAX_PRICE_EXTENSIONS,
   GOOGLE_ADS_MAX_PRICE_OFFERINGS,
@@ -237,6 +240,8 @@ import {
   DEFAULT_META_AUDIENCE_TARGETING,
 } from '@lfx-one/shared/constants';
 import { CampaignService } from '@services/campaign.service';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
@@ -244,6 +249,7 @@ import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { DialogService } from 'primeng/dynamicdialog';
+import { FileSelectEvent } from 'primeng/fileupload';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { ProjectContextService } from '@services/project-context.service';
 import { extractFieldOrEnvelopeMessage, isBffValidationError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
@@ -252,6 +258,9 @@ import { catchError, filter, from, map, merge, Observable, of, pairwise, scan, s
 import type { Signal } from '@angular/core';
 import type {
   CampaignBiddingCapabilityBlock,
+  CampaignRedditCustomAudiencesBlock,
+  CampaignRedditDemographicsBlock,
+  CampaignRedditTargetingExclusionsBlock,
   CampaignBiddingConfig,
   CampaignBiddingContext,
   CampaignBiddingControlView,
@@ -379,26 +388,44 @@ import type {
   LinkedInGeoSearchState,
   LinkedInImageSlot,
   LinkedInVariantDraft,
-  LinkedInAdFormat,
+  LinkedInAdFormatChoice,
   LinkedInTargeting,
   LinkedInTargetingDraft,
   LinkedInObjectiveDraft,
+  LinkedInDeliveryOptionsDraft,
+  LinkedInTargetCostOfferInput,
   LinkedInTextAdDraft,
+  LinkedInCarouselCardDraft,
+  LinkedInDocumentDraft,
   LinkedInTextAdImageInput,
   LinkedInVariantView,
+  MetaAdFormat,
   MetaAdVariant,
+  MetaCarouselCardDraft,
+  MetaCarouselImageContext,
   MetaCampaignCreateRequest,
   MetaObjective,
   MetaPlacement,
   MicrosoftKeyword,
   RedditAdVariant,
+  RedditAdVariantsCheck,
   RedditBriefSeed,
   RedditCallToAction,
   RedditConversionEvent,
+  RedditCustomAudiencesDraft,
+  RedditBudgetCopy,
+  RedditDeliveryCapabilities,
+  RedditDeliveryDraft,
+  RedditDemographicsDraft,
+  RedditTargetedLists,
+  RedditTargetingExclusionsDraft,
+  RedditTargetingListsDraft,
   RedditObjective,
   RedditVideoGoal,
+  RedditVideoPostDraft,
   StoredCreativeAsset,
   MetaAudienceTargetingDraft,
+  MetaDetailedTargetingEnabled,
   MetaDetailedTargetingPicks,
   MetaDeliveryDraft,
   MetaDeviceOsDraft,
@@ -406,6 +433,10 @@ import type {
   MetaAdOptions,
   MetaAdOptionView,
   MetaImageField,
+  MetaVariantVideoDraft,
+  MetaVariantVideoView,
+  MetaVideoStoredAt,
+  MetaVideoUploadPending,
 } from '@lfx-one/shared/interfaces';
 import {
   campaignBiddingError,
@@ -479,6 +510,7 @@ import {
   isReversedCampaignFlight,
   joinAsSentenceList,
   linkedInAccountFields,
+  linkedInAdFormatChoiceFrom,
   linkedInCreateRefusal,
   linkedInDailyCapError,
   linkedInDailyCapField,
@@ -489,19 +521,47 @@ import {
   linkedInTargetingEmptyWarning,
   linkedInTargetingRemovalsHeld,
   linkedInVariantsForCreate,
+  linkedInVideoFileRefusal,
+  linkedInVideoMissing,
+  linkedInVideoVariantsForCreate,
   linkedInTextAdImageFileRefusal,
   linkedInTextAdImageSizeRefusal,
   linkedInTextAdViews,
   linkedInTextAdsForCreate,
+  linkedInCarouselCreateRefusal,
+  linkedInCarouselFieldsForCreate,
+  emptyLinkedInDocumentDraft,
+  linkedInDocumentCreateRefusal,
+  linkedInDocumentFieldsForCreate,
+  linkedInDocumentGatedWarning,
+  linkedInBoostChosen,
+  linkedInBoostCreateRefusal,
+  linkedInBoostFieldsForCreate,
+  linkedInBoostPostError,
+  linkedInBoostUnavailable,
   emptyLinkedInTargetingDraft,
   emptyLinkedInObjectiveDraft,
+  linkedInLeadGenChosen,
+  linkedInManualBidDescription,
   linkedInObjectiveCreateRefusal,
   linkedInObjectiveFieldsForCreate,
+  linkedInObjectiveShown,
+  linkedInBiddingWithTargetCost,
+  linkedInTargetCostCreateRefusal,
+  linkedInTargetCostOffered,
+  linkedInTargetCostPending,
+  emptyLinkedInDeliveryOptionsDraft,
+  linkedInAudienceNetworkOffered,
+  linkedInDeliveryOptionsCreateRefusal,
+  linkedInDeliveryOptionsForCreate,
+  linkedInDeliveryOptionsShown,
+  linkedInDeliveryOptionDisabled,
   linkedInTargetingDraftRefusal,
   linkedInTargetingForCreate,
   linkedInTargetingSegmentsAccountRefusal,
   linkedInSegmentsOwnerKey,
   newLinkedInTextAdDraft,
+  newLinkedInCarouselCardDraft,
   linkedInCanAddVariant,
   linkedInCanRemoveVariant,
   linkedInImageFileRefusal,
@@ -517,6 +577,34 @@ import {
   redditConversionEventFromDraft,
   redditConversionEventOffered,
   redditCreateRefusal,
+  redditCustomAudiencesBlock,
+  redditCustomAudiencesCapability,
+  redditCustomAudiencesDraftRefusal,
+  redditCustomAudiencesField,
+  redditTargetingExclusionsBlock,
+  redditTargetingExclusionsCapability,
+  redditTargetingListsCapability,
+  redditTargetingListsInEffect,
+  redditAdPerVariantAuthorsPost,
+  redditAdPerVariantRefusal,
+  redditAdVariantsCapability,
+  redditAdVariantsCheck,
+  redditAdVariantsFirstHeadlineRefusal,
+  redditAdVariantsInEffect,
+  redditTargetingExclusionsDraftRefusal,
+  redditTargetingExclusionsField,
+  redditGeoTargetsBesideSubCountry,
+  redditSubCountryGeoCapability,
+  redditSubCountryGeoDraftRefusal,
+  redditSubCountryGeoField,
+  redditDemographicsCapability,
+  emptyRedditDemographicsDraft,
+  redditDemographicsBlock,
+  redditDemographicsDraftRefusal,
+  redditDemographicsField,
+  redditBudgetCopy,
+  redditDeliveryField,
+  redditDeliveryRefusal,
   redditDraftFields,
   redditDraftRestore,
   redditEffectiveGeoTargets,
@@ -536,6 +624,13 @@ import {
   redditObjectiveIsUnavailable,
   redditVideoGoalError,
   redditVideoPostError,
+  emptyRedditVideoPostDraft,
+  redditVariantsSent,
+  redditVideoPostCapability,
+  redditVideoPostChosen,
+  redditVideoPostCreateRefusal,
+  redditVideoPostField,
+  redditVideoPostWithout,
   linkedInGeoSearchOptions,
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
@@ -575,6 +670,7 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  googleBriefGeoSeed,
   metaCreateRefusal,
   metaDraftFields,
   metaDraftRestore,
@@ -585,6 +681,8 @@ import {
   metaFoundationChange,
   metaGeoIsIneligible,
   metaHasPlacement,
+  metaLocationPickCountries,
+  metaLocationPicksSent,
   metaImageAssetBlock,
   metaImageAssetForBrief,
   metaImageAssetWithheld,
@@ -593,6 +691,7 @@ import {
   metaImageDraftRestore,
   metaImageField,
   metaImageFileRefusal,
+  metaImageUploadHoldsCreate,
   metaImageUploadStatusMessage,
   metaImageUrlWithheld,
   metaInstagramDsaFields,
@@ -609,7 +708,23 @@ import {
   metaPreviewImageLabel,
   metaRequiresPixel,
   metaUsesInstagram,
-  metaVariantsWithImage,
+  metaImageWanted,
+  metaVariantsWithMedia,
+  metaVariantVideosWith,
+  metaVariantVideosWithout,
+  metaVariantVideoViews,
+  metaVideoCreateRefusal,
+  metaVideoDraftFields,
+  metaVideoDraftRestore,
+  metaVideoFileRefusal,
+  metaVideoIdsInUse,
+  metaVideosNewerThanRead,
+  metaCarouselChosen,
+  metaCarouselOffered,
+  metaCarouselCreateRefusal,
+  metaCarouselSeed,
+  metaCarouselUnavailable,
+  metaCarouselVariantsForCreate,
   parseNegativeKeywordInput,
   resolveLinkedInTargetingProfileId,
   storedCreativeAssetLabel,
@@ -624,11 +739,23 @@ import { CampaignGoogleDemographicTargetingComponent } from '../campaign-google-
 import { LinkedInObjectivePickerComponent } from '../linkedin-objective-picker/linkedin-objective-picker.component';
 import { LinkedInTargetingEditorComponent } from '../linkedin-targeting-editor/linkedin-targeting-editor.component';
 import { LinkedInTextAdsEditorComponent } from '../linkedin-text-ads-editor/linkedin-text-ads-editor.component';
+import { LinkedInCarouselEditorComponent } from '../linkedin-carousel-editor/linkedin-carousel-editor.component';
+import { LinkedInDocumentEditorComponent } from '../linkedin-document-editor/linkedin-document-editor.component';
 import { MetaAudienceTargetingComponent } from '../meta-audience-targeting/meta-audience-targeting.component';
+import { RedditCustomAudiencesComponent } from '../reddit-custom-audiences/reddit-custom-audiences.component';
+import { RedditTargetingExclusionsComponent } from '../reddit-targeting-exclusions/reddit-targeting-exclusions.component';
+import { RedditSubCountryGeoComponent } from '../reddit-subcountry-geo/reddit-subcountry-geo.component';
+import { RedditDemographicsComponent } from '../reddit-demographics/reddit-demographics.component';
+import { RedditTargetingListsComponent } from '../reddit-targeting-lists/reddit-targeting-lists.component';
+import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.component';
+import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
+import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
+import { RedditPixelPickerComponent } from '../reddit-pixel-picker/reddit-pixel-picker.component';
 import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-delivery-options.component';
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
 import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-form-picker.component';
+import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
@@ -693,8 +820,11 @@ let linkedInVariantKeySequence = 0;
   imports: [
     ReactiveFormsModule,
     ButtonComponent,
+    FileUploadComponent,
     AutocompleteComponent,
     CheckboxComponent,
+    UiButtonComponent,
+    UiCheckboxComponent,
     InputTextComponent,
     RadioButtonComponent,
     SelectComponent,
@@ -711,10 +841,20 @@ let linkedInVariantKeySequence = 0;
     CampaignBiddingControlComponent,
     CampaignGoogleDemographicTargetingComponent,
     MetaAudienceTargetingComponent,
+    RedditCustomAudiencesComponent,
+    RedditTargetingExclusionsComponent,
+    RedditSubCountryGeoComponent,
+    RedditDemographicsComponent,
+    RedditTargetingListsComponent,
+    RedditDeliveryComponent,
+    RedditAdVariantsComponent,
+    RedditVideoPostComponent,
+    RedditPixelPickerComponent,
     MetaDetailedTargetingComponent,
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
     MetaLeadFormPickerComponent,
+    MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
     CampaignGoogleSearchAdsPanelComponent,
@@ -731,6 +871,8 @@ let linkedInVariantKeySequence = 0;
     LinkedInObjectivePickerComponent,
     LinkedInTargetingEditorComponent,
     LinkedInTextAdsEditorComponent,
+    LinkedInCarouselEditorComponent,
+    LinkedInDocumentEditorComponent,
   ],
   // Component-scoped so the "create another" confirmation (#4983) needs nothing from the host; the app
   // also provides one at root, and this instance behaves the same.
@@ -960,6 +1102,138 @@ export class ImplementationTabComponent implements OnInit {
   public readonly redditConversionEventEnabled = input<boolean | null>(null);
 
   /**
+   * Whether THIS caller may pick and send Reddit custom audiences (`CampaignListResult.redditCustomAudiencesEnabled`,
+   * #6108 row 1): the deployment AND `global_marketing_ops` on the project. `null` until the parent has an answer, which
+   * withholds the picker and holds any picks.
+   */
+  public readonly redditCustomAudiencesEnabled = input<boolean | null>(null);
+  /** @see redditCustomAudiencesEnabled — an explicit yes, never a `null`. */
+  protected readonly redditCustomAudiencesAvailable = computed<boolean>(() => redditCustomAudiencesCapability(this.redditCustomAudiencesEnabled()));
+  /**
+   * Whether this deployment sends Reddit excluded communities and countries (`CampaignListResult.redditTargetingExclusionsEnabled`,
+   * #6108 row 3). `null` until the parent has an answer, which withholds the boxes and holds any entries.
+   */
+  public readonly redditTargetingExclusionsEnabled = input<boolean | null>(null);
+  /** @see redditTargetingExclusionsEnabled — an explicit yes, never a `null`. */
+  protected readonly redditTargetingExclusionsAvailable = computed<boolean>(() => redditTargetingExclusionsCapability(this.redditTargetingExclusionsEnabled()));
+  /**
+   * Whether this deployment sends Reddit regions, cities and DMAs (`CampaignListResult.redditSubCountryGeoEnabled`,
+   * #6108 row 7). `null` until the parent has an answer, which hides the editor and sends the geo targets as before.
+   */
+  public readonly redditSubCountryGeoEnabled = input<boolean | null>(null);
+  /** @see redditSubCountryGeoEnabled — an explicit yes, never a `null`. */
+  protected readonly redditSubCountryGeoAvailable = computed<boolean>(() => redditSubCountryGeoCapability(this.redditSubCountryGeoEnabled()));
+  /**
+   * Whether this deployment sends Reddit gender, language and dayparting targeting (`CampaignListResult.redditDemographicsEnabled`,
+   * #6108 row 9). `null` until the parent has an answer, which hides the editor and sends none of the three.
+   */
+  public readonly redditDemographicsEnabled = input<boolean | null>(null);
+  /** @see redditDemographicsEnabled — an explicit yes, never a `null`. */
+  protected readonly redditDemographicsAvailable = computed<boolean>(() => redditDemographicsCapability(this.redditDemographicsEnabled()));
+  /**
+   * Whether campaign-service resolves Reddit subreddits and interests before creating anything
+   * (`CampaignListResult.redditTargetingResolutionEnabled`, #6108 row 4), so the two lists are offered for editing.
+   * `null` until the parent has an answer, which keeps them the brief's, read-only.
+   */
+  public readonly redditTargetingResolutionEnabled = input<boolean | null>(null);
+  /** @see redditTargetingResolutionEnabled — an explicit yes, never a `null`. */
+  protected readonly redditTargetingListsAvailable = computed<boolean>(() => redditTargetingListsCapability(this.redditTargetingResolutionEnabled()));
+  /**
+   * Whether a Reddit create may carry placements, devices and audience expansion (`CampaignListResult.redditPlacementsEnabled`)
+   * and a budget type (`redditBudgetTypeEnabled`), #6108 row 5. `null` until the parent has an answer, which withholds the
+   * controls and sends campaign-service's defaults.
+   */
+  public readonly redditPlacementsEnabled = input<boolean | null>(null);
+  public readonly redditBudgetTypeEnabled = input<boolean | null>(null);
+  /** Both, as the delivery rules read them (`redditDeliveryInEffect`): only an explicit yes counts. */
+  protected readonly redditDeliveryCapabilities = computed<RedditDeliveryCapabilities>(() => ({
+    placements: this.redditPlacementsEnabled(),
+    budgetType: this.redditBudgetTypeEnabled(),
+  }));
+  /**
+   * Whether the Reddit pixel list is served (`CampaignListResult.redditPixelListEnabled`, #6108 row 5), so the pixel
+   * override becomes a pick from the ad account's pixels. Read only together with `redditConversionPixelAvailable()`.
+   */
+  public readonly redditPixelListEnabled = input<boolean | null>(null);
+  /** @see redditPixelListEnabled — an explicit yes, never a `null`. */
+  protected readonly redditPixelListAvailable = computed<boolean>(() => this.redditPixelListEnabled() === true);
+  /**
+   * The subreddits and interests as the operator edited them on this brief, else `null`. Kept apart from the brief's seed
+   * (`redditSubreddits` / `redditInterests`), and in the draft only once edited.
+   */
+  protected readonly redditEditedTargetingLists = signal<RedditTargetingListsDraft | null>(null);
+  /** The lists shown and sent: the edits on an explicit yes, else the brief's seed (`redditTargetingListsInEffect`). */
+  protected readonly redditTargetingLists = computed<RedditTargetingListsDraft>(() =>
+    redditTargetingListsInEffect(
+      { subreddits: this.redditSubreddits(), interests: this.redditInterests() },
+      this.redditEditedTargetingLists(),
+      this.redditTargetingResolutionEnabled()
+    )
+  );
+  /**
+   * Whether a Reddit create that authors its post makes one ad per variant (`CampaignListResult.redditAdPerVariantEnabled`,
+   * #6108 row 6), so the variants' headlines are offered for editing. `null` until the parent has an answer, which keeps
+   * them the brief's, read-only, and sends them as before.
+   */
+  public readonly redditAdPerVariantEnabled = input<boolean | null>(null);
+  /** @see redditAdPerVariantEnabled — an explicit yes, never a `null`. */
+  protected readonly redditAdVariantsAvailable = computed<boolean>(() => redditAdVariantsCapability(this.redditAdPerVariantEnabled()));
+  /** The variants as the operator edited them on this brief, else `null`. Kept apart from the brief's seed (`redditVariants`), and in the draft only once edited. */
+  protected readonly redditEditedVariants = signal<RedditAdVariant[] | null>(null);
+  /** The variants shown and sent: the edits on an explicit yes, else the brief's seed (`redditAdVariantsInEffect`). */
+  protected readonly redditAdVariants = computed<RedditAdVariant[]>(() =>
+    redditAdVariantsInEffect(this.redditVariants(), this.redditEditedVariants(), this.redditAdPerVariantEnabled())
+  );
+  /** The keys of the request the one ad per variant rules read: the post, the image as sent, and the variants. */
+  protected readonly redditAdVariantsConfig = computed<Record<string, unknown>>(() => ({
+    postUrl: this.redditPostUrl(),
+    ...this.redditImageField(),
+    variants: this.redditVariantsSentNow(),
+  }));
+  /** Which headlines the create reads, so which the editor marks and Create holds on (`redditAdVariantsCheck`). */
+  protected readonly redditAdVariantsCheck = computed<RedditAdVariantsCheck>(() => {
+    const image = this.redditImageField();
+    const imageUrl = 'imageUrl' in image ? image.imageUrl : '';
+    const imageAssetId = 'imageAssetId' in image ? image.imageAssetId : '';
+    return redditAdVariantsCheck(
+      this.redditAdVariantsAvailable(),
+      // A video post (#6108 row 8) authors its post too, headed by variant 1 alone.
+      redditAdPerVariantAuthorsPost(this.redditPostUrl(), imageUrl, imageAssetId) || this.redditVideoPostSelected(),
+      this.redditVariantsSentNow().length
+    );
+  });
+  /**
+   * Whether a Reddit create may author a video post from stored assets (`CampaignListResult.redditVideoEnabled`, #6108
+   * row 8). `null` until the parent has an answer, which hides the video post and sends the create as before.
+   */
+  public readonly redditVideoEnabled = input<boolean | null>(null);
+  /** @see redditVideoEnabled — an explicit yes, never a `null`. */
+  protected readonly redditVideoAvailable = computed<boolean>(() => redditVideoPostCapability(this.redditVideoEnabled()));
+  /** The video post as picked (#6108 row 8), kept whatever the capability says; only the request is gated on it. */
+  protected readonly redditVideoPost = signal<RedditVideoPostDraft>(emptyRedditVideoPostDraft());
+  /** Whether this create is a video post: offered, and the video or its thumbnail picked (`redditVideoPostChosen`). */
+  protected readonly redditVideoPostSelected = computed<boolean>(() => redditVideoPostChosen(this.redditVideoPost(), this.redditVideoEnabled()));
+  /** The video post's request fields: nothing unless chosen, and only picks made for the open brief (`redditVideoPostField`). */
+  protected readonly redditVideoPostFields = computed(() =>
+    redditVideoPostField(this.redditVideoPost(), this.briefPersistence().briefId ?? '', this.redditVideoEnabled())
+  );
+  /** The variants a Reddit create sends: variant 1 alone with a video post, one post and one ad (`redditVariantsSent`). */
+  protected readonly redditVariantsSentNow = computed<RedditAdVariant[]>(() => redditVariantsSent(this.redditAdVariants(), this.redditVideoPostSelected()));
+  /** The stored asset whose delete is running, `''` for none: the video picker and its upload wait for it (#6108 row 8). */
+  protected readonly redditVideoDeletingId = computed<string>(() => this.campaignService.creativeVideoDeleting()?.id ?? '');
+  /**
+   * The stored videos any ad on this tab names: the LinkedIn video ads', the Reddit video post's (#6108 row 8) and the
+   * Meta variants' (#6332). The library will not delete them.
+   */
+  protected readonly videoIdsInUse = computed<string[]>(() => [
+    ...new Set([
+      ...this.linkedInVideoIdsInUse(),
+      ...(this.redditVideoPost().videoAssetId ? [this.redditVideoPost().videoAssetId] : []),
+      ...metaVideoIdsInUse(this.metaVariantVideos(), this.metaVariants().length),
+    ]),
+  ]);
+
+  /**
    * Whether the Meta section may offer an image UPLOAD (`CampaignListResult.metaAssetUploadEnabled`).
    * Read only together with `metaCreativeAvailable()`, as `redditAssetUploadEnabled` is with its
    * sibling; the pasted image URL stays offered whatever this answers.
@@ -1012,6 +1286,15 @@ export class ImplementationTabComponent implements OnInit {
   /** @see linkedInTextAdsEnabled — an explicit yes, never a `null`. */
   protected readonly linkedInTextAdsAvailable = computed<boolean>(() => this.linkedInTextAdsEnabled() === true);
 
+  /** Whether the LinkedIn section offers video ads (`CampaignListResult.linkedInVideoAdsEnabled`, #5764 row 18). */
+  public readonly linkedInVideoAdsEnabled = input<boolean | null>(null);
+
+  /** @see linkedInVideoAdsEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInVideoAdsAvailable = computed<boolean>(() => this.linkedInVideoAdsEnabled() === true);
+
+  /** The `accept` list of a LinkedIn video picker (#5764 row 18). */
+  protected readonly linkedInVideoAccept = CREATIVE_ASSET_VIDEO_MIME_TYPE;
+
   /** Whether the LinkedIn section offers custom targeting (`CampaignListResult.linkedInTargetingEnabled`, #5764 rows 8–11). */
   public readonly linkedInTargetingEnabled = input<boolean | null>(null);
 
@@ -1026,6 +1309,54 @@ export class ImplementationTabComponent implements OnInit {
 
   /** @see linkedInConversionsEnabled — an explicit yes, never a `null`. */
   protected readonly linkedInConversionsAvailable = computed<boolean>(() => this.linkedInConversionsEnabled() === true);
+
+  /**
+   * Whether the LinkedIn section offers the lead generation objective and its form picker (`CampaignListResult.linkedInLeadGenEnabled`,
+   * linuxfoundation/lfx-v2-campaign-service#664).
+   */
+  public readonly linkedInLeadGenEnabled = input<boolean | null>(null);
+
+  /** @see linkedInLeadGenEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInLeadGenAvailable = computed<boolean>(() => this.linkedInLeadGenEnabled() === true);
+
+  /** Whether the LinkedIn section offers carousel ads (`CampaignListResult.linkedInCarouselEnabled`, linuxfoundation/lfx-v2-campaign-service#665). */
+  public readonly linkedInCarouselEnabled = input<boolean | null>(null);
+
+  /** @see linkedInCarouselEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInCarouselAvailable = computed<boolean>(() => this.linkedInCarouselEnabled() === true);
+
+  /** Whether the LinkedIn section offers document ads (`CampaignListResult.linkedInDocumentEnabled`, linuxfoundation/lfx-v2-campaign-service#665). */
+  public readonly linkedInDocumentEnabled = input<boolean | null>(null);
+
+  /** @see linkedInDocumentEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInDocumentAvailable = computed<boolean>(() => this.linkedInDocumentEnabled() === true);
+
+  /** Whether the LinkedIn section offers boosting an existing post (`CampaignListResult.linkedInBoostEnabled`, campaign-service#673). */
+  public readonly linkedInBoostEnabled = input<boolean | null>(null);
+
+  /** @see linkedInBoostEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInBoostAvailable = computed<boolean>(() => this.linkedInBoostEnabled() === true);
+
+  /**
+   * Whether a LinkedIn create's automatic bidding may carry a target cost (`CampaignListResult.linkedInTargetCostEnabled`,
+   * linuxfoundation/lfx-v2-campaign-service#674).
+   */
+  public readonly linkedInTargetCostEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether a LinkedIn create may choose Audience Expansion and the LinkedIn Audience Network
+   * (`CampaignListResult.linkedInDeliveryOptionsEnabled`, linuxfoundation/lfx-v2-campaign-service#667).
+   */
+  public readonly linkedInDeliveryOptionsEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether a LinkedIn traffic create may take a manual bid, a Website visits campaign with a manual CPC
+   * (`CampaignListResult.linkedInTrafficManualBidEnabled`, linuxfoundation/lfx-v2-campaign-service#676).
+   */
+  public readonly linkedInTrafficManualBidEnabled = input<boolean | null>(null);
+
+  /** @see linkedInTrafficManualBidEnabled — an explicit yes, never a `null`. */
+  protected readonly linkedInTrafficManualBidAvailable = computed<boolean>(() => this.linkedInTrafficManualBidEnabled() === true);
 
   /** The calls to action the variant editor offers. */
   protected readonly linkedInCallToActionOptions = LINKEDIN_CALL_TO_ACTION_OPTIONS;
@@ -1196,6 +1527,20 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaLeadFormsEnabled = input<boolean | null>(null);
   protected readonly metaLeadFormsAvailable = computed<boolean>(() => this.metaLeadFormsEnabled() === true);
 
+  /** Whether the Meta section offers carousel ads (`CampaignListResult.metaCarouselEnabled`, #6331). */
+  public readonly metaCarouselEnabled = input<boolean | null>(null);
+  /** @see metaCarouselOffered — the carousel capability and the image capability together (#6331). */
+  protected readonly metaCarouselOfferedState = computed<boolean | null>(() => metaCarouselOffered(this.metaCarouselEnabled(), this.metaCreativeEnabled()));
+  /** Whether a carousel is offered: an explicit yes from {@link metaCarouselOfferedState}, never a `null`. */
+  protected readonly metaCarouselAvailable = computed<boolean>(() => this.metaCarouselOfferedState() === true);
+
+  /** Whether the Meta section offers video ads (`CampaignListResult.metaVideoEnabled`, #6332). */
+  public readonly metaVideoEnabled = input<boolean | null>(null);
+  /** @see metaVideoEnabled — an explicit yes, never a `null`. */
+  protected readonly metaVideoAvailable = computed<boolean>(() => this.metaVideoEnabled() === true);
+  /** The `accept` list of a Meta video picker (#6332). */
+  protected readonly metaVideoAccept = CREATIVE_ASSET_VIDEO_MIME_TYPE;
+
   /**
    * Whether this deployment sends Meta interests (#5904 row 4) — `CampaignListResult.metaInterestTargetingEnabled`,
    * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_META_INTEREST_TARGETING`. Deployment-wide; `null` while unanswered.
@@ -1203,6 +1548,10 @@ export class ImplementationTabComponent implements OnInit {
   public readonly metaInterestTargetingEnabled = input<boolean | null>(null);
   /** The same for Meta behaviors and job titles — `CampaignListResult.metaBehaviorTargetingEnabled`. */
   public readonly metaBehaviorTargetingEnabled = input<boolean | null>(null);
+  /** The same for Meta languages — `CampaignListResult.metaLocaleTargetingEnabled`. */
+  public readonly metaLocaleTargetingEnabled = input<boolean | null>(null);
+  /** The same for Meta regions and cities (#5904 row 6) — `CampaignListResult.metaRegionTargetingEnabled`. */
+  public readonly metaRegionTargetingEnabled = input<boolean | null>(null);
   /**
    * Whether this deployment sends a Meta ad schedule (#5904 row 5) — `CampaignListResult.metaAdScheduleEnabled`, behind
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_META_AD_SCHEDULE`. Deployment-wide; `null` while unanswered.
@@ -1224,9 +1573,16 @@ export class ImplementationTabComponent implements OnInit {
   /** Whether either device or OS group is offered: each only on its explicit yes. */
   protected readonly metaDeviceOsShown = computed<boolean>(() => this.metaDeviceTargetingEnabled() === true || this.metaOsTargetingEnabled() === true);
 
+  /** The four detailed-targeting capability answers, as the shared rules read them. */
+  private readonly metaDetailedTargetingEnabled = computed<MetaDetailedTargetingEnabled>(() => ({
+    interest: this.metaInterestTargetingEnabled(),
+    behavior: this.metaBehaviorTargetingEnabled(),
+    locale: this.metaLocaleTargetingEnabled(),
+    region: this.metaRegionTargetingEnabled(),
+  }));
   /** Whether any detailed-targeting list is offered: each only on an explicit yes. */
-  protected readonly metaDetailedTargetingAvailable = computed<boolean>(
-    () => this.metaInterestTargetingEnabled() === true || this.metaBehaviorTargetingEnabled() === true
+  protected readonly metaDetailedTargetingAvailable = computed<boolean>(() =>
+    Object.values(this.metaDetailedTargetingEnabled()).some((enabled) => enabled === true)
   );
 
   /**
@@ -1487,7 +1843,10 @@ export class ImplementationTabComponent implements OnInit {
    * map stays total over `MetaObjective` so restored objectives still render a name, and `leads` without a
    * form would run as traffic. See that constant for why.
    */
-  protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() => metaObjectiveChoices(this.metaLeadFormsAvailable()));
+  protected readonly metaObjectiveOptions = computed<MetaObjective[]>(() =>
+    // Not while a carousel is chosen: a carousel carries no lead form (#6331).
+    metaObjectiveChoices(this.metaLeadFormsAvailable() && !this.metaCarouselSelected())
+  );
   /**
    * True when the restored objective is one the picker no longer offers — today only `leads`.
    *
@@ -1802,7 +2161,8 @@ export class ImplementationTabComponent implements OnInit {
    * means "use the connection's pixel".
    */
   protected readonly redditConversionPixelForm = this.fb.nonNullable.group({ conversionPixelId: '' });
-  private readonly redditConversionPixelDraft = this.initFormDraft(this.redditConversionPixelForm);
+  /** The pixel as typed or picked, which `lfx-reddit-pixel-picker` shows (#6108 row 5). */
+  protected readonly redditConversionPixelDraft = this.initFormDraft(this.redditConversionPixelForm);
   protected readonly redditConversionPixelId = computed<string>(() => this.redditConversionPixelDraft().conversionPixelId.trim());
 
   // === WritableSignals ===
@@ -1930,16 +2290,71 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
   protected readonly briefHsToken = signal<string | null>(null);
-  protected readonly briefDriveFolderUrl = signal('');
   protected readonly selectedPlatforms = signal<CampaignPlatform[]>(['google-ads']);
   /** The LinkedIn ad variants as edited: seeded from the brief, carried in the draft (#5547). */
   protected readonly linkedInVariants = signal<LinkedInVariantDraft[]>([]);
-  /** The LinkedIn ad format chosen (#5764 row 19). Text goes out only while `linkedInTextAdsAvailable()`. */
-  protected readonly linkedInFormat = signal<LinkedInAdFormat>('single_image');
+  /**
+   * The LinkedIn ad format chosen (#5764 rows 18–19). Text goes out only while `linkedInTextAdsAvailable()`, and video
+   * only while `linkedInVideoAdsAvailable()`.
+   */
+  protected readonly linkedInFormat = signal<LinkedInAdFormatChoice>('single_image');
   /** The LinkedIn Text Ads as edited (#5764 row 19), carried in the draft. */
   protected readonly linkedInTextAds = signal<LinkedInTextAdDraft[]>([]);
   /** Whether this create is a Text Ads campaign: chosen, and offered by this deployment. */
   protected readonly linkedInTextAdsSelected = computed<boolean>(() => this.linkedInTextAdsAvailable() && this.linkedInFormat() === 'text');
+  /** The LinkedIn carousel cards and intro text as edited (campaign-service#665), carried in the draft. */
+  protected readonly linkedInCarouselCards = signal<LinkedInCarouselCardDraft[]>([]);
+  protected readonly linkedInCarouselIntroText = signal('');
+  /** Whether this create is a carousel (campaign-service#665): chosen, and offered by this deployment. */
+  protected readonly linkedInCarouselSelected = computed<boolean>(() => this.linkedInCarouselAvailable() && this.linkedInFormat() === 'carousel');
+  /** The LinkedIn document ad as edited (campaign-service#665), carried in the draft. */
+  protected readonly linkedInDocument = signal<LinkedInDocumentDraft>(emptyLinkedInDocumentDraft());
+  /** Whether this create is a document ad (campaign-service#665): chosen, and offered by this deployment. */
+  protected readonly linkedInDocumentSelected = computed<boolean>(() => this.linkedInDocumentAvailable() && this.linkedInFormat() === 'document');
+  /** The gated-document warning (decision 2026-11-25): a one-page PDF cannot be gated. Shown, never holding Create. */
+  protected readonly linkedInDocumentGatedWarning = computed<string>(() =>
+    linkedInDocumentGatedWarning(this.linkedInDocumentSelected() && this.linkedInLeadGenSelected())
+  );
+  /** The post URN a boost sponsors, as typed (campaign-service#673), carried in the draft. */
+  protected readonly linkedInBoostPost = signal('');
+  /** Whether this create is a boost (campaign-service#673): chosen, and offered on an explicit yes. */
+  protected readonly linkedInBoostSelected = computed<boolean>(() => linkedInBoostChosen(this.linkedInFormat(), this.linkedInBoostEnabled()));
+  /** The error under the boost's post field, or `''`. */
+  protected readonly linkedInBoostPostError = computed<string>(() => linkedInBoostPostError(this.linkedInBoostPost()));
+  /** The Ad format picker's hint: what the chosen format needs (#5764 rows 18–19). */
+  protected readonly linkedInFormatHint = computed<string>(() => {
+    if (this.linkedInFormat() === 'text') return "Text ads are a headline and description on LinkedIn's desktop right rail. They need a manual bid.";
+    if (this.linkedInFormat() === 'video') return 'Video ads play an MP4 in the feed. Every ad needs its own video, and video ads have no description.';
+    if (this.linkedInFormat() === 'carousel') return 'A carousel is one post of 2 to 10 swipeable square image cards, each with its own headline and link.';
+    if (this.linkedInFormat() === 'document') return 'A document ad is one post of a PDF members page through in the feed, such as a prospectus or report.';
+    if (this.linkedInFormat() === 'boost')
+      return "A boost sponsors a post your company's LinkedIn page already published, as it is. The ad copy and image come from the post.";
+    return 'Single image ads show an image with the intro text and headline in the feed.';
+  });
+  /**
+   * Whether a stored video is being deleted (#5764 row 18), which holds the video pickers. Read from the service, which
+   * clears it however the delete ends, including the library being unmounted mid-delete (a brief save, Create).
+   */
+  protected readonly linkedInVideoDeleteRunning = computed<boolean>(() => this.campaignService.creativeVideoDeleting() !== null);
+  /**
+   * The stored videos any ad on this tab names (#5764 row 18), whatever the format: the library will not delete them, so
+   * a create can never send a deleted asset. It offers "Remove from ads" for each (`onLibraryVideoDeleted`), which works
+   * even while the ads' own video controls are hidden.
+   */
+  protected readonly linkedInVideoIdsInUse = computed<string[]>(() =>
+    this.linkedInVariants()
+      .map((variant) => variant.videoAssetId ?? '')
+      .filter((id) => id !== '')
+  );
+  /** The stored asset whose delete is running, `''` for none: the PDF picker does not offer it, and Create waits while the document ad names it. */
+  protected readonly linkedInDocumentDeletingId = computed<string>(() => this.campaignService.creativeVideoDeleting()?.id ?? '');
+  /**
+   * The stored PDF the LinkedIn document ad names (campaign-service#665), whatever the format: the library will not delete
+   * it, so a create can never send a deleted asset. It offers "Remove from ad" (`onLibraryDocumentReleased`).
+   */
+  protected readonly linkedInDocumentIdsInUse = computed<string[]>(() => (this.linkedInDocument().assetId ? [this.linkedInDocument().assetId] : []));
+  /** Whether this create is a video campaign (#5764 row 18): chosen, and offered by this deployment. */
+  protected readonly linkedInVideoSelected = computed<boolean>(() => this.linkedInVideoAdsAvailable() && this.linkedInFormat() === 'video');
   /** Whether custom targeting replaces the targeting profile (#5764 rows 8–11), carried in the draft. */
   protected readonly linkedInCustomTargeting = signal(false);
   /** The custom targeting clauses and exclusions as edited (#5764 rows 8–11), carried in the draft. */
@@ -1956,6 +2371,61 @@ export class ImplementationTabComponent implements OnInit {
    * picks (`linkedInSegmentsOwner`), and a create for another owner is held.
    */
   protected readonly linkedInObjectiveDraft = signal<LinkedInObjectiveDraft>(emptyLinkedInObjectiveDraft());
+  /** What decides whether the target cost is offered: the capability, the Bidding control, and LinkedIn's Bidding choice. */
+  private readonly linkedInTargetCostOfferInput = computed<LinkedInTargetCostOfferInput>(() => ({
+    enabled: this.linkedInTargetCostEnabled(),
+    biddingAvailable: this.biddingAvailable(),
+    strategy: this.biddingDrafts()['linkedin-ads']?.strategy,
+  }));
+  /**
+   * Whether the objective picker offers the target cost now (`linkedInTargetCostOffered`); hidden, a typed one is not sent.
+   * Never with lead generation (campaign-service#664): a target cost on a MAX_LEAD campaign is not documented or probed.
+   * Nor with a document ad (campaign-service#665), for the same reason on its MAX_REACH engagement campaign.
+   */
+  protected readonly linkedInTargetCostShown = computed<boolean>(
+    () => linkedInTargetCostOffered(this.linkedInTargetCostOfferInput()) && !this.linkedInLeadGenSelected() && !this.linkedInDocumentSelected()
+  );
+  /** A typed target cost while the capability is unread holds Create (`linkedInTargetCostPending`) rather than being dropped. */
+  private readonly linkedInTargetCostAwaitingCapability = computed<boolean>(() =>
+    linkedInTargetCostPending(this.linkedInTargetCostOfferInput(), this.linkedInObjectiveDraft())
+  );
+  /** The target cost field is on screen while it is offered, and while a typed one waits on the capability, so it can be cleared. */
+  protected readonly linkedInTargetCostFieldShown = computed<boolean>(() => this.linkedInTargetCostShown() || this.linkedInTargetCostAwaitingCapability());
+  /** The objective picker is mounted while it shows the objective (either capability offers one) or the target cost field. */
+  protected readonly linkedInObjectivePickerShown = computed<boolean>(
+    () =>
+      linkedInObjectiveShown(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable()) ||
+      this.linkedInTargetCostFieldShown()
+  );
+  /**
+   * Lead generation is the chosen objective (campaign-service#664), offered or not. While it is, what a lead gen create
+   * refuses is hidden or held: Text Ads are not offered, a variant's own call to action is neither shown nor sent (the
+   * form's button replaces it), and a manual bid is refused in the Bidding control.
+   */
+  protected readonly linkedInLeadGenSelected = computed<boolean>(() => linkedInLeadGenChosen(this.linkedInObjectiveDraft()));
+  /** The Audience Expansion and Audience Network toggles as set (campaign-service#667), carried in the draft. */
+  protected readonly linkedInDeliveryOptions = signal<LinkedInDeliveryOptionsDraft>(emptyLinkedInDeliveryOptionsDraft());
+  /** The Audience Network goes with neither Text Ads nor lead generation; then a new opt-in is blocked and it is not sent. */
+  protected readonly linkedInAudienceNetworkOffered = computed<boolean>(() =>
+    linkedInAudienceNetworkOffered(this.linkedInTextAdsSelected(), this.linkedInLeadGenSelected())
+  );
+  /** The toggles show on an explicit yes, and while one that is on waits on the capability (`linkedInDeliveryOptionsShown`). */
+  protected readonly linkedInDeliveryOptionsShown = computed<boolean>(() =>
+    linkedInDeliveryOptionsShown(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered())
+  );
+  /** Audience Expansion takes a new opt-in only on an explicit yes; once on it can always be turned off. */
+  protected readonly linkedInAudienceExpansionDisabled = computed<boolean>(() =>
+    linkedInDeliveryOptionDisabled(this.linkedInDeliveryOptions().audienceExpansion, this.linkedInDeliveryOptionsEnabled() === true)
+  );
+  /** The Audience Network takes a new opt-in only on an explicit yes while offered; once on it can always be turned off. */
+  protected readonly linkedInAudienceNetworkDisabled = computed<boolean>(() =>
+    linkedInDeliveryOptionDisabled(
+      this.linkedInDeliveryOptions().audienceNetwork,
+      this.linkedInDeliveryOptionsEnabled() === true && this.linkedInAudienceNetworkOffered()
+    )
+  );
+  /** A variant's call to action is offered (and sent) on its explicit yes, except on a lead gen create. */
+  protected readonly linkedInVariantCallToActionShown = computed<boolean>(() => this.linkedInCallToActionAvailable() && !this.linkedInLeadGenSelected());
 
   /**
    * The ad account whose segments the custom targeting editor reads: the account the create names, so the segments
@@ -2023,6 +2493,72 @@ export class ImplementationTabComponent implements OnInit {
    * which a create leaves out, and is remembered across objective changes like the video goal; only the request is gated.
    */
   protected readonly redditConversionEvent = signal<RedditConversionEvent>(DEFAULT_REDDIT_CONVERSION_EVENT);
+  /** The Reddit custom audiences to target and to exclude (#6108 row 1), kept whatever the capability says; only the request is gated. */
+  protected readonly redditCustomAudiences = signal<RedditCustomAudiencesDraft>(redditBriefReset().customAudiences);
+  /** Why Create is held for picks the capability has not confirmed, or `null` — held, never dropped. */
+  protected readonly redditCustomAudiencesBlock = computed<CampaignRedditCustomAudiencesBlock | null>(() =>
+    redditCustomAudiencesBlock({
+      audiences: this.redditCustomAudiences(),
+      enabled: this.redditCustomAudiencesEnabled(),
+      createCapabilityRead: this.createCapabilityRead(),
+      briefId: this.briefPersistence().briefId,
+    })
+  );
+  /** The Reddit budget type, placements, devices and expansion (#6108 row 5), kept whatever the capabilities say; only the request is gated. */
+  protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
+  /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
+  protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
+  /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
+  protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
+  /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */
+  protected readonly redditSubCountryGeoTargets = signal<string[]>(redditBriefReset().subCountryGeoTargets);
+  /** The geo targets a Reddit create sends: each location's country dropped while the locations are sent (`redditGeoTargetsBesideSubCountry`). */
+  protected readonly redditSentGeoTargets = computed<string[]>(() =>
+    redditGeoTargetsBesideSubCountry(this.redditEffectiveGeoTargets(), this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled())
+  );
+  /** The excluded countries a Reddit create sends, which no location may lie in: the editor and the Create check read the same list. */
+  protected readonly redditSentExcludedGeoTargets = computed<string[]>(
+    () => redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()).excludedGeoTargets ?? []
+  );
+  /** Why the locations cannot be sent with the geo targets and excluded countries the create sends, or `null`; holds Create. */
+  protected readonly redditSubCountryGeoRefusal = computed<string | null>(() =>
+    redditSubCountryGeoDraftRefusal(
+      this.redditSubCountryGeoTargets(),
+      this.redditSentGeoTargets(),
+      this.redditSentExcludedGeoTargets(),
+      this.redditSubCountryGeoEnabled()
+    )
+  );
+  /** The Reddit gender, languages and schedule (#6108 row 9), kept whatever the capability says; only the request is gated. */
+  protected readonly redditDemographics = signal<RedditDemographicsDraft>(redditBriefReset().demographics);
+  /** Why the gender, languages or schedule would be refused (`redditDemographicsDraftRefusal`), or `null`; holds Create. */
+  protected readonly redditDemographicsRefusal = computed<string | null>(() =>
+    redditDemographicsDraftRefusal(this.redditDemographics(), this.redditDemographicsEnabled())
+  );
+  /** Why Create is held for choices the capability has not confirmed, or `null` — held, never dropped (`redditDemographicsBlock`). */
+  protected readonly redditDemographicsBlock = computed<CampaignRedditDemographicsBlock | null>(() =>
+    redditDemographicsBlock({
+      demographics: this.redditDemographics(),
+      enabled: this.redditDemographicsEnabled(),
+      createCapabilityRead: this.createCapabilityRead(),
+      briefId: this.briefPersistence().briefId,
+    })
+  );
+  /** The targeting a Reddit create sends, which the exclusions must not overlap. */
+  protected readonly redditTargetedLists = computed<RedditTargetedLists>(() => ({
+    subreddits: this.redditEffectiveSubreddits(),
+    geoTargets: this.redditSentGeoTargets(),
+    ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+  }));
+  /** Why Create is held for exclusions the capability has not confirmed, or `null` — held, never dropped. */
+  protected readonly redditTargetingExclusionsBlock = computed<CampaignRedditTargetingExclusionsBlock | null>(() =>
+    redditTargetingExclusionsBlock({
+      exclusions: this.redditTargetingExclusions(),
+      enabled: this.redditTargetingExclusionsEnabled(),
+      createCapabilityRead: this.createCapabilityRead(),
+      briefId: this.briefPersistence().briefId,
+    })
+  );
   /** Whether the picker shows: an explicit yes, on the conversions objective. */
   protected readonly redditConversionEventOffered = computed<boolean>(() =>
     redditConversionEventOffered(this.redditConversionEventEnabled(), this.redditObjective())
@@ -2043,7 +2579,7 @@ export class ImplementationTabComponent implements OnInit {
    * can never earn a video view, and with neither the campaign is created with no ad at all. Neither
    * creator checks the creative against the objective, so this is the only place it is enforced.
    */
-  protected readonly redditVideoPostError = computed(() => redditVideoPostError(this.redditObjective(), this.redditPostUrl()));
+  protected readonly redditVideoPostError = computed(() => redditVideoPostError(this.redditObjective(), this.redditPostUrl(), this.redditVideoPostSelected()));
   /**
    * Link to an EXISTING Reddit post to promote. Ungated, because both creators read it: the
    * legacy path extracts the post id and builds the ad from it (`reddit-ads.service.ts`), exactly
@@ -2150,11 +2686,15 @@ export class ImplementationTabComponent implements OnInit {
    * keys) while it ran, or it is for the other format (#5764 row 19). It is not cancelled, because a draft
    * restore that follows the re-seed brings that variant back, or a switch back to its format brings its
    * editor back, and the upload lands on it; until then it holds no picker and not Create. The same rule the
-   * variant and text ad views apply, each to its own list, so a picker that looks enabled always takes a pick.
+   * variant and text ad views apply, each to its own list, so a picker that looks enabled always takes a pick. A carousel
+   * (campaign-service#665) holds no upload, so while one is chosen any upload is orphaned and holds nothing.
    */
-  private readonly linkedInImageUploadOrphaned = computed(() =>
-    linkedInImageUploadOrphaned(this.linkedInImageSlot(), this.linkedInTextAdsSelected() ? this.linkedInTextAds() : this.linkedInVariants())
-  );
+  private readonly linkedInImageUploadOrphaned = computed(() => {
+    // Likewise a document (campaign-service#665), whose PDF is picked from the library, and a boost (#673), which uploads nothing.
+    if (this.linkedInCarouselSelected() || this.linkedInDocumentSelected() || this.linkedInBoostSelected())
+      return linkedInImageUploadOrphaned(this.linkedInImageSlot(), []);
+    return linkedInImageUploadOrphaned(this.linkedInImageSlot(), this.linkedInTextAdsSelected() ? this.linkedInTextAds() : this.linkedInVariants());
+  });
   protected readonly linkedInImageUploadStatus = signal<CreativeAssetUploadStatus>('idle');
   private readonly linkedInImageUploadPendingName = signal('');
   private readonly linkedInImageUploadPendingBriefId = signal('');
@@ -2374,12 +2914,11 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * The languages the Google campaign serves in, as ISO 639-1 codes.
    *
-   * Empty is a real and SAFE answer with no fallback behind it, which is the difference from
-   * {@link googleGeoTargets}: upstream reads an absent language list as Google's own default, which
-   * is to serve in every language. So this list only ever narrows, and leaving it alone leaves the
-   * campaign exactly as it is created today.
+   * Starts as {@link GOOGLE_DEFAULT_LANGUAGES} (English, #6451) rather than empty: upstream reads an absent
+   * language list as Google's own default, which is to serve in every language. The operator can still remove
+   * it, and empty stays a real and safe answer with no fallback behind it. A restored draft keeps what it saved.
    */
-  protected readonly googleLanguages = signal<string[]>([]);
+  protected readonly googleLanguages = signal<string[]>([...GOOGLE_DEFAULT_LANGUAGES]);
   protected readonly googleMaxLanguages = GOOGLE_ADS_MAX_LANGUAGES;
   /**
    * The Google campaign's ad-schedule windows and device bid adjustments, edited in
@@ -2596,6 +3135,82 @@ export class ImplementationTabComponent implements OnInit {
     return [...this.googlePriceForm.controls.offerings.controls];
   });
   protected readonly metaVariants = signal<MetaAdVariant[]>([]);
+  /** The Meta ad format, the carousel's cards and its one message as edited (#6331), carried in the draft. */
+  protected readonly metaFormat = signal<MetaAdFormat>('single');
+  protected readonly metaCarouselCards = signal<MetaCarouselCardDraft[]>([]);
+  protected readonly metaCarouselMessage = signal('');
+  /** Whether this create is a carousel (#6331): chosen, and offered on an explicit yes. */
+  protected readonly metaCarouselSelected = computed<boolean>(() => metaCarouselChosen(this.metaFormat(), this.metaCarouselOfferedState()));
+  /**
+   * Each Meta variant's video as chosen (#6332), by the variant's position in the brief's copy, carried in the draft. Sent
+   * only while `metaVideoAvailable()` and no carousel is chosen; see `metaVariantsWithMedia`.
+   */
+  protected readonly metaVariantVideos = signal<MetaVariantVideoDraft[]>([]);
+  /** The one Meta video upload (#6332): its state, the variant it is for, the file's name, the brief, and why it failed. */
+  protected readonly metaVideoUploadStatus = signal<CreativeAssetUploadStatus>('idle');
+  private readonly metaVideoUploadVariant = signal(-1);
+  private readonly metaVideoUploadName = signal('');
+  private readonly metaVideoUploadBriefId = signal('');
+  private readonly metaVideoUploadError = signal('');
+  private metaVideoUploadSub: Subscription | null = null;
+  /** The videos uploaded on this tab and the library revision each was stored at (#6332); see `metaVideosNewerThanRead`. */
+  private readonly metaVideosStored = signal<MetaVideoStoredAt[]>([]);
+  /** The videos uploaded on this tab with their file names (#6332), kept apart from the variants so a name survives "No video". */
+  private readonly metaUploadedVideos = signal<MetaVariantVideoDraft[]>([]);
+  /** The uploaded videos the library read on screen predates, so it is no evidence they are gone (#6332). */
+  private readonly metaVideosFresh = computed<string[]>(() => metaVideosNewerThanRead(this.metaVideosStored(), this.googleCreativeLibrary()));
+  /**
+   * Whether the variants' video controls are shown (#6332): offered, or a video already chosen (or still uploading for this
+   * brief) so it can be taken off or cancelled; never on a carousel.
+   */
+  protected readonly metaVideoShown = computed<boolean>(
+    () =>
+      !this.metaCarouselSelected() &&
+      (this.metaVideoAvailable() ||
+        // An upload for this brief still running when the capability is withdrawn keeps its Cancel and its Create hold.
+        (this.metaVideoUploadStatus() === 'uploading' && this.metaVideoUploadForThisBrief()) ||
+        this.metaVariantVideos()
+          .slice(0, this.metaVariants().length)
+          .some((video) => video.assetId !== ''))
+  );
+  /** Whether the one Meta image goes on any variant (#6332): not once every variant is a video ad, which hides its input. */
+  protected readonly metaImageWanted = computed<boolean>(() =>
+    metaImageWanted(this.metaVariants().length, this.metaVariantVideos(), this.metaVideoAvailable() && !this.metaCarouselSelected())
+  );
+  /**
+   * Whether the one Meta video upload (running, or its failure) belongs to the brief on screen (#6332). After a brief
+   * switch an older brief's upload shows nowhere, holds nothing and is not carried in the draft; the switch cancels it.
+   */
+  private readonly metaVideoUploadForThisBrief = computed<boolean>(() => this.metaVideoUploadBriefId() === (this.briefPersistence().briefId ?? ''));
+  /** Each variant's video control (#6332); see `metaVariantVideoViews`. */
+  protected readonly metaVariantVideoViews = computed<MetaVariantVideoView[]>(() =>
+    metaVariantVideoViews(
+      this.metaVariants().length,
+      this.metaVariantVideos(),
+      this.googleCreativeLibrary(),
+      this.briefPersistence().briefId ?? '',
+      {
+        status: this.metaVideoUploadForThisBrief() ? this.metaVideoUploadStatus() : 'idle',
+        variant: this.metaVideoUploadVariant(),
+        name: this.metaVideoUploadName(),
+        error: this.metaVideoUploadError(),
+      },
+      this.metaVideosFresh(),
+      this.metaUploadedVideos()
+    )
+  );
+  /**
+   * Whether the Meta video pickers are held (#6332): an upload is running (one slot; its Cancel ends it), or the library
+   * is deleting a video, since an upload of identical bytes would answer with the asset being deleted.
+   */
+  protected readonly metaVideoPickerHeld = computed<boolean>(
+    () => (this.metaVideoUploadStatus() === 'uploading' && this.metaVideoUploadForThisBrief()) || this.campaignService.creativeVideoDeleting() !== null
+  );
+  /** The Meta video upload's status, announced with the variant it is for (#6332). */
+  protected readonly metaVideoUploadLiveMessage = computed<string>(() => {
+    const view = this.metaVariantVideoViews()[this.metaVideoUploadVariant()];
+    return view?.status ? `Variant ${this.metaVideoUploadVariant() + 1}: ${view.status}` : '';
+  });
   protected readonly metaGeoTargets = signal<string[]>([]);
   protected readonly metaBudgetUsd = signal(DEFAULT_META_BUDGET_USD);
   protected readonly metaLifetimeBudget = signal(false);
@@ -2826,7 +3441,7 @@ export class ImplementationTabComponent implements OnInit {
    * under a fixed `r/` prefix previews `r/r/k8s` — a section whose entire purpose is showing
    * what will be sent must not show something else.
    */
-  protected readonly redditEffectiveSubreddits: Signal<string[]> = computed(() => redditEffectiveSubreddits(this.redditSubreddits()));
+  protected readonly redditEffectiveSubreddits: Signal<string[]> = computed(() => redditEffectiveSubreddits(this.redditTargetingLists().subreddits));
 
   /**
    * The geo list a Meta create would ACTUALLY send — one value for both the preview and `submit()`.
@@ -2838,10 +3453,17 @@ export class ImplementationTabComponent implements OnInit {
    * was never shown. Deriving both from here means the screen cannot claim one target while the
    * request buys another.
    *
-   * Empty is a real answer, not a bug: it means nothing usable was supplied, and `canSubmit`
-   * blocks on it rather than letting the server pick a country on the operator's behalf.
+   * Empty is a real answer, not a bug. With no region or city picks sent it means nothing usable
+   * was supplied, and `canSubmit` blocks on it rather than letting the server pick a country on the
+   * operator's behalf. With region or city picks sent it means those picks are the whole targeting:
+   * they replace the `countryCode` fallback, and Create goes ahead (#5904).
    */
-  protected readonly metaEffectiveGeoTargets = computed<string[]>(() => metaEffectiveGeoTargets(this.metaGeoTargets(), this.countryCodeValue()));
+  protected readonly metaEffectiveGeoTargets = computed<string[]>(() =>
+    metaEffectiveGeoTargets(this.metaGeoTargets(), this.countryCodeValue(), this.metaLocationPicksSent().length > 0)
+  );
+
+  /** The region and city picks the create sends (#5904): with any, they replace the `countryCode` fallback. */
+  protected readonly metaLocationPicksSent = computed(() => metaLocationPicksSent(this.metaDetailedTargeting(), this.metaDetailedTargetingEnabled()));
 
   /**
    * The geo list a Google create would ACTUALLY send — one value for the preview and for `submit()`,
@@ -3662,7 +4284,9 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly metaUsesInstagram = computed(() => metaUsesInstagram(this.metaPlacements()));
 
   /** The targeted countries that make Meta require the EU DSA disclosures, in request order. */
-  protected readonly metaDsaCountries = computed<string[]>(() => metaDsaCountries(this.metaEffectiveGeoTargets()));
+  protected readonly metaDsaCountries = computed<string[]>(() =>
+    metaDsaCountries(this.metaEffectiveGeoTargets(), metaLocationPickCountries(this.metaLocationPicksSent()))
+  );
 
   /**
    * Why the Instagram account id cannot be sent, or `null`. Required only when the capability is on
@@ -3687,16 +4311,15 @@ export class ImplementationTabComponent implements OnInit {
     () => metaAudienceTargetingRefusal(this.metaAudienceTargetingRequested())?.message ?? null
   );
 
-  /** The detailed fields the create carries (#5904 row 4): each list only on its explicit yes. */
+  /** The detailed fields the create carries (#5904 rows 4 and 6): each list only on its explicit yes. */
   private readonly metaDetailedTargetingRequested = computed(() =>
-    metaDetailedTargetingForCreate(this.metaDetailedTargeting(), this.metaInterestTargetingEnabled(), this.metaBehaviorTargetingEnabled())
+    metaDetailedTargetingForCreate(this.metaDetailedTargeting(), this.metaDetailedTargetingEnabled())
   );
   /** Why Create is held for picks in a list the request cannot carry, or `null`: {@link metaAudienceTargetingBlock}'s states. */
   protected readonly metaDetailedTargetingBlock = computed(() =>
     metaDetailedTargetingBlock({
       picks: this.metaDetailedTargeting(),
-      interestEnabled: this.metaInterestTargetingEnabled(),
-      behaviorEnabled: this.metaBehaviorTargetingEnabled(),
+      enabled: this.metaDetailedTargetingEnabled(),
       createCapabilityRead: this.createCapabilityRead(),
       briefId: this.briefPersistence().briefId,
     })
@@ -3971,13 +4594,15 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * Why Create is blocked for an uploaded LinkedIn image this tab still holds but cannot send, or
    * `null` — `metaImageAssetBlock`'s sibling, less the pasted URL LinkedIn does not have. The first
-   * blocked variant's, or text ad's while Text Ads are chosen (#5764 row 19); each shows its own beside its picker.
+   * blocked variant's, or text ad's while Text Ads are chosen (#5764 row 19); each shows its own beside its picker. None
+   * while a carousel or a document is chosen (campaign-service#665), since they pick stored assets, or while a boost is chosen
+   * (campaign-service#673), which uploads nothing; the hidden variants send nothing.
    */
-  protected readonly linkedInImageAssetBlock: Signal<CampaignLinkedInImageAssetBlock | null> = computed(
-    () =>
-      (this.linkedInTextAdsSelected() ? this.linkedInTextAdImageViews() : this.linkedInVariantViews()).find((view) => view.imageBlock !== null)?.imageBlock ??
-      null
-  );
+  protected readonly linkedInImageAssetBlock: Signal<CampaignLinkedInImageAssetBlock | null> = computed(() => {
+    if (this.linkedInCarouselSelected() || this.linkedInDocumentSelected() || this.linkedInBoostSelected()) return null;
+    const views = this.linkedInTextAdsSelected() ? this.linkedInTextAdImageViews() : this.linkedInVariantViews();
+    return views.find((view) => view.imageBlock !== null)?.imageBlock ?? null;
+  });
   protected readonly linkedInImageAssetBlockMessage = computed(() => this.linkedInImageAssetBlock()?.message ?? '');
   /** Why the daily cap (#5774) cannot be sent, or null; see `initLinkedInDailyCapError`. */
   protected readonly linkedInDailyCapError: Signal<string | null> = this.initLinkedInDailyCapError();
@@ -3993,7 +4618,7 @@ export class ImplementationTabComponent implements OnInit {
   );
   /** The upload's status, announced with the variant it is for. */
   protected readonly linkedInImageUploadLiveMessage = computed(() => {
-    if (!this.linkedInAssetUploadAvailable()) return '';
+    if (!this.linkedInAssetUploadAvailable() && !this.linkedInVideoSelected()) return '';
     const views = this.linkedInVariantViews();
     const index = views.findIndex((view) => view.key === this.linkedInImageUploadVariantKey());
     if (index === -1 || views[index].imageStatusMessage === '') return '';
@@ -4153,8 +4778,11 @@ export class ImplementationTabComponent implements OnInit {
     if (!form.eventName.value?.trim()) return 'Enter the Event Name.';
     // The remedy named is the brief editor, not this field (#5490): the campaign-service create reads
     // the destination from the SAVED brief, and the BFF refuses it while that brief has none, whatever
-    // is typed here (`createCampaign` in `campaign.controller.ts`).
-    if (!form.registrationUrl.value?.trim())
+    // is typed here (`createCampaign` in `campaign.controller.ts`). A LinkedIn document ad alone needs
+    // none (campaign-service#665): its post carries the PDF and no landing page, so neither the BFF nor
+    // campaign-service reads the URL for it.
+    const documentOnly = platforms.length === 1 && linkedInSelected && this.linkedInDocumentSelected();
+    if (!documentOnly && !form.registrationUrl.value?.trim())
       return 'Registration URL is empty. Select Edit brief, enter the Registration URL, then Save & Proceed to Implement.';
     if (!form.startDate.value) return 'Choose a Start Date.';
     if (!form.endDate.value) return 'Choose an End Date.';
@@ -4262,7 +4890,7 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInRefusal !== null) return linkedInRefusal;
     // Budget, then no usable geo at all (which would let the server default to US). Reddit's budget
     // and geo come next, before the rest of the Meta form, so the Meta checks are split in two.
-    const metaBasics = metaSelected ? metaBasicsRefusal(this.metaBudgetUsd(), this.metaEffectiveGeoTargets()) : null;
+    const metaBasics = metaSelected ? metaBasicsRefusal(this.metaBudgetUsd(), this.metaEffectiveGeoTargets(), this.metaLocationPicksSent().length > 0) : null;
     if (metaBasics !== null) return metaBasics;
     // Reddit's client rejects a non-positive budget at dispatch (client.go: "invalid budget:
     // must be a positive number"), and because creation is async that surfaces as a dead job
@@ -4274,10 +4902,34 @@ export class ImplementationTabComponent implements OnInit {
     const redditRefusal = redditSelected
       ? redditCreateRefusal({
           budgetUsd: this.redditBudgetUsd(),
-          geoTargetCount: this.redditEffectiveGeoTargets().length,
+          // The locations count too: a create that replaces every country with locations sends no geo targets (#6108 row 7).
+          geoTargetCount: this.redditSentGeoTargets().length + (this.redditSubCountryGeoAvailable() ? this.redditSubCountryGeoTargets().length : 0),
+          subCountryGeoRefusal: this.redditSubCountryGeoRefusal(),
           videoGoalError: this.redditVideoGoalError(),
           videoPostError: this.redditVideoPostError(),
+          // Read only while a video post is chosen (#6108 row 8), so a create without one never reads the library.
+          videoAssetRefusal: this.redditVideoPostSelected()
+            ? redditVideoPostCreateRefusal(
+                this.redditVideoPost(),
+                this.redditVideoEnabled(),
+                this.googleCreativeLibrary(),
+                this.briefPersistence().briefId ?? '',
+                this.redditVideoDeletingId(),
+                { ...this.redditAdVariantsConfig(), ...this.redditVideoPostFields() },
+                this.redditAdVariantsAvailable()
+              )
+            : null,
           conversionEventBlock: this.redditConversionEventBlock()?.message ?? null,
+          customAudiencesBlock: this.redditCustomAudiencesBlock()?.message ?? null,
+          customAudiencesRefusal: redditCustomAudiencesDraftRefusal(this.redditCustomAudiences()),
+          targetingExclusionsBlock: this.redditTargetingExclusionsBlock()?.message ?? null,
+          targetingExclusionsRefusal: redditTargetingExclusionsDraftRefusal(this.redditTargetingExclusions(), this.redditTargetedLists()),
+          deliveryRefusal: redditDeliveryRefusal(this.redditDelivery(), this.redditDeliveryCapabilities()),
+          demographicsBlock: this.redditDemographicsBlock()?.message ?? null,
+          demographicsRefusal: this.redditDemographicsRefusal(),
+          variantsRefusal:
+            redditAdPerVariantRefusal(this.redditAdVariantsConfig(), this.redditAdVariantsAvailable())?.message ??
+            redditAdVariantsFirstHeadlineRefusal(this.redditAdVariants(), this.redditAdVariantsCheck()),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -4300,6 +4952,36 @@ export class ImplementationTabComponent implements OnInit {
           adOptionsBlock: this.metaAdOptionsBlock()?.message ?? null,
           adOptionsError: this.metaAdOptionsError(),
           leadFormError: this.metaLeadFormError(),
+          // A carousel chosen but not offered is held, never sent (#6331); while chosen, its cards replace the variant check.
+          carouselUnavailable: metaCarouselUnavailable(this.metaFormat(), this.metaCarouselOfferedState()),
+          // The variants' videos (#6332), checked on the variants and lead form the request would carry.
+          video: this.metaCarouselSelected()
+            ? null
+            : metaVideoCreateRefusal({
+                available: this.metaVideoAvailable(),
+                count: this.metaVariants().length,
+                videos: this.metaVariantVideos(),
+                library: this.googleCreativeLibrary(),
+                briefId: this.briefPersistence().briefId ?? '',
+                fresh: this.metaVideosFresh(),
+                config: {
+                  variants: this.metaVariantsForCreate(),
+                  ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
+                },
+              }),
+          ...(this.metaCarouselSelected()
+            ? {
+                carousel: {
+                  refusal: metaCarouselCreateRefusal(
+                    this.metaCarouselCards(),
+                    this.metaCarouselMessage(),
+                    this.googleCreativeLibrary(),
+                    this.metaCarouselImageContext(),
+                    this.metaLeadFormRequested() ? this.metaLeadFormId().trim() : null
+                  ),
+                },
+              }
+            : {}),
         })
       : null;
     if (metaRefusal !== null) return metaRefusal;
@@ -4357,8 +5039,8 @@ export class ImplementationTabComponent implements OnInit {
     if (this.redditImageAssetBlock() !== null) return 'Reddit Ads: resolve the image notice.';
     if (this.metaImageAssetBlock() !== null) return 'Meta Ads: resolve the image notice.';
     if (this.googleImageAssetBlock() !== null) return 'Google Ads: resolve the image notice.';
-    // The first variant's image block, or text ad's while Text Ads are chosen (#5764 row 19); an image for the ads the
-    // chosen format hides is not sent and holds nothing (see `linkedInImageAssetBlock`).
+    // The first variant's image block, or text ad's while Text Ads are chosen (#5764 row 19), and none for a carousel; an
+    // image for the ads the chosen format hides is not sent and holds nothing (see `linkedInImageAssetBlock`).
     if (this.linkedInImageAssetBlock() !== null) return 'LinkedIn Ads: resolve the image notice.';
     if (this.twitterImageAssetBlock() !== null) return 'X: resolve the image notice.';
     if (this.microsoftImageAssetBlock() !== null) return 'Microsoft Ads: resolve the image notice.';
@@ -4415,9 +5097,20 @@ export class ImplementationTabComponent implements OnInit {
       })
     )
       return 'Waiting for the Reddit Ads image upload to finish.';
-    // Meta's sibling of the hold above, on the same terms.
-    if (this.showMetaSection() && this.metaAssetUploadAvailable() && this.metaImageUploadStatus() === 'uploading')
+    // Meta's sibling of the hold above, on the same terms; not while a carousel hides the one image's upload (#6331).
+    if (
+      metaImageUploadHoldsCreate({
+        showMetaSection: this.showMetaSection(),
+        uploadAvailable: this.metaAssetUploadAvailable(),
+        // `carouselSelected` means "the one image's upload control is hidden": also once every variant is a video ad (#6332).
+        carouselSelected: this.metaCarouselSelected() || !this.metaImageWanted(),
+        uploadStatus: this.metaImageUploadStatus(),
+      })
+    )
       return 'Waiting for the Meta Ads image upload to finish.';
+    // A variant's video upload (#6332), while its control, with its Cancel, is on screen.
+    if (this.showMetaSection() && this.metaVideoShown() && this.metaVideoUploadStatus() === 'uploading' && this.metaVideoUploadForThisBrief())
+      return 'Waiting for the Meta Ads video upload to finish.';
     // And Google's, for an upload into an image slot of a section still on screen — an upload for a
     // section the operator un-ticked would not be sent, and its Cancel has gone with the section.
     if (this.googleAssetUploadAvailable() && this.googleImageUploadStatus() === 'uploading' && this.googleImageUploadInReach())
@@ -4432,7 +5125,7 @@ export class ImplementationTabComponent implements OnInit {
         this.linkedInImageUploadOrphaned()
       )
     )
-      return 'Waiting for the LinkedIn Ads image upload to finish.';
+      return `Waiting for the LinkedIn Ads ${this.linkedInVideoSelected() ? 'video' : 'image'} upload to finish.`;
     if (this.showTwitterSection() && this.twitterCreateAvailable() && this.twitterImageUploadStatus() === 'uploading')
       return 'Waiting for the X image upload to finish.';
     if (
@@ -5481,6 +6174,76 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** The picker's lists, kept in the draft. */
+  protected onRedditCustomAudiencesChange(audiences: RedditCustomAudiencesDraft): void {
+    this.redditCustomAudiences.set(audiences);
+    this.emitDraft();
+  }
+
+  /** The edited ad variants, kept in the draft from now on (#6108 row 6). */
+  protected onRedditAdVariantsChange(variants: RedditAdVariant[]): void {
+    this.redditEditedVariants.set(variants);
+    this.emitDraft();
+  }
+
+  /** The video post as picked (#6108 row 8), kept in the draft once either asset is picked. */
+  protected onRedditVideoPostChange(videoPost: RedditVideoPostDraft): void {
+    this.redditVideoPost.set(videoPost);
+    this.emitDraft();
+  }
+
+  /**
+   * An MP4 chosen in the video post (#6108 row 8), queued into the brief's library the way the LinkedIn document editor
+   * queues its PDF, so it is listed there and offered to the video picker once stored (`onCreativeLibraryChanged`).
+   */
+  protected onRedditVideoUpload(files: File[]): void {
+    const briefId = this.briefPersistence().briefId ?? '';
+    const projectSlug = this.activeFoundationSlug();
+    // The editor holds its upload while a delete runs; this also refuses a pick that lands after it started.
+    if (!briefId || !projectSlug || this.redditVideoDeletingId() !== '') return;
+    this.campaignService.enqueueCreativeAssetUploads(files, projectSlug, briefId, { videos: true });
+  }
+
+  /** The edited subreddits and interests, kept in the draft from now on (#6108 row 4). */
+  protected onRedditTargetingListsChange(lists: RedditTargetingListsDraft): void {
+    this.redditEditedTargetingLists.set(lists);
+    this.emitDraft();
+  }
+
+  /** The delivery choices, kept in the draft. */
+  protected onRedditDeliveryChange(delivery: RedditDeliveryDraft): void {
+    this.redditDelivery.set(delivery);
+    this.emitDraft();
+  }
+
+  /** A pixel picked or typed in `lfx-reddit-pixel-picker`; the form's own trigger saves the draft. */
+  protected onRedditConversionPixelPick(pixelId: string): void {
+    this.redditConversionPixelForm.patchValue({ conversionPixelId: pixelId });
+  }
+
+  /** The exclusion lists, kept in the draft. */
+  protected onRedditTargetingExclusionsChange(exclusions: RedditTargetingExclusionsDraft): void {
+    this.redditTargetingExclusions.set(exclusions);
+    this.emitDraft();
+  }
+
+  /** The regions, cities and DMAs, kept in the draft (#6108 row 7). */
+  protected onRedditSubCountryGeoChange(locations: string[]): void {
+    this.redditSubCountryGeoTargets.set(locations);
+    this.emitDraft();
+  }
+
+  /** The gender, languages and schedule, kept in the draft (#6108 row 9). */
+  protected onRedditDemographicsChange(demographics: RedditDemographicsDraft): void {
+    this.redditDemographics.set(demographics);
+    this.emitDraft();
+  }
+
+  /** Back to every gender, every language, any time: the way past a {@link redditDemographicsBlock}, whose editor is hidden. */
+  protected removeRedditDemographics(): void {
+    this.onRedditDemographicsChange(emptyRedditDemographicsDraft());
+  }
+
   /** Back to Purchase: the way past an `unsupported` {@link redditConversionEventBlock}, whose picker is hidden. */
   protected useDefaultRedditConversionEvent(): void {
     this.redditConversionEvent.set(DEFAULT_REDDIT_CONVERSION_EVENT);
@@ -5593,16 +6356,83 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** Choose the LinkedIn ad format (#5764 row 19). The first switch to text starts one empty text ad. */
-  protected onLinkedInFormatChange(format: LinkedInAdFormat): void {
+  /** The Ad format picker's value as a format: anything else reads as single image ads. */
+  protected onLinkedInFormatSelect(value: unknown): void {
+    this.onLinkedInFormatChange(linkedInAdFormatChoiceFrom(value) ?? 'single_image');
+  }
+
+  /**
+   * Choose the LinkedIn ad format (#5764 rows 18–19). The first switch to text starts one empty text ad. A switch to or
+   * from video ends the one upload in flight or failed: it was an image or a video for the format left behind.
+   */
+  protected onLinkedInFormatChange(format: LinkedInAdFormatChoice): void {
+    if ((format === 'video') !== (this.linkedInFormat() === 'video')) this.clearLinkedInImageUpload();
     this.linkedInFormat.set(format);
     if (format === 'text' && this.linkedInTextAds().length === 0) this.linkedInTextAds.set([newLinkedInTextAdDraft([])]);
+    // The first switch to a carousel (campaign-service#665) starts the two empty cards it needs at least.
+    if (format === 'carousel' && this.linkedInCarouselCards().length === 0) {
+      const first = newLinkedInCarouselCardDraft([]);
+      this.linkedInCarouselCards.set([first, newLinkedInCarouselCardDraft([first])]);
+    }
     this.emitDraft();
+  }
+
+  /** The carousel editor's cards as edited (campaign-service#665). */
+  protected onLinkedInCarouselCardsChange(cards: LinkedInCarouselCardDraft[]): void {
+    this.linkedInCarouselCards.set(cards);
+    this.emitDraft();
+  }
+
+  /** The boost's post URN as typed (campaign-service#673). */
+  protected onLinkedInBoostPostChange(value: string): void {
+    this.linkedInBoostPost.set(value);
+    this.emitDraft();
+  }
+
+  /** The document editor's PDF, title and intro text as edited (campaign-service#665). */
+  protected onLinkedInDocumentChange(document: LinkedInDocumentDraft): void {
+    this.linkedInDocument.set(document);
+    this.emitDraft();
+  }
+
+  /**
+   * A PDF chosen in the document editor (campaign-service#665), queued into the brief's library the way the library upload
+   * below queues images, so it is listed and offered to the picker once stored (`onCreativeLibraryChanged`).
+   */
+  protected onLinkedInDocumentUpload(files: File[]): void {
+    const briefId = this.briefPersistence().briefId ?? '';
+    const projectSlug = this.activeFoundationSlug();
+    // The editor holds its upload while a delete runs; this also refuses a pick that lands after it started.
+    if (!briefId || !projectSlug || this.linkedInDocumentDeletingId() !== '') return;
+    this.campaignService.enqueueCreativeAssetUploads(files, projectSlug, briefId, { documents: true });
+  }
+
+  /** The carousel editor's intro text as edited (campaign-service#665). */
+  protected onLinkedInCarouselIntroTextChange(introText: string): void {
+    this.linkedInCarouselIntroText.set(introText);
+    this.emitDraft();
+  }
+
+  /**
+   * Images chosen in the carousel editor (campaign-service#665), queued into the brief's library the way the library
+   * upload below queues them, so they are listed there and offered to every card once stored (`onCreativeLibraryChanged`).
+   */
+  protected onLinkedInCarouselUpload(files: File[]): void {
+    const briefId = this.briefPersistence().briefId ?? '';
+    const projectSlug = this.activeFoundationSlug();
+    if (!briefId || !projectSlug) return;
+    this.campaignService.enqueueCreativeAssetUploads(files, projectSlug, briefId);
   }
 
   /** Turn custom targeting on in place of the targeting profile (#5764 rows 8–11). */
   protected onLinkedInCustomTargetingOn(): void {
     this.linkedInCustomTargeting.set(true);
+    this.emitDraft();
+  }
+
+  /** A delivery option toggled (campaign-service#667). */
+  protected onLinkedInDeliveryOptionChange(option: keyof LinkedInDeliveryOptionsDraft, checked: boolean): void {
+    this.linkedInDeliveryOptions.update((options) => ({ ...options, [option]: checked }));
     this.emitDraft();
   }
 
@@ -5746,6 +6576,145 @@ export class ImplementationTabComponent implements OnInit {
   protected onLinkedInVariantImageRemove(key: string): void {
     if (this.linkedInImageUploadVariantKey() === key) this.clearLinkedInImageUpload();
     this.setLinkedInVariantImage(key, '', '', '');
+    this.emitDraft();
+  }
+
+  /**
+   * Upload the chosen MP4 for one variant of this brief (#5764 row 18): `onLinkedInVariantImageFileChange`'s sibling, in
+   * the same one LinkedIn upload slot, against LinkedIn's video limits (`linkedInVideoFileRefusal`).
+   */
+  protected onLinkedInVariantVideoFileChange(key: string, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    input.value = '';
+    if (!file) return;
+    if (this.linkedInImageSlotHeldByOther(key) || this.linkedInVideoDeleteRunning()) return;
+
+    // A file that cannot be uploaded is refused before anything changes: the ad keeps the video it has, and the reason
+    // shows under the picker without holding Create.
+    const briefId = this.briefPersistence().briefId ?? '';
+    const projectSlug = this.projectContextService.activeContext()?.slug ?? '';
+    const refusal = linkedInVideoFileRefusal(file) ?? (!briefId || !projectSlug ? 'Save the brief before uploading a video for it.' : null);
+    if (refusal !== null) {
+      this.clearLinkedInImageUpload();
+      this.linkedInImageUploadVariantKey.set(key);
+      this.failLinkedInImageUpload(refusal);
+      this.emitDraft();
+      return;
+    }
+
+    this.clearLinkedInImageUpload();
+    this.setLinkedInVariantVideo(key, '', '', '');
+    this.linkedInImageUploadVariantKey.set(key);
+    this.emitDraft();
+    this.followLinkedInImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'linkedin'), briefId, file.name);
+    this.emitDraft();
+  }
+
+  /** The variant notice's Remove: its video while video ads are chosen (#5764 row 18), else its image. */
+  protected onLinkedInVariantMediaRemove(key: string): void {
+    if (this.linkedInVideoSelected()) this.onLinkedInVariantVideoRemove(key);
+    else this.onLinkedInVariantImageRemove(key);
+  }
+
+  /** A stored video the library deleted: the library is read again, so no picker offers it, then it leaves the ads. */
+  protected onStoredVideoDeleted(assetId: string): void {
+    this.onCreativeLibraryChanged();
+    this.onLibraryVideoGone(assetId);
+  }
+
+  /**
+   * A stored video the library deleted, or the operator took off the ads there: cleared from the Reddit video post that
+   * names it (#6108 row 8) and from any Meta variant that does (#6332), then from the LinkedIn ads (`onLibraryVideoDeleted`).
+   */
+  protected onLibraryVideoGone(assetId: string): void {
+    const redditVideoPost = redditVideoPostWithout(this.redditVideoPost(), assetId);
+    const redditHeld = redditVideoPost !== this.redditVideoPost();
+    const metaHeld = this.metaVariantVideos().some((video) => video.assetId === assetId);
+    if (redditHeld) this.redditVideoPost.set(redditVideoPost);
+    if (metaHeld) this.metaVariantVideos.update((videos) => metaVariantVideosWithout(videos, assetId));
+    if (redditHeld || metaHeld) this.emitDraft();
+    this.onLibraryVideoDeleted(assetId);
+  }
+
+  /** A Meta variant's picked video (#6332): a stored MP4 of this brief, or `''` (no video) for an image ad. */
+  protected onMetaVariantVideoPick(index: number, value: string | null): void {
+    const assetId = value ?? '';
+    const briefId = assetId === '' ? '' : (this.briefPersistence().briefId ?? '');
+    // The file name another variant holds for the same upload, so the video keeps its name wherever it is picked.
+    const assetName =
+      [...this.metaUploadedVideos(), ...this.metaVariantVideos()].find(
+        (video) => assetId !== '' && video.assetId === assetId && video.assetBriefId === briefId && video.assetName !== ''
+      )?.assetName ?? '';
+    if (this.metaVideoUploadVariant() === index) this.clearMetaVideoUpload();
+    this.metaVariantVideos.update((videos) => metaVariantVideosWith(videos, index, { assetId, assetName, assetBriefId: briefId }));
+    this.emitDraft();
+  }
+
+  /**
+   * Upload the chosen MP4 for one Meta variant of this brief (#6332), in the one Meta video upload slot. The pickers are
+   * held while an upload runs or the library deletes a video (`metaVideoPickerHeld`), so this never replaces a running
+   * upload; a file that cannot be uploaded is refused before any upload, and the reason shows under that variant's picker.
+   */
+  protected onMetaVariantVideoFileSelect(index: number, event: FileSelectEvent, uploader?: Pick<FileUploadComponent, 'clear'>): void {
+    const file: File | undefined = event.files?.[0];
+    // Cleared every time, so choosing the same MP4 again (after a refusal or a failure) is a new selection.
+    uploader?.clear();
+    if (!file || this.metaVideoPickerHeld()) return;
+
+    const briefId = this.briefPersistence().briefId ?? '';
+    const projectSlug = this.activeFoundationSlug();
+    const refusal = metaVideoFileRefusal(file, briefId, projectSlug);
+    this.clearMetaVideoUpload();
+    this.metaVideoUploadVariant.set(index);
+    this.metaVideoUploadBriefId.set(briefId);
+    if (refusal !== null) {
+      this.failMetaVideoUpload(refusal);
+      this.emitDraft();
+      return;
+    }
+    this.followMetaVideoUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'meta-video'), index, briefId, file.name);
+    this.emitDraft();
+  }
+
+  /** Cancel a Meta variant's video upload in flight, or dismiss its failure (#6332); the variant keeps the video it had. */
+  protected onMetaVariantVideoUploadCancel(): void {
+    this.clearMetaVideoUpload();
+    this.emitDraft();
+  }
+
+  /**
+   * A stored video the library deleted, or the operator took off the ads there (#5764 row 18): cleared from any LinkedIn ad
+   * that names it. Delete is off while an ad uses a video, so after a delete this only catches an upload that came back with it.
+   */
+  protected onLibraryVideoDeleted(assetId: string): void {
+    if (!this.linkedInVariants().some((variant) => variant.videoAssetId === assetId)) return;
+    this.linkedInVariants.update((variants) =>
+      variants.map((variant) => (variant.videoAssetId === assetId ? { ...variant, videoAssetId: '', videoAssetName: '', videoAssetBriefId: '' } : variant))
+    );
+    this.emitDraft();
+  }
+
+  /**
+   * A stored PDF the library deleted (campaign-service#665): the library is read again, so the PDF picker stops offering
+   * it, and it is cleared from the document ad if an upload of identical bytes put it back there.
+   */
+  protected onLibraryDocumentDeleted(assetId: string): void {
+    this.onCreativeLibraryChanged();
+    this.onLibraryDocumentReleased(assetId);
+  }
+
+  /** A stored PDF the operator took off the document ad in the library (campaign-service#665), which then lets it be deleted. */
+  protected onLibraryDocumentReleased(assetId: string): void {
+    if (this.linkedInDocument().assetId !== assetId) return;
+    this.linkedInDocument.update((document) => ({ ...document, assetId: '', assetBriefId: '' }));
+    this.emitDraft();
+  }
+
+  /** Forget one variant's LinkedIn video, or its upload in flight or failed (#5764 row 18). */
+  protected onLinkedInVariantVideoRemove(key: string): void {
+    if (this.linkedInImageUploadVariantKey() === key) this.clearLinkedInImageUpload();
+    this.setLinkedInVariantVideo(key, '', '', '');
     this.emitDraft();
   }
   /**
@@ -6079,6 +7048,39 @@ export class ImplementationTabComponent implements OnInit {
     this.metaLeadFormHeldRefusal.set(refusal);
   }
 
+  /** The Meta ad format picker's value (#6331): anything else reads as single. The first switch to carousel seeds its cards from the brief's copy. */
+  protected onMetaFormatSelect(value: unknown): void {
+    this.pendingMetaDraft = null;
+    const format: MetaAdFormat = value === 'carousel' ? 'carousel' : 'single';
+    this.metaFormat.set(format);
+    if (format === 'carousel' && this.metaCarouselCards().length === 0) {
+      const seed = metaCarouselSeed(this.metaVariants());
+      this.metaCarouselCards.set(seed.cards);
+      if (this.metaCarouselMessage() === '') this.metaCarouselMessage.set(seed.message);
+    }
+    this.emitDraft();
+  }
+
+  /** The carousel editor's cards as edited (#6331). */
+  protected onMetaCarouselCardsChange(cards: MetaCarouselCardDraft[]): void {
+    this.metaCarouselCards.set(cards);
+    this.emitDraft();
+  }
+
+  /** The carousel editor's one message as edited (#6331). */
+  protected onMetaCarouselMessageChange(message: string): void {
+    this.metaCarouselMessage.set(message);
+    this.emitDraft();
+  }
+
+  /** Images chosen in the carousel editor (#6331), queued into the brief's library as the LinkedIn carousel's are. */
+  protected onMetaCarouselUpload(files: File[]): void {
+    const briefId = this.briefPersistence().briefId ?? '';
+    const projectSlug = this.activeFoundationSlug();
+    if (!briefId || !projectSlug || !this.metaAssetUploadAvailable()) return;
+    this.campaignService.enqueueCreativeAssetUploads(files, projectSlug, briefId);
+  }
+
   /** The lead form picked or typed in `lfx-meta-lead-form-picker` (#5940). Signal-backed like the other Meta fields, so it emits. */
   protected onMetaLeadFormChange(leadFormId: string): void {
     this.pendingMetaDraft = null;
@@ -6124,9 +7126,7 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Empties the lists this deployment does not send: the way past an `unsupported` {@link metaDetailedTargetingBlock}, whose lists are hidden. */
   protected clearUnsendableMetaDetailedTargeting(): void {
-    this.onMetaDetailedTargetingChange(
-      metaDetailedTargetingPicksSendable(this.metaDetailedTargeting(), this.metaInterestTargetingEnabled(), this.metaBehaviorTargetingEnabled())
-    );
+    this.onMetaDetailedTargetingChange(metaDetailedTargetingPicksSendable(this.metaDetailedTargeting(), this.metaDetailedTargetingEnabled()));
   }
 
   protected onMetaPixelIdInput(event: Event): void {
@@ -7117,7 +8117,6 @@ export class ImplementationTabComponent implements OnInit {
       // The call, promotion and price extensions, on the same Google gate, and already narrowed by
       // `googleAssetExtensionsAvailable` to Search: upstream refuses them on Performance Max.
       ...(platforms.includes('google-ads') ? this.googleAssetExtensionsPayload() : {}),
-      driveFolderUrl: this.briefDriveFolderUrl() || undefined,
       platforms,
       ...(platforms.includes('linkedin-ads')
         ? {
@@ -7144,10 +8143,14 @@ export class ImplementationTabComponent implements OnInit {
               // The legacy creator reads the form's account. When the connection decides it, only a
               // chosen non-default account is sent, as `selectedAdAccountId` (#5809).
               ...this.linkedInAccountFieldsNow(),
-              ...this.biddingField('linkedin-ads'),
+              // With automatic bidding's target cost (campaign-service#674) only while offered and typed.
+              ...linkedInBiddingWithTargetCost(this.biddingField('linkedin-ads'), this.linkedInObjectiveDraft(), this.linkedInTargetCostShown()),
               // The objective and conversion rules (#5764 rows 2 and 4), only when chosen, so a create without a
               // choice sends what it always did and the bidding decides.
-              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable()),
+              // Lead generation (campaign-service#664) sends its form and button on its own capability.
+              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable(), this.linkedInLeadGenAvailable()),
+              // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
+              ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
             },
           }
         : {}),
@@ -7164,14 +8167,16 @@ export class ImplementationTabComponent implements OnInit {
               // The SAME derivation the preview renders. Reading `[form.countryCode]` here instead
               // would let the two disagree: a cleared country code previews nothing and dispatches
               // [''], which the operator cannot see and Reddit cannot use.
-              geoTargets: this.redditEffectiveGeoTargets(),
+              // Less each location's country while the locations are sent (#6108 row 7).
+              geoTargets: this.redditSentGeoTargets(),
               // The normalised list, matching the preview above for the same reason geoTargets
               // does: dispatch strips an optional `r/`, so sending the raw value would submit
               // something the operator was never shown.
               subreddits: this.redditEffectiveSubreddits(),
-              interests: this.redditInterests(),
+              interests: this.redditTargetingLists().interests,
               keywords: this.redditKeywords().length > 0 ? this.redditKeywords() : this.briefKeywords().map((k) => k.term),
-              variants: this.redditVariants(),
+              // The edits only while one ad per variant is offered (#6108 row 6), else the brief's, as before; variant 1 alone with a video post (row 8).
+              variants: this.redditVariantsSentNow(),
               // Always sent, never conditioned on differing from the default: both creators fall
               // back to the same objective when it is absent, so an explicit value is the only
               // thing that makes the payload say what the screen shows.
@@ -7187,6 +8192,16 @@ export class ImplementationTabComponent implements OnInit {
               ...this.redditVideoGoalPayload(),
               // Only offered, on conversions, and other than the default; a held one blocks Create instead (#6108 row 2).
               ...redditConversionEventField(this.redditConversionEvent(), this.redditObjective(), this.redditConversionEventEnabled()),
+              // Only on an explicit yes, and only non-empty lists; held picks block Create instead (#6108 row 1).
+              ...redditCustomAudiencesField(this.redditCustomAudiences(), this.redditCustomAudiencesEnabled()),
+              // The same for the excluded communities and countries (#6108 row 3).
+              ...redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()),
+              // The regions, cities and DMAs, only on an explicit yes and once one is added (#6108 row 7).
+              ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+              // The gender, languages and schedule, only on an explicit yes and each only once set (#6108 row 9).
+              ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
+              // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
+              ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
               // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
               // "author a post instead", and an empty `callToAction` as "use the default" — both
               // the same decision an absent key makes, so a blank string would only add a value
@@ -7199,6 +8214,8 @@ export class ImplementationTabComponent implements OnInit {
               //
               // The image is ONE of an uploaded asset or the pasted URL — see `redditImageField`.
               ...this.redditImageField(),
+              // The stored video post, only on an explicit yes and once picked (#6108 row 8); Create holds an incomplete pair.
+              ...this.redditVideoPostFields(),
               ...(this.redditCreativeAvailable() && this.redditCallToAction() ? { callToAction: this.redditCallToAction() as RedditCallToAction } : {}),
               // Omitted when blank — upstream reads empty as "use the connection's pixel", the same
               // thing an absent key means — and gated on the capability, because the legacy
@@ -7222,7 +8239,8 @@ export class ImplementationTabComponent implements OnInit {
               endDate: form.endDate,
               // The SAME value the preview renders — see `metaEffectiveGeoTargets`.
               geoTargets: this.metaEffectiveGeoTargets(),
-              variants: this.metaVariantsForCreate(),
+              // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
+              ...this.metaCreativesField(),
               objective: this.metaObjective(),
               placements: this.metaPlacementOverrides(),
               // Sent only under `conversions`. Under every other objective the promoted object is
@@ -7870,7 +8888,29 @@ export class ImplementationTabComponent implements OnInit {
    * `metaCreativeAvailable()`. Never both on a variant, which campaign-service refuses.
    */
   private metaVariantsForCreate(): MetaAdVariant[] {
-    return metaVariantsWithImage(this.metaVariants(), this.metaImageField());
+    // A variant with a video stored for this brief carries it in place of the image while video ads are offered (#6332).
+    return metaVariantsWithMedia(this.metaVariants(), this.metaImageField(), this.metaVariantVideos(), {
+      available: this.metaVideoAvailable(),
+      briefId: this.briefPersistence().briefId ?? '',
+    });
+  }
+
+  /** The Meta creatives for the request: a carousel's cards and `format: 'carousel'` while chosen and offered (#6331), else the variants. */
+  private metaCreativesField(): { variants: MetaAdVariant[]; format?: MetaAdFormat } {
+    if (!this.metaCarouselSelected()) return { variants: this.metaVariantsForCreate() };
+    return {
+      format: 'carousel',
+      variants: metaCarouselVariantsForCreate(this.metaCarouselCards(), this.metaCarouselMessage(), this.metaCarouselImageContext()),
+    };
+  }
+
+  /** What a carousel card may send as its image: a stored one while uploads are offered, a URL while images are (#6331). */
+  private metaCarouselImageContext(): MetaCarouselImageContext {
+    return {
+      uploadAvailable: this.metaAssetUploadAvailable(),
+      creativeAvailable: this.metaCreativeAvailable(),
+      briefId: this.briefPersistence().briefId ?? '',
+    };
   }
 
   private metaImageField(): MetaImageField {
@@ -7897,7 +8937,9 @@ export class ImplementationTabComponent implements OnInit {
   private initMetaImageAssetBlock(): Signal<CampaignMetaImageAssetBlock | null> {
     return computed(() =>
       metaImageAssetBlock({
-        showMetaSection: this.showMetaSection(),
+        // Not while a carousel is chosen (#6331): its cards carry their own images, and the one image is not sent.
+        // Nor once every variant is a video ad (#6332): the one image is then not sent either.
+        showMetaSection: this.showMetaSection() && !this.metaCarouselSelected() && this.metaImageWanted(),
         briefId: this.briefPersistence().briefId,
         assetId: this.metaImageAssetId(),
         assetBriefId: this.metaImageAssetBriefId(),
@@ -7984,6 +9026,88 @@ export class ImplementationTabComponent implements OnInit {
     this.metaImageUploadError.set(message);
     this.metaImageUploadFailedBriefId.set(briefId);
   }
+
+  /** The Meta video upload in flight as the draft keeps it (#6332), or `null`. */
+  private metaVideoUploadPending(): MetaVideoUploadPending | null {
+    if (this.metaVideoUploadStatus() !== 'uploading' || !this.metaVideoUploadForThisBrief()) return null;
+    return { variant: this.metaVideoUploadVariant(), name: this.metaVideoUploadName(), briefId: this.metaVideoUploadBriefId() };
+  }
+
+  /**
+   * Follow one Meta variant's video upload (#6332), `followMetaImageUpload`'s sibling: on success the video lands on the
+   * variant it was chosen for, if the brief is still the one it was stored for, and the library is read again.
+   */
+  private followMetaVideoUpload(upload$: Observable<CreativeAssetUploadResult>, index: number, briefId: string, fileName: string): void {
+    this.metaVideoUploadStatus.set('uploading');
+    this.metaVideoUploadVariant.set(index);
+    this.metaVideoUploadName.set(fileName);
+    this.metaVideoUploadBriefId.set(briefId);
+    this.metaVideoUploadError.set('');
+    // A same-brief re-seed resumes an upload this tab already follows: one follow only, so Cancel detaches it.
+    this.metaVideoUploadSub?.unsubscribe();
+    this.metaVideoUploadSub = upload$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (asset) => {
+        this.campaignService.forgetCreativeAssetUpload('meta-video', upload$);
+        this.metaVideoUploadSub = null;
+        if ((this.briefPersistence().briefId ?? '') !== briefId) {
+          this.failMetaVideoUpload('The brief changed during the upload. Choose the video again.');
+        } else {
+          this.metaVariantVideos.update((videos) => metaVariantVideosWith(videos, index, { assetId: asset.id, assetName: fileName, assetBriefId: briefId }));
+          this.metaVideoUploadStatus.set('idle');
+          this.creativeLibraryRevision.update((revision) => revision + 1);
+          // Stored as of this revision: an earlier read cannot list it, a later one must (`metaVideosNewerThanRead`).
+          this.metaVideosStored.update((stored) => [...stored, { id: asset.id, revision: this.creativeLibraryRevision() }]);
+          this.metaUploadedVideos.update((uploaded) => [...uploaded, { assetId: asset.id, assetName: fileName, assetBriefId: briefId }]);
+        }
+        this.emitDraft();
+      },
+      error: (err: unknown) => {
+        this.campaignService.forgetCreativeAssetUpload('meta-video', upload$);
+        this.metaVideoUploadSub = null;
+        this.failMetaVideoUpload(this.metaVideoUploadErrorMessage(err));
+        this.emitDraft();
+      },
+    });
+  }
+
+  /** Pick up a Meta video upload the draft recorded as running (#6332), if the service still holds it for the open brief. */
+  private resumeMetaVideoUpload(pending: MetaVideoUploadPending): void {
+    const briefId = this.briefPersistence().briefId ?? '';
+    const upload$ = pending.briefId !== '' && pending.briefId === briefId ? this.campaignService.resumeCreativeAssetUpload('meta-video', briefId) : null;
+    if (!upload$) {
+      // Gone: if it finished, the video is in the brief's library to pick.
+      this.metaVideoUploadVariant.set(pending.variant);
+      this.metaVideoUploadBriefId.set(pending.briefId);
+      this.failMetaVideoUpload(`The upload of ${pending.name} was interrupted. Choose the video again, or pick it from the brief's library.`);
+      return;
+    }
+    this.followMetaVideoUpload(upload$, pending.variant, briefId, pending.name);
+  }
+
+  /** End the Meta video upload: cancelled if still running, its failure dismissed. */
+  private clearMetaVideoUpload(): void {
+    this.metaVideoUploadSub?.unsubscribe();
+    this.metaVideoUploadSub = null;
+    if (this.metaVideoUploadStatus() === 'uploading') this.campaignService.cancelCreativeAssetUpload('meta-video');
+    this.metaVideoUploadStatus.set('idle');
+    this.metaVideoUploadVariant.set(-1);
+    this.metaVideoUploadName.set('');
+    this.metaVideoUploadBriefId.set('');
+    this.metaVideoUploadError.set('');
+  }
+
+  private failMetaVideoUpload(message: string): void {
+    this.metaVideoUploadStatus.set('error');
+    this.metaVideoUploadError.set(message);
+  }
+
+  /** `linkedInVideoUploadErrorMessage`'s Meta sibling (#6332): the BFF's 413 and 415 already name the video's limit and type. */
+  private metaVideoUploadErrorMessage(err: unknown): string {
+    const status = err instanceof HttpErrorResponse ? err.status : 0;
+    if (status === 0 || status === 503) return 'The video service is unavailable right now. Try again in a moment.';
+    if (status === 409) return "This brief's asset library is full. Delete images or videos it no longer needs, then try again.";
+    return serverAuthoredMessage(err, 'The video could not be uploaded. Try again, or leave this ad as an image ad.');
+  }
   /**
    * The LinkedIn variants as sent: each variant's copy as edited, carrying its OWN uploaded image
    * when that goes out (`linkedInVariantsForCreate` in `campaign-linkedin-form.utils`). The asset replaces any `imageUrn` the plan named,
@@ -7993,7 +9117,7 @@ export class ImplementationTabComponent implements OnInit {
   private linkedInVariantsSent(): LinkedInCreativeVariant[] {
     return linkedInVariantsForCreate(this.linkedInVariants(), this.linkedInAssetUploadAvailable(), this.briefPersistence().briefId ?? '', {
       copy: this.linkedInVariantCopyAvailable(),
-      callToAction: this.linkedInCallToActionAvailable(),
+      callToAction: this.linkedInVariantCallToActionShown(),
     });
   }
 
@@ -8049,8 +9173,12 @@ export class ImplementationTabComponent implements OnInit {
         slot: this.linkedInImageSlot(),
         briefId: this.briefPersistence().briefId ?? '',
         briefSaving: this.briefPersistence().status === 'saving',
+        // A delete in the library could otherwise race an upload of the same bytes, which answers with that asset.
+        pickerHeld: this.linkedInVideoSelected() && this.linkedInVideoDeleteRunning(),
         showSection: this.showLinkedInSection(),
-        uploadEnabled: this.linkedInAssetUploadEnabled(),
+        // While video ads are chosen (#5764 row 18) each view describes the variant's video, sent on their own capability.
+        uploadEnabled: this.linkedInVideoSelected() ? this.linkedInVideoAdsEnabled() : this.linkedInAssetUploadEnabled(),
+        media: this.linkedInVideoSelected() ? 'video' : 'image',
         capabilityRead: this.createCapabilityRead(),
         // campaign-service builds an unnamed ad's default from the STORED brief's event name
         // (`linkedinPreflightEventName`), not the editable field, so that is the name compared here.
@@ -8073,6 +9201,13 @@ export class ImplementationTabComponent implements OnInit {
   private setLinkedInVariantImage(key: string, imageAssetId: string, imageAssetName: string, imageAssetBriefId: string): void {
     this.linkedInVariants.update((variants) =>
       variants.map((variant) => (variant.key === key ? { ...variant, imageAssetId, imageAssetName, imageAssetBriefId } : variant))
+    );
+  }
+
+  /** Set (or, with `''`, clear) one variant's video (#5764 row 18). */
+  private setLinkedInVariantVideo(key: string, videoAssetId: string, videoAssetName: string, videoAssetBriefId: string): void {
+    this.linkedInVariants.update((variants) =>
+      variants.map((variant) => (variant.key === key ? { ...variant, videoAssetId, videoAssetName, videoAssetBriefId } : variant))
     );
   }
 
@@ -8111,8 +9246,11 @@ export class ImplementationTabComponent implements OnInit {
         // Onto the variant or text ad the image was chosen for, and only that one. Gone (the brief re-seeded the
         // variants, or the ad was removed), the image has nowhere to go and the upload is simply over.
         const key = this.linkedInImageUploadVariantKey();
-        if (this.linkedInVariants().some((variant) => variant.key === key)) this.setLinkedInVariantImage(key, asset.id, fileName, briefId);
-        else if (this.linkedInTextAds().some((ad) => ad.key === key)) this.setLinkedInTextAdImage(key, asset.id, fileName, briefId);
+        // The stored type says which: an MP4 is the variant's video (#5764 row 18), anything else its image.
+        if (this.linkedInVariants().some((variant) => variant.key === key)) {
+          if (asset.mimeType === CREATIVE_ASSET_VIDEO_MIME_TYPE) this.setLinkedInVariantVideo(key, asset.id, fileName, briefId);
+          else this.setLinkedInVariantImage(key, asset.id, fileName, briefId);
+        } else if (this.linkedInTextAds().some((ad) => ad.key === key)) this.setLinkedInTextAdImage(key, asset.id, fileName, briefId);
         this.linkedInImageUploadStatus.set('idle');
         this.creativeLibraryRevision.update((revision) => revision + 1);
         this.emitDraft();
@@ -8121,7 +9259,8 @@ export class ImplementationTabComponent implements OnInit {
         this.campaignService.forgetCreativeAssetUpload('linkedin', upload$);
         this.linkedInImageUploadPendingName.set('');
         this.linkedInImageUploadPendingBriefId.set('');
-        this.failLinkedInImageUpload(this.creativeAssetUploadErrorMessage(err, false), briefId);
+        const message = this.linkedInVideoSelected() ? this.linkedInVideoUploadErrorMessage(err) : this.creativeAssetUploadErrorMessage(err, false);
+        this.failLinkedInImageUpload(message, briefId);
         this.emitDraft();
       },
     });
@@ -8725,6 +9864,17 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * `creativeAssetUploadErrorMessage`'s video sibling (#5764 row 18). The BFF's 413 and 415 already name the video's
+   * limit and type, so its message is shown as it came.
+   */
+  private linkedInVideoUploadErrorMessage(err: unknown): string {
+    const status = err instanceof HttpErrorResponse ? err.status : 0;
+    if (status === 0 || status === 503) return 'The video service is unavailable right now. Try again in a moment.';
+    if (status === 409) return "This brief's asset library is full. Delete images or videos it no longer needs, then try again.";
+    return serverAuthoredMessage(err, 'The video could not be uploaded. Try again, or choose single image ads.');
+  }
+
+  /**
    * A readable reason for a refused upload. Size and type use the shared copy the pre-upload check
    * shows; an unreachable or overloaded service (0, 503 — campaign-service sheds concurrent uploads
    * with a 503) says to retry; any other refusal shows what the server wrote, since campaign-service
@@ -8862,13 +10012,44 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * The LinkedIn creatives for the request (#5764 row 19): `format: 'text'`, the text ads and no variants while Text Ads
-   * are chosen and offered, else the variants exactly as before (no `format` key).
+   * The LinkedIn creatives for the request (#5764 row 19, campaign-service#665): `format: 'text'`, the text ads and no
+   * variants while Text Ads are chosen and offered; `format: 'carousel'`, the cards, the intro text and no variants while a
+   * carousel is chosen and offered; `format: 'document'`, the PDF, title, intro text and no variants while a document is
+   * chosen and offered; `format: 'boost'`, the post and no variants while a boost is chosen and offered (campaign-service#673);
+   * else the variants exactly as before (no `format` key), each with its video while video ads are chosen.
    */
-  private linkedInCreativesField(): Pick<LinkedInCampaignCreateRequest, 'variants' | 'format' | 'textAds'> {
+  private linkedInCreativesField(): Pick<
+    LinkedInCampaignCreateRequest,
+    'variants' | 'format' | 'textAds' | 'carouselCards' | 'carouselIntroText' | 'documentAssetId' | 'documentTitle' | 'documentIntroText' | 'boostPost'
+  > {
+    // Video ads (#5764 row 18) are the single-image request with a video on each variant, and no image or description.
+    if (this.linkedInVideoSelected()) {
+      return {
+        variants: linkedInVideoVariantsForCreate(this.linkedInVariants(), this.briefPersistence().briefId ?? '', {
+          copy: this.linkedInVariantCopyAvailable(),
+          callToAction: this.linkedInVariantCallToActionShown(),
+        }),
+      };
+    }
+    // A carousel (campaign-service#665) is one creative built from its cards, and sends no variants.
+    if (this.linkedInCarouselSelected()) {
+      return linkedInCarouselFieldsForCreate(this.linkedInCarouselCards(), this.linkedInCarouselIntroText(), this.briefPersistence().briefId ?? '');
+    }
+    // A document (campaign-service#665) is one creative built from its PDF, and sends no variants.
+    if (this.linkedInDocumentSelected()) return linkedInDocumentFieldsForCreate(this.linkedInDocument(), this.briefPersistence().briefId ?? '');
+    // A boost (campaign-service#673) sponsors its post as it is, and sends no variants.
+    if (this.linkedInBoostSelected()) return linkedInBoostFieldsForCreate(this.linkedInBoostPost());
     if (!this.linkedInTextAdsSelected()) return { variants: this.linkedInVariantsSent() };
     const textAds = linkedInTextAdsForCreate(this.linkedInTextAds(), this.linkedInAssetUploadAvailable(), this.briefPersistence().briefId ?? '');
     return { format: 'text', textAds, variants: [] };
+  }
+
+  /** The request `format` the objective checks are run against: Text Ads, a carousel, a document or a boost while chosen and offered, else none. */
+  private linkedInFormatSent(): 'text' | 'carousel' | 'document' | 'boost' | undefined {
+    if (this.linkedInTextAdsSelected()) return 'text';
+    if (this.linkedInDocumentSelected()) return 'document';
+    if (this.linkedInBoostSelected()) return 'boost';
+    return this.linkedInCarouselSelected() ? 'carousel' : undefined;
   }
 
   /** Why the LinkedIn section holds Create now, or `null`; see `linkedInCreateRefusal`. */
@@ -8880,8 +10061,10 @@ export class ImplementationTabComponent implements OnInit {
       variantCount: this.linkedInVariants().length,
       variantTextInvalid: this.linkedInVariantTextInvalid(),
       // Only fields the create sends can hold it: a hidden name or description goes nowhere.
+      // A video ad sends no description (#5764 row 18), so only its name can hold Create then.
       variantFieldsInvalid:
-        this.linkedInVariantCopyAvailable() && this.linkedInVariantViews().some((view) => view.nameError !== '' || view.descriptionError !== ''),
+        this.linkedInVariantCopyAvailable() &&
+        this.linkedInVariantViews().some((view) => view.nameError !== '' || (!this.linkedInVideoSelected() && view.descriptionError !== '')),
       removalsHeld: this.linkedInTargetingRemovalsHeld(),
       targetingEditAvailable: this.linkedInTargetingEditAvailable(),
       profileLoaded: this.linkedInSelectedTargetingProfile() !== null,
@@ -8891,6 +10074,56 @@ export class ImplementationTabComponent implements OnInit {
       createAccountStatus: this.linkedInCreateAccount().status,
       // Text Ads chosen but no longer offered: held, never sent as single image ads instead (#5764 row 19).
       textAdsUnavailable: this.linkedInFormat() === 'text' && !this.linkedInTextAdsAvailable(),
+      // Text Ads beside lead generation (campaign-service#664): change the format, before the Text Ads checks ask for a manual bid.
+      textAdsWithLeadGen: this.linkedInFormat() === 'text' && this.linkedInLeadGenSelected(),
+      // Likewise video ads (#5764 row 18); while chosen, every ad needs its video for this brief.
+      videoAdsUnavailable: this.linkedInFormat() === 'video' && !this.linkedInVideoAdsAvailable(),
+      // Likewise a carousel (campaign-service#665).
+      carouselUnavailable: this.linkedInFormat() === 'carousel' && !this.linkedInCarouselAvailable(),
+      // A carousel beside lead generation, which campaign-service builds none of: change the format or the objective.
+      carouselWithLeadGen: this.linkedInFormat() === 'carousel' && this.linkedInLeadGenSelected(),
+      // While a carousel is chosen, its cards replace the variant checks. Not while the brief saves: the tab has no brief
+      // id then, and the save's own hold ("Waiting for the brief to finish saving.") is the one to show.
+      ...(this.linkedInCarouselSelected()
+        ? {
+            carousel: {
+              refusal:
+                this.briefSaveInFlight() || this.briefPersistence().status === 'saving'
+                  ? null
+                  : linkedInCarouselCreateRefusal(
+                      this.linkedInCarouselCards(),
+                      this.linkedInCarouselIntroText(),
+                      this.googleCreativeLibrary(),
+                      this.briefPersistence().briefId ?? ''
+                    ),
+            },
+          }
+        : {}),
+      // A document chosen but no longer offered: held, never sent as single image ads instead (campaign-service#665).
+      documentUnavailable: this.linkedInFormat() === 'document' && !this.linkedInDocumentAvailable(),
+      // While a document is chosen, its PDF, title and intro replace the variant checks, judged with the objective and
+      // bidding the create sends. Not while the brief saves, for the carousel's reason above.
+      ...(this.linkedInDocumentSelected()
+        ? {
+            document: {
+              refusal:
+                this.briefSaveInFlight() || this.briefPersistence().status === 'saving'
+                  ? null
+                  : linkedInDocumentCreateRefusal(
+                      this.linkedInDocument(),
+                      this.googleCreativeLibrary(),
+                      this.briefPersistence().briefId ?? '',
+                      { objective: this.linkedInObjectiveDraft().objective, bidding: this.biddingField('linkedin-ads').bidding },
+                      this.linkedInDocumentDeletingId()
+                    ),
+            },
+          }
+        : {}),
+      // A boost chosen but not offered (off, or not read yet): held, never sent (campaign-service#673). While chosen, its
+      // post replaces the variant checks.
+      boostUnavailable: linkedInBoostUnavailable(this.linkedInFormat(), this.linkedInBoostEnabled()),
+      ...(this.linkedInBoostSelected() ? { boost: { refusal: linkedInBoostCreateRefusal(this.linkedInBoostPost()) } } : {}),
+      ...(this.linkedInVideoSelected() ? { videoMissing: linkedInVideoMissing(this.linkedInVariants(), this.briefPersistence().briefId ?? '') } : {}),
       customTargetingUnavailable: this.linkedInCustomTargeting() && !this.linkedInTargetingAvailable(),
       // Custom targeting (#5764 rows 8–11) holds Create while its clauses cannot be sent, and replaces the profile checks.
       ...(this.linkedInCustomTargetingSelected() ? { customTargeting: { refusal: this.linkedInCustomTargetingRefusalNow() } } : {}),
@@ -8900,7 +10133,22 @@ export class ImplementationTabComponent implements OnInit {
         available: this.linkedInConversionsAvailable(),
         owner: this.linkedInSegmentsOwner(),
         bidding: this.biddingField('linkedin-ads').bidding,
+        leadGenAvailable: this.linkedInLeadGenAvailable(),
+        format: this.linkedInFormatSent(),
+        trafficManualBidAvailable: this.linkedInTrafficManualBidAvailable(),
       }),
+      // The target cost (campaign-service#674): held while offered and refused; hidden, it is not sent and holds nothing.
+      targetCostRefusal: linkedInTargetCostCreateRefusal(
+        this.linkedInObjectiveDraft(),
+        this.linkedInTargetCostShown(),
+        this.linkedInTargetCostAwaitingCapability()
+      ),
+      // The delivery options (campaign-service#667): held only while one that is on waits on the capability.
+      deliveryOptionsRefusal: linkedInDeliveryOptionsCreateRefusal(
+        this.linkedInDeliveryOptions(),
+        this.linkedInDeliveryOptionsEnabled(),
+        this.linkedInAudienceNetworkOffered()
+      ),
       // Text Ads replace the variant checks while chosen (#5764 row 19); they need a manual bid.
       ...(this.linkedInTextAdsSelected()
         ? {
@@ -9280,6 +10528,10 @@ export class ImplementationTabComponent implements OnInit {
     if (metaRestore.detailedTargeting !== undefined) this.metaDetailedTargeting.set(metaRestore.detailedTargeting);
     if (metaRestore.adOptions !== undefined) this.metaAdOptions.set(metaRestore.adOptions);
     if (metaRestore.leadFormId !== null) this.metaLeadFormId.set(metaRestore.leadFormId);
+    // The format, cards and message as edited (#6331), present-only; a carousel is sent only while offered.
+    if (metaRestore.format !== undefined) this.metaFormat.set(metaRestore.format);
+    if (metaRestore.carouselCards !== undefined) this.metaCarouselCards.set(metaRestore.carouselCards);
+    if (metaRestore.carouselMessage !== undefined) this.metaCarouselMessage.set(metaRestore.carouselMessage);
     if (metaRestore.geoTargets !== undefined) this.metaGeoTargets.set(metaRestore.geoTargets);
     if (metaRestore.budgetUsd !== undefined) this.metaBudgetUsd.set(metaRestore.budgetUsd);
     if (metaRestore.lifetimeBudget !== undefined) this.metaLifetimeBudget.set(metaRestore.lifetimeBudget);
@@ -9320,7 +10572,15 @@ export class ImplementationTabComponent implements OnInit {
     if (redditRestore.failedUpload) this.failRedditImageUpload(redditRestore.failedUpload.message, redditRestore.failedUpload.briefId);
     if (redditRestore.pendingUpload) this.resumeRedditImageUpload(redditRestore.pendingUpload.name, redditRestore.pendingUpload.briefId);
     if (redditRestore.videoGoal !== undefined) this.redditVideoGoal.set(redditRestore.videoGoal);
+    if (redditRestore.videoPost !== undefined) this.redditVideoPost.set(redditRestore.videoPost);
     if (redditRestore.conversionEvent !== undefined) this.redditConversionEvent.set(redditRestore.conversionEvent);
+    if (redditRestore.customAudiences !== undefined) this.redditCustomAudiences.set(redditRestore.customAudiences);
+    if (redditRestore.targetingExclusions !== undefined) this.redditTargetingExclusions.set(redditRestore.targetingExclusions);
+    if (redditRestore.subCountryGeoTargets !== undefined) this.redditSubCountryGeoTargets.set(redditRestore.subCountryGeoTargets);
+    if (redditRestore.demographics !== undefined) this.redditDemographics.set(redditRestore.demographics);
+    if (redditRestore.delivery !== undefined) this.redditDelivery.set(redditRestore.delivery);
+    if (redditRestore.editedTargetingLists !== undefined) this.redditEditedTargetingLists.set(redditRestore.editedTargetingLists);
+    if (redditRestore.editedVariants !== undefined) this.redditEditedVariants.set(redditRestore.editedVariants);
     // The Meta image, on the Reddit image's terms above.
     const metaImageRestore = metaImageDraftRestore(draft);
     if (metaImageRestore.imageUrl !== undefined) this.metaImageUrl.set(metaImageRestore.imageUrl);
@@ -9331,17 +10591,30 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (metaImageRestore.failedUpload) this.failMetaImageUpload(metaImageRestore.failedUpload.message, metaImageRestore.failedUpload.briefId);
     if (metaImageRestore.pendingUpload) this.resumeMetaImageUpload(metaImageRestore.pendingUpload.name, metaImageRestore.pendingUpload.briefId);
+    // The Meta variants' videos (#6332), present-only, and their upload in flight.
+    const metaVideoRestore = metaVideoDraftRestore(draft);
+    if (metaVideoRestore.videos !== undefined) this.metaVariantVideos.set(metaVideoRestore.videos);
+    if (metaVideoRestore.uploaded !== undefined) this.metaUploadedVideos.set(metaVideoRestore.uploaded);
+    if (metaVideoRestore.pendingUpload) this.resumeMetaVideoUpload(metaVideoRestore.pendingUpload);
     // The LinkedIn variants as edited, each with its own image, over the brief's seed (#5547). Each
     // entry copied, so the parent's draft is never reachable from the editor.
     if (linkedInRestore.variants) this.linkedInVariants.set(linkedInRestore.variants);
     // The format and Text Ads as edited (#5764 row 19), present-only.
     if (linkedInRestore.format) this.linkedInFormat.set(linkedInRestore.format);
     if (linkedInRestore.textAds) this.linkedInTextAds.set(linkedInRestore.textAds);
+    // The carousel cards and intro text as edited (campaign-service#665), present-only.
+    if (linkedInRestore.carouselCards) this.linkedInCarouselCards.set(linkedInRestore.carouselCards);
+    if (linkedInRestore.carouselIntroText !== undefined) this.linkedInCarouselIntroText.set(linkedInRestore.carouselIntroText);
+    // The boost's post as typed (campaign-service#673), present-only.
+    if (linkedInRestore.boostPost !== undefined) this.linkedInBoostPost.set(linkedInRestore.boostPost);
+    // The document ad as edited (campaign-service#665), present-only.
+    if (linkedInRestore.document) this.linkedInDocument.set(linkedInRestore.document);
     // Custom targeting and its clauses as edited (#5764 rows 8–11), present-only.
     if (linkedInRestore.customTargeting !== undefined) this.linkedInCustomTargeting.set(linkedInRestore.customTargeting);
     if (linkedInRestore.targetingDraft) this.linkedInTargetingDraft.set(linkedInRestore.targetingDraft);
     // The objective and conversion rules (#5764 rows 2 and 4), present-only.
     if (linkedInRestore.objectiveDraft) this.linkedInObjectiveDraft.set(linkedInRestore.objectiveDraft);
+    if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
     if (linkedInRestore.failedUpload) this.failLinkedInImageUpload(linkedInRestore.failedUpload.message, linkedInRestore.failedUpload.briefId);
@@ -9802,6 +11075,9 @@ export class ImplementationTabComponent implements OnInit {
         adOptions: this.metaAdOptions(),
         leadFormId: this.metaLeadFormId(),
         foundation: this.activeFoundationSlug(),
+        format: this.metaFormat(),
+        carouselCards: this.metaCarouselCards(),
+        carouselMessage: this.metaCarouselMessage(),
         budgetUsd: this.metaBudgetUsd(),
         lifetimeBudget: this.metaLifetimeBudget(),
       }),
@@ -9836,7 +11112,10 @@ export class ImplementationTabComponent implements OnInit {
       // `populateFromBrief` is now their ONLY writer — `applyDraft` no longer has a restore arm for
       // any of the six, which is exactly what this change removed. Carrying them made the draft
       // round-trip the brief's own recommendation back to itself. (`linkedInVariants` gained an
-      // editor in #5547 and is carried below, per the last paragraph.)
+      // editor in #5547 and is carried below, per the last paragraph. The Reddit variants gained one
+      // in #6108 row 6, and so did the subreddits and interests in row 4: each is carried by
+      // `redditDraftFields` as a separate `redditEdited*` key, and only once edited, so an unedited
+      // brief still re-seeds itself.)
       //
       // Removing them is not a loss, and that was MEASURED rather than reasoned about, because the
       // reasoning goes the wrong way twice:
@@ -9864,9 +11143,14 @@ export class ImplementationTabComponent implements OnInit {
         uploadFailedBriefId: this.linkedInImageUploadFailedBriefId(),
         format: this.linkedInFormat(),
         textAds: this.linkedInTextAds(),
+        carouselCards: this.linkedInCarouselCards(),
+        carouselIntroText: this.linkedInCarouselIntroText(),
+        document: this.linkedInDocument(),
+        boostPost: this.linkedInBoostPost(),
         customTargeting: this.linkedInCustomTargeting(),
         targetingDraft: this.linkedInTargetingDraft(),
         objectiveDraft: this.linkedInObjectiveDraft(),
+        deliveryOptions: this.linkedInDeliveryOptions(),
       }),
       // Snapshotted whatever `redditCreativeAvailable()` says — see the draft interface for why a
       // capability must not decide what the draft remembers. A failed upload is kept with its brief
@@ -9886,8 +11170,18 @@ export class ImplementationTabComponent implements OnInit {
         uploadError: this.redditImageUploadError(),
         uploadFailedBriefId: this.redditImageUploadFailedBriefId(),
         videoGoal: this.redditVideoGoal(),
+        videoPost: this.redditVideoPost(),
         conversionEvent: this.redditConversionEvent(),
+        customAudiences: this.redditCustomAudiences(),
+        targetingExclusions: this.redditTargetingExclusions(),
+        subCountryGeoTargets: this.redditSubCountryGeoTargets(),
+        demographics: this.redditDemographics(),
+        editedTargetingLists: this.redditEditedTargetingLists(),
+        delivery: this.redditDelivery(),
+        editedVariants: this.redditEditedVariants(),
       }),
+      // The variants' videos and the one video upload in flight (#6332), whatever the capability says.
+      ...metaVideoDraftFields(this.metaVariantVideos(), this.metaVideoUploadPending(), this.metaUploadedVideos()),
       ...metaImageDraftFields({
         imageUrl: this.metaImageUrl(),
         assetId: this.metaImageAssetId(),
@@ -9941,7 +11235,15 @@ export class ImplementationTabComponent implements OnInit {
     this.redditCallToAction.set(redditReset.callToAction);
     this.redditObjective.set(redditReset.objective);
     this.redditVideoGoal.set(redditReset.videoGoal);
+    this.redditVideoPost.set(redditReset.videoPost);
     this.redditConversionEvent.set(redditReset.conversionEvent);
+    this.redditCustomAudiences.set(redditReset.customAudiences);
+    this.redditTargetingExclusions.set(redditReset.targetingExclusions);
+    this.redditSubCountryGeoTargets.set(redditReset.subCountryGeoTargets);
+    this.redditDemographics.set(redditReset.demographics);
+    this.redditDelivery.set(redditReset.delivery);
+    this.redditEditedTargetingLists.set(null);
+    this.redditEditedVariants.set(null);
     this.redditBudgetUsd.set(redditReset.budgetUsd);
     this.setRedditBriefLists(redditReset);
     // The other platforms on the same terms (#4624): every value the brief does not derive, or derives
@@ -10093,6 +11395,10 @@ export class ImplementationTabComponent implements OnInit {
     const redditSeed = redditBriefSeed(brief);
     if (redditSeed) this.setRedditBriefLists(redditSeed);
 
+    // The brief's Google countries (#6451), from the same Search block the copy comes from (either brief shape), only
+    // codes the country picker offers. None leaves the event-country fallback.
+    this.googleGeoTargets.set(googleBriefGeoSeed(this.generatedCopy(brief, ['google_search'])?.['recommended_geos']));
+
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
       this.metaVariants.set(metaSeed.variants);
@@ -10153,7 +11459,6 @@ export class ImplementationTabComponent implements OnInit {
     // the country code, so the request still carries a target, and the template renders that
     // fallback explicitly ("defaults to XX") rather than leaving it invisible.
     this.briefHsToken.set(brief.hsUtm);
-    this.briefDriveFolderUrl.set(brief.driveFolderUrl);
   }
 
   /** The Reddit lists a brief seeds or a brief switch empties: the variants and the four targeting lists. */
@@ -10193,6 +11498,14 @@ export class ImplementationTabComponent implements OnInit {
     this.metaImageUrl.set('');
     this.metaGeoTargets.set([]);
     this.metaVariants.set([]);
+    this.metaFormat.set('single');
+    this.metaCarouselCards.set([]);
+    this.metaCarouselMessage.set('');
+    // Held by the previous brief's variant positions (#6332), which mean nothing for this one. An upload for another
+    // brief is cancelled; one for this brief (a re-seed of the same brief) is left for the draft restore to resume.
+    this.metaVariantVideos.set([]);
+    this.metaUploadedVideos.set([]);
+    if (!this.metaVideoUploadForThisBrief()) this.clearMetaVideoUpload();
   }
 
   /**
@@ -10206,9 +11519,14 @@ export class ImplementationTabComponent implements OnInit {
     this.linkedInVariants.set([]);
     this.linkedInFormat.set('single_image');
     this.linkedInTextAds.set([]);
+    this.linkedInCarouselCards.set([]);
+    this.linkedInCarouselIntroText.set('');
+    this.linkedInDocument.set(emptyLinkedInDocumentDraft());
+    this.linkedInBoostPost.set('');
     this.linkedInCustomTargeting.set(false);
     this.linkedInTargetingDraft.set(emptyLinkedInTargetingDraft());
     this.linkedInObjectiveDraft.set(emptyLinkedInObjectiveDraft());
+    this.linkedInDeliveryOptions.set(emptyLinkedInDeliveryOptionsDraft());
     this.campaignForm.patchValue({
       linkedInAccountId: untracked(() => this.linkedInAccounts())[0]?.accountId ?? '',
       linkedInGeoTargets: [],
@@ -10269,7 +11587,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googlePostalGeoTargets.set([]);
     this.googlePostalGeoLabels.set({});
     this.googleProximityTargets.set([]);
-    this.googleLanguages.set([]);
+    this.googleLanguages.set([...GOOGLE_DEFAULT_LANGUAGES]);
     this.googleAdSchedules.set([]);
     this.googleDeviceBidModifiers.set([]);
     this.googleExcludedAgeRanges.set([]);
@@ -10855,7 +12173,17 @@ export class ImplementationTabComponent implements OnInit {
         projectSlug: this.activeFoundationSlug(),
         briefId: this.briefPersistence().briefId ?? '',
         revision: this.creativeLibraryRevision(),
-        wanted: this.googleAssetUploadAvailable() && this.googleCreativeSections().length > 0,
+        // Also while a LinkedIn carousel or document is chosen (campaign-service#665): its cards and its PDF pick from the same library.
+        wanted:
+          (this.googleAssetUploadAvailable() && this.googleCreativeSections().length > 0) ||
+          this.linkedInCarouselSelected() ||
+          this.linkedInDocumentSelected() ||
+          // And a Meta carousel's cards (#6331), while stored images are offered.
+          (this.metaCarouselSelected() && this.metaAssetUploadAvailable()) ||
+          // And a Reddit video post's video and thumbnail (#6108 row 8), while offered.
+          (this.showRedditSection() && this.redditVideoAvailable()) ||
+          // And the Meta variants' video pickers (#6332).
+          (this.showMetaSection() && this.metaVideoShown()),
       }),
       {
         equal: (a, b) => a.projectSlug === b.projectSlug && a.briefId === b.briefId && a.revision === b.revision && a.wanted === b.wanted,
@@ -10866,7 +12194,15 @@ export class ImplementationTabComponent implements OnInit {
         switchMap((target) => {
           if (!target.wanted || target.projectSlug === '' || target.briefId === '') return of(idle);
           return this.campaignService.listCreativeAssets(target.projectSlug, target.briefId).pipe(
-            map((library): CreativeAssetLibraryState => ({ status: 'ready', assets: library.assets })),
+            map(
+              (library): CreativeAssetLibraryState => ({
+                status: 'ready',
+                assets: library.assets,
+                documents: library.documents,
+                videos: library.videos,
+                revision: target.revision,
+              })
+            ),
             catchError(() => of<CreativeAssetLibraryState>({ status: 'error', assets: [] })),
             startWith<CreativeAssetLibraryState>({ status: 'loading', assets: [] })
           );
@@ -12124,6 +13460,13 @@ export class ImplementationTabComponent implements OnInit {
         const value = drafts[platform] ?? defaultCampaignBiddingDraft();
         views[platform] = { platform, value, error: campaignBiddingError(platform, value, this.biddingContext(platform)) };
       }
+      // LinkedIn's Manual is a Website visits campaign while traffic is chosen and both the objective and its manual bid
+      // are offered (campaign-service#676); a held traffic choice that cannot be sent keeps the usual text.
+      const linkedInManual = linkedInManualBidDescription(
+        this.linkedInObjectiveDraft().objective,
+        this.linkedInConversionsAvailable() && this.linkedInTrafficManualBidAvailable()
+      );
+      if (linkedInManual !== null) views['linkedin-ads'] = { ...views['linkedin-ads'], manualDescription: linkedInManual };
       return views;
     });
   }
@@ -12569,12 +13912,15 @@ export class ImplementationTabComponent implements OnInit {
    */
   private initRedditNoAdWarning(): Signal<string | null> {
     return computed(() =>
-      redditNoAdWarning({
-        showRedditSection: this.showRedditSection(),
-        postUrl: this.redditPostUrl(),
-        image: this.redditImageField(),
-        creativeAvailable: this.redditCreativeAvailable(),
-      })
+      // A video post (#6108 row 8) authors the post, so an ad is created.
+      this.redditVideoPostSelected()
+        ? null
+        : redditNoAdWarning({
+            showRedditSection: this.showRedditSection(),
+            postUrl: this.redditPostUrl(),
+            image: this.redditImageField(),
+            creativeAvailable: this.redditCreativeAvailable(),
+          })
     );
   }
 
@@ -14556,6 +15902,9 @@ export class ImplementationTabComponent implements OnInit {
       // X's manual bid may not exceed the daily budget (`twitterBidPlan`).
       case 'twitter-ads':
         return { dailyBudget: this.twitterBudgetAmount() };
+      // A lead gen create optimises for leads with automatic bidding only (campaign-service#664).
+      case 'linkedin-ads':
+        return this.linkedInLeadGenSelected() ? { manualRefusal: 'Lead generation campaigns take automatic bidding only. Choose Automatic.' } : {};
       default:
         return {};
     }

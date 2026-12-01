@@ -194,7 +194,6 @@ describe('ImplementationTabComponent Meta geo targets', () => {
       totalBudget: 500,
       keywords: [],
       hsUtm: '',
-      driveFolderUrl: '',
     };
     if (shape === 'structured') {
       brief['structuredCopy'] = { meta_ads: { variants: [], recommended_geos: geos } };
@@ -275,7 +274,6 @@ describe('ImplementationTabComponent meta ad image', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   async function mount(
@@ -539,7 +537,6 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   function component(f: ComponentFixture<ImplementationTabComponent> = fixture): Record<string, any> {

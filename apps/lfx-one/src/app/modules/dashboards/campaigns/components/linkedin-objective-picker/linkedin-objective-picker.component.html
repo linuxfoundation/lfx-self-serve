@@ -3,17 +3,59 @@
 
 <div class="flex flex-col gap-3" data-testid="linkedin-objective-picker">
   <!-- '' is the default: no objective is sent, so the bidding decides, as before. -->
-  <lfx-ui-select
-    label="Campaign objective"
-    size="small"
-    [value]="draft().objective ?? ''"
-    (valueChange)="onObjectiveChange($event)"
-    hint="By default, automatic bidding optimizes for website visits and manual bidding for website conversions."
-    data-testid="linkedin-objective-picker-objective">
-    <lfx-ui-option value="" label="Set by bidding (default)" />
-    <lfx-ui-option value="traffic" label="Website visits" />
-    <lfx-ui-option value="conversions" label="Website conversions" />
-  </lfx-ui-select>
+  @if (objectiveShown()) {
+    <lfx-ui-select
+      label="Campaign objective"
+      size="small"
+      [value]="draft().objective ?? ''"
+      (valueChange)="onObjectiveChange($event)"
+      [hint]="
+        documentChosen()
+          ? 'A document ad is an engagement ad by default, or a lead generation ad that opens a form.'
+          : 'By default, automatic bidding optimizes for website visits and manual bidding for website conversions.'
+      "
+      data-testid="linkedin-objective-picker-objective">
+      <!-- '' sends no objective: for a document ad (campaign-service#665) that is an engagement ad. -->
+      <lfx-ui-option value="" [label]="documentChosen() ? 'Engagement (default)' : 'Set by bidding (default)'" />
+      <!-- Each choice only while its capability offers it and the ad format takes it, or while it is the held choice, so it can be set back. -->
+      @if ((available() && !documentChosen()) || draft().objective === 'traffic') {
+        <lfx-ui-option value="traffic" label="Website visits" />
+      }
+      @if ((available() && !documentChosen()) || draft().objective === 'conversions') {
+        <lfx-ui-option value="conversions" label="Website conversions" />
+      }
+      @if ((leadGenAvailable() && leadGenOffered()) || draft().objective === 'lead_generation') {
+        <lfx-ui-option value="lead_generation" label="Lead generation (LinkedIn form)" />
+      }
+    </lfx-ui-select>
+  }
+
+  <!-- Lead generation (campaign-service#664): the form each ad opens and its button. -->
+  @if (draft().objective === 'lead_generation') {
+    <lfx-linkedin-lead-form-picker
+      [projectSlug]="projectSlug()"
+      [accountId]="accountId()"
+      [owner]="owner()"
+      [available]="leadGenAvailable()"
+      [(draft)]="draft"
+      data-testid="linkedin-objective-picker-lead-gen" />
+  }
+
+  <!-- Automatic bidding's optional target (campaign-service#674): blank sends none. Hidden, a typed value is kept but not sent. -->
+  @if (targetCostOffered()) {
+    <lfx-ui-input
+      class="max-w-xs"
+      label="Target cost (USD)"
+      size="small"
+      type="text"
+      inputmode="decimal"
+      placeholder="Optional, e.g. 17.88"
+      hint="Optional, in USD. Sent with automatic bidding as the campaign's unit cost."
+      [value]="draft().targetCost ?? ''"
+      (valueChange)="onTargetCostChange($event)"
+      [error]="targetCostError() ?? ''"
+      data-testid="linkedin-objective-picker-target-cost" />
+  }
 
   @if (draft().objective === 'conversions') {
     <fieldset class="flex flex-col gap-2 rounded-md border border-gray-200 bg-gray-50 p-3" data-testid="linkedin-objective-picker-conversions">

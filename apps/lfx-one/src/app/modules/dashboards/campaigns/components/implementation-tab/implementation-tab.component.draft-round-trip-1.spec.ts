@@ -82,7 +82,6 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   /**
@@ -247,6 +246,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
                 { accountId: 'urn:li:sponsoredAccount:2', name: 'LF Events Account', status: 'ACTIVE' },
               ]),
             getLinkedInTargetingProfiles: () => of([]),
+            getRedditPixels: () => of({ accountId: '', pixels: [], pixelCount: 0, truncated: false }),
           },
         },
       ],
@@ -625,6 +625,297 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(at(f).canSubmit()).toBe(false);
     (f.componentInstance as unknown as ConversionEventHandlers).useDefaultRedditConversionEvent();
     expect(at(f).canSubmit()).toBe(true);
+  });
+
+  // Reddit custom audiences (#6108 row 1): the rules are in `campaign-reddit-custom-audiences.utils.spec.ts`; these test the wiring.
+  async function mountWithCustomAudiences(
+    draft: CampaignImplementationDraft | null,
+    enabled: boolean | null
+  ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> {
+    const mounted = await mount(draft);
+    mounted.fixture.componentRef.setInput('redditCustomAudiencesEnabled', enabled);
+    mounted.fixture.componentRef.setInput('createCapabilityRead', 'ready');
+    at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+    mounted.fixture.detectChanges();
+    await mounted.fixture.whenStable();
+    return mounted;
+  }
+
+  it('carries picked custom audiences from the picker through a tab round-trip and into the request', async () => {
+    const first = await mountWithCustomAudiences(null, true);
+    first.fixture.debugElement
+      .query(By.css('lfx-reddit-custom-audiences'))
+      .triggerEventHandler('audiencesChange', { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] });
+    expect(first.latest()).toMatchObject({ redditCustomAudienceIds: ['aud_in'], redditExcludedCustomAudienceIds: ['aud_out'] });
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithCustomAudiences(draft, true);
+    expect(submitReddit(second.fixture)).toMatchObject({ customAudienceIds: ['aud_in'], excludedCustomAudienceIds: ['aud_out'] });
+  });
+
+  it('holds Create for remembered custom audiences the capability answered no to, and shows why', async () => {
+    const first = await mountWithCustomAudiences(null, true);
+    first.fixture.debugElement
+      .query(By.css('lfx-reddit-custom-audiences'))
+      .triggerEventHandler('audiencesChange', { customAudienceIds: ['aud_in'], excludedCustomAudienceIds: [] });
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const f = (await mountWithCustomAudiences(draft, false)).fixture;
+    makeSubmittable(f);
+
+    expect(at(f).canSubmit()).toBe(false);
+    expect(f.nativeElement.querySelector('[data-testid="implementation-reddit-custom-audiences-block-restricted"]')).not.toBeNull();
+  });
+
+  // Reddit targeting exclusions (#6108 row 3): the rules are in `campaign-reddit-targeting-exclusions.utils.spec.ts`; these test the wiring.
+  async function mountWithExclusions(
+    draft: CampaignImplementationDraft | null,
+    enabled: boolean | null
+  ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> {
+    const mounted = await mount(draft);
+    mounted.fixture.componentRef.setInput('redditTargetingExclusionsEnabled', enabled);
+    mounted.fixture.componentRef.setInput('createCapabilityRead', 'ready');
+    at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+    mounted.fixture.detectChanges();
+    await mounted.fixture.whenStable();
+    return mounted;
+  }
+  const EXCLUSIONS = { excludedSubreddits: ['synth_offtopic'], excludedGeoTargets: ['AQ'] };
+
+  it('carries exclusions from the boxes through a tab round-trip and into the request', async () => {
+    const first = await mountWithExclusions(null, true);
+    first.fixture.debugElement.query(By.css('lfx-reddit-targeting-exclusions')).triggerEventHandler('exclusionsChange', EXCLUSIONS);
+    expect(first.latest()).toMatchObject({ redditExcludedSubreddits: ['synth_offtopic'], redditExcludedGeoTargets: ['AQ'] });
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithExclusions(draft, true);
+    expect(submitReddit(second.fixture)).toMatchObject(EXCLUSIONS);
+  });
+
+  it('holds Create for remembered exclusions the deployment answered no to, and shows why', async () => {
+    const first = await mountWithExclusions(null, true);
+    first.fixture.debugElement.query(By.css('lfx-reddit-targeting-exclusions')).triggerEventHandler('exclusionsChange', EXCLUSIONS);
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const f = (await mountWithExclusions(draft, false)).fixture;
+    makeSubmittable(f);
+
+    expect(at(f).canSubmit()).toBe(false);
+    expect(f.nativeElement.querySelector('[data-testid="implementation-reddit-targeting-exclusions-block-restricted"]')).not.toBeNull();
+  });
+
+  // Editable Reddit subreddits and interests (#6108 row 4): the rules are in `campaign-reddit-targeting-lists.utils.spec.ts`; these test the wiring.
+  async function mountWithResolution(
+    draft: CampaignImplementationDraft | null,
+    enabled: boolean | null
+  ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> {
+    const mounted = await mount(draft);
+    mounted.fixture.componentRef.setInput('redditTargetingResolutionEnabled', enabled);
+    at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+    mounted.fixture.detectChanges();
+    await mounted.fixture.whenStable();
+    return mounted;
+  }
+
+  it('carries edited subreddits and interests through a tab round-trip and into the request', async () => {
+    const edited = { subreddits: ['synth_devops'], interests: ['technology_v3'] };
+    const first = await mountWithResolution(null, true);
+    first.fixture.debugElement.query(By.css('lfx-reddit-targeting-lists')).triggerEventHandler('listsChange', edited);
+    expect(first.latest()).toMatchObject({ redditEditedSubreddits: ['synth_devops'], redditEditedInterests: ['technology_v3'] });
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithResolution(draft, true);
+    expect(submitReddit(second.fixture)).toMatchObject(edited);
+  });
+
+  it('keeps the lists read-only, and out of the draft, without the capability', async () => {
+    const { fixture, latest } = await mountWithResolution(null, false);
+
+    expect(fixture.nativeElement.querySelector('lfx-reddit-targeting-lists')).toBeNull();
+    expect(latest()).not.toHaveProperty('redditEditedSubreddits');
+  });
+
+  // Reddit regions, cities and DMAs (#6108 row 7): the rules are in `campaign-reddit-subcountry-geo.utils.spec.ts`; this tests
+  // the wiring, driven through the editor's binding so a handler that never emits fails here.
+  it("carries regions, cities and DMAs through a tab round-trip into the request in place of their country, and sends today's geo once off", async () => {
+    const mountWithSubCountryGeo = async (
+      draft: CampaignImplementationDraft | null,
+      enabled: boolean | null
+    ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> => {
+      const mounted = await mount(draft);
+      mounted.fixture.componentRef.setInput('redditSubCountryGeoEnabled', enabled);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const first = await mountWithSubCountryGeo(null, true);
+    expect(first.latest()).not.toHaveProperty('redditSubCountryGeoTargets');
+    first.fixture.debugElement.query(By.css('lfx-reddit-subcountry-geo')).triggerEventHandler('locationsChange', ['US-CA', '662']);
+    expect(first.latest()).toMatchObject({ redditSubCountryGeoTargets: ['US-CA', '662'] });
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithSubCountryGeo(draft, true);
+    expect(submitReddit(second.fixture)).toMatchObject({ geoTargets: [], subCountryGeoTargets: ['US-CA', '662'] });
+    second.fixture.destroy();
+    createCampaign.mockClear();
+
+    const off = (await mountWithSubCountryGeo(draft, false)).fixture;
+    expect(off.nativeElement.querySelector('lfx-reddit-subcountry-geo')).toBeNull();
+    const sent = submitReddit(off);
+    expect(sent['geoTargets']).toEqual(['US']);
+    expect(sent).not.toHaveProperty('subCountryGeoTargets');
+  });
+
+  // Reddit gender, languages and dayparting (#6108 row 9): the rules are in `campaign-reddit-demographics.utils.spec.ts`; this
+  // tests the wiring, driven through the editor's binding so a handler that never emits fails here.
+  it('carries gender, languages and a schedule through a tab round-trip into the request, holds a Reddit create once off, and clears them on a brief switch', async () => {
+    const mountWithDemographics = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
+      const mounted = await mount(draft);
+      mounted.fixture.componentRef.setInput('redditDemographicsEnabled', enabled);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const chosen = { gender: 'FEMALE', languages: ['EN', 'DE'], schedule: [{ startDay: 1, startHour: 9, endDay: 1, endHour: 17 }] };
+
+    const first = await mountWithDemographics(null, true);
+    expect(first.latest()).not.toHaveProperty('redditDemographics');
+    first.fixture.debugElement.query(By.css('lfx-reddit-demographics')).triggerEventHandler('demographicsChange', chosen);
+    const draft = first.latest();
+    expect(draft).toMatchObject({ redditDemographics: chosen });
+    await switchBrief(first.fixture, otherBrief());
+    expect(first.latest()).not.toHaveProperty('redditDemographics');
+    first.fixture.destroy();
+
+    const second = await mountWithDemographics(draft, true);
+    expect(submitReddit(second.fixture)).toMatchObject(chosen);
+    second.fixture.destroy();
+    createCampaign.mockClear();
+
+    // Off, saved choices hold a Reddit create rather than being dropped, never another platform's; Remove clears them.
+    const off = (await mountWithDemographics(draft, false)).fixture;
+    expect(off.nativeElement.querySelector('lfx-reddit-demographics')).toBeNull();
+    makeSubmittable(off);
+    expect(at(off).createBlockedReason()).toMatch(/^Reddit Ads: Gender, language and dayparting targeting is not on/);
+    at(off).selectedPlatforms.set(['meta-ads']);
+    expect(at(off).createBlockedReason() ?? '').not.toMatch(/^Reddit Ads/);
+    at(off).selectedPlatforms.set(['reddit-ads']);
+    off.detectChanges();
+    off.debugElement.query(By.css('[data-testid="implementation-reddit-demographics-block-remove"]')).triggerEventHandler('click');
+    const sent = submitReddit(off);
+    for (const key of ['gender', 'languages', 'schedule']) expect(sent).not.toHaveProperty(key);
+  });
+
+  // Reddit delivery choices and the pixel picker (#6108 row 5): the rules are in `campaign-reddit-delivery.utils.spec.ts`
+  // and `campaign-reddit-pixels.utils.spec.ts`; this tests the wiring.
+  it('carries delivery choices and a picked pixel through a tab round-trip and into the request', async () => {
+    const mountWithDelivery = async (
+      draft: CampaignImplementationDraft | null
+    ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> => {
+      const mounted = await mountWithPixel(draft, true);
+      for (const name of ['redditPlacementsEnabled', 'redditBudgetTypeEnabled', 'redditPixelListEnabled']) mounted.fixture.componentRef.setInput(name, true);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const delivery = { budgetType: 'daily', placements: ['FEED'], platforms: ['DESKTOP'], expandTargeting: false };
+    const first = await mountWithDelivery(null);
+    first.fixture.debugElement.query(By.css('lfx-reddit-delivery')).triggerEventHandler('deliveryChange', delivery);
+    first.fixture.debugElement.query(By.css('lfx-reddit-pixel-picker')).triggerEventHandler('pixelIdChange', 't2_sitepixel');
+    first.fixture.detectChanges();
+    expect(first.fixture.nativeElement.querySelector('label[for="reddit-budget"]')?.textContent).toContain('daily');
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithDelivery(draft);
+    expect(submitReddit(second.fixture)).toMatchObject({ ...delivery, conversionPixelId: 't2_sitepixel' });
+  });
+
+  // Editable Reddit ad variants (#6108 row 6): the rules are in `campaign-reddit-ad-variants.utils.spec.ts`; this tests the
+  // wiring, driven through the editor's binding so a handler that never emits fails here.
+  async function mountWithAdPerVariant(
+    draft: CampaignImplementationDraft | null,
+    enabled: boolean | null
+  ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> {
+    const mounted = await mount(draft);
+    mounted.fixture.componentRef.setInput('redditAdPerVariantEnabled', enabled);
+    at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+    mounted.fixture.detectChanges();
+    await mounted.fixture.whenStable();
+    return mounted;
+  }
+
+  it("carries edited ad variants through a tab round-trip into the request, and sends the brief's once the capability is off", async () => {
+    const edited = [{ headline: 'Edited reddit headline', body: 'Brief body' }, { headline: 'Second variant' }];
+    const first = await mountWithAdPerVariant(null, true);
+    expect(first.latest()).not.toHaveProperty('redditEditedVariants');
+    first.fixture.debugElement.query(By.css('lfx-reddit-ad-variants')).triggerEventHandler('variantsChange', edited);
+    expect(first.latest()).toMatchObject({ redditEditedVariants: edited });
+    const draft = first.latest();
+    first.fixture.destroy();
+
+    const second = await mountWithAdPerVariant(draft, true);
+    expect(submitReddit(second.fixture)['variants']).toEqual(edited);
+    second.fixture.destroy();
+    createCampaign.mockClear();
+
+    const off = (await mountWithAdPerVariant(draft, false)).fixture;
+    expect(off.nativeElement.querySelector('lfx-reddit-ad-variants')).toBeNull();
+    expect(submitReddit(off)['variants']).toEqual([{ headline: 'Brief reddit headline', destinationUrl: 'https://example.com/brief' }]);
+  });
+
+  // A Reddit video post from stored assets (#6108 row 8): the rules are in `campaign-reddit-video.utils.spec.ts`; this tests
+  // the wiring, driven through the editor's binding so a handler that never emits fails here.
+  it('carries a picked video post through a tab round-trip into the request, and sends none once the capability is off', async () => {
+    const VIDEO = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+    const THUMB = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+    const listCreativeAssets = () =>
+      of({
+        assets: [{ id: THUMB, mimeType: 'image/png', byteSize: 2048, checksum: 'cd'.repeat(32) }],
+        videos: [{ id: VIDEO, byteSize: 4096, checksum: 'ab'.repeat(32) }],
+        documents: [],
+      });
+    Object.assign(TestBed.inject(CampaignService), { creativeVideoDeleting: () => null, listCreativeAssets });
+    const mountWithVideo = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
+      const mounted = await mount(draft);
+      mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+      mounted.fixture.componentRef.setInput('redditVideoEnabled', enabled);
+      at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
+      mounted.fixture.detectChanges();
+      await mounted.fixture.whenStable();
+      return mounted;
+    };
+    const picked = { videoAssetId: VIDEO, videoBriefId: 'b-1', thumbnailAssetId: THUMB, thumbnailBriefId: 'b-1' };
+
+    const first = await mountWithVideo(null, true);
+    expect(first.latest()).not.toHaveProperty('redditVideoPost');
+    first.fixture.debugElement.query(By.css('lfx-reddit-video-post')).triggerEventHandler('videoPostChange', picked);
+    const draft = first.latest();
+    expect(draft).toMatchObject({ redditVideoPost: picked });
+    // A stored video deleted in the library bumps the library revision, so the picker's library is read again and stops offering it.
+    const revision = (): number => (first.fixture.componentInstance as unknown as { creativeLibraryRevision: () => number }).creativeLibraryRevision();
+    const before = revision();
+    first.fixture.debugElement.query(By.css('lfx-creative-library-upload')).triggerEventHandler('videoDeleted', 'another-video');
+    expect(revision()).toBe(before + 1);
+    first.fixture.destroy();
+
+    const second = await mountWithVideo(draft, true);
+    expect(submitReddit(second.fixture)).toMatchObject({ videoAssetId: VIDEO, thumbnailAssetId: THUMB, variants: [{ headline: 'Brief reddit headline' }] });
+    second.fixture.destroy();
+    createCampaign.mockClear();
+
+    const off = (await mountWithVideo(draft, false)).fixture;
+    expect(off.nativeElement.querySelector('lfx-reddit-video-post')).toBeNull();
+    expect(submitReddit(off)).not.toHaveProperty('videoAssetId');
   });
 
   // === The other platforms on the same live brief switch (#4624) ===

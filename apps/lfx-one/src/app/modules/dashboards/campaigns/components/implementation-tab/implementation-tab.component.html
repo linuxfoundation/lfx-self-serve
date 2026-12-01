@@ -1121,8 +1121,8 @@
         carry. Campaign-service v1.0.31's `validateCriteriaPlan` takes languages on every channel; on
         Demand Gen it attaches them to the ad group (#459).
 
-        Empty means every language, which is Google's own default: this list only ever NARROWS, so
-        an untouched section changes nothing about what the campaign serves.
+        Starts as English (`GOOGLE_DEFAULT_LANGUAGES`, #6451). Emptying it means every language, which
+        is Google's own default.
       -->
       @if (googleLanguagesChannel()) {
         <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-languages-section">
@@ -4166,17 +4166,56 @@
           }
 
           <!-- The objective and conversion tracking (#5764 rows 2 and 4), offered on an explicit yes, and kept on screen
-               while a choice can no longer be sent, so the operator can set it back to the default. -->
-          @if (linkedInConversionsAvailable() || linkedInObjectiveDraft().objective !== null) {
+               while a choice can no longer be sent, so the operator can set it back to the default; and automatic
+               bidding's target cost (campaign-service#674) while offered. -->
+          @if (linkedInObjectivePickerShown()) {
             <lfx-linkedin-objective-picker
               class="mb-4 block"
               [projectSlug]="activeFoundationSlug()"
               [accountId]="linkedInAudienceAccountId()"
               [owner]="linkedInSegmentsOwner()"
               [available]="linkedInConversionsAvailable()"
+              [leadGenAvailable]="linkedInLeadGenAvailable()"
+              [leadGenOffered]="!linkedInCarouselSelected() && !linkedInBoostSelected()"
+              [documentChosen]="linkedInDocumentSelected()"
+              [targetCostOffered]="linkedInTargetCostFieldShown()"
               [draft]="linkedInObjectiveDraft()"
               (draftChange)="onLinkedInObjectiveDraftChange($event)"
               data-testid="implementation-linkedin-objective" />
+          }
+
+          <!-- Delivery options (campaign-service#667), offered on an explicit yes, and kept on screen while one that is on
+               waits on the capability, so it can be turned off. Both off sends nothing. -->
+          @if (linkedInDeliveryOptionsShown()) {
+            <fieldset class="mb-4" data-testid="implementation-linkedin-delivery-options">
+              <legend class="mb-2 block text-xs font-medium text-gray-700">Delivery options</legend>
+              <div class="flex flex-col gap-3">
+                <div class="flex flex-col gap-1">
+                  <lfx-ui-checkbox
+                    label="Audience Expansion"
+                    [checked]="linkedInDeliveryOptions().audienceExpansion"
+                    [disabled]="linkedInAudienceExpansionDisabled()"
+                    (checkedChange)="onLinkedInDeliveryOptionChange('audienceExpansion', $event)"
+                    data-testid="implementation-linkedin-audience-expansion" />
+                  <span class="text-xs text-gray-500">Also reach members similar to the targeting. Off by default.</span>
+                </div>
+                <div class="flex flex-col gap-1">
+                  <lfx-ui-checkbox
+                    label="LinkedIn Audience Network"
+                    [checked]="linkedInDeliveryOptions().audienceNetwork"
+                    [disabled]="linkedInAudienceNetworkDisabled()"
+                    (checkedChange)="onLinkedInDeliveryOptionChange('audienceNetwork', $event)"
+                    data-testid="implementation-linkedin-audience-network" />
+                  <span class="text-xs text-gray-500">
+                    @if (linkedInAudienceNetworkOffered()) {
+                      Also show the ads on partner apps and sites outside LinkedIn. Off by default.
+                    } @else {
+                      Not available with text ads or lead generation, so it is not sent. Turn it off to clear it.
+                    }
+                  </span>
+                </div>
+              </div>
+            </fieldset>
           }
 
           <!-- The upload's status and any image notice, announced. Always mounted; only their text changes. -->
@@ -4187,18 +4226,44 @@
             {{ linkedInImageAssetBlockMessage() }}
           </div>
 
-          <!-- The ad format (#5764 row 19), offered on an explicit yes from `linkedInTextAdsAvailable()`, and kept on screen
-               while a Text Ads choice can no longer be sent, so the operator can switch back. -->
-          @if (linkedInTextAdsAvailable() || linkedInFormat() === 'text') {
+          <!-- The ad format (#5764 rows 18–19, campaign-service#665), offered on an explicit yes from `linkedInTextAdsAvailable()`,
+               `linkedInVideoAdsAvailable()`, `linkedInCarouselAvailable()`, `linkedInDocumentAvailable()` or `linkedInBoostAvailable()`, and kept on screen while a
+               choice can no longer be sent, so the operator can switch back. -->
+          @if (
+            linkedInTextAdsAvailable() ||
+            linkedInVideoAdsAvailable() ||
+            linkedInCarouselAvailable() ||
+            linkedInDocumentAvailable() ||
+            linkedInBoostAvailable() ||
+            linkedInFormat() !== 'single_image'
+          ) {
             <lfx-ui-select
               label="Ad format"
               size="small"
               [value]="linkedInFormat()"
-              (valueChange)="onLinkedInFormatChange($event === 'text' ? 'text' : 'single_image')"
-              hint="Text ads are a headline and description on LinkedIn's desktop right rail. They need a manual bid."
+              (valueChange)="onLinkedInFormatSelect($event)"
+              [hint]="linkedInFormatHint()"
               data-testid="implementation-linkedin-format">
               <lfx-ui-option value="single_image" label="Single image ads" />
-              <lfx-ui-option value="text" label="Text ads" />
+              @if (linkedInVideoAdsAvailable() || linkedInFormat() === 'video') {
+                <lfx-ui-option value="video" label="Video ads" />
+              }
+              <!-- Not offered with lead generation (campaign-service#664), which has no Text Ads; a held choice stays so it can be changed. -->
+              @if ((linkedInTextAdsAvailable() && !linkedInLeadGenSelected()) || linkedInFormat() === 'text') {
+                <lfx-ui-option value="text" label="Text ads" />
+              }
+              <!-- Not offered with lead generation either (campaign-service#665 builds no lead gen carousel); a held choice stays so it can be changed. -->
+              @if ((linkedInCarouselAvailable() && !linkedInLeadGenSelected()) || linkedInFormat() === 'carousel') {
+                <lfx-ui-option value="carousel" label="Carousel" />
+              }
+              <!-- Offered with lead generation too: a gated document opens the form after its free preview pages (campaign-service#665). -->
+              @if (linkedInDocumentAvailable() || linkedInFormat() === 'document') {
+                <lfx-ui-option value="document" label="Document" />
+              }
+              <!-- Only on an explicit yes, and not with lead generation: a boosted post carries no form (campaign-service#673). -->
+              @if ((linkedInBoostAvailable() && !linkedInLeadGenSelected()) || linkedInFormat() === 'boost') {
+                <lfx-ui-option value="boost" label="Boost an existing post" />
+              }
             </lfx-ui-select>
           }
 
@@ -4212,6 +4277,43 @@
               (imageRemove)="onLinkedInTextAdImageRemove($event)"
               (retryCapabilities)="retryCreateCapabilities.emit()"
               data-testid="implementation-linkedin-text-ads" />
+          } @else if (linkedInCarouselSelected()) {
+            <!-- A carousel (campaign-service#665) replaces the single image ad variants: one post of cards picked from the brief's library. -->
+            <lfx-linkedin-carousel-editor
+              [cards]="linkedInCarouselCards()"
+              (cardsChange)="onLinkedInCarouselCardsChange($event)"
+              [introText]="linkedInCarouselIntroText()"
+              (introTextChange)="onLinkedInCarouselIntroTextChange($event)"
+              [library]="googleCreativeLibrary()"
+              [briefId]="briefPersistence().briefId ?? ''"
+              [uploadAvailable]="linkedInAssetUploadAvailable() && !!briefPersistence().briefId"
+              (upload)="onLinkedInCarouselUpload($event)"
+              data-testid="implementation-linkedin-carousel" />
+          } @else if (linkedInDocumentSelected()) {
+            <!-- A document (campaign-service#665) replaces the single image ad variants: one post of a PDF picked from the brief's library. -->
+            <lfx-linkedin-document-editor
+              [document]="linkedInDocument()"
+              (documentChange)="onLinkedInDocumentChange($event)"
+              [library]="googleCreativeLibrary()"
+              [briefId]="briefPersistence().briefId ?? ''"
+              [deletingAssetId]="linkedInDocumentDeletingId()"
+              [uploadAvailable]="linkedInAssetUploadAvailable() && !!briefPersistence().briefId"
+              [gatedWarning]="linkedInDocumentGatedWarning()"
+              (upload)="onLinkedInDocumentUpload($event)"
+              data-testid="implementation-linkedin-document" />
+          } @else if (linkedInBoostSelected()) {
+            <!-- A boost (campaign-service#673) sponsors a published post as it is: no ad copy, image or call to action of its own. -->
+            <div class="flex flex-col gap-1" data-testid="implementation-linkedin-boost">
+              <lfx-ui-input
+                label="Post to boost"
+                size="small"
+                placeholder="urn:li:share:7400000000000000000"
+                [value]="linkedInBoostPost()"
+                (valueChange)="onLinkedInBoostPostChange($event)"
+                [error]="linkedInBoostPostError()"
+                hint='A public post your company&apos;s LinkedIn page published. On the post, open the menu, choose "Embed this post", and copy the urn:li:share:… or urn:li:ugcPost:… from the embed code.'
+                data-testid="implementation-linkedin-boost-post" />
+            </div>
           } @else {
             <!-- Ad variants: each one is its own LinkedIn ad, with its own copy and, when uploads are on, its own image (#5547). -->
             <fieldset class="flex flex-col gap-3" aria-describedby="linkedin-variants-hint" data-testid="implementation-linkedin-variants">
@@ -4252,15 +4354,19 @@
                       [error]="view.nameError"
                       hint="Shown in Campaign Manager and reporting. Each ad needs its own name."
                       [attr.data-testid]="'implementation-linkedin-variant-name-' + i" />
-                    <lfx-ui-textarea
-                      label="Description (optional)"
-                      [value]="view.description"
-                      (valueChange)="onLinkedInVariantTextChange(view.key, 'description', $event)"
-                      [error]="view.descriptionError"
-                      [hint]="view.descriptionLength + '/' + linkedInVariantFieldLimits.description + ' characters'"
-                      [attr.data-testid]="'implementation-linkedin-variant-description-' + i" />
+                    <!-- A video ad has no description (#5764 row 18): it belongs to an article, and campaign-service refuses one beside a video. -->
+                    @if (!linkedInVideoSelected()) {
+                      <lfx-ui-textarea
+                        label="Description (optional)"
+                        [value]="view.description"
+                        (valueChange)="onLinkedInVariantTextChange(view.key, 'description', $event)"
+                        [error]="view.descriptionError"
+                        [hint]="view.descriptionLength + '/' + linkedInVariantFieldLimits.description + ' characters'"
+                        [attr.data-testid]="'implementation-linkedin-variant-description-' + i" />
+                    }
                   }
-                  @if (linkedInCallToActionAvailable()) {
+                  <!-- Hidden with lead generation (campaign-service#664): the form's button is the call to action. -->
+                  @if (linkedInVariantCallToActionShown()) {
                     <lfx-ui-select
                       label="Call to action"
                       size="small"
@@ -4274,9 +4380,52 @@
                     </lfx-ui-select>
                   }
 
-                  <!-- The variant's own image. LinkedIn takes no image URL, so the upload is the whole control,
+                  <!-- The variant's own video (#5764 row 18), in place of its image while video ads are chosen. The view's
+                     upload fields then describe the video (`linkedInVariantViews` with `media: 'video'`). -->
+                  @if (linkedInVideoSelected()) {
+                    <div class="flex flex-col gap-1" [attr.data-testid]="'implementation-linkedin-variant-video-upload-' + i">
+                      <label class="text-xs font-medium text-gray-700" [attr.for]="'linkedin-variant-video-file-' + i">Video</label>
+                      <!-- A plain file input, as the variant's image picker beside it: one file, its own status, error and
+                         Remove below, which the shared upload wrapper's queue does not model. -->
+                      <input
+                        [id]="'linkedin-variant-video-file-' + i"
+                        type="file"
+                        [attr.accept]="linkedInVideoAccept"
+                        (change)="onLinkedInVariantVideoFileChange(view.key, $event)"
+                        [disabled]="view.imagePickerDisabled"
+                        [attr.aria-describedby]="'linkedin-variant-video-hint-' + i + ' linkedin-variant-video-status-' + i"
+                        [attr.aria-invalid]="view.imageError ? 'true' : null"
+                        class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
+                        [attr.data-testid]="'implementation-linkedin-variant-video-file-' + i" />
+                      <p [id]="'linkedin-variant-video-hint-' + i" class="text-xs text-gray-500">
+                        MP4, from 75 KB up to 30 MB. Every ad in a video campaign needs its own video. {{ view.imagePickerNote }}
+                      </p>
+                      <p
+                        [id]="'linkedin-variant-video-status-' + i"
+                        class="text-xs text-gray-700"
+                        [attr.data-testid]="'implementation-linkedin-variant-video-status-' + i">
+                        {{ view.imageStatusMessage }}
+                      </p>
+                      @if (view.imageUploading || view.imageHeld) {
+                        <div>
+                          <lfx-button
+                            [label]="view.imageUploading ? 'Cancel upload' : 'Remove uploaded video'"
+                            size="small"
+                            severity="secondary"
+                            [text]="true"
+                            (onClick)="onLinkedInVariantVideoRemove(view.key)"
+                            [attr.data-testid]="'implementation-linkedin-variant-video-remove-' + i" />
+                        </div>
+                      }
+                      @if (view.imageError) {
+                        <p role="alert" class="text-xs text-red-600" [attr.data-testid]="'implementation-linkedin-variant-video-error-' + i">
+                          {{ view.imageError }}
+                        </p>
+                      }
+                    </div>
+                  } @else if (linkedInAssetUploadAvailable()) {
+                    <!-- The variant's own image. LinkedIn takes no image URL, so the upload is the whole control,
                      offered only on an explicit yes from `linkedInAssetUploadAvailable()`. -->
-                  @if (linkedInAssetUploadAvailable()) {
                     <div class="flex flex-col gap-1" [attr.data-testid]="'implementation-linkedin-variant-image-upload-' + i">
                       <label class="text-xs font-medium text-gray-700" [attr.for]="'linkedin-variant-image-file-' + i">Image</label>
                       <input
@@ -4353,12 +4502,13 @@
                             (onClick)="retryCreateCapabilities.emit()"
                             [attr.data-testid]="'implementation-linkedin-variant-image-asset-block-retry-' + i" />
                         }
+                        <!-- The notice is about the variant's video while video ads are chosen (#5764 row 18), so Remove clears that. -->
                         <lfx-button
-                          label="Remove image"
+                          [label]="linkedInVideoSelected() ? 'Remove video' : 'Remove image'"
                           size="small"
                           severity="secondary"
                           [text]="true"
-                          (onClick)="onLinkedInVariantImageRemove(view.key)"
+                          (onClick)="onLinkedInVariantMediaRemove(view.key)"
                           [attr.data-testid]="'implementation-linkedin-variant-image-asset-block-remove-' + i" />
                       </div>
                     </div>
@@ -4565,9 +4715,14 @@
                 Reads the SAME computed `submit()` sends, so the line cannot name one country while
                 the request buys another. The empty arm is a real state — nothing usable was
                 supplied — and `canSubmit` blocks there rather than letting the server default.
+                Region and city picks the create sends replace the country fallback (#5904).
               -->
               @if (metaGeoTargets().length === 0) {
-                @if (metaEffectiveGeoTargets().length > 0) {
+                @if (metaLocationPicksSent().length > 0) {
+                  <span class="text-xs text-gray-400" data-testid="implementation-meta-geo-locations"
+                    >No geo targets selected — targeting the picked regions and cities</span
+                  >
+                } @else if (metaEffectiveGeoTargets().length > 0) {
                   <span class="text-xs text-gray-400">No geo targets selected — defaults to {{ metaEffectiveGeoTargets().join(', ') }}</span>
                 } @else {
                   <span class="text-xs text-red-500" data-testid="implementation-meta-geo-none">Add at least one geo target — no usable country is set.</span>
@@ -4798,13 +4953,15 @@
             </div>
           }
 
-          <!-- Interests, behaviors and job titles (#5904 row 4), each list only on its own explicit yes. -->
+          <!-- Interests, behaviors, job titles and languages (#5904 row 4), regions and cities (row 6), each only on its own explicit yes. -->
           @if (metaDetailedTargetingAvailable()) {
             <lfx-meta-detailed-targeting
               class="mb-4 block"
               [projectSlug]="activeFoundationSlug()"
               [interestEnabled]="metaInterestTargetingEnabled() === true"
               [behaviorEnabled]="metaBehaviorTargetingEnabled() === true"
+              [localeEnabled]="metaLocaleTargetingEnabled() === true"
+              [regionEnabled]="metaRegionTargetingEnabled() === true"
               [picks]="metaDetailedTargeting()"
               (picksChange)="onMetaDetailedTargetingChange($event)"
               data-testid="implementation-meta-detailed-targeting" />
@@ -4914,136 +5071,241 @@
             </div>
           }
 
-          <!-- Ad image (one image on every variant). Offered only on an explicit yes from
-               `metaCreativeAvailable()`: the legacy creator reads no Meta image. The upload, like
-               Reddit's, needs its own capability and wins over a pasted URL when both are set. -->
-          @if (metaCreativeAvailable()) {
-            <div class="mb-4 flex flex-col gap-3" data-testid="implementation-meta-image">
-              <div class="flex flex-col gap-1">
-                <label class="text-xs font-medium text-gray-700" for="meta-image-url">Ad image URL</label>
-                <input
-                  id="meta-image-url"
-                  type="url"
-                  [value]="metaImageUrl()"
-                  (input)="onMetaImageUrlInput($event)"
-                  placeholder="https://example.org/promo.png"
-                  aria-describedby="meta-image-url-hint"
-                  class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  data-testid="implementation-meta-image-url" />
-                <p id="meta-image-url-hint" class="text-xs text-gray-500">Used on every Meta ad. Leave empty for link ads with no image of their own.</p>
-              </div>
-
-              <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-meta-image-status-live">
-                {{ metaImageUploadLiveMessage() }}
-              </div>
-              @if (metaAssetUploadAvailable()) {
-                <div class="flex flex-col gap-1" data-testid="implementation-meta-image-upload">
-                  <label class="text-xs font-medium text-gray-700" for="meta-image-file">Or upload an image</label>
-                  <input
-                    id="meta-image-file"
-                    type="file"
-                    [attr.accept]="creativeAssetAccept"
-                    (change)="onMetaImageFileChange($event)"
-                    [attr.aria-describedby]="metaImageFileDescribedBy()"
-                    [attr.aria-invalid]="metaImageUploadStatus() === 'error' ? 'true' : null"
-                    class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
-                    data-testid="implementation-meta-image-file" />
-                  <p id="meta-image-file-hint" class="text-xs text-gray-500">PNG or JPEG, up to 10 MB. Used instead of the image URL.</p>
-                  <p id="meta-image-file-status" class="text-xs text-gray-700" data-testid="implementation-meta-image-status">
-                    {{ metaImageUploadStatusMessage() }}
-                  </p>
-                  @if (metaImageUploadStatus() === 'uploading') {
-                    <div>
-                      <button
-                        type="button"
-                        (click)="onMetaImageAssetRemove()"
-                        class="text-xs font-medium text-blue-600 hover:underline"
-                        data-testid="implementation-meta-image-cancel">
-                        Cancel upload
-                      </button>
-                    </div>
-                  } @else if (metaImageAssetId()) {
-                    <div>
-                      <button
-                        type="button"
-                        (click)="onMetaImageAssetRemove()"
-                        class="text-xs font-medium text-blue-600 hover:underline"
-                        data-testid="implementation-meta-image-remove">
-                        Remove uploaded image
-                      </button>
-                    </div>
-                  }
-                  @if (metaImageUploadStatus() === 'error') {
-                    <p id="meta-image-file-error" role="alert" class="text-xs text-red-600" data-testid="implementation-meta-image-error">
-                      {{ metaImageUploadError() }}
-                    </p>
-                  }
-                </div>
+          <!-- The ad format (#6331), offered on an explicit yes from `metaCarouselAvailable()`, and kept on screen while a carousel
+               can no longer be sent, so the operator can switch back. Carousel is not offered with a lead form, which it cannot carry. -->
+          @if (metaCarouselAvailable() || metaFormat() !== 'single') {
+            <lfx-ui-select
+              class="mb-4 block"
+              label="Ad format"
+              size="small"
+              [value]="metaFormat()"
+              (valueChange)="onMetaFormatSelect($event)"
+              hint="A carousel is one ad of 2 to 10 swipeable cards, each with its own image and headline, under one message."
+              data-testid="implementation-meta-format">
+              <lfx-ui-option value="single" label="Single image ads" />
+              @if ((metaCarouselAvailable() && !metaLeadFormRequested()) || metaFormat() === 'carousel') {
+                <lfx-ui-option value="carousel" label="Carousel" />
               }
-            </div>
+            </lfx-ui-select>
           }
 
-          <!-- A Meta image (upload or pasted URL) the request cannot carry, or a failed upload; see `initMetaImageAssetBlock`. -->
-          <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-meta-image-asset-block-live">
-            {{ metaImageAssetBlockMessage() }}
-          </div>
-          @if (metaImageAssetBlock(); as block) {
-            <div
-              class="mb-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
-              [class.bg-gray-50]="block.kind === 'pending'"
-              [class.text-gray-700]="block.kind === 'pending'"
-              [class.bg-amber-50]="block.kind !== 'pending'"
-              [class.text-amber-800]="block.kind !== 'pending'"
-              [attr.data-testid]="'implementation-meta-image-asset-block-' + block.kind">
-              <p class="flex items-center gap-2">
-                @if (block.kind === 'pending') {
-                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
-                }
-                {{ block.message }}
-              </p>
-              <div class="flex items-center gap-2">
-                @if (block.kind === 'failed') {
-                  <lfx-button
-                    label="Retry"
-                    size="small"
-                    severity="secondary"
-                    [outlined]="true"
-                    (onClick)="retryCreateCapabilities.emit()"
-                    data-testid="implementation-meta-image-asset-block-retry" />
-                }
-                <lfx-button
-                  label="Remove image"
-                  size="small"
-                  severity="secondary"
-                  [text]="true"
-                  (onClick)="onMetaImageBlockRemove()"
-                  data-testid="implementation-meta-image-asset-block-remove" />
-              </div>
-            </div>
-          }
+          @if (metaCarouselSelected()) {
+            <!-- A carousel (#6331) replaces the one image and the variant preview: its cards carry their own images. -->
+            <lfx-meta-carousel-editor
+              class="block"
+              [cards]="metaCarouselCards()"
+              (cardsChange)="onMetaCarouselCardsChange($event)"
+              [message]="metaCarouselMessage()"
+              (messageChange)="onMetaCarouselMessageChange($event)"
+              [library]="googleCreativeLibrary()"
+              [briefId]="briefPersistence().briefId ?? ''"
+              [uploadAvailable]="metaAssetUploadAvailable()"
+              [urlAvailable]="metaCreativeAvailable()"
+              (upload)="onMetaCarouselUpload($event)"
+              data-testid="implementation-meta-carousel" />
+          } @else {
+            <!-- Ad image (one image on every variant). Offered only on an explicit yes from
+               `metaCreativeAvailable()`: the legacy creator reads no Meta image. The upload, like
+               Reddit's, needs its own capability and wins over a pasted URL when both are set. Hidden once every
+               variant is a video ad (#6332), when the image goes on none of them. -->
+            @if (metaCreativeAvailable() && metaImageWanted()) {
+              <div class="mb-4 flex flex-col gap-3" data-testid="implementation-meta-image">
+                <div class="flex flex-col gap-1">
+                  <label class="text-xs font-medium text-gray-700" for="meta-image-url">Ad image URL</label>
+                  <input
+                    id="meta-image-url"
+                    type="url"
+                    [value]="metaImageUrl()"
+                    (input)="onMetaImageUrlInput($event)"
+                    placeholder="https://example.org/promo.png"
+                    aria-describedby="meta-image-url-hint"
+                    class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    data-testid="implementation-meta-image-url" />
+                  <p id="meta-image-url-hint" class="text-xs text-gray-500">Used on every Meta ad. Leave empty for link ads with no image of their own.</p>
+                </div>
 
-          <!-- Variant Preview -->
-          @if (metaVariants().length > 0) {
-            <div>
-              <label class="mb-2 block text-xs font-medium text-gray-700">Ad Variants ({{ metaVariants().length }})</label>
-              <div class="flex flex-col gap-2">
-                @for (variant of metaVariants(); track $index; let i = $index) {
-                  <div class="rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'implementation-meta-variant-' + i">
-                    <p class="mb-1 text-xs font-medium text-gray-500">Variant {{ i + 1 }}</p>
-                    @if (metaPreviewImageLabel(); as imageLabel) {
-                      <p class="mb-1 text-xs text-gray-500" [attr.data-testid]="'implementation-meta-variant-image-' + i">
-                        <i class="fa-light fa-image mr-1" aria-hidden="true"></i>{{ imageLabel }}
-                      </p>
+                <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-meta-image-status-live">
+                  {{ metaImageUploadLiveMessage() }}
+                </div>
+                @if (metaAssetUploadAvailable()) {
+                  <div class="flex flex-col gap-1" data-testid="implementation-meta-image-upload">
+                    <label class="text-xs font-medium text-gray-700" for="meta-image-file">Or upload an image</label>
+                    <input
+                      id="meta-image-file"
+                      type="file"
+                      [attr.accept]="creativeAssetAccept"
+                      (change)="onMetaImageFileChange($event)"
+                      [attr.aria-describedby]="metaImageFileDescribedBy()"
+                      [attr.aria-invalid]="metaImageUploadStatus() === 'error' ? 'true' : null"
+                      class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
+                      data-testid="implementation-meta-image-file" />
+                    <p id="meta-image-file-hint" class="text-xs text-gray-500">PNG or JPEG, up to 10 MB. Used instead of the image URL.</p>
+                    <p id="meta-image-file-status" class="text-xs text-gray-700" data-testid="implementation-meta-image-status">
+                      {{ metaImageUploadStatusMessage() }}
+                    </p>
+                    @if (metaImageUploadStatus() === 'uploading') {
+                      <div>
+                        <button
+                          type="button"
+                          (click)="onMetaImageAssetRemove()"
+                          class="text-xs font-medium text-blue-600 hover:underline"
+                          data-testid="implementation-meta-image-cancel">
+                          Cancel upload
+                        </button>
+                      </div>
+                    } @else if (metaImageAssetId()) {
+                      <div>
+                        <button
+                          type="button"
+                          (click)="onMetaImageAssetRemove()"
+                          class="text-xs font-medium text-blue-600 hover:underline"
+                          data-testid="implementation-meta-image-remove">
+                          Remove uploaded image
+                        </button>
+                      </div>
                     }
-                    <p class="text-sm text-gray-800">{{ variant.primaryText | slice: 0 : metaCharLimits.primaryText }}</p>
-                    <p class="mt-1 text-xs font-medium text-gray-600">{{ variant.headline | slice: 0 : metaCharLimits.headline }}</p>
-                    @if (variant.description) {
-                      <p class="text-xs text-gray-500">{{ variant.description | slice: 0 : metaCharLimits.description }}</p>
+                    @if (metaImageUploadStatus() === 'error') {
+                      <p id="meta-image-file-error" role="alert" class="text-xs text-red-600" data-testid="implementation-meta-image-error">
+                        {{ metaImageUploadError() }}
+                      </p>
                     }
                   </div>
                 }
               </div>
+            }
+
+            <!-- A Meta image (upload or pasted URL) the request cannot carry, or a failed upload; see `initMetaImageAssetBlock`. -->
+            <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-meta-image-asset-block-live">
+              {{ metaImageAssetBlockMessage() }}
             </div>
+            @if (metaImageAssetBlock(); as block) {
+              <div
+                class="mb-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
+                [class.bg-gray-50]="block.kind === 'pending'"
+                [class.text-gray-700]="block.kind === 'pending'"
+                [class.bg-amber-50]="block.kind !== 'pending'"
+                [class.text-amber-800]="block.kind !== 'pending'"
+                [attr.data-testid]="'implementation-meta-image-asset-block-' + block.kind">
+                <p class="flex items-center gap-2">
+                  @if (block.kind === 'pending') {
+                    <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                  }
+                  {{ block.message }}
+                </p>
+                <div class="flex items-center gap-2">
+                  @if (block.kind === 'failed') {
+                    <lfx-button
+                      label="Retry"
+                      size="small"
+                      severity="secondary"
+                      [outlined]="true"
+                      (onClick)="retryCreateCapabilities.emit()"
+                      data-testid="implementation-meta-image-asset-block-retry" />
+                  }
+                  <lfx-button
+                    label="Remove image"
+                    size="small"
+                    severity="secondary"
+                    [text]="true"
+                    (onClick)="onMetaImageBlockRemove()"
+                    data-testid="implementation-meta-image-asset-block-remove" />
+                </div>
+              </div>
+            }
+
+            <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-meta-video-status-live">
+              {{ metaVideoUploadLiveMessage() }}
+            </div>
+            <!-- Variant Preview -->
+            @if (metaVariants().length > 0) {
+              <div>
+                <label class="mb-2 block text-xs font-medium text-gray-700">Ad Variants ({{ metaVariants().length }})</label>
+                <div class="flex flex-col gap-2">
+                  @for (variant of metaVariants(); track $index; let i = $index) {
+                    <div class="rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'implementation-meta-variant-' + i">
+                      <p class="mb-1 text-xs font-medium text-gray-500">Variant {{ i + 1 }}</p>
+                      <!-- A video variant (#6332) carries no image: Meta uses one of the video's own thumbnails. -->
+                      @if (!(metaVideoShown() && metaVariantVideoViews()[i]?.assetId)) {
+                        @if (metaPreviewImageLabel(); as imageLabel) {
+                          <p class="mb-1 text-xs text-gray-500" [attr.data-testid]="'implementation-meta-variant-image-' + i">
+                            <i class="fa-light fa-image mr-1" aria-hidden="true"></i>{{ imageLabel }}
+                          </p>
+                        }
+                      }
+                      <p class="text-sm text-gray-800">{{ variant.primaryText | slice: 0 : metaCharLimits.primaryText }}</p>
+                      <p class="mt-1 text-xs font-medium text-gray-600">{{ variant.headline | slice: 0 : metaCharLimits.headline }}</p>
+                      @if (variant.description) {
+                        <p class="text-xs text-gray-500">{{ variant.description | slice: 0 : metaCharLimits.description }}</p>
+                      }
+                      <!-- The variant's video (#6332): a stored MP4 picked from the brief's library, or one uploaded here. Shown
+                           on an explicit yes from `metaVideoAvailable()`, and kept while a video is chosen so it can be taken off. -->
+                      @if (metaVideoShown() && metaVariantVideoViews()[i]; as video) {
+                        <div class="mt-3 flex flex-col gap-1" [attr.data-testid]="'implementation-meta-variant-video-' + i">
+                          <lfx-ui-select
+                            label="Video"
+                            size="small"
+                            [value]="video.assetId"
+                            [disabled]="metaVideoPickerHeld()"
+                            (valueChange)="onMetaVariantVideoPick(i, $event)"
+                            [error]="video.problem"
+                            hint="A video ad plays the MP4 in place of the image. Meta picks its thumbnail from the video."
+                            [attr.data-testid]="'implementation-meta-variant-video-pick-' + i">
+                            @for (option of video.options; track option.value) {
+                              <lfx-ui-option [value]="option.value" [label]="option.label" />
+                            }
+                          </lfx-ui-select>
+                          @if (video.problem) {
+                            <div>
+                              <lfx-button
+                                label="Remove video"
+                                size="small"
+                                severity="secondary"
+                                [text]="true"
+                                (onClick)="onMetaVariantVideoPick(i, '')"
+                                [attr.data-testid]="'implementation-meta-variant-video-remove-' + i" />
+                            </div>
+                          }
+                          @if (metaVideoAvailable() && briefPersistence().briefId) {
+                            <lfx-file-upload
+                              #metaVideoUploader
+                              mode="basic"
+                              [accept]="metaVideoAccept"
+                              [auto]="true"
+                              [customUpload]="true"
+                              chooseLabel="Upload a video"
+                              chooseIcon="fa-light fa-video"
+                              chooseStyleClass="p-button-sm"
+                              [disabled]="metaVideoPickerHeld()"
+                              [dataTest]="'implementation-meta-variant-video-file-' + i"
+                              (onSelect)="onMetaVariantVideoFileSelect(i, $event, metaVideoUploader)" />
+                            <p class="text-xs text-gray-500">MP4, up to 30 MB. Stored in the brief's library.</p>
+                          }
+                          @if (video.status) {
+                            <p class="text-xs text-gray-700" [attr.data-testid]="'implementation-meta-variant-video-status-' + i">{{ video.status }}</p>
+                          }
+                          @if (video.uploading || video.error) {
+                            <div>
+                              <lfx-button
+                                [label]="video.uploading ? 'Cancel upload' : 'Dismiss'"
+                                size="small"
+                                severity="secondary"
+                                [text]="true"
+                                (onClick)="onMetaVariantVideoUploadCancel()"
+                                [attr.data-testid]="'implementation-meta-variant-video-cancel-' + i" />
+                            </div>
+                          }
+                          @if (video.error) {
+                            <p role="alert" class="text-xs text-red-600" [attr.data-testid]="'implementation-meta-variant-video-error-' + i">
+                              {{ video.error }}
+                            </p>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+            }
           }
         </div>
       }
@@ -5392,6 +5654,7 @@
                DAILY and expose a checkbox to switch, so an operator carrying that model across
                would read this number as per-day — a 30x misread of committed spend on a
                month-long flight. Hence the label says so rather than relying on the default.
+               Once the budget type is offered (#6108 row 5) and set to daily, the label and hint follow it.
 
                Both bounds mirror the client's contract (client.go): finite, and within (0, 1e9].
                The 1 USD floor is STRICTER than upstream, which accepts anything above one
@@ -5400,7 +5663,7 @@
                neither bound; LFXV2-3315 covers bringing them into line. -->
           <div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             <div class="flex flex-col gap-1">
-              <label for="reddit-budget" class="text-xs font-medium text-gray-700">Reddit Budget (USD, lifetime)</label>
+              <label for="reddit-budget" class="text-xs font-medium text-gray-700">{{ redditBudgetCopy().label }}</label>
               <input
                 id="reddit-budget"
                 type="number"
@@ -5410,10 +5673,15 @@
                 [max]="redditMaxBudget"
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
-              <p class="text-xs text-gray-500">
-                A lifetime cap for the whole flight, not a daily spend — unlike the Meta and LinkedIn budgets above, which default to daily. Reddit campaigns
-                are created paused.
-              </p>
+              <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
+              <!-- Budget type, placements, devices and expansion (#6108 row 5), each only on its explicit yes;
+                   every control starts on campaign-service's default, which the request leaves out. -->
+              <lfx-reddit-delivery
+                class="mt-2"
+                [placementsEnabled]="redditDeliveryCapabilities().placements === true"
+                [budgetTypeEnabled]="redditDeliveryCapabilities().budgetType === true"
+                [delivery]="redditDelivery()"
+                (deliveryChange)="onRedditDeliveryChange($event)" />
             </div>
 
             <!-- Objective. Until now the field was declared on the request and never sent, so both
@@ -5513,13 +5781,68 @@
               </div>
             }
 
+            <!-- Custom audiences (#6108 row 1): the picker only on an explicit yes
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES and global_marketing_ops); picks held
+                 without it stay listed with Remove and hold Create below rather than being dropped. -->
+            <lfx-reddit-custom-audiences
+              [projectSlug]="activeFoundationSlug()"
+              [enabled]="redditCustomAudiencesAvailable()"
+              [audiences]="redditCustomAudiences()"
+              (audiencesChange)="onRedditCustomAudiencesChange($event)" />
+            @if (redditCustomAudiencesBlock(); as block) {
+              <div
+                role="alert"
+                class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                [attr.data-testid]="'implementation-reddit-custom-audiences-block-' + block.kind">
+                <p>{{ block.message }}</p>
+                @if (block.kind === 'failed') {
+                  <lfx-button
+                    label="Retry"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    (onClick)="retryCreateCapabilities.emit()"
+                    data-testid="implementation-reddit-custom-audiences-block-retry" />
+                }
+              </div>
+            }
+            <lfx-reddit-targeting-exclusions
+              [enabled]="redditTargetingExclusionsAvailable()"
+              [targeted]="redditTargetedLists()"
+              [exclusions]="redditTargetingExclusions()"
+              (exclusionsChange)="onRedditTargetingExclusionsChange($event)" />
+            @if (redditTargetingExclusionsBlock(); as block) {
+              <div
+                role="alert"
+                class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                [attr.data-testid]="'implementation-reddit-targeting-exclusions-block-' + block.kind">
+                <p>{{ block.message }}</p>
+                @if (block.kind === 'failed') {
+                  <lfx-button
+                    label="Retry"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    (onClick)="retryCreateCapabilities.emit()"
+                    data-testid="implementation-reddit-targeting-exclusions-block-retry" />
+                }
+              </div>
+            }
+
             <!-- Conversion pixel override (#3484). Optional and normally blank: campaign-service
                  falls back to the connection's own pixel. Offered only on an explicit yes from
                  `redditConversionPixelAvailable()`, because the legacy creator never reads the field
                  and would drop a typed pixel without saying so. Nothing typed is cleared when it is
                  withheld — the draft keeps it. Not validated here: upstream trims it and Reddit
                  judges it, so a check on this side could only refuse a pixel that would work. -->
-            @if (redditConversionPixelAvailable()) {
+            <!-- With the pixel list on (#6108 row 5) the id is a pick from the ad account's pixels, falling back
+                 to a typed id when the list cannot be read; otherwise the typed box as before. -->
+            @if (redditConversionPixelAvailable() && redditPixelListAvailable()) {
+              <lfx-reddit-pixel-picker
+                [projectSlug]="activeFoundationSlug()"
+                [pixelId]="redditConversionPixelDraft().conversionPixelId"
+                (pixelIdChange)="onRedditConversionPixelPick($event)" />
+            } @else if (redditConversionPixelAvailable()) {
               <div class="flex flex-col gap-1">
                 <label class="text-xs font-medium text-gray-700" for="reddit-conversion-pixel">Conversion Pixel ID (optional)</label>
                 <lfx-input-text
@@ -5733,44 +6056,117 @@
                 </div>
               </div>
             }
+
+            <!-- A video post from stored assets (#6108 row 8): only while this deployment sends one
+                 (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_VIDEO); picked from, and uploaded into, the brief's library. -->
+            @if (redditVideoAvailable()) {
+              <lfx-reddit-video-post
+                [videoPost]="redditVideoPost()"
+                (videoPostChange)="onRedditVideoPostChange($event)"
+                [library]="googleCreativeLibrary()"
+                [briefId]="briefPersistence().briefId ?? ''"
+                [deletingAssetId]="redditVideoDeletingId()"
+                [variantCount]="redditAdVariants().length"
+                [uploadAvailable]="!!briefPersistence().briefId"
+                (upload)="onRedditVideoUpload($event)"
+                data-testid="implementation-reddit-video-post" />
+            }
           </div>
 
           <!-- Targeting, all AI-recommended from the brief. Rendered read-only so the operator can
                REVIEW what will dispatch; editing them is a separate change. -->
-          @if (redditEffectiveGeoTargets().length > 0) {
+          @if (redditSentGeoTargets().length > 0) {
             <div class="mb-4">
               <label class="mb-2 block text-xs font-medium text-gray-700">Geo Targets</label>
               <div class="flex flex-wrap gap-2">
-                @for (geo of redditEffectiveGeoTargets(); track geo) {
+                @for (geo of redditSentGeoTargets(); track geo) {
                   <span class="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">{{ geo }}</span>
                 }
               </div>
             </div>
           }
 
-          <!-- Gate on the EFFECTIVE list, matching the count and chips below. Gating on the raw
-               list renders "Subreddits (0)" with no chips for a brief whose names all normalise
-               away — the geo and keyword blocks already gate on their effective lists. -->
-          @if (redditEffectiveSubreddits().length > 0) {
+          <!-- Regions, cities and DMAs (#6108 row 7): only while this deployment sends them
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO); each one replaces its country in the geo targets above. -->
+          @if (redditSubCountryGeoAvailable()) {
             <div class="mb-4">
-              <label class="mb-2 block text-xs font-medium text-gray-700">Subreddits ({{ redditEffectiveSubreddits().length }})</label>
-              <div class="flex flex-wrap gap-2">
-                @for (sub of redditEffectiveSubreddits(); track sub) {
-                  <span class="inline-flex items-center rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700">r/{{ sub }}</span>
+              <lfx-reddit-subcountry-geo
+                [excludedGeoTargets]="redditSentExcludedGeoTargets()"
+                [refusal]="redditSubCountryGeoRefusal()"
+                [locations]="redditSubCountryGeoTargets()"
+                (locationsChange)="onRedditSubCountryGeoChange($event)" />
+            </div>
+          }
+
+          <!-- Gender, languages and dayparting (#6108 row 9): only while this deployment sends them
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_GENDER_LANGUAGE_DAYPARTING); off, the section is as before. -->
+          @if (redditDemographicsAvailable()) {
+            <div class="mb-4">
+              <lfx-reddit-demographics
+                [refusal]="redditDemographicsRefusal()"
+                [demographics]="redditDemographics()"
+                (demographicsChange)="onRedditDemographicsChange($event)" />
+            </div>
+          }
+          <!-- Choices the deployment has not confirmed (#6108 row 9): held, never dropped. The editor is hidden
+               then, so Remove is offered here in every state, pending included: a read can stall. -->
+          @if (redditDemographicsBlock(); as block) {
+            <div
+              role="alert"
+              class="mb-4 flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+              [attr.data-testid]="'implementation-reddit-demographics-block-' + block.kind">
+              <p>{{ block.message }}</p>
+              <div class="flex items-center gap-2">
+                @if (block.kind === 'failed') {
+                  <lfx-ui-button
+                    variant="secondary"
+                    size="small"
+                    (click)="retryCreateCapabilities.emit()"
+                    data-testid="implementation-reddit-demographics-block-retry">
+                    Retry
+                  </lfx-ui-button>
                 }
+                <lfx-ui-button
+                  variant="tertiary"
+                  size="small"
+                  (click)="removeRedditDemographics()"
+                  data-testid="implementation-reddit-demographics-block-remove">
+                  Remove gender, language and dayparting choices
+                </lfx-ui-button>
               </div>
             </div>
           }
 
-          @if (redditInterests().length > 0) {
+          <!-- Subreddits and interests (#6108 row 4): editable while campaign-service resolves them, else the brief's, read-only. -->
+          @if (redditTargetingListsAvailable()) {
             <div class="mb-4">
-              <label class="mb-2 block text-xs font-medium text-gray-700">Interests ({{ redditInterests().length }})</label>
-              <div class="flex flex-wrap gap-2">
-                @for (interest of redditInterests(); track interest) {
-                  <span class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{{ interest }}</span>
-                }
-              </div>
+              <lfx-reddit-targeting-lists [lists]="redditTargetingLists()" (listsChange)="onRedditTargetingListsChange($event)" />
             </div>
+          } @else {
+            <!-- Gate on the EFFECTIVE list, matching the count and chips below. Gating on the raw
+                 list renders "Subreddits (0)" with no chips for a brief whose names all normalise
+                 away — the geo and keyword blocks already gate on their effective lists. -->
+            @if (redditEffectiveSubreddits().length > 0) {
+              <div class="mb-4">
+                <label class="mb-2 block text-xs font-medium text-gray-700">Subreddits ({{ redditEffectiveSubreddits().length }})</label>
+                <div class="flex flex-wrap gap-2">
+                  @for (sub of redditEffectiveSubreddits(); track sub) {
+                    <span class="inline-flex items-center rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700">r/{{ sub }}</span>
+                  }
+                </div>
+              </div>
+            }
+
+            @if (redditTargetingLists().interests.length > 0) {
+              <div class="mb-4">
+                <label class="mb-2 block text-xs font-medium text-gray-700">Interests ({{ redditTargetingLists().interests.length }})</label>
+                <div class="flex flex-wrap gap-2">
+                  @for (interest of redditTargetingLists().interests; track interest) {
+                    <span class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{{ interest }}</span>
+                  }
+                </div>
+              </div>
+            }
           }
 
           @if (redditEffectiveKeywords().length > 0) {
@@ -5791,12 +6187,14 @@
             </div>
           }
 
-          <!-- Variant Preview -->
-          @if (redditVariants().length > 0) {
+          <!-- Ad variants (#6108 row 6): headlines editable while each variant can become its own ad, else the brief's, read-only. -->
+          @if (redditAdVariantsAvailable()) {
+            <lfx-reddit-ad-variants [variants]="redditAdVariants()" [check]="redditAdVariantsCheck()" (variantsChange)="onRedditAdVariantsChange($event)" />
+          } @else if (redditAdVariants().length > 0) {
             <div>
-              <label class="mb-2 block text-xs font-medium text-gray-700">Ad Variants ({{ redditVariants().length }})</label>
+              <label class="mb-2 block text-xs font-medium text-gray-700">Ad Variants ({{ redditAdVariants().length }})</label>
               <div class="flex flex-col gap-2">
-                @for (variant of redditVariants(); track $index; let i = $index) {
+                @for (variant of redditAdVariants(); track $index; let i = $index) {
                   <div class="rounded-md border border-gray-200 bg-gray-50 p-3" [attr.data-testid]="'implementation-reddit-variant-' + i">
                     <p class="mb-1 text-xs font-medium text-gray-500">Variant {{ i + 1 }}</p>
                     <p class="text-sm text-gray-800">{{ variant.headline }}</p>
@@ -6129,6 +6527,13 @@
             [briefId]="briefPersistence().briefId ?? ''"
             [available]="libraryUploadAvailable()"
             [reloadToken]="creativeLibraryRevision()"
+            [videoIdsInUse]="videoIdsInUse()"
+            [videoUploadRunning]="linkedInImageUploadStatus() === 'uploading' || metaVideoUploadStatus() === 'uploading'"
+            (videoDeleted)="onStoredVideoDeleted($event)"
+            (videoRelease)="onLibraryVideoGone($event)"
+            [documentIdsInUse]="linkedInDocumentIdsInUse()"
+            (documentDeleted)="onLibraryDocumentDeleted($event)"
+            (documentRelease)="onLibraryDocumentReleased($event)"
             (libraryChanged)="onCreativeLibraryChanged()" />
           <lfx-creative-slot-grid
             [projectSlug]="activeFoundationSlug()"

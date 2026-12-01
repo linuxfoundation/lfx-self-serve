@@ -4,7 +4,7 @@
 <div class="container mx-auto flex flex-col gap-6 px-4 sm:px-6 lg:px-8" data-testid="org-contributions-page">
   <lfx-page-header
     title="Code Contributions"
-    description="Commits, contributors, and collaborators across your projects."
+    [description]="description()"
     titleTestId="org-contributions-title"
     descriptionTestId="org-contributions-subtitle"
     data-testid="org-contributions-header" />
@@ -28,8 +28,31 @@
   } @else if (!hasCompany()) {
     <lfx-empty-state icon="fa-light fa-building" title="Select a company to view code contributions." data-testid="org-contributions-no-company-empty-state" />
   } @else {
+    @if (rollUpNotices().length > 0) {
+      <div
+        class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        role="status"
+        data-testid="org-contributions-roll-up-notice">
+        <i class="fa-light fa-circle-info mt-0.5" aria-hidden="true"></i>
+        <div class="flex flex-col gap-1">
+          @for (notice of rollUpNotices(); track notice) {
+            <p>{{ notice }}</p>
+          }
+        </div>
+      </div>
+    }
+
     <!-- KPI strip -->
-    <lfx-stat-card-grid [cards]="kpiCards()" [loading]="isLoading()" data-testid="org-contributions-kpis" />
+    @if (fetchError()) {
+      <div
+        class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-6 text-sm text-gray-600"
+        data-testid="org-contributions-kpis-error">
+        <i class="fa-light fa-triangle-exclamation text-amber-500" aria-hidden="true"></i>
+        <span>{{ kpisError }}</span>
+      </div>
+    } @else {
+      <lfx-stat-card-grid [cards]="kpiCards()" [loading]="isLoading()" data-testid="org-contributions-kpis" />
+    }
     <p class="-mt-2 flex items-start gap-1 text-xs text-gray-500">
       <span data-testid="org-contributions-window-caption">{{ windowCaption() }}</span>
       <button
@@ -46,7 +69,9 @@
 
     <!-- Content card: tabs + shared filter bar + active table -->
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="org-contributions-content-card">
-      <lfx-card-tabs-bar [options]="mainTabs()" [selectedFilter]="mainTab()" (filterChange)="onMainTabChange($event)" data-testid="org-contributions-tabs" />
+      @if (!isEmployeeView()) {
+        <lfx-card-tabs-bar [options]="mainTabs()" [selectedFilter]="mainTab()" (filterChange)="onMainTabChange($event)" data-testid="org-contributions-tabs" />
+      }
 
       <!-- Filter bar (shared across both tabs) -->
       <div class="flex flex-col">
@@ -61,6 +86,18 @@
               styleClass="w-full"
               dataTest="org-contributions-search-input" />
           </div>
+          @if (isRollUp()) {
+            <div class="w-full sm:w-52">
+              <lfx-select
+                [form]="filterForm"
+                control="company"
+                size="small"
+                [options]="companyOptions()"
+                styleClass="w-full"
+                ariaLabel="Filter by company"
+                dataTest="org-contributions-company-filter" />
+            </div>
+          }
           <div class="w-full sm:w-44">
             <lfx-select
               [form]="filterForm"
@@ -108,20 +145,22 @@
               size="small"
               styleClass="w-full" />
           </div>
-          <div class="w-full sm:w-52">
-            <lfx-multi-select
-              [form]="filterForm"
-              control="employees"
-              [options]="employeeOptions()"
-              optionLabel="label"
-              optionValue="value"
-              optionSubLabel="sublabel"
-              placeholder="All Employees"
-              filterPlaceHolder="Search employees"
-              [selectionLimit]="maxFilterValues"
-              size="small"
-              styleClass="w-full" />
-          </div>
+          @if (!isEmployeeView()) {
+            <div class="w-full sm:w-52">
+              <lfx-multi-select
+                [form]="filterForm"
+                control="employees"
+                [options]="employeeOptions()"
+                optionLabel="label"
+                optionValue="value"
+                optionSubLabel="sublabel"
+                placeholder="All Employees"
+                filterPlaceHolder="Search employees"
+                [selectionLimit]="maxFilterValues"
+                size="small"
+                styleClass="w-full" />
+            </div>
+          }
           <lfx-more-filters-toggle
             [(expanded)]="moreFiltersExpanded"
             [count]="hiddenFilterCount()"
@@ -166,7 +205,12 @@
               dataTest="org-contributions-team-members-filter" />
           </div>
           <div class="w-full sm:w-60">
-            <lfx-org-scope-select [form]="filterForm" dataTest="org-contributions-org-scope-filter" />
+            <lfx-org-scope-select
+              [form]="filterForm"
+              [scope]="isRollUp() ? orgScopeInfo() : undefined"
+              [rollUp]="isRollUpFamily()"
+              [note]="orgScopeNote()"
+              dataTest="org-contributions-org-scope-filter" />
           </div>
         </div>
       </div>
@@ -209,6 +253,17 @@
               @let labels = metricLabels();
               <th scope="col"><span class="text-xs font-medium text-gray-500">Project</span></th>
               <th scope="col"><span class="text-xs font-medium text-gray-500">Repository</span></th>
+              @if (isRollUp()) {
+                <th scope="col" [attr.aria-sort]="aria.company" data-testid="org-contributions-company-header">
+                  <button
+                    type="button"
+                    class="flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-gray-500"
+                    data-testid="org-contributions-sort-company"
+                    (click)="onSort('company')">
+                    Company <i [class]="icons.company" aria-hidden="true"></i>
+                  </button>
+                </th>
+              }
               <th scope="col"><span class="text-xs font-medium text-gray-500">Source</span></th>
               <th scope="col" [attr.aria-sort]="aria.commits">
                 <button type="button" class="flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-gray-500" (click)="onSort('commits')">
@@ -235,7 +290,7 @@
           </ng-template>
 
           <ng-template #body let-row>
-            <tr [attr.data-testid]="'org-contributions-row-' + row.repositoryId">
+            <tr [attr.data-testid]="'org-contributions-row-' + row.rowKey">
               <td>
                 <div class="flex items-center gap-2">
                   @if (row.projectLogoUrl) {
@@ -244,7 +299,7 @@
                       [alt]="row.projectName + ' logo'"
                       loading="lazy"
                       class="h-6 w-6 shrink-0 rounded object-contain"
-                      [attr.data-testid]="'org-contributions-project-logo-' + row.repositoryId" />
+                      [attr.data-testid]="'org-contributions-project-logo-' + row.rowKey" />
                   } @else {
                     <span
                       class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[10px] font-semibold text-white"
@@ -271,6 +326,13 @@
                   <span class="text-sm font-medium text-gray-900">{{ row.repositoryPath }}</span>
                 }
               </td>
+              @if (isRollUp()) {
+                <td>
+                  <span class="text-sm text-gray-800" [attr.data-testid]="'org-contributions-row-company-' + row.rowKey">{{
+                    row.organization?.name ?? '—'
+                  }}</span>
+                </td>
+              }
               <td>
                 <span class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-medium text-gray-700">
                   <i [class]="row.sourceIconClass" aria-hidden="true"></i>
@@ -291,7 +353,7 @@
 
           <ng-template #emptymessage>
             <tr>
-              <td colspan="6" class="py-10 text-center">
+              <td [attr.colspan]="isRollUp() ? 7 : 6" class="py-10 text-center">
                 <div class="flex flex-col items-center justify-center gap-3">
                   <i class="fa-light fa-code text-3xl text-gray-300" aria-hidden="true"></i>
                   <p class="text-sm text-gray-700">No repositories match your filters</p>
@@ -344,6 +406,17 @@
                   Committer <i [class]="cIcons.committer" aria-hidden="true"></i>
                 </button>
               </th>
+              @if (isRollUp()) {
+                <th scope="col" [attr.aria-sort]="cAria.company" data-testid="org-contributions-commits-company-header">
+                  <button
+                    type="button"
+                    class="flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-gray-500"
+                    data-testid="org-contributions-commits-sort-company"
+                    (click)="onSortCommits('company')">
+                    Company <i [class]="cIcons.company" aria-hidden="true"></i>
+                  </button>
+                </th>
+              }
               <th scope="col" [attr.aria-sort]="cAria.username">
                 <button
                   type="button"
@@ -365,7 +438,7 @@
           </ng-template>
 
           <ng-template #body let-commit>
-            <tr [attr.data-testid]="'org-contributions-commit-' + commit.commitSha">
+            <tr [attr.data-testid]="'org-contributions-commit-' + commit.rowKey">
               <td>
                 <span class="text-sm text-gray-800">{{ commit.projectName }}</span>
               </td>
@@ -377,7 +450,7 @@
                       [alt]="commit.committerName + ' avatar'"
                       loading="lazy"
                       class="h-9 w-9 shrink-0 rounded-full object-cover"
-                      [attr.data-testid]="'org-contributions-committer-avatar-' + commit.commitSha" />
+                      [attr.data-testid]="'org-contributions-committer-avatar-' + commit.rowKey" />
                   } @else {
                     <span
                       class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
@@ -391,7 +464,7 @@
                       <button
                         type="button"
                         class="truncate bg-transparent p-0 text-left text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
-                        [attr.data-testid]="'org-contributions-committer-' + commit.commitSha"
+                        [attr.data-testid]="'org-contributions-committer-' + commit.rowKey"
                         [attr.aria-label]="'View details for ' + commit.committerName"
                         (click)="openCommitterPanel(commit)">
                         {{ commit.committerName }}
@@ -405,6 +478,13 @@
                   </span>
                 </div>
               </td>
+              @if (isRollUp()) {
+                <td>
+                  <span class="text-sm text-gray-800" [attr.data-testid]="'org-contributions-commit-company-' + commit.rowKey">{{
+                    commit.organization?.name ?? '—'
+                  }}</span>
+                </td>
+              }
               <td>
                 <span class="inline-flex items-center gap-1.5">
                   <i class="text-gray-700" [class]="commit.sourceIconClass" aria-hidden="true"></i>
@@ -444,7 +524,7 @@
 
           <ng-template #emptymessage>
             <tr>
-              <td colspan="5" class="py-10 text-center">
+              <td [attr.colspan]="isRollUp() ? 6 : 5" class="py-10 text-center">
                 <p class="text-sm text-gray-500">No commits match your filters</p>
               </td>
             </tr>
@@ -454,5 +534,7 @@
     </lfx-card>
   }
 
-  <lfx-person-detail-drawer />
+  @if (!isEmployeeView()) {
+    <lfx-person-detail-drawer />
+  }
 </div>

@@ -206,7 +206,7 @@ export class MeetingCommitteeManagerComponent {
    * reading `selectedCommittees` off the form control the composer populates, and by rendering the
    * Guests section only after an edit-mode load has settled.
    */
-  private membersResolved = false;
+  protected membersResolved = false;
   private selectionApplied = false;
 
   /** Whether the last member fetch failed — blocks emission, and the template says so rather than failing silently. */

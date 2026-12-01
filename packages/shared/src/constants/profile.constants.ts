@@ -364,12 +364,140 @@ export const ACCOUNT_SETTINGS_SECTIONS = {
 export const PROFILE_GRID_LIMIT = 9;
 export const PROFILE_GROUP_GRID_LIMIT = 6;
 
+/** Copy of the Profile page hero, behind the profile redesign flag (#6082). */
+export const PROFILE_PAGE_COPY = {
+  addTitle: 'Add job title and company',
+  noBio: 'No bio yet. A few lines about what you work on and care about help others know who you are.',
+  addBio: 'Add bio',
+  uploadPhoto: 'Upload photo',
+  uploadNewPhoto: 'Upload new photo',
+  githubLabel: 'GitHub: ',
+  githubTooltip: 'GitHub · ',
+  memberSince: 'Member since: ',
+  loadFailed: 'We couldn’t load your profile.',
+  retry: 'Try again',
+} as const;
+
+/** Copy of the Profile page's openprofile card and links (#6083). */
+export const PROFILE_ASIDE_COPY = {
+  privateTitle: 'Show the world what you build',
+  privateText: 'Turn on your public profile to showcase your contributions, badges and leadership roles with one link you can share anywhere.',
+  makePublic: 'Make my profile public',
+  publicTitle: 'Your profile is public',
+  publicText: 'Anyone with the link can see your contributions, badges and roles. Choose what is shown in Profile settings.',
+  viewPublic: 'View my public profile',
+  settings: 'Open Profile settings',
+  editProfile: 'Edit profile',
+  manageIdentities: 'Manage identities',
+  manageAffiliations: 'Manage affiliations',
+  publicStatus: 'Public',
+  privateStatus: 'Private',
+  railLabel: 'Open Profile',
+} as const;
+
+/** Where the Profile page's openprofile rail shows: above 1024px (#6083). */
+export const PROFILE_ASIDE_MEDIA_QUERY = '(min-width: 1025px)';
+
+/** Copy of the Profile page's Recognitions section (#6084). */
+export const PROFILE_RECOGNITIONS_COPY = {
+  heading: 'Recognitions',
+  description: 'Awards you’ve earned for contributions and participation across Linux Foundation programs and events.',
+  missingLabel: 'Missing a badge?',
+  missingTip: 'Badges come from Credly. Add the email you use on Credly to your profile in Manage identities and they’ll show up here within 24 hours.',
+  earn: 'Earn badges',
+  speaking: 'Speaking',
+  issued: 'Issued',
+  emptyTitle: 'No badges yet',
+  emptyText: 'Badges are issued through Credly when you pass a certification, speak at an event or complete a program.',
+  loadFailed: 'We couldn’t load your badges.',
+  retry: 'Try again',
+} as const;
+
+/** Copy of the Profile page's Foundations & projects involvement section (#6085). */
+export const PROFILE_INVOLVEMENT_COPY = {
+  heading: 'Foundations & projects involvement',
+  description: 'Every foundation and project you take part in, and your role in each. Hover a card for details.',
+  missingLabel: 'Missing a project?',
+  missingTip:
+    'Projects show up when we match your commits, reviews or roles to an email or account on your profile. Add the email you use for commits in Manage identities.',
+  manage: 'Manage affiliations',
+  emptyTitle: 'No foundations or projects yet',
+  emptyText: 'Foundations and projects show up here once we can match your activity to an email or account on your profile.',
+  loadFailed: 'We couldn’t load your projects.',
+  retry: 'Try again',
+} as const;
+
+/** Copy of the Profile page's Group participation section (#6086). */
+export const PROFILE_GROUPS_COPY = {
+  heading: 'Group participation',
+  description: 'Seats you hold on governing boards, technical steering committees and working groups, trusted positions in the open source community.',
+  missingLabel: 'Missing a group?',
+  missingTip: 'Groups show up when an admin adds you with an email on your profile. Add that email in Manage identities, or ask the group admin to add you.',
+  find: 'Find groups',
+  emptyTitle: 'No board or committee seats yet',
+  emptyText: 'Seats on governing boards, technical committees and working groups show up here.',
+  loadFailed: 'We couldn’t load your groups.',
+  retry: 'Try again',
+} as const;
+
+/** Groups, where the Profile page sends someone to find a group (#6086). */
+export const PROFILE_GROUPS_PATH = '/groups';
+
+/** Router state for a group opened from the Profile page: its back link returns to Profile, in the Me lens (#6086). */
+export const PROFILE_GROUP_LINK_STATE = { backLabel: 'Profile', backPath: '/profile', fromMeLens: true } as const;
+
+/** The Profile page's note when every section is empty (#6082). */
+export const PROFILE_NO_ACTIVITY_COPY = {
+  title: 'We haven’t found any activity for you yet',
+  text: 'We match commits, meetings, votes, badges and talks to the emails and accounts on your profile. Add the ones you use in open source and we’ll pull in your work.',
+  addEmail: 'Add an email',
+  connectGithub: 'Connect GitHub',
+} as const;
+
+/** Copy of the redesigned public profile hero (#6089). */
+export const PUBLIC_PROFILE_HERO_COPY = {
+  githubLabel: 'GitHub: ',
+  githubTooltip: 'GitHub · ',
+  linkedInLabel: 'LinkedIn: ',
+  linkedInTooltip: 'LinkedIn · ',
+  noPhoto: 'No profile photo',
+} as const;
+
+/** Section headers of the redesigned public profile, worded for visitors in the third person (#6088). */
+export const PUBLIC_PROFILE_SECTION_COPY = {
+  recognitions: 'Recognitions',
+  recognitionsDescription: 'Awards this person has earned for contributions and participation across Linux Foundation programs and events.',
+  involvement: 'Foundations & projects involvement',
+  involvementDescription: 'Every foundation and project this person takes part in, and their role in each.',
+  recognitionsDescriptionOwner: 'Awards you’ve earned for contributions and participation across Linux Foundation programs and events.',
+  involvementDescriptionOwner: 'Every foundation and project you take part in, and your role in each.',
+} as const;
+
+/** Copy of the redesigned public profile's top bar (#6090). */
+export const PUBLIC_PROFILE_TOPBAR_COPY = {
+  poweredBy: 'Powered by',
+  darkTheme: 'Switch to dark theme',
+  lightTheme: 'Switch to light theme',
+  signIn: 'Sign in',
+  createAccount: 'Create LFX account',
+  manageProfile: 'Manage my profile',
+  lfHome: 'The Linux Foundation',
+} as const;
+
+/** Scroll (px) past which the redesigned public profile's top bar shows the person (#6090). */
+export const PUBLIC_PROFILE_TOPBAR_REVEAL_OFFSET = 240;
+
+/** Training & Certifications, where the Profile page sends someone to earn badges (#6084). */
+export const PROFILE_TRAINING_PATH = '/me/training';
+
 /** Base path of the Account & Settings area that replaces the Profile & Account hub's tabs (#6067). */
 export const ACCOUNT_BASE_PATH = '/account';
 /** Account & Settings pages that start Flow C from their own address, so the server accepts them as a return path. */
 export const ACCOUNT_IDENTITIES_PATH = '/account/identities';
 export const ACCOUNT_LINUX_EMAIL_PATH = '/account/linux-email';
 export const ACCOUNT_PERSONAL_INFORMATION_PATH = '/account/personal-information';
+/** Account & Settings › Work history & Affiliations, which the Profile page links to (#6083). */
+export const ACCOUNT_WORK_HISTORY_PATH = '/account/work-history';
 
 /** Copy for the Account & Settings Personal information page (#6072). */
 export const PERSONAL_INFORMATION_COPY = {

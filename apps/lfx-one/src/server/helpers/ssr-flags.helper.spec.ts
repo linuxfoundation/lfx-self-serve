@@ -30,11 +30,23 @@ describe('resolveSsrFlags', () => {
     expect(isFlagEnabled).toHaveBeenCalledWith(req, MEETINGS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
   });
 
-  it.each(['/project/meetings?project=synthetic', '/foundation/meetings'])('evaluates the redesign flag for the lens list %s', async (path) => {
-    expect(await resolveSsrFlags(request(path), user)).toEqual({ meetingsRedesign: true });
-  });
+  it.each(['/project/meetings?project=synthetic', '/foundation/meetings', '/projects/synthetic-project/calendar?committee=x'])(
+    'evaluates the redesign flag for the lens list or public calendar %s',
+    async (path) => {
+      expect(await resolveSsrFlags(request(path), user)).toEqual({ meetingsRedesign: true });
+    }
+  );
 
-  it.each(['/meetings', '/meetings/create', '/meetings/123/details', '/groups/123', '/project/meetings/create', '/org/meetings'])('skips %s', async (path) => {
+  it.each([
+    '/meetings',
+    '/meetings/create',
+    '/meetings/123/details',
+    '/groups/123',
+    '/project/meetings/create',
+    '/org/meetings',
+    '/projects/synthetic-project/groups',
+    '/u/ada-lovelace',
+  ])('skips %s', async (path) => {
     expect(await resolveSsrFlags(request(path), user)).toEqual({});
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
@@ -49,8 +61,9 @@ describe('resolveSsrFlags', () => {
     }
   );
 
-  it('leaves the profile redesign off for a signed-out render without asking', async () => {
-    expect(await resolveSsrFlags(request('/account/identities'), null)).toEqual({ profileRedesign: false });
+  it('leaves the profile redesign off for a signed-out render of /account/identities without asking', async () => {
+    const path = '/account/identities';
+    expect(await resolveSsrFlags(request(path), null)).toEqual({ profileRedesign: false });
     expect(isFlagEnabled).not.toHaveBeenCalled();
   });
 

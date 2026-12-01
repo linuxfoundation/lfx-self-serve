@@ -41,7 +41,8 @@ import { UiPopoverPanelComponent } from './popover-panel.component';
  * The panel uses the Menu material (16px radius, `shadow-menu`) with 16px of padding; `lfxUiPopoverPadding="none"` removes it for content that
  * runs edge to edge. It is as wide as its content, or `lfxUiPopoverWidth` px. The host gets `aria-haspopup="dialog"`, `aria-expanded` and `aria-controls`; the panel is a `role="dialog"` named by
  * `lfxUiPopoverLabel`, or by the host when none is given. It opens below the host, start-aligned, then above it, then end-aligned
- * (`lfxUiPopoverAlign="end"` tries the end-aligned pair first, for a host at the end of a row; `center` tries centered first), and follows
+ * (`lfxUiPopoverAlign="end"` tries the end-aligned pair first, for a host at the end of a row; `center` stays centered, pushed only as far as the
+ * viewport edge needs), and follows
  * its host inside scrollable containers that carry `cdkScrollable`.
  *
  * Focus moves to the first tabbable element in the panel, or to the panel itself. Escape or a click outside closes it. Escape always returns focus
@@ -310,13 +311,13 @@ export class UiPopoverDirective {
   }
 
   private positions(): ConnectedPosition[] {
-    // Below the host, then above it, from the aligned edge first; center falls back to start, then end.
+    // Below the host, then above it, from the aligned edge first; center has no edge fallback, so the CDK pushes it on screen instead.
     const pair = (x: 'start' | 'center' | 'end'): ConnectedPosition[] => [
       { originX: x, originY: 'bottom', overlayX: x, overlayY: 'top', offsetY: 4 },
       { originX: x, originY: 'top', overlayX: x, overlayY: 'bottom', offsetY: -4 },
     ];
     const align = this.align();
-    if (align === 'center') return [...pair('center'), ...pair('start'), ...pair('end')];
+    if (align === 'center') return pair('center');
     return align === 'end' ? [...pair('end'), ...pair('start')] : [...pair('start'), ...pair('end')];
   }
 }

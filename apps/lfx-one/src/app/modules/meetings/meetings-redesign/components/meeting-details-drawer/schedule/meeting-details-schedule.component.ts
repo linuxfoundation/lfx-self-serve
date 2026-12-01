@@ -62,7 +62,7 @@ export class MeetingDetailsScheduleComponent {
   private readonly modal = inject(UiModalService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly drawer = inject(UiDrawerContext, { optional: true });
+  protected readonly drawer = inject(UiDrawerContext, { optional: true });
   protected readonly context = inject(MeetingDetailsContext);
 
   /** Registrant id of a registration made here, until the list shows it. */

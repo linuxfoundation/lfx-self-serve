@@ -170,6 +170,7 @@ export * from './org-lens-empty-state.interface';
 
 // Org Lens URL scheme (spec 050) — address intent
 export * from './org-lens-url.interface';
+export * from './org-lens-employee-view-register.interface';
 export * from './org-lens-view-mode.interface';
 
 // Persona detection interfaces
@@ -320,6 +321,7 @@ export * from './org-people-committee-members.internal.interface';
 
 // Org People — Trainees tab (LFXV2-1876)
 export * from './org-people-trainees.interface';
+export * from './org-people-trainees.internal.interface';
 
 // Org People — Event Attendees tab (LFXV2-1875)
 export * from './org-people-event-attendees.interface';

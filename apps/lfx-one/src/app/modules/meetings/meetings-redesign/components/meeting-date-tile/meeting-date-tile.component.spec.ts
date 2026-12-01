@@ -51,8 +51,13 @@ describe('MeetingDateTileComponent', () => {
   });
 
   it('stacks Restricted over Private as two 8px dots with no icons', async () => {
-    const restricted: MeetingVisibilityInfo = { kind: MeetingVisibilityKind.RESTRICTED, title: 'Restricted', description: null, icon: 'fa-solid fa-lock' };
-    const privateBadge: MeetingVisibilityInfo = { kind: MeetingVisibilityKind.PRIVATE, title: 'Private', description: null, icon: 'fa-solid fa-shield-halved' };
+    const restricted: MeetingVisibilityInfo = {
+      kind: MeetingVisibilityKind.RESTRICTED,
+      title: 'Restricted',
+      description: null,
+      icon: 'fa-solid fa-shield-halved',
+    };
+    const privateBadge: MeetingVisibilityInfo = { kind: MeetingVisibilityKind.PRIVATE, title: 'Private', description: null, icon: 'fa-solid fa-lock' };
     const fixture = await render({ badges: [restricted, privateBadge] });
 
     const dots = [part(fixture, 'tile-visibility-restricted'), part(fixture, 'tile-visibility-private')];

@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,13 +32,13 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-11-25
+last_updated: 2026-11-30
 intercom_collection: Company
 ---
 
 ## What is the Company lens, and what can I do in it?
 
-The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups**, **Crowdfunding Initiatives** (only for an Admin granted directly on that company) and **Crowdfunding Donations**), **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens).
+The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens).
 
 ## How do I switch to a different company?
 
@@ -76,6 +76,10 @@ The People page lists the selected company's employees and how each one takes pa
 
 Yes. The time range you pick on People or Code Contributions carries to the other page when you open it from the sidebar, and so do **Company scope** and **Team members**. Project type, the code count, the foundation, and the employee and employment choices do not carry. On People, the time range applies to **All Employees**, **Contributors**, **Event Attendees** and **Trainees**, and switching tabs keeps it. **Clear filters** on Code Contributions, **All Employees** or **Contributors** puts the time range back to **Past 2 years**, the default. See [Does the time range carry from People to Code Contributions?](../people/#does-the-time-range-carry-from-people-to-code-contributions).
 
+## What does the Code Contributions page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Code Contributions page combines the code contributions of every company in that family that you have access to. The **Repositories** tab has one row per repository and company, and the **Commits** tab one row per commit and company, each with a **Company** column. When you count commits, a commit credited to more than one company is counted once in the totals, while repositories and projects count for each company. Under the **Insights company** setting of **Company scope**, each company counts only its own LFX Insights page, and a company with no LFX Insights page counts all its related companies. A **Company** filter narrows the page to one company. See [What does the Code Contributions page show for a company family?](../code-contributions/#what-does-the-code-contributions-page-show-for-a-company-family).
+
 ## What does the Events page show?
 
 The Events page in the Company lens lists the foundation events where the selected company has registrants, a submitted speaker or a sponsorship, on an **Upcoming** tab and a **Past** tab. Three tiles count **Upcoming Events**, **Past Events** and **Total Events**. By default the page counts everyone who registered or attended (**All**), credits people by **Employee match** (a company email address on record, or an LF account that matches someone on the company roster), and on the **Past** tab covers the last 2 years. **Show** set to **All foundation events** also lists events with no activity from the company. Select an attendee or speaker count to open the people behind it. The page is under **Company Engagement** in the Company lens sidebar. See [Events page](../company-events/#events-page).
@@ -104,9 +108,9 @@ The Groups page lists the working groups, committees and other groups across Lin
 
 The Company Profile page shows the selected company's logo, name, description, website, number of employees, industry, sector, and its **Primary Address** and **Billing Address**. Anyone who can open the company in the Company lens can see it, except a CLA Manager or initial CLA Manager designee with no other role on it. Only someone who can edit the company, such as a **Company Admin Editor**, sees **Edit Profile**. In the edit form you can change the website, number of employees, Crunchbase profile, industry, technology sector and description, then select **Save Changes**. A new logo must be an SVG (Scalable Vector Graphics) image file of 2MB or less, and it saves as soon as it uploads, separately from **Save Changes**. The company name and the addresses cannot be changed on this page. Changes save to the company's record, so everyone who can open the company sees them. See [Who can edit the company profile?](../company-profile/#who-can-edit-the-company-profile).
 
-## Why don't I see Crowdfunding Initiatives in the Company lens?
+## Why don't I see the Initiatives tab on the Crowdfunding page in the Company lens?
 
-You see **Crowdfunding Initiatives** in the Company lens only if you are an Admin granted directly on that company. It appears in the sidebar, under **Company Engagement** below **Groups**, only for an **Admin** (Company Admin – Editor) added on the company's own **Company Lens Access** tab. A **Viewer** role does not show it, and neither does Admin access to a parent or other related company. To get it, ask one of the company's Admins to make you an Admin. See [Lens-scoped Initiatives](../../crowdfunding/lens-initiatives/#who-sees-it).
+You see the **Initiatives** tab on the **Crowdfunding** page in the Company lens only if you are an Admin granted directly on that company. **Crowdfunding** is in the sidebar, under **Company Engagement** below **Groups**, and the **Initiatives** tab shows only for an **Admin** (Company Admin – Editor) added on the company's own **Company Lens Access** tab. A **Viewer** role does not show it, and neither does Admin access to a parent or other related company. To get it, ask one of the company's Admins to make you an Admin. See [Lens-scoped Initiatives](../../crowdfunding/lens-initiatives/#who-sees-it).
 
 ## Why can't I edit this corporate CLA?
 

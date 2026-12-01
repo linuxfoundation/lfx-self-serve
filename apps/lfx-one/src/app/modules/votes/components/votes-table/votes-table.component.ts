@@ -19,8 +19,14 @@ import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { PollStatus, VOTE_LABEL, VoteResponseStatus } from '@lfx-one/shared';
-import { VOTE_CANCEL_CONFIRMATION, VOTE_CLOSE_CONFIRMATION, VOTE_DELETE_ENDED, VOTE_DELETE_ENDED_MESSAGE } from '@lfx-one/shared/constants';
-import { VoteRowParticipationState } from '@lfx-one/shared/enums';
+import {
+  VOTE_CANCEL_CONFIRMATION,
+  VOTE_CLOSE_CONFIRMATION,
+  VOTE_DELETE_ENDED,
+  VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_POLL_TYPE_FILTER_OPTIONS,
+} from '@lfx-one/shared/constants';
+import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
 import {
   FilterPillOption,
   GroupLinkState,
@@ -44,6 +50,7 @@ import {
   isMailtoSafeEmail,
   isVoteEndedEarly,
   matchesMyVotesQuickFilter,
+  matchesVotePollTypeFilter,
   toAbsoluteUrl,
   votePermalinkPath,
   votePresenterPath,
@@ -120,6 +127,8 @@ export class VotesTableComponent {
   protected readonly PollStatus = PollStatus;
   protected readonly VoteResponseStatus = VoteResponseStatus;
   protected readonly VoteRowParticipationState = VoteRowParticipationState;
+  // Every recognized method, not only those offered for new votes (#6361).
+  protected readonly pollTypeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
 
   // === Inputs ===
   public readonly votes = input.required<Vote[]>();
@@ -152,8 +161,8 @@ export class VotesTableComponent {
   public readonly quickFilter = input<MyVotesQuickFilter | null>(null);
   public readonly quickFilterNowMs = input<number>(0);
   public readonly scopeActive = input<boolean>(false);
-  // Opt-in status-tab counts (#3687): when on, a tab label carries its count only when it is 1 or more.
-  // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain label (#3936).
+  // Opt-in status-tab counts (#3687): when on, a tab shows a count badge only when the count is 1 or more.
+  // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain tab (#3936).
   public readonly showStatusCounts = input<boolean>(false);
   public readonly statusCounts = input<VoteStatusCounts | null>(null);
 
@@ -181,6 +190,7 @@ export class VotesTableComponent {
   public searchForm = new FormGroup({
     search: new FormControl<string>(''),
     group: new FormControl<string | null>(null),
+    pollType: new FormControl<PollType | null>(null),
     foundationFilter: new FormControl<string | null>(null),
     projectFilter: new FormControl<string | null>(null),
   });
@@ -193,7 +203,7 @@ export class VotesTableComponent {
   protected readonly rowActionMenuItems = signal<MenuItem[]>([]);
   protected readonly rowActionMenuVoteUid = signal<string | null>(null);
   protected readonly rowActionMenuOpen = signal(false);
-  private readonly filterState = signal<VoteFilterState>({ search: '', status: null, group: null });
+  private readonly filterState = signal<VoteFilterState>({ search: '', status: null, group: null, pollType: null });
   private readonly isResolvingMailingList = signal(false);
   /** Session-owned sends drive row progress, including when a manager returns after navigation (#4830, #4831). */
   protected readonly sendingSummaryUids = computed<ReadonlySet<string>>(
@@ -233,12 +243,12 @@ export class VotesTableComponent {
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
     const f = this.filterState();
-    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!this.quickFilter() || this.scopeActive();
+    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   // Filters beyond the status tab. When any applies, an empty result can't claim the status itself has no votes.
   protected readonly hasAdditionalFilters = computed(() => {
     const f = this.filterState();
-    return !!f.search || !!f.group || !!this.quickFilter() || this.scopeActive();
+    return !!f.search || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   protected readonly emptyStateCopy: Signal<{ title: string; subtitle: string }> = this.initEmptyStateCopy();
 
@@ -464,7 +474,7 @@ export class VotesTableComponent {
   }
 
   protected resetFilters(): void {
-    this.searchForm.reset({ search: '', group: null, foundationFilter: null, projectFilter: null });
+    this.searchForm.reset({ search: '', group: null, pollType: null, foundationFilter: null, projectFilter: null });
     this.statusTab.set('all');
     this.foundationFilterChange.emit(null);
     this.projectFilterChange.emit(null);
@@ -625,7 +635,11 @@ export class VotesTableComponent {
       if (!counts) return base;
       return base.map((option) => {
         const count = counts[option.id as keyof VoteStatusCounts];
-        return count > 0 ? { ...option, label: `${option.label} (${count})` } : option;
+        if (count > 0) {
+          const noun = count === 1 ? 'vote' : 'votes';
+          return { ...option, count, ariaLabel: `${option.label}, ${count} ${noun}` };
+        }
+        return option;
       });
     });
   }
@@ -645,9 +659,10 @@ export class VotesTableComponent {
           search: (formValue.search ?? '').trim(),
           status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
           group: formValue.group ?? null,
+          pollType: formValue.pollType ?? null,
         })),
         // Padding-only search edits now map to the same filters; don't re-emit them and reset the parent's pagination.
-        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group),
+        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group && a.pollType === b.pollType),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((filters) => {
@@ -705,6 +720,11 @@ export class VotesTableComponent {
 
       if (filters.group) {
         filtered = filtered.filter((v) => v.committee_name === filters.group);
+      }
+
+      if (filters.pollType) {
+        const pollType = filters.pollType;
+        filtered = filtered.filter((v) => matchesVotePollTypeFilter(v, pollType));
       }
 
       const quickFilter = this.quickFilter();

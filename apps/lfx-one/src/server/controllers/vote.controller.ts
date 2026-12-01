@@ -14,6 +14,7 @@ import {
   UpdateVoteRequest,
 } from '@lfx-one/shared/interfaces';
 import { VOTE_COMMENT_PROMPT_MAX_COUNT, VOTE_COMMENT_PROMPT_MAX_LENGTH, VOTE_CREATE_COMPLETED_AT_HEADER } from '@lfx-one/shared/constants';
+import { PollType } from '@lfx-one/shared/enums';
 import { codePointLength } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -74,14 +75,14 @@ export class VoteController {
     }
   }
 
-  /** GET /votes/status-counts — per-status tab totals; only project parent, name search and committee name affect them. */
+  /** GET /votes/status-counts — per-status tab totals; only project parent, name search, committee name and Voting Type affect them. */
   public async getVoteStatusCounts(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_vote_status_counts');
     try {
       const context = { operation: 'get_vote_status_counts', service: 'vote_controller' };
-      const unsupported = Object.keys(req.query).find((key) => key !== 'parent' && key !== 'name' && key !== 'group');
+      const unsupported = Object.keys(req.query).find((key) => key !== 'parent' && key !== 'name' && key !== 'group' && key !== 'poll_type');
       if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported status-counts parameter', context);
-      const { parent, name, group } = req.query;
+      const { parent, name, group, poll_type: pollType } = req.query;
       if (typeof parent !== 'string' || !/^project:[^\s:]+$/.test(parent)) {
         throw ServiceValidationError.forField('parent', 'Expected one nonempty project:<uid> parent', context);
       }
@@ -91,7 +92,10 @@ export class VoteController {
       if (group !== undefined && (typeof group !== 'string' || !group.trim())) {
         throw ServiceValidationError.forField('group', 'Expected one nonempty group name', context);
       }
-      const counts = await this.voteService.getVoteStatusCounts(req, parent, name?.trim(), group?.trim());
+      if (pollType !== undefined && (typeof pollType !== 'string' || !(Object.values(PollType) as string[]).includes(pollType))) {
+        throw ServiceValidationError.forField('poll_type', 'Expected one known voting type', context);
+      }
+      const counts = await this.voteService.getVoteStatusCounts(req, parent, name?.trim(), group?.trim(), pollType as PollType | undefined);
       logger.success(req, 'get_vote_status_counts', startTime, { ...counts });
       res.json(counts);
     } catch (error) {

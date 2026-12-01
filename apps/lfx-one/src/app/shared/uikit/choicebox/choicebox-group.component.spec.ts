@@ -39,9 +39,19 @@ class FormHostComponent {
   public readonly targets = new FormControl<string[]>([]);
 }
 
+@Component({
+  selector: 'lfx-ui-test-icon-host',
+  imports: [UiChoiceboxGroupComponent, UiChoiceboxComponent],
+  template:
+    '<lfx-ui-choicebox-group label="Visibility" [(value)]="value"><lfx-ui-choicebox value="public" label="Public" icon="fa-light fa-globe" checkedIcon="fa-solid fa-globe" iconTone="success" controlPosition="end" /><lfx-ui-choicebox value="private" label="Private" /></lfx-ui-choicebox-group>',
+})
+class IconHostComponent {
+  public readonly value = signal<string | null>(null);
+}
+
 describe('UiChoiceboxGroupComponent and UiChoiceboxComponent', () => {
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [ModelHostComponent, FormHostComponent] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ModelHostComponent, FormHostComponent, IconHostComponent] }).compileComponents();
   });
 
   describe('with [(value)] and [(values)]', () => {
@@ -276,6 +286,43 @@ describe('UiChoiceboxGroupComponent and UiChoiceboxComponent', () => {
 
     it('keeps two radio groups independent', () => {
       expect(groupInputs(0)[0].name).not.toBe(groupInputs(2)[0].name);
+    });
+  });
+
+  describe('with an icon chip and the control at the end', () => {
+    let fixture: ReturnType<typeof TestBed.createComponent<IconHostComponent>>;
+    let host: HTMLElement;
+    const tile = (index: number): HTMLElement => host.querySelectorAll<HTMLElement>('[data-testid="ui-choicebox-label"]')[index];
+
+    beforeEach(async () => {
+      fixture = TestBed.createComponent(IconHostComponent);
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+    });
+
+    it('shows a neutral chip with the rest icon before the title, and the radio last', () => {
+      const chip = tile(0).querySelector('[data-testid="ui-choicebox-icon"]') as HTMLElement;
+      expect(chip.className).toContain('bg-ui-neutral-100');
+      expect(chip.querySelector('i')?.classList.contains('fa-light')).toBe(true);
+      expect(tile(0).lastElementChild?.querySelector('[data-testid="ui-choicebox-input"]')).not.toBeNull();
+      expect(tile(0).className).toContain('items-center');
+      // Fills its grid cell, so tiles in one row share the tallest one's height.
+      expect(tile(0).classList).toContain('h-full');
+    });
+
+    it('fills the chip with its tone and swaps the icon once chosen', async () => {
+      (tile(0).querySelector('[data-testid="ui-choicebox-input"]') as HTMLInputElement).click();
+      await fixture.whenStable();
+
+      const chip = tile(0).querySelector('[data-testid="ui-choicebox-icon"]') as HTMLElement;
+      expect(fixture.componentInstance.value()).toBe('public');
+      expect(chip.className).toContain('bg-ui-success-500');
+      expect(chip.querySelector('i')?.classList.contains('fa-solid')).toBe(true);
+    });
+
+    it('keeps a tile without an icon chip-free, with the control first', () => {
+      expect(tile(1).querySelector('[data-testid="ui-choicebox-icon"]')).toBeNull();
+      expect(tile(1).firstElementChild?.querySelector('[data-testid="ui-choicebox-input"]')).not.toBeNull();
     });
   });
 });

@@ -18,6 +18,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-team-members.utils')),
   ...(await import('../../../../../packages/shared/src/utils/github-url.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
 }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }) } }));
 vi.mock('./valkey.service', () => ({ withOrgCache }));
@@ -102,6 +103,31 @@ describe('OrgContributionsService — GitHub username search', () => {
     }
     expect(binds.filter((value) => value === '%example-gh-user%')).toHaveLength(4);
     expect(response.commits[0]).toMatchObject({ committerName: 'Mary Somerville', username: 'example-gh-user' });
+  });
+});
+
+describe('OrgContributionsService — all employee view (epic #5845)', () => {
+  it.each(['commits', 'code'] as const)(
+    'never reads the commits feed or the employee options, and keeps them out of the cache key, with metric=%s',
+    async (metric) => {
+      const response = await service.getContributions(ACCOUNT, query({ metric }), true);
+
+      expect(calls().some((call) => call.sql.includes('commit_message,'))).toBe(false);
+      expect(calls().some((call) => call.sql.includes('ANY_VALUE(member_display_name)'))).toBe(false);
+      expect(() => kpiCall()).not.toThrow();
+      expect(() => repoCall()).not.toThrow();
+      expect(response.commits).toEqual([]);
+      expect(response.employeeOptions).toEqual([]);
+      expect(withOrgCache.mock.calls[0][1]).toContain(':ev:');
+    }
+  );
+
+  it('still reads the feed and employee options in the full view', async () => {
+    await service.getContributions(ACCOUNT, query());
+
+    expect(() => feedCall()).not.toThrow();
+    expect(() => employeeOptionCall()).not.toThrow();
+    expect(withOrgCache.mock.calls[0][1]).not.toContain(':ev:');
   });
 });
 
@@ -260,8 +286,28 @@ describe('OrgContributionsService — binds', () => {
       expect(call.sql).not.toContain(COMMITS_TABLE);
     }
     expect(kpiCall().binds).toEqual([ACCOUNT, 'cncf', 'cncf', 'm-1', '%api%']);
-    // The lifetime first-activity CTE takes its own account bind.
-    expect(repoCall().binds).toEqual([ACCOUNT, ACCOUNT, 'cncf', 'cncf', 'm-1', '%api%']);
+    // The lifetime first contribution is the warehouse's column, so the account is bound once.
+    expect(repoCall().binds).toEqual([ACCOUNT, 'cncf', 'cncf', 'm-1', '%api%']);
+  });
+
+  it('counts projects by the warehouse project key and reads the first contribution from its lifetime column, on code activity', async () => {
+    await service.getContributions(ACCOUNT, query({ metric: 'code' }));
+
+    expect(kpiCall().sql).toContain('COUNT(DISTINCT project_key) AS projects');
+    expect(kpiCall().sql).not.toContain('COALESCE(project_id');
+    expect(repoCall().sql).toContain('org_repo_first_non_team_code_contribution_date AS first_commit_ts');
+    expect(repoCall().sql).not.toContain('MIN(activity_date)');
+
+    execute.mockClear();
+    await service.getContributions(ACCOUNT, query({ metric: 'code', teamMembers: 'include' }));
+    expect(repoCall().sql).toContain('org_repo_first_code_contribution_date AS first_commit_ts');
+  });
+
+  it('counts projects by the warehouse project key on commits too', async () => {
+    await service.getContributions(ACCOUNT, query({ metric: 'commits' }));
+
+    expect(kpiCall().sql).toContain('COUNT(DISTINCT project_key) AS projects');
+    expect(kpiCall().sql).not.toContain('COALESCE(project_id');
   });
 });
 
@@ -280,10 +326,9 @@ describe('OrgContributionsService — exact project and foundation filters', () 
   );
 
   it.each([
-    // The code metric's lifetime first-activity CTE takes its own account bind; the commits metric reads lf-dbt's
-    // lifetime first commit column, so it binds the account once.
+    // Both metrics read lf-dbt's lifetime first commit or contribution column, so each binds the account once.
     ['commits', [ACCOUNT]],
-    ['code', [ACCOUNT, ACCOUNT]],
+    ['code', [ACCOUNT]],
   ] as const)(
     'adds foundation_id = ? to every data read and the employee options, bound before the project, employee and search binds (metric=%s)',
     async (metric, repoAccountBinds) => {
@@ -409,7 +454,7 @@ describe('OrgContributionsService — team members', () => {
     await service.getContributions(ACCOUNT, query({ metric: 'commits', projectScope: 'lf', commitScope: 'merged' }));
 
     const { sql, binds } = repoCall();
-    expect(sql).toContain('MIN(ORG_REPO_FIRST_NON_TEAM_COMMIT_TS) AS first_commit_ts');
+    expect(sql).toContain('ORG_REPO_FIRST_NON_TEAM_COMMIT_TS AS first_commit_ts');
     expect(sql).not.toContain('org_repo_first_commit_ts');
     expect(sql).not.toContain('repo_first');
     expect(binds[0]).toBe(ACCOUNT);
@@ -419,7 +464,7 @@ describe('OrgContributionsService — team members', () => {
   it("keeps the warehouse's lifetime first commit under include", async () => {
     await service.getContributions(ACCOUNT, query({ metric: 'commits', teamMembers: 'include' }));
 
-    expect(repoCall().sql).toContain('MIN(org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoCall().sql).toContain('org_repo_first_commit_ts AS first_commit_ts');
     expect(repoCall().sql).not.toContain('FIRST_NON_TEAM');
   });
 
@@ -440,7 +485,7 @@ describe('OrgContributionsService — team members', () => {
     // Only the First Commit falls back: team members stay out of the counts, so the counts note stays off.
     expect(response.teamMembersUnavailable).toBeUndefined();
     const repoReads = execute.mock.calls.filter(([sql]) => String(sql).includes('first_commit_ts'));
-    expect(repoReads.at(-1)?.[0]).toContain('MIN(org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoReads.at(-1)?.[0]).toContain('org_repo_first_commit_ts AS first_commit_ts');
     expect(repoReads.at(-1)?.[0]).toContain('NOT COALESCE(is_cdp_team_member, FALSE)');
     // The payload the service built is flagged, so `storable` keeps it out of the cache.
     const raw = await (withOrgCache.mock.results[0].value as Promise<{ firstCommitUnavailable?: true }>);
@@ -565,11 +610,22 @@ describe('OrgContributionsService — organization scope', () => {
     grantInsights();
 
     await service.getContributions(ACCOUNT, query({ metric: 'commits', orgScope: 'insights' }));
-    expect(repoCall().sql).toContain('MIN(INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS) AS first_commit_ts');
+    expect(repoCall().sql).toContain('INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS AS first_commit_ts');
 
     execute.mockClear();
     await service.getContributions(ACCOUNT, query({ metric: 'commits', teamMembers: 'include', orgScope: 'insights' }));
-    expect(repoCall().sql).toContain('MIN(insights_org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoCall().sql).toContain('insights_org_repo_first_commit_ts AS first_commit_ts');
+  });
+
+  it("reads the first contribution's insights_ twin under insights, with and without team members", async () => {
+    grantInsights();
+
+    await service.getContributions(ACCOUNT, query({ metric: 'code', orgScope: 'insights' }));
+    expect(repoCall().sql).toContain('insights_org_repo_first_non_team_code_contribution_date AS first_commit_ts');
+
+    execute.mockClear();
+    await service.getContributions(ACCOUNT, query({ metric: 'code', teamMembers: 'include', orgScope: 'insights' }));
+    expect(repoCall().sql).toContain('insights_org_repo_first_code_contribution_date AS first_commit_ts');
   });
 
   it('falls back to the inclusive insights_ first commit while the Insights non-team twin is not built yet', async () => {
@@ -585,7 +641,7 @@ describe('OrgContributionsService — organization scope', () => {
     await service.getContributions(ACCOUNT, query({ metric: 'commits', orgScope: 'insights' }));
 
     const repoReads = execute.mock.calls.filter(([sql]) => String(sql).includes('first_commit_ts'));
-    expect(repoReads.at(-1)?.[0]).toContain('MIN(insights_org_repo_first_commit_ts) AS first_commit_ts');
+    expect(repoReads.at(-1)?.[0]).toContain('insights_org_repo_first_commit_ts AS first_commit_ts');
   });
 
   it('sums and gates on the Insights-scoped code activities under insights; the feed keeps Insights-scoped commits', async () => {
@@ -593,16 +649,15 @@ describe('OrgContributionsService — organization scope', () => {
 
     await service.getContributions(ACCOUNT, query({ metric: 'code', orgScope: 'insights' }));
 
-    expect(kpiCall().sql).toContain('COALESCE(SUM(insights_code_activities), 0) AS COMMITS');
-    for (const call of [repoCall(), projectOptionCall(), employeeOptionCall()]) {
-      expect(call.sql).toContain('SUM(insights_code_activities) AS commits');
+    // Each read takes the Insights-scoped count under the all-organizations name, then sums that.
+    for (const call of [kpiCall(), repoCall(), projectOptionCall(), employeeOptionCall()]) {
+      expect(call.sql).toContain('insights_code_activities AS code_activities');
+      expect(call.sql).not.toMatch(/[^_]code_activities AS code_activities/);
     }
+    expect(kpiCall().sql).toContain('COALESCE(SUM(code_activities), 0) FROM served) AS COMMITS');
     for (const call of [kpiCall(), repoCall(), foundationOptionCall(), projectOptionCall(), employeeOptionCall()]) {
       expect(call.sql).toContain('AND insights_code_activities > 0');
-      expect(call.sql).not.toMatch(/SUM\(code_activities\)/);
     }
-    // The lifetime first-activity CTE counts only Insights-scoped repositories too.
-    expect(repoCall().sql.match(/AND insights_code_activities > 0/g)?.length).toBeGreaterThanOrEqual(2);
     expect(feedCall().sql).toContain('AND COALESCE(is_insights_scope, FALSE)');
     for (const { binds, sql } of calls()) {
       expect(binds).toHaveLength((sql.match(/\?/g) ?? []).length);
@@ -618,5 +673,176 @@ describe('OrgContributionsService — organization scope', () => {
 
     expect(insights).toMatch(/^contributions:v5:[0-9a-f]{64}$/);
     expect(insights).not.toBe(all);
+  });
+});
+
+// lfx-self-serve#6367
+describe('OrgContributionsService — family roll-up reads', () => {
+  const ROLL_UP_KEY = 'family-001410000000000TOP';
+  const SIBLING = '001410000000000SIB';
+  const OTHER = '001410000000000OTH';
+  const req = {} as Parameters<OrgContributionsService['getFamilyContributions']>[0];
+  const NAMES: Record<string, string> = { [ACCOUNT]: 'Acme', [SIBLING]: 'Acme Labs', [OTHER]: 'Acme Systems' };
+  const familyOf = (accounts: string[], company?: string) =>
+    service.familyScope(
+      {
+        rollUpKey: ROLL_UP_KEY,
+        rootUid: '001410000000000TOP',
+        members: accounts.map((accountId) => ({ uid: accountId, accountId, name: NAMES[accountId], logoUrl: null })),
+        complete: false,
+        excludedCount: 2,
+      },
+      company
+    );
+  const contributionsKeys = () =>
+    withOrgCache.mock.calls.filter(([, key]) => (key as string).startsWith('contributions')).map(([org, key]) => [org as string, key as string]);
+  /** Accounts with an Insights organization, as their account context rows answer the family scope read. */
+  const withInsightsOrgs = (...accounts: string[]) =>
+    execute.mockImplementation(async (sql: string) =>
+      sql.includes('ORG_LENS_ACCOUNT_CONTEXT')
+        ? {
+            rows: accounts.map((accountId) => ({
+              ACCOUNT_ID: accountId,
+              CDEV_ORG_ID: `cdev-${accountId}`,
+              CDEV_ORG_NAME: 'Insights org',
+              RELATED_ORG_COUNT: 2,
+              HAS_INSIGHTS_ORG: true,
+            })),
+          }
+        : { rows: [] }
+    );
+
+  it('keys an entry by the roll-up and the exact account set it counts, so callers who read different organizations never share one', async () => {
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query());
+    await service.getFamilyContributions(req, familyOf([SIBLING, ACCOUNT]), query());
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING, OTHER]), query());
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING], SIBLING), query());
+
+    const [first, reordered, wider, narrowed] = contributionsKeys();
+    expect(first[0]).toBe(ROLL_UP_KEY);
+    expect(first[1]).toMatch(/^contributions-family:v1:[0-9a-f]{64}:family:[0-9a-f]{64}:insights:[0-9a-f]{64}$/);
+    expect(reordered).toEqual(first);
+    expect(wider[1]).not.toBe(first[1]);
+    expect(narrowed[1]).not.toBe(first[1]);
+  });
+
+  it('keys an insights entry apart when a company gains or loses its Insights organization', async () => {
+    withInsightsOrgs(ACCOUNT);
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ orgScope: 'insights' }));
+    withInsightsOrgs(ACCOUNT, SIBLING);
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ orgScope: 'insights' }));
+
+    const [before, after] = contributionsKeys();
+    expect(after[1]).not.toBe(before[1]);
+  });
+
+  it.each([
+    ['all-organizations', /(?<!INSIGHTS_)ORG_REPO_FIRST_NON_TEAM_COMMIT_TS/, 'ORG_REPO_FIRST_NON_TEAM_COMMIT_TS'],
+    ['Insights', /INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS/, 'INSIGHTS_ORG_REPO_FIRST_NON_TEAM_COMMIT_TS'],
+  ])('falls back to the inclusive first commit when a mixed-scope family meets a missing %s non-team column', async (_name, column, identifier) => {
+    const missing = Object.assign(new Error(`SQL compilation error:\ninvalid identifier '${identifier}'`), { code: '000904' });
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_LENS_ACCOUNT_CONTEXT')) {
+        return { rows: [{ ACCOUNT_ID: ACCOUNT, CDEV_ORG_ID: `cdev-${ACCOUNT}`, CDEV_ORG_NAME: 'Insights org', RELATED_ORG_COUNT: 2, HAS_INSIGHTS_ORG: true }] };
+      }
+      if (column.test(sql)) throw missing;
+      return { rows: [] };
+    });
+
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'commits', orgScope: 'insights' }));
+
+    const repoReads = execute.mock.calls.filter(([sql]) => String(sql).includes('first_commit_ts'));
+    expect(repoReads.at(-1)?.[0]).toContain('insights_org_repo_first_commit_ts AS first_commit_ts');
+    expect(repoReads.at(-1)?.[0]).not.toContain('NON_TEAM');
+  });
+
+  it('binds every served account, and leaves the single-organization key and binds as they were', async () => {
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'commits' }));
+    expect(kpiCall().sql).toContain('account_id IN (?, ?)');
+    expect(kpiCall().binds).toEqual([ACCOUNT, SIBLING]);
+
+    execute.mockClear();
+    withOrgCache.mockClear();
+    await service.getContributions(ACCOUNT, query({ metric: 'commits' }));
+    expect(contributionsKeys()).toEqual([[ACCOUNT, expect.stringMatching(/^contributions:v5:[0-9a-f]{64}$/)]]);
+    expect(kpiCall().sql).toContain('account_id = ?');
+    expect(kpiCall().binds).toEqual([ACCOUNT]);
+  });
+
+  it('serves each company under its own organization scope: insights where it has an Insights organization, all where it has none', async () => {
+    withInsightsOrgs(ACCOUNT);
+
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'code', orgScope: 'insights' }));
+
+    const { sql, binds } = kpiCall();
+    const [insightsBranch, allBranch] = sql.split('UNION ALL');
+    expect(insightsBranch).toContain('insights_code_activities AS code_activities');
+    expect(insightsBranch).toContain('AND insights_code_activities > 0');
+    expect(insightsBranch).toContain('account_id = ?');
+    expect(allBranch).toContain(' code_activities AS code_activities');
+    expect(allBranch).not.toContain('insights_');
+    expect(binds).toEqual([ACCOUNT, SIBLING]);
+
+    execute.mockClear();
+    await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ metric: 'code', orgScope: 'all' }));
+    expect(kpiCall().sql).not.toContain('UNION ALL');
+    expect(kpiCall().sql).not.toContain('insights_');
+  });
+
+  it('carries each row organization, the family organizations and its coverage', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('repository_path,'))
+        return { rows: [{ ACCOUNT_ID: SIBLING, REPOSITORY_URL: 'https://github.com/o/r', REPOSITORY_PATH: 'o/r', TOTAL_RECORDS: 1 }] };
+      if (sql.includes('commit_message,')) return { rows: [{ ACCOUNT_ID: ACCOUNT, COMMIT_ID: 'c1', TOTAL_RECORDS: 1 }] };
+      return { rows: [] };
+    });
+
+    const repositories = await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query());
+    const commits = await service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query({ view: 'commits' }));
+
+    expect(repositories.accountId).toBe(ROLL_UP_KEY);
+    expect(repositories.repositories[0].organization).toEqual({ accountId: SIBLING, name: NAMES[SIBLING] });
+    expect(commits.commits[0].organization).toEqual({ accountId: ACCOUNT, name: NAMES[ACCOUNT] });
+    expect(repositories.organizations?.map((organization) => organization.accountId)).toEqual([ACCOUNT, SIBLING]);
+    expect(repositories.rollUp).toEqual({ complete: false, excludedCount: 2 });
+
+    const single = await service.getContributions(ACCOUNT, query());
+    expect(single.repositories[0]).not.toHaveProperty('organization');
+    expect(single).not.toHaveProperty('rollUp');
+  });
+
+  it('orders by company position under the Company sort, binding the accounts in company-name order', async () => {
+    await service.getFamilyContributions(req, familyOf([SIBLING, ACCOUNT]), query({ sort: 'company', dir: 1, commitSort: 'company' }));
+
+    expect(repoCall().sql).toContain('ORDER BY CASE account_id WHEN ? THEN 0 WHEN ? THEN 1 END ASC, repository_url ASC, account_id ASC');
+    expect(feedCall().sql).toContain('ORDER BY CASE account_id WHEN ? THEN 0 WHEN ? THEN 1 END DESC, commit_id ASC, account_id ASC');
+    for (const { sql, binds } of [repoCall(), feedCall()]) {
+      expect(binds).toHaveLength((sql.match(/\?/g) ?? []).length);
+      expect(binds.slice(-2)).toEqual([ACCOUNT, SIBLING]);
+    }
+  });
+
+  it('reports the family organization scope: any Insights organization, the companies with none, and the related organizations added up', async () => {
+    withInsightsOrgs(SIBLING);
+
+    const scope = await service.getFamilyOrgScope(req, familyOf([ACCOUNT, SIBLING]));
+    expect(scope).toEqual({
+      accountId: ROLL_UP_KEY,
+      hasInsightsOrg: true,
+      insightsOrgId: null,
+      insightsOrgName: null,
+      relatedOrgCount: 2,
+      organizationsWithoutInsightsOrg: [{ accountId: ACCOUNT, name: NAMES[ACCOUNT] }],
+      rollUp: { complete: false, excludedCount: 2 },
+    });
+
+    const narrowed = await service.getFamilyOrgScope(req, familyOf([ACCOUNT, SIBLING], SIBLING));
+    expect(narrowed).toMatchObject({ hasInsightsOrg: true, insightsOrgId: `cdev-${SIBLING}`, organizationsWithoutInsightsOrg: [] });
+  });
+
+  it('passes a failed read on as an error', async () => {
+    execute.mockRejectedValue(new Error('Warehouse timeout'));
+
+    await expect(service.getFamilyContributions(req, familyOf([ACCOUNT, SIBLING]), query())).rejects.toThrow('Warehouse timeout');
   });
 });

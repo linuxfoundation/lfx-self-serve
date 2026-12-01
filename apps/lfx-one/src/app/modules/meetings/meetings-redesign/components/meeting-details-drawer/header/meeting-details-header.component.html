@@ -34,9 +34,10 @@
     </div>
   }
   <div class="flex flex-none items-center gap-[8px]">
+    @let copyVariant = drawer ? 'secondary' : 'tertiary';
     @if (phone()) {
       <lfx-ui-button
-        variant="secondary"
+        [variant]="copyVariant"
         icon="fa-light fa-copy"
         ariaLabel="Copy Link"
         lfxUiTooltip="Copy Link"
@@ -44,7 +45,7 @@
         (click)="copyLink()"
         data-testid="meeting-details-copy-link" />
     } @else {
-      <lfx-ui-button variant="secondary" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link">Copy Link</lfx-ui-button>
+      <lfx-ui-button [variant]="copyVariant" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link">Copy Link</lfx-ui-button>
     }
     @if (canEdit() || canSubscribe() || canCancel() || canResend() || canRemove()) {
       <lfx-ui-button

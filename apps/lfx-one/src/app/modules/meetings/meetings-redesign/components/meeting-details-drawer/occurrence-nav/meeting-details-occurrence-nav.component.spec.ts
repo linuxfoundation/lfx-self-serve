@@ -3,9 +3,12 @@
 
 import { computed, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { MeetingVisibility, RecurrenceType } from '@lfx-one/shared/enums';
 import { Meeting, MeetingHomeRow, MeetingOccurrence, PastMeeting, PastOccurrenceSummary, PublicMeetingOccurrencesResponse } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -142,6 +145,20 @@ describe('MeetingDetailsOccurrenceNavComponent', () => {
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('November 5, 2026')]);
     options()[0].click();
     expect(occurrence()?.start_time).toBe(new Date(Date.UTC(2026, 10, 5, 17)).toISOString());
+  });
+
+  it.each([
+    ['the drawer', true, 380],
+    ['the meeting page', false, 340],
+  ])('centres the menu under its trigger in %s, %ipx wide', async (_, inDrawer, width) => {
+    if (inDrawer) TestBed.configureTestingModule({ providers: [{ provide: UiDrawerContext, useValue: new UiDrawerContext() }] });
+    const fixture = await render();
+    const trigger = fixture.debugElement
+      .queryAll(By.directive(UiButtonComponent))
+      .find((button) => button.attributes['data-testid'] === 'meeting-details-occurrence-menu-button')?.componentInstance as UiButtonComponent;
+
+    expect(trigger.popoverAlign()).toBe('center');
+    expect(trigger.popoverWidth()).toBe(width);
   });
 
   it('stays hidden for a one-time meeting with a single date', async () => {

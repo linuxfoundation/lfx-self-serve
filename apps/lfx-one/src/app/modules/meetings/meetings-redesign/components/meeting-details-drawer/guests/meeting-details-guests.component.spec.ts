@@ -399,6 +399,18 @@ describe('MeetingDetailsGuestsComponent', () => {
     expect(all('meeting-details-guests-row')).toHaveLength(3);
   });
 
+  it('clears the search from the round clear button', async () => {
+    await render();
+    const search = (fixture.componentInstance as unknown as { query: WritableSignal<string> }).query;
+    search.set('ana');
+    await fixture.whenStable();
+
+    (query('ui-search-input-clear') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(search()).toBe('');
+    expect(query('ui-search-input-clear')).toBeNull();
+  });
+
   it('shows the toolbar fade only while the toolbar is stuck', async () => {
     let notify: IntersectionObserverCallback = () => undefined;
     const observe = vi.fn();
@@ -455,6 +467,17 @@ describe('MeetingDetailsGuestsComponent', () => {
 
     expect(meetingService['getMyMeetingRegistrants']).toHaveBeenCalledTimes(1);
     expect(query('meeting-details-guests-loading')).toBeNull();
+  });
+
+  it('rebuilds the rows when the fresh detail names a different owner', async () => {
+    current.set(meeting({ organizers: [] }));
+    await render();
+    const roles = (): string[] => all('meeting-details-guests-role').map((badge) => badge.textContent?.trim() ?? '');
+    expect(roles()).toEqual(['Host']);
+
+    current.set(meeting({ organizers: [], owner: { username: 'ada', email: 'org@acme.example', name: 'Ada Lane' } }));
+    await fixture.whenStable();
+    expect(roles()).toEqual(['Organizer']);
   });
 
   it('shows the empty state when nobody is invited', async () => {
