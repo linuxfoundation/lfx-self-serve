@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Location } from '@angular/common';
@@ -1016,6 +1016,22 @@ describe('MeetingsRedesignComponent', () => {
       expect(document.activeElement).toBe(searchInput(fixture));
     });
 
+    it('holds the opening animation at its start until the field is painted', async () => {
+      const fixture = await attached();
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+      await openSearch(fixture);
+
+      expect(query(fixture, 'meetings-redesign-search')?.classList).toContain('is-held');
+      // Two frames: the one that paints the field, then the one after it.
+      frames.splice(0).forEach((frame) => frame(0));
+      frames.splice(0).forEach((frame) => frame(0));
+      await fixture.whenStable();
+      expect(query(fixture, 'meetings-redesign-search')?.classList).not.toContain('is-held');
+      expect(query(fixture, 'meetings-redesign-search')?.classList).toContain('is-opening');
+      raf.mockRestore();
+    });
+
     it('sends the text to the store and stays open on blur while it has text', async () => {
       const fixture = await attached();
       await typeSearch(fixture, 'board');
@@ -1243,10 +1259,12 @@ describe('MeetingsRedesignComponent', () => {
   describe('project lens', () => {
     let projectUpcoming$: Subject<Meeting[]>;
     let canWriteMeetings: ReturnType<typeof signal<boolean>>;
+    let accessFor: ReturnType<typeof signal<string>>;
 
     beforeEach(() => {
       projectUpcoming$ = new Subject<Meeting[]>();
       canWriteMeetings = signal(true);
+      accessFor = signal('project-1');
       routeData = { lens: 'project' };
       TestBed.overrideProvider(ProjectContextService, {
         useValue: {
@@ -1254,6 +1272,7 @@ describe('MeetingsRedesignComponent', () => {
           activeContextUid: signal('project-1'),
           isFoundationContext: signal(false),
           canWriteMeetings,
+          meetingWriteAccess: computed(() => ({ contextUid: accessFor(), canWrite: canWriteMeetings() })),
         },
       });
       TestBed.overrideProvider(MeetingService, {
@@ -1291,6 +1310,17 @@ describe('MeetingsRedesignComponent', () => {
       canWriteMeetings.set(false);
       fixture.detectChanges();
       expect(query(fixture, 'meetings-home-create')).toBeNull();
+    });
+
+    it('hides Create Meeting while the access shown is still for the previous project', async () => {
+      accessFor.set('project-0');
+      const fixture = render();
+      await fixture.whenStable();
+      expect(query(fixture, 'meetings-home-create')).toBeNull();
+
+      accessFor.set('project-1');
+      fixture.detectChanges();
+      expect(query(fixture, 'meetings-home-create')).not.toBeNull();
     });
 
     it('collapses the search into a button and sends its text to the server search for past meetings', async () => {
@@ -1456,7 +1486,13 @@ describe('MeetingsRedesignComponent', () => {
       pastPage$ = new Subject();
       routeData = { lens: 'project' };
       TestBed.overrideProvider(ProjectContextService, {
-        useValue: { activeContext: signal(null), activeContextUid: signal('project-1'), isFoundationContext: signal(false), canWriteMeetings: signal(true) },
+        useValue: {
+          activeContext: signal(null),
+          activeContextUid: signal('project-1'),
+          isFoundationContext: signal(false),
+          canWriteMeetings: signal(true),
+          meetingWriteAccess: signal({ contextUid: 'project-1', canWrite: true }),
+        },
       });
       TestBed.overrideProvider(MeetingService, {
         useValue: {

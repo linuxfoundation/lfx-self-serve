@@ -2,10 +2,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. 68px is the drawer's sticky header; a page sets its own --md-head. -->
+<!-- The right card sticks 20px under the header in the drawer, 24px under the top bar on a page. -->
 <!-- 16px sides on phones. -->
 <div
   class="flex w-full flex-col gap-[20px] px-[16px] text-gray-900 sm:px-[32px]"
-  [class]="page ? 'pb-[32px] pt-[20px] sm:pb-[96px] sm:pt-[32px]' : 'pb-[48px] pt-[24px] [--md-head:68px]'">
+  [class]="page ? 'pb-[32px] pt-[20px] sm:pb-[96px] sm:pt-[32px] [--md-side-gap:24px]' : 'pb-[48px] pt-[24px] [--md-head:68px]'">
   @if (page) {
     <!-- The page's top bar carries the compact title, so this row scrolls away. -->
     <lfx-meeting-details-header class="-mb-[12px]" [ownActions]="ownActions() ?? null" />
@@ -188,7 +189,7 @@
       </lfx-ui-empty-state>
     } @else {
       <div
-        class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[12px] @[720px]:sticky @[720px]:top-[calc(var(--md-head)+20px)] @[720px]:z-[3] @[720px]:col-start-2 @[720px]:row-span-2 @[720px]:row-start-1 @[720px]:self-start"
+        class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[12px] @[720px]:sticky @[720px]:top-[calc(var(--md-head)+var(--md-side-gap,20px))] @[720px]:z-[3] @[720px]:col-start-2 @[720px]:row-span-2 @[720px]:row-start-1 @[720px]:self-start"
         data-testid="meeting-details-side">
         <lfx-meeting-details-occurrence-nav />
         <div class="flex flex-col gap-[16px] rounded-ui-md bg-white p-[20px] shadow-small ring-1 ring-gray-200" data-testid="meeting-details-schedule-card">

@@ -6,6 +6,7 @@ import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DatePipe, UpperCasePipe } from '@angular/common';
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { ACCOUNT_BASE_PATH, PROFILE_SETTINGS_PATH } from '@lfx-one/shared/constants';
 import { MeetingHomeRow } from '@lfx-one/shared/interfaces';
 import { getMeetingHomeRowProject } from '@lfx-one/shared/utils';
 import { IntercomService } from '@services/intercom.service';
@@ -18,6 +19,7 @@ import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
+import { injectProfileRedesignEnabled } from '@shared/utils/profile-redesign.util';
 
 /**
  * Sticky top bar of the standalone public pages: the LF logo, a compact title revealed on scroll, My Meetings and the account menu.
@@ -52,6 +54,8 @@ export class MeetingPageTopBarComponent {
   private readonly support = inject(OpenIntercomDirective);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly userService = inject(UserService);
+  // Read only when a menu item is chosen, which is always after hydration.
+  private readonly profileRedesign: Signal<boolean> = injectProfileRedesignEnabled(signal(true));
 
   /** The meeting the page shows; null while it loads. */
   public readonly row = input<MeetingHomeRow | null>(null);
@@ -106,9 +110,15 @@ export class MeetingPageTopBarComponent {
     void this.router.navigate(['/meetings']);
   }
 
-  protected openProfile(path: '/profile' | '/profile/settings'): void {
+  protected openProfile(): void {
     this.lensService.setLens('me');
-    void this.router.navigate([path]);
+    void this.router.navigate(['/profile']);
+  }
+
+  /** Settings opens Account & Settings under the profile redesign, as the app's account menu does. */
+  protected openSettings(): void {
+    this.lensService.setLens('me');
+    void this.router.navigate([this.profileRedesign() ? ACCOUNT_BASE_PATH : PROFILE_SETTINGS_PATH]);
   }
 
   protected openSupport(): void {

@@ -101,6 +101,7 @@
                   class="meetings-search max-w-full basis-full min-[641px]:w-[280px] min-[641px]:min-w-0 min-[641px]:basis-auto"
                   [class.is-opening]="!searchClosing() && !searchKept()"
                   [class.is-closing]="searchClosing()"
+                  [class.is-held]="searchHeld()"
                   placeholder="Search meetings"
                   ariaLabel="Search meetings"
                   [value]="store.search()"
