@@ -6378,6 +6378,35 @@ describe('CampaignServiceClient google ads insight reads', () => {
     // (body). A swap compiles cleanly, and the controller specs mock this layer -- so a POST
     // carrying its payload in the query position would send no body at all and reach upstream
     // as a request naming no campaign, with nothing failing until a live call.
+    it('adds the campaigns a broad search finds that name the event, so KubeCon-EU-2027 is offered (#6505)', async () => {
+      const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' };
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) =>
+        query.q === 'Kubecon'
+          ? {
+              campaigns: [europe2028, { id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }, { id: '3', name: 'KubeCon-NA-2026', utm: 'na-2026' }],
+              capped: true,
+            }
+          : { campaigns: [europe2028], capped: false }
+      );
+
+      const result = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      expect(result.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028', 'KubeCon-EU-2027']);
+      // The broad search's own `capped` does not decide whether absence is proven.
+      expect(result.capped).toBe(false);
+    });
+
+    it('keeps the event search answer when the broad search fails', async () => {
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) => {
+        if (query.q === 'Kubecon') throw new Error('campaign-service unavailable');
+        return { campaigns: [{ id: '1', name: 'Kubecon Cloudnativecon Europe 2028' }], capped: false };
+      });
+
+      const result = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      expect(result.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
+    });
+
     it('sends the search term as a QUERY parameter, not a body', async () => {
       proxyRequest.mockResolvedValue({ campaigns: [] });
 

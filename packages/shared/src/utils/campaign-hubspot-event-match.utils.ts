@@ -43,17 +43,19 @@ export function hubspotEventSearchTerm(eventName: string): string | null {
 
 /**
  * Whether a HubSpot campaign name names this event (#6505), word by word: every word of the campaign
- * name, regions abbreviated and the year aside, is a word of the event's name, and one of them is at
- * least four characters long. So `KubeCon-EU-2027` names "KubeCon + CloudNativeCon Europe 2027", while
- * `KubeCon-NA-2026` and "KubeCon 2025 social" do not. When both carry a year, the years must agree.
+ * name, regions abbreviated and the year aside, is a word of the event's name; there are at least two
+ * such words, one of them four characters or more; and when the event carries a year, the campaign
+ * carries the same one. So `KubeCon-EU-2027` names "KubeCon + CloudNativeCon Europe 2027", while
+ * `KubeCon-NA-2026`, "KubeCon 2025 social" and a generic parent such as `KubeCon` do not. A match
+ * withholds Create in favour of the listed campaign, so a name that could stand for a whole series
+ * must not match.
  */
 export function hubspotNameMatchesEvent(campaignName: string, eventName: string): boolean {
-  const campaignYear = hubspotNameYear(campaignName);
   const eventYear = hubspotNameYear(eventName);
-  if (campaignYear !== null && eventYear !== null && campaignYear !== eventYear) return false;
+  if (eventYear !== null && hubspotNameYear(campaignName) !== eventYear) return false;
   const event = new Set(eventWords(eventName).filter((word) => !YEAR.test(word)));
   const campaign = eventWords(campaignName).filter((word) => !YEAR.test(word));
-  return campaign.length > 0 && campaign.every((word) => event.has(word)) && campaign.some((word) => word.length >= 4);
+  return campaign.length >= 2 && campaign.every((word) => event.has(word)) && campaign.some((word) => word.length >= 4);
 }
 
 /**
@@ -64,8 +66,11 @@ export function hubspotNameMatchesEvent(campaignName: string, eventName: string)
  */
 export function withEventNamedCampaigns<T extends { id: unknown; name: unknown }>(eventRows: readonly T[], broadRows: readonly T[], eventName: string): T[] {
   const seen = new Set(eventRows.map((row) => row?.id));
-  const added = broadRows.filter(
-    (row) => typeof row?.id === 'string' && typeof row.name === 'string' && !seen.has(row.id) && hubspotNameMatchesEvent(row.name, eventName)
-  );
+  const added: T[] = [];
+  for (const row of broadRows) {
+    if (typeof row?.id !== 'string' || typeof row.name !== 'string' || seen.has(row.id) || !hubspotNameMatchesEvent(row.name, eventName)) continue;
+    seen.add(row.id);
+    added.push(row);
+  }
   return [...eventRows, ...added];
 }

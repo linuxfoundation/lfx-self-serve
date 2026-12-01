@@ -17,6 +17,10 @@ describe('hubspotNameMatchesEvent', () => {
     ['kubeconeu24', 'Kubecon Cloudnativecon Europe', false],
     ['EU-2027', 'Kubecon Cloudnativecon Europe 2027', false],
     ['', 'Kubecon Cloudnativecon Europe', false],
+    ['KubeCon', 'KubeCon + CloudNativeCon Europe 2028', false],
+    ['KubeCon', 'Kubecon Cloudnativecon Europe', false],
+    ['KubeCon-EU', 'KubeCon + CloudNativeCon Europe 2028', false],
+    ['KubeCon-EU', 'Kubecon Cloudnativecon Europe', true],
   ])('%s names "%s": %s', (campaign, event, expected) => {
     expect(hubspotNameMatchesEvent(campaign, event)).toBe(expected);
   });
@@ -48,7 +52,8 @@ describe('withEventNamedCampaigns', () => {
   const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028' };
 
   it('adds the broad rows that name the event, once each, after the event rows', () => {
-    const broad = [europe2028, { id: '2', name: 'KubeCon-EU-2027' }, { id: '3', name: 'KubeCon-NA-2026' }, { id: '4', name: 'KubeCon 2025 social' }];
+    const eu2027 = { id: '2', name: 'KubeCon-EU-2027' };
+    const broad = [europe2028, eu2027, eu2027, { id: '3', name: 'KubeCon-NA-2026' }, { id: '4', name: 'KubeCon 2025 social' }];
     expect(withEventNamedCampaigns([europe2028], broad, event).map((row) => row.id)).toEqual(['1', '2']);
   });
 

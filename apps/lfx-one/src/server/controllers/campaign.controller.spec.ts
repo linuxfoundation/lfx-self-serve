@@ -164,6 +164,8 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public applyKeywordActions = svcApplyKeywordActions;
       public getGoogleAdsAudience = svcGetAudience;
       public searchHubSpotCampaigns = svcSearchHsCampaigns;
+      // The lookup's own entry point; the broad search it adds is covered in campaign-service.service.spec.ts.
+      public searchHubSpotCampaignsForEvent = svcSearchHsCampaigns;
       public createHubSpotCampaign = svcCreateHsCampaign;
       public createSendWorkflow = svcCreateSendWorkflow;
       public getLinkedInAdsCreateAccount = svcGetLinkedInCreateAccount;
@@ -12786,36 +12788,6 @@ describe('CampaignController HubSpot UTM', () => {
       // doubling the upstream cost and keeping the legacy path live.
       expect(legacyLookupUtm).not.toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
-    });
-
-    it('adds the campaigns a broad search finds that name the event, so KubeCon-EU-2027 is offered (#6505)', async () => {
-      isServerFeatureEnabled.mockImplementation(onlyUtm);
-      const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' };
-      svcSearchHsCampaigns.mockResolvedValueOnce({ campaigns: [europe2028], capped: false }).mockResolvedValueOnce({
-        campaigns: [europe2028, { id: '2', name: 'KubeCon-EU-2027', utm: '55877204-KubeCon-EU-2027' }, { id: '3', name: 'KubeCon-NA-2026', utm: 'na-2026' }],
-        capped: true,
-      });
-
-      await controller.lookupHubSpotUtm(utmReq({ project: 'tlf', event_name: 'Kubecon Cloudnativecon Europe' }), res, next);
-
-      expect(svcSearchHsCampaigns).toHaveBeenLastCalledWith(expect.anything(), 'tlf', 'Kubecon');
-      const body = vi.mocked(res.json).mock.calls[0][0] as { all_matches: { name: string }[]; capped: boolean };
-      expect(body.all_matches.map((m) => m.name)).toEqual(['Kubecon Cloudnativecon Europe 2028', 'KubeCon-EU-2027']);
-      // The broad search's own `capped` does not decide whether absence is proven.
-      expect(body.capped).toBe(false);
-    });
-
-    it('keeps the event search answer when the broad search fails', async () => {
-      isServerFeatureEnabled.mockImplementation(onlyUtm);
-      svcSearchHsCampaigns
-        .mockResolvedValueOnce({ campaigns: [{ id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' }], capped: false })
-        .mockRejectedValueOnce(new Error('campaign-service unavailable'));
-
-      await controller.lookupHubSpotUtm(utmReq({ project: 'tlf', event_name: 'Kubecon Cloudnativecon Europe' }), res, next);
-
-      expect(next).not.toHaveBeenCalled();
-      const body = vi.mocked(res.json).mock.calls[0][0] as { all_matches: { name: string }[] };
-      expect(body.all_matches.map((m) => m.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
     });
 
     it('forwards the client capability flag to the mapper, and withholds without it', async () => {
