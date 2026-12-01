@@ -65,6 +65,20 @@ describe('OrgLensOrgScopeService', () => {
     await expect(two).resolves.toEqual(scope('org-2'));
   });
 
+  it("reads a roll-up's picked company apart from the whole family, sending it as company", async () => {
+    const family = firstValueFrom(service.getOrgScope('family-0014100000MgaAAAAA'));
+    const company = firstValueFrom(service.getOrgScope('family-0014100000MgaAAAAA', 'acc-2'));
+    http.expectOne((request) => request.url === '/api/orgs/family-0014100000MgaAAAAA/lens/org-scope' && !request.params.has('company')).flush(scope('family'));
+    http
+      .expectOne((request) => request.url === '/api/orgs/family-0014100000MgaAAAAA/lens/org-scope' && request.params.get('company') === 'acc-2')
+      .flush(scope('acc-2'));
+
+    await expect(family).resolves.toEqual(scope('family'));
+    await expect(company).resolves.toEqual(scope('acc-2'));
+    await expect(firstValueFrom(service.getOrgScope('family-0014100000MgaAAAAA', 'acc-2'))).resolves.toEqual(scope('acc-2'));
+    http.expectNone(() => true);
+  });
+
   it('answers null for a failed read and asks again next time', async () => {
     const failed = firstValueFrom(service.getOrgScope('org-1'));
     http.expectOne('/api/orgs/org-1/lens/org-scope').flush('boom', { status: 500, statusText: 'Server Error' });

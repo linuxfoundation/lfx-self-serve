@@ -187,6 +187,8 @@ export interface OrgContributionRepoRowVm {
   lastCommitTs: string | null;
   /** Pre-formatted `MMM dd, yyyy` of `lastCommitTs`, or em-dash. */
   lastCommitLabel: string;
+  organization?: OrgLensRowOrganization;
+  rowKey: string;
 }
 
 /** Multi-select option carrying a commit-count subtext (projects / employees filters). */
@@ -238,4 +240,6 @@ export interface OrgContributionCommitRowVm {
   initials: string;
   /** Tailwind background class for the avatar circle. */
   avatarColorClass: string;
+  organization?: OrgLensRowOrganization;
+  rowKey: string;
 }
