@@ -19,7 +19,7 @@ import { getEffectiveUsername } from '../utils/auth-helper';
  * the profile surface free of it.
  *
  * Not behind the Org Lens read gate by design — only a caller with no grant ever asks, and the answer
- * is their own employer's name plus one boolean about that company's membership.
+ * is their own employer's name plus one tri-state verdict about that company's membership.
  */
 export class OrgLensEmployerAffiliationController {
   private employerAffiliationService: OrgLensEmployerAffiliationService = new OrgLensEmployerAffiliationService();

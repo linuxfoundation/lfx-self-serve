@@ -151,9 +151,6 @@ export class OrgLensEmptyStateComponent {
     //   or `$1` out of it ("Acme $& Partners");
     // - a single pass, so a token inside an inserted value is not itself replaced by a later pass
     //   ("Example {noun} Labs" would otherwise render as "Example records Labs").
-    return template.replace(
-      /\{(orgName|employerName|noun|period|correlationId|lastActive)\}/g,
-      (match, token: string) => resolved[token] ?? match
-    );
+    return template.replace(/\{(orgName|employerName|noun|period|correlationId|lastActive)\}/g, (match, token: string) => resolved[token] ?? match);
   }
 }

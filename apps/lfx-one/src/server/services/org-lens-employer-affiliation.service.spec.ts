@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LEGAL_FORM_SUFFIXES } from '@lfx-one/shared/constants';
+import { LEGAL_FORM_SUFFIXES, ORG_AFFILIATION_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import type { WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +24,7 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   // Real, not stubbed: the key and its SQL twin are both built from this list, so a hand-written copy
   // here would let a drift between them pass.
   ...(await import('../../../../../packages/shared/src/constants/org-lens-employer-affiliation.constants')),
+  ...(await import('../../../../../packages/shared/src/constants/org-selector.constants')),
 }));
 
 vi.mock('./snowflake.service', () => ({
@@ -456,6 +457,44 @@ describe('OrgLensEmployerAffiliationService', () => {
     expect(LEGAL_FORM_SUFFIXES.length).toBeGreaterThan(0);
     for (const suffix of LEGAL_FORM_SUFFIXES) {
       expect(suffix, `${suffix} must be one uppercase alphanumeric word`).toMatch(/^[A-Z0-9]+$/);
+    }
+  });
+
+  // luismoriguerra (PR #4319): the route had no server-side budget, unlike #4225's. The client's own
+  // cap already spares the reader a hang; this keeps a stalled CDP or warehouse from holding an
+  // Express handler and a Snowflake connection for someone who has stopped waiting.
+  it('gives up on a stalled lookup rather than holding the request open', async () => {
+    vi.useFakeTimers();
+    try {
+      getWorkExperiencesForKnownUser.mockReturnValue(new Promise(() => {}));
+      const pending = service.getEmployerAffiliation(REQ, 'lfid');
+      const settled = expect(pending).rejects.toThrow(/exceeded \d+ms budget/);
+
+      await vi.advanceTimersByTimeAsync(ORG_AFFILIATION_LOOKUP_TIMEOUT_MS + 1);
+
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Expiry must reach the caller as a failure, not as a successful "we don't know": the empty state
+  // renders a failed lookup as `could-not-load` with Retry, and an unknown as `no-organization`.
+  it('rejects on expiry instead of answering unresolved', async () => {
+    vi.useFakeTimers();
+    try {
+      getWorkExperiencesForKnownUser.mockReturnValue(new Promise(() => {}));
+      const pending = service.getEmployerAffiliation(REQ, 'lfid');
+      const settled = pending.then(
+        () => 'resolved',
+        () => 'rejected'
+      );
+
+      await vi.advanceTimersByTimeAsync(ORG_AFFILIATION_LOOKUP_TIMEOUT_MS + 1);
+
+      await expect(settled).resolves.toBe('rejected');
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { LEGAL_FORM_SUFFIXES, MAX_CURRENT_EMPLOYERS } from '@lfx-one/shared/constants';
+import { LEGAL_FORM_SUFFIXES, MAX_CURRENT_EMPLOYERS, ORG_AFFILIATION_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import type {
   OrgLensEmployerAffiliation,
   OrgLensEmployerMembership,
@@ -12,6 +12,7 @@ import { Request } from 'express';
 
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { CdpService } from './cdp.service';
+import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
 import { withEmployerAffiliationCache } from './valkey.service';
@@ -95,7 +96,26 @@ export class OrgLensEmployerAffiliationService {
     this.cdpService = new CdpService();
   }
 
+  /**
+   * Capped at {@link ORG_AFFILIATION_LOOKUP_TIMEOUT_MS}, the same budget #4225's lookup gets. The
+   * client has its own cap, so the user-visible hang is already covered; this bounds the server's
+   * side of it, so a slow CDP or warehouse does not hold an Express handler and a Snowflake
+   * connection open for a caller who stopped waiting. Expiry rejects rather than answering
+   * `unresolved`: the route then fails, and a failed lookup is what the empty state renders as
+   * `could-not-load` with its Retry — an outage, which this is, must not arrive wearing a
+   * successful unknown.
+   */
   public async getEmployerAffiliation(req: Request, lfid: string): Promise<OrgLensEmployerAffiliation> {
+    return withLookupDeadline(this.resolveEmployerAffiliation(req, lfid), ORG_AFFILIATION_LOOKUP_TIMEOUT_MS, {
+      subject: 'Employer affiliation lookup',
+      operation: 'get_employer_affiliation',
+      service: 'org_lens_employer_affiliation_service',
+      timeoutCode: 'EMPLOYER_AFFILIATION_LOOKUP_TIMEOUT',
+      failureCode: 'EMPLOYER_AFFILIATION_LOOKUP_FAILED',
+    });
+  }
+
+  private async resolveEmployerAffiliation(req: Request, lfid: string): Promise<OrgLensEmployerAffiliation> {
     // The read-only CDP path: a passive probe must not create a member, and must not put the caller's
     // identity in the log sink.
     const workExperiences = await this.cdpService.getWorkExperiencesForKnownUser(req, lfid);
@@ -140,13 +160,12 @@ export class OrgLensEmployerAffiliationService {
     // is read first, so withholding here defers to it rather than stranding a real member employee.
     const member = rows.find((row) => row.IS_MEMBER === true && accountsByKey.get(employerMatchKey(row.ACCOUNT_NAME))?.size === 1) ?? null;
     // "Non-member" may only be stated once every current employer has actually been checked, against
-    // exactly one account the model has a verdict for. A name with no queryable key was never asked
-    // about, one past the `IN` cap
-    // was never asked about, a queried name that matched nothing means the match failed rather than
-    // that the company holds no membership — its account exists under a spelling this does not reduce
-    // to — and a name that matched several accounts was checked against a conflation of companies,
-    // not against the caller's employer, and a matched account whose `IS_MEMBER` is `null` is one dbt
-    // holds no verdict on. All five answer `unresolved`, which renders no claim either
+    // exactly one account the model has a verdict for. A name with no queryable key, or one past the
+    // `IN` cap, was never asked about; a queried name that matched nothing means the match failed
+    // rather than that the company holds no membership — its account exists under a spelling this does
+    // not reduce to; a name that matched several accounts was checked against a conflation of
+    // companies, not against the caller's employer; and a matched account whose `IS_MEMBER` is `null`
+    // is one dbt holds no verdict on. All of them answer `unresolved`, which renders no claim either
     // way. The cost is that a company genuinely split across two Salesforce accounts now falls back
     // to the unchanged `no-organization` copy; that is the cheaper error. Telling an employee of a
     // paying member that their employer is not a member is the one outcome this state must never

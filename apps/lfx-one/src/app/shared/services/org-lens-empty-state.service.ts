@@ -47,13 +47,14 @@ import { PersonaService } from './persona.service';
  * failed are each handled below, so an unknown never renders as "not a member". CLA state does not
  * enter into it — a CLA-only caller is already admitted by rule 1.
  *
- * Rule 7 is the other half of that: with the employer lookup failed, "add an affiliation" is a guess
+ * Rule 8 is the other half of that: with the employer lookup failed, "add an affiliation" is a guess
  * too, since the caller may well have one. The honest render is the outage state with Retry, which
  * re-runs the employer probe alongside the grants lookup.
  *
- * Rule 8 is what a *successful* lookup falls to — both "no current employer", where the affiliation
+ * Rule 9 is what a *successful* lookup falls to — both "no current employer", where the affiliation
  * CTA is the right answer, and "a member employer with no grant", where it is not but #4225 owns the
- * copy. Only a failed lookup is diverted, at rule 7.
+ * copy, and an `unresolved` answer, which is not a claim either way. Only a failed lookup is diverted,
+ * at rule 8.
  *
  * Rule 1 before 2/3 is the #2216 blocking fix ("direct grants must not fail when only group expansion
  * fails") — a held-but-degraded caller keeps their page and the switcher shows the FR-010 notice
