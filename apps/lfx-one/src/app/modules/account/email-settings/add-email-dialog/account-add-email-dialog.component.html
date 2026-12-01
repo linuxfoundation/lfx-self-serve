@@ -1,0 +1,116 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. No close icon: only Cancel closes it. -->
+<lfx-ui-modal [heading]="page.otpStep() ? copy.verifyTitle : copy.addTitle" [width]="520" data-testid="account-add-email-dialog">
+  @if (!page.otpStep()) {
+    <form class="flex flex-col" [formGroup]="page.addEmailForm" (ngSubmit)="page.sendVerificationCode()" data-testid="account-add-email-form">
+      <lfx-ui-input
+        data-autofocus
+        type="email"
+        autocomplete="email"
+        [label]="copy.emailLabel"
+        [placeholder]="copy.emailPlaceholder"
+        [hint]="copy.addHint"
+        [formControl]="page.addEmailForm.controls.email"
+        [error]="page.addEmailForm.controls.email.invalid && page.addEmailForm.controls.email.touched ? copy.emailInvalid : ''"
+        data-testid="account-add-email-input" />
+    </form>
+  } @else {
+    <div class="flex flex-col gap-[16px]" data-testid="account-add-email-code-step">
+      <div class="flex flex-col gap-[4px]">
+        <span class="label-13 font-medium text-ui-neutral-900" id="account-add-email-code-label">{{ copy.codeLabel }}</span>
+        <p class="m-0 text-[12px] leading-[16px] text-ui-neutral-500" data-testid="account-add-email-code-instructions">
+          Check <strong class="font-semibold text-ui-neutral-900">{{ page.pendingEmail() }}</strong> for a 6-digit verification code.
+          {{ page.verificationInstructions }}
+        </p>
+      </div>
+      <!-- Enter in any box verifies, as the Verify button does. -->
+      <lfx-verification-code-input [formControl]="page.otpForm.controls.otp" testId="account-add-email-code" (keydown.enter)="page.verifyAndLink()" />
+      <div class="flex flex-row flex-wrap gap-[8px]">
+        @if (!page.showResendSupport()) {
+          <lfx-ui-button
+            variant="secondary"
+            size="small"
+            icon="fa-light fa-arrow-rotate-right"
+            [disabled]="page.sendingCode() || page.resendCooldown() > 0 || page.impersonating()"
+            (click)="page.sendVerificationCode()"
+            data-testid="account-add-email-resend">
+            @if (page.sendingCode()) {
+              Requesting code…
+            } @else if (page.resendCooldown() > 0) {
+              Resend code in {{ page.resendCooldown() }}s
+            } @else {
+              Resend code
+            }
+          </lfx-ui-button>
+        }
+        <lfx-ui-button
+          variant="secondary"
+          size="small"
+          icon="fa-light fa-pen"
+          [disabled]="page.sendingCode() || page.verifyingOtp()"
+          (click)="page.changeEmail()"
+          data-testid="account-add-email-change">
+          {{ copy.useDifferentEmail }}
+        </lfx-ui-button>
+      </div>
+      @if (page.linkedConflict()) {
+        <lfx-ui-note variant="warning" size="small" announce [label]="page.linkedSupportTitle" data-testid="account-add-email-linked-support">
+          {{ page.linkedSupportDetail }}
+          <lfx-ui-button
+            note-action
+            variant="tertiary-accent"
+            size="small"
+            lfxOpenIntercom
+            [intercomMessage]="page.linkedSupportMessage()"
+            data-testid="account-add-email-linked-support-button"
+            >Contact support</lfx-ui-button
+          >
+        </lfx-ui-note>
+      } @else if (page.showResendSupport()) {
+        <lfx-ui-note variant="info" size="small" [label]="page.resendSupportTitle" data-testid="account-add-email-resend-support">
+          {{ page.resendSupportMessage }}
+          <lfx-ui-button note-action variant="tertiary-accent" size="small" lfxOpenIntercom data-testid="account-add-email-resend-support-button"
+            >Contact support</lfx-ui-button
+          >
+        </lfx-ui-note>
+      } @else {
+        <!-- The "No code yet?" note has no icon. -->
+        <lfx-ui-note
+          class="[&>[data-testid=ui-note-icon]]:hidden"
+          variant="info"
+          size="small"
+          [label]="page.codeNotReceivedTitle"
+          data-testid="account-add-email-code-hint">
+          {{ page.codeNotReceivedHint }}
+          <lfx-ui-button note-action variant="tertiary-accent" size="small" lfxOpenIntercom data-testid="account-add-email-code-support"
+            >Contact support</lfx-ui-button
+          >
+        </lfx-ui-note>
+      }
+    </div>
+  }
+
+  <ng-container modalActions>
+    <lfx-ui-button variant="secondary" (click)="cancel()" data-testid="account-add-email-cancel">Cancel</lfx-ui-button>
+    @if (!page.otpStep()) {
+      <lfx-ui-button
+        icon="fa-light fa-envelope"
+        [loading]="page.sendingCode()"
+        [disabled]="page.addEmailForm.invalid || page.sendingCode() || page.impersonating()"
+        (click)="page.sendVerificationCode()"
+        data-testid="account-add-email-send">
+        Send Code
+      </lfx-ui-button>
+    } @else {
+      <lfx-ui-button
+        [loading]="page.verifyingOtp()"
+        [disabled]="page.otpForm.invalid || page.verifyingOtp() || page.impersonating()"
+        (click)="page.verifyAndLink()"
+        data-testid="account-add-email-verify">
+        Verify
+      </lfx-ui-button>
+    }
+  </ng-container>
+</lfx-ui-modal>

@@ -1,0 +1,30 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. A filled box shows its digit as a dot; the box with
+     the cursor shows "_". -->
+<div class="flex flex-row items-center gap-[10px] max-[420px]:gap-[6px]" role="group" [attr.aria-label]="ariaLabel()" [attr.data-testid]="testId()">
+  @for (digit of digits(); track $index; let index = $index) {
+    <input
+      #box
+      type="text"
+      inputmode="numeric"
+      [attr.autocomplete]="index === 0 ? 'one-time-code' : 'off'"
+      placeholder="_"
+      class="box-border h-[52px] w-[44px] rounded-ui-sm border-0 bg-ui-background-100 p-0 text-center font-medium leading-[28px] text-ui-neutral-900 caret-ui-accent-500 outline-none edge-control transition-shadow duration-ui-fast ease-ui-standard placeholder:text-transparent hover:edge-control-hover focus:shadow-[0_0_0_1px_var(--ui-accent-500),0_0_0_4px_var(--ui-accent-100)] focus:placeholder:text-ui-neutral-500 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none max-[420px]:h-[46px] max-[420px]:w-[38px]"
+      [class.text-[22px]]="!digit"
+      [class.max-[420px]:text-[20px]]="!digit"
+      [class.text-[18px]]="!!digit"
+      [class.[-webkit-text-security:disc]]="!!digit"
+      [class.[text-security:disc]]="!!digit"
+      [attr.aria-label]="'Digit ' + (index + 1) + ' of ' + digits().length"
+      [value]="digit"
+      [disabled]="disabled()"
+      (input)="onInput(index, $event)"
+      (keydown)="onKeydown(index, $event)"
+      (paste)="onPaste(index, $event)"
+      (focus)="onFocus($event)"
+      (blur)="onBlur()"
+      [attr.data-testid]="testId() + '-' + index" />
+  }
+</div>
