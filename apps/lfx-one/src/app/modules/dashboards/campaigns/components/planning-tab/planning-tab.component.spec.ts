@@ -1360,7 +1360,6 @@ describe('PlanningTabComponent editing an existing brief', () => {
     keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
     hsUtm: 'utm-stored',
     totalBudget: 5000,
-    driveFolderUrl: '',
     campaignGoal: 'conversions',
     programType: 'events',
     deliveryType: 'paid-marketing',
@@ -2159,14 +2158,18 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(host.querySelector('[data-testid="planning-edit-brief-btn"]')).not.toBeNull();
   });
 
-  it('hides the Budget & Assets card in email mode', async () => {
+  it('hides the Budget card in email mode', async () => {
     await build('email');
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-budget-section"]')).toBeNull();
   });
 
-  it('keeps the Budget & Assets card in paid mode', async () => {
+  // The card no longer offers a Google Drive image folder: nothing read it, and ad images come from
+  // the Implement tab's Upload images library.
+  it('keeps the Budget card in paid mode, without the removed Drive folder field', async () => {
     await build('paid-marketing');
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-budget-section"]')).not.toBeNull();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-testid="planning-budget-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="planning-drive-url-input"]')).toBeNull();
   });
 
   // Goal, Target Audience and Value Prop are read only by the PAID prompt builders, every one of

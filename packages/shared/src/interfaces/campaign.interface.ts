@@ -963,7 +963,6 @@ export interface CampaignBriefOutput {
   negativeKeywords?: string[];
   hsUtm: string | null;
   totalBudget: number | null;
-  driveFolderUrl: string;
   campaignGoal: CampaignGoal | null;
   programType?: CampaignProgramType;
   /**

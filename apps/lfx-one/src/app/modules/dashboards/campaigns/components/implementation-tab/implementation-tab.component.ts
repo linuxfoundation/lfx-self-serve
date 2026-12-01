@@ -2288,7 +2288,6 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
   protected readonly briefHsToken = signal<string | null>(null);
-  protected readonly briefDriveFolderUrl = signal('');
   protected readonly selectedPlatforms = signal<CampaignPlatform[]>(['google-ads']);
   /** The LinkedIn ad variants as edited: seeded from the brief, carried in the draft (#5547). */
   protected readonly linkedInVariants = signal<LinkedInVariantDraft[]>([]);
@@ -8117,7 +8116,6 @@ export class ImplementationTabComponent implements OnInit {
       // The call, promotion and price extensions, on the same Google gate, and already narrowed by
       // `googleAssetExtensionsAvailable` to Search: upstream refuses them on Performance Max.
       ...(platforms.includes('google-ads') ? this.googleAssetExtensionsPayload() : {}),
-      driveFolderUrl: this.briefDriveFolderUrl() || undefined,
       platforms,
       ...(platforms.includes('linkedin-ads')
         ? {
@@ -11456,7 +11454,6 @@ export class ImplementationTabComponent implements OnInit {
     // the country code, so the request still carries a target, and the template renders that
     // fallback explicitly ("defaults to XX") rather than leaving it invisible.
     this.briefHsToken.set(brief.hsUtm);
-    this.briefDriveFolderUrl.set(brief.driveFolderUrl);
   }
 
   /** The Reddit lists a brief seeds or a brief switch empties: the variants and the four targeting lists. */

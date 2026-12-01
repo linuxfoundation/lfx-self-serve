@@ -47,7 +47,6 @@ describe('ImplementationTabComponent linkedin round-trip across a tab switch', (
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   /** The three fields are form controls now; read them the way `submit()` does. */
@@ -322,7 +321,6 @@ describe('ImplementationTabComponent linkedin account defaulting', () => {
       selectedPlatforms: ['linkedin-ads'],
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   const draftWith = (accountId: string): CampaignImplementationDraft =>
@@ -877,7 +875,6 @@ describe('ImplementationTabComponent linkedin ad variants', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   async function mount(

@@ -3631,7 +3631,6 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
     },
     keywords: [],
     hsUtm: null,
-    driveFolderUrl: '',
   } as unknown as CampaignBriefOutput;
 
   const capability = (
