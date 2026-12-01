@@ -73,14 +73,10 @@ export interface MyClaAgreement {
   projectLogo?: string;
   /**
    * Salesforce project id the CLA Group maps to (producer `projectSFID`). Omitted on a
-   * foundation-level group and when the mapping is unresolved. With `foundationSfid` this
-   * builds `/foundation/{foundationSfid}/project/{projectSfid}/cla`.
+   * foundation-level group and when the mapping is unresolved.
    */
   projectSfid?: string;
-  /**
-   * Salesforce foundation id (producer `foundationSFID`). A foundation-level group uses
-   * `/foundation/{foundationSfid}/cla`. Omitted when unresolved.
-   */
+  /** Salesforce foundation id (producer `foundationSFID`). Omitted when unresolved. */
   foundationSfid?: string;
   /**
    * CLA group UUID the agreement was signed against (producer `claGroupID`).
