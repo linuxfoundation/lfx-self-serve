@@ -56,8 +56,21 @@ describe('PlanningTabComponent brief read-back', () => {
   let campaignService: { loadBrief: Mock };
   let projectContextService: ProjectContextService;
 
-  // Debounce is 500ms; add 50ms slack for timer jitter (consistent with newsletter.component.spec.ts)
+  // Debounce is 500ms; advanced on virtual time, so the 50ms margin costs nothing.
   const BRIEF_LOOKUP_DEBOUNCE_WAIT_MS = 550;
+
+  // The lookup debounce runs on virtual time (#5980): RxJS `debounceTime` schedules through
+  // `setInterval` and reads `Date`, so only those are faked. Angular's `setTimeout`-based
+  // scheduler stays real, so `whenStable()` behaves exactly as before.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
 
   // Required input for the component
   const programTypeConfig: CampaignProgramTypeOption = {
@@ -92,7 +105,7 @@ describe('PlanningTabComponent brief read-back', () => {
     // Trigger the input handler (protected method accessed via cast).
     component.onUrlInput();
     // Wait for debounce
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
   }
 
@@ -190,7 +203,7 @@ describe('PlanningTabComponent brief read-back', () => {
     fixture.componentRef.setInput('deliveryType', 'survey');
     fixture.componentRef.setInput('emailStage', 'Survey Promo');
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     // The same link is the survey's TITLE to the survey lookup, not `viewform`.
@@ -207,7 +220,7 @@ describe('PlanningTabComponent brief read-back', () => {
     const component = fixture.componentInstance as unknown as { briefForm: { controls: { sourceText: { setValue(v: string): void } } } };
 
     component.briefForm.controls.sourceText.setValue('Developer Survey 2027');
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     expect(campaignService.loadBrief).toHaveBeenLastCalledWith('developer-survey-2027', 'foundation-a', 'survey', 'Survey Promo');
@@ -296,6 +309,396 @@ describe('PlanningTabComponent brief read-back', () => {
     // Restore fires, and carries the STORED slug -- which is what the parent keys ownership on.
     expect(emitted).toHaveLength(1);
     expect(emitted[0].brief.eventDetails?.slug).toBe('kubecon-europe-2026');
+  });
+
+  describe('a brief stored under a year-suffixed slug (#5492)', () => {
+    const year = new Date().getFullYear();
+    const loaded = (slug: string): CampaignBriefLoadResult => ({
+      status: 'loaded',
+      brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+      briefId: 'brief-year',
+      etag: 'W/"v1"',
+      approved: true,
+    });
+    const none: CampaignBriefLoadResult = { status: 'none', briefId: null, brief: null, etag: null, approved: false } as unknown as CampaignBriefLoadResult;
+
+    function lookedUpSlugs(): string[] {
+      return campaignService.loadBrief.mock.calls.map((call) => call[0] as string);
+    }
+
+    it('prefers the latest edition when several years are stored', async () => {
+      // This year's edition has often already happened; offering it would file the new campaign on it.
+      const stored = new Set([`kubecon-cloudnativecon-europe-${year}`, `kubecon-cloudnativecon-europe-${year + 1}`]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.has(slug) ? loaded(slug) : none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
+    });
+
+    it('retries a miss with the next two years and this one, latest first, and offers the first one found', async () => {
+      const stored = `kubecon-cloudnativecon-europe-${year + 1}`;
+      campaignService.loadBrief.mockImplementation((slug: string) => of(slug === stored ? loaded(stored) : none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+
+      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe', `kubecon-cloudnativecon-europe-${year + 2}`, stored]);
+      expect(savedBrief()?.eventDetails.slug).toBe(stored);
+
+      // Restorable from the URL that names the event, though the row is filed under the year slug.
+      const emitted: { briefId: string }[] = [];
+      const component = fixture.componentInstance as unknown as {
+        restoreSavedBrief(): void;
+        restoreSavedBriefRequested: { subscribe(fn: (v: { briefId: string }) => void): void };
+      };
+      component.restoreSavedBriefRequested.subscribe((v) => emitted.push(v));
+      component.restoreSavedBrief();
+      expect(emitted.map((e) => e.briefId)).toEqual(['brief-year']);
+    });
+
+    it('stops at the bare slug when it is found, and tries no year when the url already names one', async () => {
+      campaignService.loadBrief.mockImplementation((slug: string) => of(loaded(slug)));
+      await typeEventUrl('https://events.example.com/open-source-summit-korea/');
+      expect(lookedUpSlugs()).toEqual(['open-source-summit-korea']);
+
+      campaignService.loadBrief.mockClear();
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      await typeEventUrl('https://events.example.com/open-source-summit-europe-2027/');
+      expect(lookedUpSlugs()).toEqual(['open-source-summit-europe-2027']);
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('reports a failed lookup as it is, without guessing further', async () => {
+      campaignService.loadBrief.mockImplementation(() => throwError(() => new Error('upstream down')));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+
+      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe']);
+      expect(savedBriefWarning()).toBe('Could not check whether this event already has a saved brief.');
+    });
+
+    it('does not guess years for a survey, whose slug is not a url segment', async () => {
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      fixture.componentRef.setInput('deliveryType', 'survey');
+      fixture.componentRef.setInput('emailStage', 'Survey Promo');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      campaignService.loadBrief.mockClear();
+
+      await typeEventUrl('https://surveys.example.com/r/cloud-native-survey');
+
+      expect(lookedUpSlugs()).toEqual(['cloud-native-survey']);
+    });
+  });
+
+  describe('after generation, a brief stored under the generated slug (#5492)', () => {
+    const none: CampaignBriefLoadResult = { status: 'none', briefId: null, brief: null, etag: null, approved: false } as unknown as CampaignBriefLoadResult;
+
+    interface Generating {
+      handleSSEEvent(event: { type: string; data: unknown }): void;
+      reset(): void;
+      openSavedBriefToEdit(): void;
+      openSavedBriefRequested: { subscribe(fn: (v: { briefId: string }) => void): void };
+    }
+
+    /** Finish a generation whose scraped event carries `slug`, as the generate stream does. */
+    function finishGeneration(slug: string): void {
+      const component = fixture.componentInstance as unknown as Generating;
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', slug } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      fixture.detectChanges();
+    }
+
+    it('looks the generated slug up when it differs from the url and offers what it finds on the review step', async () => {
+      const generated = 'kubecon-europe-2031';
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === generated
+            ? {
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: generated } },
+                briefId: 'brief-gen',
+                etag: 'W/"v1"',
+                approved: true,
+              }
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      expect(savedBrief()).toBeNull();
+
+      finishGeneration(generated);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(campaignService.loadBrief).toHaveBeenLastCalledWith(generated, 'foundation-a', 'paid-marketing', '');
+      expect(savedBrief()?.eventDetails.slug).toBe(generated);
+      const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+
+      // Open to edit acts on it from the review step.
+      const component = fixture.componentInstance as unknown as Generating;
+      const opened: { briefId: string }[] = [];
+      component.openSavedBriefRequested.subscribe((v) => opened.push(v));
+      component.openSavedBriefToEdit();
+      expect(opened.map((o) => o.briefId)).toEqual(['brief-gen']);
+    });
+
+    it('replaces an offer found under another slug with the brief the save would collide with', async () => {
+      const generated = 'kubecon-europe-2031';
+      const briefFor = (slug: string, briefId: string): CampaignBriefLoadResult => ({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+        briefId,
+        etag: 'W/"v1"',
+        approved: true,
+      });
+      campaignService.loadBrief.mockImplementation((slug: string) => {
+        if (slug === 'kubecon-europe') return of(briefFor('kubecon-europe', 'brief-url'));
+        return of(slug === generated ? briefFor(generated, 'brief-gen') : none);
+      });
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe');
+
+      finishGeneration(generated);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(savedBrief()?.eventDetails.slug).toBe(generated);
+      const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+    });
+
+    it('does not claim an offer under another slug blocks the save', async () => {
+      // The url lookup found an earlier edition; the save is keyed on the generated slug, where nothing is stored.
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe'
+            ? {
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+                briefId: 'brief-url',
+                etag: 'W/"v1"',
+                approved: true,
+              }
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      finishGeneration('kubecon-europe-2031');
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+      expect(banner?.textContent).toContain('if you want it instead of this one');
+      expect(banner?.textContent).not.toContain("can't be saved over it");
+    });
+
+    it('also looks the generated slug up when the stream ends without a done event', async () => {
+      const generated = 'kubecon-europe-2031';
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === generated
+            ? {
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+                briefId: 'brief-gen',
+                etag: 'W/"v1"',
+                approved: true,
+              }
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      vi.spyOn(TestBed.inject(CampaignService), 'generateBrief').mockReturnValue(
+        of({ type: 'event', data: { name: 'KubeCon Europe', slug: generated } } as unknown as SSEEvent<CampaignSSEEventType>)
+      );
+
+      (fixture.componentInstance as unknown as { generate(): void }).generate();
+      await fixture.whenStable();
+
+      expect(savedBrief()?.eventDetails.slug).toBe(generated);
+    });
+
+    it('keeps the offer found on the save key when an older url lookup answers after it', async () => {
+      const year = new Date().getFullYear();
+      const generated = 'kubecon-europe-2031';
+      const pendingYearGuess = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => {
+        if (slug === `kubecon-europe-${year + 2}`) return pendingYearGuess;
+        if (slug === generated) {
+          return of({
+            status: 'loaded',
+            brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+            briefId: 'brief-gen',
+            etag: 'W/"v1"',
+            approved: true,
+          });
+        }
+        return of(none);
+      });
+      // The url lookup is still waiting on its first year guess when the generation finishes.
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      finishGeneration(generated);
+      await fixture.whenStable();
+      expect(savedBrief()?.eventDetails.slug).toBe(generated);
+
+      pendingYearGuess.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: `kubecon-europe-${year + 2}` } },
+        briefId: 'brief-older-guess',
+        etag: 'W/"v1"',
+        approved: true,
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(savedBrief()?.eventDetails.slug).toBe(generated);
+      const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+      expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+    });
+
+    describe('a brief the year guess found under the generated slug', () => {
+      const year = new Date().getFullYear();
+      const generated = `kubecon-europe-${year + 1}`;
+
+      async function foundBeforeGenerating(result: CampaignBriefLoadResult): Promise<void> {
+        campaignService.loadBrief.mockImplementation((slug: string) => of(slug === generated ? result : none));
+        await typeEventUrl('https://events.example.com/kubecon-europe/');
+        finishGeneration(generated);
+        await fixture.whenStable();
+        fixture.detectChanges();
+      }
+
+      const loadedUnderGenerated: CampaignBriefLoadResult = {
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: generated } },
+        briefId: 'brief-gen',
+        etag: 'W/"v1"',
+        approved: true,
+      };
+
+      it('mounts the review live region empty before the review step, then fills it, so the offer is announced', async () => {
+        campaignService.loadBrief.mockImplementation((slug: string) => of(slug === generated ? loadedUnderGenerated : none));
+        await typeEventUrl('https://events.example.com/kubecon-europe/');
+        fixture.detectChanges();
+        // Found before Generate: the region already exists, and says nothing yet.
+        const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
+        expect(live).not.toBeNull();
+        expect(live?.textContent?.trim()).toBe('');
+
+        finishGeneration(generated);
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        // The same element, its contents changed, which is what a screen reader announces.
+        expect(fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]')).toBe(live);
+        expect(live?.textContent).toContain('A saved brief was found for');
+      });
+
+      it('says the generated brief cannot be saved over it when someone else owns it', async () => {
+        // The usual #5492 path: the year guess finds the stored edition before Generate is pressed.
+        await foundBeforeGenerating(loadedUnderGenerated);
+
+        const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+        expect(banner?.textContent).toContain("This one can't be saved over it as it is.");
+        const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
+        expect(live?.textContent).toContain('A saved brief was found for');
+        expect(live?.textContent).toContain("The generated brief can't be saved over it as it is.");
+      });
+
+      it('does not claim it blocks the save when this session owns it, as after a Proceed', async () => {
+        fixture.componentRef.setInput('ownedBriefIds', new Set(['brief-gen']));
+        await foundBeforeGenerating(loadedUnderGenerated);
+
+        const banner = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]') as HTMLElement | null;
+        expect(banner?.textContent).toContain('if you want it instead of this one');
+        expect(banner?.textContent).not.toContain("can't be saved over it");
+        const live = fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]') as HTMLElement | null;
+        expect(live?.textContent).toContain('A saved brief was found for');
+        expect(live?.textContent).not.toContain("can't be saved over it");
+      });
+
+      it('keeps the unreadable-brief warning on the review step when it is on the save slug', async () => {
+        await foundBeforeGenerating({ status: 'unreadable', brief: null, briefId: 'brief-x', etag: 'W/"v1"', approved: false } as CampaignBriefLoadResult);
+
+        expect(fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-warning"]')?.textContent).toContain('could not be opened');
+        expect(fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]')?.textContent).toContain('could not be opened');
+      });
+    });
+
+    it('still applies the url lookup for a different event typed after the save-key offer', async () => {
+      const generated = 'kubecon-europe-2031';
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === generated || slug === 'open-source-summit-korea'
+            ? {
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+                briefId: `brief-${slug}`,
+                etag: 'W/"v1"',
+                approved: true,
+              }
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      finishGeneration(generated);
+      await fixture.whenStable();
+      expect(savedBrief()?.eventDetails.slug).toBe(generated);
+
+      await typeEventUrl('https://events.example.com/open-source-summit-korea/');
+
+      expect(savedBrief()?.eventDetails.slug).toBe('open-source-summit-korea');
+    });
+
+    it('does not warn on the review step about an unreadable brief stored under another edition', async () => {
+      const year = new Date().getFullYear();
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === `kubecon-europe-${year + 2}`
+            ? ({ status: 'unreadable', brief: null, briefId: 'brief-x', etag: 'W/"v1"', approved: false } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      expect(savedBriefWarning()).toContain('could not be opened');
+
+      finishGeneration(`kubecon-europe-${year + 1}`);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-warning"]')).toBeNull();
+      // Nor read out to a screen reader: the live region says no more than the page shows (#5551).
+      expect(fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief-live"]')?.textContent?.trim()).toBe('');
+    });
+
+    it('makes no extra lookup when the generated slug is the one the url lookup already used', async () => {
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      await typeEventUrl('https://events.example.com/open-source-summit-europe-2027/');
+      campaignService.loadBrief.mockClear();
+
+      finishGeneration('open-source-summit-europe-2027');
+      await fixture.whenStable();
+
+      expect(campaignService.loadBrief).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.querySelector('[data-testid="planning-review-saved-brief"]')).toBeNull();
+    });
+
+    it('drops an answer that arrives after the page has started over', async () => {
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation(() => pending);
+
+      finishGeneration('kubecon-europe-2031');
+      (fixture.componentInstance as unknown as Generating).reset();
+      pending.next({ status: 'loaded', brief: exampleBrief, briefId: 'brief-late', etag: 'W/"v1"', approved: true });
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+    });
   });
 
   it('warns when the stored brief was never approved', async () => {
@@ -494,7 +897,7 @@ describe('PlanningTabComponent brief read-back', () => {
     // Cancel / New Brief. It discards the GENERATED brief; it says nothing about the stored one,
     // which is still there and still the user's.
     (fixture.componentInstance as unknown as { reset(): void }).reset();
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     // Clearing it stranded the offer permanently rather than hiding it: `onUrlChange` issues a
@@ -605,7 +1008,7 @@ describe('PlanningTabComponent brief read-back', () => {
     // (slug, foundation) pair by 500ms. Waiting it out is what separates "cleared immediately"
     // from "cleared and never looked again" — without this the assertion below reads the call
     // made under the PREVIOUS foundation and passes for the wrong reason.
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     // The new lookup should still fire under the new foundation.
@@ -671,7 +1074,7 @@ describe('PlanningTabComponent brief read-back', () => {
       )
     );
     await switchFoundation(foundationB);
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     expect(campaignService.loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-b', 'paid-marketing', '');
@@ -716,7 +1119,7 @@ describe('PlanningTabComponent brief read-back', () => {
     // The eager clear fired, so the offer is gone right now...
     expect(savedBrief()).toBeNull();
 
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     // ...and must come back, because the original slug has to be looked up again.
@@ -858,7 +1261,7 @@ describe('PlanningTabComponent brief read-back', () => {
     );
     fixture.componentRef.setInput('savedBriefRefreshToken', 1);
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     expect(campaignService.loadBrief).toHaveBeenCalledTimes(2);
@@ -883,7 +1286,7 @@ describe('PlanningTabComponent brief read-back', () => {
     );
     fixture.componentRef.setInput('savedBriefRefreshToken', 7);
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     const restored: { readAt: number }[] = [];
@@ -908,7 +1311,7 @@ describe('PlanningTabComponent brief read-back', () => {
 
     fixture.componentRef.setInput('savedBriefRefreshToken', 0);
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     expect(campaignService.loadBrief).toHaveBeenCalledTimes(1);
@@ -923,7 +1326,7 @@ describe('PlanningTabComponent brief read-back', () => {
   it('does not look anything up when the token bumps before a url is entered', async () => {
     fixture.componentRef.setInput('savedBriefRefreshToken', 1);
     fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve, BRIEF_LOOKUP_DEBOUNCE_WAIT_MS));
+    await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
     await fixture.whenStable();
 
     expect(campaignService.loadBrief).not.toHaveBeenCalled();
@@ -957,7 +1360,6 @@ describe('PlanningTabComponent editing an existing brief', () => {
     keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
     hsUtm: 'utm-stored',
     totalBudget: 5000,
-    driveFolderUrl: '',
     campaignGoal: 'conversions',
     programType: 'events',
     deliveryType: 'paid-marketing',
@@ -997,6 +1399,19 @@ describe('PlanningTabComponent editing an existing brief', () => {
   const internals = (): EditInternals => fixture.componentInstance as unknown as EditInternals;
   const el = (testId: string): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
 
+  // The lookup debounce runs on virtual time (#5980): RxJS `debounceTime` schedules through
+  // `setInterval` and reads `Date`, so only those are faked. Angular's `setTimeout`-based
+  // scheduler stays real, so `whenStable()` behaves exactly as before.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [PlanningTabComponent],
@@ -1029,7 +1444,7 @@ describe('PlanningTabComponent editing an existing brief', () => {
     loadBrief.mockReturnValue(of({ status: 'loaded', brief: storedBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
     internals().briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
     internals().onUrlInput();
-    await new Promise((resolve) => setTimeout(resolve, 550));
+    await vi.advanceTimersByTimeAsync(550);
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -1068,7 +1483,8 @@ describe('PlanningTabComponent editing an existing brief', () => {
     await openInEditor();
 
     expect(internals().briefForm.controls['url'].disabled, 'the URL stayed editable on an existing brief').toBe(true);
-    expect(el('planning-edit-existing-url')?.textContent?.trim()).toBe('https://events.example.com/kubecon-eu-2026');
+    // The event is named by its slug, the row's key: the Registration URL beside it is editable (#5490).
+    expect(el('planning-edit-existing-url')?.textContent?.trim()).toBe('kubecon-eu-2026');
 
     const proceeded: CampaignBriefOutput[] = [];
     fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
@@ -1218,6 +1634,182 @@ describe('PlanningTabComponent editing an existing brief', () => {
     expect(internals().step()).toBe('review');
   });
 
+  /**
+   * #5490: the paid editor's Registration URL. The scrape leaves it empty for an event page with no
+   * registration link yet, every ad platform refuses a create whose saved brief has none, and this
+   * field is the only place to set it.
+   */
+  describe('Registration URL (#5490)', () => {
+    interface UrlInternals {
+      isEditing(): boolean;
+      eventDetails(): CampaignEventDetails | null;
+      paidEditForm: FormGroup;
+      paidEditError(): string;
+      editSearchHeadlines: { set(v: string[]): void };
+      saveEdits(): void;
+      cancelEdit(): void;
+      onProceedToImplementation(): void;
+    }
+    const urlInternals = (): UrlInternals => fixture.componentInstance as unknown as UrlInternals;
+    const typeUrl = (value: string): void => urlInternals().paidEditForm.controls['registrationUrl'].setValue(value);
+
+    it('seeds the field from the brief and saves a corrected https URL with it, on the stored event', async () => {
+      await openInEditor();
+      fixture.detectChanges();
+      expect(el('planning-registration-url-edit'), 'no Registration URL field in the paid editor').not.toBeNull();
+      expect(urlInternals().paidEditForm.controls['registrationUrl'].value).toBe('https://events.example.com/kubecon-eu-2026');
+
+      const proceeded: CampaignBriefOutput[] = [];
+      fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
+      typeUrl('  https://events.example.com/kubecon-eu-2026/register/  ');
+      urlInternals().onProceedToImplementation();
+
+      expect(proceeded).toHaveLength(1);
+      expect(proceeded[0].eventDetails.registrationUrl).toBe('https://events.example.com/kubecon-eu-2026/register/');
+      // The URL is not the row's key, so the brief stays on its event.
+      expect(proceeded[0].eventDetails.slug).toBe('kubecon-eu-2026');
+      expect(proceeded[0].eventDetails.name).toBe('KubeCon EU 2026');
+    });
+
+    it('sets a URL on a brief generated without one, and the strip stops warning', async () => {
+      const noUrl = { ...storedBrief, eventDetails: { ...storedBrief.eventDetails, registrationUrl: '' } } as unknown as CampaignBriefOutput;
+      fixture.componentRef.setInput('editRequest', { brief: noUrl, requestId: 11 });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(el('planning-registration-url-missing'), 'an empty registration URL was not called out').not.toBeNull();
+      expect(el('planning-registration-url-value')).toBeNull();
+
+      typeUrl('https://events.example.com/kubecon-eu-2026/register/');
+      urlInternals().saveEdits();
+      fixture.detectChanges();
+
+      expect(urlInternals().isEditing()).toBe(false);
+      expect(urlInternals().eventDetails()?.registrationUrl).toBe('https://events.example.com/kubecon-eu-2026/register/');
+      expect(el('planning-registration-url-missing')).toBeNull();
+      expect(el('planning-registration-url-value')?.textContent?.trim()).toBe('https://events.example.com/kubecon-eu-2026/register/');
+    });
+
+    it.each([
+      ['an http:// address, which Meta refuses', 'http://events.example.com/register'],
+      ['an address with no scheme', 'events.example.com/register'],
+      ['https: without //, which Go reads as having no host', 'https:events.example.com/register'],
+      ['a third slash after https://, which Go also reads as having no host', 'https:///events.example.com/register'],
+      ['a private host', 'https://localhost/register'],
+      ['a user name and password', 'https://user:secret@events.example.com/register'],
+      ['a semicolon in the query, which Go refuses', 'https://events.example.com/register?ref=a;b'],
+      ['a malformed percent escape', 'https://events.example.com/register%zz'],
+      ['an empty @ userinfo', 'https://@events.example.com/register'],
+      ['an emptied field', '   '],
+    ])('refuses %s: the editor stays open with its message, and nothing is applied or emitted', async (_label, value) => {
+      await openInEditor();
+      const proceeded: CampaignBriefOutput[] = [];
+      fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
+      urlInternals().editSearchHeadlines.set(['Edited headline']);
+      typeUrl(value);
+
+      urlInternals().onProceedToImplementation();
+      fixture.detectChanges();
+
+      expect(proceeded, 'the brief was handed on with the refused URL').toEqual([]);
+      expect(urlInternals().isEditing()).toBe(true);
+      expect(el('planning-registration-url-error')?.textContent?.trim()).toBe('Enter the full registration link, starting with https://.');
+      expect(urlInternals().eventDetails()?.registrationUrl).toBe('https://events.example.com/kubecon-eu-2026');
+      // Refused before anything was applied, so the copy edit is not half-saved either.
+      expect((fixture.componentInstance as unknown as { getSearchCopy(): { headlines: string[] } }).getSearchCopy().headlines).toEqual(['Stored headline']);
+    });
+
+    it('scrolls the refusal into view, since Save & Proceed sits below the copy editor', async () => {
+      const scrolled: Element[] = [];
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this);
+      };
+      try {
+        await openInEditor();
+        typeUrl('http://events.example.com/register');
+
+        urlInternals().onProceedToImplementation();
+        fixture.detectChanges();
+        await fixture.whenStable();
+
+        expect(scrolled.map((node) => node.getAttribute('data-testid'))).toEqual(['planning-registration-url-error']);
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+    });
+
+    it('saves a URL onto a stored brief that carries no registrationUrl at all, instead of throwing', async () => {
+      const withoutUrl: Partial<CampaignEventDetails> = { ...storedBrief.eventDetails };
+      delete withoutUrl.registrationUrl;
+      const legacy = { ...storedBrief, eventDetails: withoutUrl } as unknown as CampaignBriefOutput;
+      fixture.componentRef.setInput('editRequest', { brief: legacy, requestId: 13 });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      typeUrl('https://events.example.com/kubecon-eu-2026/register/');
+      urlInternals().saveEdits();
+
+      expect(urlInternals().isEditing()).toBe(false);
+      expect(urlInternals().eventDetails()?.registrationUrl).toBe('https://events.example.com/kubecon-eu-2026/register/');
+    });
+
+    it('does not judge a URL the operator left unchanged, so an http one already on the brief does not block a copy edit', async () => {
+      const httpBrief = {
+        ...storedBrief,
+        eventDetails: { ...storedBrief.eventDetails, registrationUrl: 'http://events.example.com/kubecon-eu-2026' },
+      } as unknown as CampaignBriefOutput;
+      fixture.componentRef.setInput('editRequest', { brief: httpBrief, requestId: 12 });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const proceeded: CampaignBriefOutput[] = [];
+      fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
+      urlInternals().editSearchHeadlines.set(['Edited headline']);
+
+      urlInternals().onProceedToImplementation();
+
+      expect(proceeded).toHaveLength(1);
+      expect(proceeded[0].eventDetails.registrationUrl).toBe('http://events.example.com/kubecon-eu-2026');
+      expect((proceeded[0].structuredCopy?.['google_search'] as { headlines: string[] }).headlines).toEqual(['Edited headline']);
+    });
+
+    it('carries the URL on a freshly generated brief too, where there is no stored brief to lay it over', async () => {
+      const c = fixture.componentInstance as unknown as {
+        step: { set(v: string): void };
+        eventDetails: { set(v: unknown): void };
+        structuredCopy: { set(v: unknown): void };
+        enterEditMode(): void;
+      };
+      c.step.set('review');
+      c.eventDetails.set({ ...storedBrief.eventDetails, registrationUrl: '' });
+      c.structuredCopy.set(storedBrief.structuredCopy);
+      c.enterEditMode();
+      fixture.detectChanges();
+      expect(internals().editingExistingBrief()).toBe(false);
+      const proceeded: CampaignBriefOutput[] = [];
+      fixture.componentInstance.proceedToImplementation.subscribe((b) => proceeded.push(b));
+
+      typeUrl('https://events.example.com/kubecon-eu-2026/register/');
+      urlInternals().onProceedToImplementation();
+
+      expect(proceeded).toHaveLength(1);
+      expect(proceeded[0].eventDetails.registrationUrl).toBe('https://events.example.com/kubecon-eu-2026/register/');
+    });
+
+    it('Save Edits refuses the same way, and Cancel discards the edit and its message', async () => {
+      await openInEditor();
+      typeUrl('http://events.example.com/register');
+      urlInternals().saveEdits();
+      expect(urlInternals().isEditing()).toBe(true);
+      expect(urlInternals().paidEditError()).not.toBe('');
+
+      urlInternals().cancelEdit();
+
+      expect(urlInternals().isEditing()).toBe(false);
+      expect(urlInternals().paidEditError()).toBe('');
+      expect(urlInternals().eventDetails()?.registrationUrl).toBe('https://events.example.com/kubecon-eu-2026');
+    });
+  });
+
   // Survey too: it rides the email planner's restore, which has no per-send editor to open.
   it.each(['email', 'survey'] as const)('offers no Open to edit on the %s planner', async (deliveryType) => {
     fixture.componentRef.setInput('deliveryType', deliveryType);
@@ -1225,7 +1817,7 @@ describe('PlanningTabComponent editing an existing brief', () => {
     loadBrief.mockReturnValue(of({ status: 'loaded', brief: storedBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
     internals().briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
     internals().onUrlInput();
-    await new Promise((resolve) => setTimeout(resolve, 550));
+    await vi.advanceTimersByTimeAsync(550);
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -1291,6 +1883,19 @@ describe('PlanningTabComponent delivery-type mode', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   }
+
+  // The lookup debounce runs on virtual time (#5980): RxJS `debounceTime` schedules through
+  // `setInterval` and reads `Date`, so only those are faked. Angular's `setTimeout`-based
+  // scheduler stays real, so `whenStable()` behaves exactly as before.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -1359,7 +1964,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
     component.briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
     fixture.detectChanges();
     component.onUrlInput();
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await vi.advanceTimersByTimeAsync(600);
     await fixture.whenStable();
 
     expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'email', 'CFP Launch');
@@ -1384,7 +1989,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
       'the previous stage Restore offer survived into the debounce window'
     ).toBeNull();
 
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await vi.advanceTimersByTimeAsync(600);
     await fixture.whenStable();
 
     expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'email', 'Final Countdown');
@@ -1453,7 +2058,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
     component.briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
     fixture.detectChanges();
     component.onUrlInput();
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await vi.advanceTimersByTimeAsync(600);
     await fixture.whenStable();
 
     expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'email', 'Registration Push');
@@ -1468,7 +2073,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
     component.briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
     fixture.detectChanges();
     component.onUrlInput();
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await vi.advanceTimersByTimeAsync(600);
     await fixture.whenStable();
 
     expect(loadBrief).toHaveBeenCalled();
@@ -1553,14 +2158,28 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(host.querySelector('[data-testid="planning-edit-brief-btn"]')).not.toBeNull();
   });
 
-  it('hides the Budget & Assets card in email mode', async () => {
+  it('hides the Budget card in email mode', async () => {
     await build('email');
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-budget-section"]')).toBeNull();
   });
 
-  it('keeps the Budget & Assets card in paid mode', async () => {
+  // The card no longer offers a Google Drive image folder: nothing read it, and ad images come from
+  // the Implement tab's Upload images library.
+  it('keeps the Budget card in paid mode, without the removed Drive folder field', async () => {
     await build('paid-marketing');
-    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-budget-section"]')).not.toBeNull();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('[data-testid="planning-budget-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="planning-drive-url-input"]')).toBeNull();
+  });
+
+  // Goal, Target Audience and Value Prop are read only by the PAID prompt builders, every one of
+  // which is gated off for email -- so on an event email the card was three inputs that changed nothing.
+  it('hides the Campaign Details card for an event email and keeps it for paid', async () => {
+    await build('email');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-details-section"]')?.classList.contains('hidden')).toBe(true);
+
+    await build('paid-marketing');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-details-section"]')?.classList.contains('hidden')).toBe(false);
   });
 
   /**
@@ -4562,5 +5181,226 @@ describe('PlanningTabComponent event URL in the page address', () => {
 
     expect(eventParam()).toBe(EVENT_URL);
     expect(new URL(location.path(), 'https://app.example').searchParams.get('project')).toBe('foundation-b');
+  });
+});
+
+describe('PlanningTabComponent newsletter mode', () => {
+  let fixture: ComponentFixture<PlanningTabComponent>;
+  let generateBrief: Mock;
+
+  const programTypeConfig: CampaignProgramTypeOption = {
+    id: 'events',
+    label: 'Events',
+    breadcrumbLabel: 'Events',
+    urlLabel: 'Event URL',
+    urlPlaceholder: 'https://events.example.com/event-name',
+    urlHelp: 'Enter the event registration URL',
+    goalLabel: 'Event conversions',
+    audiencePlaceholder: 'Enter target audience',
+    valuePropPlaceholder: 'Enter value proposition',
+  };
+
+  interface NewsletterInternals {
+    briefForm: FormGroup;
+    canGenerate(): boolean;
+    generate(): void;
+    newsletterReferences: { set(v: unknown[]): void };
+    newsletterReferencesState: { set(v: string): void };
+    newsletterReferencesBrand: { set(v: string): void };
+    selectedReferenceIds(): string[];
+    onToggleNewsletterReference(id: string): void;
+  }
+
+  function internals(): NewsletterInternals {
+    return fixture.componentInstance as unknown as NewsletterInternals;
+  }
+
+  function fill(brand: string, issue: string, notes: string): void {
+    const form = internals().briefForm;
+    form.controls['newsletterBrand'].setValue(brand);
+    form.controls['newsletterIssue'].setValue(issue);
+    form.controls['sourceText'].setValue(notes);
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [PlanningTabComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        ProjectContextService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    generateBrief = vi.fn().mockReturnValue(new Subject());
+    const campaignService = TestBed.inject(CampaignService);
+    vi.spyOn(campaignService, 'generateBrief').mockImplementation(generateBrief);
+    vi.spyOn(campaignService, 'getAudienceBrandNewsletters').mockReturnValue(of([]));
+    vi.spyOn(campaignService, 'getAudienceNewsletterBrands').mockReturnValue(
+      of([{ brand: 'OpenSSF', latestEmailName: '26Q2 - OpenSSF - Newsletter - October', latestSentAt: '2026-11-02T15:00:00Z', issues: 12 }])
+    );
+
+    const projectContextService = TestBed.inject(ProjectContextService);
+    projectContextService.setRouteLensKind('foundation');
+    projectContextService.setFoundation({ uid: 'foundation-a-uid', slug: 'foundation-a', name: 'Foundation A' }, false);
+
+    fixture = TestBed.createComponent(PlanningTabComponent);
+    fixture.componentRef.setInput('programTypeConfig', programTypeConfig);
+    fixture.componentRef.setInput('deliveryType', 'newsletter');
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers the brands that have sent a newsletter as a dropdown, not free text', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="planning-newsletter-brand-select"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="planning-newsletter-brand-input"]')).toBeNull();
+    expect((fixture.componentInstance as unknown as { newsletterBrandOptions(): { value: string }[] }).newsletterBrandOptions().map((o) => o.value)).toEqual([
+      'OpenSSF',
+    ]);
+  });
+
+  it('shows the newsletter card and no link field', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="planning-newsletter-section"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="planning-url-input"]')).toBeNull();
+  });
+
+  it('generates only once brand, issue and notes are all given, with no link', () => {
+    expect(internals().canGenerate()).toBe(false);
+    fill('OpenSSF', 'November 2026', '');
+    expect(internals().canGenerate()).toBe(false);
+    fill('OpenSSF', '', 'Scorecard v5 released');
+    expect(internals().canGenerate()).toBe(false);
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    // Not until the brand's previous issues have been read for THIS brand (the lookup settles 500 ms
+    // after the last keystroke): until then the loaded issues are another brand's.
+    expect(internals().canGenerate()).toBe(false);
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    expect(internals().canGenerate()).toBe(true);
+  });
+
+  it('can still generate after New Brief: the newsletter has no link field, so its url control stays disabled', () => {
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    expect(internals().canGenerate()).toBe(true);
+
+    (fixture.componentInstance as unknown as { reset(): void }).reset();
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    fixture.detectChanges();
+
+    expect(internals().briefForm.controls['url'].disabled).toBe(true);
+    expect(internals().canGenerate()).toBe(true);
+  });
+
+  it("never sends or generates with another brand's previous issues while the new brand is being read", () => {
+    fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+    const email = (emailId: string) => ({
+      emailId,
+      emailName: `OpenSSF Newsletter ${emailId}`,
+      sentAt: '',
+      hubspotUrl: '',
+      includedLists: [],
+      suppressionLists: [],
+    });
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    internals().newsletterReferences.set([email('30')]);
+    internals().newsletterReferencesState.set('loaded');
+    expect(internals().selectedReferenceIds()).toEqual(['30']);
+
+    fill('CNCF', 'November 2026', 'Scorecard v5 released');
+    fixture.detectChanges();
+
+    expect(internals().selectedReferenceIds()).toEqual([]);
+    expect(internals().canGenerate()).toBe(false);
+  });
+
+  it('sends the issue, the notes and the ticked previous issues, newest first', async () => {
+    fill('OpenSSF', 'November 2026', ' Scorecard v5 released ');
+    const email = (emailId: string) => ({
+      emailId,
+      emailName: `OpenSSF Newsletter ${emailId}`,
+      sentAt: '',
+      hubspotUrl: '',
+      includedLists: [],
+      suppressionLists: [],
+    });
+    internals().newsletterReferencesBrand.set('OpenSSF');
+    internals().newsletterReferences.set([email('30'), email('20'), email('10')]);
+    internals().newsletterReferencesState.set('loaded');
+    internals().onToggleNewsletterReference('20');
+    fixture.detectChanges();
+
+    internals().generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1]).toMatchObject({
+      deliveryType: 'newsletter',
+      newsletterBrand: 'OpenSSF',
+      newsletterIssue: 'November 2026',
+      sourceText: 'Scorecard v5 released',
+      referenceEmailIds: ['30', '10'],
+    });
+  });
+
+  /**
+   * Issue ids belong to one foundation's HubSpot portal. With the brand still typed, a foundation
+   * switch used to leave the previous foundation's issues ticked, and their ids went into the next
+   * brief: Implement then tried to clone an email from the other portal.
+   */
+  it("drops the previous foundation's issues and reads the brand again when the foundation changes", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.mocked(TestBed.inject(CampaignService).getAudienceBrandNewsletters);
+      read.mockImplementation((project: string) =>
+        of([
+          {
+            emailId: project === 'foundation-a' ? 'a-1' : 'b-1',
+            emailName: `OpenSSF Newsletter (${project})`,
+            sentAt: '2026-10-07T15:00:00Z',
+            hubspotUrl: '',
+            includedLists: [],
+            suppressionLists: [],
+          },
+        ])
+      );
+      const selected = (): string[] => (fixture.componentInstance as unknown as { selectedReferenceIds(): string[] }).selectedReferenceIds();
+
+      fill('OpenSSF', 'November 2026', 'Scorecard v5 released');
+      await vi.advanceTimersByTimeAsync(600);
+      fixture.detectChanges();
+      expect(selected()).toEqual(['a-1']);
+
+      TestBed.inject(ProjectContextService).setFoundation({ uid: 'foundation-b-uid', slug: 'foundation-b', name: 'Foundation B' }, false);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(read).toHaveBeenLastCalledWith('foundation-b', 'OpenSSF', expect.any(Number));
+      expect(selected(), "foundation A's issue id was still ticked under foundation B").toEqual(['b-1']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ticks and unticks a previous issue from its checkbox', () => {
+    internals().newsletterReferences.set([
+      { emailId: '30', emailName: 'OpenSSF Newsletter 30', sentAt: '2026-10-07T15:00:00Z', hubspotUrl: '', includedLists: [], suppressionLists: [] },
+    ]);
+    internals().newsletterReferencesState.set('loaded');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const box = el.querySelector<HTMLInputElement>('[data-testid="planning-newsletter-reference-checkbox-30"] input[type="checkbox"]');
+
+    expect(box?.checked).toBe(true);
+    expect(el.querySelector('[data-testid="planning-newsletter-reference-30"]')?.textContent).toContain('sent 2026-10-07');
+    box?.click();
+    fixture.detectChanges();
+
+    expect((fixture.componentInstance as unknown as { selectedReferenceIds(): string[] }).selectedReferenceIds()).toEqual([]);
   });
 });

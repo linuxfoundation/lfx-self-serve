@@ -8,10 +8,13 @@ import {
   CreateVoteResponseRequest,
   EnableVoteRequest,
   ExtendVoteRequest,
+  MyVoteWouldEndVote,
   SendVoteReminderRequest,
+  UpdateMyVoteResponseRequest,
   UpdateVoteRequest,
 } from '@lfx-one/shared/interfaces';
 import { VOTE_COMMENT_PROMPT_MAX_COUNT, VOTE_COMMENT_PROMPT_MAX_LENGTH, VOTE_CREATE_COMPLETED_AT_HEADER } from '@lfx-one/shared/constants';
+import { PollType } from '@lfx-one/shared/enums';
 import { codePointLength } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -72,14 +75,14 @@ export class VoteController {
     }
   }
 
-  /** GET /votes/status-counts — per-status tab totals; only project parent, name search and committee name affect them. */
+  /** GET /votes/status-counts — per-status tab totals; only project parent, name search, committee name and Voting Type affect them. */
   public async getVoteStatusCounts(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_vote_status_counts');
     try {
       const context = { operation: 'get_vote_status_counts', service: 'vote_controller' };
-      const unsupported = Object.keys(req.query).find((key) => key !== 'parent' && key !== 'name' && key !== 'group');
+      const unsupported = Object.keys(req.query).find((key) => key !== 'parent' && key !== 'name' && key !== 'group' && key !== 'poll_type');
       if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported status-counts parameter', context);
-      const { parent, name, group } = req.query;
+      const { parent, name, group, poll_type: pollType } = req.query;
       if (typeof parent !== 'string' || !/^project:[^\s:]+$/.test(parent)) {
         throw ServiceValidationError.forField('parent', 'Expected one nonempty project:<uid> parent', context);
       }
@@ -89,7 +92,10 @@ export class VoteController {
       if (group !== undefined && (typeof group !== 'string' || !group.trim())) {
         throw ServiceValidationError.forField('group', 'Expected one nonempty group name', context);
       }
-      const counts = await this.voteService.getVoteStatusCounts(req, parent, name?.trim(), group?.trim());
+      if (pollType !== undefined && (typeof pollType !== 'string' || !(Object.values(PollType) as string[]).includes(pollType))) {
+        throw ServiceValidationError.forField('poll_type', 'Expected one known voting type', context);
+      }
+      const counts = await this.voteService.getVoteStatusCounts(req, parent, name?.trim(), group?.trim(), pollType as PollType | undefined);
       logger.success(req, 'get_vote_status_counts', startTime, { ...counts });
       res.json(counts);
     } catch (error) {
@@ -507,7 +513,54 @@ export class VoteController {
     }
   }
 
-  /** GET /votes/:uid/my-ballot — the caller's own submitted ballot for read-only review and "Your ballot" (#4331). */
+  /**
+   * PUT /votes/:uid/my-response — changes the caller's own submitted ballot (#4723).
+   * @description Validated like `createVoteResponse`; the ballot is resolved server-side from the caller's own row, so the
+   * body never names a response uid. `comment_responses` is forwarded as sent, so an empty array clears stored comments.
+   */
+  public async updateMyVoteResponse(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const payload: UpdateMyVoteResponseRequest = req.body;
+    const startTime = logger.startOperation(req, 'update_my_vote_response', { vote_uid: uid, abstain: payload?.abstain });
+
+    try {
+      const validationContext = { operation: 'update_my_vote_response', service: 'vote_controller' } as const;
+
+      if (!validateUidParameter(uid, req, next, validationContext)) {
+        return;
+      }
+
+      if (!validateRequestBody(payload, req, next, validationContext)) {
+        return;
+      }
+
+      if (typeof payload.abstain !== 'boolean') {
+        throw ServiceValidationError.forField('abstain', 'abstain is required and must be a boolean', validationContext);
+      }
+
+      // Rebuilt from allowlisted fields so unexpected client properties never cross the BFF boundary.
+      const validatedCommentResponses: CommentResponseInput[] | undefined =
+        payload.comment_responses === undefined ? undefined : buildValidatedCommentResponses(payload.comment_responses, validationContext);
+
+      const upstreamPayload: UpdateMyVoteResponseRequest = payload.abstain
+        ? { abstain: true, comment_responses: validatedCommentResponses }
+        : {
+            abstain: false,
+            user_vote_content: buildValidatedVoteAnswers(payload.user_vote_content, validationContext),
+            comment_responses: validatedCommentResponses,
+          };
+
+      await this.voteService.updateMyVoteResponse(req, uid, upstreamPayload);
+
+      logger.success(req, 'update_my_vote_response', startTime, { vote_uid: uid, abstain: upstreamPayload.abstain, status_code: 204 });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** GET /votes/:uid/my-ballot — the caller's own submitted ballot for Me-lens Review (editable when allowed) and "Your ballot" (#4331, #4723). */
   public async getMyVoteBallot(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
     const startTime = logger.startOperation(req, 'get_my_vote_ballot', { vote_uid: uid });
@@ -536,6 +589,30 @@ export class VoteController {
 
       logger.success(req, 'get_my_vote_ballot', startTime, { vote_uid: uid, found: true });
       res.json(ballot);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** GET /votes/:uid/my-response/would-end-vote — whether the caller's first submission would end the vote (#4726). */
+  public async getMyWouldEndVote(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'get_my_would_end_vote', { vote_uid: uid });
+
+    try {
+      if (
+        !validateUidParameter(uid, req, next, {
+          operation: 'get_my_would_end_vote',
+          service: 'vote_controller',
+        })
+      ) {
+        return;
+      }
+
+      const wouldEndVote = await this.voteService.getMyWouldEndVote(req, uid);
+
+      logger.success(req, 'get_my_would_end_vote', startTime, { vote_uid: uid, would_end_vote: wouldEndVote });
+      res.json({ would_end_vote: wouldEndVote } satisfies MyVoteWouldEndVote);
     } catch (error) {
       next(error);
     }

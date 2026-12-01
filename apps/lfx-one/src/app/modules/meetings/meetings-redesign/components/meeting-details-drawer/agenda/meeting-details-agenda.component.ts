@@ -4,10 +4,18 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, linkedSignal, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { AttachmentScope, MeetingAttachment, MeetingComposerSectionId, MeetingMaterialLink, PastMeetingAttachment } from '@lfx-one/shared/interfaces';
+import {
+  AttachmentScope,
+  MeetingAttachment,
+  MaterialsChangedEvent,
+  MeetingMaterialLink,
+  MeetingMaterialsDrawerData,
+  PastMeetingAttachment,
+} from '@lfx-one/shared/interfaces';
 import {
   applyAttachmentScopeOverrides,
   applyMeetingAttachmentChanges,
+  applyPastMeetingAttachmentChanges,
   filterAttachmentsForOccurrence,
   getAttachmentScope,
   isPastMeetingCalendarRow,
@@ -21,20 +29,23 @@ import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiShowMoreComponent } from '@shared/uikit/show-more/show-more.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { catchError, distinctUntilChanged, map, Observable, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, distinctUntilChanged, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
 
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
 import { MeetingDetailsContext } from '../meeting-details.context';
+import { MeetingDetailsSource } from '../meeting-details.source';
+import { MeetingMaterialsDrawerComponent } from './materials-drawer/meeting-materials-drawer.component';
 
 /**
  * Agenda & Materials tab of the meeting details drawer.
  * @description The agenda is the shown date's description, else the meeting's. Files are the primary materials and
- * links the supporting ones. Organizers of an upcoming meeting jump to the composer's Agenda & resources section.
+ * links the supporting ones. Organizers edit them in the composer, and a past record's materials in Manage Materials.
  */
 @Component({
   selector: 'lfx-meeting-details-agenda',
@@ -58,7 +69,8 @@ export class MeetingDetailsAgendaComponent {
   private readonly context = inject(MeetingDetailsContext);
   private readonly meetingService = inject(MeetingService);
   private readonly editService = inject(MeetingsHomeEditService);
-  private readonly drawer = inject(UiDrawerContext, { optional: true });
+  private readonly hostRef = inject(MeetingDetailsSource).hostRef;
+  private readonly drawerService = inject(UiDrawerService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly agendaText = viewChild<ElementRef<HTMLElement>>('agendaText');
@@ -68,6 +80,8 @@ export class MeetingDetailsAgendaComponent {
   /** True once the rendered agenda is taller than the collapsed height. */
   protected readonly agendaOverflows = signal(false);
   protected readonly filesExpanded = linkedSignal({ source: this.context.occurrence, computation: () => false });
+  /** Changes saved from Manage Materials, shown until the past record's read catches up. */
+  private readonly pastChanges = signal<MaterialsChangedEvent>({ deletedUids: [], addedAttachments: [] });
   protected readonly agendaCollapsedHeight: Signal<number | null> = computed(() =>
     this.agendaOverflows() && !this.agendaExpanded() ? MEETING_DETAILS_AGENDA_COLLAPSED_PX : null
   );
@@ -78,11 +92,24 @@ export class MeetingDetailsAgendaComponent {
     return isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id;
   });
   protected readonly fullAccess: Signal<boolean> = this.context.fullAccess;
+  protected readonly signedIn: Signal<boolean> = this.context.signedIn;
+  /** On a page, a viewer without full access gets the private notice here; the drawer keeps it in its side column. */
+  protected readonly page = !inject(UiDrawerContext, { optional: true });
+  protected readonly privateNotice: Signal<string> = computed(() => {
+    const lead = 'Meeting details, recordings, and summaries are only available to meeting participants and committee members.';
+    if (this.signedIn()) return `${lead} If you believe you should have access, please contact the meeting organizer.`;
+    return this.context.state() === 'ended'
+      ? `${lead} Sign in if you believe you should have access.`
+      : `${lead} Sign in or join as a guest below if you have the meeting password.`;
+  });
   protected readonly agenda: Signal<string> = computed(() => (this.context.occurrence()?.description || this.context.meeting().description || '').trim());
-  // The composer edits the series; past materials and rows that hold a past record are not its to edit.
+  // Upcoming dates of the series are editable; past materials and rows that hold a past record are not.
   protected readonly canEdit: Signal<boolean> = computed(
     () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.meeting())
   );
+  // An organizer manages an ended date's materials on its past record, as on the legacy past meeting pages.
+  protected readonly canManagePast: Signal<boolean> = computed(() => this.context.organizer() && !!this.context.pastMeetingId());
+  protected readonly canEditMaterials: Signal<boolean> = computed(() => this.canEdit() || this.canManagePast());
   /** Null while loading. */
   private readonly attachments: Signal<(MeetingAttachment | PastMeetingAttachment)[] | null> = this.initAttachments();
   protected readonly loading: Signal<boolean> = computed(() => this.attachments() === null);
@@ -114,8 +141,26 @@ export class MeetingDetailsAgendaComponent {
     });
   }
 
+  protected signIn(): void {
+    this.context.signIn();
+  }
+
   protected edit(): void {
-    this.openComposer('agenda-resources');
+    this.editService.edit(this.context.shownRow(), 'agenda-resources', this.hostRef);
+  }
+
+  /** Opens the series in the composer, or Manage Materials over this drawer for an ended date's past record. */
+  protected editMaterials(): void {
+    const pastMeetingId = this.context.pastMeetingId();
+    if (pastMeetingId) {
+      // A save that finishes after another date is shown belongs to the date it was made on.
+      const onChanged = (event: MaterialsChangedEvent): void => {
+        if (this.context.pastMeetingId() === pastMeetingId) this.recordPastChanges(event);
+      };
+      this.openMaterialsDrawer({ pastMeetingId, pastChanges: this.pastChanges(), occurrence: null, canScopeToOccurrence: false, onChanged });
+      return;
+    }
+    this.editService.edit(this.context.shownRow(), 'agenda-resources', this.hostRef, true);
   }
 
   protected download(attachment: MeetingAttachment | PastMeetingAttachment): void {
@@ -141,17 +186,25 @@ export class MeetingDetailsAgendaComponent {
 
   private initAttachments(): Signal<(MeetingAttachment | PastMeetingAttachment)[] | null> {
     // Keyed on the resource only, so the fresh detail replacing the row data does not refetch.
-    // Without full access nothing shows, so nothing is fetched.
-    const source = computed(() => (this.context.fullAccess() ? (this.context.pastMeetingId() ?? `meeting:${this.seriesId()}`) : null));
+    // Without full access, or signed out, no materials show, so nothing is fetched.
+    const source = computed(() => (this.context.signedInAccess() ? (this.context.pastMeetingId() ?? `meeting:${this.seriesId()}`) : null));
     const loaded$ = toObservable(source).pipe(
       distinctUntilChanged(),
+      tap(() => this.pastChanges.set({ deletedUids: [], addedAttachments: [] })),
       switchMap((key) => (key ? this.loadAttachments().pipe(startWith(null)) : of(null)))
     );
     const loaded = toSignal(loaded$, { initialValue: null });
     return computed(() => {
       const attachments = loaded();
-      if (!attachments || this.context.pastMeetingId()) return attachments;
-      return filterAttachmentsForOccurrence(attachments as MeetingAttachment[], this.context.occurrence()?.occurrence_id);
+      if (!attachments) return null;
+      if (this.context.pastMeetingId()) return applyPastMeetingAttachmentChanges(attachments as PastMeetingAttachment[], this.pastChanges());
+      // The read can lag this session's saves, so they are overlaid; reactive, as Manage Materials saves while this stays open.
+      const meetingId = this.seriesId();
+      const current = applyAttachmentScopeOverrides(
+        applyMeetingAttachmentChanges(attachments as MeetingAttachment[], this.meetingService.attachmentChanges().get(meetingId)),
+        this.meetingService.attachmentScopeOverrides()
+      );
+      return filterAttachmentsForOccurrence(current, this.context.occurrence()?.occurrence_id);
     });
   }
 
@@ -168,16 +221,12 @@ export class MeetingDetailsAgendaComponent {
         .filter((attachment) => attachment.type === 'link')
         .map((attachment) => {
           const url = attachment.link && isValidUrl(attachment.link) ? attachment.link : null;
-          return { uid: attachment.uid, name: attachment.name, url, host: url ? new URL(url).hostname.replace(/^www\./, '') : '' };
+          const name = attachment.name?.trim();
+          // A link saved without a title shows its URL as the title, and no host under it.
+          if (!name || name === attachment.link) return { uid: attachment.uid, name: attachment.link ?? '', url, host: '' };
+          return { uid: attachment.uid, name, url, host: url ? new URL(url).hostname.replace(/^www\./, '') : '' };
         })
     );
-  }
-
-  private openComposer(section: MeetingComposerSectionId): void {
-    // The composer opens over the page, so the drawer closes first.
-    const row = this.context.shownRow();
-    this.drawer?.requestClose();
-    this.editService.edit(row, section);
   }
 
   private loadAttachments(): Observable<(MeetingAttachment | PastMeetingAttachment)[]> {
@@ -190,17 +239,17 @@ export class MeetingDetailsAgendaComponent {
         })
       );
     }
-    const meetingId = this.seriesId();
-    // The read can lag this session's saves, as in the materials drawer.
-    return this.meetingService
-      .getMeetingAttachments(meetingId)
-      .pipe(
-        map((attachments) =>
-          applyAttachmentScopeOverrides(
-            applyMeetingAttachmentChanges(attachments, this.meetingService.attachmentChanges().get(meetingId)),
-            this.meetingService.attachmentScopeOverrides()
-          )
-        )
-      );
+    return this.meetingService.getMeetingAttachments(this.seriesId());
+  }
+
+  private openMaterialsDrawer(data: MeetingMaterialsDrawerData): void {
+    this.drawerService.open(MeetingMaterialsDrawerComponent, { data });
+  }
+
+  private recordPastChanges(event: MaterialsChangedEvent): void {
+    this.pastChanges.update((current) => ({
+      deletedUids: [...current.deletedUids, ...event.deletedUids],
+      addedAttachments: [...current.addedAttachments, ...event.addedAttachments],
+    }));
   }
 }

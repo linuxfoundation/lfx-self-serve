@@ -13,6 +13,7 @@ const mailingListController = new MailingListController();
 // Groups.io Service routes
 router.get('/services', (req, res, next) => mailingListController.getServices(req, res, next));
 router.get('/services/count', (req, res, next) => mailingListController.getServicesCount(req, res, next));
+router.get('/services/inherited', (req, res, next) => mailingListController.getInheritedServices(req, res, next));
 router.get('/services/:id', (req, res, next) => mailingListController.getServiceById(req, res, next));
 router.post('/services', (req, res, next) => mailingListController.createService(req, res, next));
 router.put('/services/:id', (req, res, next) => mailingListController.updateService(req, res, next));
@@ -26,6 +27,14 @@ router.get('/:id', (req, res, next) => mailingListController.getMailingListById(
 router.post('/', (req, res, next) => mailingListController.createMailingList(req, res, next));
 router.put('/:id', (req, res, next) => mailingListController.updateMailingList(req, res, next));
 router.delete('/:id', (req, res, next) => mailingListController.deleteMailingList(req, res, next));
+
+// Committee ↔ Mailing List Sync routes
+router.get('/:id/sync-diff', (req, res, next) => mailingListController.getSyncDiff(req, res, next));
+router.post('/:id/sync-apply', blockDuringImpersonation, (req, res, next) => mailingListController.applySyncDiff(req, res, next));
+router.post('/:id/sync-diff/start', (req, res, next) => mailingListController.startSyncDiff(req, res, next));
+router.get('/:id/sync-diff/:jobId/status', (req, res, next) => mailingListController.getSyncDiffStatus(req, res, next));
+router.post('/:id/sync-apply/start', blockDuringImpersonation, (req, res, next) => mailingListController.startSyncApply(req, res, next));
+router.get('/:id/sync-apply/:jobId/status', (req, res, next) => mailingListController.getSyncApplyStatus(req, res, next));
 
 // Mailing List Member routes
 router.get('/:id/members', (req, res, next) => mailingListController.getMembers(req, res, next));

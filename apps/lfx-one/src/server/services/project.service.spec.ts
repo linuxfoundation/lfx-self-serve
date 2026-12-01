@@ -25,6 +25,7 @@ const {
   success,
   fetchWithETag,
   updateWithETag,
+  deleteWithETag,
   natsRequest,
 } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
@@ -44,6 +45,7 @@ const {
   success: vi.fn(),
   fetchWithETag: vi.fn(),
   updateWithETag: vi.fn(),
+  deleteWithETag: vi.fn(),
   natsRequest: vi.fn(),
 }));
 
@@ -62,8 +64,22 @@ vi.mock('@lfx-one/shared/constants', async () => {
   const formationRecordConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/project-formation.constants')>(
     '../../../../../packages/shared/src/constants/project-formation.constants'
   );
+  // Real values for the document delete types/paths/message, not hand copies.
+  const documentConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/documents.constants')>(
+    '../../../../../packages/shared/src/constants/documents.constants'
+  );
+  // Real value for the add-user conflict code: the add-refusal test asserts the wire value, and the
+  // user form reads the same constant. `project-permissions.constants.ts` has only a type-only import.
+  const permissionConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/project-permissions.constants')>(
+    '../../../../../packages/shared/src/constants/project-permissions.constants'
+  );
   return {
     ...formationRecordConstants,
+    PROJECT_USER_ALREADY_ON_PROJECT_CODE: permissionConstants.PROJECT_USER_ALREADY_ON_PROJECT_CODE,
+    DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
+    DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
+    DOCUMENT_UPSTREAM_PATH_SEGMENTS: documentConstants.DOCUMENT_UPSTREAM_PATH_SEGMENTS,
+    DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE: documentConstants.DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE,
     FORMATION_TEAM_NAME: 'formation',
     PROJECT_SETTINGS_NOT_FOUND_CODE: staffConstants.PROJECT_SETTINGS_NOT_FOUND_CODE,
     ACCESS_CHECK_BATCH_SIZE: apiConstants.ACCESS_CHECK_BATCH_SIZE,
@@ -209,6 +225,7 @@ vi.mock('./etag.service', () => ({
   ETagService: class {
     public fetchWithETag = fetchWithETag;
     public updateWithETag = updateWithETag;
+    public deleteWithETag = deleteWithETag;
   },
 }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }), isMissingObjectError: vi.fn(() => false) } }));
@@ -3172,5 +3189,229 @@ describe('ProjectService.updateFormationRecord', () => {
     updateWithETag.mockRejectedValue(outage);
 
     await expect(service.updateFormationRecord(req, 'project-1', { stage: 'Active' })).rejects.toBe(outage);
+  });
+});
+
+describe('ProjectService.deleteProjectDocument', () => {
+  let service: ProjectService;
+
+  /** Answers the two query-service lookups the folder-empty check makes, keyed by resource type. */
+  function mockChildren(children: { links?: unknown[]; files?: unknown[]; failOn?: string }): void {
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === children.failOn) {
+        return Promise.reject(new Error('query service down'));
+      }
+      const rows = params?.type === 'project_link' ? (children.links ?? []) : (children.files ?? []);
+      return Promise.resolve({ resources: rows.map((data, i) => ({ id: `${params?.type}:${i}`, data })) });
+    });
+  }
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    fetchWithETag.mockReset();
+    deleteWithETag.mockReset();
+    fetchWithETag.mockResolvedValue({ data: {}, etag: 'etag-1' });
+    deleteWithETag.mockResolvedValue(undefined);
+    service = new ProjectService();
+  });
+
+  it.each([
+    ['link', '/projects/project-1/links/doc-1'],
+    ['file', '/projects/project-1/documents/doc-1'],
+  ] as const)('deletes a %s through its own upstream path with the fetched ETag', async (type, path) => {
+    await service.deleteProjectDocument(req, 'project-1', 'doc-1', type);
+
+    expect(fetchWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'delete_project_document');
+    expect(deleteWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'etag-1', 'delete_project_document');
+    // Only folders are checked for children.
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('deletes an empty folder', async () => {
+    mockChildren({ links: [{ uid: 'link-1', folder_uid: 'other-folder' }], files: [{ uid: 'file-1' }] });
+
+    await service.deleteProjectDocument(req, 'project-1', 'folder-1', 'folder');
+
+    expect(deleteWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/projects/project-1/folders/folder-1', 'etag-1', 'delete_project_document');
+  });
+
+  it.each([
+    ['link', { links: [{ uid: 'link-1', folder_uid: 'folder-1' }] }],
+    ['file', { files: [{ uid: 'file-1', folder_uid: 'folder-1' }] }],
+  ])('rejects a folder that still holds a %s with a 409 and deletes nothing', async (_kind, children) => {
+    mockChildren(children);
+
+    await expect(service.deleteProjectDocument(req, 'project-1', 'folder-1', 'folder')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'FOLDER_NOT_EMPTY',
+    });
+    expect(deleteWithETag).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when a children lookup fails instead of treating the folder as empty', async () => {
+    mockChildren({ failOn: 'project_document' });
+
+    await expect(service.deleteProjectDocument(req, 'project-1', 'folder-1', 'folder')).rejects.toThrow('query service down');
+    expect(deleteWithETag).not.toHaveBeenCalled();
+  });
+
+  it("looks links and files up by the folder's own folder_uid tag, not by listing every link and file of the project", async () => {
+    mockChildren({});
+
+    await service.deleteProjectDocument(req, 'project-1', 'folder-1', 'folder');
+
+    const queries = proxyRequest.mock.calls.map((call) => call[4]);
+    expect(queries).toHaveLength(2);
+    expect(queries).toEqual(
+      expect.arrayContaining([
+        { type: 'project_link', tags_all: ['project_uid:project-1', 'folder_uid:folder-1'] },
+        { type: 'project_document', tags_all: ['project_uid:project-1', 'folder_uid:folder-1'] },
+      ])
+    );
+  });
+
+  // The query service checks access after it paginates, so a page can have no visible rows while more remain.
+  it('follows the page token past a page with no visible rows and refuses when a later page holds a file', async () => {
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string; page_token?: string }) => {
+      if (params?.type === 'project_document' && !params.page_token) {
+        return Promise.resolve({ resources: [], page_token: 'page-2' });
+      }
+      if (params?.type === 'project_document') {
+        return Promise.resolve({ resources: [{ id: 'project_document:f', data: { uid: 'file-1', folder_uid: 'folder-1' } }] });
+      }
+      return Promise.resolve({ resources: [] });
+    });
+
+    await expect(service.deleteProjectDocument(req, 'project-1', 'folder-1', 'folder')).rejects.toMatchObject({ statusCode: 409, code: 'FOLDER_NOT_EMPTY' });
+    expect(deleteWithETag).not.toHaveBeenCalled();
+  });
+
+  it('stops at the first match instead of paging on', async () => {
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: { type?: string }) =>
+      Promise.resolve(
+        params?.type === 'project_link'
+          ? { resources: [{ id: 'project_link:l', data: { uid: 'link-1', folder_uid: 'folder-1' } }], page_token: 'more' }
+          : { resources: [] }
+      )
+    );
+
+    await expect(service.deleteProjectDocument(req, 'project-1', 'folder-1', 'folder')).rejects.toMatchObject({ statusCode: 409 });
+
+    const linkPages = proxyRequest.mock.calls.filter((call) => call[4]?.type === 'project_link');
+    expect(linkPages).toHaveLength(1);
+  });
+
+  it('rejects an unknown document type before any upstream call', async () => {
+    await expect(service.deleteProjectDocument(req, 'project-1', 'doc-1', 'meeting' as never)).rejects.toMatchObject({ statusCode: 400 });
+    expect(fetchWithETag).not.toHaveBeenCalled();
+    expect(deleteWithETag).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectService.updateProjectDocument', () => {
+  const FOLDER_A = '3f2a8c1e-5b7d-4e69-9a0f-1c2d3e4f5a6b';
+  const FOLDER_B = '9d8c7b6a-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+  let service: ProjectService;
+
+  beforeEach(() => {
+    fetchWithETag.mockReset();
+    updateWithETag.mockReset();
+    proxyRequest.mockReset();
+    updateWithETag.mockImplementation((_req: unknown, _svc: string, _path: string, _etag: string, body: Record<string, unknown>) =>
+      Promise.resolve({ uid: 'doc-1', project_uid: 'project-1', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-02-02T00:00:00Z', ...body })
+    );
+    service = new ProjectService();
+  });
+
+  it.each([
+    ['link', '/projects/project-1/links/doc-1', { name: 'Old', url: 'https://example.com', description: 'A link', folder_uid: FOLDER_A }],
+    ['file', '/projects/project-1/documents/doc-1', { name: 'Old', description: 'A file', folder_uid: FOLDER_A }],
+    ['folder', '/projects/project-1/folders/doc-1', { name: 'Old' }],
+  ] as const)(
+    'renames a %s through its own upstream path, with the fetched ETag and no X-Sync (the project service ignores it)',
+    async (type, path, current) => {
+      fetchWithETag.mockResolvedValue({ data: current, etag: 'etag-1' });
+
+      await service.updateProjectDocument(req, 'project-1', 'doc-1', type, { name: 'New' });
+
+      expect(fetchWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'update_project_document');
+      expect(updateWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'etag-1', expect.objectContaining({ name: 'New' }), 'update_project_document');
+      expect(proxyRequest).not.toHaveBeenCalled();
+    }
+  );
+
+  it('carries the description, url and folder over on a link rename', async () => {
+    fetchWithETag.mockResolvedValue({ data: { name: 'Old', url: 'https://example.com', description: 'A link', folder_uid: FOLDER_A }, etag: 'etag-1' });
+
+    await service.updateProjectDocument(req, 'project-1', 'doc-1', 'link', { name: 'New' });
+
+    expect(updateWithETag.mock.calls[0][4]).toEqual({ name: 'New', url: 'https://example.com', description: 'A link', folder_uid: FOLDER_A });
+  });
+
+  it('moves a file into another folder and keeps its name and description', async () => {
+    fetchWithETag.mockResolvedValue({ data: { name: 'Charter', description: 'A file', folder_uid: FOLDER_A }, etag: 'etag-1' });
+
+    await service.updateProjectDocument(req, 'project-1', 'doc-1', 'file', { parent_uid: FOLDER_B });
+
+    expect(updateWithETag.mock.calls[0][4]).toEqual({ name: 'Charter', description: 'A file', folder_uid: FOLDER_B });
+  });
+
+  it('moves a file to the root by leaving the folder out of the body', async () => {
+    fetchWithETag.mockResolvedValue({ data: { name: 'Charter', description: 'A file', folder_uid: FOLDER_A }, etag: 'etag-1' });
+
+    await service.updateProjectDocument(req, 'project-1', 'doc-1', 'file', { parent_uid: null });
+
+    expect(JSON.parse(JSON.stringify(updateWithETag.mock.calls[0][4]))).toEqual({ name: 'Charter', description: 'A file' });
+  });
+
+  it('maps what the upstream update returns to the document shape the tab lists', async () => {
+    fetchWithETag.mockResolvedValue({ data: { name: 'Old', url: 'https://example.com', folder_uid: FOLDER_A }, etag: 'etag-1' });
+
+    const link = await service.updateProjectDocument(req, 'project-1', 'doc-1', 'link', { name: 'New' });
+
+    expect(link).toMatchObject({ uid: 'doc-1', type: 'link', name: 'New', url: 'https://example.com', parent_uid: FOLDER_A, project_uid: 'project-1' });
+    expect(link.updated_at).toBe('2026-02-02T00:00:00Z');
+  });
+
+  it('maps a renamed folder and a moved file', async () => {
+    fetchWithETag.mockResolvedValue({ data: { name: 'Old' }, etag: 'etag-1' });
+    const folder = await service.updateProjectDocument(req, 'project-1', 'doc-1', 'folder', { name: 'Reports' });
+    expect(folder).toMatchObject({ uid: 'doc-1', type: 'folder', name: 'Reports', project_uid: 'project-1' });
+
+    fetchWithETag.mockResolvedValue({ data: { name: 'Charter' }, etag: 'etag-1' });
+    updateWithETag.mockResolvedValue({
+      uid: 'doc-1',
+      project_uid: 'project-1',
+      name: 'Charter',
+      file_size: 12,
+      content_type: 'application/pdf',
+      folder_uid: FOLDER_B,
+    });
+    const file = await service.updateProjectDocument(req, 'project-1', 'doc-1', 'file', { parent_uid: FOLDER_B });
+    expect(file).toMatchObject({ type: 'file', name: 'Charter', file_size: 12, mime_type: 'application/pdf', parent_uid: FOLDER_B });
+  });
+
+  it.each([
+    [403, 'not a writer on the project'],
+    [404, 'document or folder not found'],
+    [409, 'a name another record holds, or a stale ETag'],
+  ])('passes an upstream %i (%s) on from the write as it is', async (statusCode, message) => {
+    fetchWithETag.mockResolvedValue({ data: { name: 'Old' }, etag: 'etag-1' });
+    updateWithETag.mockRejectedValue({ statusCode, message });
+
+    await expect(service.updateProjectDocument(req, 'project-1', 'doc-1', 'file', { name: 'Taken' })).rejects.toMatchObject({ statusCode, message });
+  });
+
+  it.each([403, 404])('does not write when the read comes back %i', async (statusCode) => {
+    fetchWithETag.mockRejectedValue({ statusCode });
+
+    await expect(service.updateProjectDocument(req, 'project-1', 'doc-1', 'file', { name: 'New' })).rejects.toMatchObject({ statusCode });
+    expect(updateWithETag).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown document type before any upstream call', async () => {
+    await expect(service.updateProjectDocument(req, 'project-1', 'doc-1', 'meeting' as never, { name: 'New' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(fetchWithETag).not.toHaveBeenCalled();
+    expect(updateWithETag).not.toHaveBeenCalled();
   });
 });

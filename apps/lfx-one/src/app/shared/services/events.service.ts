@@ -23,6 +23,7 @@ import {
   OrgEventsResponse,
   OrgEventsSummary,
   OrgSearchResponse,
+  RequestType,
   TravelFundApplication,
   TravelFundApplicationResponse,
   TravelFundRequestsResponse,
@@ -131,8 +132,9 @@ export class EventsService {
     return this.http.get<TravelFundRequestsResponse>('/api/events/travel-fund-requests', { params: httpParams });
   }
 
-  public getUpcomingCountries(): Observable<GetUpcomingCountriesResponse> {
-    return this.http.get<GetUpcomingCountriesResponse>('/api/events/countries');
+  public getUpcomingCountries(requestType?: RequestType): Observable<GetUpcomingCountriesResponse> {
+    const params = requestType === 'travel-fund' ? new HttpParams().set('requestType', requestType) : undefined;
+    return this.http.get<GetUpcomingCountriesResponse>('/api/events/countries', { params });
   }
 
   public submitVisaRequestApplication(payload: VisaRequestApplication): Observable<VisaRequestApplicationResponse> {
@@ -151,15 +153,12 @@ export class EventsService {
 
   public getOrgEventsSummary(
     accountId: string,
-    params: Pick<GetOrgEventsParams, 'attribution' | 'eventScope' | 'foundation' | 'range'> = {}
+    params: Pick<GetOrgEventsParams, 'eventScope' | 'foundation' | 'range' | 'company'> = {}
   ): Observable<OrgEventsSummary> {
     return this.http.get<OrgEventsSummary>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/summary`, { params: this.orgEventsFilterParams(params) });
   }
 
-  public getOrgEventFoundations(
-    accountId: string,
-    params: Pick<GetOrgEventsParams, 'attribution' | 'eventScope'> = {}
-  ): Observable<OrgEventFoundationsResponse> {
+  public getOrgEventFoundations(accountId: string, params: Pick<GetOrgEventsParams, 'eventScope'> = {}): Observable<OrgEventFoundationsResponse> {
     return this.http.get<OrgEventFoundationsResponse>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/foundations`, {
       params: this.orgEventsFilterParams(params),
     });
@@ -168,7 +167,7 @@ export class EventsService {
   public getEventAttendees(
     accountId: string,
     eventId: string,
-    params: Pick<GetOrgEventsParams, 'attribution' | 'participation' | 'range' | 'searchQuery'> = {}
+    params: Pick<GetOrgEventsParams, 'participation' | 'range' | 'searchQuery' | 'company'> = {}
   ): Observable<OrgEventAttendeesDrawerResponse> {
     let httpParams = this.orgEventsFilterParams(params);
     if (params.searchQuery) httpParams = httpParams.set('searchQuery', params.searchQuery);
@@ -177,9 +176,13 @@ export class EventsService {
     });
   }
 
-  public getEventSpeakers(accountId: string, eventId: string, searchQuery?: string): Observable<OrgEventSpeakersResponse> {
-    let httpParams = new HttpParams();
-    if (searchQuery) httpParams = httpParams.set('searchQuery', searchQuery);
+  public getEventSpeakers(
+    accountId: string,
+    eventId: string,
+    params: Pick<GetOrgEventsParams, 'searchQuery' | 'company'> = {}
+  ): Observable<OrgEventSpeakersResponse> {
+    let httpParams = this.orgEventsFilterParams(params);
+    if (params.searchQuery) httpParams = httpParams.set('searchQuery', params.searchQuery);
     return this.http.get<OrgEventSpeakersResponse>(`/api/orgs/${encodeURIComponent(accountId)}/lens/events/${encodeURIComponent(eventId)}/speakers`, {
       params: httpParams,
     });
@@ -217,15 +220,15 @@ export class EventsService {
 
   /** The Events filters (lfx-self-serve#4598) a request carries; a missing or empty one is left to the server's default. */
   private orgEventsFilterParams(
-    params: Pick<GetOrgEventsParams, 'attribution' | 'participation' | 'eventScope' | 'foundation' | 'range'>,
+    params: Pick<GetOrgEventsParams, 'participation' | 'eventScope' | 'foundation' | 'range' | 'company'>,
     base: HttpParams = new HttpParams()
   ): HttpParams {
     let httpParams = base;
-    if (params.attribution) httpParams = httpParams.set('attribution', params.attribution);
     if (params.participation) httpParams = httpParams.set('participation', params.participation);
     if (params.eventScope) httpParams = httpParams.set('eventScope', params.eventScope);
     if (params.foundation) httpParams = httpParams.set('foundation', params.foundation);
     if (params.range) httpParams = httpParams.set('range', params.range);
+    if (params.company) httpParams = httpParams.set('company', params.company);
     return httpParams;
   }
 }

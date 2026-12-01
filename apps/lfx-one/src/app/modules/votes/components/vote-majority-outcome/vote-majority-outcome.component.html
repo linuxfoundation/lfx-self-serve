@@ -1,0 +1,13 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  class="rounded-lg border px-3 py-2 flex items-start gap-2"
+  [class.border-emerald-200]="isWinner()"
+  [class.bg-emerald-50]="isWinner()"
+  [class.border-gray-200]="!isWinner()"
+  [class.bg-gray-50]="!isWinner()"
+  [attr.data-testid]="'vote-majority-outcome-' + outcome().questionId">
+  <i class="mt-0.5 flex-shrink-0" [class]="iconClass()" aria-hidden="true"></i>
+  <p class="text-sm break-words" [class.text-emerald-800]="isWinner()" [class.text-gray-700]="!isWinner()">{{ text() }}</p>
+</div>

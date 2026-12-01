@@ -229,6 +229,10 @@ export interface ProjectDocument {
   document_source_name?: string;
   /** Committee UID — set on committee_document rows so the UI can build a download URL */
   committee_uid?: string;
+  /** Mailing list UID — set on mailing list rows whose list resolved, so the UI can open the list's details page (the numeric groups.io id is not what that page opens by) */
+  mailing_list_uid?: string;
+  /** Past meeting id (`meeting_and_occurrence_id`) — set on recording, transcript and summary rows so the UI can open the past meeting details */
+  past_meeting_id?: string;
   /** Summary UID — set on past_meeting_summary rows for the preview dialog */
   summary_uid?: string;
   /** Raw markdown summary content — set on past_meeting_summary rows for the preview dialog */
@@ -244,6 +248,28 @@ export interface CreateProjectDocumentRequest {
   description?: string;
   /** Parent folder UID (to place a link inside a folder) */
   parent_uid?: string;
+}
+
+/**
+ * Request body for renaming and/or moving a group or project document, link or folder with
+ * `PATCH .../documents/:documentId?type=file|link|folder`. At least one field is required, and a field left out
+ * is left as it is.
+ */
+export interface UpdateDocumentRequest {
+  /** New display name. */
+  name?: string;
+  /** Folder to move into, or `null` for the root. Not accepted for a folder, which cannot be moved. */
+  parent_uid?: string | null;
+}
+
+/** The editable fields of a group or project document, link or folder as the upstream services return them. */
+export interface UpstreamDocumentRecord {
+  name: string;
+  /** Links only. */
+  url?: string;
+  description?: string;
+  /** The folder the record sits in; absent at the root. */
+  folder_uid?: string;
 }
 
 /**
@@ -281,6 +307,8 @@ export interface ProjectDocumentUpstreamResponse {
   file_size: number;
   content_type: string;
   description?: string;
+  /** The folder the file sits in; absent at the root. */
+  folder_uid?: string;
   project_uid?: string;
   created_at?: string;
   updated_at?: string;

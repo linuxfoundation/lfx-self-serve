@@ -126,22 +126,15 @@ describe('getMeetingHomeAttendance', () => {
 });
 
 describe('getPastMeetingAttendance', () => {
-  it('lists the attended and absent counts when asked to', () => {
-    expect(getPastMeetingAttendance({ invited: 20, attended: 9 }, { withAbsent: true })).toEqual({
+  it('flags a meeting fewer than half attended, with no answers under the bar', () => {
+    expect(getPastMeetingAttendance({ invited: 20, attended: 9 })).toEqual({
       label: '9 of 20 attended · 45%',
-      ariaLabel: '9 of 20 attended · 45%, 11 absent',
+      ariaLabel: '9 of 20 attended · 45%',
       segments: [{ kind: 'attendedPoor', percent: 45 }],
-      answers: [
-        { kind: 'attendedPoor', label: 'Attended', count: 9 },
-        { kind: 'absent', label: 'Absent', count: 11 },
-      ],
+      answers: [],
       noResponse: null,
       poor: true,
     });
-  });
-
-  it('never counts a negative absent', () => {
-    expect(getPastMeetingAttendance({ invited: 2, attended: 3 }, { withAbsent: true })?.answers[1].count).toBe(0);
   });
 });
 

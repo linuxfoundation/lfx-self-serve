@@ -35,6 +35,9 @@ export * from './session-store.interface';
 // Object store (S3 or file-backed) interfaces
 export * from './object-store.interface';
 
+// Browser dist readiness (/readyz) interfaces
+export * from './browser-assets.interface';
+
 // Auth-state (Flow C CSRF nonce) interfaces
 export * from './auth-state.interface';
 
@@ -167,6 +170,8 @@ export * from './org-lens-empty-state.interface';
 
 // Org Lens URL scheme (spec 050) — address intent
 export * from './org-lens-url.interface';
+export * from './org-lens-employee-view-register.interface';
+export * from './org-lens-view-mode.interface';
 
 // Persona detection interfaces
 export * from './persona-detection.interface';
@@ -210,6 +215,12 @@ export * from './health-metrics-events.interface';
 // Health Metrics Level 2 tab shell interfaces
 export * from './health-metrics-l2.interface';
 
+// Health Metrics shared line chart
+export * from './health-metrics-bar-chart.interface';
+export * from './health-metrics-column-chart.interface';
+export * from './health-metrics-world-map.interface';
+export * from './health-metrics-line-chart.interface';
+
 // Health Metrics Members page interfaces
 export * from './health-metrics-members.interface';
 
@@ -221,6 +232,9 @@ export * from './health-metrics-overview.interface';
 
 // Health Metrics Training page interfaces
 export * from './health-metrics-training.interface';
+
+// Health Metrics shared table cells
+export * from './health-metrics-table.interface';
 
 // Multi-persona dashboard interfaces
 export * from './multi-persona-dashboard.interface';
@@ -307,6 +321,7 @@ export * from './org-people-committee-members.internal.interface';
 
 // Org People — Trainees tab (LFXV2-1876)
 export * from './org-people-trainees.interface';
+export * from './org-people-trainees.internal.interface';
 
 // Org People — Event Attendees tab (LFXV2-1875)
 export * from './org-people-event-attendees.interface';
@@ -322,6 +337,8 @@ export * from './org-contributions.interface';
 export * from './org-contributions.internal.interface';
 
 // Project Lens — Participating Organizations (#2091)
+export * from './foundation-participating-orgs.interface';
+export * from './foundation-participating-orgs.internal.interface';
 export * from './project-participating-orgs.interface';
 export * from './project-participating-orgs.internal.interface';
 
@@ -331,6 +348,7 @@ export * from './org-events-filters.interface';
 
 // Org Events internal backend query-row shapes
 export * from './org-events-internal.interface';
+export * from './org-memberships.internal.interface';
 
 // Newsletter interfaces
 export * from './newsletter.interface';
@@ -456,9 +474,12 @@ export * from './mktg-breadcrumb.interface';
 export * from './linkedin-post.interface';
 export * from './member-360.interface';
 export * from './mktg-family-export.interface';
+export * from './mktg-family-print.interface';
 export * from './aeo-geo.interface';
 export * from './mktg-last-intake.interface';
 export * from './mktg-project-roles.interface';
 export * from './uikit.interface';
 export * from './social-share.interface';
 export * from './org-training-view.interface';
+export * from './formation-pipeline.interface';
+export * from './share-kit.interface';

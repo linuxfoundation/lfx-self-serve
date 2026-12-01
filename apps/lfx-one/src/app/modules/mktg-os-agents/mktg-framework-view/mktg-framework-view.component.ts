@@ -30,8 +30,9 @@ import {
   FOUNDATION_MESSAGE_VIEW_TABS,
   MKTG_ASSET_APPROVAL_REQUIRED_MESSAGE,
   MKTG_ASSET_NO_SOURCE_FAILED_MESSAGE,
-  MKTG_OS_PDF_DOWNLOAD_ENABLED_FLAG,
+  MKTG_REPORT_GAPS_TITLE,
   MKTG_PRINT_KIT_READ_NONE,
+  MKTG_REPORT_ASSET_LABELS,
   MKTG_PRINT_KIT_READ_NOTES,
   MKTG_SLIDES_EXPORT_DECK_TITLE_LABELS,
 } from '@lfx-one/shared/constants';
@@ -57,11 +58,14 @@ import {
   foundationMessageGoalViews,
   foundationMessageNumberRows,
   mktgPrintDocumentTitle,
+  mktgReportFindingsView,
+  mktgReportInheritedView,
 } from '@lfx-one/shared/utils';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { MktgPrintService } from '@services/mktg-print.service';
 import { createMktgAssetTab } from '../utils/mktg-asset-tab.util';
 import { MktgAssetMetaComponent } from '../components/mktg-asset-meta/mktg-asset-meta.component';
+import { MktgReportFindingsComponent } from '../components/mktg-report-findings/mktg-report-findings.component';
+import { MktgReportInheritedComponent } from '../components/mktg-report-inherited/mktg-report-inherited.component';
 import { MktgDocumentCommentsService } from '@services/mktg-document-comments.service';
 
 import { MktgFrameworkPrintComponent } from '../mktg-framework-print/mktg-framework-print.component';
@@ -98,6 +102,8 @@ import { MktgFieldCommentsComponent } from '../components/mktg-field-comments/mk
     MktgFrameworkPrintComponent,
     MktgSlidesExportComponent,
     MktgFieldCommentsComponent,
+    MktgReportFindingsComponent,
+    MktgReportInheritedComponent,
   ],
   templateUrl: './mktg-framework-view.component.html',
 })
@@ -154,12 +160,17 @@ export class MktgFrameworkViewComponent {
   // === Computed ===
   protected readonly content = computed(() => this.asset()?.content ?? null);
   protected readonly report = computed(() => this.asset()?.report ?? null);
+  /** The report's findings as the Sources tab shows them: a v2 report's three groups, a v1 report's failed list alone. */
+  protected readonly reportFindings = computed(() => mktgReportFindingsView(this.report(), MKTG_REPORT_ASSET_LABELS));
+  /** The rows the revision inherited from the version it revises, as the Sources tab lists them after the run's own. */
+  protected readonly inheritedView = computed(() => mktgReportInheritedView(this.report(), MKTG_REPORT_ASSET_LABELS));
   protected readonly findings = computed(() => this.asset()?.checks.findings ?? []);
   protected readonly ready = computed(() => this.state() === 'ready' && this.content() !== null);
   protected readonly title = computed(() => `${this.projectName()} Messaging framework`);
   protected readonly header = computed(() => this.headerMetadata() ?? mktgAssetHeaderFallback('foundation-message', this.version(), null, this.approval()));
   protected readonly approvalRequiredNote = MKTG_ASSET_APPROVAL_REQUIRED_MESSAGE;
   protected readonly noSourceFailedNote = MKTG_ASSET_NO_SOURCE_FAILED_MESSAGE;
+  protected readonly gapsTitle = MKTG_REPORT_GAPS_TITLE;
   /** Under an approved revision's gaps: accepted at that approval, still open. */
   protected readonly acceptedGapsNote = computed(() => describeMktgAcceptedGaps(this.report(), this.approval(), this.version()));
   protected readonly modeLabel = computed(() => {
@@ -217,8 +228,6 @@ export class MktgFrameworkViewComponent {
     if (!this.approvedAsset()) return this.approvalRequiredNote;
     return this.kitRead().failed ? MKTG_PRINT_KIT_READ_NOTES.failed : MKTG_PRINT_KIT_READ_NOTES.pending;
   });
-  /** Download PDF renders only while the flag is on (#5302); off, Export to Google Slides is the row's one action and takes its solid style. */
-  protected readonly pdfEnabled = inject(FeatureFlagService).getBooleanFlag(MKTG_OS_PDF_DOWNLOAD_ENABLED_FLAG, false);
   protected readonly printOnlyClass = FOUNDATION_MESSAGE_PRINT_ONLY_CLASS;
   /** The report's notes as lines (a check writes one issue per line). */
   protected readonly reportNotes = computed(() =>
@@ -237,9 +246,7 @@ export class MktgFrameworkViewComponent {
   public constructor() {
     // The print mark never outlives the view (a print dialog still up when the page goes).
     this.destroyRef.onDestroy(() => this.printService.clear());
-    // The print's typeface and page setup are prepared only while the PDF flag is on, as the print root is mounted: off,
-    // nothing of the book is built, no font stylesheet is injected and the print service is not touched.
-    toObservable(computed(() => (this.pdfEnabled() ? this.printView() : null)))
+    toObservable(this.printView)
       .pipe(takeUntilDestroyed())
       .subscribe((view) => {
         if (!view) return;

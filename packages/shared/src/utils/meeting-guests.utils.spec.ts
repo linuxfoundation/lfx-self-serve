@@ -12,11 +12,19 @@ import { CommitteeMember, MeetingCommittee, MeetingRegistrant, MeetingRsvp, Past
 import {
   buildParticipantGuestRows,
   buildRegistrantGuestRows,
+  composerGroupIcon,
+  composerGroupMeta,
+  composerGroupPartialMeta,
+  composerGroupRoster,
+  composerMenuPlacement,
+  composerGuestSubline,
   filterMeetingGuestRows,
   getMeetingGuestFilterChips,
   getMeetingGuestFilterFields,
-  getMeetingGuestSummary,
+  getMeetingGuestRowActions,
+  resortMeetingGuestRows,
   getOfferedMeetingGuestFilters,
+  isMeetingGuestViewer,
 } from './meeting-guests.utils';
 
 const viewer = { username: 'viewer', email: 'viewer@acme.example' };
@@ -104,6 +112,14 @@ describe('buildRegistrantGuestRows', () => {
     expect(byUid.get('r-4')).toMatchObject({ you: true, name: 'Dee Lane (You)', initials: 'DL' });
   });
 
+  it('marks the meeting owner as organizer even when the organizers list leaves them out', () => {
+    const owner = { username: 'zed', email: 'ORG@acme.example', name: 'Zed Lane' };
+    const rows = buildRegistrantGuestRows(registrants, { organizers: [], committees, owner }, viewer, true);
+
+    expect(rows.find((row) => row.uid === 'r-1')?.role).toBe('organizer');
+    expect(rows.find((row) => row.uid === 'r-2')?.role).toBe('host');
+  });
+
   it('leaves statuses out when RSVPs are not collected', () => {
     const rows = buildRegistrantGuestRows(registrants, { organizers: [], committees: [] }, viewer, false);
     expect(rows.every((row) => row.status === null && row.statusBadge === null)).toBe(true);
@@ -127,6 +143,47 @@ describe('buildRegistrantGuestRows', () => {
       true
     );
     expect(rows.map((row) => row.uid)).toEqual(['me', 'org', 'host', 'yes', 'maybe', 'pending-b', 'pending-z', 'unnamed', 'no']);
+  });
+});
+
+describe('resortMeetingGuestRows', () => {
+  it('puts a guest made host back in host order', () => {
+    const rows = buildRegistrantGuestRows(
+      [registrant({ uid: 'r-1', first_name: 'Ann' }), registrant({ uid: 'r-2', first_name: 'Zoe' })],
+      { organizers: [], committees: [] },
+      viewer,
+      false
+    );
+    expect(rows.map((row) => row.uid)).toEqual(['r-1', 'r-2']);
+    const changed = rows.map((row) => (row.uid === 'r-2' ? { ...row, role: 'host' as const } : row));
+    expect(resortMeetingGuestRows(changed).map((row) => row.uid)).toEqual(['r-2', 'r-1']);
+  });
+});
+
+describe('getMeetingGuestRowActions', () => {
+  const rows = buildRegistrantGuestRows(
+    [
+      registrant({ uid: 'r-1', email: 'org@acme.example' }),
+      registrant({ uid: 'r-2', type: 'committee', committee_uid: 'c-1' }),
+      registrant({ uid: 'r-4', username: 'viewer' }),
+    ],
+    { organizers: ['org@acme.example'], committees },
+    viewer,
+    false
+  );
+  const actions = (uid: string, organizer = true, ended = false) => getMeetingGuestRowActions(rows.find((row) => row.uid === uid)!, organizer, ended);
+
+  it('keeps the organizer row off host changes, and committee rows and the viewer off removal', () => {
+    expect(actions('r-1')).toEqual({ resend: true, host: false, remove: true });
+    expect(actions('r-2')).toEqual({ resend: true, host: true, remove: false });
+    expect(actions('r-4')).toEqual({ resend: true, host: true, remove: false });
+  });
+
+  it('offers nothing to non-organizers, once ended or on participant rows', () => {
+    expect(actions('r-1', false)).toBeNull();
+    expect(actions('r-1', true, true)).toBeNull();
+    const [past] = buildParticipantGuestRows([participant({})], { organizers: [], committees: [] }, viewer, []);
+    expect(getMeetingGuestRowActions(past, true, false)).toBeNull();
   });
 });
 
@@ -196,29 +253,6 @@ describe('row details', () => {
   });
 });
 
-describe('getMeetingGuestSummary', () => {
-  const rows = buildParticipantGuestRows(
-    [participant({ uid: 'p-1' }), participant({ uid: 'p-2', is_attended: false }), participant({ uid: 'p-3', is_invited: false })],
-    { organizers: [], committees: [] },
-    viewer,
-    []
-  );
-
-  it('counts attended and invited participants once ended', () => {
-    expect(getMeetingGuestSummary(rows, true, false)).toEqual({ title: 'Meeting Participants', subtitle: '2 attended / 2 invited' });
-  });
-
-  it('counts members of a committee meeting, else guests', () => {
-    expect(getMeetingGuestSummary(rows, false, true)).toEqual({ title: 'Meeting Members', subtitle: '3 members' });
-    expect(getMeetingGuestSummary(rows, false, false)).toEqual({ title: 'Meeting Guests', subtitle: '3 guests' });
-  });
-
-  it('uses the singular for one person', () => {
-    expect(getMeetingGuestSummary(rows.slice(0, 1), false, false).subtitle).toBe('1 guest');
-    expect(getMeetingGuestSummary(rows.slice(0, 1), false, true).subtitle).toBe('1 member');
-  });
-});
-
 describe('getMeetingGuestFilterFields', () => {
   it('offers RSVP, Role and Group upcoming', () => {
     const fields = getMeetingGuestFilterFields(false, true, committees);
@@ -268,6 +302,13 @@ describe('filters and chips', () => {
     expect(filterMeetingGuestRows(unnamed, 'guest', MEETING_GUEST_EMPTY_FILTERS)).toEqual([]);
   });
 
+  it('matches the viewer by email or username in any case, never on blanks', () => {
+    expect(isMeetingGuestViewer({ email: ' VIEWER@acme.example ' }, viewer)).toBe(true);
+    expect(isMeetingGuestViewer({ username: 'Viewer' }, viewer)).toBe(true);
+    expect(isMeetingGuestViewer({ email: 'other@acme.example', username: 'other' }, viewer)).toBe(false);
+    expect(isMeetingGuestViewer({ email: '', username: null }, { username: null, email: null })).toBe(false);
+  });
+
   it('marks the viewer by email in any case', () => {
     const [row] = buildRegistrantGuestRows([registrant({ username: 'other', email: 'VIEWER@acme.example' })], { organizers: [], committees: [] }, viewer, true);
     expect(row.you).toBe(true);
@@ -294,5 +335,82 @@ describe('filters and chips', () => {
 
   it('counts a committee that is not on the meeting as a direct invite', () => {
     expect(rows.map((row) => row.groups)).toEqual([[], ['c-1'], []]);
+  });
+});
+
+describe('composerGuestSubline', () => {
+  const guest = { email: 'ada@acme.example', occurrence_id: null, committee_name: null, username: null, org_name: null };
+
+  it.each([
+    ['an external guest', guest, false, 'ada@acme.example'],
+    ['an external guest with a company', { ...guest, org_name: 'Acme' }, false, 'ada@acme.example · Acme'],
+    ['an LFX member', { ...guest, username: 'ada', org_name: 'Acme' }, false, 'ada@acme.example · LFX member · Acme'],
+    ['a group guest', { ...guest, committee_name: 'TSC', org_name: 'Acme' }, false, 'ada@acme.example · via TSC'],
+    ['a series guest in an occurrence edit', { ...guest, committee_name: 'TSC' }, true, 'ada@acme.example · Series guest'],
+    ['an occurrence-only guest in an occurrence edit', { ...guest, occurrence_id: '1700000000' }, true, 'ada@acme.example'],
+    ['a guest without an email', { ...guest, email: '', committee_name: 'TSC' }, false, 'via TSC'],
+  ])('describes %s', (_label, input, occurrenceEdit, expected) => {
+    expect(composerGuestSubline(input, occurrenceEdit)).toBe(expected);
+  });
+});
+
+describe('composerGroupMeta', () => {
+  it.each([
+    ['a group with category and members', { category: 'Board', total_members: 12 }, 'Board · 12 members'],
+    ['one member', { category: 'Technical', total_members: 1 }, 'Technical · 1 member'],
+    ['no member count', { category: 'Board' }, 'Board'],
+    ['no category', { category: '', total_members: 0 }, '0 members'],
+    ['an unknown group', undefined, ''],
+  ])('describes %s', (_label, input, expected) => {
+    expect(composerGroupMeta(input)).toBe(expected);
+  });
+});
+
+describe('composerGroupIcon', () => {
+  it.each([
+    ['its category icon', { category: 'Working Group' }, 'fa-light fa-users-gear'],
+    ['the generic icon for an unknown category', { category: 'Other thing' }, 'fa-light fa-users'],
+    ['the generic icon for an unknown group', undefined, 'fa-light fa-users'],
+  ])('gives %s', (_label, input, expected) => {
+    expect(composerGroupIcon(input)).toBe(expected);
+  });
+});
+
+describe('composerMenuPlacement', () => {
+  const bounds = { top: 100, bottom: 900 };
+  it.each([
+    ['below, capped, with room below', { top: 200, bottom: 230 }, { up: false, maxHeight: 360 }],
+    ['below from mid-step', { top: 400, bottom: 430 }, { up: false, maxHeight: 360 }],
+    ['above when below is short and above is roomier', { top: 700, bottom: 730 }, { up: true, maxHeight: 360 }],
+    ['above, shrunk to the room under the header', { top: 300, bottom: 830 }, { up: true, maxHeight: 196 }],
+    ['below on a tie', { top: 480, bottom: 520 }, { up: false, maxHeight: 360 }],
+    ['below, shrunk, when below still beats above', { top: 150, bottom: 700 }, { up: false, maxHeight: 196 }],
+  ])('opens %s', (_label, trigger, expected) => {
+    expect(composerMenuPlacement(trigger, bounds, 360)).toEqual(expected);
+  });
+});
+
+describe('composerGroupRoster', () => {
+  const members = [
+    { email: 'Ada@acme.example', committees: ['TSC'] },
+    { email: 'grace@acme.example', committees: ['TSC', 'Board'] },
+    { email: 'linus@acme.example', committees: ['Board'] },
+    { email: '', committees: ['TSC'] },
+  ];
+  it.each([
+    ['every member invited', 'TSC', ['ada@acme.example', 'grace@acme.example'], { total: 2, missing: [] }],
+    ['a removed member, matched without case', 'TSC', ['grace@acme.example'], { total: 2, missing: ['ada@acme.example'] }],
+    ['a group nobody belongs to', 'Legal', [], { total: 0, missing: [] }],
+  ])('counts %s', (_label, group, invited, expected) => {
+    expect(composerGroupRoster(members, group, new Set(invited))).toEqual(expected);
+  });
+});
+
+describe('composerGroupPartialMeta', () => {
+  it.each([
+    ['a category', { category: 'Technical' }, 'Technical · 4 of 6 members'],
+    ['no category', undefined, '4 of 6 members'],
+  ])('describes %s', (_label, committee, expected) => {
+    expect(composerGroupPartialMeta(committee, 4, 6)).toBe(expected);
   });
 });

@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import type {
+  Committee,
   CommitteeMember,
+  ComposerGroupRoster,
+  ComposerMenuPlacement,
+  ComposerMenuSpan,
   Meeting,
   MeetingCommittee,
   MeetingGuestFilterChip,
@@ -10,11 +14,12 @@ import type {
   MeetingGuestFilters,
   MeetingGuestRoleKey,
   MeetingGuestRow,
+  MeetingGuestRowActions,
   MeetingGuestStatusKey,
-  MeetingGuestSummary,
   MeetingGuestViewer,
   MeetingHostCandidate,
   MeetingRegistrant,
+  MeetingRegistrantWithState,
   PastMeetingParticipant,
 } from '../interfaces';
 import {
@@ -25,45 +30,75 @@ import {
   MEETING_GUEST_STATUSES,
   MEETING_GUEST_VOTING_REP_STATUSES,
 } from '../constants/meeting-guests.constants';
+import { COMMITTEE_CATEGORY_CONFIGS } from '../constants/committees.constants';
 import { avatarInitials, registrantDisplayName } from './avatar.utils';
 import { isHttpUrl } from './project-application.utils';
-import { buildMeetingOrganizerKeys, isUnresolvableParticipantName, resolveMeetingGuestRole } from './meeting.utils';
+import { buildMeetingOrganizerKeys, isUnresolvableParticipantName, resolveMeetingGuestRole, resolveMeetingOrganizer } from './meeting.utils';
 import { getRegistrantAttendanceStatus } from './rsvp-calculator.util';
 
 const RSVP_TO_STATUS = { accepted: 'yes', maybe: 'maybe', declined: 'no', pending: 'pending' } as const;
 const ROLE_ORDER = Object.keys(MEETING_GUEST_ROLE_LABELS) as MeetingGuestRoleKey[];
 const STATUS_ORDER: Record<MeetingGuestStatusKey, number> = { yes: 0, maybe: 1, pending: 2, no: 3, attended: 0, absent: 1 };
 
+/** Keys of the listed organizers plus the owner or creator the details header names as organizer. */
+function guestOrganizerKeys(meeting: Pick<Meeting, 'organizers' | 'owner' | 'created_by'>): Set<string> {
+  const keys = buildMeetingOrganizerKeys(meeting.organizers);
+  const primary = resolveMeetingOrganizer(meeting);
+  for (const key of [primary?.username, primary?.email]) {
+    const normalized = key?.trim().toLowerCase();
+    if (normalized) keys.add(normalized);
+  }
+  return keys;
+}
+
 /** Guest rows from upcoming registrants; `rsvpEnabled` false leaves every status null. A committee not on the meeting counts as direct. */
 export function buildRegistrantGuestRows(
   registrants: MeetingRegistrant[],
-  meeting: Pick<Meeting, 'organizers' | 'committees'>,
+  meeting: Pick<Meeting, 'organizers' | 'committees' | 'owner' | 'created_by'>,
   viewer: MeetingGuestViewer,
   rsvpEnabled: boolean
 ): MeetingGuestRow[] {
-  const organizerKeys = buildMeetingOrganizerKeys(meeting.organizers);
+  const organizerKeys = guestOrganizerKeys(meeting);
   const known = meetingGroupUids(meeting.committees);
   return sortMeetingGuestRows(registrants, (registrant) => {
     const status = rsvpEnabled ? RSVP_TO_STATUS[getRegistrantAttendanceStatus(registrant)] : null;
     const inGroup = registrant.type === 'committee' && !!registrant.committee_uid && known.has(registrant.committee_uid);
-    return toRow(registrant, organizerKeys, viewer, {
-      status,
-      invited: true,
-      groups: inGroup ? [registrant.committee_uid as string] : [],
-      votingStatus: registrant.committee_voting_status ?? null,
-      linkedin: registrant.linkedin_profile,
-    });
+    return {
+      ...toRow(registrant, organizerKeys, viewer, {
+        status,
+        invited: true,
+        groups: inGroup ? [registrant.committee_uid as string] : [],
+        votingStatus: registrant.committee_voting_status ?? null,
+        linkedin: registrant.linkedin_profile,
+      }),
+      registrant,
+    };
   });
+}
+
+/** Whether a guest is the viewer, by email or username in any case. */
+export function isMeetingGuestViewer(person: Pick<MeetingHostCandidate, 'email' | 'username'>, viewer: MeetingGuestViewer): boolean {
+  const email = person.email?.trim().toLowerCase();
+  const username = person.username?.trim().toLowerCase();
+  return (!!email && email === viewer.email?.trim().toLowerCase()) || (!!username && username === viewer.username?.trim().toLowerCase());
+}
+
+/** Organizer actions on an upcoming registrant row; null for participants, invitees and once the meeting has ended. */
+export function getMeetingGuestRowActions(row: MeetingGuestRow, organizer: boolean, ended: boolean): MeetingGuestRowActions | null {
+  const registrant = row.registrant;
+  if (!registrant || !organizer || ended) return null;
+  // The viewer leaves through Remove Myself, which also clears their own registration state.
+  return { resend: true, host: row.role !== 'organizer', remove: registrant.type !== 'committee' && !row.you };
 }
 
 /** Participant rows of an ended meeting; groups are every meeting committee the email belongs to, and a Voting Rep status wins. */
 export function buildParticipantGuestRows(
   participants: PastMeetingParticipant[],
-  meeting: Pick<Meeting, 'organizers' | 'committees'>,
+  meeting: Pick<Meeting, 'organizers' | 'committees' | 'owner' | 'created_by'>,
   viewer: MeetingGuestViewer,
   committeeMembers: CommitteeMember[]
 ): MeetingGuestRow[] {
-  const organizerKeys = buildMeetingOrganizerKeys(meeting.organizers);
+  const organizerKeys = guestOrganizerKeys(meeting);
   const known = meetingGroupUids(meeting.committees);
   const membersByEmail = new Map<string, CommitteeMember[]>();
   for (const member of committeeMembers) {
@@ -161,21 +196,19 @@ export function filterMeetingGuestRows(rows: MeetingGuestRow[], query: string, f
   );
 }
 
-/** Heading and total: participants with attended and invited counts once ended, members for a committee meeting, else guests. */
-export function getMeetingGuestSummary(rows: MeetingGuestRow[], ended: boolean, committeeMeeting: boolean): MeetingGuestSummary {
-  if (ended) {
-    const attended = rows.filter((row) => row.status === 'attended').length;
-    const invited = rows.filter((row) => row.invited).length;
-    return { title: 'Meeting Participants', subtitle: `${attended} attended / ${invited} invited` };
-  }
-  const count = (noun: string) => `${rows.length} ${noun}${rows.length === 1 ? '' : 's'}`;
-  return committeeMeeting ? { title: 'Meeting Members', subtitle: count('member') } : { title: 'Meeting Guests', subtitle: count('guest') };
+/** Re-orders registrant rows after a local change, such as a host toggle, with the order the list was built in. */
+export function resortMeetingGuestRows(rows: MeetingGuestRow[]): MeetingGuestRow[] {
+  return orderMeetingGuestRows(rows.map((row) => ({ row, unnamed: isUnresolvableParticipantName(row.registrant?.first_name, row.registrant?.last_name) })));
 }
 
-/** Builds each row, then orders them: the viewer, role, status, named before unnamed, then name A–Z. */
+/** Builds each row, then orders them. */
 function sortMeetingGuestRows<T extends MeetingHostCandidate>(people: T[], build: (person: T) => MeetingGuestRow): MeetingGuestRow[] {
-  return people
-    .map((person) => ({ row: build(person), unnamed: isUnresolvableParticipantName(person.first_name, person.last_name) }))
+  return orderMeetingGuestRows(people.map((person) => ({ row: build(person), unnamed: isUnresolvableParticipantName(person.first_name, person.last_name) })));
+}
+
+/** The viewer, role, status, named before unnamed, then name A–Z. */
+function orderMeetingGuestRows(entries: { row: MeetingGuestRow; unnamed: boolean }[]): MeetingGuestRow[] {
+  return [...entries]
     .sort(
       (a, b) =>
         Number(b.row.you) - Number(a.row.you) ||
@@ -213,9 +246,8 @@ function toRow(
     .filter(Boolean)
     .join(' · ');
   const email = person.email?.trim().toLowerCase() || null;
-  const username = person.username?.trim().toLowerCase() || null;
   const role = resolveMeetingGuestRole(person, organizerKeys) ?? 'guest';
-  const you = (!!email && email === viewer.email?.trim().toLowerCase()) || (!!username && username === viewer.username?.trim().toLowerCase());
+  const you = isMeetingGuestViewer(person, viewer);
   return {
     uid: person.uid,
     name: you ? `${name} (You)` : name,
@@ -235,4 +267,59 @@ function toRow(
     you,
     searchText: `${registrantDisplayName(person, '')} ${meta} ${email ?? ''}`.toLowerCase(),
   };
+}
+
+/** The composer row's second line: email, then series scope, the group the guest came through, or LFX membership and company. */
+export function composerGuestSubline(
+  guest: Pick<MeetingRegistrantWithState, 'email' | 'occurrence_id' | 'committee_name' | 'username' | 'org_name'>,
+  occurrenceEdit: boolean
+): string {
+  const company = guest.org_name?.trim() || null;
+  let meta: (string | null)[];
+  if (occurrenceEdit && !guest.occurrence_id) {
+    meta = ['Series guest'];
+  } else if (guest.committee_name) {
+    meta = [`via ${guest.committee_name}`];
+  } else {
+    meta = [guest.username ? 'LFX member' : null, company];
+  }
+  return [guest.email?.trim() || null, ...meta].filter(Boolean).join(' · ');
+}
+
+/** A group's line in the composer: its category and member count, with unknown parts dropped. */
+export function composerGroupMeta(committee: Partial<Pick<Committee, 'category' | 'total_members'>> | undefined): string {
+  const count = committee?.total_members;
+  const members = typeof count === 'number' ? `${count} ${count === 1 ? 'member' : 'members'}` : null;
+  return [committee?.category?.trim() || null, members].filter(Boolean).join(' · ');
+}
+
+/** A selected group's members, by group name, against the emails still invited. */
+export function composerGroupRoster(
+  members: readonly (Pick<CommitteeMember, 'email'> & { committees?: string[] })[],
+  groupName: string,
+  invited: ReadonlySet<string>
+): ComposerGroupRoster {
+  const emails = members.filter((member) => member.committees?.includes(groupName) && member.email).map((member) => member.email.toLowerCase());
+  return { total: emails.length, missing: emails.filter((email) => !invited.has(email)) };
+}
+
+/** A partial group's line: its category and how many of its members are still invited. */
+export function composerGroupPartialMeta(committee: Partial<Pick<Committee, 'category'>> | undefined, invited: number, total: number): string {
+  return [committee?.category?.trim() || null, `${invited} of ${total} members`].filter(Boolean).join(' · ');
+}
+
+/** A group's icon from its category, or the generic group icon. */
+export function composerGroupIcon(committee: Partial<Pick<Committee, 'category'>> | undefined): string {
+  return COMMITTEE_CATEGORY_CONFIGS[committee?.category ?? '']?.icon ?? 'fa-light fa-users';
+}
+
+/**
+ * Opens a composer menu below its trigger unless there is more room above, capped to the visible area.
+ * @description `bounds` is the part of the step on screen: below the sticky step header and above the bar under the form.
+ */
+export function composerMenuPlacement(trigger: ComposerMenuSpan, bounds: ComposerMenuSpan, cap: number, gap = 4): ComposerMenuPlacement {
+  const below = Math.max(0, bounds.bottom - trigger.bottom - gap);
+  const above = Math.max(0, trigger.top - bounds.top - gap);
+  const up = below < cap && above > below;
+  return { up, maxHeight: Math.min(cap, up ? above : below) };
 }

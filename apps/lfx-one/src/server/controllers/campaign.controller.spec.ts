@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
+  CAMPAIGN_EVENT_URL_MAX_LENGTH,
+  CAMPAIGN_NEWSLETTER_SUGGESTION_BRAND_MAX_LENGTH,
+  CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS,
   CAMPAIGN_RESUME_REFUSED_ADOPTED_CODE,
   CAMPAIGN_RESUME_REFUSED_CODE,
   GOOGLE_ADS_LANGUAGE_MAP,
@@ -18,6 +21,11 @@ import {
   GOOGLE_CUTOVER_ONLY_CREATE_FIELDS,
   GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_CODE,
+  GOOGLE_DISPLAY_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
+  GOOGLE_DISPLAY_AUDIENCES_RESTRICTED_CODE,
+  GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_ACCESS_UNAVAILABLE_CODE,
+  GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_NEED_CREATIVE_REFUSAL,
+  GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_RESTRICTED_CODE,
   GOOGLE_PERFORMANCE_MAX_SEARCH_THEMES_NEED_CREATIVE_REFUSAL,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL,
   GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON,
@@ -31,6 +39,10 @@ import {
   MAX_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   MAX_SPONSORS,
+  META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
+  META_LEAD_FORMS_RESTRICTED_CODE,
+  REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
+  REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
 } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 
@@ -43,6 +55,7 @@ const {
   approveStoredBrief,
   loadBrief,
   loadBriefById,
+  newsletterNoteLinks,
   createCampaigns,
   generateEmailCopy,
   legacyCreate,
@@ -74,11 +87,18 @@ const {
   legacyUpdateStatus,
   isServerFeatureEnabled,
   logger,
+  svcGetLinkedInCreateAccount,
+  legacySuggestNewsletterItems,
+  isShuttingDown,
 } = vi.hoisted(() => ({
+  svcGetLinkedInCreateAccount: vi.fn(),
+  legacySuggestNewsletterItems: vi.fn(),
+  isShuttingDown: vi.fn(() => false),
   saveBrief: vi.fn(),
   approveStoredBrief: vi.fn(),
   loadBrief: vi.fn(),
   loadBriefById: vi.fn(),
+  newsletterNoteLinks: vi.fn(),
   createCampaigns: vi.fn(),
   generateEmailCopy: vi.fn(),
   legacyCreate: vi.fn(),
@@ -124,6 +144,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public approveStoredBrief = approveStoredBrief;
       public loadBrief = loadBrief;
       public loadBriefById = loadBriefById;
+      public newsletterNoteLinks = newsletterNoteLinks;
       public createCampaigns = createCampaigns;
       public generateEmailCopy = generateEmailCopy;
       public getJobStatus = svcGetJobStatus;
@@ -145,6 +166,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public searchHubSpotCampaigns = svcSearchHsCampaigns;
       public createHubSpotCampaign = svcCreateHsCampaign;
       public createSendWorkflow = svcCreateSendWorkflow;
+      public getLinkedInAdsCreateAccount = svcGetLinkedInCreateAccount;
     },
   };
 });
@@ -160,6 +182,7 @@ vi.mock('../services/campaign-proxy.service', () => ({
     public executeKeywordActions = legacyKeywordActions;
     public lookupHubSpotUtm = legacyLookupUtm;
     public createHubSpotUtm = legacyCreateUtm;
+    public suggestNewsletterItems = legacySuggestNewsletterItems;
   },
 }));
 vi.mock('../services/campaign-metrics.service', () => ({
@@ -172,7 +195,7 @@ vi.mock('../services/campaign-metrics.service', () => ({
   MetaMetricsService: class {},
 }));
 vi.mock('../services/logger.service', () => ({ logger }));
-vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn(), isShuttingDown: () => false }));
+vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn(), isShuttingDown }));
 // The real helper pulls the `@lfx-one/shared/utils` barrel, which loads `@angular/forms` and throws
 // outside Angular (GH-2381). The shared-account monitor gate is covered in campaign.controller.monitor.spec.ts.
 vi.mock('../utils/persona-helper', () => ({
@@ -1078,6 +1101,8 @@ describe('CampaignController.createCampaign cutover', () => {
    *     ordinary profile selection fails with "not found in runtime config".
    */
   it('strips the legacy ad account and adds the runtime targeting catalogue for LinkedIn', async () => {
+    // Account selection (#5809) is the one flag that would forward the id; off here.
+    isServerFeatureEnabled.mockImplementation((flag: string) => flag !== ServerFeatureFlag.CampaignServiceLinkedInAccountSelection);
     createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
     legacyCreate.mockResolvedValue({ jobId: 'job_1' });
 
@@ -1095,6 +1120,105 @@ describe('CampaignController.createCampaign cutover', () => {
     // duplicate of it.
     expect(sent['targetingProfile']).toEqual({ id: 'cloud-native' });
     expect(sent['budgetUsd']).toBe(100);
+  });
+
+  /**
+   * #5809: only the picker's explicit `selectedAdAccountId` can name a LinkedIn ad account, forwarded as
+   * `adAccountId` once campaign-service's own `create-account` list names it as a grant and the caller
+   * holds `global_marketing_ops`. A pick that cannot be honoured is refused, never replaced by the
+   * default; the default is sent as nothing (an executive director would get a 403 for it); and the
+   * legacy `linkedin.json` `adAccountId` is never forwarded, so an account changes only by a choice.
+   */
+  describe('LinkedIn ad account with account selection on', () => {
+    const CREATE_ACCOUNT = {
+      account_id: '100000001',
+      org_id: '200000001',
+      label: 'Shared system account',
+      source: 'system',
+      status: 'active',
+      account_selection_enabled: true,
+      selectable_accounts: [
+        { account_id: '100000001', org_id: '200000001', label: 'Shared system account', default: true },
+        { account_id: '100000002', org_id: '200000002', label: 'Grant One', default: false },
+      ],
+    };
+    const marketingOps = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict);
+
+    async function sendWith(linkedIn: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      const linkedInBody = { platforms: ['linkedin-ads'], linkedInConfig: { budgetUsd: 100, targetingProfile: { id: 'cloud-native' }, ...linkedIn } };
+      await controller.createCampaign(buildReq(linkedInBody, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['linkedInConfig'] as Record<string, unknown>) : null;
+    }
+
+    const refusal = (): { statusCode?: number; constructor: { name: string } } | undefined => vi.mocked(next).mock.calls[0]?.[0] as never;
+
+    beforeEach(() => {
+      svcGetLinkedInCreateAccount.mockResolvedValue(CREATE_ACCOUNT);
+      marketingOps.mockResolvedValue(true);
+    });
+
+    it.each([['100000002'], [' 100000002 ']])('forwards a picked grant %j for global_marketing_ops as adAccountId', async (given) => {
+      const sent = await sendWith({ selectedAdAccountId: given });
+
+      expect(svcGetLinkedInCreateAccount).toHaveBeenCalledWith(expect.anything(), 'tlf');
+      expect(sent?.['adAccountId']).toBe('100000002');
+      expect(sent).not.toHaveProperty('selectedAdAccountId');
+    });
+
+    it('sends nothing for a pick of the default account', async () => {
+      expect(await sendWith({ selectedAdAccountId: '100000001' })).not.toHaveProperty('adAccountId');
+    });
+
+    // An open tab's legacy linkedin.json id, even one that matches a grant, is not a choice.
+    it.each([['100000002'], ['507654321']])('never forwards the legacy adAccountId %j, and reads nothing for it', async (given) => {
+      const sent = await sendWith({ adAccountId: given });
+
+      expect(sent).not.toHaveProperty('adAccountId');
+      expect(svcGetLinkedInCreateAccount).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an account the list does not name', '507654321', CREATE_ACCOUNT],
+      ["a grant while campaign-service's selection is off", '100000002', { ...CREATE_ACCOUNT, account_selection_enabled: false }],
+      ['a malformed id', 'urn:li:sponsoredAccount:100000002', CREATE_ACCOUNT],
+    ])('refuses a pick of %s with a 400 rather than creating in the default', async (_label, given, answer) => {
+      svcGetLinkedInCreateAccount.mockResolvedValue(answer);
+
+      expect(await sendWith({ selectedAdAccountId: given })).toBeNull();
+      expect(refusal()).toBeInstanceOf(ServiceValidationError);
+    });
+
+    it('refuses a pick on a deployment with account selection off, reading nothing', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: string) => flag !== ServerFeatureFlag.CampaignServiceLinkedInAccountSelection);
+
+      expect(await sendWith({ selectedAdAccountId: '100000002' })).toBeNull();
+      expect(refusal()).toBeInstanceOf(ServiceValidationError);
+      expect(svcGetLinkedInCreateAccount).not.toHaveBeenCalled();
+    });
+
+    it('refuses a picked grant from a caller without global_marketing_ops with a 403', async () => {
+      marketingOps.mockResolvedValue(false);
+
+      expect(await sendWith({ selectedAdAccountId: '100000002' })).toBeNull();
+      expect(refusal()).toBeInstanceOf(AuthorizationError);
+    });
+
+    it('refuses with a 503 when the relation check cannot be made', async () => {
+      marketingOps.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      expect(await sendWith({ selectedAdAccountId: '100000002' })).toBeNull();
+      expect(refusal()?.statusCode).toBe(503);
+    });
+
+    it('fails the create when the account list cannot be read', async () => {
+      const upstream = new Error('create-account unavailable');
+      svcGetLinkedInCreateAccount.mockRejectedValueOnce(upstream);
+
+      expect(await sendWith({ selectedAdAccountId: '100000002' })).toBeNull();
+      expect(refusal()).toBe(upstream);
+    });
   });
 
   /**
@@ -1406,6 +1530,12 @@ describe('CampaignController.createCampaign cutover', () => {
       { demandGenVideoCreative: { headlines: Array.from({ length: MAX_GOOGLE_CREATIVE_LIST_ENTRIES + 1 }, (_v, i) => `H${i}`) } },
     ],
     ['an oversized video ad scalar', { demandGenVideoCreative: { businessName: 'x'.repeat(MAX_GOOGLE_CREATIVE_FIELD_LENGTH + 1) } }],
+    // Search's campaign assets (#5262), a creative key like the others.
+    [
+      'a Search ad image list above the entry cap',
+      { searchAssets: { adImages: Array.from({ length: MAX_GOOGLE_CREATIVE_LIST_ENTRIES + 1 }, (_v, i) => `https://x.example/${i}.png`) } },
+    ],
+    ['an oversized Search business name', { searchAssets: { businessName: 'x'.repeat(MAX_GOOGLE_CREATIVE_FIELD_LENGTH + 1) } }],
     // The named Demand Gen ad groups (#5226): the list, a name, and each group's creatives.
     [
       'an ad group list above the entry cap',
@@ -2312,6 +2442,508 @@ describe('CampaignController.createCampaign cutover', () => {
   });
 
   /**
+   * Meta audience targeting (#5905; linuxfoundation/lfx-v2-campaign-service#550): checked here, since the
+   * route has no body validator, compacted to what differs from Meta's defaults, and refused with a 400 while
+   * the flag is off (a tab opened while it was on must reload).
+   * Custom audiences name resources of the shared Meta ad account, so they need `global_marketing_ops`.
+   */
+  describe('meta audience targeting', () => {
+    const marketingOps = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict);
+    const flagsWith = (targeting: boolean): void => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === ServerFeatureFlag.CampaignServiceMetaAudienceTargeting ? targeting : true));
+    };
+    async function sendWith(targeting: unknown): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        targeting,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+    const refusal = (): unknown => vi.mocked(next).mock.calls[0]?.[0];
+
+    beforeEach(() => {
+      flagsWith(true);
+      marketingOps.mockResolvedValue(true);
+    });
+
+    it('refuses the block with a 400 while the flag is off, rather than creating without it', async () => {
+      flagsWith(false);
+
+      expect(await sendWith({ ageMin: 30, customAudiences: ['23850000000000001'] })).toBeNull();
+      const error = refusal() as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.targeting');
+      expect(marketingOps).not.toHaveBeenCalled();
+    });
+
+    it('forwards only what differs from the defaults', async () => {
+      const sent = await sendWith({
+        ageMin: 25,
+        ageMax: 65,
+        genders: ['male', 'female'],
+        customAudiences: [' 23850000000000001', '23850000000000001'],
+        excludedCustomAudiences: [],
+        advantageAudience: true,
+      });
+
+      expect(sent?.['targeting']).toEqual({ ageMin: 25, customAudiences: ['23850000000000001'], advantageAudience: true });
+      expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    });
+
+    it('sends no targeting at all when every field is its default, and asks nothing about the caller', async () => {
+      const sent = await sendWith({ ageMin: 18, ageMax: 65, genders: [], customAudiences: [], excludedCustomAudiences: [], advantageAudience: null });
+
+      expect(sent).not.toHaveProperty('targeting');
+      expect(marketingOps).not.toHaveBeenCalled();
+    });
+
+    // campaign-service reads advantageAudience as a tri-state: an explicit false sends 0, which is an
+    // instruction, so it is forwarded on its own and is allowed with any age range.
+    it.each([[{ advantageAudience: false }], [{ advantageAudience: false, ageMin: 40, ageMax: 50 }]])(
+      'forwards an explicit Advantage+ off: %j',
+      async (targeting) => {
+        expect((await sendWith(targeting))?.['targeting']).toEqual(targeting);
+      }
+    );
+
+    it('forwards age and gender from a caller without global_marketing_ops', async () => {
+      marketingOps.mockResolvedValue(false);
+
+      expect((await sendWith({ ageMax: 44, genders: ['female'] }))?.['targeting']).toEqual({ ageMax: 44, genders: ['female'] });
+    });
+
+    it.each([
+      ['an out-of-range age', { ageMin: 16 }, 'metaConfig.targeting.ageMin'],
+      ['ageMin above ageMax', { ageMin: 50, ageMax: 30 }, 'metaConfig.targeting.ageMin'],
+      ['an unknown gender', { genders: ['unknown'] }, 'metaConfig.targeting.genders'],
+      ['a non-numeric audience id', { customAudiences: ['act_1'] }, 'metaConfig.targeting.customAudiences'],
+      ['an id in both lists', { customAudiences: ['1001'], excludedCustomAudiences: ['1001'] }, 'metaConfig.targeting.excludedCustomAudiences'],
+      ['26 audiences', { excludedCustomAudiences: Array.from({ length: 26 }, (_, i) => String(1001 + i)) }, 'metaConfig.targeting.excludedCustomAudiences'],
+      ['Advantage+ with a narrowed age', { advantageAudience: true, ageMin: 30 }, 'metaConfig.targeting.advantageAudience'],
+    ])('refuses %s with a 400 naming the field, creating nothing', async (_label, targeting, field) => {
+      expect(await sendWith(targeting)).toBeNull();
+      const error = refusal() as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      expect(error.toResponse()['errors'][0].field).toBe(field);
+    });
+
+    it('refuses custom audiences from a caller without global_marketing_ops with a 403', async () => {
+      marketingOps.mockResolvedValue(false);
+
+      expect(await sendWith({ excludedCustomAudiences: ['1001'] })).toBeNull();
+      expect(refusal()).toBeInstanceOf(AuthorizationError);
+    });
+
+    it('refuses custom audiences with a 503 when the relation check cannot be made', async () => {
+      marketingOps.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      expect(await sendWith({ customAudiences: ['1001'] })).toBeNull();
+      expect((refusal() as MicroserviceError).statusCode).toBe(503);
+    });
+  });
+
+  /**
+   * Meta detailed targeting (#5904 row 4; linuxfoundation/lfx-v2-campaign-service#612): each field on its own flag,
+   * as campaign-service's `checkMetaTargeting`, so a block with only detailed fields passes while audience targeting
+   * is off; checked and compacted by the shared rules; merged with the audience fields into one `targeting`.
+   */
+  describe('meta detailed targeting', () => {
+    const flagsOff = (...off: ServerFeatureFlag[]): void => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => !off.includes(flag as ServerFeatureFlag));
+    };
+    async function sendWith(targeting: unknown, extra: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        targeting,
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+    const refusal = (): unknown => vi.mocked(next).mock.calls[0]?.[0];
+    const refusedField = (): string | undefined => (refusal() as ServiceValidationError).toResponse()['errors'][0].field;
+
+    beforeEach(() => {
+      flagsOff();
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValue(true);
+    });
+
+    it('forwards a detailed-only block, compacted, while audience targeting is off', async () => {
+      flagsOff(ServerFeatureFlag.CampaignServiceMetaAudienceTargeting);
+
+      expect((await sendWith({ interests: [' 6003020834693', '6003020834693'], locales: [6] }))?.['targeting']).toEqual({
+        interests: ['6003020834693'],
+        locales: [6],
+      });
+    });
+
+    it('merges the audience and detailed fields into one block', async () => {
+      expect((await sendWith({ ageMin: 25, workPositions: ['105'] }))?.['targeting']).toEqual({ ageMin: 25, workPositions: ['105'] });
+    });
+
+    it.each([
+      [ServerFeatureFlag.CampaignServiceMetaInterestTargeting, { interests: ['6003020834693'] }, 'metaConfig.targeting.interests'],
+      [ServerFeatureFlag.CampaignServiceMetaBehaviorTargeting, { workPositions: ['105'] }, 'metaConfig.targeting.workPositions'],
+    ])('refuses a field whose flag (%s) is off with a 400, rather than dropping it', async (flag, targeting, field) => {
+      flagsOff(flag);
+
+      expect(await sendWith(targeting)).toBeNull();
+      expect(refusedField()).toBe(field);
+    });
+
+    it('refuses an id a create would refuse upstream with a 400 naming the field', async () => {
+      expect(await sendWith({ behaviors: ['06004'] })).toBeNull();
+      expect(refusedField()).toBe('metaConfig.targeting.behaviors');
+    });
+
+    // Devices and operating systems (#5904 row 6): their own flags, campaign-service's rules, Meta's spelling.
+    it('forwards devices, operating systems, regions and cities, normalized, while audience targeting is off', async () => {
+      flagsOff(ServerFeatureFlag.CampaignServiceMetaAudienceTargeting);
+
+      expect(
+        (await sendWith({ devicePlatforms: ['Mobile'], userOs: ['ios_ver_8.0_and_above'], regions: [' 3847', '3847'], cities: ['2420379'] }))?.['targeting']
+      ).toEqual({
+        devicePlatforms: ['mobile'],
+        userOs: ['iOS_ver_8.0_and_above'],
+        regions: ['3847'],
+        cities: ['2420379'],
+      });
+    });
+
+    it.each([
+      [
+        'device targeting off',
+        [ServerFeatureFlag.CampaignServiceMetaDeviceTargeting],
+        { devicePlatforms: ['mobile'] },
+        {},
+        'metaConfig.targeting.devicePlatforms',
+      ],
+      ['OS targeting off', [ServerFeatureFlag.CampaignServiceMetaOsTargeting], { userOs: ['iOS'] }, {}, 'metaConfig.targeting.userOs'],
+      ['region targeting off', [ServerFeatureFlag.CampaignServiceMetaRegionTargeting], { cities: ['2420379'] }, {}, 'metaConfig.targeting.cities'],
+      // The rules read the rest of metaConfig: an OS version on the awareness objective is refused.
+      ['an OS version on awareness', [], { userOs: ['iOS_ver_8.0_and_above'] }, { objective: 'awareness' }, 'metaConfig.targeting.userOs'],
+    ])('refuses %s with a 400 naming the field', async (_case, off, targeting, extra, field) => {
+      flagsOff(...off);
+
+      expect(await sendWith(targeting, extra)).toBeNull();
+      expect(refusedField()).toBe(field);
+    });
+
+    it('refuses a targeting block under another spelling of its key, whatever the flags, rather than forwarding it unchecked', async () => {
+      expect(await sendWith(undefined, { Targeting: { userOs: ['iOS'] } })).toBeNull();
+      expect(refusedField()).toBe('metaConfig.targeting');
+    });
+  });
+
+  /**
+   * The Meta call to action, conversion event and optimization goal (#5934), one flag each: refused with a
+   * 400 while their flag is off (never dropped), checked by the tab's own rules, and sent upper-cased.
+   */
+  describe('meta ad options', () => {
+    const flagsWith = (off: ServerFeatureFlag[] = []): void => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => !off.includes(flag as ServerFeatureFlag));
+    };
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+    const refusedField = (): unknown => {
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      return error.toResponse()['errors'][0].field;
+    };
+
+    beforeEach(() => flagsWith());
+
+    it.each([
+      [ServerFeatureFlag.CampaignServiceMetaCallToAction, { callToAction: 'SIGN_UP' }, 'metaConfig.callToAction'],
+      [ServerFeatureFlag.CampaignServiceMetaConversionEvent, { objective: 'conversions', pixelId: '1', conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      [ServerFeatureFlag.CampaignServiceMetaOptimizationGoal, { optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
+    ])('refuses a field with a 400 while %s is off, rather than creating without it', async (flag, extra, field) => {
+      flagsWith([flag]);
+
+      expect(await sendWith(extra)).toBeNull();
+      expect(refusedField()).toBe(field);
+    });
+
+    it('forwards the checked values upper-cased, and sends nothing for "Not set"', async () => {
+      const sent = await sendWith({
+        objective: 'conversions',
+        pixelId: '1',
+        callToAction: 'buy_tickets',
+        conversionEvent: 'COMPLETE_REGISTRATION',
+        optimizationGoal: '',
+      });
+
+      expect(sent).toMatchObject({ callToAction: 'BUY_TICKETS', conversionEvent: 'COMPLETE_REGISTRATION' });
+      expect(sent).not.toHaveProperty('optimizationGoal');
+      createCampaigns.mockClear();
+      expect(await sendWith({})).not.toHaveProperty('callToAction');
+    });
+
+    it.each([
+      ['a value outside the list', { callToAction: 'REGISTER_NOW' }, 'metaConfig.callToAction'],
+      ['a conversion event on traffic', { conversionEvent: 'LEAD' }, 'metaConfig.conversionEvent'],
+      ['an optimization goal on awareness', { objective: 'awareness', optimizationGoal: 'LINK_CLICKS' }, 'metaConfig.optimizationGoal'],
+      [
+        'landing page views with manual bidding',
+        { optimizationGoal: 'LANDING_PAGE_VIEWS', bidding: { strategy: 'manual', bidAmount: 1 } },
+        'metaConfig.optimizationGoal',
+      ],
+    ])('refuses %s with a 400 naming the field, creating nothing', async (_label, extra, field) => {
+      expect(await sendWith(extra)).toBeNull();
+      expect(refusedField()).toBe(field);
+    });
+  });
+
+  /**
+   * The Meta ad schedule and frequency cap (#5904 row 5), one flag each: refused with a 400 while the flag is off or
+   * under another spelling of the key (never dropped), checked by the tab's own rules, and forwarded as checked.
+   */
+  describe('meta delivery options', () => {
+    const SCHEDULE = { days: [5, 1, 3, 1], startMinute: 540, endMinute: 1020 };
+    const CAP = { maxImpressions: 2, intervalDays: 7 };
+    const flagsWith = (off: ServerFeatureFlag[] = []): void => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => !off.includes(flag as ServerFeatureFlag));
+    };
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: true,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+    const refusedField = (): unknown => {
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      return error.toResponse()['errors'][0].field;
+    };
+
+    beforeEach(() => flagsWith());
+
+    it.each([
+      [ServerFeatureFlag.CampaignServiceMetaAdSchedule, { adSchedule: SCHEDULE }, 'metaConfig.adSchedule'],
+      [ServerFeatureFlag.CampaignServiceMetaFrequencyCap, { objective: 'awareness', frequencyCap: CAP }, 'metaConfig.frequencyCap'],
+    ])('refuses a field with a 400 while %s is off, rather than creating without it', async (flag, extra, field) => {
+      flagsWith([flag]);
+
+      expect(await sendWith(extra)).toBeNull();
+      expect(refusedField()).toBe(field);
+    });
+
+    it('forwards only the checked fields, the schedule days de-duplicated and sorted, and nothing when unset', async () => {
+      const sent = await sendWith({ objective: 'awareness', adSchedule: { ...SCHEDULE, extra: 1 }, frequencyCap: CAP });
+
+      expect(sent).toMatchObject({ adSchedule: { days: [1, 3, 5], startMinute: 540, endMinute: 1020 }, frequencyCap: CAP });
+      expect(sent?.['adSchedule']).not.toHaveProperty('extra');
+      createCampaigns.mockClear();
+      // A null is "not set": stripped, so the request never carries the raw value.
+      const plain = await sendWith({ adSchedule: null, frequencyCap: null });
+      expect(plain).not.toHaveProperty('adSchedule');
+      expect(plain).not.toHaveProperty('frequencyCap');
+    });
+
+    it.each([
+      ['a schedule on a daily budget', { lifetimeBudget: false, adSchedule: SCHEDULE }, 'metaConfig.adSchedule'],
+      ['a cap on traffic', { objective: 'traffic', frequencyCap: CAP }, 'metaConfig.frequencyCap'],
+      ['the schedule under another spelling, whatever the flag', { AdSchedule: SCHEDULE }, 'metaConfig.adSchedule'],
+    ])('refuses %s with a 400 naming the field, creating nothing', async (_label, extra, field) => {
+      expect(await sendWith(extra)).toBeNull();
+      expect(refusedField()).toBe(field);
+    });
+  });
+
+  /**
+   * Meta carousel ads (#6331): wiring only. Every rule is a row of `campaign-meta-carousel.utils.spec.ts`.
+   */
+  describe('meta carousel', () => {
+    const CARDS = [
+      { primaryText: 'p', headline: 'h1', imageUrl: 'https://cdn.example/1.png' },
+      { primaryText: '', headline: 'h2', imageAssetId: '11111111-1111-4111-8111-111111111111' },
+    ];
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: CARDS,
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+
+    it('refuses a carousel with a 400 while the flag is off, creating nothing', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaCarousel);
+
+      expect(await sendWith({ format: 'carousel' })).toBeNull();
+      const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.format');
+    });
+
+    it('forwards the normalized format and the cards while the flag is on', async () => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+
+      expect(await sendWith({ format: ' Carousel ' })).toMatchObject({ format: 'carousel', variants: CARDS });
+    });
+  });
+
+  /**
+   * Meta video ads (#6332): wiring only. Every rule is a row of `campaign-meta-video.utils.spec.ts`.
+   */
+  describe('meta video', () => {
+    const VIDEO = { primaryText: 'p', headline: 'h', videoAssetId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301' };
+    async function sendOn(platforms: string[]): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = { budgetUsd: 250, lifetimeBudget: false, startDate: '2026-01-01', endDate: '2026-02-01', geoTargets: ['US'], variants: [VIDEO] };
+      await controller.createCampaign(buildReq({ platforms, metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+
+    it.each([ServerFeatureFlag.CampaignServiceMetaVideo, ServerFeatureFlag.CampaignServiceMetaAssets])(
+      'refuses a video with a 400 while %s is off, creating nothing',
+      async (off) => {
+        isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== off);
+
+        expect(await sendOn(['meta-ads'])).toBeNull();
+        const error = vi.mocked(next).mock.calls[0]?.[0] as unknown as ServiceValidationError;
+        expect(error.toResponse()['errors'][0].field).toBe('metaConfig.variants[0].videoAssetId');
+      }
+    );
+
+    it('forwards the video untouched while the flags are on', async () => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+
+      expect(await sendOn(['meta-ads'])).toMatchObject({ variants: [VIDEO] });
+    });
+
+    it('drops the video from an unused metaConfig while off, creating the selected platform', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaVideo);
+
+      expect(await sendOn(['google-ads'])).toMatchObject({ variants: [{ primaryText: 'p', headline: 'h' }] });
+      expect((envelopeFor(createCampaigns)['metaConfig'] as { variants: object[] }).variants[0]).not.toHaveProperty('videoAssetId');
+    });
+  });
+
+  /**
+   * The Meta Instant Form of a `leads` create (#5940): refused with a 400 while its flag is off (never
+   * dropped), checked by the tab's own rules, answered on `global_marketing_ops`, and sent trimmed.
+   */
+  describe('meta lead form', () => {
+    async function sendWith(extra: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+      const metaConfig = {
+        budgetUsd: 250,
+        lifetimeBudget: false,
+        startDate: '2026-01-01',
+        endDate: '2026-02-01',
+        geoTargets: ['US'],
+        variants: [{ primaryText: 'p', headline: 'h' }],
+        objective: 'leads',
+        ...extra,
+      };
+      await controller.createCampaign(buildReq({ platforms: ['meta-ads'], metaConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+      return createCampaigns.mock.calls.length > 0 ? (envelopeFor(createCampaigns)['metaConfig'] as Record<string, unknown>) : null;
+    }
+    const refusal = (): unknown => vi.mocked(next).mock.calls[0]?.[0];
+
+    beforeEach(() => {
+      isServerFeatureEnabled.mockImplementation(() => true);
+    });
+
+    it('refuses a form with a 400 while Meta lead forms are off, rather than creating a traffic campaign', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaLeadForms);
+
+      expect(await sendWith({ leadFormId: '1234567890123456' })).toBeNull();
+      const error = refusal() as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.leadFormId');
+      expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    });
+
+    it('refuses another spelling of the key with a 400 whatever the flag, since campaign-service reads keys ignoring case', async () => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMetaLeadForms);
+
+      expect(await sendWith({ LeadFormId: '1234567890123456' })).toBeNull();
+      const error = refusal() as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      expect(error.toResponse()['errors'][0].field).toBe('metaConfig.leadFormId');
+      expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    });
+
+    it('forwards the checked id trimmed, and sends nothing for "Not set"', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
+      expect(await sendWith({ leadFormId: ' 1234567890123456 ', callToAction: 'sign_up' })).toMatchObject({
+        leadFormId: '1234567890123456',
+        callToAction: 'SIGN_UP',
+      });
+      expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).toHaveBeenCalledWith(expect.anything(), 'tlf');
+      createCampaigns.mockClear();
+      expect(await sendWith({ leadFormId: '' })).not.toHaveProperty('leadFormId');
+    });
+
+    it.each([
+      ['an id that is not digits', { leadFormId: 'form-1' }, 'metaConfig.leadFormId'],
+      ['a form off leads', { leadFormId: '1', objective: 'traffic' }, 'metaConfig.leadFormId'],
+      ['a form with manual bidding', { leadFormId: '1', bidding: { strategy: 'manual', bidAmount: 1 } }, 'metaConfig.leadFormId'],
+      ['a call to action a form cannot carry', { leadFormId: '1', callToAction: 'BUY_TICKETS' }, 'metaConfig.callToAction'],
+    ])('refuses %s with a 400 naming the field, creating nothing', async (_label, extra, field) => {
+      expect(await sendWith(extra)).toBeNull();
+      const error = refusal() as ServiceValidationError;
+      expect(error).toBeInstanceOf(ServiceValidationError);
+      expect(error.toResponse()['errors'][0].field).toBe(field);
+    });
+
+    it('refuses a caller without global_marketing_ops with the coded 403, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(false);
+
+      expect(await sendWith({ leadFormId: '1234567890123456' })).toBeNull();
+      expect(refusal()).toMatchObject({ code: META_LEAD_FORMS_RESTRICTED_CODE });
+    });
+
+    it('answers a check that cannot be made with the coded 503, creating nothing', async () => {
+      vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
+
+      expect(await sendWith({ leadFormId: '1234567890123456' })).toBeNull();
+      expect(refusal()).toMatchObject({ code: META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE });
+    });
+  });
+
+  /**
    * The Meta Instagram id and EU DSA disclosures (linuxfoundation/lfx-v2-campaign-service#414). With
    * the capability on they reach campaign-service UNTOUCHED, which judges them and answers a missing
    * or malformed one with a 400. With it off the request is refused rather than the keys dropped.
@@ -2713,6 +3345,87 @@ describe('CampaignController.createCampaign cutover', () => {
     const cfg = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
     expect(cfg['bodyHtml']).not.toContain('training.linuxfoundation.org');
     expect(cfg['bodyHtml']).toContain('Invented');
+  });
+
+  /**
+   * A NEWSLETTER issue links to the addresses in its notes, on whatever sites its items live on.
+   * Judged by the host rule every one of them lost its href here, after the preview had shown
+   * them, so the staged issue had no links. The stored brief's notes are the authority.
+   */
+  describe('a newsletter issue', () => {
+    const NEWSLETTER_BRIEF_ID = '3f2c1d7e-8a4b-4c6d-9e1f-0a2b3c4d5e6f';
+    const stage = async (hubspotConfig: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      await controller.createCampaign(buildReq({ platforms: ['hubspot'], hubspotConfig }, { project: 'tlf', brief_id: NEWSLETTER_BRIEF_ID }), res, next);
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+
+    it("keeps the links its notes carry and drops every other link's href", async () => {
+      newsletterNoteLinks.mockResolvedValue(['https://acme.example/blog/guide/', 'https://reports.example/2026']);
+
+      const cfg = await stage({
+        sourceEmailId: 'e-1',
+        bodyHtml:
+          '<p><a href="https://acme.example/blog/guide/">The guide</a> <a href="https://reports.example/2026">The report</a> ' +
+          '<a href="https://acme.example/blog/invented">Invented</a> <a href="https://training.linuxfoundation.org/x">LF</a> ' +
+          '<a href="https://acme.example/blog/guide">Slashless</a></p>',
+      });
+
+      expect(newsletterNoteLinks).toHaveBeenCalledWith(expect.anything(), 'tlf', NEWSLETTER_BRIEF_ID);
+      expect(cfg['bodyHtml']).toContain('href="https://acme.example/blog/guide/"');
+      // The notes give the guide WITH its trailing slash; the slashless address is not one they carry.
+      expect(cfg['bodyHtml']).toContain('<a>Slashless</a>');
+      expect(cfg['bodyHtml']).toContain('href="https://reports.example/2026"');
+      expect(cfg['bodyHtml']).toContain('<a>Invented</a>');
+      // No host is vouched for on a newsletter, an LF-owned one included.
+      expect(cfg['bodyHtml']).toContain('<a>LF</a>');
+    });
+
+    it('stages a button only when it points at an address in the notes', async () => {
+      newsletterNoteLinks.mockResolvedValue(['https://acme.example/november/']);
+
+      const vouched = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', buttonText: 'Read More', buttonUrl: 'https://acme.example/november/' });
+      expect(vouched['buttonUrl']).toBe('https://acme.example/november/');
+
+      // The address must match exactly: the notes give it with its trailing slash.
+      createCampaigns.mockClear();
+      const slashless = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', buttonText: 'Read More', buttonUrl: 'https://acme.example/november' });
+      expect(slashless['buttonUrl']).toBeUndefined();
+
+      createCampaigns.mockClear();
+      const invented = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', buttonText: 'Read More', buttonUrl: 'https://acme.example/elsewhere' });
+      expect(invented['buttonUrl']).toBeUndefined();
+      expect(invented['buttonText']).toBeUndefined();
+    });
+
+    it('stages no link and no button when the brief cannot be read, even on the button host', async () => {
+      // newsletterNoteLinks answers [] for a brief it could not read: the brief may be a newsletter,
+      // so its body must not fall back to the host rule, which would vouch for the button's host.
+      newsletterNoteLinks.mockResolvedValue([]);
+
+      const cfg = await stage({
+        sourceEmailId: 'e-1',
+        bodyHtml: '<p><a href="https://acme.example/invented">Invented</a></p>',
+        buttonText: 'Read More',
+        buttonUrl: 'https://acme.example/november',
+      });
+
+      expect(cfg['bodyHtml']).toBe('<p><a>Invented</a></p>');
+      expect(cfg['buttonUrl']).toBeUndefined();
+    });
+
+    it('falls back to the host rule when the brief is not a newsletter', async () => {
+      newsletterNoteLinks.mockResolvedValue(null);
+
+      const cfg = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p><a href="https://acme.example/blog/guide">The guide</a></p>' });
+
+      expect(cfg['bodyHtml']).toBe('<p><a>The guide</a></p>');
+    });
+
+    it('does not read the brief for a create that stages no email body', async () => {
+      await stage({ sourceEmailId: 'e-1' });
+
+      expect(newsletterNoteLinks).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps the safe inline styles of a staged body and drops the unsafe declarations', async () => {
@@ -3562,6 +4275,9 @@ describe('CampaignController.createCampaign cutover', () => {
     ['deviceBidModifiers', Array.from({ length: 101 }, () => ({ device: 'MOBILE', bidModifier: 1.2 }))],
     ['excludedAgeRanges', Array.from({ length: 101 }, () => '18-24')],
     ['excludedGenders', Array.from({ length: 101 }, () => 'MALE')],
+    ['excludedIncomeRanges', Array.from({ length: 101 }, () => 'INCOME_RANGE_0_50')],
+    ['excludedParentalStatuses', Array.from({ length: 101 }, () => 'PARENT')],
+    ['observedDemographics', Array.from({ length: 101 }, () => 'GENDER')],
   ])('bounds a %s list before the envelope normalizes it, since that runs ahead of the named cap', async (field, list) => {
     // The named caps (20, 42, 3 and 20) are the operator-facing refusal and still fire first for any
     // plausible list. This ceiling only stops `createConfigEnvelope` — which runs BEFORE them and
@@ -3808,6 +4524,10 @@ describe('CampaignController.createCampaign cutover', () => {
       deviceBidModifiers: [{ device: 'MOBILE', bidModifier: 0 }],
       excludedAgeRanges: ['AGE_RANGE_18_24'],
       excludedGenders: ['FEMALE'],
+      excludedIncomeRanges: ['INCOME_RANGE_0_50'],
+      excludedParentalStatuses: ['PARENT'],
+      observedDemographics: ['GENDER'],
+      displayDemographics: { genders: ['FEMALE'] },
       sitelinks: [{ text: 'Schedule', finalUrl: 'https://events.example/schedule' }],
       callouts: ['Hands-on labs'],
       structuredSnippets: [{ header: 'Types', values: ['Talks', 'Labs', 'Demos'] }],
@@ -3824,8 +4544,10 @@ describe('CampaignController.createCampaign cutover', () => {
       demandGenAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Build with open source'] } }],
       demandGenAds: [{ name: 'Teaser', creative: { headlines: ['Build with open source'] } }],
       demandGenAudience: 'customers/1234567890/audiences/42',
+      demandGenDemographics: { genders: ['FEMALE'] },
       performanceMaxCreative: { businessName: 'Example Foundation' },
       performanceMaxSearchThemes: ['kubernetes conference'],
+      performanceMaxAudienceSignal: 'customers/1234567890/audiences/42',
       displayCreative: { headlines: ['Join us this spring'] },
       path1: 'kubecon',
       path2: 'na',
@@ -3834,6 +4556,9 @@ describe('CampaignController.createCampaign cutover', () => {
       searchPartners: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
+      searchAssets: { businessName: 'Example Foundation' },
+      // User interests alone, which need no global_marketing_ops (#5262).
+      displayAudiences: { userInterests: ['customers/1234567890/userInterests/80001'] },
     };
     const CASES = GOOGLE_CUTOVER_ONLY_CREATE_FIELDS.map(({ field, label }) => [field, label] as const);
 
@@ -3875,6 +4600,22 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(legacyCreate).not.toHaveBeenCalled();
       expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'demandGenVideoCreative' });
+    });
+
+    // Pinned outside the table, which is derived from the constant and so cannot notice the entry going missing.
+    it('refuses a Search create carrying its campaign assets by name while the cutover is dark (#5262)', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(
+        buildReq(googleBody({ searchAssets: { adImages: ['https://cdn.example.org/square.png'] } }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(legacyCreate).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'searchAssets' });
     });
 
     it('refuses a Display create split into ad groups by name while the cutover is dark (#475)', async () => {
@@ -3962,6 +4703,44 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'demandGenAds' });
     });
 
+    // PR #5390 review: the normalizers drop these raw values, but the cutover's own refusals name them on the
+    // raw body, so with the cutover dark they must be named here too rather than vanish before the legacy create.
+    it.each([
+      ['demandGenDemographics', 'a string', 'FEMALE'],
+      ['demandGenDemographics', 'a list of values', ['FEMALE']],
+      ['demandGenDemographics', 'an object whose list is not a list', { genders: 'FEMALE' }],
+      ['demandGenDemographics', 'an object whose list holds a non-string', { genders: [7] }],
+      ['demandGenDemographics', 'audience segments alone', { audienceSegments: ['customers/1234567890/userLists/5'] }],
+      ['demandGenDemographics', 'custom audiences beside a value', { genders: ['FEMALE'], customAudiences: ['customers/1234567890/customAudiences/7'] }],
+      ['demandGenAdGroups', 'an object, not a list', { name: 'Retargeting' }],
+      ['demandGenAds', 'a string, not a list', 'Teaser'],
+      ['displayAdGroups', 'an object, not a list', { name: 'Retargeting' }],
+    ] as const)('refuses %s holding %s by name while the cutover is dark', async (field, _label, value) => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(buildReq(googleBody({ [field]: value } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(legacyCreate).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field });
+    });
+
+    it.each([
+      ['an empty object', {}],
+      ['an object whose every list is empty or null', { genders: [], ageRanges: null }],
+      ['empty segment lists', { audienceSegments: [], customAudiences: null }],
+      ['an empty string', ''],
+    ])('still serves Demand Gen demographics holding %s on the legacy road', async (_label, value) => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(buildReq(googleBody({ demandGenDemographics: value } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(legacyCreate).toHaveBeenCalledTimes(1);
+    });
+
     // Over-refusal is the failure mode to avoid: an empty or null list asks for nothing, and the
     // legacy creator serves that request exactly as asked.
     it.each(CASES)('still serves an empty or null %s on the legacy road', async (field) => {
@@ -3996,6 +4775,34 @@ describe('CampaignController.createCampaign cutover', () => {
       legacyServes();
 
       await controller.createCampaign(buildReq(googleBody({ searchPartners: false }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(legacyCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a demographic targeting object whose list is not a list by name while the cutover is dark', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(
+        buildReq(googleBody({ displayDemographics: { ageRanges: '18-24' } } as never), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+
+      expect(legacyCreate).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayDemographics' });
+    });
+
+    it('still serves a demographic targeting object whose every list is empty on the legacy road', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      legacyServes();
+
+      await controller.createCampaign(
+        buildReq(googleBody({ displayDemographics: { ageRanges: [], genders: null } }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
 
       expect(next).not.toHaveBeenCalled();
       expect(legacyCreate).toHaveBeenCalledTimes(1);
@@ -5235,6 +6042,124 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(config).not.toHaveProperty('excludedGenders');
   });
 
+  describe('ad-group demographics at create (linuxfoundation/lfx-v2-campaign-service#473, #497, #499)', () => {
+    const query = { project: 'tlf', brief_id: 'b-1' };
+    const ok = (): void => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000497', error: null });
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it('dispatches Search income exclusions and observed dimensions, normalized', async () => {
+      ok();
+
+      await controller.createCampaign(
+        buildReq(googleBody({ excludedIncomeRanges: [' income_range_0_50 '], observedDemographics: ['age_range', 'GENDER'] }), query),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['excludedIncomeRanges']).toEqual(['INCOME_RANGE_0_50']);
+      expect(config()['observedDemographics']).toEqual(['AGE_RANGE', 'GENDER']);
+      expect(config()).not.toHaveProperty('displayDemographics');
+    });
+
+    it('dispatches Display income and parental exclusions and positive targeting, an empty list left out', async () => {
+      ok();
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            campaignTypes: ['display'],
+            excludedIncomeRanges: ['UNDETERMINED'],
+            excludedParentalStatuses: ['not_a_parent'],
+            displayDemographics: { ageRanges: ['25-34', 'AGE_RANGE_35_44'], genders: [], incomeRanges: ['INCOME_RANGE_90_UP'], parentalStatuses: ['parent'] },
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['excludedIncomeRanges']).toEqual(['UNDETERMINED']);
+      expect(config()['excludedParentalStatuses']).toEqual(['NOT_A_PARENT']);
+      expect(config()['displayDemographics']).toEqual({
+        ageRanges: ['25-34', 'AGE_RANGE_35_44'],
+        incomeRanges: ['INCOME_RANGE_90_UP'],
+        parentalStatuses: ['PARENT'],
+      });
+    });
+
+    it('omits every ad-group demographic field when none was set', async () => {
+      ok();
+
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            campaignTypes: ['display'],
+            excludedIncomeRanges: [],
+            excludedParentalStatuses: [],
+            observedDemographics: [],
+            displayDemographics: { genders: [] },
+          }),
+          query
+        ),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      for (const key of ['excludedIncomeRanges', 'excludedParentalStatuses', 'observedDemographics', 'displayDemographics']) {
+        expect(config()).not.toHaveProperty(key);
+      }
+    });
+
+    it.each([
+      ['excludedIncomeRanges', { campaignTypes: ['demand-gen'], excludedIncomeRanges: ['INCOME_RANGE_0_50'] }, 'income-range'],
+      ['excludedParentalStatuses', { excludedParentalStatuses: ['PARENT'] }, 'Search'],
+      ['excludedParentalStatuses', { campaignTypes: ['video'], excludedParentalStatuses: ['PARENT'] }, 'only on Display'],
+      ['excludedIncomeRanges', { campaignTypes: ['display'], excludedIncomeRanges: ['50-60'] }, 'INCOME_RANGE_0_50'],
+      ['excludedParentalStatuses', { campaignTypes: ['display'], excludedParentalStatuses: {} }, 'list'],
+      ['observedDemographics', { campaignTypes: ['display'], observedDemographics: ['GENDER'] }, 'Search campaigns only'],
+      ['observedDemographics', { observedDemographics: ['PARENTAL_STATUS'] }, 'parental status'],
+      ['observedDemographics', { excludedGenders: ['MALE', 'FEMALE', 'UNDETERMINED'], observedDemographics: ['GENDER'] }, 'Every gender is excluded'],
+      ['displayDemographics', { displayDemographics: { genders: ['MALE'] } }, 'Display campaigns only'],
+      ['displayDemographics', { campaignTypes: ['display'], displayDemographics: ['MALE'] }, 'must be'],
+      [
+        'displayDemographics',
+        { campaignTypes: ['display'], displayDemographics: { ageRanges: ['18-24'] }, excludedAgeRanges: ['AGE_RANGE_18_24'] },
+        'both target and exclude',
+      ],
+    ])('refuses %s by name before dispatch (%j)', async (field, overrides, expected) => {
+      await controller.createCampaign(buildReq(googleBody(overrides as never), query), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      const error = refusalFrom();
+      expect(error.statusCode).toBe(400);
+      expect(error.field).toBe(field);
+      expect(error.message).toContain(expected);
+    });
+
+    it('judges the exclusions before the observed dimensions, as preflightCampaignKind does', async () => {
+      await controller.createCampaign(buildReq(googleBody({ excludedIncomeRanges: ['NOPE'], observedDemographics: ['DEVICE'] }), query), res, next);
+
+      expect(refusalFrom().field).toBe('excludedIncomeRanges');
+    });
+
+    it('bounds each Display targeting list before the envelope normalizes it', async () => {
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], displayDemographics: { genders: Array.from({ length: 101 }, () => 'MALE') } } as never), query),
+        res,
+        next
+      );
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'displayDemographics.genders' });
+      expect(refusalFrom().message).toContain('100');
+    });
+  });
+
   describe('Search ads, display paths and negatives at create (#4991)', () => {
     it('sends the one ad exactly as before when no further ad is added, with the paths at campaign level', async () => {
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000004991', error: null });
@@ -5559,8 +6484,9 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(next).not.toHaveBeenCalled();
       const config = envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
       expect(config).not.toHaveProperty('displayCreative');
+      // A group's audience lists ride on the group (#5262).
       expect(config['displayAdGroups']).toEqual([
-        { name: 'Retargeting', creative: { headlines: ['Join us'] } },
+        { name: 'Retargeting', creative: { headlines: ['Join us'] }, audienceSegments: ['customers/1/userLists/2'] },
         { name: 'Prospecting', creative: { headlines: ['Register'] } },
       ]);
     });
@@ -5829,6 +6755,156 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  describe('Demand Gen demographics (linuxfoundation/lfx-v2-campaign-service#498, #518)', () => {
+    const AUDIENCE = 'customers/1234567890/audiences/42';
+    const IMAGE = { headlines: ['Join us'] };
+    const VIDEO = {
+      youtubeVideoIds: ['dQw4w9WgXcQ'],
+      logoImages: ['https://cdn.example/logo.png'],
+      headlines: ['Join us'],
+      longHeadlines: ['Four days of cloud native talks'],
+      descriptions: ['Register today'],
+      businessName: 'Example Foundation',
+    };
+    const marketingOps = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict);
+    const create = async (fields: Record<string, unknown>, campaignTypes = ['demand-gen']): Promise<void> => {
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes, ...fields } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+    };
+    const accepted = (): void => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000000498', error: null });
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("forwards the single ad group's demographics normalized, an empty list left out, without asking global_marketing_ops", async () => {
+      accepted();
+
+      await create({ demandGenCreative: IMAGE, demandGenDemographics: { ageRanges: [' 25-34', '35-44', '45-54', 'undetermined'], genders: [] } });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['demandGenDemographics']).toEqual({ ageRanges: ['25-34', '35-44', '45-54', 'UNDETERMINED'] });
+      expect(marketingOps).not.toHaveBeenCalled();
+    });
+
+    it('forwards them beside a video ad as beside an image ad', async () => {
+      accepted();
+
+      await create({ demandGenVideoCreative: VIDEO, demandGenDemographics: { parentalStatuses: ['parent'] } });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['demandGenDemographics']).toEqual({ parentalStatuses: ['PARENT'] });
+    });
+
+    it("forwards each named group's own demographics, and none for a group without", async () => {
+      accepted();
+
+      await create({
+        demandGenAdGroups: [
+          { name: 'Retargeting', creative: IMAGE, demographics: { incomeRanges: ['income_range_90_up'] } },
+          { name: 'Prospecting', videoCreative: VIDEO, audience: AUDIENCE },
+        ],
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['demandGenAdGroups']).toEqual([
+        { name: 'Retargeting', demographics: { incomeRanges: ['INCOME_RANGE_90_UP'] }, creative: { headlines: ['Join us'] } },
+        { name: 'Prospecting', audience: AUDIENCE, videoCreative: VIDEO },
+      ]);
+      expect(config()).not.toHaveProperty('demandGenDemographics');
+    });
+
+    it('leaves the request byte-identical when no demographics are set', async () => {
+      accepted();
+      await create({ demandGenCreative: IMAGE });
+      const without = JSON.stringify(config());
+      createCampaigns.mockClear();
+
+      await create({ demandGenCreative: IMAGE, demandGenDemographics: null });
+
+      expect(JSON.stringify(config())).toBe(without);
+      expect(without).not.toContain('demographics');
+    });
+
+    it.each([
+      ['demandGenDemographics', 'on another channel', { demandGenDemographics: { genders: ['MALE'] } }, ['search'], 'Demand Gen ad group only'],
+      ['demandGenDemographics', 'that Go cannot decode', { demandGenCreative: IMAGE, demandGenDemographics: ['MALE'] }, undefined, 'must be an object'],
+      ['demandGenDemographics', 'naming nothing', { demandGenCreative: IMAGE, demandGenDemographics: {} }, undefined, 'set but name nothing'],
+      [
+        'demandGenDemographics',
+        'beside the Demand Gen audience',
+        { demandGenCreative: IMAGE, demandGenAudience: AUDIENCE, demandGenDemographics: { genders: ['MALE'] } },
+        undefined,
+        'cannot both be set',
+      ],
+      [
+        'demandGenDemographics',
+        'holding only Unknown',
+        { demandGenCreative: IMAGE, demandGenDemographics: { genders: ['UNDETERMINED'] } },
+        undefined,
+        'holds only Unknown',
+      ],
+      [
+        'demandGenDemographics',
+        'restricting nobody',
+        { demandGenCreative: IMAGE, demandGenDemographics: { genders: ['MALE', 'FEMALE', 'UNDETERMINED'] } },
+        undefined,
+        'restrict nobody',
+      ],
+      [
+        'demandGenDemographics',
+        'naming user lists',
+        { demandGenCreative: IMAGE, demandGenDemographics: { genders: ['MALE'], audienceSegments: ['customers/1234567890/userLists/1'] } },
+        undefined,
+        'sends only age, gender, income and parental status',
+      ],
+      [
+        'demandGenAdGroups',
+        "beside the group's own audience",
+        { demandGenAdGroups: [{ name: 'a', creative: IMAGE, audience: AUDIENCE, demographics: { genders: ['MALE'] } }] },
+        undefined,
+        'sets both an audience and demographics',
+      ],
+      [
+        'demandGenAdGroups',
+        'off the vocabulary in a group',
+        {
+          demandGenAdGroups: [
+            { name: 'a', creative: IMAGE },
+            { name: 'b', creative: IMAGE, demographics: { ageRanges: ['30-50'] } },
+          ],
+        },
+        undefined,
+        'in the demographics of Demand Gen ad group 2',
+      ],
+    ])('refuses %s %s by name before any upstream call', async (field, _label, fields, campaignTypes, fragment) => {
+      await create(fields as Record<string, unknown>, campaignTypes as string[] | undefined);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field, message: expect.stringContaining(fragment as string) });
+    });
+
+    it('judges the ad groups before the demographics, as preflightCampaignKind does', async () => {
+      await create({ demandGenAdGroups: [{ name: ' ', creative: IMAGE, demographics: { genders: ['NOPE'] } }] });
+
+      expect(refusalFrom().field).toBe('demandGenAdGroups');
+      expect(refusalFrom().message).not.toContain('NOPE');
+    });
+
+    it.each([
+      ['demandGenDemographics', { demandGenDemographics: { genders: Array.from({ length: 101 }, () => 'MALE') } }, 'demandGenDemographics.genders'],
+      [
+        'demandGenAdGroups',
+        { demandGenAdGroups: [{ name: 'a', creative: IMAGE, demographics: { ageRanges: Array.from({ length: 101 }, () => '25-34') } }] },
+        'demandGenAdGroups.demographics.ageRanges',
+      ],
+    ])('bounds %s before the envelope normalizes it', async (_label, fields, field) => {
+      await create(fields);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field });
+      expect(refusalFrom().message).toContain('100');
+    });
+  });
+
   describe('Demand Gen audiences (#5244)', () => {
     const AUDIENCE = 'customers/1234567890/audiences/42';
     const IMAGE = { headlines: ['Join us'] };
@@ -6037,6 +7113,272 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(createCampaigns).not.toHaveBeenCalled();
       expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'demandGenAudience', message: expect.stringContaining('ad group 1 must be') });
+    });
+  });
+
+  describe('Display audiences (#5262)', () => {
+    const LIST = 'customers/1234567890/userLists/5';
+    const LIST_B = 'customers/1234567890/userLists/6';
+    const CUSTOM = 'customers/1234567890/customAudiences/7';
+    const AFFINITY = 'customers/1234567890/customInterests/8';
+    const INTEREST = 'customers/1234567890/userInterests/80001';
+    const AD = { headlines: ['Join us'] };
+    const marketingOps = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict);
+    const create = async (fields: Record<string, unknown>, campaignTypes = ['display']): Promise<void> => {
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes, ...fields } as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+    };
+    const accepted = (): void => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005262', error: null });
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it('sends the single ad group lists and the exclusions as top-level googleAdsConfig fields, trimmed, asking global_marketing_ops', async () => {
+      accepted();
+
+      await create({
+        displayCreative: AD,
+        displayAudiences: {
+          audienceSegments: [` ${LIST}`, LIST],
+          customAudiences: [CUSTOM],
+          customAffinities: [AFFINITY],
+          userInterests: [INTEREST],
+          excludedAudienceSegments: [LIST_B],
+          customAffinitiesExtra: ['ignored'],
+        },
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()).toMatchObject({
+        audienceSegments: [LIST, LIST],
+        customAudiences: [CUSTOM],
+        customAffinities: [AFFINITY],
+        userInterests: [INTEREST],
+        excludedAudienceSegments: [LIST_B],
+      });
+      expect(config()).not.toHaveProperty('displayAudiences');
+      expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    });
+
+    it("sends each named group's lists on the group, with the campaign's exclusions at the top level", async () => {
+      accepted();
+
+      await create({
+        displayAudiences: { excludedAudienceSegments: [LIST_B] },
+        displayAdGroups: [
+          { name: 'Retargeting', creative: AD, audienceSegments: [LIST], customAudiences: [] },
+          { name: 'Prospecting', creative: AD, customAffinities: [` ${AFFINITY} `], userInterests: [INTEREST] },
+        ],
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['displayAdGroups']).toEqual([
+        { name: 'Retargeting', creative: { headlines: ['Join us'] }, audienceSegments: [LIST] },
+        { name: 'Prospecting', creative: { headlines: ['Join us'] }, customAffinities: [AFFINITY], userInterests: [INTEREST] },
+      ]);
+      expect(config()['excludedAudienceSegments']).toEqual([LIST_B]);
+      expect(config()).not.toHaveProperty('audienceSegments');
+    });
+
+    it('leaves the request byte-identical, asking nothing, when every list is empty', async () => {
+      accepted();
+      await create({ displayCreative: AD });
+      const without = JSON.stringify(config());
+      for (const displayAudiences of [{}, null, { audienceSegments: [], userInterests: null }]) {
+        createCampaigns.mockClear();
+        await create({ displayCreative: AD, displayAudiences });
+        expect(JSON.stringify(config())).toBe(without);
+      }
+      expect(marketingOps).not.toHaveBeenCalled();
+    });
+
+    it('sends user interests without asking global_marketing_ops, as upstream gates only account-owned lists', async () => {
+      accepted();
+
+      await create({ displayCreative: AD, displayAudiences: { userInterests: [INTEREST] } });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(marketingOps).not.toHaveBeenCalled();
+      expect(config()['userInterests']).toEqual([INTEREST]);
+    });
+
+    it.each([
+      ['a user list', { displayAudiences: { audienceSegments: [LIST] } }],
+      ['a custom audience', { displayAudiences: { customAudiences: [CUSTOM] } }],
+      ['a custom affinity segment', { displayAudiences: { customAffinities: [AFFINITY] } }],
+      ['an excluded user list', { displayAudiences: { excludedAudienceSegments: [LIST] } }],
+      ["a group's user list", { displayAdGroups: [{ name: 'a', creative: AD, audienceSegments: [LIST] }] }],
+      ['a malformed list, which must not reach the shape refusal first', { displayAudiences: { customAudiences: 'x' } }],
+      ['lists left under another channel', { displayAudiences: { audienceSegments: [LIST] }, campaignTypes: ['search'] }],
+    ])('refuses %s from a caller without global_marketing_ops with a coded 403, creating nothing', async (_label, fields) => {
+      marketingOps.mockResolvedValueOnce(false);
+
+      await create({ displayCreative: AD, ...fields });
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError;
+      expect(error).toBeInstanceOf(AuthorizationError);
+      expect(error.code).toBe(GOOGLE_DISPLAY_AUDIENCES_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(legacyCreate).not.toHaveBeenCalled();
+    });
+
+    it('refuses with a coded 503 rather than admitting when the check cannot be made', async () => {
+      marketingOps.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await create({ displayCreative: AD, displayAudiences: { customAudiences: [CUSTOM] } });
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as MicroserviceError;
+      expect(error.statusCode).toBe(503);
+      expect(error.code).toBe(GOOGLE_DISPLAY_AUDIENCES_ACCESS_UNAVAILABLE_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['displayAudiences that is not an object', { displayAudiences: [LIST] }, 'must be an object of audience lists'],
+      ['a list that is not a list of strings', { displayAudiences: { userInterests: [7] } }, "The single ad group's interests must be"],
+      [
+        "a group's list that is not a list of strings",
+        { displayAdGroups: [{ name: 'a', creative: AD, userInterests: 'x' }] },
+        "Display ad group 1's interests must be",
+      ],
+      ["a group's own exclusions", { displayAdGroups: [{ name: 'a', creative: AD, excludedAudienceSegments: [LIST] }] }, 'excludes user lists of its own'],
+      ['a blank entry', { displayCreative: AD, displayAudiences: { userInterests: [INTEREST, ' '] } }, 'interests: entry 2 is blank'],
+      [
+        'an Audience resource',
+        { displayCreative: AD, displayAudiences: { audienceSegments: ['customers/1234567890/audiences/4'] } },
+        'is a Google Ads Audience',
+      ],
+      ['a resource in the wrong list', { displayCreative: AD, displayAudiences: { customAudiences: [AFFINITY] } }, 'pick it under Custom affinity segments'],
+      ['an exclusion that is not a user list', { displayCreative: AD, displayAudiences: { excludedAudienceSegments: [CUSTOM] } }, 'is not a user list'],
+      [
+        'a list targeted and excluded',
+        { displayCreative: AD, displayAudiences: { audienceSegments: [LIST], excludedAudienceSegments: [LIST] } },
+        'also excludes',
+      ],
+      [
+        'the single ad group lists beside named groups',
+        { displayAudiences: { userInterests: [INTEREST] }, displayAdGroups: [{ name: 'a', creative: AD }] },
+        'cannot be sent with named ad groups',
+      ],
+      ['lists on Search', { displayAudiences: { userInterests: [INTEREST] }, campaignTypes: ['search'] }, 'only on Display campaigns, not on Search campaigns'],
+      ['lists on Demand Gen', { displayAudiences: { excludedAudienceSegments: [LIST] }, campaignTypes: ['demand-gen'] }, 'not on Demand Gen campaigns'],
+    ])('refuses %s by name before any upstream call', async (_label, fields, fragment) => {
+      const { campaignTypes, ...rest } = fields as Record<string, unknown> & { campaignTypes?: string[] };
+      await create(rest, campaignTypes);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayAudiences', message: expect.stringContaining(fragment) });
+    });
+
+    it('refuses an oversized list before normalizing it', async () => {
+      await create({ displayCreative: AD, displayAudiences: { userInterests: Array(101).fill(INTEREST) } });
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayAudiences.userInterests' });
+    });
+
+    describe('a request naming no platform, which the legacy creator reads as Google Ads', () => {
+      beforeEach(() => {
+        isServerFeatureEnabled.mockReturnValue(false);
+        createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+        legacyCreate.mockResolvedValue({ jobId: 'job_legacy_5262' });
+      });
+
+      it.each([
+        ['omitted', undefined],
+        ['empty', []],
+        ['not a list', 'google-ads'],
+      ])('refuses a malformed Display audience list by name when platforms is %s, creating nothing', async (_label, platforms) => {
+        await create({ platforms, displayAudiences: { customAudiences: 'x' } });
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayAudiences', message: expect.stringContaining('custom audiences must be') });
+      });
+
+      it.each([
+        ["a group's own exclusions", { displayAdGroups: [{ name: 'a', excludedAudienceSegments: [LIST] }] }],
+        ['a malformed Demand Gen audience', { demandGenAudience: 42 }],
+      ])('refuses %s by name when platforms is omitted', async (_label, fields) => {
+        await create({ platforms: undefined, ...fields });
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({ statusCode: 400 });
+      });
+
+      it('refuses a malformed Performance Max audience signal by its shape, not as an unserved field, when platforms is omitted', async () => {
+        await create({ platforms: undefined, performanceMaxAudienceSignal: 42 });
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({
+          statusCode: 400,
+          field: 'performanceMaxAudienceSignal',
+          message: expect.stringContaining('must be a Google Ads Audience'),
+        });
+      });
+
+      it.each([
+        ['an account-owned Display list', { displayAudiences: { customAudiences: [CUSTOM] } }, GOOGLE_DISPLAY_AUDIENCES_RESTRICTED_CODE],
+        ['a Demand Gen audience', { demandGenAudience: 'customers/1234567890/audiences/42' }, GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_CODE],
+        [
+          'a Performance Max audience signal',
+          { performanceMaxAudienceSignal: 'customers/1234567890/audiences/42' },
+          GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_RESTRICTED_CODE,
+        ],
+      ])('asks global_marketing_ops for %s when platforms is omitted', async (_label, fields, code) => {
+        marketingOps.mockResolvedValueOnce(false);
+
+        await create({ platforms: undefined, ...fields });
+
+        expect((vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError).code).toBe(code);
+        expect(legacyCreate).not.toHaveBeenCalled();
+      });
+
+      it('refuses Search audience segments by name when platforms is omitted, rather than letting the legacy creator drop them', async () => {
+        await create({ platforms: undefined, audienceSegments: [LIST] }, ['search']);
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'audienceSegments' });
+      });
+
+      it('leaves a create for another platform alone', async () => {
+        await create({ platforms: ['meta-ads'], metaConfig: { budgetUsd: 250 }, displayAudiences: { customAudiences: 'x' } });
+
+        const fields = vi.mocked(next).mock.calls.map((call) => (call[0] as unknown as ServiceValidationError)?.validationErrors?.[0]?.field);
+        expect(fields).not.toContain('displayAudiences');
+        expect(marketingOps).not.toHaveBeenCalled();
+      });
+    });
+
+    it.each([
+      ['Performance Max', ['performance-max']],
+      ['Search', ['search']],
+    ])("refuses a named Display group's lists by name on %s, where no Display group is built", async (_label, campaignTypes) => {
+      await create({ displayAdGroups: [{ name: 'a', creative: AD, userInterests: [INTEREST] }] }, campaignTypes);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'displayAudiences', message: expect.stringContaining('only on Display campaigns') });
+    });
+
+    it('still builds a request off Display when a named group carries no list', async () => {
+      accepted();
+
+      await create({ displayAdGroups: [{ name: 'a', creative: AD, userInterests: [] }] }, ['search']);
+
+      expect(createCampaigns).toHaveBeenCalled();
+    });
+
+    it('refuses Display audiences by name while the cutover is dark, rather than letting the legacy creator drop them', async () => {
+      isServerFeatureEnabled.mockReturnValue(false);
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_legacy_5262' });
+
+      await create({ displayAudiences: { userInterests: [INTEREST] } }, ['search']);
+
+      expect(legacyCreate).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({
+        statusCode: 400,
+        field: 'displayAudiences',
+        message: expect.stringContaining('Google Display audiences cannot be applied'),
+      });
     });
   });
 
@@ -6361,13 +7703,74 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(refusalFrom()).toMatchObject({ field: 'demandGenVideoCreative', message: expect.stringContaining('not both') });
     });
 
+    // #1614 (F13): Google refused "Register" at adGroupAds:mutate, after the campaign existed. The BFF holds each ad's call to action to the list Google accepted for that ad (13 Nov probe), so
+    // an unaccepted one is refused before campaign-service creates anything.
     it.each([
-      ['a watch URL in place of an id', { youtubeVideoIds: ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'] }, 'is a link'],
-      ['a second logo', { logoImages: ['https://cdn.example/a.png', 'https://cdn.example/b.png'] }, 'exactly one logo'],
-      ['a headline wider than 40', { headlines: ['日'.repeat(21)] }, 'longer than the 40 characters'],
-      ['no long headline', { longHeadlines: [] }, 'at least 1 long headline'],
-      ['a call to action Google refuses', { callToAction: 'REGISTER' }, 'call to action'],
-    ])('refuses %s by name, as campaign-service would before the budget', async (_label, overrides, fragment) => {
+      [
+        'a Display call to action off the documented list',
+        { campaignTypes: ['display'], displayCreative: { headlines: ['Join us'], callToActionText: 'Register' } },
+      ],
+      [
+        'a Display ad group call to action off the list',
+        { campaignTypes: ['display'], displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us'], callToActionText: 'Register' } }] },
+      ],
+      [
+        'a Demand Gen image call to action off its list',
+        { campaignTypes: ['demand-gen'], demandGenCreative: { headlines: ['Join us'], callToActionText: 'Register' } },
+      ],
+      [
+        'a Display-only call to action on a Demand Gen image ad',
+        { campaignTypes: ['demand-gen'], demandGenCreative: { headlines: ['Join us'], callToActionText: 'Install' } },
+      ],
+    ])('refuses %s by name, creating nothing', async (_label, overrides) => {
+      await controller.createCampaign(buildReq(googleBody(overrides), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'callToActionText', message: expect.stringContaining('does not accept') });
+    });
+
+    it('sends a listed Demand Gen image call to action unchanged', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005229', error: null });
+
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['demand-gen'], demandGenCreative: { headlines: ['Join us'], callToActionText: 'Donate Now' } }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['demandGenCreative']).toMatchObject({
+        callToActionText: 'Donate Now',
+      });
+    });
+
+    it('sends a listed Display call to action unchanged', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005228', error: null });
+
+      await controller.createCampaign(
+        buildReq(googleBody({ campaignTypes: ['display'], displayCreative: { headlines: ['Join us'], callToActionText: 'Learn More' } }), {
+          project: 'tlf',
+          brief_id: 'b-1',
+        }),
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['displayCreative']).toMatchObject({ callToActionText: 'Learn More' });
+    });
+
+    it.each([
+      ['a watch URL in place of an id', { youtubeVideoIds: ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'] }, 'is a link', 'demandGenVideoCreative'],
+      ['a second logo', { logoImages: ['https://cdn.example/a.png', 'https://cdn.example/b.png'] }, 'exactly one logo', 'demandGenVideoCreative'],
+      ['a headline wider than 40', { headlines: ['日'.repeat(21)] }, 'longer than the 40 characters', 'demandGenVideoCreative'],
+      ['no long headline', { longHeadlines: [] }, 'at least 1 long headline', 'demandGenVideoCreative'],
+      // Reported against the call to action itself (#1614), still in upstream's order: it is checked last.
+      ['a call to action Google refuses', { callToAction: 'REGISTER' }, 'call to action', 'callToAction'],
+    ])('refuses %s by name, as campaign-service would before the budget', async (_label, overrides, fragment, field) => {
       await controller.createCampaign(
         buildReq(googleBody({ campaignTypes: ['demand-gen'], demandGenVideoCreative: { ...VIDEO, ...overrides } }), { project: 'tlf', brief_id: 'b-1' }),
         res,
@@ -6375,7 +7778,62 @@ describe('CampaignController.createCampaign cutover', () => {
       );
 
       expect(createCampaigns).not.toHaveBeenCalled();
-      expect(refusalFrom()).toMatchObject({ field: 'demandGenVideoCreative', message: expect.stringContaining(fragment) });
+      expect(refusalFrom()).toMatchObject({ field, message: expect.stringContaining(fragment) });
+    });
+
+    // The ad and ad group judges wrap the video ad's sentence; the field is the call to action there too (#1614).
+    it.each([
+      [
+        'an ad of the single ad group',
+        {
+          demandGenAds: [
+            { name: 'Teaser', videoCreative: { ...VIDEO, callToAction: 'REGISTER' } },
+            { name: 'Recap', videoCreative: VIDEO },
+          ],
+        },
+      ],
+      ['a named ad group', { demandGenAdGroups: [{ name: 'Retargeting', videoCreative: { ...VIDEO, callToAction: 'REGISTER' } }] }],
+      [
+        'an ad inside a named ad group',
+        {
+          demandGenAdGroups: [
+            {
+              name: 'Retargeting',
+              ads: [
+                { name: 'Teaser', videoCreative: { ...VIDEO, callToAction: 'REGISTER' } },
+                { name: 'Recap', videoCreative: VIDEO },
+              ],
+            },
+          ],
+        },
+      ],
+    ])('reports a refused video call to action in %s against callToAction', async (_label, overrides) => {
+      await controller.createCampaign(buildReq(googleBody({ campaignTypes: ['demand-gen'], ...overrides }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'callToAction', message: expect.stringContaining("video ad's call to action") });
+    });
+
+    it('keeps the enclosing field for an ad refused for anything else', async () => {
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            campaignTypes: ['demand-gen'],
+            demandGenAds: [
+              { name: 'Teaser', videoCreative: { ...VIDEO, longHeadlines: [] } },
+              { name: 'Recap', videoCreative: VIDEO },
+            ],
+          }),
+          {
+            project: 'tlf',
+            brief_id: 'b-1',
+          }
+        ),
+        res,
+        next
+      );
+
+      expect(refusalFrom()).toMatchObject({ field: 'demandGenAds' });
     });
 
     it('neither sends nor judges a video ad left under another channel', async () => {
@@ -7586,6 +9044,216 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  describe('performance max audience signal (#5262)', () => {
+    const AUDIENCE = 'customers/1234567890/audiences/42';
+    const PMAX_CREATIVE = { businessName: 'Example Foundation' };
+    const marketingOps = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict);
+    const pmaxBody = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+      googleBody({ campaignTypes: ['performance-max'], budgetUsd: 500, performanceMaxCreative: PMAX_CREATIVE, ...overrides });
+    const create = (body: Record<string, unknown>): Promise<void> =>
+      controller.createCampaign(buildReq(body as never, { project: 'tlf', brief_id: 'b-1' }), res, next);
+    const accepted = (): void => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000005262', error: null });
+    };
+    const config = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+
+    it("dispatches the signal trimmed with Go's rules after the themes, asking global_marketing_ops on the project", async () => {
+      accepted();
+
+      await create(pmaxBody({ performanceMaxSearchThemes: ['kubernetes'], performanceMaxAudienceSignal: ` ${AUDIENCE}\u0085` }));
+
+      expect(next).not.toHaveBeenCalled();
+      expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+      expect(config()['performanceMaxAudienceSignal']).toBe(AUDIENCE);
+      expect(Object.keys(config()).slice(-3)).toEqual(['performanceMaxCreative', 'performanceMaxSearchThemes', 'performanceMaxAudienceSignal']);
+    });
+
+    it("forwards a bare canonical audience id, which upstream resolves in the campaign's own account", async () => {
+      accepted();
+
+      await create(pmaxBody({ performanceMaxAudienceSignal: '42' }));
+
+      expect(next).not.toHaveBeenCalled();
+      expect(config()['performanceMaxAudienceSignal']).toBe('42');
+    });
+
+    it.each([
+      ['absent', {}],
+      ['null', { performanceMaxAudienceSignal: null }],
+      ['empty', { performanceMaxAudienceSignal: '' }],
+    ])('leaves a Performance Max request byte-identical, asking nothing, for a signal that is %s', async (_label, overrides) => {
+      accepted();
+      await create(pmaxBody());
+      const without = JSON.stringify(config());
+      createCampaigns.mockClear();
+
+      await create(pmaxBody(overrides));
+
+      expect(next).not.toHaveBeenCalled();
+      expect(JSON.stringify(config())).toBe(without);
+      expect(without).not.toContain('performanceMaxAudienceSignal');
+      expect(marketingOps).not.toHaveBeenCalled();
+    });
+
+    it('omits a blank signal rather than sending it, after asking who is asking', async () => {
+      accepted();
+
+      await create(pmaxBody({ performanceMaxAudienceSignal: ' \u0085 ' }));
+
+      expect(next).not.toHaveBeenCalled();
+      expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+      expect(config()).not.toHaveProperty('performanceMaxAudienceSignal');
+    });
+
+    it.each([
+      ['a signal', pmaxBody({ performanceMaxAudienceSignal: AUDIENCE })],
+      ['a blank signal, which upstream counts', pmaxBody({ performanceMaxAudienceSignal: ' ' })],
+      ['a malformed signal, which must not reach the shape refusal first', pmaxBody({ performanceMaxAudienceSignal: 42 })],
+      ['a signal left under another channel', googleBody({ campaignTypes: ['display'], performanceMaxAudienceSignal: AUDIENCE })],
+    ])('refuses %s from a caller without global_marketing_ops with a coded 403, creating nothing', async (_label, body) => {
+      marketingOps.mockResolvedValueOnce(false);
+
+      await create(body);
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError;
+      expect(error).toBeInstanceOf(AuthorizationError);
+      expect(error.code).toBe(GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(legacyCreate).not.toHaveBeenCalled();
+    });
+
+    it('refuses with a coded 503 rather than admitting when the check cannot be made', async () => {
+      marketingOps.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await create(pmaxBody({ performanceMaxAudienceSignal: AUDIENCE }));
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as MicroserviceError;
+      expect(error.statusCode).toBe(503);
+      expect(error.code).toBe(GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_ACCESS_UNAVAILABLE_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a number', pmaxBody({ performanceMaxAudienceSignal: 42 }), 'must be a Google Ads Audience id or resource name'],
+      ['a list', pmaxBody({ performanceMaxAudienceSignal: [AUDIENCE] }), 'must be a Google Ads Audience id or resource name'],
+      ['a user list in place of an Audience', pmaxBody({ performanceMaxAudienceSignal: 'customers/1234567890/userLists/42' }), 'is not a Google Ads Audience'],
+      ['an id that is not canonical', pmaxBody({ performanceMaxAudienceSignal: '042' }), 'is not a Google Ads Audience'],
+      ['a resource id that is not canonical', pmaxBody({ performanceMaxAudienceSignal: 'customers/1234567890/audiences/0' }), 'is not a Google Ads Audience'],
+      [
+        'no creative',
+        pmaxBody({ performanceMaxCreative: undefined, performanceMaxAudienceSignal: AUDIENCE }),
+        GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_NEED_CREATIVE_REFUSAL,
+      ],
+      [
+        'a creative that empties out, which creates no asset group',
+        pmaxBody({ performanceMaxCreative: { businessName: '   ' }, performanceMaxAudienceSignal: AUDIENCE }),
+        GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_NEED_CREATIVE_REFUSAL,
+      ],
+    ])('refuses %s by name before any upstream call', async (_label, body, expected) => {
+      await create(body);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ statusCode: 400, field: 'performanceMaxAudienceSignal', message: expect.stringContaining(expected) });
+    });
+
+    it.each([
+      ['search', 'Search'],
+      ['display', 'Display'],
+      ['demand-gen', 'Demand Gen'],
+    ])('refuses a signal on %s by name, because upstream refuses the whole create there', async (channel, channelLabel) => {
+      await create(googleBody({ campaignTypes: [channel], performanceMaxAudienceSignal: AUDIENCE }));
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({
+        field: 'performanceMaxAudienceSignal',
+        message: expect.stringContaining(`only accepts an audience signal on Performance Max campaigns, not on ${channelLabel} campaigns`),
+      });
+    });
+
+    it('refuses a value that is not a string on any channel, as the access check counts it on any channel', async () => {
+      accepted();
+
+      await create(googleBody({ campaignTypes: ['display'], performanceMaxAudienceSignal: { id: 1 } }));
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({
+        statusCode: 400,
+        field: 'performanceMaxAudienceSignal',
+        message: expect.stringContaining('must be a Google Ads Audience'),
+      });
+    });
+
+    it('judges the themes before the signal, as validatePerformanceMaxSignals does', async () => {
+      await create(pmaxBody({ performanceMaxSearchThemes: [''], performanceMaxAudienceSignal: 'nope' }));
+
+      expect(refusalFrom().field).toBe('performanceMaxSearchThemes');
+    });
+
+    it('refuses an oversized signal before normalising it', async () => {
+      await create(pmaxBody({ performanceMaxAudienceSignal: `customers/1/audiences/${'1'.repeat(MAX_GOOGLE_CREATIVE_FIELD_LENGTH)}` }));
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusalFrom()).toMatchObject({ field: 'performanceMaxAudienceSignal', message: expect.stringContaining('maximum length') });
+    });
+
+    describe('while the cutover is dark', () => {
+      beforeEach(() => {
+        isServerFeatureEnabled.mockReturnValue(false);
+        createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+        legacyCreate.mockResolvedValue({ jobId: 'job_legacy_5262' });
+      });
+
+      it('refuses a value that is not a string by name, after the access check, rather than letting the normalizer drop it', async () => {
+        await create(googleBody({ campaignTypes: ['performance-max'], performanceMaxAudienceSignal: 42 }));
+
+        expect(marketingOps).toHaveBeenCalledWith(expect.anything(), 'tlf');
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({
+          statusCode: 400,
+          field: 'performanceMaxAudienceSignal',
+          message: expect.stringContaining('must be a Google Ads'),
+        });
+      });
+
+      it('refuses a signal by name rather than letting the legacy creator drop it', async () => {
+        await create(googleBody({ campaignTypes: ['performance-max'], performanceMaxAudienceSignal: AUDIENCE }));
+
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusalFrom()).toMatchObject({
+          statusCode: 400,
+          field: 'performanceMaxAudienceSignal',
+          message: expect.stringContaining('Google Performance Max audience signal cannot be applied'),
+        });
+      });
+
+      it.each([
+        ['absent', {}],
+        ['null', { performanceMaxAudienceSignal: null }],
+        ['empty', { performanceMaxAudienceSignal: '' }],
+      ])('creates through the legacy creator for a signal that is %s', async (_label, fields) => {
+        await create(googleBody(fields));
+
+        expect(next).not.toHaveBeenCalled();
+        expect(legacyCreate).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    /** The builder's own channel gate, behind the by-name refusal: pinned on the helper. */
+    it.each([
+      ['search', false],
+      ['demand-gen', false],
+      ['display', false],
+      ['performance-max', true],
+      ['video', false],
+    ] as const)('builds the signal for %s only when the channel takes it', (channel, taken) => {
+      const build = (
+        controller as unknown as { googlePerformanceMaxAudienceSignal: (body: unknown, channel: string) => Record<string, unknown> }
+      ).googlePerformanceMaxAudienceSignal.bind(controller);
+
+      expect(build({ performanceMaxAudienceSignal: AUDIENCE }, channel)).toEqual(taken ? { performanceMaxAudienceSignal: AUDIENCE } : {});
+    });
+  });
+
   /**
    * The builder's own channel gate, behind the by-name refusal: unreachable through a create today,
    * so pinned on the helper, which must never put sitelinks on a channel outside the list.
@@ -8595,6 +10263,10 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(error.statusCode).toBe(400);
     expect(error.field).toBe('registrationUrl');
     expect(error.message).toContain(expectedText);
+    // The remedy has to be one the UI offers (#5490): the paid brief editor's Registration URL,
+    // reached from the Implement tab by Edit brief and saved by Save & Proceed.
+    expect(error.message).toContain('Select Edit brief');
+    expect(error.message).toContain('Save & Proceed');
   });
 
   it('dispatches a plain-http brief URL when Meta is not one of the selected platforms', async () => {
@@ -8619,6 +10291,7 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(error.statusCode).toBe(400);
     expect(error.field).toBe('registrationUrl');
     expect(error.message).toContain('https://');
+    expect(error.message).toContain('Select Edit brief');
   });
 
   it('dispatches when the brief could not be read, because an unreadable brief is not an operator error', async () => {
@@ -8763,7 +10436,7 @@ describe('CampaignController.searchHubSpotEmails', () => {
 
     await controller.searchHubSpotEmails(emailReq({ project: 'tlf', q: '  kubecon  ' }), res, next);
 
-    expect(searchHubSpotEmails).toHaveBeenCalledWith(expect.anything(), 'tlf', 'kubecon');
+    expect(searchHubSpotEmails).toHaveBeenCalledWith(expect.anything(), 'tlf', 'kubecon', []);
     expect(res.json).toHaveBeenCalledWith(result);
     expect(next).not.toHaveBeenCalled();
   });
@@ -8773,8 +10446,39 @@ describe('CampaignController.searchHubSpotEmails', () => {
     // not a validation failure.
     await controller.searchHubSpotEmails(emailReq({ project: 'tlf' }), res, next);
 
-    expect(searchHubSpotEmails).toHaveBeenCalledWith(expect.anything(), 'tlf', '');
+    expect(searchHubSpotEmails).toHaveBeenCalledWith(expect.anything(), 'tlf', '', []);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  // The picker's brand-and-event scope. Express hands over a single param as a string and a
+  // repeated one as an array, and both must reach the service as the same phrase list.
+  it.each([
+    ['a single match param', { project: 'tlf', match: 'KubeCon' }, ['KubeCon']],
+    ['a repeated match param', { project: 'tlf', match: ['KubeCon', ' CloudNativeCon '] }, ['KubeCon', 'CloudNativeCon']],
+    ['blank phrases among real ones', { project: 'tlf', match: ['', 'KubeCon', '   '] }, ['KubeCon']],
+  ])('forwards %s as the scope', async (_label, query, phrases) => {
+    await controller.searchHubSpotEmails(emailReq(query), res, next);
+
+    expect(searchHubSpotEmails).toHaveBeenCalledWith(expect.anything(), 'tlf', '', phrases);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('caps the scope at the phrase count and length upstream accepts', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `brand ${i}`);
+    await controller.searchHubSpotEmails(emailReq({ project: 'tlf', match: [...many, 'x'.repeat(300)] }), res, next);
+
+    const phrases = vi.mocked(searchHubSpotEmails).mock.calls[0][3] as string[];
+    expect(phrases).toHaveLength(8);
+    expect(phrases[0]).toBe('brand 0');
+  });
+
+  it('refuses a scope combined with a query, which upstream would refuse anyway', async () => {
+    await controller.searchHubSpotEmails(emailReq({ project: 'tlf', q: 'registration', match: 'KubeCon' }), res, next);
+
+    expect(searchHubSpotEmails).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(error.statusCode).toBe(400);
   });
 
   it('forwards a service failure to the error middleware instead of answering 200', async () => {
@@ -8837,7 +10541,7 @@ describe('CampaignController.refineBrief email refusal', () => {
     const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
     expect(error).toBeInstanceOf(ServiceValidationError);
     expect(error.toResponse()['errors']).toEqual([
-      { field: 'deliveryType', message: 'deliveryType must be one of: paid-marketing, email, survey', code: 'FIELD_VALIDATION_ERROR' },
+      { field: 'deliveryType', message: 'deliveryType must be one of: paid-marketing, email, survey, newsletter', code: 'FIELD_VALIDATION_ERROR' },
     ]);
   });
 
@@ -9956,11 +11660,19 @@ describe('CampaignController.listBriefCampaigns', () => {
         googleAudienceSegmentsEnabled: audiences,
         googleConversionActionsEnabled: conversions,
         googleDemandGenAudienceEnabled: conversions,
+        googleDisplayAudiencesEnabled: conversions,
+        googlePerformanceMaxAudienceSignalEnabled: conversions,
+        // Meta custom audiences (#5905) on the same relation; every flag is on here.
+        metaCustomAudiencesEnabled: conversions,
+        // Meta lead forms (#5940) on the same relation.
+        metaLeadFormsEnabled: conversions,
+        // Reddit custom audiences (#6108 row 1) on the same relation.
+        redditCustomAudiencesEnabled: conversions,
       })
     );
   });
 
-  it('answers null (unverified, not denied) for audience segments and the Demand Gen audience and no for the conversion picker, rather than failing the list, when the global_marketing_ops check cannot be made', async () => {
+  it('answers null (unverified, not denied) for audience segments, the Demand Gen audience, Display audiences and the Performance Max audience signal and no for the conversion picker, rather than failing the list, when the global_marketing_ops check cannot be made', async () => {
     listBriefCampaigns.mockResolvedValue({ campaigns: [], possiblyStale: true, googleCreativeEnabled: true, googleAudienceSegmentsEnabled: false });
     isServerFeatureEnabled.mockReturnValue(true);
     vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockRejectedValueOnce(new Error('access check unavailable'));
@@ -9969,7 +11681,16 @@ describe('CampaignController.listBriefCampaigns', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ googleAudienceSegmentsEnabled: null, googleConversionActionsEnabled: false, googleDemandGenAudienceEnabled: null })
+      expect.objectContaining({
+        googleAudienceSegmentsEnabled: null,
+        googleConversionActionsEnabled: false,
+        googleDemandGenAudienceEnabled: null,
+        googleDisplayAudiencesEnabled: null,
+        googlePerformanceMaxAudienceSignalEnabled: null,
+        metaCustomAudiencesEnabled: null,
+        metaLeadFormsEnabled: null,
+        redditCustomAudiencesEnabled: null,
+      })
     );
   });
 
@@ -9979,7 +11700,15 @@ describe('CampaignController.listBriefCampaigns', () => {
 
     await controller.listBriefCampaigns(listReq({ project: 'tlf', brief_id: 'b-1' }), res, next);
 
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ googleAudienceSegmentsEnabled: false, googleConversionActionsEnabled: false }));
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        googleAudienceSegmentsEnabled: false,
+        googleConversionActionsEnabled: false,
+        metaCustomAudiencesEnabled: false,
+        metaLeadFormsEnabled: false,
+        redditCustomAudiencesEnabled: false,
+      })
+    );
     expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
     expect(personaDetectionService.checkRootWriter).not.toHaveBeenCalled();
   });
@@ -11374,6 +13103,498 @@ describe('CampaignController.createCampaign Reddit conversion pixel', () => {
       | undefined;
     expect(refusal?.toResponse()['errors']).not.toEqual(expect.arrayContaining([expect.objectContaining({ field: 'redditConfig.conversionPixelId' })]));
   });
+
+  it('never judges a leftover redditConfig bidding, image or pixel on a create that does not select Reddit', async () => {
+    isServerFeatureEnabled.mockImplementation(() => false);
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    await controller.createCampaign(
+      buildReq(
+        {
+          platforms: ['meta-ads'],
+          metaConfig: { budgetUsd: 250 },
+          redditConfig: { budgetUsd: 50, bidding: null, imageAssetId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301', conversionPixelId: 7 },
+        },
+        { project: 'tlf', brief_id: 'b-1' }
+      ),
+      res,
+      next
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(legacyCreate).toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.conversionEvent` (#6108 row 2): refused, never dropped, while this deployment cannot send it, and
+ * forwarded as typed once it can. The rules themselves are table rows in `campaign-reddit-conversion-event.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit conversion event', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+  });
+
+  it('refuses a conversion event while the flag is off, creating nothing', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditConversionEvent);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(
+      buildReq(
+        { platforms: ['reddit-ads'], redditConfig: { budgetUsd: 50, objective: 'conversions', conversionEvent: 'LEAD' } },
+        { project: 'tlf', brief_id: 'b-1' }
+      ),
+      res,
+      next
+    );
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([
+      {
+        field: 'redditConfig.conversionEvent',
+        message: 'Reddit conversion events are not enabled on this deployment. Reload the page and create again.',
+        code: 'FIELD_VALIDATION_ERROR',
+      },
+    ]);
+  });
+
+  it('forwards the conversion event untouched once the flag is on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(
+      buildReq(
+        { platforms: ['reddit-ads'], redditConfig: { budgetUsd: 50, objective: 'conversions', conversionEvent: 'LEAD' } },
+        { project: 'tlf', brief_id: 'b-1' }
+      ),
+      res,
+      next
+    );
+
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']['conversionEvent']).toBe('LEAD');
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.excludedSubreddits` / `excludedGeoTargets` (#6108 row 3): refused, never dropped, while this deployment
+ * cannot send them, and forwarded as typed once it can. The rules are table rows in
+ * `campaign-reddit-targeting-exclusions.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit targeting exclusions', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const redditConfig = { budgetUsd: 50, geoTargets: ['US'], excludedSubreddits: ['r/politics'], excludedGeoTargets: ['CA'] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+  });
+
+  it('refuses the exclusions while the flag is off, creating nothing', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditTargetingExclusions);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([
+      {
+        field: 'redditConfig.excludedSubreddits',
+        message: 'Reddit targeting exclusions are not enabled on this deployment. Remove them and create again.',
+        code: 'FIELD_VALIDATION_ERROR',
+      },
+    ]);
+  });
+
+  it('forwards the exclusions untouched once the flag is on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']).toMatchObject({ excludedSubreddits: ['r/politics'], excludedGeoTargets: ['CA'] });
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.subCountryGeoTargets` (#6108 row 7): refused, never dropped, while this deployment cannot send it, and
+ * forwarded as typed once it can. The rules are table rows in `campaign-reddit-subcountry-geo.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit regions, cities and DMAs', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const redditConfig = { budgetUsd: 50, geoTargets: ['CA'], subCountryGeoTargets: ['US-CA', '662'] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+  });
+
+  it('refuses the locations while the flag is off, creating nothing', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditSubCountryGeo);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([
+      {
+        field: 'redditConfig.subCountryGeoTargets',
+        message: 'Reddit regions, cities and DMAs are not enabled on this deployment. Remove them and create again.',
+        code: 'FIELD_VALIDATION_ERROR',
+      },
+    ]);
+  });
+
+  // campaign-service runs the exclusions' value rules, then these locations', then the placements'.
+  it.each([
+    [{ ...redditConfig, excludedGeoTargets: ['XX'], subCountryGeoTargets: ['nope'] }, 'redditConfig.excludedGeoTargets'],
+    [{ ...redditConfig, subCountryGeoTargets: ['nope'], placements: ['NOPE'] }, 'redditConfig.subCountryGeoTargets'],
+  ])('applies the value rules in campaign-service order (%o names %s)', async (config, field) => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig: config }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect((error.toResponse()['errors'] as { field: string }[])[0].field).toBe(field);
+  });
+
+  // campaign-service pre-checks only the selected platforms, so a redditConfig beside another platform is not judged:
+  // not the locations, nor the conversion event, exclusions, placements, gender or budget type (rows 2, 3, 5 and 9).
+  it('leaves every Reddit field unjudged when Reddit is not selected', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => !String(flag).includes('REDDIT'));
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    const held = {
+      ...redditConfig,
+      objective: 'conversions',
+      conversionEvent: 'LEAD',
+      excludedSubreddits: ['synth_offtopic'],
+      placements: ['FEED'],
+      gender: 'FEMALE',
+      budgetType: 'daily',
+    };
+
+    await controller.createCampaign(buildReq({ platforms: ['meta-ads'], redditConfig: held }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    const errors = vi.mocked(next).mock.calls.map(([error]) => (error as unknown as ServiceValidationError | undefined)?.toResponse?.()['errors']);
+    expect(JSON.stringify(errors)).not.toContain('redditConfig.');
+  });
+
+  it('forwards the locations untouched once the flag is on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']).toMatchObject({ geoTargets: ['CA'], subCountryGeoTargets: ['US-CA', '662'] });
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.placements` / `platforms` / `expandTargeting` and `budgetType` (#6108 row 5): refused, never dropped,
+ * while this deployment cannot send them, and forwarded as typed once it can. The rules are table rows in
+ * `campaign-reddit-delivery.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit placements and budget type', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const redditConfig = { budgetUsd: 50, placements: ['FEED'], platforms: ['DESKTOP'], expandTargeting: false, budgetType: 'daily' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+  });
+
+  it.each([
+    [ServerFeatureFlag.CampaignServiceRedditPlacements, 'redditConfig.placements', 'Reddit placements are not enabled'],
+    [ServerFeatureFlag.CampaignServiceRedditDailyBudget, 'redditConfig.budgetType', 'Reddit daily budgets are not enabled'],
+  ])('refuses the choices while %s is off, creating nothing', async (off, field, message) => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== off);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([{ field, message: expect.stringContaining(message), code: 'FIELD_VALIDATION_ERROR' }]);
+  });
+
+  it('forwards the choices untouched once both flags are on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']).toMatchObject({ placements: ['FEED'], platforms: ['DESKTOP'], expandTargeting: false, budgetType: 'daily' });
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.videoAssetId` / `thumbnailAssetId`, a Reddit video post (#6108 row 8): refused, never dropped, unless
+ * both the Reddit assets flag and the video flag are on, and only when Reddit is selected. The rules are table rows in
+ * `campaign-reddit-video.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit video post', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const redditConfig = { budgetUsd: 50, videoAssetId: '3f2504e0-4f89-11d3-9a0c-0305e82c3301', thumbnailAssetId: '6ba7b810-9dad-11d1-80b4-00c04fd430c8' };
+  const create = (platforms: string[], config: Record<string, unknown> = redditConfig) =>
+    controller.createCampaign(buildReq({ platforms, redditConfig: config }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+  const refusedField = (): string => (vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError).toResponse()['errors'][0].field;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+  });
+
+  it.each([ServerFeatureFlag.CampaignServiceRedditVideo, ServerFeatureFlag.CampaignServiceRedditAssets])(
+    'refuses a video while %s is off, creating nothing',
+    async (off) => {
+      isServerFeatureEnabled.mockImplementation((flag) => flag !== off);
+
+      await create(['reddit-ads']);
+
+      expect(createCampaigns).not.toHaveBeenCalled();
+      expect(refusedField()).toBe('redditConfig.videoAssetId');
+    }
+  );
+
+  it('forwards the video and thumbnail untouched once both flags are on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+
+    await create(['reddit-ads']);
+
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']).toMatchObject({ videoAssetId: redditConfig.videoAssetId, thumbnailAssetId: redditConfig.thumbnailAssetId });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('refuses a video with two variants while one ad per variant is on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+
+    await create(['reddit-ads'], { ...redditConfig, variants: [{ headline: 'a' }, { headline: 'b' }] });
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusedField()).toBe('redditConfig.variants');
+  });
+
+  it('leaves an unused redditConfig alone when Reddit is not selected, flag off', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditVideo);
+
+    await create(['meta-ads']);
+
+    expect(createCampaigns).toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.variants` under one ad per variant (#6108 row 6): never refused while the flag is off, since creates
+ * already carry the brief's variants, and held to campaign-service's rules once it is on. The rules are table rows in
+ * `campaign-reddit-ad-variants.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit one ad per variant', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const variants = ['a', 'b', 'c', 'd', 'e', 'f'].map((headline) => ({ headline, body: 'preview' }));
+  const redditConfig = { budgetUsd: 50, imageUrl: 'https://img.example/a.png', variants };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+  });
+
+  it('forwards six variants untouched while the flag is off', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditAdPerVariant);
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']['variants']).toEqual(variants);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unused redditConfig alone when Reddit is not selected, flag on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+
+    await controller.createCampaign(buildReq({ platforms: ['meta-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('refuses six variants once the flag is on, creating nothing', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([
+      { field: 'redditConfig.variants', message: expect.stringContaining('at most 5'), code: 'FIELD_VALIDATION_ERROR' },
+    ]);
+  });
+});
+
+/**
+ * `redditConfig.gender` / `languages` / `schedule` (#6108 row 9): refused, never dropped, while this deployment cannot
+ * send them, checked after the placements and before the budget type (campaign-service's per-feature order), and
+ * forwarded as typed once it can. The rules are table rows in `campaign-reddit-demographics.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit gender, languages and dayparting', () => {
+  const redditConfig = {
+    budgetUsd: 50,
+    placements: ['FEED'],
+    gender: 'FEMALE',
+    languages: ['EN'],
+    schedule: [{ startDay: 1, startHour: 9, endDay: 5, endHour: 17 }],
+    budgetType: 'daily',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    // Placements (row 5) are checked first, then the demographics, then the budget type.
+    [ServerFeatureFlag.CampaignServiceRedditPlacements, 'redditConfig.placements'],
+    [ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting, 'redditConfig.gender'],
+    [ServerFeatureFlag.CampaignServiceRedditDailyBudget, 'redditConfig.budgetType'],
+    [undefined, undefined],
+  ])('with %s off, refuses %s and creates nothing (forwards untouched when every flag is on)', async (off, field) => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== off);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    const next = vi.fn();
+
+    await new CampaignController().createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), buildRes(), next);
+
+    if (field === undefined) {
+      const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+      expect(envelope['redditConfig']).toMatchObject({ gender: 'FEMALE', languages: ['EN'], schedule: redditConfig.schedule });
+      expect(next).not.toHaveBeenCalled();
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([{ field, message: expect.any(String), code: 'FIELD_VALIDATION_ERROR' }]);
+  });
+
+  it('leaves an unused redditConfig.gender alone when Reddit is not selected, flag off', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    const next = vi.fn();
+
+    await new CampaignController().createCampaign(
+      buildReq({ platforms: ['meta-ads'], redditConfig: { budgetUsd: 50, gender: 'FEMALE' } }, { project: 'tlf', brief_id: 'b-1' }),
+      buildRes(),
+      next
+    );
+
+    expect(createCampaigns).toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `redditConfig.customAudienceIds` / `excludedCustomAudienceIds` (#6108 row 1): refused, never dropped, while this
+ * deployment cannot send them; named only by a caller holding `global_marketing_ops` on the project; forwarded as typed
+ * otherwise. Wiring only: the rules themselves are table rows in `campaign-reddit-custom-audiences.utils.spec.ts`.
+ */
+describe('CampaignController.createCampaign Reddit custom audiences', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const redditConfig = { budgetUsd: 50, customAudienceIds: ['67547345732543'], excludedCustomAudienceIds: ['t2_registrants'] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+  });
+
+  it('refuses the lists while the flag is off, creating nothing and checking no access', async () => {
+    isServerFeatureEnabled.mockImplementation((flag) => flag !== ServerFeatureFlag.CampaignServiceRedditCustomAudiences);
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(personaDetectionService.checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([
+      {
+        field: 'redditConfig.customAudienceIds',
+        message: 'Reddit custom audiences are not enabled on this deployment. Reload the page, then create again without them.',
+        code: 'FIELD_VALIDATION_ERROR',
+      },
+    ]);
+  });
+
+  it.each<[string, boolean | Error, string]>([
+    ['refused (403)', false, REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE],
+    ['unverifiable (503)', new Error('fga-sync unreachable'), REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE],
+  ])('answers the coded error when global_marketing_ops is %s, creating nothing', async (_case, access, code) => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    const check = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict);
+    if (access instanceof Error) check.mockRejectedValueOnce(access);
+    else check.mockResolvedValueOnce(access);
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(check).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    expect(vi.mocked(next).mock.calls[0][0]).toMatchObject({ code });
+  });
+
+  it('forwards both lists untouched for a caller holding global_marketing_ops once the flag is on', async () => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValueOnce(true);
+
+    await controller.createCampaign(buildReq({ platforms: ['reddit-ads'], redditConfig }, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+    expect(envelope['redditConfig']['customAudienceIds']).toEqual(['67547345732543']);
+    expect(envelope['redditConfig']['excludedCustomAudienceIds']).toEqual(['t2_registrants']);
+  });
 });
 
 /**
@@ -11493,12 +13714,15 @@ describe('CampaignController.createCampaign Google stored images', () => {
     isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === ServerFeatureFlag.CampaignServiceGoogleAssets ? assets : cutover));
   };
 
+  // A Search create also carries the ad copy and a keyword, without which it is refused before any creative is read.
+  const searchCopy = { headlines: ['H1'], descriptions: ['D1'], keywords: [{ term: 'kubernetes', matchType: 'Exact' }] };
   const body = (channel: string, key: string, creative: Record<string, unknown>): Record<string, unknown> => ({
     platforms: ['google-ads'],
     campaignTypes: [channel],
     budgetUsd: 1000,
     startDate: '2026-04-01',
     endDate: '2026-04-30',
+    ...(channel === 'search' ? searchCopy : {}),
     [key]: creative,
   });
 
@@ -11516,6 +13740,7 @@ describe('CampaignController.createCampaign Google stored images', () => {
     ['demand-gen', 'demandGenCreative', 'logoImages'],
     ['performance-max', 'performanceMaxCreative', 'marketingImages'],
     ['display', 'displayCreative', 'squareLogoImages'],
+    ['search', 'searchAssets', 'businessLogoImages'],
   ])('forwards a %s asset ref as { imageAssetId } beside the pasted URLs, in order', async (channel, key, field) => {
     flagsWith(true, true);
     createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
@@ -11555,6 +13780,70 @@ describe('CampaignController.createCampaign Google stored images', () => {
     );
 
     expect(sentCreative('demandGenCreative')['logoImages']).toEqual([{ imageAssetId: ASSET }]);
+  });
+
+  /**
+   * #5262: Search's campaign assets ride under `searchAssets` on the Search branch, normalized as every
+   * creative is: each list trimmed with its blanks dropped, the business name trimmed, a field that
+   * empties out omitted. campaign-service judges every count, shape and width (`validateSearchAssets`).
+   */
+  it('forwards the Search campaign assets on a Search create, normalized', async () => {
+    flagsWith(true, true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(
+      buildReq(
+        body('search', 'searchAssets', {
+          adImages: [' https://cdn.example.org/square.png ', '  ', { imageAssetId: ASSET }],
+          landscapeAdImages: ['https://cdn.example.org/wide.png'],
+          businessLogoImages: [],
+          businessName: '  Example Foundation  ',
+        }),
+        { project: 'tlf', brief_id: 'b-1' }
+      ),
+      res,
+      next
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect(sentCreative('searchAssets')).toEqual({
+      adImages: ['https://cdn.example.org/square.png', { imageAssetId: ASSET }],
+      landscapeAdImages: ['https://cdn.example.org/wide.png'],
+      businessName: 'Example Foundation',
+    });
+  });
+
+  /** A Search create whose assets are all blank sends no `searchAssets` key, which campaign-service reads as none asked for. */
+  it('sends no searchAssets key when every Search asset is blank', async () => {
+    flagsWith(true, true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(
+      buildReq(body('search', 'searchAssets', { adImages: ['  '], businessName: ' ' }), {
+        project: 'tlf',
+        brief_id: 'b-1',
+      }),
+      res,
+      next
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect('searchAssets' in (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig']).toBe(false);
+  });
+
+  /** campaign-service refuses `searchAssets` off Search; the BFF sends only the selected channel's creative, so it never reaches there. */
+  it.each(['performance-max', 'display'])('does not send searchAssets on a %s create', async (channel) => {
+    flagsWith(true, true);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await controller.createCampaign(
+      buildReq(body(channel, 'searchAssets', { businessName: 'Example Foundation' }), { project: 'tlf', brief_id: 'b-1' }),
+      res,
+      next
+    );
+
+    expect(next).not.toHaveBeenCalled();
+    expect('searchAssets' in (createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['googleAdsConfig']).toBe(false);
   });
 
   /** `youtubeVideoIds` is a list but not an image slot, so an object there is dropped as before. */
@@ -11683,6 +13972,26 @@ describe('CampaignController.createCampaign Google stored images', () => {
         code: 'FIELD_VALIDATION_ERROR',
       },
     ]);
+  });
+
+  it('refuses a stored Search ad image when the Google-assets flag is off, naming the entry and creating nothing (#5262)', async () => {
+    flagsWith(false, true);
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    await controller.createCampaign(
+      buildReq(body('search', 'searchAssets', { landscapeAdImages: ['https://cdn.example.org/wide.png', { imageAssetId: ASSET }] }), {
+        project: 'tlf',
+        brief_id: 'b-1',
+      }),
+      res,
+      next
+    );
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(legacyCreate).not.toHaveBeenCalled();
+    const error = vi.mocked(next).mock.calls[0][0] as unknown as ServiceValidationError;
+    expect(error.toResponse()['errors']).toEqual([expect.objectContaining({ field: 'searchAssets.landscapeAdImages[1].imageAssetId' })]);
   });
 
   it.each([
@@ -12239,6 +14548,37 @@ describe('CampaignController survey surface', () => {
     expect(fieldOf(error)).toBe('stage');
   });
 
+  it.each([
+    ['no brand', { newsletterIssue: 'November 2026', sourceText: 'News' }, 'newsletterBrand'],
+    ['no issue', { newsletterBrand: 'OpenSSF', sourceText: 'News' }, 'newsletterIssue'],
+    ['no notes', { newsletterBrand: 'OpenSSF', newsletterIssue: 'November 2026' }, 'sourceText'],
+    [
+      'too many references',
+      { newsletterBrand: 'OpenSSF', newsletterIssue: 'Nov', sourceText: 'News', referenceEmailIds: ['1', '2', '3', '4'] },
+      'referenceEmailIds',
+    ],
+    [
+      'a reference that is not an email id',
+      { newsletterBrand: 'OpenSSF', newsletterIssue: 'Nov', sourceText: 'News', referenceEmailIds: ['../x'] },
+      'referenceEmailIds',
+    ],
+  ])('refuses a newsletter brief with %s before generating', async (_label, fields, field) => {
+    const req = { body: { deliveryType: 'newsletter', ...fields }, query: {}, path: '/api/campaigns/brief/generate' } as unknown as Request;
+
+    await controller.generateBrief(req, res, next);
+
+    const error = vi.mocked(next).mock.calls[0][0];
+    expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(fieldOf(error)).toBe(field);
+  });
+
+  it('refuses the newsletter stage on the email surface, as campaign-service does', async () => {
+    await controller.loadBrief(buildLoadReq({ event_slug: 'openssf-newsletter-nov', project: 'tlf', delivery_type: 'email', stage: 'Newsletter' }), res, next);
+
+    expect(loadBrief).not.toHaveBeenCalled();
+    expect(fieldOf(vi.mocked(next).mock.calls[0][0])).toBe('stage');
+  });
+
   it("refuses a survey source over campaign-service's 3,000-character limit before generating", async () => {
     const req = {
       body: { deliveryType: 'survey', url: 'https://surveys.example.com/r/cloud-2026', sourceText: 'x'.repeat(3001) },
@@ -12365,5 +14705,98 @@ describe('CampaignController survey surface', () => {
       expect(res.json).not.toHaveBeenCalled();
       expect(next).toHaveBeenCalledWith(failure);
     });
+  });
+});
+
+/**
+ * POST /newsletter/suggestions starts up to CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS page fetches and
+ * as many model calls, so every refusal must happen before any of them, and a draining server must
+ * not start them at all.
+ */
+describe('CampaignController.suggestNewsletterItems', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+  const call = (body: unknown): Promise<void> => controller.suggestNewsletterItems(buildReq(body), res, next);
+  const fieldOf = (): string | undefined => {
+    const error = (next as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as ServiceValidationError | undefined;
+    return (error?.toResponse()['errors'] as { field: string }[] | undefined)?.[0]?.field;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isShuttingDown.mockReturnValue(false);
+    controller = new CampaignController();
+    res = { ...buildRes(), on: vi.fn() } as unknown as Response;
+    next = vi.fn();
+    legacySuggestNewsletterItems.mockResolvedValue({ items: [{ title: 'Offer' }], failedUrls: [] });
+  });
+
+  it.each([
+    ['no urls', { brand: 'Acme' }, 'urls'],
+    ['an empty url list', { urls: [], brand: 'Acme' }, 'urls'],
+    ['only blank urls', { urls: ['  '], brand: 'Acme' }, 'urls'],
+    [
+      'too many urls',
+      { urls: Array.from({ length: CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS + 1 }, (_, i) => `https://acme.example/${i}`), brand: 'Acme' },
+      'urls',
+    ],
+    ['an over-long url', { urls: [`https://acme.example/${'x'.repeat(CAMPAIGN_EVENT_URL_MAX_LENGTH)}`], brand: 'Acme' }, 'urls'],
+    ['no brand', { urls: ['https://acme.example/'] }, 'brand'],
+    ['a blank brand', { urls: ['https://acme.example/'], brand: '   ' }, 'brand'],
+    ['an over-long brand', { urls: ['https://acme.example/'], brand: 'b'.repeat(CAMPAIGN_NEWSLETTER_SUGGESTION_BRAND_MAX_LENGTH + 1) }, 'brand'],
+  ])('refuses %s as a field error before any fetch', async (_label, body, field) => {
+    await call(body);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect((next as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(fieldOf()).toBe(field);
+    expect(legacySuggestNewsletterItems).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 and starts nothing while the server is shutting down', async () => {
+    isShuttingDown.mockReturnValue(true);
+
+    await call({ urls: ['https://acme.example/'], brand: 'Acme' });
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(legacySuggestNewsletterItems).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('passes trimmed urls, the brand and notBefore through, with an abort signal tied to the response', async () => {
+    await call({ urls: [' https://acme.example/news ', 42], brand: ' Acme ', notBefore: '2026-11-01' });
+
+    expect(legacySuggestNewsletterItems).toHaveBeenCalledWith(
+      expect.anything(),
+      { urls: ['https://acme.example/news'], brand: 'Acme', notBefore: '2026-11-01' },
+      expect.any(AbortSignal)
+    );
+    expect(res.on).toHaveBeenCalledWith('close', expect.any(Function));
+    expect(res.json).toHaveBeenCalledWith({ items: [{ title: 'Offer' }], failedUrls: [] });
+  });
+
+  it('aborts the outbound work when the client goes away', async () => {
+    let signal: AbortSignal | undefined;
+    legacySuggestNewsletterItems.mockImplementation(async (_req: unknown, _input: unknown, s: AbortSignal) => {
+      signal = s;
+      return { items: [], failedUrls: [] };
+    });
+
+    await call({ urls: ['https://acme.example/'], brand: 'Acme' });
+    const onClose = (res.on as unknown as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === 'close')?.[1] as () => void;
+    onClose();
+
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('hands an upstream failure to the error middleware', async () => {
+    const failure = new MicroserviceError('upstream timed out', 503, 'UNAVAILABLE');
+    legacySuggestNewsletterItems.mockRejectedValue(failure);
+
+    await call({ urls: ['https://acme.example/'], brand: 'Acme' });
+
+    expect(next).toHaveBeenCalledWith(failure);
+    expect(res.json).not.toHaveBeenCalled();
   });
 });

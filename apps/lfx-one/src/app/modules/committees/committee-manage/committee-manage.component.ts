@@ -12,13 +12,21 @@ import {
   Committee,
   CommitteeMember,
   EntityWithProject,
+  MemberImportRow,
   MemberOperationResult,
   MemberOperationType,
   MemberPendingChanges,
   ProjectContext,
+  StagedCommitteeMemberRequest,
   SucceededMemberOperations,
 } from '@lfx-one/shared/interfaces';
-import { computeIsFoundation, getSelectableCommitteeCategories } from '@lfx-one/shared/utils';
+import {
+  canGroupGrantSocialListening,
+  computeIsFoundation,
+  getMissingCommitteeMemberRequirements,
+  getSelectableCommitteeCategories,
+} from '@lfx-one/shared/utils';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -30,6 +38,8 @@ import {
   catchError,
   concat,
   concatMap,
+  defaultIfEmpty,
+  defer,
   distinctUntilChanged,
   EMPTY,
   filter,
@@ -74,6 +84,7 @@ export class CommitteeManageComponent {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly committeeService = inject(CommitteeService);
+  private readonly importService = inject(CommitteeMemberImportService);
   private readonly messageService = inject(MessageService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectService = inject(ProjectService);
@@ -83,6 +94,8 @@ export class CommitteeManageComponent {
   public mode = signal<'create' | 'edit'>('create');
   public committeeId = signal<string | null>(null);
   public isEditMode = computed(() => this.mode() === 'edit');
+  // The detail stream observes route IDs only, so retain create-response requirements separately.
+  private readonly createdCommitteeRequirements = signal<Pick<Committee, 'enable_voting' | 'business_email_required'> | null>(null);
 
   // Initialize committee data
   public committee = this.initializeCommittee();
@@ -97,6 +110,10 @@ export class CommitteeManageComponent {
 
   // Member management state
   public memberUpdates = signal<MemberPendingChanges>({ toAdd: [], toUpdate: [], toDelete: [], toInvite: [] });
+  /** Unconfirmed CSV writes stay uncertain across manual saves, scoped to the target group and email. */
+  private readonly uncertainCsvMembers = new Set<string>();
+  /** Confirmed additions still staged must not be relabeled as pre-existing members on retry. */
+  private readonly confirmedCsvMembers = new Set<string>();
   /**
    * uids of members whose delete failed on the most recent flush, owned here (rather than in the
    * members-manager child) so the failure survives the child remounting when the PrimeNG step
@@ -119,17 +136,21 @@ export class CommitteeManageComponent {
   public submitting = signal<boolean>(false);
 
   // Validation signals for template
-  private formValue = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+  protected readonly formValue = toSignal(this.form.valueChanges, { initialValue: this.form.value });
   public readonly canProceed = computed(() => {
     this.formValue();
     return this.isStepValid(this.currentStep());
   });
-  // Live Step 3 draft, passed down so Step 4's invite dialog validates against what's about to be
-  // saved rather than a possibly-stale persisted committee (LFXV2-2606 review).
-  public readonly organizationRequirements = computed(() => ({
-    enable_voting: !!this.formValue().enable_voting,
-    business_email_required: !!this.formValue().business_email_required,
-  }));
+  // Edit mode saves the live Step 3 draft. Create-mode Done only saves members, so member
+  // dialogs and final validation must keep using the requirements returned by Create Group.
+  public readonly organizationRequirements = computed(() => {
+    const createdRequirements = this.createdCommitteeRequirements();
+    if (!this.isEditMode() && createdRequirements) return createdRequirements;
+    return {
+      enable_voting: !!this.formValue().enable_voting,
+      business_email_required: !!this.formValue().business_email_required,
+    };
+  });
   public readonly canGoNext = computed(() => this.currentStep() + 1 < this.totalSteps && this.canNavigateToStep(this.currentStep() + 1));
   public readonly canGoPrevious = computed(() => this.currentStep() > 1);
   public readonly isFirstStep = computed(() => this.currentStep() === 1);
@@ -158,7 +179,7 @@ export class CommitteeManageComponent {
     // cookie-restored last-visited project. The fallback covers BFF project-enrichment failure.
     // preferEntityKind: a foundation-owned group can be edited under a /project/* URL, so the
     // committee's own is_foundation (not the route prefix) picks the slot and re-points the route
-    // lens kind (mirror: meeting-manage post-GH-1432).
+    // lens kind (GH-1432).
     syncEntityProjectContext(this.committeeEntityContext, this.projectContextService, this.router, this.destroyRef, { preferEntityKind: true });
     this.initCommitteeContextFallback();
     this.initCategoryFromUrl();
@@ -262,6 +283,8 @@ export class CommitteeManageComponent {
       return;
     }
 
+    if (this.isEditMode() && !this.validateStagedMemberRequirements()) return;
+
     this.submitting.set(true);
 
     const formValue = {
@@ -293,7 +316,7 @@ export class CommitteeManageComponent {
 
   public onDone(): void {
     const committeeUid = this.resolveCommitteeWriteUid();
-    if (!committeeUid || this.memberSaveDisabled()) {
+    if (!committeeUid || this.memberSaveDisabled() || !this.validateStagedMemberRequirements()) {
       return;
     }
 
@@ -314,6 +337,8 @@ export class CommitteeManageComponent {
       .pipe(finalize(() => this.submitting.set(false)))
       .subscribe((results) => {
         this.showMemberOperationToast(results);
+        // A bulk save can outlive the wizard; once the user has left, only report the outcome.
+        if (this.destroyRef.destroyed) return;
 
         // Don't navigate away while any staged item failed — re-entering the wizard would lose
         // it. Prune the items that did succeed so a retry doesn't resubmit them (GH-1608).
@@ -329,6 +354,14 @@ export class CommitteeManageComponent {
 
   public onMemberUpdatesChange(updates: MemberPendingChanges): void {
     this.memberUpdates.set(updates);
+    const committeeUid = this.resolveCommitteeWriteUid();
+    if (!committeeUid) return;
+    const stagedKeys = new Set(updates.toAdd.map((member) => `${committeeUid}:${member.email.trim().toLowerCase()}`));
+    for (const markers of [this.uncertainCsvMembers, this.confirmedCsvMembers]) {
+      for (const key of markers) {
+        if (key.startsWith(`${committeeUid}:`) && !stagedKeys.has(key)) markers.delete(key);
+      }
+    }
   }
 
   public onSubmitAll(): void {
@@ -354,6 +387,8 @@ export class CommitteeManageComponent {
       return;
     }
 
+    if (!this.validateStagedMemberRequirements()) return;
+
     this.submitting.set(true);
 
     const formValue = {
@@ -369,6 +404,7 @@ export class CommitteeManageComponent {
     const committeeData = this.cleanFormData(formValue);
 
     // Prepare committee update
+    const owner = this.importService.viewerSubject();
     const updateCommittee$ = this.committeeService.updateCommittee(committeeUid, committeeData);
 
     // Invite creation snapshots committee_name/organization_required server-side at POST time, so
@@ -376,7 +412,7 @@ export class CommitteeManageComponent {
     // committee metadata into an invite. Sequence rather than run them in parallel.
     updateCommittee$
       .pipe(
-        switchMap((committee) => this.flushMemberUpdates(committeeUid).pipe(map((members) => ({ committee, members })))),
+        switchMap((committee) => this.flushMemberUpdates(committeeUid, owner).pipe(map((members) => ({ committee, members })))),
         finalize(() => this.submitting.set(false))
       )
       .subscribe({
@@ -393,6 +429,8 @@ export class CommitteeManageComponent {
               detail: `${this.committeeLabel} updated successfully`,
             });
           }
+          // A bulk save can outlive the wizard; once the user has left, only report the outcome.
+          if (this.destroyRef.destroyed) return;
 
           // Don't navigate away while any staged item failed — re-entering the wizard would lose
           // it. Prune the items that did succeed so a retry doesn't resubmit them (GH-1608).
@@ -440,8 +478,7 @@ export class CommitteeManageComponent {
   /**
    * Maps the loaded committee to the {@link EntityWithProject} shape consumed by
    * syncEntityProjectContext — pre-enrichment payloads can lack the project fields entirely,
-   * so absent values map to null there (mirror: meeting-manage's initializeMeetingEntityContext;
-   * Committee already carries `uid`, so no id remap is needed).
+   * so absent values map to null there (Committee already carries `uid`, so no id remap is needed).
    */
   private initializeCommitteeEntityContext(): Signal<EntityWithProject | null> {
     return computed(() => {
@@ -465,8 +502,7 @@ export class CommitteeManageComponent {
    * `project_uid` but no `project_slug`): resolve the project by uid and set context from it.
    * `getProject(uid, false)` — `current: false` so the fetch doesn't clobber ProjectService's
    * shared `project` state — resolves to null on failure, so a failed fallback leaves the
-   * (stale) context untouched rather than erroring the page. (Mirror: meeting-manage's
-   * initMeetingContextFallback, minus its fresh-detail last resort: `getCommitteeDetail` does
+   * (stale) context untouched rather than erroring the page. (There is no fresh-detail last resort: `getCommitteeDetail` does
    * support `skipCache`, but a refetch cannot recover a missing `project_slug` — the BFF's
    * committee enrichment resolves the project through the same relation-gated `/projects/:uid`
    * GET this fallback already tried, unlike meeting enrichment's ungated query-service lookup.)
@@ -546,7 +582,7 @@ export class CommitteeManageComponent {
    *
    * The leg is pending (undefined) until its first resolution, and the predicate stays
    * provisionally true while pending — writerGuard already authorized this navigation, so an
-   * unresolved leg is not an access-lost signal (mirror: meeting-manage's initWriteAccess).
+   * unresolved leg is not an access-lost signal.
    */
   private initWriteAccess(): Signal<boolean> {
     const editCommitteeId = this.route.snapshot.paramMap.get('id');
@@ -603,6 +639,7 @@ export class CommitteeManageComponent {
       join_mode: committee.join_mode || 'invite_only',
       member_visibility: committee.member_visibility || 'hidden',
       show_meeting_attendees: committee.show_meeting_attendees || false,
+      members_can_view_social_listening: committee.members_can_view_social_listening || false,
     });
   }
 
@@ -633,6 +670,7 @@ export class CommitteeManageComponent {
       join_mode: new FormControl('invite_only'),
       member_visibility: new FormControl('hidden'),
       show_meeting_attendees: new FormControl(false),
+      members_can_view_social_listening: new FormControl(false),
     });
   }
 
@@ -647,6 +685,23 @@ export class CommitteeManageComponent {
     return display_name;
   }
 
+  private validateStagedMemberRequirements(): boolean {
+    // Edit saves the live draft; Done in create mode only saves members of the already-created group.
+    const requirements = this.organizationRequirements();
+    const invalid = this.memberUpdates()
+      .toAdd.map((member) => ({ member, missing: getMissingCommitteeMemberRequirements(member, requirements) }))
+      .find(({ missing }) => missing.length > 0);
+    if (!invalid) return true;
+
+    this.messageService.add({
+      severity: 'error',
+      summary: 'Member Details Required',
+      detail: `Edit ${invalid.member.email} on Add Members and complete: ${invalid.missing.join(', ')}. Your changes have not been saved.`,
+      life: 8000,
+    });
+    return false;
+  }
+
   private cleanFormData(formData: Record<string, unknown>): Record<string, unknown> {
     const cleaned: Record<string, unknown> = {};
 
@@ -659,10 +714,20 @@ export class CommitteeManageComponent {
       }
     });
 
+    // The toggle is hidden for non-Board groups, so never save a value the user can no longer see.
+    if ('members_can_view_social_listening' in cleaned) {
+      cleaned['members_can_view_social_listening'] =
+        canGroupGrantSocialListening(formData['category'] as string | undefined) && cleaned['members_can_view_social_listening'] === true;
+    }
+
     return cleaned;
   }
 
   private handleCreateSuccess(committee: Committee): void {
+    this.createdCommitteeRequirements.set({
+      enable_voting: committee.enable_voting ?? false,
+      business_email_required: committee.business_email_required ?? false,
+    });
     this.submitting.set(false);
     this.committeeId.set(committee.uid);
 
@@ -793,57 +858,155 @@ export class CommitteeManageComponent {
     return committee.uid;
   }
 
-  private buildMemberOperations(committeeId: string, memberUpdates: MemberPendingChanges) {
+  private buildMemberOperations(committeeId: string, memberUpdates: MemberPendingChanges, ownsSave: () => boolean) {
     const operations: ReturnType<typeof this.createMemberOperation>[] = [];
 
-    // Add delete operation if there are members to delete
-    if (memberUpdates.toDelete.length > 0) {
-      for (const memberId of memberUpdates.toDelete) {
-        operations.push(this.createMemberOperation('delete', memberId, () => this.committeeService.deleteCommitteeMember(committeeId, memberId)));
-      }
+    // Each factory is deferred and checks the owner before sending the next write.
+    for (const memberId of memberUpdates.toDelete) {
+      operations.push(this.createMemberOperation('delete', memberId, () => this.committeeService.deleteCommitteeMember(committeeId, memberId), ownsSave));
+    }
+    for (const update of memberUpdates.toUpdate) {
+      operations.push(
+        this.createMemberOperation('update', update.uid, () => this.committeeService.updateCommitteeMember(committeeId, update.uid, update.changes), ownsSave)
+      );
     }
 
-    // Add update operation if there are members to update
-    if (memberUpdates.toUpdate.length > 0) {
-      for (const update of memberUpdates.toUpdate) {
-        operations.push(
-          this.createMemberOperation('update', update.uid, () => this.committeeService.updateCommitteeMember(committeeId, update.uid, update.changes))
-        );
-      }
+    // Manual and self additions are created one by one; CSV imports are saved in bulk afterwards (#5529).
+    const csvAdds = memberUpdates.toAdd.filter((member) => member.importSource === 'csv');
+    for (const member of memberUpdates.toAdd.filter((staged) => staged.importSource !== 'csv')) {
+      const { createOptions, pendingInviteUids = [], ...payload } = member;
+      // Client-only staging origins must not reach the native API.
+      delete payload.isSelfAddition;
+      delete payload.importSource;
+      operations.push(
+        this.createMemberOperation(
+          'add',
+          member.email,
+          () => this.committeeService.createCommitteeMember(committeeId, payload, createOptions),
+          ownsSave,
+          (createdMember) => createdMember
+        ).pipe(switchMap((result) => this.revokeStagedInvites(committeeId, pendingInviteUids, result, ownsSave)))
+      );
     }
 
-    // Add create operation if there are members to add
-    if (memberUpdates.toAdd.length > 0) {
-      for (const member of memberUpdates.toAdd) {
-        const { createOptions, pendingInviteUids = [], ...payload } = member;
-        operations.push(
-          this.createMemberOperation(
-            'add',
-            member.email,
-            () => this.committeeService.createCommitteeMember(committeeId, payload, createOptions),
-            (createdMember) => createdMember
-          ).pipe(switchMap((result) => this.revokeImportedInvites(committeeId, pendingInviteUids, result)))
-        );
-      }
+    // One bulk request applies one notification choice, so rows are grouped by their own import's toggle.
+    const csvGroups = new Map<boolean, StagedCommitteeMemberRequest[]>();
+    for (const member of csvAdds) {
+      const skipNotification = member.createOptions?.skipNotification ?? false;
+      csvGroups.set(skipNotification, [...(csvGroups.get(skipNotification) ?? []), member]);
+    }
+    for (const [skipNotification, members] of csvGroups) {
+      operations.push(this.buildCsvImportOperation(committeeId, skipNotification, members, ownsSave));
     }
 
     return operations;
   }
 
+  /**
+   * Saves one notification group of staged CSV rows through the import service's bulk run, with its
+   * pauses, uncertain-outcome resubmission and invite cleanup, then reports one result per row.
+   * A run that never starts or is discarded reports every row as failed, so it stays staged for retry.
+   */
+  private buildCsvImportOperation(
+    committeeId: string,
+    skipNotification: boolean,
+    members: StagedCommitteeMemberRequest[],
+    ownsSave: () => boolean
+  ): Observable<MemberOperationResult> {
+    return defer(() => {
+      if (!ownsSave()) return EMPTY;
+      return this.importService.runStaged({
+        committeeUid: committeeId,
+        committeeName: this.committee()?.name ?? '',
+        skipNotification,
+        members: members.map(({ pendingInviteUids = [], ...payload }) => {
+          // Client-only staging fields must not reach the native API.
+          delete payload.createOptions;
+          delete payload.isSelfAddition;
+          delete payload.importSource;
+          const key = `${committeeId}:${payload.email.trim().toLowerCase()}`;
+          return { payload, pendingInviteUids, ...(this.uncertainCsvMembers.has(key) ? { uncertain: true } : {}) };
+        }),
+      });
+    }).pipe(
+      defaultIfEmpty(null),
+      concatMap((rows) => {
+        if (!rows) return from(members.map((member): MemberOperationResult => ({ type: 'add', identifier: member.email, success: false })));
+
+        // Retain every settled outcome before lookups can buffer rows or lose save ownership.
+        for (const row of rows) {
+          const key = `${committeeId}:${row.normalizedEmail}`;
+          if (row.uncertain || row.unconfirmedAddition) this.uncertainCsvMembers.add(key);
+          if (row.status === 'added') {
+            this.uncertainCsvMembers.delete(key);
+            this.confirmedCsvMembers.add(key);
+          }
+        }
+        return from(rows).pipe(mergeMap((row) => this.toCsvOperationResult(committeeId, row, ownsSave), COMMITTEE_INVITE_CONCURRENCY));
+      })
+    );
+  }
+
+  /**
+   * Only confirmed additions and skipped rows (people already in the group, or duplicates of another row
+   * in the same request) count as saved; any other outcome stays staged. A saved row is promoted out of the
+   * staged list only when its member record is available, otherwise it stays listed and a retry skips it again.
+   */
+  private toCsvOperationResult(committeeId: string, row: MemberImportRow, ownsSave: () => boolean): Observable<MemberOperationResult> {
+    const result: MemberOperationResult = { type: 'add', identifier: row.normalizedEmail, success: false };
+    if (!ownsSave()) return of(result);
+    const key = `${committeeId}:${row.normalizedEmail}`;
+    let saved: MemberOperationResult;
+    if (row.status === 'added') {
+      saved = { ...result, success: true, createdMember: row.member, cleanupWarning: !!row.cleanupWarning };
+    } else if (row.status === 'skipped') {
+      saved = { ...result, success: true };
+      if (row.conflict && !this.confirmedCsvMembers.has(key)) {
+        // Presence after a lost response does not prove which request applied their details.
+        saved = row.unconfirmedAddition ? { ...saved, unconfirmedAddition: true } : { ...saved, alreadyMember: true };
+      }
+    } else {
+      return of(result);
+    }
+    if (saved.createdMember || !row.memberUid) return of(saved);
+
+    // Best effort for both confirmed additions and existing members; keep uncertainty until promotion.
+    return this.committeeService.getCommitteeMember(committeeId, row.memberUid).pipe(
+      map((member) => {
+        if (!ownsSave()) return result;
+        if (!member) return saved;
+        return { ...saved, createdMember: member };
+      }),
+      catchError((error: HttpErrorResponse) => {
+        if (!ownsSave()) return of(result);
+        console.error('Existing member lookup failed', { status: error.status });
+        return of(saved);
+      })
+    );
+  }
+
   /** Cleanup is best-effort: a failed revoke must never put a successfully-created member back in toAdd. */
-  private revokeImportedInvites(committeeId: string, inviteUids: string[], result: MemberOperationResult): Observable<MemberOperationResult> {
+  private revokeStagedInvites(
+    committeeId: string,
+    inviteUids: string[],
+    result: MemberOperationResult,
+    ownsSave: () => boolean
+  ): Observable<MemberOperationResult> {
     if (!result.success || inviteUids.length === 0) {
       return of(result);
     }
     return from(inviteUids).pipe(
       concatMap((uid) =>
-        this.committeeService.revokeCommitteeInvite(committeeId, uid).pipe(
-          map(() => true),
-          catchError((error: HttpErrorResponse) => {
-            console.error('CSV member import invitation cleanup failed', { status: error.status });
-            return of(false);
-          })
-        )
+        defer(() => {
+          if (!ownsSave()) return of(false);
+          return this.committeeService.revokeCommitteeInvite(committeeId, uid).pipe(
+            map(() => true),
+            catchError((error: HttpErrorResponse) => {
+              console.error('Staged member invitation cleanup failed', { status: error.status });
+              return of(false);
+            })
+          );
+        })
       ),
       toArray(),
       map((outcomes) => ({ ...result, cleanupWarning: outcomes.some((success) => !success) }))
@@ -851,15 +1014,17 @@ export class CommitteeManageComponent {
   }
 
   /**
-   * Flush every staged member change. Deletes/updates/adds run sequentially (member mutations may
-   * have ordering requirements), then staged bulk email invites — deferred until wizard completion
-   * (LFXV2-2606) — run with the same bounded concurrency as the immediate-send invite path
-   * (COMMITTEE_INVITE_CONCURRENCY), after the member mutations finish.
+   * Flush every staged member change. Deletes, updates, manual adds and then CSV imports run
+   * sequentially (member mutations may have ordering requirements); CSV imports are saved in bulk,
+   * one notification group at a time (#5529). Staged bulk email invites — deferred until wizard
+   * completion (LFXV2-2606) — then run with the same bounded concurrency as the immediate-send
+   * invite path (COMMITTEE_INVITE_CONCURRENCY), after the member mutations finish.
    */
-  private flushMemberUpdates(committeeId: string): Observable<MemberOperationResult[]> {
+  private flushMemberUpdates(committeeId: string, owner = this.importService.viewerSubject()): Observable<MemberOperationResult[]> {
     const memberUpdates = this.memberUpdates();
+    const ownsSave = (): boolean => !!owner && this.importService.viewerSubject() === owner;
 
-    const memberOperations = this.buildMemberOperations(committeeId, memberUpdates);
+    const memberOperations = this.buildMemberOperations(committeeId, memberUpdates, ownsSave);
     const memberOps$ = memberOperations.length > 0 ? concat(...memberOperations) : EMPTY;
 
     const invites = memberUpdates.toInvite;
@@ -867,7 +1032,8 @@ export class CommitteeManageComponent {
       invites.length > 0
         ? from(invites).pipe(
             mergeMap(
-              (invite) => this.createMemberOperation('invite', invite.invitee_email, () => this.committeeService.createCommitteeInvite(committeeId, invite)),
+              (invite) =>
+                this.createMemberOperation('invite', invite.invitee_email, () => this.committeeService.createCommitteeInvite(committeeId, invite), ownsSave),
               COMMITTEE_INVITE_CONCURRENCY
             )
           )
@@ -880,12 +1046,16 @@ export class CommitteeManageComponent {
     type: MemberOperationType,
     identifier: string,
     operation: () => Observable<T>,
+    ownsSave: () => boolean,
     captureMember?: (result: T) => CommitteeMember
   ): Observable<MemberOperationResult> {
-    return operation().pipe(
-      switchMap((result) => of({ type, identifier, success: true, createdMember: captureMember?.(result) })),
-      catchError(() => of({ type, identifier, success: false }))
-    );
+    return defer(() => {
+      if (!ownsSave()) return of({ type, identifier, success: false });
+      return operation().pipe(
+        switchMap((result) => of({ type, identifier, success: true, createdMember: captureMember?.(result) })),
+        catchError(() => of({ type, identifier, success: false }))
+      );
+    });
   }
 
   /** Groups the identifiers of successfully-flushed operations so the members-manager child can prune them (GH-1608). */
@@ -941,6 +1111,23 @@ export class CommitteeManageComponent {
         severity: 'warn',
         summary: 'Pending Invitation Cleanup',
         detail: `${cleanupWarnings} added member(s) still have pending invitations that could not be revoked. Revoke them from the Pending tab.`,
+        life: 10000,
+      });
+    }
+    const alreadyMembers = results.filter((result) => result.alreadyMember).length;
+    if (alreadyMembers > 0) {
+      this.messageService.add({
+        severity: 'info',
+        summary: 'Already Members',
+        detail: `${alreadyMembers} imported member(s) were already in the ${this.committeeLabel.toLowerCase()}; their CSV details were not applied.`,
+      });
+    }
+    const unconfirmedAdditions = results.filter((result) => result.unconfirmedAddition).length;
+    if (unconfirmedAdditions > 0) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Unconfirmed Additions',
+        detail: `${unconfirmedAdditions} imported member(s) are in the ${this.committeeLabel.toLowerCase()}, but an earlier attempt could not be confirmed, so their CSV details may not have been applied. Review their pending invitations from the Pending tab.`,
         life: 10000,
       });
     }

@@ -19,7 +19,7 @@ vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'contributo
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('./valkey.service', () => ({ buildUserCacheKey: () => null, valkeyService: { withCache: vi.fn() } }));
 
-const { OrgClaOnlyOrgsService, claOnlyEntryApplies } = await import('./org-cla-only-orgs.service');
+const { OrgClaOnlyOrgsService, claOnlyEntryApplies, claOnlyListApplies } = await import('./org-cla-only-orgs.service');
 const { ORG_CLA_ONLY_ORGS_MAX } = await import('@lfx-one/shared/constants');
 
 const COMPANY_A = '0014100000Te2ovAAB';
@@ -29,7 +29,7 @@ const COMPANY_C = '0014100000GammaAAA';
 const req = (overrides: Partial<Request> = {}): Request => ({ path: '/api/nav/org-items', bearerToken: 'target-token', ...overrides }) as unknown as Request;
 
 function scopesOf(...sfids: string[]) {
-  return { getCompanySfids: vi.fn().mockResolvedValue(new Set(sfids)) };
+  return { getCompanySfids: vi.fn().mockResolvedValue(new Set(sfids)), refreshCompanySfids: vi.fn().mockResolvedValue(new Set(sfids)) };
 }
 
 function company(sfid: string, name: string | undefined = `Company ${sfid}`) {
@@ -54,6 +54,14 @@ describe('claOnlyEntryApplies', () => {
 
   it('never applies while the roster or the staff check has not answered', () => {
     expect(claOnlyEntryApplies(false, 0, false)).toBe(false);
+  });
+});
+
+describe('claOnlyListApplies', () => {
+  it('applies to any non-staff caller whose roster answered, grants or not', () => {
+    expect(claOnlyListApplies(false, true)).toBe(true);
+    expect(claOnlyListApplies(true, true)).toBe(false);
+    expect(claOnlyListApplies(false, false)).toBe(false);
   });
 });
 
@@ -117,6 +125,15 @@ describe('OrgClaOnlyOrgsService.listOrgs', () => {
     expect(result.failed).toBe(true);
   });
 
+  it('never looks up a company the caller already holds', async () => {
+    gatewayFetch.mockImplementation(async (_req: Request, url: string) => company(url.split('/').pop() as string));
+
+    const result = await service(scopesOf(COMPANY_A, COMPANY_B)).listOrgs(req(), new Set([COMPANY_A]));
+
+    expect(result.orgs.map((org) => org.uid)).toEqual([COMPANY_B]);
+    expect(gatewayFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('lists nothing and reports the outage when the scopes cannot be read', async () => {
     const scopes = { getCompanySfids: vi.fn().mockRejectedValue(new Error('user-service down')) };
 
@@ -166,9 +183,18 @@ describe('OrgClaOnlyOrgsService.getRoleGrantClaManagerOrgs', () => {
     ['an auditor grant', { auditors: [COMPANY_C] }],
     ['a cascading writer grant', { cascadingWriters: cascading }],
     ['a cascading auditor grant', { cascadingAuditors: cascading }],
+  ])('never asks user-service for a caller holding %s, whose CLA-only rows come from the switcher', async (_label, overrides) => {
+    const scopes = scopesOf(COMPANY_A, COMPANY_C);
+
+    expect(await service(scopes).getRoleGrantClaManagerOrgs(req(), { ...grants, ...overrides })).toEqual({ claManagerOrgs: [], claManagerLookup: 'ok' });
+    expect(scopes.getCompanySfids).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['staff', { isStaff: true }],
     ['a roster that never loaded', { lookupOutcome: 'failed' as const }],
     ['a partial roster, which is only a lower bound', { lookupOutcome: 'partial' as const }],
+    ['a partial roster that already holds an organization', { lookupOutcome: 'partial' as const, writers: [COMPANY_C] }],
     ['a failed staff check', { staffCheck: 'failed' as const }],
   ])('never asks user-service for a caller with %s', async (_label, overrides) => {
     const scopes = scopesOf(COMPANY_A);
@@ -200,6 +226,32 @@ describe('OrgClaOnlyOrgsService.resolveOrg', () => {
     const scopes = { getCompanySfids: vi.fn().mockRejectedValue(new Error('user-service down')) };
 
     expect(await service(scopes).resolveOrg(req(), COMPANY_A)).toBeNull();
+  });
+
+  it('resolves a company the cached scopes lack once the uncached re-check names it', async () => {
+    const scopes = scopesOf(COMPANY_B);
+    scopes.refreshCompanySfids.mockResolvedValue(new Set([COMPANY_A, COMPANY_B]));
+    gatewayFetch.mockResolvedValue(company(COMPANY_A, 'Acme Corp'));
+
+    expect(await service(scopes).resolveOrg(req(), COMPANY_A)).toEqual({ uid: COMPANY_A, slug: null, name: 'Acme Corp', claOnly: true });
+    expect(scopes.refreshCompanySfids).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-check when the cached scopes already name the company', async () => {
+    const scopes = scopesOf(COMPANY_A);
+    gatewayFetch.mockResolvedValue(company(COMPANY_A, 'Acme Corp'));
+
+    await service(scopes).resolveOrg(req(), COMPANY_A);
+
+    expect(scopes.refreshCompanySfids).not.toHaveBeenCalled();
+  });
+
+  it('answers not found when the uncached re-check fails', async () => {
+    const scopes = scopesOf(COMPANY_B);
+    scopes.refreshCompanySfids.mockRejectedValue(new Error('user-service down'));
+
+    expect(await service(scopes).resolveOrg(req(), COMPANY_A)).toBeNull();
+    expect(gatewayFetch).not.toHaveBeenCalled();
   });
 
   it('answers not found when EasyCLA cannot answer', async () => {

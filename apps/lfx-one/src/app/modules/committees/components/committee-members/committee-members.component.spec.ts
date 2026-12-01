@@ -1,43 +1,118 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// Members tab entry points for adding people, including the CSV import (GH-3849). Synthetic data only.
+// Members tab entry points for adding people, including the CSV import (GH-3849) and its retained
+// progress/report banner (#5731). Synthetic data only.
 
-import { HttpParams } from '@angular/common/http';
+import { HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
-import { Committee, CommitteeEngagementResponse, CommitteeInvite, CommitteeMember, MemberImportDialogResult } from '@lfx-one/shared/interfaces';
+import {
+  Committee,
+  CommitteeEngagementResponse,
+  CommitteeInvite,
+  CommitteeMember,
+  MemberImportRunSummary,
+  MemberImportSettlement,
+} from '@lfx-one/shared/interfaces';
+import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
+import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AddMemberDialogComponent } from '../add-member-dialog/add-member-dialog.component';
-import { ImportMembersDialogComponent } from '../import-members-dialog/import-members-dialog.component';
 import { CommitteeMembersComponent } from './committee-members.component';
 
 const WRITER_GROUP = { uid: 'committee-1', name: 'Docs Working Group', writer: true, member_visibility: 'basic_profile' } as Committee;
 const MEMBERS = [{ uid: 'member-1', email: 'ada@example.com', first_name: 'Ada', last_name: 'Example' }] as CommitteeMember[];
 const INVITES = [{ uid: 'invite-1', invitee_email: 'grace@example.com', status: 'pending' }] as CommitteeInvite[];
 
+function importSummary(patch: Partial<MemberImportRunSummary> = {}): MemberImportRunSummary {
+  return {
+    committeeUid: WRITER_GROUP.uid,
+    committeeName: WRITER_GROUP.name,
+    runId: 'member-import-1',
+    attempt: 1,
+    phase: 'importing',
+    batchTotal: 30,
+    batchSettled: 25,
+    added: 25,
+    failed: 0,
+    unknown: 0,
+    notSubmitted: 0,
+    retryable: 0,
+    stopReason: null,
+    manualStopRequested: false,
+    baselineMemberCount: 1,
+    reconciliationTarget: 26,
+    ...patch,
+  };
+}
+
 describe('CommitteeMembersComponent add-people actions', () => {
   let fixture: ComponentFixture<CommitteeMembersComponent>;
   let component: CommitteeMembersComponent;
   let dialogClose: Subject<unknown>;
   let dialogService: { open: ReturnType<typeof vi.fn> };
-  let committeeService: { getCommitteeMembers: ReturnType<typeof vi.fn>; getCommitteeInvites: ReturnType<typeof vi.fn> };
+  let committeeService: {
+    getCommitteeMembers: ReturnType<typeof vi.fn>;
+    getCommitteeInvites: ReturnType<typeof vi.fn>;
+    createCommitteeInvite: ReturnType<typeof vi.fn>;
+  };
   let refreshes: number;
+  let importDialog: { openNew: ReturnType<typeof vi.fn>; openRun: ReturnType<typeof vi.fn> };
+  let summaries: ReturnType<typeof signal<ReadonlyMap<string, MemberImportRunSummary>>>;
+  let settlements: Subject<MemberImportSettlement>;
+  let importService: {
+    viewerSubject: ReturnType<typeof signal<string | null>>;
+    getSummary: (uid: string) => MemberImportRunSummary | undefined;
+    settlements$: Subject<MemberImportSettlement>;
+    dismiss: ReturnType<typeof vi.fn>;
+  };
+
+  function settle(summary: MemberImportRunSummary): void {
+    const report = { ...summary, phase: 'settled' as const };
+    summaries.update((runs) => new Map(runs).set(report.committeeUid, report));
+    settlements.next({ key: `${summary.runId}:${summary.attempt}`, summary: report });
+  }
+
+  async function setRetained(summary: MemberImportRunSummary | null): Promise<void> {
+    summaries.set(summary ? new Map([[summary.committeeUid, summary]]) : new Map());
+    await fixture.whenStable();
+  }
 
   async function setup(committee: Committee | null, inputs: Record<string, unknown> = {}): Promise<void> {
     dialogClose = new Subject<unknown>();
     dialogService = { open: vi.fn(() => ({ onClose: dialogClose })) };
-    committeeService = { getCommitteeMembers: vi.fn().mockReturnValue(of(MEMBERS)), getCommitteeInvites: vi.fn().mockReturnValue(of(INVITES)) };
+    importDialog = { openNew: vi.fn(), openRun: vi.fn() };
+    summaries = signal<ReadonlyMap<string, MemberImportRunSummary>>(new Map());
+    settlements = new Subject<MemberImportSettlement>();
+    importService = {
+      viewerSubject: signal<string | null>('synthetic-manager'),
+      getSummary: (uid) => summaries().get(uid),
+      settlements$: settlements,
+      dismiss: vi.fn(),
+    };
+    committeeService = {
+      getCommitteeMembers: vi.fn().mockReturnValue(of(MEMBERS)),
+      getCommitteeInvites: vi.fn().mockReturnValue(of(INVITES)),
+      createCommitteeInvite: vi.fn().mockReturnValue(of({})),
+    };
 
     await TestBed.configureTestingModule({
       imports: [CommitteeMembersComponent],
-      providers: [provideNoopAnimations(), MessageService, { provide: CommitteeService, useValue: committeeService }],
+      providers: [
+        provideNoopAnimations(),
+        MessageService,
+        { provide: CommitteeService, useValue: committeeService },
+        { provide: CommitteeMemberImportDialogService, useValue: importDialog },
+        { provide: CommitteeMemberImportService, useValue: importService },
+      ],
     })
       .overrideComponent(CommitteeMembersComponent, {
         set: { providers: [ConfirmationService, { provide: DialogService, useValue: dialogService }] },
@@ -131,18 +206,12 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect((query('add-member-btn')?.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
     });
 
-    it('opens the import dialog with the group snapshot and only its own close controls', () => {
+    it('opens a new preview through the shared opener with the complete group snapshot', () => {
       query('import-members-csv-btn')?.querySelector('button')?.click();
 
-      expect(dialogService.open).toHaveBeenCalledWith(
-        ImportMembersDialogComponent,
-        expect.objectContaining({
-          closable: false,
-          closeOnEscape: false,
-          dismissableMask: false,
-          data: { committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES },
-        })
-      );
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
+      expect(importDialog.openRun).not.toHaveBeenCalled();
+      expect(dialogService.open).not.toHaveBeenCalled();
     });
 
     it.each(['membersLoading', 'invitesLoading'])('waits for %s before opening with the current group snapshot', async (loadingInput) => {
@@ -154,7 +223,7 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(button.disabled).toBe(true);
       button.click();
       component.openImportMembersDialog();
-      expect(dialogService.open).not.toHaveBeenCalled();
+      expect(importDialog.openNew).not.toHaveBeenCalled();
 
       const members = [{ uid: 'member-2', email: 'lin@example.com' }] as CommitteeMember[];
       const invites = [{ uid: 'invite-2', invitee_email: 'new@example.com', status: 'pending' }] as CommitteeInvite[];
@@ -167,62 +236,207 @@ describe('CommitteeMembersComponent add-people actions', () => {
 
       expect(button.disabled).toBe(false);
       button.click();
-      expect(dialogService.open).toHaveBeenCalledExactlyOnceWith(
-        ImportMembersDialogComponent,
-        expect.objectContaining({ data: { committee: component.committee(), existingMembers: members, existingInvites: invites } })
-      );
+      expect(importDialog.openNew).toHaveBeenCalledExactlyOnceWith({ committee: component.committee(), existingMembers: members, existingInvites: invites });
     });
 
-    it('unsubscribes from import close when the host is destroyed', () => {
-      vi.useFakeTimers();
-      component.openImportMembersDialog();
-      expect(dialogClose.observed).toBe(true);
-      fixture.destroy();
+    describe('retained import', () => {
+      it.each([
+        ['importing', {}, 'Importing members from CSV: 25 of 30 processed.', 'View progress', 'View import progress'],
+        [
+          'automatic wait',
+          { phase: 'paused' },
+          "Importing members from CSV: 25 of 30 processed. Waiting for the service. We'll retry automatically.",
+          'View progress',
+          'View import progress',
+        ],
+        ['stopping', { phase: 'stopping' }, 'Stopping the CSV import after the current batch: 25 of 30 processed.', 'View progress', 'View import progress'],
+        [
+          'settled with problems',
+          { phase: 'settled', added: 25, failed: 2, unknown: 1, notSubmitted: 2, stopReason: 'You stopped the import.' },
+          'CSV import stopped: 25 added, 2 failed, 1 outcome unknown, 2 not yet submitted.',
+          'View report',
+          'View import report',
+        ],
+        ['settled cleanly', { phase: 'settled', added: 30 }, 'CSV import finished: 30 added.', 'View report', 'View import report'],
+      ] as const)('shows a %s banner with actual counts and a contextual toolbar entry', async (_label, patch, message, view, toolbar) => {
+        const summary = importSummary(patch as Partial<MemberImportRunSummary>);
+        await setRetained(summary);
 
-      expect(dialogClose.observed).toBe(false);
-      dialogClose.next({ added: 2, conflicts: 0 } satisfies MemberImportDialogResult);
-      vi.advanceTimersByTime(3000);
-      expect(refreshes).toBe(0);
-      expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(1);
+        expect(query('committee-members-import-banner-message')?.textContent).toContain(message);
+        expect(query('committee-members-import-banner-message')?.textContent).not.toContain('paused');
+        expect(query('committee-members-import-banner-spinner') !== null).toBe(summary.phase !== 'settled');
+        expect(query('committee-members-import-banner-message')?.getAttribute('role')).toBe('status');
+        expect(query('committee-members-import-banner-view')?.textContent).toContain(view);
+        expect(query('committee-members-import-banner-dismiss') !== null).toBe(summary.phase === 'settled');
+        expect(query('import-members-csv-btn')?.textContent).toContain(toolbar);
+        // Unrelated actions stay usable.
+        expect((query('add-member-btn')?.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
+        expect(query('members-search-filters')).not.toBeNull();
+      });
+
+      it('reopens the retained run from the banner and toolbar instead of loading snapshots for a second import', async () => {
+        await setRetained(importSummary());
+        fixture.componentRef.setInput('membersLoading', true);
+        await fixture.whenStable();
+
+        const toolbar = query('import-members-csv-btn')?.querySelector('button') as HTMLButtonElement;
+        expect(toolbar.disabled).toBe(false);
+        toolbar.click();
+        query('committee-members-import-banner-view')?.querySelector('button')?.click();
+
+        expect(importDialog.openRun).toHaveBeenCalledTimes(2);
+        expect(importDialog.openRun).toHaveBeenCalledWith(WRITER_GROUP.uid);
+        expect(importDialog.openNew).not.toHaveBeenCalled();
+        expect(committeeService.getCommitteeMembers).not.toHaveBeenCalled();
+      });
+
+      it("shows only the shown group's run and restores the import action after switching groups", async () => {
+        await setRetained(importSummary());
+        fixture.componentRef.setInput('committee', { ...WRITER_GROUP, uid: 'committee-2' });
+        await fixture.whenStable();
+
+        expect(query('committee-members-import-banner')).toBeNull();
+        expect(query('import-members-csv-btn')?.textContent).toContain('Import Members');
+      });
+
+      it.each([{ failed: 2 }, { manualStopRequested: true }, { failed: 0 }])('does not promise new members for a zero-addition report (%j)', async (patch) => {
+        await setRetained(importSummary({ ...patch, phase: 'settled', added: 0, reconciliationTarget: 1 }));
+        expect(query('committee-members-import-banner-message')?.textContent).not.toContain('New members may take a moment to appear.');
+        expect(query('committee-members-import-banner-message')?.textContent).not.toContain('keep this tab open');
+      });
+
+      it('dismisses a clean report directly', async () => {
+        await setRetained(importSummary({ phase: 'settled' }));
+        query('committee-members-import-banner-dismiss')?.querySelector('button')?.click();
+
+        expect(importService.dismiss).toHaveBeenCalledExactlyOnceWith(WRITER_GROUP.uid);
+      });
+
+      it.each([
+        { retryable: 1, unknown: 1 }, // One unknown row can also be retryable.
+        { retryable: 0, unknown: 1 },
+        { retryable: 1, unknown: 0 },
+      ])('warns before dismissing unresolved rows (%j), and never dismisses an active run', async (counts) => {
+        const confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+        await setRetained(importSummary({ phase: 'settled', ...counts }));
+        component.dismissImportReport();
+
+        expect(importService.dismiss).not.toHaveBeenCalled();
+        const request = confirm.mock.calls[0][0];
+        expect(request.message).toContain('Some rows have not been confirmed as added.');
+        expect(request.message).toContain('Members already added stay in the group.');
+        request.accept?.();
+        expect(importService.dismiss).toHaveBeenCalledExactlyOnceWith(WRITER_GROUP.uid);
+
+        await setRetained(importSummary());
+        component.dismissImportReport();
+        expect(importService.dismiss).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('refreshes and polls for the cumulative added count after an import', () => {
-      vi.useFakeTimers();
-      committeeService.getCommitteeMembers.mockReturnValueOnce(of(MEMBERS)).mockReturnValue(of([...MEMBERS, { uid: 'member-2' }, { uid: 'member-3' }]));
-      component.openImportMembersDialog();
-      dialogClose.next({ added: 2, conflicts: 1 } satisfies MemberImportDialogResult);
+    describe('settlement refresh', () => {
+      beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }));
 
-      expect(refreshes).toBe(1);
-      vi.advanceTimersByTime(400);
-      expect(committeeService.getCommitteeMembers).toHaveBeenCalledWith('committee-1');
-      // 1 member before + 2 added = 3 — the poll stops and refreshes once more.
-      expect(refreshes).toBe(2);
-    });
+      it('refreshes and polls until the roster reaches the retained target, without a toast of its own', () => {
+        const toast = vi.spyOn(TestBed.inject(MessageService), 'add');
+        committeeService.getCommitteeMembers.mockReturnValue(of([...MEMBERS, { uid: 'member-2' }, { uid: 'member-3' }]));
+        settle(importSummary({ added: 2, reconciliationTarget: 3 }));
 
-    it('refreshes without polling after a conflict-only result', () => {
-      vi.useFakeTimers();
-      component.openImportMembersDialog();
-      dialogClose.next({ added: 0, conflicts: 2 } satisfies MemberImportDialogResult);
-      vi.advanceTimersByTime(3000);
+        expect(refreshes).toBe(1);
+        vi.advanceTimersByTime(400);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledWith('committee-1');
+        expect(refreshes).toBe(2);
+        vi.advanceTimersByTime(3000);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(1);
+        expect(toast).not.toHaveBeenCalled();
+      });
 
-      expect(refreshes).toBe(1);
-      expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(1);
-    });
+      it('reconciles a retained report after remounting and waits for the roster to be ready', async () => {
+        fixture.destroy();
+        settle(importSummary({ added: 2, reconciliationTarget: 3 }));
+        fixture = TestBed.createComponent(CommitteeMembersComponent);
+        component = fixture.componentInstance;
+        fixture.componentRef.setInput('committee', WRITER_GROUP);
+        fixture.componentRef.setInput('members', MEMBERS);
+        fixture.componentRef.setInput('membersLoading', true);
+        component.refresh.subscribe(() => refreshes++);
+        await fixture.whenStable();
+        expect(refreshes).toBe(0);
+        fixture.componentRef.setInput('membersLoading', false);
+        fixture.componentRef.setInput('membersReady', true);
+        await fixture.whenStable();
+        expect(refreshes).toBe(1);
+        vi.advanceTimersByTime(10_000);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(6);
+        expect(refreshes).toBe(2);
+        fixture.componentRef.setInput('members', [...MEMBERS]);
+        await fixture.whenStable();
+        vi.advanceTimersByTime(10_000);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(6);
+      });
 
-    it('does nothing after a cancelled preview', () => {
-      component.openImportMembersDialog();
-      dialogClose.next({ added: 0, conflicts: 0 } satisfies MemberImportDialogResult);
-      expect(refreshes).toBe(0);
-    });
+      it('cancels retained-report polling when navigating to another group', async () => {
+        settle(importSummary({ added: 2, reconciliationTarget: 3 }));
+        vi.advanceTimersByTime(400);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(1);
+        fixture.componentRef.setInput('committee', { ...WRITER_GROUP, uid: 'committee-2' });
+        await fixture.whenStable();
+        vi.advanceTimersByTime(10_000);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(1);
+        expect(refreshes).toBe(1);
+      });
 
-    it('ignores the result when the page has moved to a different group', async () => {
-      component.openImportMembersDialog();
-      fixture.componentRef.setInput('committee', { ...WRITER_GROUP, uid: 'committee-2' });
-      await fixture.whenStable();
-      dialogClose.next({ added: 3, conflicts: 0 } satisfies MemberImportDialogResult);
+      it('refreshes once without polling when the roster already reaches the target after a remount or retry', async () => {
+        // Earlier additions are already in the roster: the retained target, not roster + added, decides.
+        fixture.componentRef.setInput('members', [...MEMBERS, { uid: 'member-2' }, { uid: 'member-3' }]);
+        await fixture.whenStable();
+        settle(importSummary({ attempt: 2, added: 2, baselineMemberCount: 1, reconciliationTarget: 3 }));
+        vi.advanceTimersByTime(3000);
 
-      expect(refreshes).toBe(0);
-      expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(1);
+        expect(refreshes).toBe(1);
+        expect(committeeService.getCommitteeMembers).not.toHaveBeenCalled();
+      });
+
+      it('stops polling at the bound without inventing success', () => {
+        settle(importSummary({ added: 5, reconciliationTarget: 6 }));
+        vi.advanceTimersByTime(10_000);
+
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(6);
+        expect(refreshes).toBe(2);
+      });
+
+      it('logs only status on repeated roster failures and stops at the retry bound', () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        committeeService.getCommitteeMembers.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 503, error: { message: 'private@example.com' } }))
+        );
+        settle(importSummary({ added: 2, reconciliationTarget: 3 }));
+        vi.advanceTimersByTime(10_000);
+        expect(committeeService.getCommitteeMembers).toHaveBeenCalledTimes(6);
+        expect(refreshes).toBe(2);
+        expect(log).toHaveBeenCalledTimes(6);
+        expect(log.mock.calls).toEqual(Array.from({ length: 6 }, () => ['Failed to refetch members after CSV import', { status: 503 }]));
+        log.mockRestore();
+      });
+
+      it('refreshes without polling when nothing was confirmed as added', () => {
+        settle(importSummary({ added: 0, unknown: 2, reconciliationTarget: 1 }));
+        vi.advanceTimersByTime(3000);
+
+        expect(refreshes).toBe(1);
+        expect(committeeService.getCommitteeMembers).not.toHaveBeenCalled();
+      });
+
+      it('ignores settlements for another group and after the host is destroyed', () => {
+        settle(importSummary({ committeeUid: 'committee-2' }));
+        expect(refreshes).toBe(0);
+
+        fixture.destroy();
+        expect(settlements.observed).toBe(false);
+        settle(importSummary());
+        vi.advanceTimersByTime(3000);
+        expect(refreshes).toBe(0);
+      });
     });
 
     it.each([{ membersReady: false }, { membersError: true }, { membersLoading: true }])(
@@ -235,6 +449,7 @@ describe('CommitteeMembersComponent add-people actions', () => {
         component.openAddMemberDialog();
         component.openImportMembersDialog();
         expect(dialogService.open).not.toHaveBeenCalled();
+        expect(importDialog.openNew).not.toHaveBeenCalled();
         expect(committeeService.getCommitteeMembers).not.toHaveBeenCalled();
       }
     );
@@ -296,10 +511,10 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(committeeService.getCommitteeInvites.mock.calls[0][1].get('require_complete')).toBe('true');
       members.next(MEMBERS);
       members.complete();
-      expect(dialogService.open).not.toHaveBeenCalled();
+      expect(importDialog.openNew).not.toHaveBeenCalled();
       invites.next(INVITES);
       invites.complete();
-      expect(dialogService.open.mock.calls[0][1].data).toEqual({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
+      expect(importDialog.openNew.mock.calls[0][0]).toEqual({ committee: WRITER_GROUP, existingMembers: MEMBERS, existingInvites: INVITES });
       expect(component.importSnapshotsLoading()).toBe(false);
     });
 
@@ -313,13 +528,13 @@ describe('CommitteeMembersComponent add-people actions', () => {
         fixture.componentRef.setInput('invites', []);
         component.openImportMembersDialog();
         response.error({ status: 503, error: { message: 'private@example.com' } });
-        expect(dialogService.open).not.toHaveBeenCalled();
+        expect(importDialog.openNew).not.toHaveBeenCalled();
         expect(component.importSnapshotsLoading()).toBe(false);
         expect(errorLog).toHaveBeenCalledExactlyOnceWith('Failed to load CSV import snapshots', { status: 503 });
         committeeService.getCommitteeMembers.mockReturnValue(of(MEMBERS));
         committeeService.getCommitteeInvites.mockReturnValue(of(INVITES));
         component.openImportMembersDialog();
-        expect(dialogService.open).toHaveBeenCalledTimes(1);
+        expect(importDialog.openNew).toHaveBeenCalledTimes(1);
       } finally {
         errorLog.mockRestore();
       }
@@ -341,7 +556,7 @@ describe('CommitteeMembersComponent add-people actions', () => {
       }
       response.next(INVITES);
       response.complete();
-      expect(dialogService.open).not.toHaveBeenCalled();
+      expect(importDialog.openNew).not.toHaveBeenCalled();
     });
   });
 
@@ -354,7 +569,19 @@ describe('CommitteeMembersComponent add-people actions', () => {
     expect(query('members-toolbar-actions')).toBeNull();
     expect(query('invite-member-btn')?.closest('[data-testid="members-search-filters"]')).toBe(query('members-search-filters'));
     component.openImportMembersDialog();
-    expect(dialogService.open).not.toHaveBeenCalled();
+    expect(importDialog.openNew).not.toHaveBeenCalled();
+  });
+
+  it("never shows a retained import's details or reopen action to a member who cannot manage the group", async () => {
+    await setup({ ...WRITER_GROUP, writer: false });
+    summaries.set(new Map([[WRITER_GROUP.uid, importSummary({ phase: 'settled' })]]));
+    await fixture.whenStable();
+
+    expect(query('committee-members-import-banner')).toBeNull();
+    component.openImportMembersDialog();
+    component.dismissImportReport();
+    expect(importDialog.openRun).not.toHaveBeenCalled();
+    expect(importService.dismiss).not.toHaveBeenCalled();
   });
 
   it('hides every add action from read-only viewers', async () => {
@@ -408,5 +635,144 @@ describe('CommitteeMembersComponent add-people actions', () => {
     expect(query('members-engagement-mock-tag')?.textContent).toContain('Sample data');
     expect(query('members-engagement-freshness')?.textContent).toBe(component.engagementFreshnessLabel());
     expectManagerToolbar();
+  });
+  describe('invitation expiry and resend', () => {
+    const EXPIRED = {
+      uid: 'invite-expired',
+      invitee_email: 'expired.invitee@example.com',
+      status: 'pending',
+      expires_at: '2020-01-01T00:00:00Z',
+    } as CommitteeInvite;
+    const LIVE = { uid: 'invite-live', invitee_email: 'live.invitee@example.com', status: 'pending', expires_at: '2999-01-01T00:00:00Z' } as CommitteeInvite;
+    const LEGACY = { uid: 'invite-legacy', invitee_email: 'legacy.invitee@example.com', status: 'pending' } as CommitteeInvite;
+    let messageService: MessageService;
+
+    async function openPending(invites: CommitteeInvite[]): Promise<void> {
+      await setup(WRITER_GROUP, { invites });
+      messageService = TestBed.inject(MessageService);
+      component.onTabChange('pending');
+      await fixture.whenStable();
+    }
+
+    function menuLabels(invite: CommitteeInvite): string[] {
+      component.toggleInviteActionMenu(new Event('click'), invite, { toggle: vi.fn() } as never);
+      return component.inviteActionMenuItems.map((item) => item.label as string);
+    }
+
+    it('shows an expired tag and the expired date only for an invite past its expiry', async () => {
+      await openPending([EXPIRED]);
+
+      expect(query('invite-expired-tag')).not.toBeNull();
+      expect(query('invite-expiry')?.textContent).toContain('Expired');
+    });
+
+    it('shows when a live invite expires and no expired tag', async () => {
+      await openPending([LIVE]);
+
+      expect(query('invite-expired-tag')).toBeNull();
+      expect(query('invite-expiry')?.textContent).toContain('Expires');
+    });
+
+    it('flips a live invite to expired when its expiry passes while the tab stays open', async () => {
+      // Only the clock and intervals are faked, so the async setup still resolves.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+      await openPending([{ ...LIVE, expires_at: '2030-01-01T00:00:30Z' }]);
+      expect(query('invite-expired-tag')).toBeNull();
+      expect(query('invite-expiry')?.textContent).toContain('Expires');
+
+      vi.advanceTimersByTime(60_000);
+      await fixture.whenStable();
+
+      expect(query('invite-expired-tag')).not.toBeNull();
+      expect(query('invite-expiry')?.textContent).toContain('Expired');
+    });
+
+    it('says there is no expiration for a legacy invite without expires_at', async () => {
+      await openPending([LEGACY]);
+
+      expect(query('invite-expired-tag')).toBeNull();
+      expect(query('invite-expiry')?.textContent?.trim()).toBe('No expiration');
+    });
+
+    it('offers Resend invitation only for an expired invite', async () => {
+      await openPending([EXPIRED, LIVE, LEGACY]);
+
+      expect(menuLabels(EXPIRED)).toEqual(['Resend invitation', 'Revoke invitation']);
+      expect(menuLabels(LIVE)).toEqual(['Revoke invitation']);
+      expect(menuLabels(LEGACY)).toEqual(['Revoke invitation']);
+    });
+
+    it('resends with only the email so the stored role and organization are kept, then refreshes', async () => {
+      await openPending([EXPIRED]);
+      vi.useFakeTimers();
+      committeeService.getCommitteeInvites.mockReturnValue(of([{ ...EXPIRED, expires_at: '2999-01-01T00:00:00Z' }]));
+      const toast = vi.spyOn(messageService, 'add');
+
+      component.resendInvite(EXPIRED);
+
+      expect(committeeService.createCommitteeInvite).toHaveBeenCalledExactlyOnceWith('committee-1', { invitee_email: 'expired.invitee@example.com' });
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: 'Invitation Sent' }));
+      expect(component.resendingInviteUid()).toBeNull();
+      vi.advanceTimersByTime(400);
+      expect(refreshes).toBeGreaterThan(0);
+    });
+
+    it('reports a failed resend and does not poll or refresh', async () => {
+      await openPending([EXPIRED]);
+      vi.useFakeTimers();
+      committeeService.createCommitteeInvite.mockReturnValue(throwError(() => ({ status: 409 })));
+      const toast = vi.spyOn(messageService, 'add');
+      const invitesCalls = committeeService.getCommitteeInvites.mock.calls.length;
+      const refreshesBefore = refreshes;
+
+      component.resendInvite(EXPIRED);
+      vi.advanceTimersByTime(3000);
+
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Unable to Resend' }));
+      expect(component.resendingInviteUid()).toBeNull();
+      expect(committeeService.getCommitteeInvites.mock.calls.length).toBe(invitesCalls);
+      expect(refreshes).toBe(refreshesBefore);
+    });
+
+    it('disables Revoke while a resend is in flight', async () => {
+      await openPending([EXPIRED]);
+      committeeService.createCommitteeInvite.mockReturnValue(new Subject());
+
+      component.resendInvite(EXPIRED);
+      menuLabels(EXPIRED);
+
+      expect(component.inviteActionMenuItems.find((item) => item.label === 'Revoke invitation')?.disabled).toBe(true);
+    });
+
+    it('does not poll or refresh another group when the page switches groups before the response', async () => {
+      await openPending([EXPIRED]);
+      vi.useFakeTimers();
+      const created = new Subject<unknown>();
+      committeeService.createCommitteeInvite.mockReturnValue(created);
+
+      component.resendInvite(EXPIRED);
+      fixture.componentRef.setInput('committee', { ...WRITER_GROUP, uid: 'committee-2' });
+      fixture.detectChanges();
+      const invitesCalls = committeeService.getCommitteeInvites.mock.calls.length;
+      const refreshesBefore = refreshes;
+      created.next({});
+      created.complete();
+      vi.advanceTimersByTime(3000);
+
+      expect(committeeService.getCommitteeInvites.mock.calls.length).toBe(invitesCalls);
+      expect(refreshes).toBe(refreshesBefore);
+    });
+
+    it('ignores a second resend while one is in flight', async () => {
+      await openPending([EXPIRED]);
+      committeeService.createCommitteeInvite.mockReturnValue(new Subject());
+
+      component.resendInvite(EXPIRED);
+      component.resendInvite(EXPIRED);
+
+      expect(committeeService.createCommitteeInvite).toHaveBeenCalledTimes(1);
+      expect(component.resendingInviteUid()).toBe('invite-expired');
+    });
   });
 });

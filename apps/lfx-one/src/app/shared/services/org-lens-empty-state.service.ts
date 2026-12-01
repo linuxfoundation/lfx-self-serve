@@ -4,10 +4,12 @@
 import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { OrgLensContractorProbe, OrgLensContractorVerdict, OrgLensEmptyStateName, OrgLensLookupBlocker } from '@lfx-one/shared/interfaces';
+import { isOrgRollUpSegment, orgRollUpRootUid } from '@lfx-one/shared/utils';
 import { concat, distinctUntilChanged, map, of, switchMap, take } from 'rxjs';
 
 import { AccountContextService } from './account-context.service';
 import { OrgClaOnlyAccessService } from './org-cla-only-access.service';
+import { OrgLensViewModeService } from './org-lens-view-mode.service';
 import { OrgNavigationService } from './org-navigation.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
 import { PersonaService } from './persona.service';
@@ -19,7 +21,7 @@ import { PersonaService } from './persona.service';
  * incomplete roll-up must not veto an organization that is present. So the order is
  *
  *   1. caller holds the selected organization (or is in a company-wide team, or reaches it only as its
- *      CLA Manager — M3)                                       → render the page (`null`)
+ *      CLA Manager — M3, or through the all employee view — #5845) → render the page (`null`)
  *   2. lookup failed outright (roster never loaded)             → `could-not-load`
  *   3. lookup partial (or the M3 CLA-manager lookup failed)
  *      AND caller holds nothing loaded                          → `could-not-load`
@@ -53,6 +55,7 @@ export class OrgLensEmptyStateService {
   private readonly persona = inject(PersonaService);
   private readonly orgNavigation = inject(OrgNavigationService);
   private readonly claOnlyAccess = inject(OrgClaOnlyAccessService);
+  private readonly viewMode = inject(OrgLensViewModeService);
 
   /**
    * Generation of the list fetch the last `retry()` started, or `null` before any. `orgNavigation.loading`
@@ -68,10 +71,24 @@ export class OrgLensEmptyStateService {
    * the page must ask the server whether it is readable. `null` for everyone else.
    */
   private readonly contractorProbeUid: Signal<string | null> = computed(() => {
-    if (!this.roleGrants.loaded() || !this.roleGrants.isContractor() || this.selectedHeld() || this.selectedClaOnly()) {
+    if (
+      !this.roleGrants.loaded() ||
+      !this.roleGrants.isContractor() ||
+      this.selectedHeld() ||
+      this.selectedClaOnly() ||
+      this.viewMode.isEmployeeView() ||
+      this.viewMode.isFullAccessReader() ||
+      this.selectionAwaitsClaOnlyRows()
+    ) {
       return null;
     }
-    return this.accountContext.selectedAccount().uid || null;
+    const uid = this.accountContext.selectedAccount().uid;
+    // Never the roll-up. The read gate is per organization and the server refuses the reserved
+    // sentinel, so the probe could only fail — and `settled` waits on its verdict, parking a
+    // contractor on the page skeleton until the doomed request finishes. This cannot lean on
+    // `selectedHeld`, which returns false for the roll-up in the outage branches by design
+    // (#4415, Cursor).
+    return uid && !isOrgRollUpSegment(uid) ? uid : null;
   });
 
   /** The read gate's answer for `contractorProbeUid`; `admitted` is `undefined` until it lands. */
@@ -94,8 +111,21 @@ export class OrgLensEmptyStateService {
     return uid !== null && !(probe?.uid === uid && probe.admitted !== undefined);
   });
 
-  /** Both one-shot bootstrap loads have answered (and a contractor's read check, when one is owed); before this, pages render a skeleton, never a state. */
-  public readonly settled: Signal<boolean> = computed(() => this.roleGrants.loaded() && this.persona.personaLoaded() && !this.contractorProbePending());
+  private readonly selectionAwaitsClaOnlyRows: Signal<boolean> = computed(() => {
+    if (!this.orgNavigation.selectionUndecided()) {
+      return false;
+    }
+    const uid = this.accountContext.selectedAccount().uid || this.orgNavigation.firstPagePinnedUid();
+    return !!uid && !isOrgRollUpSegment(uid) && !this.selectedHeld() && !this.selectedClaOnly();
+  });
+
+  /**
+   * Grants and persona have answered, an owed contractor read check has answered, and the selection is
+   * not waiting on a grant holder's CLA-only rows; before this, pages render a skeleton, never a state.
+   */
+  public readonly settled: Signal<boolean> = computed(
+    () => this.roleGrants.loaded() && this.persona.personaLoaded() && !this.contractorProbePending() && !this.selectionAwaitsClaOnlyRows()
+  );
 
   /**
    * The page can leave its skeleton: `settled`, and the caller's org list has loaded when they have one.
@@ -115,6 +145,39 @@ export class OrgLensEmptyStateService {
     if (!uid) {
       return false;
     }
+    // The roll-up is a view mode, not an organization: it names no `b2b_org` row, so by construction
+    // it is in no grant set and a uid lookup would call it unheld. That is not a missing entitlement
+    // — it would withdraw the switcher's FR-010 partial-lookup notice and its Retry exactly when the
+    // roster is short, and send a contractor to the probe with the reserved sentinel.
+    //
+    // Held whenever it is still *admitted*, which is the condition `selectRollUp` applies: the
+    // caller may select it, or the grants are only a lower bound and admission is deliberately
+    // riding that out. `canSelectRollUpFor` alone was not enough — a conglomerate's siblings arrive as
+    // inherited grants, so the count sits below two through the whole partial window while the
+    // selection stands (#4415, Copilot then Cursor).
+    //
+    // The outage rules come FIRST, because optimism must never paper one over. Writing the failure
+    // check as one disjunct among others did exactly that: two persona seeds keep `canSelectRollUpFor`
+    // true after the roster fails outright, and that short-circuited rules 2 and 3 away, taking the
+    // page-level state and its shared Retry with them (#4415, Copilot).
+    const rollUpRootUid = orgRollUpRootUid(uid);
+    if (rollUpRootUid) {
+      const outcome = this.roleGrants.lookupOutcome();
+      // Rule 2 — the roster never answered, so the selection is not evidence of anything.
+      if (outcome === 'failed') {
+        return false;
+      }
+      // Rule 3 — a lower bound with nothing held at all is the same outage. `holdsAnything` is the
+      // caller's own evidence of holding something, weighed exactly as `classifyLookup` weighs it.
+      // The families answer is part of the same bound: admission rides out its pending, partial or
+      // failed window (`grantsUnsettled`), so held-ness must too.
+      const lowerBound =
+        !this.roleGrants.loaded() || outcome === 'partial' || this.claOnlyAccess.lookupFailed() || this.accountContext.rollUpFamiliesUnsettled();
+      if (lowerBound && !this.accountContext.hasOrgSelectorAccess()) {
+        return false;
+      }
+      return this.accountContext.canSelectRollUpFor(rollUpRootUid) || lowerBound;
+    }
     return (
       this.roleGrants.writerSet().has(uid) ||
       this.roleGrants.auditorSet().has(uid) ||
@@ -131,14 +194,22 @@ export class OrgLensEmptyStateService {
   private readonly selectedClaOnly: Signal<boolean> = computed(() => this.claOnlyAccess.isClaOnly(this.accountContext.selectedAccount().uid));
 
   /** FR-010 — the list is a lower bound but the page still renders: show the switcher notice, not a page state. */
-  public readonly listIncomplete: Signal<boolean> = computed(() => this.settled() && this.roleGrants.lookupOutcome() === 'partial' && this.selectedHeld());
+  public readonly listIncomplete: Signal<boolean> = computed(
+    () =>
+      this.settled() &&
+      (this.selectedHeld() || this.selectedClaOnly() || this.viewMode.isEmployeeView() || this.viewMode.isFullAccessReader()) &&
+      (this.roleGrants.lookupOutcome() === 'partial' ||
+        this.claOnlyAccess.lookupFailed() ||
+        (!this.roleGrants.isStaff() && this.orgNavigation.upstreamFailed()))
+  );
 
   /** The page-level state to render, or `null` when the page itself should render. */
   public readonly pageState: Signal<OrgLensEmptyStateName | null> = computed(() => {
     if (!this.settled()) {
       return null;
     }
-    if (this.selectedHeld() || this.selectedClaOnly()) {
+    // Epic #5845 — the all employee view opens the selected company read-only, so the page renders (redacted by the server).
+    if (this.selectedHeld() || this.selectedClaOnly() || this.viewMode.isEmployeeView() || this.viewMode.isFullAccessReader()) {
       return null;
     }
     const holdsAnything = this.accountContext.hasOrgSelectorAccess();
@@ -225,7 +296,7 @@ export class OrgLensEmptyStateService {
       .pipe(take(1))
       .subscribe(() => {
         if (this.orgNavigation.loaded() || this.orgNavigation.loading()) {
-          this.retryGeneration.set(this.orgNavigation.refreshList(this.accountContext.selectedAccount().uid || this.accountContext.getStoredUid()));
+          this.retryGeneration.set(this.orgNavigation.refreshList(this.accountContext.orgListPinUid()));
         }
       });
   }

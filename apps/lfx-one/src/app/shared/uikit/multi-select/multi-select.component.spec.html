@@ -22,6 +22,13 @@
       </lfx-ui-option>
     </lfx-ui-multi-select>
   }
+  @case ('all') {
+    <lfx-ui-multi-select label="Environments" selectAllLabel="Select all" [(values)]="values">
+      @for (option of options(); track option.value) {
+        <lfx-ui-option [value]="option.value" [label]="option.label" [disabled]="!!option.disabled" />
+      }
+    </lfx-ui-multi-select>
+  }
   @case ('form') {
     <lfx-ui-multi-select label="Environments" [formControl]="control">
       @for (option of options(); track option.value) {

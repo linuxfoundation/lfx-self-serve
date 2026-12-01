@@ -5,7 +5,7 @@ import { computed, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { Account, OrgItem, OrgLensEmptyStateName, OrgLensLookupOutcome, OrgLensStaffCheck } from '@lfx-one/shared/interfaces';
-import { orgUrlSegment } from '@lfx-one/shared/utils';
+import { isOrgRollUpSegment, orgUrlSegment } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
@@ -72,6 +72,7 @@ function setup(): Harness {
           generation: signal(0),
           firstPageLandedGeneration: signal(0),
           upstreamFailed: listFailed,
+          selectionUndecided: signal(false),
           refreshList,
         },
       },
@@ -93,6 +94,13 @@ function setup(): Harness {
           inheritedAuditorSet: signal(empty),
           claManagerOrgSet: signal(empty),
           claManagerLookupFailed: signal(false),
+          employeeViewLookupFailed: signal(false),
+          employeeViewOrgUid: signal<string | null>(null),
+          employeeViewOrgUids: signal<ReadonlySet<string>>(new Set()),
+          fullAccessOrgUid: signal<string | null>(null),
+          fullAccessOrgUids: signal<ReadonlySet<string>>(new Set()),
+          noteEmployeeViewAddressed: vi.fn(),
+          noteFullAccessAddressed: vi.fn(),
           refresh,
         },
       },
@@ -104,6 +112,11 @@ function setup(): Harness {
           selectedUrlSegment: computed(() => orgUrlSegment(selectedAccount())),
           hasOrgSelectorAccess: signal(true),
           getStoredUid: () => 'cookie-uid',
+          // Mirrors the real accessor: the selection, else the cookie, and never the roll-up sentinel.
+          orgListPinUid: () => {
+            const uid = selectedAccount().uid || 'cookie-uid';
+            return isOrgRollUpSegment(uid) ? null : uid;
+          },
           setAccount,
           refreshCanonicalRecord: vi.fn(() => Promise.resolve()),
         },
@@ -269,6 +282,6 @@ describe('OrgNotFoundComponent.state', () => {
 
     expect(h.setAccount).toHaveBeenCalledWith(expect.objectContaining({ uid: 'legacy-uuid-1234' }));
     expect(h.navigateToSelectedOrg).not.toHaveBeenCalled();
-    expect(h.navigate).toHaveBeenCalledWith(['/org', 'overview']);
+    expect(h.navigate).toHaveBeenCalledWith(['/company', 'overview']);
   });
 });

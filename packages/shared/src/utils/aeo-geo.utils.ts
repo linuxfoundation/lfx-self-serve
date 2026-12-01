@@ -14,6 +14,9 @@ import {
   AEO_GEO_HTTP_URL_PATTERN,
   AEO_GEO_INTAKE_ERRORS,
   AEO_GEO_MAX_DOCUMENT_BYTES,
+  AEO_GEO_NOTES_LINES,
+  AEO_GEO_NOTES_MAX_CHARS,
+  AEO_GEO_PROTOCOL_LINE_PATTERN,
   AEO_GEO_READER_CAVEATS,
   AEO_GEO_SECTIONS,
 } from '../constants/aeo-geo.constants';
@@ -26,6 +29,8 @@ import type {
   AeoGeoValidationResult,
 } from '../interfaces/aeo-geo.interface';
 import { extractMktgEnvelopeCandidates } from './mktg-envelope.utils';
+import { mktgAnswerProblem } from './mktg-run-answers.utils';
+import { MKTG_NONE_ALLOWED_QUESTION_IDS } from '../constants/mktg-run.constants';
 import type { MktgRunQuestion } from '../interfaces/mktg-run.interface';
 
 /** Intake rejects literal addresses and private namespaces; RFC 2606 test names remain supported. */
@@ -89,8 +94,8 @@ export function isAeoGeoKeyPageUrl(url: string): boolean {
 
 export function validateAeoGeoIntakeAnswers(answers: unknown): AeoGeoValidationResult {
   const errors: string[] = [];
-  if (!isRecord(answers) || Object.keys(answers).some((key) => !['domain', 'key_pages', 'project_name', 'project_uid'].includes(key))) {
-    return { valid: false, errors: ['answers must contain domain and only optional key_pages, project_name and project_uid'] };
+  if (!isRecord(answers) || Object.keys(answers).some((key) => !['domain', 'key_pages', 'notes', 'project_name', 'project_uid'].includes(key))) {
+    return { valid: false, errors: ['answers must contain domain and only optional key_pages, notes, project_name and project_uid'] };
   }
   try {
     if (typeof answers['domain'] !== 'string') {
@@ -110,6 +115,10 @@ export function validateAeoGeoIntakeAnswers(answers: unknown): AeoGeoValidationR
       errors.push(AEO_GEO_INTAKE_ERRORS.key_pages);
     }
   }
+  const notes = answers['notes'];
+  if (notes !== undefined && (typeof notes !== 'string' || notes.length > AEO_GEO_NOTES_MAX_CHARS)) {
+    errors.push(AEO_GEO_INTAKE_ERRORS.notes);
+  }
   for (const key of ['project_name', 'project_uid']) {
     const scope = answers[key];
     if (scope !== undefined && (typeof scope !== 'string' || !scope.trim() || scope.trim().length > 200)) {
@@ -122,13 +131,28 @@ export function validateAeoGeoIntakeAnswers(answers: unknown): AeoGeoValidationR
 /** Call only after validating the string answers. One-off reports always start at v1. */
 export function buildAeoGeoFormPayload(answers: Record<string, string>): AeoGeoFormPayload {
   const pages = aeoGeoKeyPages(answers['key_pages'] ?? '');
+  // Blank notes are no notes: the agent then gets no NOTES block at all.
+  const notes = (answers['notes'] ?? '').trim();
   return {
     type: 'aeo_geo_intake_form',
     domain: normalizeAeoGeoDomain(answers['domain']),
     ...(pages.length ? { key_pages: pages } : {}),
     ...(answers['project_name'] ? { project_name: answers['project_name'].trim() } : {}),
     ...(answers['project_uid'] ? { project_uid: answers['project_uid'].trim() } : {}),
+    ...(notes ? { notes } : {}),
   };
+}
+
+/**
+ * The agent's guardText (agents/aeo-geo/src/form.ts): every line terminator its parser recognizes becomes a
+ * newline, and a line that starts like a protocol line is quoted, so free text can never open or close a frame.
+ */
+export function guardAeoGeoText(text: string): string {
+  return text
+    .replace(/\r\n?|\u2028|\u2029/g, '\n')
+    .split('\n')
+    .map((line) => (AEO_GEO_PROTOCOL_LINE_PATTERN.test(line) ? `> ${line}` : line))
+    .join('\n');
 }
 
 /** Verbatim form-mode message from agents/aeo-geo/src/form.ts (without the unused revision block). */
@@ -167,6 +191,10 @@ export function renderAeoGeoFormText(input: AeoGeoFormPayload, now: Date = new D
       'instructions say.',
       ''
     );
+  }
+  // Last, as in the agent's renderer: structural key-page provenance comes before every free-text body.
+  if (input.notes !== undefined) {
+    lines.push(AEO_GEO_NOTES_LINES.open, guardAeoGeoText(input.notes), AEO_GEO_NOTES_LINES.close, '');
   }
   return lines.join('\n');
 }
@@ -341,6 +369,8 @@ const CAVEAT_QUOTE_SPACE_MARK = '\u0002';
 // sitemap.xml) or a property (og:site_name) after the quote opens its own sentence.
 const CAVEAT_QUOTE_CONTINUATION = /([.!?]['"\u2019\u201d`]+)(\s+)(?=\p{Ll}[\p{Ll}'\u2019-]*(?:$|[\s,;!?)\]]|\.(?![\p{L}\p{N}])))/gu;
 const CAVEAT_PARENTHETICAL = /\(([^()]*)\)/g;
+// "entitled" is LFX entitlement vocabulary (plumbing); the reader says "matching". The article's and the word's first letters keep their case.
+const CAVEAT_ENTITLED_RECORD = /\b(an\s+)?(e)ntitled record(s?)\b/gi;
 const CAVEAT_WORD_CHARACTER = /[\p{L}\p{N}]/u;
 // The classifier decides by the sentence's SUBJECT. A provider subject (a search, the provider, the API, a lookup)
 // that names a credits or quota limit, or quotes a message after returned/responded/failed/error/message with
@@ -423,7 +453,8 @@ const CAVEAT_IDENTIFIERS = [
 /**
  * The agent's caveats as reader sentences (web view and print). Sentence by sentence: a failed third-party
  * search and an LFX record that could not be read map to fixed wording; a parenthetical that carries plumbing
- * is removed; a sentence that still carries plumbing is left out. Plumbing is the known shapes: a snake_case
+ * is removed; "an entitled record" reads "a matching record" (plural kept); a sentence that still carries plumbing is left out.
+ * Plumbing is the known shapes: a snake_case
  * field name, a UUID, a slug, a uid, a raw provider blob (a JSON brace pair, a long hex id, a requestId), a credits
  * or quota phrase, a bare status line, or a provider subject (a search, the provider, the API,
  * a lookup) quoting a failure. A quoted result, a quoted title and any sentence about the audited site pass
@@ -472,14 +503,20 @@ function readerSentence(sentence: string): string {
     return AEO_GEO_READER_CAVEATS.lfx_record_unread;
   }
   const scrubbed = sentence.replace(CAVEAT_PARENTHETICAL, (parenthetical, inner: string) => (carriesPlumbing(inner) ? '' : parenthetical));
-  // Only a sentence that lost a parenthetical has its whitespace normalised.
-  return scrubbed === sentence
-    ? sentence
-    : scrubbed
-        .split(/\s+/)
-        .join(' ')
-        .replace(/ ([.,;:!?])/g, '$1')
-        .trim();
+  // After the identifier strip, the entitlement word becomes the reader's: "an entitled record" is "a matching record", "entitled records" are "matching records".
+  const worded = scrubbed.replace(CAVEAT_ENTITLED_RECORD, (_match, article: string | undefined, initial: string, plural: string) => {
+    const a = article === undefined ? '' : `${article[0] === 'A' ? 'A' : 'a'} `;
+    return `${a}${initial === 'E' ? 'M' : 'm'}atching record${plural}`;
+  });
+  // Only a sentence that lost a parenthetical has its whitespace normalised; the word swap alone leaves it as written.
+  if (scrubbed === sentence) {
+    return worded;
+  }
+  return worded
+    .split(/\s+/)
+    .join(' ')
+    .replace(/ ([.,;:!?])/g, '$1')
+    .trim();
 }
 
 function carriesPlumbing(text: string): boolean {
@@ -753,9 +790,16 @@ export function isAeoGeoAnswers(value: unknown): value is AeoGeoAnswer[] {
   });
 }
 
-/** Raw HTTP input policy, deliberately separate from the agent's permissive framing codec. */
+/**
+ * Raw HTTP input policy, deliberately separate from the agent's permissive framing codec: every answer has to say
+ * something, and only the exclude question (its one stable id) takes a literal none.
+ */
 export function isAeoGeoSubmittedAnswers(value: unknown): value is AeoGeoAnswer[] {
-  return isAeoGeoAnswers(value) && value.length > 0 && value.every((answer) => answer.text.trim().length > 0);
+  return (
+    isAeoGeoAnswers(value) &&
+    value.length > 0 &&
+    value.every((answer) => mktgAnswerProblem(answer.text, { allowNone: MKTG_NONE_ALLOWED_QUESTION_IDS['aeo-geo'].includes(answer.id) }) === null)
+  );
 }
 
 /** Byte-for-byte equivalent of the agent's renderAnswersTurn and guardText. */

@@ -12,8 +12,14 @@ import {
   NEWSLETTER_INVITE_COUNTED_LOCALS_KEY,
   NEWSLETTER_INVITE_RATE_LIMIT_MAX,
   NEWSLETTER_INVITE_RATE_LIMIT_WINDOW_MS,
+  NEWSLETTER_TEST_SEND_RATE_LIMIT_MAX,
+  NEWSLETTER_TEST_SEND_RATE_LIMIT_WINDOW_MS,
   SELF_RESEND_INVITE_RATE_LIMIT_MAX,
   SELF_RESEND_INVITE_RATE_LIMIT_WINDOW_MS,
+  VOTE_LINK_RATE_LIMIT_MAX,
+  VOTE_LINK_RATE_LIMIT_WINDOW_MS,
+  SHARE_KIT_PUBLIC_READ_PATTERN,
+  VOTE_LINK_RATE_LIMITED_REQUESTS,
 } from '@lfx-one/shared/constants';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
@@ -44,12 +50,43 @@ export const apiRateLimiter = rateLimit({
  *
  * Applied to /public/api/* routes which don't require authentication,
  * so a stricter limit is needed to prevent abuse.
+ *
+ * Skips the vote-link routes (#5964): `voteLinkRateLimiter` meters those instead, so a shared office
+ * voting by link does not exhaust this budget. `req.path` is mount-relative here (`app.use('/public/api/', …)`).
+ *
+ * Also skips the share kit read (`GET /events/:eventSlug/share-kit`): the page's SSR fetch arrives over loopback, so
+ * every visitor would share one 127.0.0.1 budget and a busy launch would render the kit unavailable for everyone.
+ * The read is an in-memory lookup of repo-owned content.
  */
 export const publicApiRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
   max: 100, // limit each IP to 100 requests per window
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) =>
+    VOTE_LINK_RATE_LIMITED_REQUESTS.some((request) => request === `${req.method} ${req.path}`) ||
+    ((req.method === 'GET' || req.method === 'HEAD') && SHARE_KIT_PUBLIC_READ_PATTERN.test(req.path)),
+});
+
+/**
+ * Rate limiter for login-free vote-link voting (#5964).
+ *
+ * Applied per-route in `public-votes.route.ts` to `POST /public/api/votes/link-ballot` and
+ * `POST|PUT /public/api/votes/link-responses`, which `publicApiRateLimiter` skips. Each voter makes
+ * about three of these calls, and a board voting from one office shares a NAT IP, so the public API
+ * limiter's 100/min would throttle about 30 voters. Keyed on the default (/56-masked) IP key: the
+ * vote link token is the only credential, and this cap still bounds token guessing.
+ *
+ * The counter lives in the default in-process MemoryStore — per pod, not cluster-wide, like
+ * `voteWriteRateLimiter` — so the effective production ceiling is `limit × pods`.
+ */
+export const voteLinkRateLimiter = rateLimit({
+  windowMs: VOTE_LINK_RATE_LIMIT_WINDOW_MS,
+  max: VOTE_LINK_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many requests, please try again later.', code: 'RATE_LIMITED' },
 });
 
 /**
@@ -142,6 +179,26 @@ export const newsletterInviteRateLimiter = rateLimit({
   // unmetered oracle. The controller marks those refusals on `res.locals`.
   skipFailedRequests: true,
   requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.locals[NEWSLETTER_INVITE_COUNTED_LOCALS_KEY] === true,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for newsletter test sends (#4358 F1).
+ *
+ * Applied per-route to `POST /api/projects/:projectUid/newsletters/test-send`, which emails a full
+ * newsletter from the LF sending domain. The controller only allows the caller's own address; this
+ * caps how often. Keyed on the authenticated user, with the /56-masked IP key as the anonymous
+ * fallback. Per-pod MemoryStore like the limiters above. Every attempt counts, including failed
+ * ones: a refund on failure would also refund a client that drops the connection while the email
+ * is still sent, and a bad payload is already caught by the form.
+ */
+export const newsletterTestSendRateLimiter = rateLimit({
+  windowMs: NEWSLETTER_TEST_SEND_RATE_LIMIT_WINDOW_MS,
+  max: NEWSLETTER_TEST_SEND_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've sent the maximum number of test emails for now. Try again later.", code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 
@@ -250,4 +307,22 @@ export const newsletterGuestRateLimiter = rateLimit({
   statusCode: 429,
   message: { error: 'Too many attempts. Please wait a few minutes and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for signed-in share kit reads (#6061).
+ *
+ * `publicApiRateLimiter` skips share kit reads because the page's SSR fetch arrives over loopback. A
+ * signed-in read also runs a membership lookup for the member discount, so those are metered per user
+ * here (the SSR fetch forwards the visitor's session cookie, so `sub` is the real visitor). Anonymous
+ * reads trigger no lookup and are skipped. In-process MemoryStore: per pod, like `aiRateLimiter`.
+ */
+export const shareKitMemberRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 30, // limit each signed-in user to 30 share kit reads per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => !req.oidc?.user?.['sub'],
+  keyGenerator: (req) => String(req.oidc?.user?.['sub']),
+  message: { error: 'Too many requests, please try again later.', code: 'RATE_LIMITED' },
 });

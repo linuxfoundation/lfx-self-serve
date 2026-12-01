@@ -25,11 +25,11 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { MktgDependencyService } from '@services/mktg-dependency.service';
 import { MktgPrintService } from '@services/mktg-print.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { isMktgDocumentCommentAnchor } from '@lfx-one/shared/utils';
 import { provideMktgSlidesExportStub } from '@shared/testing/mktg-slides-export-test-service';
 import { provideMktgCommentsStub } from '@shared/testing/mktg-comments-test-service';
 import { brandKitTestRevision } from '@lfx-one/shared/utils/__fixtures__/brand-kit-revision.fixture';
+import { frameworkReportV2Fixture, mktgRedraftReportFixture } from '@lfx-one/shared/utils/__fixtures__/mktg-report-v2.fixture';
 import { NEVER, of } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
@@ -156,8 +156,6 @@ describe('MktgFrameworkViewComponent', () => {
   let host: HostComponent;
   let printer: { prepare: Mock; printNow: Mock; clear: Mock; ensureFontStylesheet: Mock };
   let slidesExport: { last: Mock; start: Mock; poll: Mock };
-  /** The Download PDF flag (#5302), pinned on so the PDF tests see today's screens; one test turns it off. */
-  const pdfFlag = signal(true);
 
   const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
   const query = (testId: string): HTMLElement | null => element().querySelector(`[data-testid="${testId}"]`);
@@ -167,7 +165,6 @@ describe('MktgFrameworkViewComponent', () => {
   };
 
   beforeEach(async () => {
-    pdfFlag.set(true);
     printer = { prepare: vi.fn(() => Promise.resolve()), printNow: vi.fn(), clear: vi.fn(), ensureFontStylesheet: vi.fn() };
     slidesExport = {
       last: vi.fn(() => of({ last: null, latestRevision: null })),
@@ -183,7 +180,6 @@ describe('MktgFrameworkViewComponent', () => {
         provideMktgSlidesExportStub(slidesExport),
         provideMktgCommentsStub(),
         { provide: MktgDependencyService, useValue: { documentsChanged$: NEVER } },
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => pdfFlag } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(HostComponent);
@@ -382,6 +378,66 @@ describe('MktgFrameworkViewComponent', () => {
     expect(query('mktg-framework-view-tab-sources')?.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('shows the agent’s real v2 report on the Sources tab as the Brand Kit does: the failed source in the agent’s words with its detail, then the Missing assets and Warnings cards saying nothing is missing and no warning', async () => {
+    host.asset.set({ ...ASSET, report: frameworkReportV2Fixture() });
+    host.state.set('ready');
+    await fixture.whenStable();
+    await tab('sources');
+    const failed = query('mktg-framework-view-sources-failed');
+    expect(failed?.querySelectorAll('li')).toHaveLength(1);
+    expect(failed?.textContent).toContain('https://aaif.io/press');
+    expect(failed?.textContent).toContain('This page does not exist on the site (the server answered 404).');
+    expect(query('mktg-framework-view-sources-failed-detail')?.textContent).toBe('HTTP 404');
+    expect(query('mktg-framework-view-sources-failed-empty')).toBeNull();
+    expect(query('mktg-report-findings-missing-item')).toBeNull();
+    expect(query('mktg-report-findings-missing-empty')?.textContent?.trim()).toBe('Nothing is missing.');
+    expect(query('mktg-report-findings-warnings-item')).toBeNull();
+    expect(query('mktg-report-findings-warnings-empty')?.textContent?.trim()).toBe('No warnings.');
+  });
+
+  it('shows what a redraft inherited apart from its own reads: version 1’s LFX record and metrics as read in version 1, the page version 1 could not read as not read in version 1', async () => {
+    host.asset.set({ ...ASSET, report: mktgRedraftReportFixture() });
+    host.state.set('ready');
+    await fixture.whenStable();
+    await tab('sources');
+    // The run re-read nothing: no list of its own, and no "Nothing was read." over the inherited rows.
+    expect(query('mktg-framework-view-sources-read')).toBeNull();
+    expect(query('mktg-framework-view-sources-read-empty')).toBeNull();
+    const read = Array.from(query('mktg-report-inherited-read')?.querySelectorAll('li') ?? []);
+    expect(read).toHaveLength(6);
+    expect(read.slice(-2).map((row) => Array.from(row.querySelectorAll('span > span')).map((line) => line.textContent))).toEqual([
+      ['LFX record: Agentic AI Foundation (agentic-ai-foundation)', 'Read in version 1'],
+      ['LFX standard metrics', 'Read in version 1'],
+    ]);
+    expect(query('mktg-framework-view-sources-failed-empty')).toBeNull();
+    const failed = query('mktg-report-inherited-failed');
+    expect(failed?.querySelectorAll('li')).toHaveLength(1);
+    expect(failed?.textContent).toContain('This page does not exist on the site (the server answered 404).');
+    expect(failed?.querySelector('[data-testid="mktg-report-inherited-marker"]')?.textContent).toBe('Could not be read in version 1');
+    // Nothing missing and no warning was inherited: those cards say so, as on a first draft.
+    expect(query('mktg-report-findings-missing-empty')?.textContent?.trim()).toBe('Nothing is missing.');
+    expect(query('mktg-report-findings-warnings-empty')?.textContent?.trim()).toBe('No warnings.');
+
+    // A redraft that read a page itself lists it first, as its own, and the inherited rows after it in the same card.
+    host.asset.set({ ...ASSET, report: { ...mktgRedraftReportFixture(), sources_read: ['https://aaif.io/blog'] } });
+    await fixture.whenStable();
+    const own = query('mktg-framework-view-sources-read');
+    expect(own?.querySelectorAll('li')).toHaveLength(1);
+    expect(own?.querySelector('[data-testid="mktg-report-inherited-marker"]')).toBeNull();
+    expect(own?.nextElementSibling?.querySelector('[data-testid="mktg-report-inherited-read"]')).not.toBeNull();
+  });
+
+  it('adds no findings card for a v1 report, whose failed sources list as before', async () => {
+    host.asset.set(ASSET);
+    host.state.set('ready');
+    await fixture.whenStable();
+    await tab('sources');
+    expect(query('mktg-framework-view-sources-failed')?.textContent).toContain('https://blog.example.org');
+    expect(query('mktg-framework-view-sources-failed-detail')).toBeNull();
+    expect(query('mktg-report-findings-missing')).toBeNull();
+    expect(query('mktg-report-findings-warnings')).toBeNull();
+  });
+
   it('says under an approved revision’s gaps that they were accepted at that approval and are still open', async () => {
     host.asset.set(ASSET);
     host.state.set('ready');
@@ -532,25 +588,14 @@ describe('MktgFrameworkViewComponent', () => {
     expect(query('mktg-framework-print')?.textContent).not.toContain('New draft only');
   });
 
-  it('hides Download PDF while its flag is off and gives Export to Google Slides the row’s solid style, restoring both when it turns on (#5302)', async () => {
+  it('offers Export to Google Slides outlined and Download PDF solid beside it with an approved current', async () => {
     host.asset.set(ASSET);
     host.state.set('ready');
     host.approvedAsset.set(ASSET);
     host.approvedVersion.set(1);
-    pdfFlag.set(false);
     await fixture.whenStable();
     const actions = query('mktg-framework-view-actions');
-    expect(query('mktg-framework-view-download-pdf')).toBeNull();
-    expect(Array.from(actions?.querySelectorAll('lfx-button') ?? [], (button) => button.textContent?.trim())).toEqual(['Export to Google Slides']);
-    expect(query('mktg-framework-view-export-slides')?.querySelector('button')?.classList.contains('p-button-outlined')).toBe(false);
-    // The print rendering is gated with the button: off, no print root is in the document and nothing of the book is built: no
-    // font stylesheet injected, the print service not prepared (nothing for a PDF no one can ask for).
-    expect(query('mktg-framework-view-print')).toBeNull();
-    expect(query('mktg-framework-print')).toBeNull();
-    expect(printer.ensureFontStylesheet).not.toHaveBeenCalled();
-    expect(printer.prepare).not.toHaveBeenCalled();
-    pdfFlag.set(true);
-    await fixture.whenStable();
+    // The print root is mounted with the button, and the print service prepared for it.
     expect(query('mktg-framework-view-print')).not.toBeNull();
     expect(printer.prepare).toHaveBeenCalledWith(null);
     expect(Array.from(actions?.querySelectorAll('lfx-button') ?? [], (button) => button.textContent?.trim())).toEqual([
