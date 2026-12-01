@@ -15,7 +15,7 @@ import {
   UrlTree,
 } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { HEALTH_METRICS_TABS, ORG_LENS_URL_ROOT, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
+import { DEFER_WRITER_GRANTS_ROUTE_DATA_KEY, HEALTH_METRICS_TABS, ORG_LENS_URL_ROOT, ORG_SEGMENT_PARAM } from '@lfx-one/shared/constants';
 import { Lens } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -491,5 +491,41 @@ describe('Org Lens Profile route in the all employee view', () => {
     expect(profile.canActivate).toHaveLength(2);
     expect(profile.canActivate![0]).toBe(orgRollUpSingleOrgPageGuard);
     expect(typeof profile.canActivate![1]).toBe('function');
+  });
+});
+
+// #6418 (epic #6417): the meeting join and meeting not-found pages never read writer grants, so their four top-level
+// routes (redesigned and legacy) defer WriterGrantsService's lookup. Any other route carrying the flag would keep its
+// lens set narrow until the next navigation, so pin that only these four do — lazily loaded child routes included.
+describe('Writer-grants deferral route flag', () => {
+  // Walks `children` and resolves every `loadChildren` route array, so a flag inside a lazy module is caught too.
+  async function flaggedRoutes(tree: Route[]): Promise<Route[]> {
+    const perRoute = await Promise.all(
+      tree.map(async (route) => {
+        const lazy = route.loadChildren ? await route.loadChildren() : undefined;
+        return [
+          ...(route.data?.[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY] === true ? [route] : []),
+          ...(route.children ? await flaggedRoutes(route.children) : []),
+          ...(Array.isArray(lazy) ? await flaggedRoutes(lazy) : []),
+        ];
+      })
+    );
+    return perRoute.flat();
+  }
+
+  it('flags exactly the four top-level meeting join and not-found routes', async () => {
+    const meetingPages = routes.filter((route) => route.path === 'meetings/not-found' || route.path === 'meetings/:id');
+
+    expect(meetingPages).toHaveLength(4);
+    expect(await flaggedRoutes(routes)).toEqual(meetingPages);
+  });
+
+  it('does not flag the in-shell meetings module or its lazy routes', async () => {
+    const shellMeetings = shellRoute.children!.find((route) => route.path === 'meetings' && !!route.loadChildren)!;
+    const meetingRoutes = await shellMeetings.loadChildren!();
+
+    expect(shellMeetings.data?.[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]).toBeUndefined();
+    expect(Array.isArray(meetingRoutes) && meetingRoutes.length).toBeTruthy();
+    expect(await flaggedRoutes(meetingRoutes as Route[])).toEqual([]);
   });
 });

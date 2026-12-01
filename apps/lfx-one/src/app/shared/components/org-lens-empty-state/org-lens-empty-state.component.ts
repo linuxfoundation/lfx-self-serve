@@ -10,8 +10,18 @@ import { OrgLensEmptyStateAction, OrgLensEmptyStateName, OrgLensEmptyStateValues
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
 
-/** States whose wording must never carry an addressed organization's name (spec 050 DR-002 / 053 DR-001). */
-const UNHELD_ORG_STATES: ReadonlySet<OrgLensEmptyStateName> = new Set(['no-access', 'wrong-organization', 'section-no-access', 'section-could-not-verify']);
+/**
+ * States whose wording must never carry an addressed organization's name, and the CDP
+ * `no-company` state, which names neither the id nor any company, and the CDP `section-staff-only` state.
+ */
+const UNHELD_ORG_STATES: ReadonlySet<OrgLensEmptyStateName> = new Set([
+  'no-access',
+  'wrong-organization',
+  'section-no-access',
+  'section-could-not-verify',
+  'no-company',
+  'section-staff-only',
+]);
 
 /**
  * Spec 053 — the one shared Org Lens empty state. Renders headline → reason → primary → secondary from
@@ -133,6 +143,7 @@ export class OrgLensEmptyStateComponent {
       noun: values.noun ?? 'records',
       period: values.period ?? 'this period',
       correlationId: values.correlationId ?? '—',
+      lastActive: values.lastActive?.trim() || 'unknown',
     };
     // One pass over the template, through a callback. Two properties matter and both are about values
     // that come from outside this component — an employer name is free text from a profile:
@@ -140,6 +151,9 @@ export class OrgLensEmptyStateComponent {
     //   or `$1` out of it ("Acme $& Partners");
     // - a single pass, so a token inside an inserted value is not itself replaced by a later pass
     //   ("Example {noun} Labs" would otherwise render as "Example records Labs").
-    return template.replace(/\{(orgName|employerName|noun|period|correlationId)\}/g, (match, token: string) => resolved[token] ?? match);
+    return template.replace(
+      /\{(orgName|employerName|noun|period|correlationId|lastActive)\}/g,
+      (match, token: string) => resolved[token] ?? match
+    );
   }
 }

@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { MENTORSHIP_NEW_TERM_ID_PREFIX } from '@lfx-one/shared/constants';
+import { MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING, MENTORSHIP_NEW_TERM_ID_PREFIX } from '@lfx-one/shared/constants';
 import { MentorshipProgramTerm, MentorshipTermFormDialogData } from '@lfx-one/shared/interfaces';
 import { parseMentorshipDateOnly, parseMentorshipMonthYear } from '@lfx-one/shared/utils';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -150,7 +150,7 @@ describe('EnrollTermDialogComponent', () => {
 
       fillSeptemberToDecember(year, `${year}-10-01`);
 
-      expect(warning()?.textContent).toContain('Applications will stay open after the term starts.');
+      expect(warning()?.textContent).toContain(MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING);
       component().onSubmit();
       expect(close).toHaveBeenCalledWith(expect.objectContaining({ applicationEndDate: `${year}-10-01` }));
     });

@@ -514,7 +514,11 @@ export class MeetingService {
   public updateMeeting(id: string, meeting: UpdateMeetingRequest): Observable<void> {
     return this.http.put<void>(`/api/meetings/${id}`, meeting).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(id)),
+      // Evict on error too, not just on success: a rejected write (e.g. the 409 LFXV2-3393's
+      // conflict banner reacts to) means the cached payload may already be stale regardless of why
+      // the write failed. Without this, reopening the composer within the cache's TTL right after a
+      // failed save -- exactly what Reload does -- served the pre-conflict payload straight back.
+      tap({ next: () => this.meetingDetailCache.delete(id), error: () => this.meetingDetailCache.delete(id) }),
       catchError((error) => {
         console.error(`Failed to update meeting ${id}:`, error);
         return throwError(() => error);
@@ -549,7 +553,8 @@ export class MeetingService {
   public updateOccurrence(meetingId: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Observable<void> {
     return this.http.put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}`, payload).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(meetingId))
+      // See updateMeeting's identical comment: evicts on error too, not just success.
+      tap({ next: () => this.meetingDetailCache.delete(meetingId), error: () => this.meetingDetailCache.delete(meetingId) })
     );
   }
 
