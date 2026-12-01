@@ -7462,9 +7462,9 @@ export const GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE =
  * seeded copy makes the Demand Gen image ad and the responsive display ad started creatives, which
  * campaign-service refuses without their required images, and each channel still creates with no
  * creative at all ({@link GOOGLE_CREATIVE_REQUIRED_NOTICE}), so each note gives both ways forward.
- * Search has no entry: its assets are never seeded (#5262), because campaign-service links them before
- * the ad groups and a refusal there leaves the campaign without its ads, so they are sent only when
- * the operator adds them.
+ * Search's entry names only its business name, the one Search asset seeded (#6483). Its images are
+ * never seeded (#5262), because campaign-service links them before the ad groups and a refusal there
+ * leaves the campaign without its ads, so they are sent only when the operator adds them.
  */
 export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
   'demand-gen':
@@ -7472,6 +7472,7 @@ export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
   'performance-max': GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE,
   display:
     'Headlines, the long headline, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add the required images below to create this ad, or clear the copy to create the campaign without one.',
+  search: 'The business name is filled in from the brief where it has one. Ad images and a business logo are left for you to add below.',
 } as const satisfies Partial<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>>;
 
 /**
@@ -7517,11 +7518,15 @@ export const GOOGLE_CHANNELS_SERVING_WITHOUT_CREATIVE = ['search'] as const;
  * it exists (`createSearchCampaignAssets`, `search_assets.go`), in one request that either links them
  * all or none of them, and BEFORE the ad groups: `CreateCampaign` returns on a refusal there before
  * `createAdGroupsAndAds` runs (`campaign.go`, v1.0.35), so a refused asset leaves the campaign with
- * no ad group, ad or keyword. The line says so, because nothing else at create time does, and it is
- * why the Implementation tab never seeds them: they are sent only when the operator adds them.
+ * no ad group, ad or keyword. The line says so, because nothing else at create time does. The
+ * Implementation tab seeds only the business name (#6483): campaign-service accepts it on its own and
+ * checks its 25-unit width before any request, and the seed is fitted to that width, so it cannot be
+ * refused for its width. Google can still refuse a name on its editorial rules, which is why the
+ * section keeps this line and the prefill notice says the name came from the brief. The images are
+ * sent only when the operator adds them.
  */
 export const GOOGLE_SEARCH_ASSETS_NOTICE =
-  'Optional. Ad images, a business logo and a business name are linked to the Search campaign after it is created and before its ads are added. If Google Ads refuses them, the campaign is left without its ads and keywords, and has to be finished in Google Ads or recreated, so none is filled in from the brief: they are sent only when you add them. Leave them empty and the campaign serves on its ads alone.';
+  'Optional. Ad images, a business logo and a business name are linked to the Search campaign after it is created and before its ads are added. If Google Ads refuses them, the campaign is left without its ads and keywords, and has to be finished in Google Ads or recreated. Leave them empty and the campaign serves on its ads alone.';
 
 /** The standing line on each Google creative section: the empty-shell warning, except on Search ({@link GOOGLE_SEARCH_ASSETS_NOTICE}). */
 export const GOOGLE_CREATIVE_SECTION_NOTICES = {

@@ -223,6 +223,7 @@ export * from './campaign-search-keywords.utils';
 export * from './campaign-google-brief-seed.utils';
 export * from './campaign-google-demographics.utils';
 export * from './campaign-google-search-ads.utils';
+export * from './campaign-google-slot-groups.utils';
 export * from './campaign-ad-copy.utils';
 export * from './campaign-google-creative.utils';
 export * from './campaign-google-demand-gen-video.utils';
