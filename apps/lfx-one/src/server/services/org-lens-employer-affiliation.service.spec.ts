@@ -536,4 +536,24 @@ describe('OrgLensEmployerAffiliationService', () => {
       vi.useRealTimers();
     }
   });
+
+  // Copilot (PR #4319): `withCache` awaits its Valkey read before the loader runs, so a budget frozen
+  // on the other side of that read can already be gone. The loader has to measure it again.
+  it('does not start the query when the cache read itself consumed the budget', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour')]);
+    // Stand in for a slow Valkey read: the wrapper burns the whole budget, then calls the fetcher.
+    withEmployerAffiliationCache.mockImplementationOnce(async (_matchKeys: readonly string[], fetcher: () => Promise<unknown>) => {
+      vi.setSystemTime(Date.now() + ORG_AFFILIATION_LOOKUP_TIMEOUT_MS + 1);
+      return fetcher();
+    });
+
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
+      await expect(service.getEmployerAffiliation(REQ, 'lfid')).rejects.toThrow(/before the warehouse read/);
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

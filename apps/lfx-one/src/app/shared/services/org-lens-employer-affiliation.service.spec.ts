@@ -18,6 +18,7 @@ interface Harness {
   service: OrgLensEmployerAffiliationService;
   loaded: WritableSignal<boolean>;
   isStaff: WritableSignal<boolean>;
+  isContractor: WritableSignal<boolean>;
   hasOrgSelectorAccess: WritableSignal<boolean>;
   get: Mock<(url: string) => Observable<OrgLensEmployerAffiliation>>;
   /** The in-flight request's subject, one per call. */
@@ -41,11 +42,21 @@ interface SetupOptions {
   memberEmployer?: boolean;
   /** False leaves the grants lookup unanswered. */
   grantsLoaded?: boolean;
+  /** An LF contractor, whose page rule 5 settles before any employer answer is read. */
+  contractor?: boolean;
 }
 
-function setup({ failing = false, staff = false, holdsOrg = false, grantsLoaded = true, memberEmployer = false }: SetupOptions = {}): Harness {
+function setup({
+  failing = false,
+  staff = false,
+  holdsOrg = false,
+  grantsLoaded = true,
+  memberEmployer = false,
+  contractor = false,
+}: SetupOptions = {}): Harness {
   const loaded = signal(grantsLoaded);
   const isStaff = signal(staff);
+  const isContractor = signal(contractor);
   const affiliatedToMember = signal(memberEmployer);
   const grantRefreshes: Subject<void>[] = [];
   const refreshGrants: Mock<(bypassCache?: boolean) => Observable<void>> = vi.fn(() => {
@@ -68,7 +79,7 @@ function setup({ failing = false, staff = false, holdsOrg = false, grantsLoaded 
   TestBed.configureTestingModule({
     providers: [
       { provide: HttpClient, useValue: { get } },
-      { provide: OrgRoleGrantsService, useValue: { loaded, isStaff, affiliatedToMember, refresh: refreshGrants } },
+      { provide: OrgRoleGrantsService, useValue: { loaded, isStaff, isContractor, affiliatedToMember, refresh: refreshGrants } },
       { provide: AccountContextService, useValue: { hasOrgSelectorAccess } },
       { provide: UserService, useValue: { workExperienceRevision } },
     ],
@@ -78,6 +89,7 @@ function setup({ failing = false, staff = false, holdsOrg = false, grantsLoaded 
     service: TestBed.inject(OrgLensEmployerAffiliationService),
     loaded,
     isStaff,
+    isContractor,
     hasOrgSelectorAccess,
     get,
     answers,
@@ -344,5 +356,25 @@ describe('OrgLensEmployerAffiliationService', () => {
     expect(h.service.lookupFailed()).toBe(true);
     expect(h.service.pending()).toBe(false);
     expect(h.service.affiliatedToNonMember()).toBe(false);
+  });
+
+  // Copilot (PR #4319): rule 5 settles a contractor's page on `contractorVerdict` before any employer
+  // answer is read, so asking would spend a CDP round trip and a warehouse scan on nothing — and
+  // Retry would spend them again. #4225's route excludes them for the same reason.
+  it('never asks for a contractor, whose page is settled before the answer would be read', () => {
+    const h = setup({ contractor: true });
+
+    expect(h.get).not.toHaveBeenCalled();
+    expect(h.service.pending()).toBe(false);
+  });
+
+  it('asks once a caller stops being reported as a contractor', () => {
+    const h = setup({ contractor: true });
+    expect(h.get).not.toHaveBeenCalled();
+
+    h.isContractor.set(false);
+    TestBed.tick();
+
+    expect(h.get).toHaveBeenCalledTimes(1);
   });
 });

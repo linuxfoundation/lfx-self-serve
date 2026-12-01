@@ -51,10 +51,16 @@ export class OrgLensEmployerAffiliationService {
 
   /**
    * The caller is in the population this question is about: the grants lookup has answered, they are
-   * not staff, and they hold no organization. Anything else leaves the probe idle and silent.
+   * not staff, they hold no organization, and they are not an LF contractor. Anything else leaves the
+   * probe idle and silent.
+   *
+   * Contractors are excluded for the same reason `OrgAffiliationService.getRoleGrantAffiliation` excludes
+   * them: rule 5 settles their page on `contractorVerdict` before any employer answer is read, so asking
+   * would spend a CDP round trip and a warehouse scan on a verdict nothing renders — and Retry would
+   * spend them again.
    */
   private readonly inPopulation: Signal<boolean> = computed(
-    () => this.roleGrants.loaded() && !this.roleGrants.isStaff() && !this.accountContext.hasOrgSelectorAccess()
+    () => this.roleGrants.loaded() && !this.roleGrants.isStaff() && !this.roleGrants.isContractor() && !this.accountContext.hasOrgSelectorAccess()
   );
 
   /**

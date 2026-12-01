@@ -138,8 +138,8 @@ export class OrgLensEmployerAffiliationService {
     const matchKeys = [...new Set(keys.filter(Boolean))].slice(0, MAX_CURRENT_EMPLOYERS);
     // CDP has answered; what remains of the budget is what the warehouse may have. A query started
     // after expiry would run, and hold a pooled connection, for a request that has already failed.
-    const remainingBudgetMs = ORG_AFFILIATION_LOOKUP_TIMEOUT_MS - (Date.now() - startedAt);
-    if (remainingBudgetMs <= 0) {
+    const deadlineAt = startedAt + ORG_AFFILIATION_LOOKUP_TIMEOUT_MS;
+    if (deadlineAt - Date.now() <= 0) {
       throw new MicroserviceError(
         `Employer affiliation lookup exceeded ${ORG_AFFILIATION_LOOKUP_TIMEOUT_MS}ms budget before the warehouse read`,
         504,
@@ -147,7 +147,7 @@ export class OrgLensEmployerAffiliationService {
         { operation: 'get_employer_affiliation', service: 'org_lens_employer_affiliation_service' }
       );
     }
-    const rows = matchKeys.length > 0 ? await this.fetchEmployerMembershipRows(matchKeys, remainingBudgetMs) : [];
+    const rows = matchKeys.length > 0 ? await this.fetchEmployerMembershipRows(matchKeys, deadlineAt) : [];
     // Accounts per key, not merely "something matched": two different companies can reduce onto one
     // key, and a negative stated over that conflation is a negative about whichever of them the
     // reducer happened to collapse.
@@ -269,7 +269,7 @@ export class OrgLensEmployerAffiliationService {
    * through `getOrgLensAccountContextByCdevOrgId`, so the two routes to rule 6/7 cannot disagree about
    * what "member" means. The view is membership-grain, so one account can return several rows.
    */
-  private async fetchEmployerMembershipRows(matchKeys: string[], budgetMs: number): Promise<OrgLensEmployerMembershipWarehouseRow[]> {
+  private async fetchEmployerMembershipRows(matchKeys: string[], deadlineAt: number): Promise<OrgLensEmployerMembershipWarehouseRow[]> {
     const schema = resolveLfxOnePlatinumSchema();
     const placeholders = matchKeys.map(() => '?').join(', ');
     const query = `
@@ -289,6 +289,19 @@ export class OrgLensEmployerAffiliationService {
     return withEmployerAffiliationCache<OrgLensEmployerMembershipWarehouseRow[]>(
       matchKeys,
       async () => {
+        // Recomputed here, not before the cache wrapper: `withCache` awaits its Valkey read first, and
+        // a budget measured on the other side of that read is already stale by the time this runs. A
+        // slow cache read can consume what was left, and a query started on the strength of the old
+        // number would run for a request the deadline has already rejected.
+        const budgetMs = deadlineAt - Date.now();
+        if (budgetMs <= 0) {
+          throw new MicroserviceError(
+            `Employer affiliation lookup exceeded ${ORG_AFFILIATION_LOOKUP_TIMEOUT_MS}ms budget before the warehouse read`,
+            504,
+            'EMPLOYER_AFFILIATION_LOOKUP_TIMEOUT',
+            { operation: 'get_employer_affiliation', service: 'org_lens_employer_affiliation_service' }
+          );
+        }
         // `timeout` cancels the statement, so an over-running query stops costing the shared pool
         // rather than running on for a caller who has already been told the lookup failed.
         //
