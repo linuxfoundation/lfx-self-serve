@@ -149,6 +149,22 @@
           <lfx-meeting-composer-attendees-bar [form]="formService.form()" [attr.inert]="formService.submitting() ? '' : null" />
         }
 
+        <!-- LFXV2-3393: this meeting was saved by someone else while the modal was open. The form stays
+             exactly as the organizer left it until they choose Reload -- never discarded silently. -->
+        @if (formService.saveConflict()) {
+          <div
+            class="flex flex-wrap items-center justify-between gap-[12px] border-t border-red-200 bg-red-50 px-[max(40px,calc((100%-760px)/2))] py-[10px] max-[972px]:px-[24px] max-[640px]:px-[20px]"
+            data-testid="meeting-composer-save-conflict">
+            <span class="text-[13px] text-red-700">
+              This meeting was changed by someone else while you were editing it. Reload to see the latest version, then make your change
+              again. Your current edits will be lost.
+            </span>
+            <lfx-ui-button variant="danger-tertiary" size="small" data-testid="meeting-composer-save-conflict-reload" (click)="formService.reloadAfterConflict()">
+              Reload
+            </lfx-ui-button>
+          </div>
+        }
+
         <!-- Side padding keeps the buttons on the 760px content column. -->
         <div
           class="flex flex-wrap items-center justify-between gap-[12px] border-t border-gray-200 bg-white px-[max(40px,calc((100%-760px)/2))] py-[14px] max-[972px]:px-[24px] max-[640px]:px-[20px] max-[640px]:py-[12px]"

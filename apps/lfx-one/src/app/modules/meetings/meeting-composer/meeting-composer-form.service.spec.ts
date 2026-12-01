@@ -2531,6 +2531,23 @@ describe('MeetingComposerFormService — single-occurrence edit', () => {
     expect(service.submitting()).toBe(false);
   });
 
+  // LFXV2-3393: upstream rejects the occurrence write with 409 once the token it read at open no
+  // longer matches (someone else saved this meeting first). The organizer's edits must stay on
+  // screen rather than a toast they could mistake for "try Save again" -- that would just 409 again.
+  it('raises saveConflict instead of a toast when the occurrence save gets a 409', () => {
+    const service = openOccurrence(SECOND.occurrence_id);
+    service.setDuration(45);
+    updateOccurrence.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    const emissions: (Meeting | null)[] = [];
+    service.submit().subscribe((meeting) => emissions.push(meeting));
+
+    expect(service.saveConflict()).toBe(true);
+    expect(emissions).toEqual([]);
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Error' }));
+    expect(service.submitting()).toBe(false);
+  });
+
   it('refuses to clear an agenda the occurrence already has', () => {
     const service = openOccurrence(SECOND.occurrence_id);
 
@@ -2910,5 +2927,112 @@ describe('MeetingComposerFormService — save payload on an untouched Start date
     // Must reflect 3:00 PM in the NEW zone (America/Lima, UTC-5 year-round), not the stale 2025
     // origin reinterpreted under it.
     expect(new Date(payload.start_time).toISOString()).toBe(new Date('2026-11-11T20:00:00Z').toISOString());
+  });
+});
+
+/**
+ * Covers LFXV2-3393: upstream now rejects a meeting save with 409 once another write has landed since
+ * this open read the meeting (PCC-1672/PCC-1676). The composer must surface that as something the
+ * organizer can act on -- not a toast worded like a transient failure, which would read as "try Save
+ * again" and just 409 a second time -- and must never discard their edits to get there.
+ */
+describe('MeetingComposerFormService — save conflict', () => {
+  let service: MeetingComposerFormService;
+  let updateMeeting: ReturnType<typeof vi.fn>;
+  let messageAdd: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    updateMeeting = vi.fn();
+    messageAdd = vi.fn();
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: { createMeeting: vi.fn(), updateMeeting } },
+      ],
+    });
+
+    service = TestBed.inject(MeetingComposerFormService);
+  });
+
+  it('raises saveConflict instead of a toast when an edit save gets a 409', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    const emissions: (Meeting | null)[] = [];
+    service.submit().subscribe((meeting) => emissions.push(meeting));
+
+    expect(service.saveConflict()).toBe(true);
+    expect(emissions).toEqual([]);
+    expect(messageAdd).not.toHaveBeenCalled();
+    expect(service.submitting()).toBe(false);
+  });
+
+  it('still shows the generic error toast for a non-409 edit failure', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
+  });
+
+  it('does not treat a 409 on create as a save conflict', () => {
+    const createMeeting = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: { createMeeting, updateMeeting } },
+      ],
+    });
+    service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+
+    service.submit().subscribe();
+
+    // A 409 on create means the meeting already exists, not a version conflict reloading could fix.
+    expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to create meeting. Please try again.' }));
+  });
+
+  it('clears saveConflict on the next open', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    service.submit().subscribe();
+    expect(service.saveConflict()).toBe(true);
+
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    expect(service.saveConflict()).toBe(false);
+  });
+
+  it('reloadAfterConflict reloads the page', () => {
+    const originalLocation = Object.getOwnPropertyDescriptor(window, 'location');
+    const reload = vi.fn();
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, reload } });
+
+    try {
+      service.reloadAfterConflict();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalLocation) {
+        Object.defineProperty(window, 'location', originalLocation);
+      }
+    }
   });
 });

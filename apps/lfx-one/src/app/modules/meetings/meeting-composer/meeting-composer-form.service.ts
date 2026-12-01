@@ -195,6 +195,16 @@ export class MeetingComposerFormService {
   );
   public readonly submitting = signal<boolean>(false);
 
+  /**
+   * Set when a save is rejected with 409: upstream now conditions a meeting write on the version read at
+   * the start of the request (PCC-1672/PCC-1676), so a second edit landing first means this one is stale.
+   * @description A host renders this as a dismissible prompt offering Reload, not a toast -- the form stays
+   * on screen exactly as the organizer left it (LFXV2-3393: "don't drop the user's input silently") until
+   * they choose to reload, which {@link reloadAfterConflict} does via a full page reload rather than a
+   * partial re-fetch, so it goes through the same load path every other open of this composer does.
+   */
+  public readonly saveConflict = signal<boolean>(false);
+
   public readonly attachments = signal<MeetingAttachment[]>([]);
   public readonly pendingAttachmentDeletions = signal<string[]>([]);
 
@@ -463,6 +473,7 @@ export class MeetingComposerFormService {
     this.ownerManualEntry.set(false);
     this.contextProjectUid.set(context.projectUid ?? null);
     this.submitting.set(false);
+    this.saveConflict.set(false);
     this.loading.set(false);
     this.form.set(this.createMeetingFormGroup());
     this.revision.set(0);
@@ -763,6 +774,16 @@ export class MeetingComposerFormService {
   }
 
   /**
+   * Reloads the page after a {@link saveConflict}, discarding the organizer's edits on their explicit choice.
+   * @description A full reload rather than a partial re-fetch: it goes through this page's own normal load
+   * path (participants, committees, parsed recurrence, attachments all included) instead of a hand-maintained
+   * re-fetch that could drift from what that path reconstructs.
+   */
+  public reloadAfterConflict(): void {
+    window.location.reload();
+  }
+
+  /**
    * Re-runs the opening group-context lookup after a failure.
    * @description The only way out of {@link committeeContextFailed}, which is otherwise terminal for the
    * open: the composer was opened from a group, and nothing else in either surface fetches it.
@@ -911,9 +932,19 @@ export class MeetingComposerFormService {
       }),
       catchError((error: unknown) => {
         console.error('Error saving meeting:', error);
+        const isStale = generation !== this.generation;
+
+        // Only a same-open edit conflict gets the reload prompt: a stale save is for a meeting the
+        // organizer has already moved on from (reloading would discard the *new* one they're on now,
+        // not recover the old one), and a 409 on create means something else entirely (the meeting
+        // already exists), not a version conflict this composer can resolve by reloading.
+        if (!isStale && wasEditMode && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         // A stale failure still gets reported, but worded so the user doesn't read it as their current
         // draft failing and hit Save again — that would duplicate the meeting.
-        const isStale = generation !== this.generation;
         const pastVerb = wasEditMode ? 'updated' : 'created';
         const verb = wasEditMode ? 'update' : 'create';
         this.messageService.add({
@@ -1745,6 +1776,13 @@ export class MeetingComposerFormService {
       catchError((error: unknown) => {
         console.error('Error saving meeting occurrence:', error);
         const isStale = generation !== this.generation;
+
+        // Same reasoning as submit()'s catchError: only a same-open conflict gets the reload prompt.
+        if (!isStale && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         this.messageService.add({
           severity: 'error',
           summary: 'Error',

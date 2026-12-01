@@ -77,6 +77,31 @@
           </ng-template>
         </lfx-message>
       }
+
+      <!-- LFXV2-3393: this meeting was saved by someone else while the drawer was open. The form stays
+           exactly as the organizer left it until they choose Reload -- never discarded silently. -->
+      @if (formService.saveConflict()) {
+        <lfx-message
+          severity="error"
+          size="small"
+          icon="fa-light fa-triangle-exclamation"
+          styleClass="mt-2 w-fit max-w-full"
+          data-testid="meeting-composer-save-conflict">
+          <ng-template #content>
+            <span class="text-xs">
+              This meeting was changed by someone else while you were editing it. Reload to see the latest version, then make your change
+              again. Your current edits will be lost. ·
+              <button
+                type="button"
+                class="font-medium underline hover:no-underline"
+                data-testid="meeting-composer-save-conflict-reload"
+                (click)="formService.reloadAfterConflict()">
+                Reload
+              </button>
+            </span>
+          </ng-template>
+        </lfx-message>
+      }
     </div>
   </ng-template>
 
