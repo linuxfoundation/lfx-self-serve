@@ -5,7 +5,7 @@
 // Framework-free so the branching is unit-testable without an Angular harness. The menu
 // factories map these to PrimeNG MenuItems; they do not re-derive the rules.
 
-import { ORG_EASYCLA_PATH, ORG_LENS_URL_ROOT } from '../constants';
+import { ORG_EASYCLA_PAGE_SEGMENT, ORG_EASYCLA_PATH, ORG_LENS_URL_ROOT } from '../constants';
 import type { AccountClaRowActions, MyClaAgreement } from '../interfaces/cla.interface';
 import { isOrgAccountIdSegment } from './org-lens-url.utils';
 
@@ -43,7 +43,7 @@ export function companyLensClaPath(agreement: Pick<MyClaAgreement, 'companySfid'
   if (!company || !isOrgAccountIdSegment(company) || !claGroupId) {
     return ORG_EASYCLA_PATH;
   }
-  return `/${ORG_LENS_URL_ROOT}/${company}/easycla/${encodeURIComponent(claGroupId)}`;
+  return `/${ORG_LENS_URL_ROOT}/${company}/${ORG_EASYCLA_PAGE_SEGMENT}/${encodeURIComponent(claGroupId)}`;
 }
 
 /**

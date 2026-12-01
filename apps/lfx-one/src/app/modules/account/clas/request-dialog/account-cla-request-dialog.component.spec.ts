@@ -38,7 +38,7 @@ describe('AccountClaRequestDialogComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
-        provideRouter([]),
+        provideRouter([{ path: '**', children: [] }]),
         { provide: DIALOG_DATA, useValue: { agreement, mode } },
         { provide: DynamicDialogRef, useValue: { close } },
         { provide: DynamicDialogConfig, useValue: { data: legacy } },
