@@ -642,6 +642,30 @@ describe('ObjectStoreService', () => {
     });
   });
 
+  describe('deleteProfilePicture', () => {
+    it("deletes the user's stable, sanitized avatar key", async () => {
+      sendMock.mockResolvedValueOnce({});
+
+      await service.deleteProfilePicture(buildReq(), '  Some.User@Example.com  ');
+
+      expect(sendMock).toHaveBeenCalledOnce();
+      expect(sendMock.mock.calls[0][0]).toBeInstanceOf(DeleteObjectCommand);
+      expect(sendMock.mock.calls[0][0].input).toEqual({ Bucket: 'avatars-bucket', Key: 'avatars/some.user@example.com' });
+    });
+
+    it('treats a missing object as already deleted', async () => {
+      sendMock.mockRejectedValueOnce(Object.assign(new Error('Missing'), { name: 'NoSuchKey', $metadata: { httpStatusCode: 404 } }));
+
+      await expect(service.deleteProfilePicture(buildReq(), 'user1')).resolves.toBeUndefined();
+    });
+
+    it('throws a denied delete', async () => {
+      sendMock.mockRejectedValueOnce(Object.assign(new Error('Denied'), { name: 'AccessDenied', $metadata: { httpStatusCode: 403 } }));
+
+      await expect(service.deleteProfilePicture(buildReq(), 'user1')).rejects.toThrow('Denied');
+    });
+  });
+
   describe('uploadProfilePicture', () => {
     it('uploads with a stable, sanitized (unencoded) key and the correct object metadata', async () => {
       sendMock.mockResolvedValueOnce({}).mockResolvedValueOnce({});

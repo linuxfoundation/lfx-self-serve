@@ -505,7 +505,6 @@ export const PERSONAL_INFORMATION_COPY = {
     'A complete profile helps community members identify and connect with you, enables event organizers to plan in-person meetups, and ensures you receive contributor recognition.',
   photoHint: 'PNG, JPEG, or WEBP. Max 2MB.',
   companyHelp: 'Companies in this list come from your work history. Add one there to choose a new company. A company you saved before may still appear.',
-  emailSubtitle: 'The address we send notifications, meeting invites and account messages to. You can choose any verified email on your account.',
   phoneHint: 'Optional. Only used for urgent event notifications and swag delivery.',
   tshirtSubtitle: 'We use it to send you swag, like the t-shirts given to speakers, maintainers and event attendees.',
   saved: 'Personal information updated',

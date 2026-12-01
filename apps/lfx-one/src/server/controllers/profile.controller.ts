@@ -539,6 +539,81 @@ export class ProfileController {
   }
 
   /**
+   * DELETE /api/profile/picture - Remove the profile picture: saves an empty user_metadata.picture, which LFX reads as "no photo"
+   * (initials, not the sign-in picture), then deletes the uploaded object. A failed delete is logged, not returned: the photo is
+   * already gone from LFX, and the object only backs the public profile's guessed avatar URL.
+   */
+  public async deleteProfilePicture(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'delete_profile_picture');
+
+    try {
+      const username = await getUsernameFromAuth(req);
+      if (!username) {
+        return next(
+          ServiceValidationError.forField('user_id', 'User authentication required', {
+            operation: 'delete_profile_picture',
+            service: 'profile_controller',
+            path: req.path,
+          })
+        );
+      }
+
+      // Determine which token to use for the auth-service — same selection as updateUserMetadata.
+      const issuerBaseUrl = process.env['M2M_AUTH_ISSUER_BASE_URL'] || '';
+      const isAuthelia = issuerBaseUrl.includes('auth.k8s.orb.local');
+      const isProfileAuthConfigured = this.profileAuthService.isProfileAuthConfigured();
+
+      let token: string;
+
+      if (!isAuthelia && isProfileAuthConfigured) {
+        const mgmtToken = this.profileAuthService.getManagementToken(req);
+        if (!mgmtToken) {
+          logger.warning(req, 'delete_profile_picture', 'Management token required but not present in session', { username });
+
+          res.status(403).json({
+            error: 'management_token_required',
+            message: 'Profile authorization required',
+            authorize_url: `/api/profile/auth/start?returnTo=${encodeURIComponent(this.accountPageReturnTo(req, ACCOUNT_PERSONAL_INFORMATION_PATH, ProfileController.profileDefaultReturnTo))}`,
+          });
+          return;
+        }
+        token = mgmtToken;
+      } else {
+        if (!issuerBaseUrl) {
+          return next(
+            new MicroserviceError('M2M_AUTH_ISSUER_BASE_URL is not configured; cannot generate an auth-service token', 500, 'M2M_ISSUER_NOT_CONFIGURED', {
+              operation: 'delete_profile_picture',
+              service: 'profile_controller',
+              path: req.path,
+            })
+          );
+        }
+        const authServiceAudience = new URL('api/v2/', issuerBaseUrl).toString();
+        token = await generateM2MToken(req, { audience: authServiceAudience });
+      }
+
+      const response = await this.userService.updateUserMetadata(req, { token, username, user_metadata: { picture: '' } });
+      if (!response.success) {
+        return next(this.mapUserMetadataUpdateError(response, username, 'delete_profile_picture', req.path));
+      }
+
+      try {
+        await this.objectStoreService.deleteProfilePicture(req, username);
+      } catch (error) {
+        logger.warning(req, 'delete_profile_picture', 'Cleared the picture but could not delete the uploaded object', {
+          username,
+          err: error,
+        });
+      }
+
+      logger.success(req, 'delete_profile_picture', startTime, { username });
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/profile/emails - Get current user's email management data from auth-service via NATS
    */
   public async getUserEmails(req: Request, res: Response, next: NextFunction): Promise<void> {

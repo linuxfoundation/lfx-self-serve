@@ -193,3 +193,60 @@ describe('AccountProfileService.uploadAvatar', () => {
     expect(uploadProfilePicture).not.toHaveBeenCalled();
   });
 });
+
+describe('AccountProfileService.removeAvatar', () => {
+  function setup(remove: () => unknown, impersonating = false) {
+    const show = vi.fn();
+    const apply = vi.fn();
+    const deleteProfilePicture = vi.fn(remove);
+    TestBed.configureTestingModule({
+      providers: [
+        AccountProfileService,
+        { provide: UserService, useValue: { getCurrentUserProfile: () => of(PROFILE), impersonating: signal(impersonating), deleteProfilePicture } },
+        { provide: ProfileSaveSyncService, useValue: { apply } },
+        { provide: UiToastService, useValue: { show } },
+      ],
+    });
+    return { service: TestBed.inject(AccountProfileService), show, apply, deleteProfilePicture };
+  }
+
+  it('removes the photo at once and says so', () => {
+    const { service, show, apply } = setup(() => of(undefined));
+
+    service.removeAvatar(vi.fn());
+
+    expect(apply).toHaveBeenCalledWith({ picture: '' }, undefined);
+    expect(service.savedFields()).toEqual({ picture: '' });
+    expect(service.avatarRemoving()).toBe(false);
+    expect(show).toHaveBeenCalledWith({ variant: 'dark', message: AVATAR_UPLOAD_COPY.removed });
+  });
+
+  it('hands a removal that needs authorization to the page, with the URL to leave for', () => {
+    const authorize = vi.fn();
+    const { service, show } = setup(() =>
+      throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'management_token_required', authorize_url: '/api/profile/auth/start' } }))
+    );
+
+    service.removeAvatar(authorize);
+
+    expect(authorize).toHaveBeenCalledWith('/api/profile/auth/start');
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed removal', () => {
+    const { service, show } = setup(() => throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    service.removeAvatar(vi.fn());
+
+    expect(show).toHaveBeenCalledWith({ variant: 'error', message: AVATAR_UPLOAD_COPY.removeFailed });
+    expect(service.savedFields()).toEqual({});
+  });
+
+  it('removes nothing while impersonating', () => {
+    const { service, deleteProfilePicture } = setup(() => of(undefined), true);
+
+    service.removeAvatar(vi.fn());
+
+    expect(deleteProfilePicture).not.toHaveBeenCalled();
+  });
+});
