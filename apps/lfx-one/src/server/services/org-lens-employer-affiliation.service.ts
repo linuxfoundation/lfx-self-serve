@@ -130,8 +130,15 @@ export class OrgLensEmployerAffiliationService {
       }
     }
     // A member anywhere in the set settles it: the state exists for someone with no LF-member
-    // employer at all, and a day job plus a foundation role is one person, not two answers.
-    const member = rows.find((row) => row.IS_MEMBER === true) ?? null;
+    // employer at all, and a day job plus a foundation role is one person, not two answers. But the
+    // member row has to come from a key that matched exactly one account, the same discipline the
+    // negative is held to. A conflated key is not evidence in either direction: "Acme" over a member
+    // "Acme Ltd" and a non-member "Acme GmbH" says one of two different companies holds a membership,
+    // not that the caller's employer does. Reading that as `member` sends them to `affiliated-no-grant`
+    // — "ask an admin, likely your OSPO" — about a company that may not be theirs and may have no lens
+    // for anyone to administer. #4225's id route answers the same question without name ambiguity and
+    // is read first, so withholding here defers to it rather than stranding a real member employee.
+    const member = rows.find((row) => row.IS_MEMBER === true && accountsByKey.get(employerMatchKey(row.ACCOUNT_NAME))?.size === 1) ?? null;
     // "Non-member" may only be stated once every current employer has actually been checked, against
     // exactly one account the model has a verdict for. A name with no queryable key was never asked
     // about, one past the `IN` cap
@@ -168,7 +175,11 @@ export class OrgLensEmployerAffiliationService {
     return { employerName, membership };
   }
 
-  /** `member` wins over everything; `non-member` needs every current employer checked against exactly one account dbt has a verdict for. */
+  /**
+   * `member` wins over everything else, but only when it came from a key that matched exactly one
+   * account — the same rule `non-member` is held to, which additionally needs every current employer
+   * checked against an account dbt has a verdict for. A conflated key yields no verdict either way.
+   */
   private static classifyMembership(hasMemberEmployer: boolean, everyEmployerChecked: boolean): OrgLensEmployerMembership {
     if (hasMemberEmployer) {
       return 'member';

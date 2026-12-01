@@ -203,12 +203,28 @@ describe('OrgLensEmployerAffiliationService', () => {
     });
   });
 
-  // Ambiguity only withholds the negative. A member anywhere in the set still settles it: the state
-  // exists for someone with no LF-member employer at all.
-  it('still reports a member when an ambiguous key matches one member account', async () => {
+  // Ambiguity withholds the positive too. One of two different companies holding a membership is not
+  // evidence that the caller's employer does, and reading it as `member` would route them to
+  // "ask an admin, likely your OSPO" about a company that may not be theirs.
+  it('withholds the member verdict when the key that carries it matched several accounts', async () => {
     getWorkExperiencesForKnownUser.mockResolvedValue([experience('Acme')]);
     execute.mockResolvedValue(
       rows({ ACCOUNT_ID: 'acc-ltd', ACCOUNT_NAME: 'Acme Ltd', IS_MEMBER: true }, { ACCOUNT_ID: 'acc-gmbh', ACCOUNT_NAME: 'Acme GmbH', IS_MEMBER: false })
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'unresolved' });
+  });
+
+  // The discipline is per key, not per answer: one employer's conflation does not discard another
+  // employer's clean match.
+  it('still reports a member when a second employer matched one account cleanly', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Acme'), experience('Vendor Corp')]);
+    execute.mockResolvedValue(
+      rows(
+        { ACCOUNT_ID: 'acc-ltd', ACCOUNT_NAME: 'Acme Ltd', IS_MEMBER: false },
+        { ACCOUNT_ID: 'acc-gmbh', ACCOUNT_NAME: 'Acme GmbH', IS_MEMBER: false },
+        { ACCOUNT_ID: 'acc-vc', ACCOUNT_NAME: 'Vendor Corp', IS_MEMBER: true }
+      )
     );
 
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
