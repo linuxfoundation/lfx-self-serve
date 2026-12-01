@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
@@ -12,7 +12,7 @@ import { WorkExperienceCreateUpdateBody, WorkExperienceEntry, WorkExperienceForm
 import { monthYearToIsoDate } from '@lfx-one/shared/utils';
 import { MenuItem, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { map, Observable, startWith, Subject, switchMap, take } from 'rxjs';
+import { map, Observable, startWith, Subject, switchMap, take, tap } from 'rxjs';
 
 import { UserService } from '../../../shared/services/user.service';
 import { WorkExperienceDeleteDialogComponent } from '../components/work-experience-delete-dialog/work-experience-delete-dialog.component';
@@ -36,6 +36,8 @@ export class ProfileWorkExperienceComponent {
   public readonly workExperienceChanged = output<void>();
 
   public readonly refreshTrigger$ = new Subject<void>();
+  /** False until the first list arrives, which the empty list it starts with can't tell apart from no work history. */
+  public readonly loaded = signal(false);
   public readonly apiWorkExperience: Signal<WorkExperienceEntry[]> = this.initApiWorkExperience();
 
   public readonly workExperience: Signal<WorkExperienceEntry[]> = computed(() => this.apiWorkExperience());
@@ -196,7 +198,8 @@ export class ProfileWorkExperienceComponent {
     return toSignal(
       this.refreshTrigger$.pipe(
         startWith(undefined),
-        switchMap(() => this.userService.getWorkExperiences())
+        switchMap(() => this.userService.getWorkExperiences()),
+        tap(() => this.loaded.set(true))
       ),
       { initialValue: [] }
     );

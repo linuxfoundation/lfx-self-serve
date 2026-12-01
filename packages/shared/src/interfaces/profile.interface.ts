@@ -184,9 +184,6 @@ export interface EmailOption {
   value: string | null;
 }
 
-/**
- * Dialog data for add/edit work experience form
- */
 /** What the work experience form closes with: the entered values, with the company's resolved id once it has one. */
 export interface WorkExperienceFormResult {
   organization: string;
@@ -200,6 +197,9 @@ export interface WorkExperienceFormResult {
   currentlyWorkHere: boolean;
 }
 
+/**
+ * Dialog data for add/edit work experience form
+ */
 export interface WorkExperienceFormDialogData {
   mode: 'add' | 'edit';
   experience?: WorkExperience;

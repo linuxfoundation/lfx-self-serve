@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, viewChild } from '@angular/core';
+import { Component } from '@angular/core';
 import { AccountCardComponent } from '@components/account-card/account-card.component';
 import { ACCOUNT_WORK_HISTORY_COPY } from '@lfx-one/shared/constants';
 
@@ -18,16 +18,5 @@ import { AccountWorkHistoryComponent } from './account-work-history.component';
   templateUrl: './account-work-history-page.component.html',
 })
 export class AccountWorkHistoryPageComponent {
-  private readonly workHistory = viewChild(AccountWorkHistoryComponent);
-  private readonly affiliations = viewChild(ProfileAffiliationsComponent);
-
   protected readonly copy = ACCOUNT_WORK_HISTORY_COPY;
-
-  protected onAddWorkExperience(): void {
-    this.workHistory()?.onAdd();
-  }
-
-  protected onWorkExperienceChanged(): void {
-    this.affiliations()?.refreshWorkExperience();
-  }
 }

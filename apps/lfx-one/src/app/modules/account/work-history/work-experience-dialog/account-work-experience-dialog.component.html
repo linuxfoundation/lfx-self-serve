@@ -11,7 +11,7 @@
   <form class="flex flex-col gap-[16px]" [formGroup]="form" (ngSubmit)="$event.preventDefault()" data-testid="account-work-experience-form">
     <!-- The company search keeps its behaviour (search, or create a company with its website); only its field is restyled. -->
     <div class="flex flex-col gap-[8px]" data-autofocus>
-      <span class="label-13 font-medium text-ui-neutral-900" id="account-work-experience-company-label">{{ copy.companyLabel }}</span>
+      <label class="label-13 font-medium text-ui-neutral-900" for="account-work-experience-company">{{ copy.companyLabel }}</label>
       <lfx-organization-search
         class="[&_.p-autocomplete-input]:!h-[32px] [&_.p-autocomplete-input]:!rounded-[8px] [&_.p-autocomplete-input]:!text-[14px] [&_.p-inputtext]:!h-[32px] [&_.p-inputtext]:!rounded-[8px] [&_.p-inputtext]:!text-[14px]"
         [form]="form"
@@ -20,11 +20,17 @@
         idControl="organizationId"
         [placeholder]="copy.companyPlaceholder"
         [domainRequired]="true"
-        describedBy="account-work-experience-company-label"
+        inputId="account-work-experience-company"
+        [describedBy]="resolveError() ? 'account-work-experience-company-error' : undefined"
+        [invalid]="resolveError()"
         dataTestId="account-work-experience-company"
         (onOrganizationResolved)="onOrganizationResolved($event)" />
       @if (resolveError()) {
-        <p class="m-0 text-[12px] leading-[16px] text-ui-danger-700" role="alert" data-testid="account-work-experience-company-error">
+        <p
+          id="account-work-experience-company-error"
+          class="m-0 text-[12px] leading-[16px] text-ui-danger-700"
+          role="alert"
+          data-testid="account-work-experience-company-error">
           @if (!form.controls.domain.value) {
             Select a company from the search results, or choose "I want to create" and provide a website.
           } @else {

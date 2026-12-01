@@ -3,37 +3,54 @@
 
 <!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
 <lfx-account-card [heading]="copy.heading" testId="account-work-history">
-  @if (!isEmpty()) {
-    <lfx-ui-button
+  @if (loaded() && !isEmpty()) {
+    <!-- A disabled button drops its tooltip, so the reason it's off sits on a focusable wrapper. -->
+    <span
       accountCardActions
-      variant="tertiary-accent"
-      size="small"
-      icon="fa-light fa-plus"
-      [disabled]="impersonating()"
+      class="inline-flex"
+      [attr.tabindex]="impersonating() ? 0 : null"
       [lfxUiTooltip]="impersonating() ? copy.impersonating : ''"
-      (click)="onAdd()"
-      data-testid="account-work-history-add">
-      {{ copy.addButton }}
-    </lfx-ui-button>
+      data-testid="account-work-history-add-wrapper">
+      <lfx-ui-button
+        variant="tertiary-accent"
+        size="small"
+        icon="fa-light fa-plus"
+        [disabled]="impersonating()"
+        (click)="onAdd()"
+        data-testid="account-work-history-add">
+        {{ copy.addButton }}
+      </lfx-ui-button>
+    </span>
   }
 
-  @if (isEmpty()) {
+  @if (!loaded()) {
+    <div class="flex flex-col gap-[12px]" aria-hidden="true" data-testid="account-work-history-loading">
+      @for (row of [1, 2, 3]; track row) {
+        <lfx-ui-skeleton width="100%" height="40px" />
+      }
+    </div>
+  } @else if (isEmpty()) {
     <lfx-ui-empty-state
       size="small"
       icon="fa-light fa-briefcase"
       [heading]="copy.emptyTitle"
       [description]="copy.emptyText"
       data-testid="account-work-history-empty">
-      <lfx-ui-button
+      <span
         empty-state-action
-        variant="secondary-accent"
-        icon="fa-light fa-plus"
-        [disabled]="impersonating()"
+        class="inline-flex"
+        [attr.tabindex]="impersonating() ? 0 : null"
         [lfxUiTooltip]="impersonating() ? copy.impersonating : ''"
-        (click)="onAdd()"
-        data-testid="account-work-history-empty-add">
-        {{ copy.addButton }}
-      </lfx-ui-button>
+        data-testid="account-work-history-empty-add-wrapper">
+        <lfx-ui-button
+          variant="secondary-accent"
+          icon="fa-light fa-plus"
+          [disabled]="impersonating()"
+          (click)="onAdd()"
+          data-testid="account-work-history-empty-add">
+          {{ copy.addButton }}
+        </lfx-ui-button>
+      </span>
     </lfx-ui-empty-state>
   } @else {
     <lfx-ui-note variant="info" size="small" fill data-testid="account-work-history-note">{{ copy.note }}</lfx-ui-note>

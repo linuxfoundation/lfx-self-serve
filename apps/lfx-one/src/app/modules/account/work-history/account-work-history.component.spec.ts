@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { PLATFORM_ID, signal } from '@angular/core';
+import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ACCOUNT_WORK_HISTORY_COPY, LFX_ONE_WORK_EXPERIENCE_SOURCE } from '@lfx-one/shared/constants';
@@ -10,6 +10,7 @@ import { WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -30,13 +31,17 @@ const ENTRIES = [
   { id: 'indie', organization: 'Independent', jobTitle: '', startDate: 'Jan 2019', endDate: 'Feb 2020', source: LFX_ONE_WORK_EXPERIENCE_SOURCE },
 ] as unknown as WorkExperienceEntry[];
 
+/** State-only: no template, so these tests cost no render. Providers are not inherited, so the card's own is repeated. */
+@Component({ selector: 'lfx-test-account-work-history', template: '', providers: [DialogService] })
+class StateWorkHistoryComponent extends AccountWorkHistoryComponent {}
+
 describe('AccountWorkHistoryComponent', () => {
-  function setup(entries: WorkExperienceEntry[] = ENTRIES, impersonating = false) {
+  function setup(entries: WorkExperienceEntry[] | Subject<WorkExperienceEntry[]> = ENTRIES, impersonating = false) {
     const closed = new Subject<unknown>();
     const open = vi.fn(() => ({ closed, close: vi.fn() }));
     const userService = {
       impersonating: signal(impersonating),
-      getWorkExperiences: vi.fn(() => of(entries)),
+      getWorkExperiences: vi.fn(() => (Array.isArray(entries) ? of(entries) : entries)),
       createWorkExperience: vi.fn(() => of({ success: true })),
       updateWorkExperience: vi.fn(() => of({ success: true })),
       deleteWorkExperience: vi.fn(() => of({ success: true })),
@@ -73,6 +78,21 @@ describe('AccountWorkHistoryComponent', () => {
     expect(query('account-work-history-add')).not.toBeNull();
   });
 
+  it('shows a placeholder, not the empty state, until the list arrives', async () => {
+    const list = new Subject<WorkExperienceEntry[]>();
+    setup(list);
+    const { fixture, query } = await render();
+
+    expect(query('account-work-history-loading')).not.toBeNull();
+    expect(query('account-work-history-empty')).toBeNull();
+    expect(query('account-work-history-add')).toBeNull();
+
+    list.next(ENTRIES);
+    fixture.detectChanges();
+    expect(query('account-work-history-loading')).toBeNull();
+    expect(query('account-work-history-table')).not.toBeNull();
+  });
+
   it('shows the empty state with its own Add work experience, and no header button', async () => {
     setup([]);
     const { query } = await render();
@@ -92,9 +112,9 @@ describe('AccountWorkHistoryComponent', () => {
 
   it('adds through its own dialog, with the entered dates as the saved body', async () => {
     const { open, closed, userService } = setup();
-    const { fixture } = await render();
+    const card = TestBed.createComponent(StateWorkHistoryComponent).componentInstance;
 
-    fixture.componentInstance.onAdd();
+    card.onAdd();
     expect(open).toHaveBeenCalledWith(AccountWorkExperienceDialogComponent, expect.objectContaining({ closeOnBackdropClick: false }), expect.anything());
     closed.next({
       organization: 'Acme Motors',
@@ -113,14 +133,14 @@ describe('AccountWorkHistoryComponent', () => {
 
   it('asks in its own dialog before a delete, and deletes only on yes', async () => {
     const { open, closed, userService } = setup();
-    const { fixture } = await render();
+    const card = TestBed.createComponent(StateWorkHistoryComponent).componentInstance;
 
-    fixture.componentInstance.onDelete(ENTRIES[0]);
+    card.onDelete(ENTRIES[0]);
     expect(open).toHaveBeenCalledWith(AccountDeleteWorkExperienceDialogComponent, expect.objectContaining({ data: ENTRIES[0], role: 'alertdialog' }));
     closed.next(false);
     expect(userService.deleteWorkExperience).not.toHaveBeenCalled();
 
-    fixture.componentInstance.onDelete(ENTRIES[0]);
+    card.onDelete(ENTRIES[0]);
     closed.next(true);
     expect(userService.deleteWorkExperience).toHaveBeenCalledWith('old');
   });

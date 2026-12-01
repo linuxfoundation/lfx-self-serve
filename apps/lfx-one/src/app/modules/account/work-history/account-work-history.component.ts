@@ -11,6 +11,7 @@ import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
+import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTableCellDirective } from '@shared/uikit/table/table-cell.directive';
 import { UiTableComponent } from '@shared/uikit/table/table.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
@@ -36,6 +37,7 @@ import { AccountWorkExperienceDialogComponent } from './work-experience-dialog/a
     UiMenuComponent,
     UiMenuItemComponent,
     UiNoteComponent,
+    UiSkeletonComponent,
     UiTableComponent,
     UiTableCellDirective,
     UiTooltipDirective,

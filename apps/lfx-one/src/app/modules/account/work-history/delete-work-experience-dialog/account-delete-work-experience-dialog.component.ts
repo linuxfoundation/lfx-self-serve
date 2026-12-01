@@ -18,4 +18,6 @@ export class AccountDeleteWorkExperienceDialogComponent {
   protected readonly dialogRef = inject<DialogRef<boolean>>(DialogRef);
   protected readonly entry = inject<WorkExperienceEntry>(DIALOG_DATA);
   protected readonly copy = ACCOUNT_WORK_HISTORY_COPY;
+  /** The job title and dates, for the title of the line that may be cut short. */
+  protected readonly detailLine = [this.entry.jobTitle, `${this.entry.startDate} – ${this.entry.endDate || 'Present'}`].filter(Boolean).join(' · ');
 }
