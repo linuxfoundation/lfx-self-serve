@@ -27,14 +27,18 @@
             @if (eventSummaryTitle()) {
               <span class="text-sm text-gray-900" data-testid="campaigns-audience-event-summary-title">{{ eventSummaryTitle() }}</span>
             }
-            <a
-              [href]="eventUrlValue()"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="break-all text-xs text-blue-600 hover:underline"
-              data-testid="campaigns-audience-event-summary-url"
-              >{{ eventUrlValue() }}</a
-            >
+            @if (eventHref()) {
+              <a
+                [href]="eventHref()"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="break-all text-xs text-blue-600 hover:underline"
+                data-testid="campaigns-audience-event-summary-url"
+                >{{ eventUrlValue() }}</a
+              >
+            } @else {
+              <span class="break-all text-xs text-gray-600" data-testid="campaigns-audience-event-summary-text">{{ eventUrlValue() }}</span>
+            }
           </div>
           <button
             type="button"
@@ -47,6 +51,11 @@
         </div>
       } @else if (active()) {
         <!-- Only once the tab is shown: it stays mounted while hidden, and the list is not needed until then. -->
+        <!--
+          (unavailable) and (unmatched) are deliberately not bound here. The Plan tab uses them to
+          switch to its URL field; this tab's URL field is always shown under the picker, and the
+          picker shows its own "could not be loaded" line, so there is nothing to switch.
+        -->
         <lfx-campaign-event-picker
           [projectSlug]="projectSlug()"
           [selectedUrl]="eventUrlValue()"
@@ -64,7 +73,7 @@
             placeholder="https://events.linuxfoundation.org/..."
             class="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-50"
             data-testid="campaigns-audience-event-url" />
-          @if (eventUrlValue().trim() !== '') {
+          @if (canUseTypedEvent()) {
             <button
               type="button"
               (click)="onUseTypedEvent()"

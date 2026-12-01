@@ -304,6 +304,17 @@ export class AudienceBuilderTabComponent {
   private readonly upcomingEvents: Signal<readonly CampaignUpcomingEvent[]> = this.initUpcomingEvents();
   protected readonly showEventSummary = computed(() => this.eventSettled() && this.eventUrlValue().trim() !== '');
   /**
+   * Whether the typed page can be kept as the event: an http(s) address. Anything else is not a
+   * page that can be read, and must never reach the summary line's link.
+   */
+  protected readonly canUseTypedEvent = computed(() => campaignEventPageKey(this.eventUrlValue()) !== '');
+  /**
+   * The summary line's link target: the page when it is an http(s) address, else empty and the
+   * line shows the text without a link. The scheme is checked here rather than left to Angular's
+   * sanitizer, since the value can be typed by the operator.
+   */
+  protected readonly eventHref = computed(() => (this.canUseTypedEvent() ? this.eventUrlValue().trim() : ''));
+  /**
    * What the summary line calls the event: the picked event's name, dates and place; else the
    * brief's own name and dates while the page is still the brief's; else what discovery read.
    * Empty when nothing names it, and the line then shows the page address alone.
@@ -2141,9 +2152,9 @@ export class AudienceBuilderTabComponent {
     this.eventSettled.set(false);
   }
 
-  /** Keep the page typed into the field as the event. */
+  /** Keep the page typed into the field as the event, when it is an http(s) address. */
   protected onUseTypedEvent(): void {
-    if (this.eventUrlValue().trim() !== '') {
+    if (this.canUseTypedEvent()) {
       this.eventSettled.set(true);
     }
   }
@@ -3326,7 +3337,13 @@ export class AudienceBuilderTabComponent {
     // (GDPR, global opt-out) are not event-scoped and resolve without a name; only the
     // brand-scoped probes need one, and the service already returns the standard rows
     // regardless.
-    this.loadSuppression(event?.brandShort ?? '', event?.eventName ?? '');
+    //
+    // A discovery that joined a draft did not reset the run, so the draft's rows are already
+    // seeded and a plain load would leave the rows this event adds (its brand opt-out, its
+    // event rows) unticked. Treated as a rescope instead: the operator's ticks stay and only the
+    // added rows are pre-ticked. After a reset nothing is seeded and every row is pre-ticked.
+    const previousKeys = this.suppressionSeeded() ? new Set(this.loadedSuppressionKeys) : null;
+    this.loadSuppression(event?.brandShort ?? '', event?.eventName ?? '', previousKeys);
 
     // Reuse (send history, existing masters) IS event-scoped: both search by event name,
     // so without one there is nothing to ask for.

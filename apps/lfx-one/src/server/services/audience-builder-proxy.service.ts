@@ -362,14 +362,6 @@ function toDescriptionStatus(value: string | undefined): AudienceListDescription
   return (AUDIENCE_LIST_DESCRIPTION_STATUSES as readonly string[]).includes(value ?? '') ? (value as AudienceListDescriptionStatus) : 'unreadable';
 }
 
-/**
- * A HubSpot link from upstream, kept only when it is an absolute `http(s)` URL.
- *
- * Every `hubspot_url` ends up in an `[href]`, and Angular's sanitizer is the only other thing
- * standing between a `javascript:` value and a click. Checking the scheme once here, where the
- * wire value enters the app, means no template has to remember to. An unusable value becomes
- * `''` so the templates' existing `@if (hubspotUrl)` guards drop the link rather than render it.
- */
 /** One row of upstream's upcoming-events listing. */
 interface WireUpcomingEvent {
   id?: string;
@@ -387,6 +379,14 @@ function isoDay(value: string | undefined | null): string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
 }
 
+/**
+ * A HubSpot link from upstream, kept only when it is an absolute `http(s)` URL.
+ *
+ * Every `hubspot_url` ends up in an `[href]`, and Angular's sanitizer is the only other thing
+ * standing between a `javascript:` value and a click. Checking the scheme once here, where the
+ * wire value enters the app, means no template has to remember to. An unusable value becomes
+ * `''` so the templates' existing `@if (hubspotUrl)` guards drop the link rather than render it.
+ */
 function httpHref(value: string | undefined | null): string {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();

@@ -310,7 +310,7 @@
                   (picked)="onEventPicked($event)"
                   (unavailable)="onEventListUnavailable()"
                   (unmatched)="onEventUnmatched()" />
-                @if (eventUrlValue().trim() !== '') {
+                @if (hasEventUrl()) {
                   <p class="break-all text-xs text-gray-500" data-testid="planning-event-picker-url">Event page: {{ eventUrlValue() }}</p>
                 }
                 <p class="text-xs text-gray-500">
@@ -338,6 +338,13 @@
                   @if (offersEventPicker()) {
                     @if (eventListUnavailable()) {
                       <span data-testid="planning-event-list-unavailable">The list of upcoming events could not be loaded, so paste the page's address.</span>
+                      <button
+                        type="button"
+                        (click)="retryEventList()"
+                        class="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                        data-testid="planning-event-list-retry">
+                        Try again
+                      </button>
                     } @else {
                       <button
                         type="button"

@@ -152,6 +152,40 @@ describe('PlanningTabComponent event picker', () => {
     expect(host().querySelector('[data-testid="planning-event-pick"]'), 'a list that cannot be loaded is still offered').toBeNull();
   });
 
+  it('offers the events again on Try again, once the list can be read', async () => {
+    getUpcomingEvents.mockReturnValue(throwError(() => new Error('503')));
+    await render();
+    expect(internals().showEventPicker(), 'fixture precondition').toBe(false);
+
+    getUpcomingEvents.mockReturnValue(of({ events: [JAPAN], stale: false }));
+    click('planning-event-list-retry');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(internals().showEventPicker()).toBe(true);
+    expect(host().querySelector('[data-testid="planning-event-picker"]')).not.toBeNull();
+    expect(host().querySelector('[data-testid="planning-event-list-unavailable"]')).toBeNull();
+  });
+
+  it('starts the next brief on the picker again after a failed list or a switch to the URL field', async () => {
+    getUpcomingEvents.mockReturnValue(throwError(() => new Error('503')));
+    await render();
+    expect(internals().showEventPicker(), 'fixture precondition').toBe(false);
+
+    getUpcomingEvents.mockReturnValue(of({ events: [JAPAN], stale: false }));
+    fixture.componentInstance.reset();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(internals().showEventPicker(), 'a failed list outlived the brief it failed for').toBe(true);
+
+    click('planning-event-enter-url');
+    expect(internals().eventEntry(), 'fixture precondition').toBe('url');
+    fixture.componentInstance.reset();
+    fixture.detectChanges();
+    expect(internals().eventEntry(), 'a switch to the URL field carried into the next brief').toBe('pick');
+  });
+
   it('offers no picker on a program that is not events, a survey or a newsletter', async () => {
     await render({ program: { ...eventsProgram, id: 'education' } });
     expect(internals().showEventPicker()).toBe(false);

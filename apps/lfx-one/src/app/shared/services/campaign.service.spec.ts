@@ -65,6 +65,38 @@ describe('CampaignService', () => {
     reqs.forEach((req) => req.flush({ accountId: '', forms: [] }));
   });
 
+  describe('upcoming events', () => {
+    const url = '/api/campaigns/audience-builder/events';
+
+    it('shares one read between callers, including one that asks after it has answered', () => {
+      const seen: number[] = [];
+      service.getUpcomingEvents('tlf').subscribe((result) => seen.push(result.events.length));
+      service.getUpcomingEvents('other-project').subscribe((result) => seen.push(result.events.length));
+
+      const req = http.expectOne((r) => r.url === url);
+      expect(req.request.params.get('project')).toBe('tlf');
+      req.flush({ events: [], stale: false });
+
+      service.getUpcomingEvents('tlf').subscribe((result) => seen.push(result.events.length));
+      http.expectNone((r) => r.url === url);
+      expect(seen).toEqual([0, 0, 0]);
+    });
+
+    it('does not keep a failed read, so the next caller tries again', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      let failed = false;
+      service.getUpcomingEvents('tlf').subscribe({ error: () => (failed = true) });
+      http.expectOne((r) => r.url === url).flush('down', { status: 503, statusText: 'Service Unavailable' });
+      expect(failed).toBe(true);
+
+      let stale: boolean | null = null;
+      service.getUpcomingEvents('tlf').subscribe((result) => (stale = result.stale));
+      http.expectOne((r) => r.url === url).flush({ events: [], stale: true });
+      expect(stale).toBe(true);
+      consoleError.mockRestore();
+    });
+  });
+
   describe('newsletter caches', () => {
     afterEach(() => vi.useRealTimers());
 

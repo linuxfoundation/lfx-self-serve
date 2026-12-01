@@ -323,13 +323,6 @@ export class PlanningTabComponent implements OnInit {
   );
 
   /**
-   * The URL card's wording. On survey the field is not a page to scrape but the link the call to
-   * action opens, so the event copy would describe work this surface does not do.
-   *
-   * Overridden here rather than in `programTypeConfig`, which describes the PROGRAM (events vs
-   * education) and is orthogonal to the delivery surface.
-   */
-  /**
    * How the event page is given on an events campaign: picked from the upcoming events (the
    * default) or typed. Typing stays available for an event that is not listed: a past edition, a
    * community event, a page that is not live yet.
@@ -342,6 +335,13 @@ export class PlanningTabComponent implements OnInit {
   protected readonly showEventPicker = computed(() => this.offersEventPicker() && !this.eventListUnavailable() && this.eventEntry() === 'pick');
   /** The project the picker's request is made under. */
   protected readonly eventPickerProject = computed(() => this.projectContextService.activeContext()?.slug ?? '');
+  /**
+   * The URL card's wording. On survey the field is not a page to scrape but the link the call to
+   * action opens, so the event copy would describe work this surface does not do.
+   *
+   * Overridden here rather than in `programTypeConfig`, which describes the PROGRAM (events vs
+   * education) and is orthogonal to the delivery surface.
+   */
   protected readonly urlCardLabel = computed(() => (this.isSurvey() ? 'Link being promoted' : this.programTypeConfig().urlLabel));
   protected readonly urlCardPlaceholder = computed(() => (this.isSurvey() ? 'https://...' : this.programTypeConfig().urlPlaceholder));
   protected readonly urlCardHelp = computed(() =>
@@ -391,9 +391,6 @@ export class PlanningTabComponent implements OnInit {
   });
 
   // === Forms ===
-  /** Set once the user picks an entry mode themselves; see `onEventUnmatched`. */
-  private eventEntryChosen = false;
-
   protected readonly briefForm = this.fb.nonNullable.group({
     url: ['', [Validators.required]],
     // The SURVEY surface's source document. Not `Validators.required`: the control exists on every
@@ -410,11 +407,16 @@ export class PlanningTabComponent implements OnInit {
     totalBudget: [''],
     driveFolderUrl: [''],
   });
-  /** The pages the suggestions panel reads, as typed. Its own form: it is not part of the brief. */
   /** The url control as a signal, for the event picker: the template must not read the control's value directly under zoneless change detection. */
   protected readonly eventUrlValue = toSignal(this.briefForm.controls.url.valueChanges, { initialValue: this.briefForm.controls.url.value });
+  /** Whether the url control holds anything, so the picker can show the page it stands for. */
+  protected readonly hasEventUrl = computed(() => this.eventUrlValue().trim() !== '');
 
+  /** The pages the suggestions panel reads, as typed. Its own form: it is not part of the brief. */
   protected readonly suggestionsForm = this.fb.nonNullable.group({ sources: [''] });
+
+  /** Set once the user picks an entry mode themselves; see `onEventUnmatched`. */
+  private eventEntryChosen = false;
 
   // === WritableSignals ===
   protected readonly step = signal<PlanningStep>('input');
@@ -1515,6 +1517,13 @@ export class PlanningTabComponent implements OnInit {
     // Brief with the old event's copy (LFX-Campaigns-Email-QA-Report B5). The url stays -- see the
     // restore-offer note below for why blanking it would strand that offer.
     this.briefForm.patchValue({ targetAudience: '', valueProp: '' });
+    // How the event is entered starts over with the brief. Left as they were, one failed read of
+    // the events list hid the picker for as long as the planner stayed mounted, and a switch to
+    // the URL field made for one brief carried into the next. The url stays, so a page that is
+    // not a listed event still lands in the URL field once the list has loaded.
+    this.eventListUnavailable.set(false);
+    this.eventEntry.set('pick');
+    this.eventEntryChosen = false;
     // The restore offer is deliberately NOT cleared here, unlike everything above it.
     //
     // Cancel and New Brief discard the GENERATED brief. They say nothing about the STORED one,
@@ -1675,6 +1684,15 @@ export class PlanningTabComponent implements OnInit {
   protected setEventEntry(mode: CampaignEventEntryMode): void {
     this.eventEntryChosen = true;
     this.eventEntry.set(mode);
+  }
+
+  /**
+   * Offer the upcoming events again after the list could not be loaded. Showing the picker again
+   * makes it read the list afresh (a failed read is not kept), and it reports back if that fails too.
+   */
+  protected retryEventList(): void {
+    this.eventListUnavailable.set(false);
+    this.setEventEntry('pick');
   }
 
   protected onUrlInput(): void {
@@ -3697,6 +3715,14 @@ export class PlanningTabComponent implements OnInit {
  * its own `|| '—'` for presentation; the unguarded card interpolations now render blank instead of
  * "undefined", which is the honest rendering of a field the scrape could not find.
  */
+function normalizeEventDetails(data: unknown): CampaignEventDetails {
+  // The coercion itself now lives in `@lfx-one/shared`: the BFF needs the identical conversion
+  // when it reads a PERSISTED brief, and two hand-written copies of it is how one of them silently
+  // stopped carrying `heroImageUrl` and `sponsors`. This wrapper stays so the reasoning above sits
+  // next to the SSE call sites that depend on it.
+  return coerceCampaignEventDetails(data);
+}
+
 /** Whether value is an absolute http(s) address. */
 function isHttpUrl(value: string): boolean {
   try {
@@ -3705,12 +3731,4 @@ function isHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-function normalizeEventDetails(data: unknown): CampaignEventDetails {
-  // The coercion itself now lives in `@lfx-one/shared`: the BFF needs the identical conversion
-  // when it reads a PERSISTED brief, and two hand-written copies of it is how one of them silently
-  // stopped carrying `heroImageUrl` and `sponsors`. This wrapper stays so the reasoning above sits
-  // next to the SSE call sites that depend on it.
-  return coerceCampaignEventDetails(data);
 }

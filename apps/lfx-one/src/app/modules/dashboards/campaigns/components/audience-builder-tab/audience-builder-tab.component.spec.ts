@@ -341,6 +341,18 @@ describe('AudienceBuilderTabComponent', () => {
       expect(summary()?.textContent).toContain('https://events.example.org/typed-summit/');
     });
 
+    it('does not keep a typed value that is not an http(s) page, and never links to one', async () => {
+      await render();
+
+      typeEventUrl('javascript:alert(1)');
+      expect(host().querySelector('[data-testid="campaigns-audience-event-use"]'), 'a non-http value was offered as the event page').toBeNull();
+      (fixture.componentInstance as unknown as { onUseTypedEvent(): void }).onUseTypedEvent();
+      fixture.detectChanges();
+
+      expect(summary(), 'a non-http value was settled as the event').toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-audience-event-summary-url"]')).toBeNull();
+    });
+
     it('reopens the choice on Change without clearing the page', async () => {
       await render({ initialEventUrl: 'https://events.example.org/synthetic-summit' });
 
@@ -3541,6 +3553,36 @@ describe('AudienceBuilderTabComponent', () => {
         expect(host().querySelector('[data-testid="campaigns-audience-start-over-discover"]'), 'opening the tab asked to start over').toBeNull();
         expect(host().querySelector('[data-testid="campaigns-audience-discovered-steps"]')?.classList.contains('hidden')).toBe(false);
         expect(host().querySelector('[data-testid="campaigns-audience-remove-401"]'), "the draft's work was wiped by the mode switch").not.toBeNull();
+      });
+
+      it('pre-ticks the exclusions the event adds when its lists join the draft', async () => {
+        await draftWith([optIn('401', 'lf_newsletter_opt_in', 4000)]);
+        const gdpr: AudienceSuppressionList = {
+          key: 'lf_events_gdpr',
+          label: 'LF Events GDPR',
+          listId: '201',
+          name: 'LF Events - GDPR Suppression',
+          size: 5000,
+          category: 'standard',
+          hubspotUrl: '',
+        };
+        const brandOptOut: AudienceSuppressionList = {
+          key: 'brand_opt_out',
+          label: 'SYN opt-out',
+          listId: '205',
+          name: 'SYN - Opt-out',
+          size: 40,
+          category: 'brand',
+          hubspotUrl: '',
+        };
+        getAudienceSuppressionLists.mockReturnValue(of([gdpr, brandOptOut]));
+        const toggle = (key: string): HTMLInputElement | null =>
+          host().querySelector<HTMLInputElement>(`[data-testid="audience-suppression-grid-toggle-${key}"]`);
+
+        click('campaigns-audience-mode-reuse');
+
+        expect(toggle('brand_opt_out'), 'fixture precondition: the joined event brought its brand row').not.toBeNull();
+        expect(toggle('brand_opt_out')?.checked, 'a row the event added was left unticked').toBe(true);
       });
 
       it('offers Try again when the opt-in lookup fails, and looks the lists up again', async () => {

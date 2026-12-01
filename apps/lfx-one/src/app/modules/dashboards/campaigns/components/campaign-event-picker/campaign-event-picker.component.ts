@@ -1,14 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, Signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { CampaignUpcomingEvent, CampaignUpcomingEventOption, CampaignUpcomingEventsState } from '@lfx-one/shared/interfaces';
 import { campaignUpcomingEventLabel, findCampaignUpcomingEvent } from '@lfx-one/shared/utils';
 import { CampaignService } from '@shared/services/campaign.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
-import { catchError, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, distinctUntilChanged, filter, map, of, startWith, switchMap } from 'rxjs';
 
 /**
  * Picks one of the Linux Foundation's upcoming events by name, so nobody has to find and paste an
@@ -46,18 +46,30 @@ export class CampaignEventPickerComponent {
   protected readonly selected: Signal<CampaignUpcomingEvent | null> = computed(() => findCampaignUpcomingEvent(this.state().events, this.selectedUrl()));
   protected readonly selectedValue: Signal<string | null> = computed(() => this.selected()?.url ?? null);
 
+  /** True when the list cannot be offered: it failed to load, or loaded empty. */
+  private readonly listUnavailable: Signal<boolean> = computed(() => {
+    const state = this.state();
+    return state.status === 'failed' || (state.status === 'loaded' && state.events.length === 0);
+  });
+  /** The page in use when the list loaded and it is not one of the listed events; else empty. */
+  private readonly unmatchedUrl: Signal<string> = computed(() => {
+    const url = this.selectedUrl().trim();
+    return this.state().status === 'loaded' && !this.listUnavailable() && url !== '' && this.selected() === null ? url : '';
+  });
+
   public constructor() {
-    effect(() => {
-      const state = this.state();
-      if (state.status === 'failed' || (state.status === 'loaded' && state.events.length === 0)) {
-        this.unavailable.emit();
-        return;
-      }
-      const url = this.selectedUrl().trim();
-      if (state.status === 'loaded' && url !== '' && this.selected() === null) {
-        this.unmatched.emit(url);
-      }
-    });
+    toObservable(this.listUnavailable)
+      .pipe(
+        filter((unavailable) => unavailable),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.unavailable.emit());
+    toObservable(this.unmatchedUrl)
+      .pipe(
+        filter((url) => url !== ''),
+        takeUntilDestroyed()
+      )
+      .subscribe((url) => this.unmatched.emit(url));
   }
 
   protected onValueChange(value: string | null): void {
