@@ -3,8 +3,8 @@ title: Votes FAQ
 description: Frequently asked questions about creating, voting on, and managing votes in LFX Self Serve.
 audience: [all]
 product_area: Votes
-tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel]
-last_updated: 2026-11-23
+tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel, email]
+last_updated: 2026-12-01
 intercom_collection: Votes
 ---
 
@@ -15,6 +15,12 @@ Users who can manage votes for the project, foundation, or group, typically the 
 ## Who can vote?
 
 The person who creates the vote picks **Eligible Participants** from the vote's group: **Voting Reps Only**, **Voting Reps and Alternates**, or **All Members of the Group**. You can vote only if you are in that set. If you think you should be, contact your project administrator.
+
+## I can't find my voting email. Who sends it?
+
+Vote invitations, reminders, personal ballot links and cancellation notices come from **voting@lfx.linuxfoundation.org**. Search your inbox for that address, and check your spam, junk or promotions folder. To make sure future vote emails reach you, add the address to your contacts or your email allowlist.
+
+You don't need the email to vote. Go to **Me → Votes** to see every vote you're invited to, and select **Vote** on an active vote. If a vote you expected isn't listed, see **Why can't I see a vote I should be able to vote in?** below. If you need a personal ballot link, ask the person managing the vote to send a reminder.
 
 ## Can I change my vote after submitting?
 
