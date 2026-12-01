@@ -147,9 +147,8 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
     }
   });
 
-  test('current agreement shows renewal terms; past agreements are collapsed until expanded', async ({ page }) => {
-    const currentMeta = page.locator('[data-testid^="membership-detail-docs-agreement-meta-ma-"]').first();
-    await expect(currentMeta).toContainText('Auto-renews annually');
+  test('current agreement hides renewal terms; past agreements are collapsed until expanded', async ({ page }) => {
+    await expect(page.getByText('Auto-renews annually')).toHaveCount(0);
 
     const toggle = page.getByTestId('membership-detail-docs-past-toggle');
     if ((await toggle.count()) === 0) {

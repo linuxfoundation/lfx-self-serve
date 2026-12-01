@@ -58,12 +58,12 @@
                       Current
                     </span>
                   </div>
-                  <span class="text-sm text-gray-600" [attr.data-testid]="'membership-detail-docs-agreement-meta-' + current.id">
-                    Auto-renews annually
-                    @if (originallySignedLabel(); as originallySigned) {
-                      · Originally signed {{ originallySigned }}
-                    }
-                  </span>
+                  <!-- INFO: renewal terms ("Auto-renews annually") are hidden until the server supplies a per-membership renewal flag. -->
+                  @if (originallySignedLabel(); as originallySigned) {
+                    <span class="text-sm text-gray-600" [attr.data-testid]="'membership-detail-docs-agreement-meta-' + current.id">
+                      Originally signed {{ originallySigned }}
+                    </span>
+                  }
                 </div>
                 <div class="flex items-center gap-2">
                   <!-- Wrap the button in a span so the tooltip remains reachable when [disabled] suppresses pointer events on the button itself. -->
