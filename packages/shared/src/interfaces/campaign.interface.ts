@@ -8627,6 +8627,16 @@ export interface CampaignServiceHubSpotCampaigns {
   capped: boolean;
 }
 
+/**
+ * The UTM lookup's HubSpot searches (#6505): the event's own search, whose answer decides what was
+ * found and whether Create is offered, and the campaigns a broad search found that name the event,
+ * offered as extra choices only.
+ */
+export interface CampaignServiceHubSpotEventSearch {
+  payload: CampaignServiceHubSpotCampaigns;
+  related: CampaignServiceHubSpotCampaign[];
+}
+
 export interface HubSpotUtmLookupResult {
   found: boolean;
   hs_utm: string | null;

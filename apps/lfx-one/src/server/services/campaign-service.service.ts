@@ -52,6 +52,7 @@ import { encodePathSegment } from '../helpers/url-validation';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import {
   emailLinkDestinations,
@@ -118,6 +119,7 @@ import type {
   CampaignServiceCreativeAssetPlan,
   CampaignServiceHubSpotCampaign,
   CampaignServiceHubSpotCampaigns,
+  CampaignServiceHubSpotEventSearch,
   CampaignServiceHubSpotEmailMonitor,
   CampaignServiceKeywordActionInput,
   CampaignServiceKeywordActions,
@@ -3696,6 +3698,31 @@ export class CampaignServiceClient {
       'GET',
       { q: query }
     );
+  }
+
+  /**
+   * The event's own HubSpot campaign search, and the campaigns a broad search finds that name the
+   * event word by word (#6505). HubSpot needs every query word in the name, so "Kubecon Cloudnativecon
+   * Europe" never returns `KubeCon-EU-2027`, the way LF names its campaigns.
+   *
+   * The two run together. The event search's answer is returned as it came and still decides what
+   * was found, whether the search was complete and whether Create is offered; the related campaigns
+   * are only extra choices (`withRelatedMatches`). The event search's failure is this call's, while a
+   * failed broad search leaves no related campaigns.
+   */
+  public async searchHubSpotCampaignsForEvent(req: Request, projectSlug: string, eventName: string): Promise<CampaignServiceHubSpotEventSearch> {
+    const term = hubspotEventSearchTerm(eventName);
+    const broadSearch =
+      term === null
+        ? Promise.resolve(null)
+        : this.searchHubSpotCampaigns(req, projectSlug, term).catch((error: unknown) => {
+            logger.warning(req, 'hubspot_utm_lookup', 'Broad HubSpot campaign search failed; no related campaigns are offered', { err: error });
+            return null;
+          });
+    const payload = await this.searchHubSpotCampaigns(req, projectSlug, eventName);
+    const broad = await broadSearch;
+    if (!Array.isArray(payload?.campaigns) || !Array.isArray(broad?.campaigns)) return { payload, related: [] };
+    return { payload, related: relatedEventCampaigns(payload.campaigns, broad.campaigns, eventName) };
   }
 
   /**

@@ -9,6 +9,7 @@ import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeD
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
+import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
@@ -4218,8 +4219,9 @@ export class CampaignController {
           return;
         }
 
-        const payload = await this.campaignServiceClient.searchHubSpotCampaigns(req, projectSlug, eventName);
-        const result = toUtmLookupResult(payload, eventName, clientUnderstandsTokenlessFound);
+        const { payload, related } = await this.campaignServiceClient.searchHubSpotCampaignsForEvent(req, projectSlug, eventName);
+        // The event search decides the answer; the related campaigns only join its choices (#6505).
+        const result = withRelatedMatches(toUtmLookupResult(payload, eventName, clientUnderstandsTokenlessFound), related);
         // `matches` is upstream's raw fuzzy count; `found` is whether one candidate was
         // CONFIDENT enough to auto-apply -- an exact normalized match, alone in that, from a
         // result set proven complete.
