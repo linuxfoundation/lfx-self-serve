@@ -214,7 +214,7 @@ describe('OrgLensEmptyStateComponent', () => {
   it("interpolates the caller's employer into the non-member state and offers only the affiliation CTA", () => {
     const fixture = render('affiliated-non-member', { employerName: 'Delta Harbour' });
 
-    expect(byTestId(fixture, 'title')?.textContent?.trim()).toBe('Your affiliated employer is not a member of the Linux Foundation');
+    expect(byTestId(fixture, 'title')?.textContent?.trim()).toBe('We could not find a Linux Foundation membership for your employer');
     expect(byTestId(fixture, 'description')?.textContent).toContain('You are affiliated with Delta Harbour');
     expect(byTestId(fixture, 'primary')?.textContent).toContain('Update employer affiliation');
     expect(byTestId(fixture, 'contact-support')).toBeNull();

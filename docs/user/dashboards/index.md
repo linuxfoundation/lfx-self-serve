@@ -4,7 +4,7 @@ description: The LFX Self Serve dashboard provides a lens-based overview of your
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, overview, lens, access, me, foundation, project, org, company, company, employer]
-last_updated: 2026-11-06
+last_updated: 2026-12-01
 intercom_collection: Dashboards
 ---
 
@@ -82,6 +82,7 @@ If you do not have access, the Company lens shows a message instead of your comp
 
 - **No company linked to your account**: LFX did not find a company you have access to, and could not confirm that your employer is a Linux Foundation member. You can see this even if you have already added an affiliation. The message offers **Add an affiliation**, which links your profile to your employer, but an affiliation does not by itself give you access. You still need a grant from your company's Company Lens administrators.
 - **You do not have access to the Company Lens**: your employer is a Linux Foundation member, but you have not been granted access to it.
+- **We could not find a Linux Foundation membership for your employer**: your profile is linked to an employer, but LFX found no active membership for that company in any foundation it hosts. There is no Company Lens for a company that is not a member, and so no administrators to ask. The message names the employer it checked; if you work for a different company that is a member, select **Update employer affiliation** to change it on your profile.
 - **You do not have access to this company**: the link you opened is for a company you do not have access to.
 
 For the other messages, such as **Some companies could not be loaded**, see [What do the messages on the Company Overview mean?](../company/company-overview/#what-do-the-messages-on-the-company-overview-mean).

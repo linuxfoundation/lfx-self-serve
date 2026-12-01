@@ -42,10 +42,16 @@ export const ORG_LENS_EMPTY_STATE_COPY: Record<OrgLensEmptyStateName, OrgLensEmp
   // (`{employerName}`, from their profile), which the FR-017 withholding rule does not cover: it is not
   // an addressed organization they failed to hold. CLA state is irrelevant here — a CLA manager or
   // signatory at a non-member company reaches the EasyCLA view before this state is ever considered.
+  //
+  // The copy reports the lookup, not the company: employer matching is by name, so a member account
+  // whose own name reduces to a different match key never enters the result set and the caller's
+  // short name can land on an unrelated non-member account instead. That residual cannot be closed
+  // without identity (#4225's org id or a modeled alias table), so the wording must stay inside what
+  // the lookup establishes — "we could not find" — and must never state that the company holds none.
   'affiliated-non-member': {
-    headline: 'Your affiliated employer is not a member of the Linux Foundation',
+    headline: 'We could not find a Linux Foundation membership for your employer',
     reason:
-      'The "Company" section of LFX Self-Serve shows how a company is involved with LF projects. You are affiliated with {employerName}, but this company does not have any active memberships in any of the foundations hosted by the LF. If you are affiliated with a different company that does have an LF membership, update that below.',
+      'The "Company" section of LFX Self-Serve shows how a company is involved with LF projects. You are affiliated with {employerName}, but we could not find an active membership for that company in any of the foundations hosted by the LF. If you are affiliated with a different company that does have an LF membership, update that below.',
     icon: 'fa-light fa-building',
     primary: { label: 'Update employer affiliation', route: ORG_LENS_PROFILE_ATTRIBUTIONS_ROUTE },
   },
