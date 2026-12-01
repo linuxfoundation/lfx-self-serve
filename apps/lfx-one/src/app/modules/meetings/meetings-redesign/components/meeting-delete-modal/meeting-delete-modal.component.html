@@ -11,15 +11,13 @@
     </p>
   }
 
-  @if (occurrence) {
-    <lfx-ui-textarea
-      label="Reason (optional)"
-      hint="Included in the cancellation email sent to guests."
-      [error]="reasonError()"
-      [disabled]="busy()"
-      [(value)]="reason"
-      data-testid="meetings-home-delete-reason" />
-  }
+  <lfx-ui-textarea
+    label="Reason (optional)"
+    hint="Included in the cancellation email sent to guests."
+    [error]="reasonError()"
+    [disabled]="busy()"
+    [(value)]="reason"
+    data-testid="meetings-home-delete-reason" />
 
   <lfx-ui-note variant="error" plain size="small" icon="fa-solid fa-circle-exclamation" data-testid="meetings-home-delete-note">
     @if (occurrence) {

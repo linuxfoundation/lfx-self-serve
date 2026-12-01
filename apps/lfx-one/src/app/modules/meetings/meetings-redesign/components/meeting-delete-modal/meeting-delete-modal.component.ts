@@ -19,7 +19,7 @@ import { Observable, take } from 'rxjs';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
- * Confirms deleting a meeting, or with an occurrence cancelling that date with an optional reason, then runs it; closes with `true` once done.
+ * Confirms deleting a meeting, or with an occurrence cancelling that date, with an optional reason, then runs it; closes with `true` once done.
  * @description On failure it stays open with an error toast so the organizer can retry, as the legacy delete dialog does.
  */
 @Component({
@@ -76,7 +76,7 @@ export class MeetingDeleteModalComponent {
     const occurrence = this.occurrence;
     const request$: Observable<void> = occurrence
       ? this.meetingService.cancelOccurrence(meetingId, occurrence.occurrence_id, this.reason().trim() || undefined)
-      : this.meetingService.deleteMeeting(meetingId, this.recurring ? 'series' : undefined);
+      : this.meetingService.deleteMeeting(meetingId, this.recurring ? 'series' : undefined, this.reason().trim() || undefined);
 
     request$.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {

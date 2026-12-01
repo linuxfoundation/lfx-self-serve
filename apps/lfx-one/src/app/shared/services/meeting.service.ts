@@ -522,12 +522,13 @@ export class MeetingService {
     );
   }
 
-  public deleteMeeting(id: string, deleteType?: 'single' | 'series' | 'future'): Observable<void> {
+  public deleteMeeting(id: string, deleteType?: 'single' | 'series' | 'future', note?: string): Observable<void> {
     let params = new HttpParams();
     if (deleteType) {
       params = params.set('deleteType', deleteType);
     }
-    return this.http.delete<void>(`/api/meetings/${id}`, { params }).pipe(
+    const body: CancelMeetingOccurrenceRequest | undefined = note ? { note } : undefined;
+    return this.http.delete<void>(`/api/meetings/${id}`, { params, body }).pipe(
       take(1),
       tap(() => this.meetingDetailCache.delete(id)),
       catchError((error) => {
