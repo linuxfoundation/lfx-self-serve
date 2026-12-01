@@ -1655,7 +1655,7 @@ export interface MeetingCancelOccurrenceResult {
   error?: string;
 }
 
-/** Request body for canceling a single occurrence of a recurring meeting */
+/** Request body for canceling a single occurrence of a recurring meeting, or deleting a whole meeting */
 export interface CancelMeetingOccurrenceRequest {
   /** Note included in the cancellation emails sent to guests */
   note?: string;

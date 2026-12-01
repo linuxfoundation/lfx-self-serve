@@ -406,6 +406,8 @@ export class MeetingController {
 
   /**
    * DELETE /meetings/:uid
+   *
+   * Accepts an optional `{ note }` body; upstream forwards the note with the cancellation.
    */
   public async deleteMeeting(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
@@ -424,12 +426,15 @@ export class MeetingController {
         return;
       }
 
+      const note = MeetingController.readCancelNote(req.body, 'delete_meeting');
+
       // Delete the meeting
-      await this.meetingService.deleteMeeting(req, uid);
+      await this.meetingService.deleteMeeting(req, uid, note);
 
       // Log the success
       logger.success(req, 'delete_meeting', startTime, {
         meeting_id: uid,
+        has_note: !!note,
         status_code: 204,
       });
 
@@ -448,7 +453,6 @@ export class MeetingController {
    */
   public async cancelOccurrence(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid, occurrenceId } = req.params;
-    const body = (req.body ?? {}) as Partial<CancelMeetingOccurrenceRequest>;
     const startTime = logger.startOperation(req, 'cancel_occurrence', {
       meeting_id: uid,
       occurrence_id: occurrenceId,
@@ -475,28 +479,10 @@ export class MeetingController {
         return next(validationError);
       }
 
-      // Upstream rejects a non-object body; reading `note` off an array would cancel with the reason silently lost.
-      if (req.body != null && (typeof req.body !== 'object' || Array.isArray(req.body))) {
-        return next(
-          ServiceValidationError.forField('body', 'Request body must be a JSON object', {
-            operation: 'cancel_occurrence',
-            service: 'meeting_controller',
-          })
-        );
-      }
-
-      const note = typeof body.note === 'string' ? body.note.trim() : body.note;
-      if (note != null && (typeof note !== 'string' || codePointLength(note) > MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH)) {
-        return next(
-          ServiceValidationError.forField('note', `Note must be text of at most ${MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH} characters`, {
-            operation: 'cancel_occurrence',
-            service: 'meeting_controller',
-          })
-        );
-      }
+      const note = MeetingController.readCancelNote(req.body, 'cancel_occurrence');
 
       // Cancel the occurrence
-      await this.meetingService.cancelOccurrence(req, uid, occurrenceId, note || undefined);
+      await this.meetingService.cancelOccurrence(req, uid, occurrenceId, note);
 
       // Log the success
       logger.success(req, 'cancel_occurrence', startTime, {
@@ -2693,6 +2679,27 @@ export class MeetingController {
     }
 
     return truncateToUtf16Units(trimmed, MEETING_AGENDA_PROMPT_MAX_LENGTH);
+  }
+
+  /**
+   * Reads the optional cancellation `{ note }` off a DELETE body: trimmed, blank as none; throws on a bad body or note.
+   * @description Upstream rejects a non-object body; reading `note` off an array would cancel with the reason silently lost.
+   */
+  private static readCancelNote(rawBody: unknown, operation: string): string | undefined {
+    if (rawBody != null && (typeof rawBody !== 'object' || Array.isArray(rawBody))) {
+      throw ServiceValidationError.forField('body', 'Request body must be a JSON object', { operation, service: 'meeting_controller' });
+    }
+
+    const { note: rawNote } = (rawBody ?? {}) as Partial<CancelMeetingOccurrenceRequest>;
+    const note = typeof rawNote === 'string' ? rawNote.trim() : rawNote;
+    if (note != null && (typeof note !== 'string' || codePointLength(note) > MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH)) {
+      throw ServiceValidationError.forField('note', `Note must be text of at most ${MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH} characters`, {
+        operation,
+        service: 'meeting_controller',
+      });
+    }
+
+    return note || undefined;
   }
 
   /**
