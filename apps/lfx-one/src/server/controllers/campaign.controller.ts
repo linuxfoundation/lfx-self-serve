@@ -10,6 +10,7 @@ import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
+import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
@@ -8400,6 +8401,11 @@ export class CampaignController {
       return {
         budget: body.budgetUsd ?? 0,
         channel: selectedChannels[0],
+        // The marketing convention name (#6508), the same the Implement tab previews; campaign-service
+        // builds the campaign, budget and ad group names from it and adds a short brief id
+        // (lfx-v2-campaign-service#697). An older campaign-service ignores it. Left out with no event
+        // name, so campaign-service keeps its own names.
+        ...this.googleCampaignName(body, selectedChannels[0]),
         ...this.googleFlightWindow(body),
         ...this.googleBidding(body),
         ...(cleanGeoTargets.length > 0 ? { geoTargets: cleanGeoTargets } : {}),
@@ -8634,6 +8640,12 @@ export class CampaignController {
    * upstream to fold. `{}` when empty, so a create without the list is byte-identical to one made
    * before it existed.
    */
+  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
+  private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
+    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel, project: body.project });
+    return campaignName === '' ? {} : { campaignName };
+  }
+
   private googleExcludedPlacements(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { excludedPlacements?: string[] } {
     if (!(GOOGLE_CHANNELS_WITH_PLACEMENT_EXCLUSIONS as readonly string[]).includes(channel)) return {};
     const raw: unknown = body?.excludedPlacements;
