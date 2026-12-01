@@ -70,14 +70,19 @@
                   menuAlign="end"
                   [attr.data-testid]="'account-email-settings-menu-' + row.email.email" />
                 <ng-template #emailMenu>
-                  <lfx-ui-menu ariaLabel="Email actions">
+                  <lfx-ui-menu lfxAccountMenu ariaLabel="Email actions">
                     @if (row.canMakePrimary) {
-                      <lfx-ui-menu-item icon="fa-light fa-star" (triggered)="setPrimary(row.email)" data-testid="account-email-settings-make-primary">
+                      <lfx-ui-menu-item
+                        lfxAccountMenuItem
+                        icon="fa-light fa-star"
+                        (triggered)="setPrimary(row.email)"
+                        data-testid="account-email-settings-make-primary">
                         Make Primary
                       </lfx-ui-menu-item>
                     }
                     @if (row.canSetMeetingInvite) {
                       <lfx-ui-menu-item
+                        lfxAccountMenuItem
                         icon="fa-light fa-calendar"
                         [disabled]="row.meetingInviteBusy"
                         (triggered)="setMeetingInvite(row.email)"
@@ -87,6 +92,7 @@
                     }
                     @if (row.showDelete) {
                       <lfx-ui-menu-item
+                        lfxAccountMenuItem
                         variant="danger"
                         icon="fa-light fa-trash"
                         [disabled]="!!row.deleteBlockedReason"

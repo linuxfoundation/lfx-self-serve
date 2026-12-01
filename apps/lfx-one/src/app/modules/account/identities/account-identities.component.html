@@ -141,8 +141,9 @@
                   menuAlign="end"
                   [attr.data-testid]="'account-identities-menu-' + identity.id" />
                 <ng-template #identityMenu>
-                  <lfx-ui-menu ariaLabel="Identity actions">
+                  <lfx-ui-menu lfxAccountMenu ariaLabel="Identity actions">
                     <lfx-ui-menu-item
+                      lfxAccountMenuItem
                       variant="danger"
                       icon="fa-light fa-trash"
                       [disabled]="removeBlockedReasons().has(identity.id)"

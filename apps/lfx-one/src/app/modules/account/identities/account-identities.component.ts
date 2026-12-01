@@ -12,6 +12,7 @@ import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
@@ -39,6 +40,8 @@ import { AccountVerifyIdentityDialogComponent } from './components/verify-identi
     UiEmptyStateComponent,
     UiMenuComponent,
     UiMenuItemComponent,
+    AccountMenuDirective,
+    AccountMenuItemDirective,
     UiNoteComponent,
     UiSkeletonComponent,
   ],

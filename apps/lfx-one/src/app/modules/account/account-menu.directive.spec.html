@@ -1,0 +1,18 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-ui-menu lfxAccountMenu ariaLabel="Row actions">
+  <lfx-ui-menu-item lfxAccountMenuItem id="make-primary" icon="fa-light fa-star">Make Primary</lfx-ui-menu-item>
+  <lfx-ui-menu-item
+    lfxAccountMenuItem
+    id="delete"
+    variant="danger"
+    icon="fa-light fa-trash"
+    [disabled]="true"
+    disabledReason="You can’t delete your primary email.">
+    Delete
+  </lfx-ui-menu-item>
+</lfx-ui-menu>
+<lfx-ui-menu ariaLabel="Other menu">
+  <lfx-ui-menu-item id="plain">Plain</lfx-ui-menu-item>
+</lfx-ui-menu>
