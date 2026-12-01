@@ -72,6 +72,10 @@ function countRfc4180Columns(line: string): number {
 
 /** Opens the collapsed "Past agreements" section when the foundation has any. */
 async function expandPastAgreements(page: Page): Promise<void> {
+  // The content container also exists while loading, so wait for the ready state before probing the optional toggle.
+  await expect(page.getByTestId('membership-detail-docs-agreements-list').or(page.getByTestId('membership-detail-docs-agreements-empty'))).toBeVisible({
+    timeout: DATA_LOAD_TIMEOUT,
+  });
   const toggle = page.getByTestId('membership-detail-docs-past-toggle');
   if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click();
@@ -106,14 +110,16 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
     const rowCount = await rows.count();
     expect(rowCount).toBeGreaterThan(0);
 
-    // Every row has the four expected sub-testids (regex match on the cohort-year prefix).
+    // Every row has the three expected sub-testids. The current agreement's View control is a sibling of its
+    // row wrapper, so derive the agreement id from the row and look the controls up at card scope.
     for (let i = 0; i < rowCount; i++) {
       const row = rows.nth(i);
       await expect(row).toBeVisible();
-      // Each sub-testid (`-name-`, `-meta-`, `-view-`) appears at least once on this row.
-      await expect(row.locator('[data-testid^="membership-detail-docs-agreement-name-ma-"]')).toBeVisible();
-      await expect(row.locator('[data-testid^="membership-detail-docs-agreement-meta-ma-"]')).toBeVisible();
-      await expect(row.locator('[data-testid^="membership-detail-docs-agreement-view-ma-"]')).toBeVisible();
+      const rowTestId = (await row.getAttribute('data-testid')) ?? '';
+      const id = rowTestId.replace('membership-detail-docs-agreement-', '');
+      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-name-${id}`)).toBeVisible();
+      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-meta-${id}`)).toBeVisible();
+      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-view-${id}`)).toBeVisible();
     }
   });
 
