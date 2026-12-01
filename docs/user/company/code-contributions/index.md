@@ -116,7 +116,7 @@ For a company family, both tabs list each company's rows separately:
 
 For a company family, commits, repositories and **Company scope** count across the companies like this:
 
-- When you count commits (**All commits** or **Only main branch commits**), a commit credited to more than one of the family's companies counts once in the **Commits** card. The sentence under the cards then ends **A commit credited to more than one company is counted once in the totals. Repositories and projects count for each company.**
+- When you count commits (**All commits** or **Only main branch commits**), a commit credited to more than one of the family's companies counts once in the **Commits** card. While the **Company** filter is on **All Companies**, the sentence under the cards ends **A commit credited to more than one company is counted once in the totals. Repositories and projects count for each company.**
 - Under **All code contributions**, the **Code contributions** card adds up each company's activities.
 - The **Repositories** and **Projects with Activity** cards add up each company's count, so a repository or project that two of the family's companies contributed to counts twice.
 - **Company scope** applies to each company. **Insights company**, the default, counts only each company's LFX Insights page, in the repositories LFX Insights counts, and a company with no LFX Insights page counts all its related companies instead. **All related companies** counts every company linked to each company account (subsidiaries, acquisitions and duplicate records), in every repository.
