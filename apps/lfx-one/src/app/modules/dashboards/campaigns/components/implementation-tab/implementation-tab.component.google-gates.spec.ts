@@ -5,11 +5,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignCreateResponse, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import { SEED_KEYWORD, stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
@@ -770,22 +770,77 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(c['selectedGoogleChannels']()).toEqual(['search', 'display']);
     });
 
-    it('sends one create per type in order, each with its budget share, and labels each outcome', STATE_ONLY, () => {
+    it('sends one create per type in order, each with its budget share, and shows a mixed outcome', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
-      const service = TestBed.inject(CampaignService);
-      const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
+      const created = { platform: 'google-ads', campaignId: 'g-1' } as unknown as CampaignCreateResponse['campaigns'][number];
+      const create = vi
+        .spyOn(TestBed.inject(CampaignService), 'createCampaign')
+        .mockReturnValueOnce(of({ jobId: '', result: { campaigns: [created], errors: [] } as unknown as CampaignCreateResponse }))
+        .mockReturnValueOnce(of({ jobId: '', error: 'refused upstream' }));
+
+      c['dispatchCreate']();
+
+      expect(create).toHaveBeenCalledTimes(2);
+      const [first, second] = create.mock.calls.map((call) => call[0]);
+      expect(first).toMatchObject({ campaignTypes: ['search'], budgetUsd: 250, platforms: ['google-ads'] });
+      expect(second).toMatchObject({ campaignTypes: ['demand-gen'], budgetUsd: 250, platforms: ['google-ads'] });
+      expect(c['results']()).toEqual([created]);
+      expect(c['errors']()).toEqual(['Demand Gen campaign: refused upstream']);
+      expect(c['step']()).toBe('results');
+    });
+
+    it('stops at the first refused create, so no later type goes without the other platforms', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      const create = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
       // jsdom has no scrollIntoView; the reveal itself is covered by the create-failures spec.
       vi.spyOn(c as unknown as { revealCreateMessage: () => void }, 'revealCreateMessage').mockImplementation(() => undefined);
 
       c['dispatchCreate']();
 
-      expect(c['errors']()).toEqual(['Search campaign: refused upstream', 'Demand Gen campaign: refused upstream']);
-      expect(create).toHaveBeenCalledTimes(2);
-      const [first, second] = create.mock.calls.map((call) => call[0]);
-      expect(first).toMatchObject({ campaignTypes: ['search'], budgetUsd: 250, platforms: ['google-ads'] });
-      expect(second).toMatchObject({ campaignTypes: ['demand-gen'], budgetUsd: 250, platforms: ['google-ads'] });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(c['errors']()).toEqual([
+        'Search campaign: refused upstream',
+        'Demand Gen campaign: Not sent, because the Search campaign was refused. Fix that and create again.',
+      ]);
       // Nothing started anywhere: back to the form, as a single refused create does.
       expect(c['step']()).toBe('form');
+    });
+
+    it('writes nothing from a run a reset has moved past', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      const answer = new Subject<{ jobId: string; error?: string }>();
+      vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(answer);
+
+      c['dispatchCreate']();
+      c['multiCreateRun']++;
+      answer.next({ jobId: '', error: 'refused upstream' });
+      answer.complete();
+
+      expect(c['errors']()).toEqual([]);
+      expect(c['step']()).toBe('creating');
+    });
+
+    it('treats a retry over a taken Search slot as a plain create, not Create another', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      fixture.componentRef.setInput('multiCampaignPlatforms', ['google-ads']);
+      fixture.componentRef.setInput('briefCampaigns', [
+        {
+          id: 's-1',
+          project_id: 'tlf',
+          brief_id: 'b-1',
+          platform: 'google-ads',
+          platform_campaign_id: 'pc-1',
+          campaign_name: 'Search',
+          status: 'active',
+          version: 1,
+          slot_version: 1,
+          variant: 'default',
+        },
+      ]);
+      fixture.detectChanges();
+
+      expect(c['createAnotherMode']()).toBe(false);
+      expect(c['withGoogleChannel']('search', () => c['createAnotherBlock']())).toBeNull();
     });
   });
 });

@@ -681,7 +681,7 @@
                       [ariaLabel]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
                       [dataTest]="'implementation-google-channel-pct-' + share.channel"
                       (input)="onGoogleChannelPctInput()" />
-                    <span class="text-xs text-gray-500">% · ${{ share.budgetUsd.toFixed(2) }}/day</span>
+                    <span class="text-xs text-gray-500">% · ${{ share.budgetUsd | number: '1.2-2' }}/day</span>
                   </label>
                 }
               </div>

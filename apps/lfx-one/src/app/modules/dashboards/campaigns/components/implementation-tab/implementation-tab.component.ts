@@ -8853,6 +8853,10 @@ export class ImplementationTabComponent implements OnInit {
     const log = (message: string): void => {
       if (current()) this.creationProgress.update((msgs) => [...msgs, message]);
     };
+    // The first create that is refused before it starts stops the run: the first one carries every other
+    // platform, so sending the later Google types would create part of the selection and silently drop the
+    // rest. Each type after it is reported as not sent; a retry returns the types already created (`reused`).
+    let refusedLabel: string | null = null;
     from(requests)
       .pipe(
         concatMap(({ channel, request }): Observable<GoogleChannelCreateOutcome> => {
@@ -8863,6 +8867,7 @@ export class ImplementationTabComponent implements OnInit {
               : `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
           const failed = (message: string, started = false): Observable<GoogleChannelCreateOutcome> =>
             of({ outcome: { campaigns: [], errors: [message] }, label, started });
+          if (refusedLabel !== null) return failed(`Not sent, because the ${refusedLabel} was refused. Fix that and create again.`);
           log(`Creating the ${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign...`);
           return this.campaignService.createCampaign(request, projectSlug, briefId).pipe(
             switchMap((response) => {
@@ -8891,7 +8896,10 @@ export class ImplementationTabComponent implements OnInit {
             }),
             catchError((err) =>
               failed(isBffValidationError(err) ? extractFieldOrEnvelopeMessage(err, connectionFallback) : serverAuthoredMessage(err, connectionFallback))
-            )
+            ),
+            tap((settled) => {
+              if (!settled.started) refusedLabel = `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
+            })
           );
         }),
         toArray()
@@ -11985,7 +11993,13 @@ export class ImplementationTabComponent implements OnInit {
    * channel, or the retry that reconciles an unfinished row, neither of which `new_version` serves.
    */
   private initOverlappingPlatforms(): Signal<string[]> {
-    return computed(() => this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null));
+    return computed(() => {
+      // A multi-type Google create is a plain create, and a type whose slot is taken returns its campaign
+      // (`reused`), so a retry after a partial failure is never Create another. Under the override the
+      // selection is one type, so the override itself says a multi-type run is checking it.
+      const multiTypeGoogle = this.googleMultiChannelCreate() || this.googleChannelOverride() !== null;
+      return this.selectedPlatforms().filter((platform) => !(multiTypeGoogle && platform === 'google-ads') && this.slotLatest(platform) !== null);
+    });
   }
 
   private initCreateAnotherBlock(): Signal<string | null> {
