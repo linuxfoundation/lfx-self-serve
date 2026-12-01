@@ -151,7 +151,7 @@
               }
             </button>
             <span class="mx-[6px] my-[4px] block h-px flex-none bg-gray-200" aria-hidden="true"></span>
-            @for (status of votingStatusOptions; track status.value) {
+            @for (status of orderedVotingStatuses; track status.value) {
               @let checked = selectedVotingStatuses().includes(status.value);
               <button
                 lfxComposerMenuItem
