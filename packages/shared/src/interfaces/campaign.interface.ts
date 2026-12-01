@@ -121,6 +121,22 @@ export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video'
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
 
+/** One ticked Google channel's share of the daily budget when several are created together. */
+export interface GoogleChannelBudgetShare {
+  channel: GoogleCampaignChannel;
+  /** Whole percent of the daily budget, 1–99 when there are two or more channels. */
+  pct: number;
+  /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
+  budgetUsd: number;
+}
+
+/** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
+export interface GoogleChannelBudgetSplit {
+  shares: GoogleChannelBudgetShare[];
+  /** Null when every share is usable; otherwise one sentence naming what to fix. */
+  error: string | null;
+}
+
 /**
  * How a Google campaign bids, named in the Google Ads UI's own vocabulary.
  *

@@ -580,8 +580,7 @@
                 type="checkbox"
                 formControlName="includeSearch"
                 data-testid="implementation-include-search"
-                (change)="onGoogleChannelPicked('search', $event)"
-                [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                 class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
               Search Campaign
             </label>
@@ -593,8 +592,7 @@
                 <input
                   type="checkbox"
                   formControlName="includeDemandGen"
-                  (change)="onGoogleChannelPicked('demand-gen', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                   data-testid="implementation-include-demand-gen" />
                 Demand Gen Campaign
@@ -610,8 +608,7 @@
                 <input
                   type="checkbox"
                   formControlName="includePerformanceMax"
-                  (change)="onGoogleChannelPicked('performance-max', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   data-testid="implementation-include-performance-max"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 Performance Max Campaign
@@ -646,25 +643,48 @@
                 <input
                   type="checkbox"
                   formControlName="includeDisplay"
-                  (change)="onGoogleChannelPicked('display', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   data-testid="implementation-include-display"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 Display Campaign
               </label>
             }
           </div>
-          <!-- #4755. The campaign-service road creates one Google type per create, so the row above is
-               an exclusive choice there; say so, since checkboxes alone read as "tick several". -->
-          <!-- Only where there is a choice to make: with Search the sole box offered, "choose one" says nothing.
-               The id is each type checkbox's `aria-describedby`, gated on the same signal. -->
+          <!-- Only where there is more than one type to tick. The id is each type checkbox's
+               `aria-describedby`, gated on the same signal. -->
           @if (googleChannelNoteShown()) {
-            <p id="implementation-google-channel-single-note" class="mt-2 text-xs text-gray-500" data-testid="implementation-google-channel-single-note">
-              Each Google campaign type is created on its own, so choose one.
+            <p id="implementation-google-channel-note" class="mt-2 text-xs text-gray-500" data-testid="implementation-google-channel-note">
+              Each ticked type is created as its own Google campaign, with its share of the daily budget.
             </p>
           }
-          @if (googleChannelConflict(); as conflict) {
-            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-channel-conflict">{{ conflict }}</p>
+          <!-- The daily budget's split across the ticked types, one whole-percent box per type
+               (`googleChannelBudgetSplit`). Untouched boxes show the even split. -->
+          @if (googleChannelSplit(); as split) {
+            <fieldset class="mt-3 flex flex-col gap-2" data-testid="implementation-google-channel-split">
+              <legend class="text-xs font-medium text-gray-700">Daily budget split</legend>
+              <div class="flex flex-wrap gap-4">
+                @for (share of split.shares; track share.channel) {
+                  <label class="flex items-center gap-2 text-sm text-gray-700">
+                    {{ googleChannelLabels[share.channel] }}
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      step="1"
+                      [value]="share.pct"
+                      (input)="onGoogleChannelPctInput(share.channel, $event)"
+                      [attr.aria-label]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
+                      [attr.aria-invalid]="split.error !== null"
+                      class="w-16 rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      [attr.data-testid]="'implementation-google-channel-pct-' + share.channel" />
+                    <span class="text-xs text-gray-500">% · ${{ share.budgetUsd.toFixed(2) }}/day</span>
+                  </label>
+                }
+              </div>
+              @if (split.error; as error) {
+                <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-channel-split-error">{{ error }}</p>
+              }
+            </fieldset>
           }
           @if (googleSearchKeywordsError(); as error) {
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-search-keywords-error">{{ error }}</p>

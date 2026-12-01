@@ -538,17 +538,14 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   });
 
   /**
-   * The other side of that narrowness, and the gap this closes.
-   *
-   * Once the cutover owns the create, `createCampaigns` refuses EVERY Google pair — its guard is
-   * `selectedGoogleChannels.length > 1` with no flag test, so Search + Demand Gen is refused
-   * exactly like the flagged ones. The legacy exception no longer applies, because the legacy
-   * creator is no longer the one that runs. Submitting is then a certain terminal refusal.
+   * The other side of that narrowness. Once the cutover owns the create, each ticked type is sent as
+   * its own create (`dispatchMultiChannelCreate`), so Search + Demand Gen is no longer refused here;
+   * only the budget split can hold it.
    */
-  it('refuses search combined with demand gen once the cutover owns the create', STATE_ONLY, () => {
+  it('lets search combined with demand gen through once the cutover owns the create, one campaign each', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, { demandGen: true, googleChannels: true, googleCreative: true });
 
-    expect(c['canSubmit']()).toBe(false);
+    expect(c['canSubmit']()).toBe(true);
   });
 
   it('allows a flagged channel on its own', STATE_ONLY, () => {
@@ -694,11 +691,11 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   });
 
   /**
-   * #4755. On the campaign-service road one Google type is created per create, so the type row is an
-   * exclusive choice there: ticking a second type unticks the first instead of leaving Create
-   * disabled with no reason given. The legacy road still creates Search + Demand Gen together.
+   * On the campaign-service road each ticked Google type is created as its own campaign, one create
+   * per type under the same brief, with the daily budget split between them. The legacy road keeps its
+   * own Search + Demand Gen pair and slider.
    */
-  describe('one Google campaign type per create', () => {
+  describe('several Google campaign types per create', () => {
     const cutover = { demandGen: true, googleChannels: true, googleCreative: true };
 
     function tick(control: string): void {
@@ -712,31 +709,34 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       return fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
     }
 
-    it('unticks the other types when one is ticked on the campaign-service road', () => {
+    it('keeps every ticked type and shows an even budget split for them', () => {
       seedGoogleForm({ includeSearch: true }, cutover);
-
-      tick('includePerformanceMax');
-
-      expect(value('includePerformanceMax')).toBe(true);
-      expect(value('includeSearch')).toBe(false);
-
-      tick('includeDemandGen');
-
-      expect(value('includeDemandGen')).toBe(true);
-      expect(value('includePerformanceMax')).toBe(false);
-    });
-
-    it('leaves the others alone when a type is unticked', () => {
-      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
 
       tick('includeDisplay');
 
-      expect(value('includeDisplay')).toBe(false);
       expect(value('includeSearch')).toBe(true);
-      expect(c['canSubmit']()).toBe(true);
+      expect(value('includeDisplay')).toBe(true);
+      expect((q('implementation-google-channel-pct-search') as HTMLInputElement | null)?.value).toBe('50');
+      expect((q('implementation-google-channel-pct-display') as HTMLInputElement | null)?.value).toBe('50');
+      expect(q('implementation-google-channel-split')?.textContent).toContain('$250.00/day');
+      expect(q('implementation-google-channel-note')?.textContent).toContain('created as its own Google campaign');
+      expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBe('implementation-google-channel-note');
     });
 
-    it('keeps Search and Demand Gen tickable together, with the split, on the legacy road', () => {
+    it('holds Create with the reason while the split does not add up to 100%', () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+
+      const search = q('implementation-google-channel-pct-search') as HTMLInputElement;
+      search.value = '70';
+      search.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(c['canSubmit']()).toBe(false);
+      expect(q('implementation-google-channel-split-error')?.textContent).toContain('adds up to 120%');
+      expect(c['createBlockedReason']()).toBe('Google Ads: The budget split adds up to 120%. Make it add up to 100%.');
+    });
+
+    it('keeps Search and Demand Gen tickable together, with the slider, on the legacy road', () => {
       seedGoogleForm({ includeSearch: true }, { demandGen: true, googleChannels: false, googleCreative: false });
 
       tick('includeDemandGen');
@@ -744,64 +744,26 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(value('includeSearch')).toBe(true);
       expect(value('includeDemandGen')).toBe(true);
       expect(q('implementation-budget-split')).not.toBeNull();
-      expect(q('implementation-google-channel-single-note')).toBeNull();
+      expect(q('implementation-google-channel-split')).toBeNull();
+      expect(q('implementation-google-channel-note')).toBeNull();
     });
 
-    it('says each type is created on its own, and offers no budget split, on the campaign-service road', () => {
-      seedGoogleForm({ includeSearch: true }, cutover);
+    it("builds each type's request on its own: only that type, its budget share, and Google alone after the first", () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['selectedPlatforms'].set(['google-ads', 'linkedin-ads']);
 
-      expect(q('implementation-google-channel-single-note')?.textContent).toContain('created on its own');
+      const shares = c['googleChannelSplit']().shares;
+      const [first, second] = shares.map((share: { channel: string }, i: number) =>
+        c['withGoogleChannel'](share.channel, () => c['buildCreateRequest'](i === 0 ? ['google-ads', 'linkedin-ads'] : ['google-ads']))
+      );
 
-      // The pair the split funds, reached by a route this road still allows: a restored selection.
-      seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
-
-      expect(q('implementation-budget-split')).toBeNull();
-    });
-
-    it('names the conflict a restored multi-type selection leaves, rather than silently disabling Create', () => {
-      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true, includeDisplay: true }, cutover);
-
-      expect(c['canSubmit']()).toBe(false);
-      const conflict = q('implementation-google-channel-conflict');
-      expect(conflict?.getAttribute('role')).toBe('alert');
-      expect(conflict?.textContent).toContain('Search, Demand Gen and Display cannot be created together');
-      // Named, not cleared: which campaign to make is the operator's call.
-      expect(value('includeSearch')).toBe(true);
-      expect(value('includeDemandGen')).toBe(true);
-    });
-
-    it('omits the note, and the description pointing at it, when Search is the only type offered', () => {
-      seedGoogleForm({ includeSearch: true }, { demandGen: false, googleChannels: false, googleCreative: true });
-
-      expect(q('implementation-google-channel-single-note')).toBeNull();
-      expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBeNull();
-    });
-
-    it('describes each type checkbox by the note, so ticking one explains unticking the rest', () => {
-      seedGoogleForm({ includeSearch: true }, cutover);
-
-      const note = fixture.nativeElement.querySelector('#implementation-google-channel-single-note');
-      expect(note).not.toBeNull();
-      for (const control of ['includeSearch', 'includeDemandGen', 'includePerformanceMax', 'includeDisplay']) {
-        expect(checkbox(control)?.getAttribute('aria-describedby'), control).toBe('implementation-google-channel-single-note');
-      }
-    });
-
-    it('describes no checkbox by the note on the legacy road', () => {
-      seedGoogleForm({ includeSearch: true }, { demandGen: true, googleChannels: false, googleCreative: false });
-
-      expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBeNull();
-      expect(checkbox('includeDemandGen')?.getAttribute('aria-describedby')).toBeNull();
-    });
-
-    it('raises the conflict when the capability answer arrives after a multi-type selection', () => {
-      seedGoogleForm({ includeSearch: true, includeDemandGen: true }, { demandGen: true, googleChannels: true, googleCreative: null });
-      expect(q('implementation-google-channel-conflict')).toBeNull();
-
-      fixture.componentRef.setInput('googleCreativeEnabled', true);
-      fixture.detectChanges();
-
-      expect(q('implementation-google-channel-conflict')?.textContent).toContain('Search and Demand Gen cannot be created together');
+      expect(first.campaignTypes).toEqual(['search']);
+      expect(first.platforms).toEqual(['google-ads', 'linkedin-ads']);
+      expect(second.campaignTypes).toEqual(['display']);
+      expect(second.platforms).toEqual(['google-ads']);
+      expect(second.linkedInConfig).toBeUndefined();
+      // The override never outlives the build.
+      expect(c['selectedGoogleChannels']()).toEqual(['search', 'display']);
     });
   });
 });
