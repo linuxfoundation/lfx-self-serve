@@ -151,6 +151,22 @@ describe('MeetingPageTopBarComponent', () => {
     expect(setLens).toHaveBeenCalledWith('me');
   });
 
+  it('names the account menu pages as the Me card does under the profile redesign, and keeps the old labels without it', () => {
+    const { el } = render();
+    const trigger = el.querySelector('[data-testid="meeting-page-account"]') as HTMLButtonElement;
+    // Opens the menu, reads its items, then closes it with a second click.
+    const labels = (): string[] => {
+      trigger.click();
+      const items = Array.from(document.querySelectorAll('[data-testid="meeting-page-account-menu"] [data-testid^="meeting-page-account-"]'));
+      trigger.click();
+      return items.map((item) => item.textContent?.trim() ?? '');
+    };
+
+    expect(labels()).toEqual(['Profile & Account', 'Settings', 'Support', 'Sign out']);
+    profileRedesign.set(true);
+    expect(labels()).toEqual(['Profile', 'Account & Settings', 'Support', 'Sign out']);
+  });
+
   it('opens support from the account menu without a click', () => {
     const { component } = render();
 

@@ -54,8 +54,8 @@ export class MeetingPageTopBarComponent {
   private readonly support = inject(OpenIntercomDirective);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly userService = inject(UserService);
-  // Read only when a menu item is chosen, which is always after hydration.
-  private readonly profileRedesign: Signal<boolean> = injectProfileRedesignEnabled(signal(true));
+  // Read only once the menu opens, which is always after hydration.
+  protected readonly profileRedesign: Signal<boolean> = injectProfileRedesignEnabled(signal(true));
 
   /** The meeting the page shows; null while it loads. */
   public readonly row = input<MeetingHomeRow | null>(null);
@@ -115,7 +115,7 @@ export class MeetingPageTopBarComponent {
     void this.router.navigate(['/profile']);
   }
 
-  /** Settings opens Account & Settings under the profile redesign, as the app's account menu does. */
+  /** Opens Account & Settings under the profile redesign, as the app's account menu does. */
   protected openSettings(): void {
     this.lensService.setLens('me');
     void this.router.navigate([this.profileRedesign() ? ACCOUNT_BASE_PATH : PROFILE_SETTINGS_PATH]);
