@@ -108,7 +108,7 @@ describe('MailingListService member authorization', () => {
   });
 
   describe('getMembers completeness', () => {
-    it('returns and enriches a complete roster across pages', async () => {
+    it('returns a complete roster across pages without per-member access checks', async () => {
       proxyRequest
         .mockResolvedValueOnce({ resources: [{ type: 'groupsio_member', id: 'groupsio_member:member-1', data: indexedMember }], page_token: 'next' })
         .mockResolvedValueOnce({ resources: [] });
@@ -121,10 +121,35 @@ describe('MailingListService member authorization', () => {
         page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
         page_token: 'next',
       });
-      expect(addAccessToResources).toHaveBeenCalledWith(req, [indexedMember], 'groupsio_member');
+      expect(addAccessToResources).not.toHaveBeenCalled();
+      expect(addAccessToResource).not.toHaveBeenCalled();
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
     });
 
-    it('rejects a repeated token instead of enriching a partial roster', async () => {
+    it('makes no access checks however large the roster is (#6420)', async () => {
+      const roster: MailingListMember[] = Array.from({ length: 250 }, (_, i) => ({
+        ...indexedMember,
+        uid: `member-${i}`,
+        id: `member-${i}`,
+        email: `member-${i}@example.com`,
+      }));
+      const page = (start: number, end: number, pageToken?: string) => ({
+        resources: roster.slice(start, end).map((member) => ({ type: 'groupsio_member', id: `groupsio_member:${member.uid}`, data: member })),
+        ...(pageToken && { page_token: pageToken }),
+      });
+      proxyRequest
+        .mockResolvedValueOnce(page(0, 100, 'page-2'))
+        .mockResolvedValueOnce(page(100, 200, 'page-3'))
+        .mockResolvedValueOnce(page(200, 250));
+
+      await expect(service.getMembers(req, 'list-1')).resolves.toEqual(roster);
+      expect(proxyRequest).toHaveBeenCalledTimes(3);
+      expect(addAccessToResources).not.toHaveBeenCalled();
+      expect(addAccessToResource).not.toHaveBeenCalled();
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+    });
+
+    it('rejects a repeated token instead of returning a partial roster', async () => {
       proxyRequest.mockResolvedValue({
         resources: [{ type: 'groupsio_member', id: 'groupsio_member:member-1', data: indexedMember }],
         page_token: 'repeated',
@@ -217,6 +242,29 @@ describe('MailingListService member authorization', () => {
       proxyRequest.mockResolvedValue({ ...existingMember, uid: 'new-member' });
 
       await expect(service.createMember(req, 'list-1', { email: 'other@example.com', mod_status: MailingListMemberModStatus.OWNER })).resolves.toBeDefined();
+    });
+
+    it('returns the created member after a single list-level writer check', async () => {
+      const created = { ...existingMember, uid: 'new-member', email: 'other@example.com' };
+      getEffectiveEmail.mockReturnValue('writer@example.com');
+      checkSingleAccessStrict.mockResolvedValue(true);
+      proxyRequest.mockResolvedValue(created);
+
+      await expect(service.createMember(req, 'list-1', { email: 'other@example.com' })).resolves.toEqual(created);
+      expect(checkSingleAccessStrict).toHaveBeenCalledTimes(1);
+      expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'groupsio_mailing_list', id: 'list-1', access: 'writer' });
+      expect(addAccessToResource).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getMemberById', () => {
+    it('returns the upstream member without an access check', async () => {
+      proxyRequest.mockResolvedValue(existingMember);
+
+      await expect(service.getMemberById(req, 'list-1', 'member-1')).resolves.toEqual(existingMember);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/groupsio/mailing-lists/list-1/members/member-1', 'GET');
+      expect(addAccessToResource).not.toHaveBeenCalled();
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
     });
   });
 
