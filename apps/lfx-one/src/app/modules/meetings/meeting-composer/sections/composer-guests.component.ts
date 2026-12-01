@@ -16,6 +16,7 @@ import type {
   CommitteeMember,
   ManualGuestDialogResult,
   MeetingCommittee,
+  MeetingGuestAttendance,
   MeetingRegistrantWithState,
   MeetingSelfGuest,
 } from '@lfx-one/shared/interfaces';
@@ -377,6 +378,25 @@ export class ComposerGuestsComponent {
       `${this.guestLabel(guest)} ${host ? 'is now a meeting host' : 'is no longer a meeting host'}. Save the meeting to apply.`,
       'polite'
     );
+  }
+
+  /** Sets a guest's attendance in place, saved the same way as a host change. */
+  protected onSetAttendance(guest: MeetingRegistrantWithState, value: string | null): void {
+    const attendance: MeetingGuestAttendance = value === 'optional' ? 'optional' : 'required';
+    if ((guest.attendance ?? 'required') === attendance) {
+      return;
+    }
+    const key = guest.uid || guest.tempId || null;
+
+    this.formService.updateGuests((current) =>
+      current.map((candidate) => {
+        const isTarget = key === null ? candidate === guest : (candidate.uid || candidate.tempId) === key;
+        return isTarget ? { ...candidate, attendance, state: candidate.state === 'new' ? 'new' : 'modified' } : candidate;
+      })
+    );
+
+    // Same reason as the host toggle: Undo would take this change back with it.
+    this.removalBatch.set(null);
   }
 
   protected onRemoveGuest(guest: MeetingRegistrantWithState): void {

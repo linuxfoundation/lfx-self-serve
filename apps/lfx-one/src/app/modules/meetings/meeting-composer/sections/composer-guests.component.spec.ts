@@ -229,6 +229,52 @@ describe('ComposerGuestsComponent', () => {
     });
   });
 
+  describe('guest attendance', () => {
+    const directGuest: MeetingRegistrantWithState = { ...savedGroupGuest, uid: 'registrant-2', email: 'direct@example.com', type: 'direct' };
+
+    it('marks a saved guest optional and queues an update for them', () => {
+      formService.setGuests([directGuest, savedGroupGuest]);
+
+      component['onSetAttendance'](directGuest, 'optional');
+
+      const changed = formService.guests().find((guest) => guest.uid === 'registrant-2');
+      expect(changed?.attendance).toBe('optional');
+      expect(changed?.state).toBe('modified');
+      expect(formService.registrantUpdates().toUpdate.map((update) => update.uid)).toEqual(['registrant-2']);
+    });
+
+    it('does nothing when the value is unchanged', () => {
+      formService.setGuests([directGuest]);
+
+      component['onSetAttendance'](directGuest, 'required');
+
+      expect(formService.guests()[0].state).toBe('existing');
+      expect(formService.registrantUpdates().toUpdate).toHaveLength(0);
+    });
+
+    it('keeps an unsaved guest new so the value rides along with the create', () => {
+      const pending: MeetingRegistrantWithState = { ...directGuest, uid: '', tempId: 'temp_1', state: 'new' };
+      formService.setGuests([pending]);
+
+      component['onSetAttendance'](pending, 'optional');
+
+      expect(formService.guests()[0].state).toBe('new');
+      expect(formService.registrantUpdates().toAdd[0].attendance).toBe('optional');
+    });
+
+    it('keeps an attendance change queued when the group guest is deselected and reselected', () => {
+      const saved = { ...savedGroupGuest, originalData: { ...savedGroupGuest } };
+      formService.setGuests([saved]);
+
+      component['onSetAttendance'](saved, 'optional');
+      reconcile([]);
+      reconcile([member]);
+
+      expect(formService.guests()[0].state).toBe('modified');
+      expect(formService.guests()[0].attendance).toBe('optional');
+    });
+  });
+
   /**
    * Covers the two things the projected rows have to get right for the list to behave: a `track` key
    * that never repeats, and a remove button that says which guest it removes. Both only go wrong on

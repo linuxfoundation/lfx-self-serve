@@ -956,6 +956,7 @@ export class MeetingService {
       first_name: registrant.first_name,
       last_name: registrant.last_name,
       host: registrant.host || false,
+      ...(registrant.attendance === 'optional' ? { attendance: 'optional' as const } : {}),
       ...(registrant.job_title ? { job_title: registrant.job_title } : {}),
       ...(registrant.org_name ? { org_name: registrant.org_name } : {}),
       ...(registrant.committee_uid ? { committee_uid: registrant.committee_uid } : {}),
@@ -978,6 +979,8 @@ export class MeetingService {
       first_name: registrant.first_name,
       last_name: registrant.last_name,
       host: registrant.host || false,
+      // Sent only once set, so a host-only edit of an older guest leaves the stored attendance alone.
+      ...(registrant.attendance ? { attendance: registrant.attendance } : {}),
       job_title: registrant.job_title || null,
       org_name: registrant.org_name || null,
       // A listed guest comes from the query-service index, which spells the scope `occurrence` and never

@@ -2257,6 +2257,21 @@ describe('MeetingService registrant write payloads', () => {
     }
   });
 
+  it('forwards attendance under its own name on create and update', async () => {
+    await service.addMeetingRegistrant(req, { meeting_id: 'meeting-1', email: 'a@example.com', first_name: 'A', last_name: 'B', attendance: 'optional' });
+    expect(bodyOf()).toHaveProperty('attendance', 'optional');
+
+    proxyRequest.mockClear();
+    await service.updateMeetingRegistrant(req, 'meeting-1', 'reg-1', {
+      meeting_id: 'meeting-1',
+      email: 'a@example.com',
+      first_name: 'A',
+      last_name: 'B',
+      attendance: 'required',
+    });
+    expect(bodyOf()).toHaveProperty('attendance', 'required');
+  });
+
   // Self-registration is the path a registrant drives from the public meeting page, so the same
   // unusable body used to surface to them as a `{}` "created" record. Its success line has to say
   // which branch produced the result — without `has_upstream_body` and an explicit `null` uid, the
