@@ -12,6 +12,7 @@ import { Request } from 'express';
 
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { CdpService } from './cdp.service';
+import { MicroserviceError } from '../errors';
 import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
@@ -116,6 +117,9 @@ export class OrgLensEmployerAffiliationService {
   }
 
   private async resolveEmployerAffiliation(req: Request, lfid: string): Promise<OrgLensEmployerAffiliation> {
+    // The deadline above only stops *waiting*; it cannot stop work already under way. Carry the
+    // budget down so the parts that have not started yet can see it has gone.
+    const startedAt = Date.now();
     // The read-only CDP path: a passive probe must not create a member, and must not put the caller's
     // identity in the log sink.
     const workExperiences = await this.cdpService.getWorkExperiencesForKnownUser(req, lfid);
@@ -132,7 +136,18 @@ export class OrgLensEmployerAffiliationService {
     // The cap bounds the `IN` list only. Keys past it are simply never asked about, which leaves them
     // unchecked below — so an eleventh employer cannot be silently dropped out of the answer.
     const matchKeys = [...new Set(keys.filter(Boolean))].slice(0, MAX_CURRENT_EMPLOYERS);
-    const rows = matchKeys.length > 0 ? await this.fetchEmployerMembershipRows(matchKeys) : [];
+    // CDP has answered; what remains of the budget is what the warehouse may have. A query started
+    // after expiry would run, and hold a pooled connection, for a request that has already failed.
+    const remainingBudgetMs = ORG_AFFILIATION_LOOKUP_TIMEOUT_MS - (Date.now() - startedAt);
+    if (remainingBudgetMs <= 0) {
+      throw new MicroserviceError(
+        `Employer affiliation lookup exceeded ${ORG_AFFILIATION_LOOKUP_TIMEOUT_MS}ms budget before the warehouse read`,
+        504,
+        'EMPLOYER_AFFILIATION_LOOKUP_TIMEOUT',
+        { operation: 'get_employer_affiliation', service: 'org_lens_employer_affiliation_service' }
+      );
+    }
+    const rows = matchKeys.length > 0 ? await this.fetchEmployerMembershipRows(matchKeys, remainingBudgetMs) : [];
     // Accounts per key, not merely "something matched": two different companies can reduce onto one
     // key, and a negative stated over that conflation is a negative about whichever of them the
     // reducer happened to collapse.
@@ -254,7 +269,7 @@ export class OrgLensEmployerAffiliationService {
    * through `getOrgLensAccountContextByCdevOrgId`, so the two routes to rule 6/7 cannot disagree about
    * what "member" means. The view is membership-grain, so one account can return several rows.
    */
-  private async fetchEmployerMembershipRows(matchKeys: string[]): Promise<OrgLensEmployerMembershipWarehouseRow[]> {
+  private async fetchEmployerMembershipRows(matchKeys: string[], budgetMs: number): Promise<OrgLensEmployerMembershipWarehouseRow[]> {
     const schema = resolveLfxOnePlatinumSchema();
     const placeholders = matchKeys.map(() => '?').join(', ');
     const query = `
@@ -274,7 +289,9 @@ export class OrgLensEmployerAffiliationService {
     return withEmployerAffiliationCache<OrgLensEmployerMembershipWarehouseRow[]>(
       matchKeys,
       async () => {
-        const result = await this.snowflakeService.execute<OrgLensEmployerMembershipWarehouseRow>(query, matchKeys);
+        // `timeout` cancels the statement, so an over-running query stops costing the shared pool
+        // rather than running on for a caller who has already been told the lookup failed.
+        const result = await this.snowflakeService.execute<OrgLensEmployerMembershipWarehouseRow>(query, matchKeys, { timeout: budgetMs });
         return result.rows;
       },
       // A cached entry is only usable if it still looks like rows; a failed query throws and stores nothing.

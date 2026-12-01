@@ -1,20 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MicroserviceError } from '../errors';
+import type { LookupDeadlineContext } from '@lfx-one/shared/interfaces';
 
-/** What the rejected deadline reports about the lookup it was guarding. */
-export interface LookupDeadlineContext {
-  /** Human-readable subject for the error message, e.g. "Affiliation lookup". */
-  readonly subject: string;
-  /** `logger.startOperation` name, carried onto the error for triage. */
-  readonly operation: string;
-  /** Owning service, carried onto the error for triage. */
-  readonly service: string;
-  /** Error code for expiry; the rejection path appends `_FAILED` in place of `_TIMEOUT`. */
-  readonly timeoutCode: string;
-  readonly failureCode: string;
-}
+import { MicroserviceError } from '../errors';
 
 /**
  * Caps an optional enrichment lookup at `timeoutMs`, following `OrganizationService.withCdpTimeout`.

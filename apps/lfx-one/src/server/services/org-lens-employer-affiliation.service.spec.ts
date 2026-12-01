@@ -82,7 +82,11 @@ describe('OrgLensEmployerAffiliationService', () => {
       employerName: 'Delta Harbour',
       membership: 'non-member',
     });
-    expect(execute).toHaveBeenCalledWith(expect.stringContaining('ORG_LENS_ACCOUNT_CONTEXT'), ['DELTAHARBOUR']);
+    expect(execute).toHaveBeenCalledWith(
+      expect.stringContaining('ORG_LENS_ACCOUNT_CONTEXT'),
+      ['DELTAHARBOUR'],
+      expect.objectContaining({ timeout: expect.any(Number) })
+    );
   });
 
   it('reports an employer with active memberships as a member', async () => {
@@ -121,7 +125,7 @@ describe('OrgLensEmployerAffiliationService', () => {
     execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-3', ACCOUNT_NAME: 'Current Employer', IS_MEMBER: true }));
 
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ employerName: 'Current Employer' });
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['CURRENTEMPLOYER']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['CURRENTEMPLOYER'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   // The probe fires automatically on every no-grant visit, for people who may never open their
@@ -158,7 +162,7 @@ describe('OrgLensEmployerAffiliationService', () => {
       employerName: 'Beta Coastal',
       membership: 'member',
     });
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['DELTAHARBOUR', 'BETACOASTAL']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['DELTAHARBOUR', 'BETACOASTAL'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   it('asks about every current employer in one query', async () => {
@@ -171,7 +175,7 @@ describe('OrgLensEmployerAffiliationService', () => {
       employerName: 'Alpha',
       membership: 'unresolved',
     });
-    expect(execute).toHaveBeenCalledWith(expect.stringContaining('IN (?, ?)'), ['ALPHA', 'BETA']);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining('IN (?, ?)'), ['ALPHA', 'BETA'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   it('names the first current employer when every one of them is a checked non-member', async () => {
@@ -293,7 +297,7 @@ describe('OrgLensEmployerAffiliationService', () => {
 
     await service.getEmployerAffiliation(REQ, 'lfid');
 
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['ACME']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['ACME'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   // `employerName` is read back to the caller in their own sentence, so it must not switch to the
@@ -333,7 +337,7 @@ describe('OrgLensEmployerAffiliationService', () => {
     execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-acme', ACCOUNT_NAME: 'Acme', IS_MEMBER: true }));
 
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['ACME']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['ACME'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   // The SQL and the JS normalization are twins; a drift between them fails silently, as a member
@@ -366,7 +370,7 @@ describe('OrgLensEmployerAffiliationService', () => {
 
     await service.getEmployerAffiliation(REQ, 'lfid');
 
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['LIMITED']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['LIMITED'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   // A/S (Danish, Norwegian) and S/A (Brazilian) are legal forms written with a slash; splitting on it
@@ -376,7 +380,7 @@ describe('OrgLensEmployerAffiliationService', () => {
     execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-nf', ACCOUNT_NAME: 'Nordic Freight A/S', IS_MEMBER: true }));
 
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['NORDICFREIGHT']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['NORDICFREIGHT'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   it('strips a slash-written legal form from the profile side too', async () => {
@@ -385,7 +389,7 @@ describe('OrgLensEmployerAffiliationService', () => {
 
     await service.getEmployerAffiliation(REQ, 'lfid');
 
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['COASTALENERGY']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['COASTALENERGY'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   // The key is Latin-only, so a name in another script reduces to nothing. Keeping the affiliation
@@ -410,7 +414,7 @@ describe('OrgLensEmployerAffiliationService', () => {
       employerName: 'Beta Coastal',
       membership: 'member',
     });
-    expect(execute).toHaveBeenCalledWith(expect.anything(), ['BETACOASTAL']);
+    expect(execute).toHaveBeenCalledWith(expect.anything(), ['BETACOASTAL'], expect.objectContaining({ timeout: expect.any(Number) }));
   });
 
   // The cap bounds the `IN` list, not the answer. Truncating the names would hide an employer the
@@ -493,6 +497,37 @@ describe('OrgLensEmployerAffiliationService', () => {
       await vi.advanceTimersByTimeAsync(ORG_AFFILIATION_LOOKUP_TIMEOUT_MS + 1);
 
       await expect(settled).resolves.toBe('rejected');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Copilot (PR #4319): the deadline only stops the waiting. Snowflake cancels a statement that
+  // outruns its own `timeout`, so handing it what is left of the budget is what actually stops the
+  // work, rather than leaving a query in the shared pool for a request that has already failed.
+  it('spends only what is left of the budget on the warehouse query', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour')]);
+    execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: false }));
+
+    await service.getEmployerAffiliation(REQ, 'lfid');
+
+    const options = execute.mock.calls[0][2] as { timeout: number } | undefined;
+    expect(options?.timeout).toBeGreaterThan(0);
+    expect(options?.timeout).toBeLessThanOrEqual(ORG_AFFILIATION_LOOKUP_TIMEOUT_MS);
+  });
+
+  // Expiry during the CDP half must not be followed by a warehouse read for a request that is gone.
+  it('does not start the warehouse query when the budget is already spent', async () => {
+    getWorkExperiencesForKnownUser.mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + ORG_AFFILIATION_LOOKUP_TIMEOUT_MS + 1);
+      return [experience('Delta Harbour')];
+    });
+
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
+      await expect(service.getEmployerAffiliation(REQ, 'lfid')).rejects.toThrow(/before the warehouse read/);
+      expect(execute).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
