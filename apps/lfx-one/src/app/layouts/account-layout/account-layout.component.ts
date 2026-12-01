@@ -33,6 +33,7 @@ import { AccountProfileService } from '@services/account-profile.service';
 import { AccountUnsavedChangesService } from '@services/account-unsaved-changes.service';
 import { LinkedEmailSupportToastComponent } from '@components/linked-email-support-toast/linked-email-support-toast.component';
 import { NavbarCollapseService } from '@services/navbar-collapse.service';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { ProfileAuthReturnService } from '@services/profile-auth-return.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -69,12 +70,16 @@ export class AccountLayoutComponent {
   private readonly accountProfile = inject(AccountProfileService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly belowLg = injectIsMobileViewport(NAVBAR_MOBILE_TOP_BAR_MEDIA_QUERY);
+  // At 860px and below, the save footer replaces the header bar.
+  private readonly narrow = injectIsMobileViewport('(max-width: 860px)');
+  private readonly overlayState = inject(OverlayStateService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly header = viewChild<ElementRef<HTMLElement>>('header');
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly pageSelect = viewChild(UiSelectComponent);
 
   protected readonly title = ACCOUNT_SETTINGS_TITLE;
   protected readonly description = ACCOUNT_SETTINGS_DESCRIPTION;
@@ -104,6 +109,13 @@ export class AccountLayoutComponent {
   protected readonly navTopPx: Signal<number> = computed(() => this.headerTopPx() + this.headerHeightPx() + 20);
 
   public constructor() {
+    // The save footer sits at the bottom of the screen, where the Support launcher would cover its buttons, so the launcher
+    // stands down while it shows; it comes back when the footer goes or the layout is left.
+    toObservable(computed(() => this.showSaveBar() && this.narrow()))
+      .pipe(takeUntilDestroyed())
+      .subscribe((footerShown) => this.overlayState.stickyBarVisible.set(footerShown));
+    this.destroyRef.onDestroy(() => this.overlayState.stickyBarVisible.set(false));
+
     // A profile save stashed before a Flow C redirect from Personal information is replayed here, and the page shows it.
     this.authReturn.listen((metadata) => this.accountProfile.applySaved(metadata));
     // Save or Revert clears the changes and the bar goes with the button that had focus; focus moves to the heading rather
@@ -141,7 +153,11 @@ export class AccountLayoutComponent {
       .navigate([ACCOUNT_BASE_PATH, page])
       .catch(() => false)
       .then((navigated) => {
-        if (!navigated) this.selectedPage.set(this.currentPage() || null);
+        if (navigated) return;
+        const current = this.currentPage() || null;
+        this.selectedPage.set(current);
+        // Set on the select too: a rollback before the next render leaves the binding unchanged, so it would not be written.
+        this.pageSelect()?.value.set(current);
       });
   }
 
