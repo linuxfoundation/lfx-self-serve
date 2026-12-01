@@ -8,11 +8,10 @@ import { environment } from '@environments/environment';
 import {
   MENTORSHIP_ADMIN_MENTOR_ACCOUNT_PENDING_LABEL,
   MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS,
-  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
-  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_CHANGED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITED_BY_EMAIL_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_INVITED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_STATUS_LABELS,
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
@@ -450,12 +449,14 @@ describe('MentorsTabComponent', () => {
         expect(updateProgramMentor).not.toHaveBeenCalled();
       });
 
-      it('sends the address of an email invitation, never the email of an account', () => {
+      it('sends the address of an email invitation, never the email of an account, and says it still needs an LF account', () => {
+        const toast = toasts();
         const confirm = confirmSpy();
         fixture.componentInstance['onMentorAction'](emailRow(), actionFor('declined', 'reinvite'));
         confirm.mock.calls[0][0].accept?.();
 
         expect(inviteProgramMentor).toHaveBeenCalledWith('prog_1', { email: 'new.mentor@example.org' });
+        expect(toast.mock.calls[0][0]).toMatchObject({ severity: 'success', detail: MENTORSHIP_ADMIN_MENTOR_INVITED_BY_EMAIL_MESSAGE });
       });
 
       it('on success says the invitation is sent, reloads the page and has the parent refresh the counts', () => {
@@ -472,10 +473,9 @@ describe('MentorsTabComponent', () => {
         expect(getProgramMentors.mock.calls.length).toBe(reads + 1);
       });
 
+      // The 400 / 422 / 503 messages themselves are covered by `mentorshipMentorInviteErrorMessage`'s table.
       it.each([
         [400, MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE],
-        [422, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
-        [503, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE],
         [502, MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE],
       ])('on a %i shows %s and leaves the page as it is', (status, detail) => {
         inviteProgramMentor.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
@@ -489,7 +489,7 @@ describe('MentorsTabComponent', () => {
         expect(getProgramMentors.mock.calls.length).toBe(reads);
       });
 
-      it('on a 422 shows the reason upstream names', () => {
+      it('passes the server text on a 422, so upstream reasons are named', () => {
         const body = { error: 'eligibility criteria not met: belongs to another Mentorship user', code: 'VALIDATION_ERROR' };
         inviteProgramMentor.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 422, error: body })));
         const toast = toasts();

@@ -63,6 +63,10 @@ import {
   MENTORSHIP_MENTOR_TASK_REVIEW_DECISIONS,
 } from '../constants/mentorship-mentor.constants';
 import {
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
   MENTORSHIP_ADMIN_GRADUATE_TASK_WARNING_SINGULAR_TEMPLATE,
   MENTORSHIP_ADMIN_GRADUATE_TASK_WARNING_TEMPLATE,
   MENTORSHIP_ADMIN_PATH,
@@ -972,6 +976,27 @@ export function mentorshipUpstreamReasonMessage(entries: readonly MentorshipUpst
   const message = upstreamMessage?.toLowerCase() ?? '';
   if (!message) return undefined;
   return entries.find((entry) => message.includes(entry.match.toLowerCase()))?.message;
+}
+
+/**
+ * The message for a failed mentor invite, shared by the Invite a mentor dialog and the Mentors tab's Invite again: a 400
+ * is an unpublished program, a 422 an invite upstream refuses (a reason in `MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS`,
+ * else no LF account) and a 503 the account lookup being down. `null` for any other status, which each caller handles.
+ */
+export function mentorshipMentorInviteErrorMessage(status: number, upstreamMessage?: string | null): string | null {
+  switch (status) {
+    case 400:
+      return MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE;
+    case 422:
+      return (
+        mentorshipUpstreamReasonMessage(MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS, upstreamMessage) ??
+        MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE
+      );
+    case 503:
+      return MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE;
+    default:
+      return null;
+  }
 }
 
 /**

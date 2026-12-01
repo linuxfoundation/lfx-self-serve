@@ -162,8 +162,31 @@ import {
   toMentorshipUtcInstant,
   buildMentorshipGraduateTaskWarning,
   mentorshipMenteeApplyBlockedState,
+  mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
 } from './mentorship.utils';
+import {
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
+} from '../constants/mentorship.constants';
+
+describe('mentorshipMentorInviteErrorMessage', () => {
+  it.each([
+    [400, undefined, MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE],
+    [422, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: something else', MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: belongs to another Mentorship user', MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS[0].message],
+    [503, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE],
+  ])('on a %i with upstream text %j says %s', (status, upstream, expected) => {
+    expect(mentorshipMentorInviteErrorMessage(status, upstream)).toBe(expected);
+  });
+
+  it.each([0, 403, 404, 409, 500, 502])('leaves a %i to the caller', (status) => {
+    expect(mentorshipMentorInviteErrorMessage(status, 'belongs to another Mentorship user')).toBeNull();
+  });
+});
 
 describe('mentorshipUpstreamReasonMessage', () => {
   const entries = [
