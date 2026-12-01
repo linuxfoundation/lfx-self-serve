@@ -70,12 +70,16 @@ function countRfc4180Columns(line: string): number {
   return columns;
 }
 
-/** Opens the collapsed "Past agreements" section when the foundation has any. */
-async function expandPastAgreements(page: Page): Promise<void> {
-  // The content container also exists while loading, so wait for the ready state before probing the optional toggle.
+/** Waits for the ready state; the content container also exists while the documents are still loading. */
+async function waitForAgreementsReady(page: Page): Promise<void> {
   await expect(page.getByTestId('membership-detail-docs-agreements-list').or(page.getByTestId('membership-detail-docs-agreements-empty'))).toBeVisible({
     timeout: DATA_LOAD_TIMEOUT,
   });
+}
+
+/** Opens the collapsed "Past agreements" section when the foundation has any. */
+async function expandPastAgreements(page: Page): Promise<void> {
+  await waitForAgreementsReady(page);
   const toggle = page.getByTestId('membership-detail-docs-past-toggle');
   if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click();
@@ -136,7 +140,8 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
 
   test('agreement rows are sorted newest-first (SC-002, FR-004)', async ({ page }) => {
     await expandPastAgreements(page);
-    const listContainer = page.getByTestId('membership-detail-docs-agreements-card');
+    // Only the past section keeps server ordering (newest first); the current agreement is rendered above it.
+    const listContainer = page.getByTestId('membership-detail-docs-past-list');
     const nameElements = listContainer.locator('[data-testid^="membership-detail-docs-agreement-name-ma-"]');
     const names = await nameElements.allTextContents();
 
@@ -148,6 +153,7 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
   });
 
   test('current agreement hides renewal terms; past agreements are collapsed until expanded', async ({ page }) => {
+    await waitForAgreementsReady(page);
     await expect(page.getByText('Auto-renews annually')).toHaveCount(0);
 
     const toggle = page.getByTestId('membership-detail-docs-past-toggle');
