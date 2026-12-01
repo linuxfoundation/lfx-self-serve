@@ -150,6 +150,8 @@ Ad extensions add links and details to your ads. Which ones a campaign takes dep
 - Fill in both description lines or neither. Each can be up to 35 characters.
 - The destination must be a full `http://` or `https://` address with no embedded user name or password, up to 2,084 bytes.
 
+The brief fills in sitelinks from the event page's own links: the agenda, call for proposals, venue, sponsorship, speakers, why-attend and registration-fees pages, whichever the page links to. Google recommends at least six for a good ad strength, so add more if the page has fewer.
+
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
 On a Performance Max campaign, **Google Sitelinks**, **Google Callouts** and **Google Structured Snippets** appear, with the same limits as on Search, and apply to the whole campaign. Call extensions, promotions and prices you entered on a Search campaign are kept but not sent on Performance Max, and a notice says to switch back to Search to keep them.
