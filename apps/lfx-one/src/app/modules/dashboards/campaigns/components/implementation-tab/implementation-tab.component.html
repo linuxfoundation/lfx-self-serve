@@ -666,17 +666,21 @@
                 @for (share of split.shares; track share.channel) {
                   <label class="flex items-center gap-2 text-sm text-gray-700">
                     {{ googleChannelLabels[share.channel] }}
-                    <input
-                      type="number"
-                      min="1"
-                      max="99"
-                      step="1"
-                      [value]="share.pct"
-                      (input)="onGoogleChannelPctInput(share.channel, $event)"
-                      [attr.aria-label]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
-                      [attr.aria-invalid]="split.error !== null"
-                      class="w-16 rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                      [attr.data-testid]="'implementation-google-channel-pct-' + share.channel" />
+                    <!-- `lfx-input-text` over `googleChannelPctForm`, as frontend-checklist 14.1 requires; text, so a
+                         half-typed share is not blanked. `input` bubbles from the wrapper's own field. -->
+                    <lfx-input-text
+                      [form]="googleChannelPctForm"
+                      [control]="share.channel"
+                      [inputId]="'implementation-google-channel-pct-' + share.channel"
+                      type="text"
+                      size="small"
+                      inputmode="numeric"
+                      styleClass="!w-16 !text-xs"
+                      [placeholder]="'' + share.pct"
+                      [invalid]="split.error !== null"
+                      [ariaLabel]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
+                      [dataTest]="'implementation-google-channel-pct-' + share.channel"
+                      (input)="onGoogleChannelPctInput()" />
                     <span class="text-xs text-gray-500">% · ${{ share.budgetUsd.toFixed(2) }}/day</span>
                   </label>
                 }

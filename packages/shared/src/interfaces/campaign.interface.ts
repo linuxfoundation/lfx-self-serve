@@ -1355,6 +1355,11 @@ export interface CampaignImplementationDraft {
    */
   budgetUsd: number;
   searchBudgetPct: number;
+  /**
+   * Each ticked Google type's share of the daily budget, as typed (whole percent; blank takes the even share).
+   * Optional: drafts saved before multi-type creates have none.
+   */
+  googleChannelBudgetPcts?: Partial<Record<GoogleCampaignChannel, string>>;
   startDate: string;
   endDate: string;
   includeSearch: boolean;

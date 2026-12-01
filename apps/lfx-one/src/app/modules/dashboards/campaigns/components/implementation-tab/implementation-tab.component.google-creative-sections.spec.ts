@@ -194,14 +194,13 @@ describe('ImplementationTabComponent google creative sections', () => {
   });
 
   /**
-   * Search and Demand Gen are one campaign on the wire: `buildGoogleAdsConfig`'s Search branch
-   * sends no `googleCreative` at all. Leaving the Demand Gen section up alongside Search would
-   * collect creative the request then drops, so Search takes the section down.
+   * Each ticked type is its own create (`dispatchMultiChannelCreate`), so Demand Gen ticked beside
+   * Search keeps its section: its creative goes out with its own campaign.
    */
-  it('drops the demand gen section when search is ticked alongside it', STATE_ONLY, () => {
+  it('keeps the demand gen section when search is ticked alongside it', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true, includeDisplay: true });
 
-    expect(c['googleCreativeSections']().map((section: { channel: string }) => section.channel)).toEqual(['display', 'search']);
+    expect(c['googleCreativeSections']().map((section: { channel: string }) => section.channel)).toEqual(['demand-gen', 'display', 'search']);
   });
 
   /**

@@ -709,6 +709,10 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       return fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
     }
 
+    function pct(channel: string): HTMLInputElement | null {
+      return fixture.nativeElement.querySelector(`#implementation-google-channel-pct-${channel}`);
+    }
+
     it('keeps every ticked type and shows an even budget split for them', () => {
       seedGoogleForm({ includeSearch: true }, cutover);
 
@@ -716,8 +720,8 @@ describe('ImplementationTabComponent google channels capability gate', () => {
 
       expect(value('includeSearch')).toBe(true);
       expect(value('includeDisplay')).toBe(true);
-      expect((q('implementation-google-channel-pct-search') as HTMLInputElement | null)?.value).toBe('50');
-      expect((q('implementation-google-channel-pct-display') as HTMLInputElement | null)?.value).toBe('50');
+      expect(pct('search')?.placeholder).toBe('50');
+      expect(pct('display')?.placeholder).toBe('50');
       expect(q('implementation-google-channel-split')?.textContent).toContain('$250.00/day');
       expect(q('implementation-google-channel-note')?.textContent).toContain('created as its own Google campaign');
       expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBe('implementation-google-channel-note');
@@ -726,7 +730,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
     it('holds Create with the reason while the split does not add up to 100%', () => {
       const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
 
-      const search = q('implementation-google-channel-pct-search') as HTMLInputElement;
+      const search = pct('search')!;
       search.value = '70';
       search.dispatchEvent(new Event('input'));
       fixture.detectChanges();
@@ -748,7 +752,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(q('implementation-google-channel-note')).toBeNull();
     });
 
-    it("builds each type's request on its own: only that type, its budget share, and Google alone after the first", () => {
+    it("builds each type's request on its own: only that type, and Google alone after the first", STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
       c['selectedPlatforms'].set(['google-ads', 'linkedin-ads']);
 
@@ -764,6 +768,22 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(second.linkedInConfig).toBeUndefined();
       // The override never outlives the build.
       expect(c['selectedGoogleChannels']()).toEqual(['search', 'display']);
+    });
+
+    it('sends one create per type in order, each with its budget share, and labels each outcome', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      const service = TestBed.inject(CampaignService);
+      const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
+
+      c['dispatchCreate']();
+
+      expect(c['errors']()).toEqual(['Search campaign: refused upstream', 'Demand Gen campaign: refused upstream']);
+      expect(create).toHaveBeenCalledTimes(2);
+      const [first, second] = create.mock.calls.map((call) => call[0]);
+      expect(first).toMatchObject({ campaignTypes: ['search'], budgetUsd: 250, platforms: ['google-ads'] });
+      expect(second).toMatchObject({ campaignTypes: ['demand-gen'], budgetUsd: 250, platforms: ['google-ads'] });
+      // Nothing started anywhere: back to the form, as a single refused create does.
+      expect(c['step']()).toBe('form');
     });
   });
 });

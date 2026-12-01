@@ -1976,16 +1976,12 @@ export class ImplementationTabComponent implements OnInit {
     startDate: ['', [Validators.required]],
     endDate: ['', [Validators.required]],
     includeSearch: [true],
-    // Search only by default. Both on is a REFUSED combination once the campaign-service cutover
-    // is live: `createCampaigns` rejects a Google request carrying both `search` and `demand-gen`
-    // and does NOT fall back to the legacy creator, so a user who accepted the old defaults got a
-    // terminal failure on their first create rather than a campaign. Search alone and Demand Gen
-    // alone are each servable; only the pair is not. Defaulting to the one that works means the
-    // untouched form submits successfully, and choosing Demand Gen stays one click away.
+    // Search only by default, so the untouched form creates one campaign. On the campaign-service
+    // road any other ticked type is created as its own campaign (`dispatchMultiChannelCreate`),
+    // because the BFF emits ONE `googleAdsConfig` with ONE `channel` per create.
     includeDemandGen: [false],
-    // Performance Max, Video and Display. Off by default and one-at-a-time for the same
-    // reason Demand Gen is: the BFF emits ONE `googleAdsConfig` with ONE `channel`, so any pair is
-    // refused. These three are withheld entirely unless the deployment reports the capability.
+    // Performance Max, Video and Display. Off by default, and withheld entirely unless the
+    // deployment reports the capability.
     includePerformanceMax: [false],
     // DISABLED at construction, not merely unchecked: Google cannot create a Video campaign at
     // all, so there is no deployment and no capability answer that makes this box actionable.
@@ -2153,6 +2149,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googlePostalGeoForm = this.fb.nonNullable.group({ postalId: '' });
   /**
+   * Each ticked type's share of the Google daily budget, as typed (whole percent). Blank takes the even share
+   * (`googleChannelBudgetSplit`). Text, not number, so a half-typed value is not blanked by the browser; it
+   * reaches the saved draft and is reset with the other Google fields.
+   */
+  protected readonly googleChannelPctForm = this.fb.nonNullable.group({ search: '', 'demand-gen': '', 'performance-max': '', display: '' });
+  /**
    * The location picker's control, used when `googleGeoSearchAvailable` replaces the typed-id box. It
    * holds the autocomplete's own value — the typed text, then the picked option — and is cleared on
    * every pick, so like the boxes above it never reaches the draft itself; the picked id does.
@@ -2318,8 +2320,6 @@ export class ImplementationTabComponent implements OnInit {
    * cleared synchronously by `withGoogleChannel`; never left set across a render.
    */
   private readonly googleChannelOverride = signal<GoogleCampaignChannel | null>(null);
-  /** The operator's edited share of the Google daily budget per channel; an unedited channel takes its even share. */
-  protected readonly googleChannelBudgetPcts = signal<Partial<Record<GoogleCampaignChannel, number>>>({});
   /** The LinkedIn ad variants as edited: seeded from the brief, carried in the draft (#5547). */
   protected readonly linkedInVariants = signal<LinkedInVariantDraft[]>([]);
   /**
@@ -2855,6 +2855,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googlePostalGeoDraft: Signal<string> = computed(() => this.googlePostalGeoFormDraft().postalId);
   private readonly googlePostalGeoFormDraft: Signal<{ postalId: string }> = this.initFormDraft(this.googlePostalGeoForm);
+  private readonly googleChannelPctFormDraft = this.initFormDraft(this.googleChannelPctForm);
   protected readonly googlePostalGeoIdMinDigits = GOOGLE_ADS_POSTAL_GEO_ID_MIN_DIGITS;
   /**
    * Display labels for picked postal-code ids, by id — Google's canonical name, recorded when an id
@@ -3579,7 +3580,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleChannelSplit = computed<GoogleChannelBudgetSplit | null>(() => {
     void this.campaignFormRevision();
     if (!this.googleMultiChannelCreate()) return null;
-    return googleChannelBudgetSplit(this.selectedGoogleChannels(), this.googleChannelBudgetPcts(), Number(this.campaignForm.controls.budgetUsd.value));
+    const typed = this.googleChannelPctFormDraft();
+    const pcts: Partial<Record<GoogleCampaignChannel, number>> = {};
+    for (const [channel, raw] of Object.entries(typed) as [keyof typeof typed, string][]) {
+      if (raw.trim() !== '') pcts[channel] = Number(raw.trim());
+    }
+    return googleChannelBudgetSplit(this.selectedGoogleChannels(), pcts, Number(this.campaignForm.controls.budgetUsd.value));
   });
 
   protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
@@ -7983,15 +7989,9 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** Store one type's edited share; an empty box falls back to its even share. */
-  protected onGoogleChannelPctInput(channel: GoogleCampaignChannel, event: Event): void {
-    const raw = (event.target as HTMLInputElement).value;
-    this.googleChannelBudgetPcts.update((pcts) => {
-      const next = { ...pcts };
-      if (raw.trim() === '') delete next[channel];
-      else next[channel] = Number(raw);
-      return next;
-    });
+  /** Save a typed budget share with the draft, as every other Google field is. */
+  protected onGoogleChannelPctInput(): void {
+    this.emitDraft();
   }
 
   protected submit(): void {
@@ -8793,11 +8793,21 @@ export class ImplementationTabComponent implements OnInit {
       this.revealCreateMessage();
       return;
     }
-    // Each type's own checks. The button can run them for one type only, so a second type's shortfall is caught here.
-    for (const share of split.shares) {
+    // Each type's own checks. The button can run them for one type only, so a second type's shortfall is caught
+    // here. The form shows the first type's settings, so a later type's refusal says how to reach its own.
+    for (const [i, share] of split.shares.entries()) {
+      const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel];
+      // A type whose slot already holds a campaign would come back as that campaign, not a new one; say so up
+      // front, since the Create another note on screen speaks for the first type only.
+      if (this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null) {
+        this.errors.set([`A ${label} campaign already exists for this brief. Untick ${label}, or tick it alone to use Create another.`]);
+        this.revealCreateMessage();
+        return;
+      }
       const reason = this.withGoogleChannel(share.channel, () => this.createBlockedReason());
       if (reason !== null) {
-        this.errors.set([`${GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel]} campaign: ${reason}`]);
+        const reach = i === 0 ? '' : ` To edit the ${label} settings, tick ${label} on its own, then tick the others again.`;
+        this.errors.set([`${label} campaign: ${reason}${reach}`]);
         this.revealCreateMessage();
         return;
       }
@@ -8825,16 +8835,20 @@ export class ImplementationTabComponent implements OnInit {
     this.jobSubscription = from(requests)
       .pipe(
         concatMap(({ channel, request }): Observable<{ outcome: CampaignJobOutcome; label: string; started: boolean }> => {
-          const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel];
+          // The first create also carries every other selected platform, so its errors may not be Google's.
+          const label =
+            requests[0]?.channel === channel && platforms.length > 1
+              ? `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign and the other platforms`
+              : `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
           const failed = (message: string, started = false): Observable<{ outcome: CampaignJobOutcome; label: string; started: boolean }> =>
             of({ outcome: { campaigns: [], errors: [message] }, label, started });
-          this.creationProgress.update((msgs) => [...msgs, `Creating the ${label} campaign...`]);
+          this.creationProgress.update((msgs) => [...msgs, `Creating the ${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign...`]);
           return this.campaignService.createCampaign(request, projectSlug, briefId).pipe(
             switchMap((response) => {
               if (response.result) return of({ outcome: { campaigns: response.result.campaigns, errors: response.result.errors }, label, started: true });
               if (response.error) return failed(response.error);
               if (!response.jobId) return failed('Campaign creation could not be started. The ad platform integration may not be configured.');
-              this.creationProgress.update((msgs) => [...msgs, `${label} job started: ${response.jobId}`]);
+              this.creationProgress.update((msgs) => [...msgs, `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} job started: ${response.jobId}`]);
               return this.campaignService.getCreateResult(response.jobId, projectSlug).pipe(
                 map((outcome) => ({
                   outcome: outcome ?? {
@@ -8864,7 +8878,7 @@ export class ImplementationTabComponent implements OnInit {
         const platformResults = settled.flatMap((s) => s.outcome.platformResults ?? []);
         this.results.set(settled.flatMap((s) => s.outcome.campaigns));
         this.platformResults.set(platformResults);
-        this.errors.set(settled.flatMap((s) => s.outcome.errors.map((error) => `${s.label} campaign: ${error}`)));
+        this.errors.set(settled.flatMap((s) => s.outcome.errors.map((error) => `${s.label}: ${error}`)));
         this.rememberSlotVersions(platformResults);
         // Nothing started anywhere: back to the form with the reasons, as a single refused create does.
         if (settled.every((s) => !s.started)) {
@@ -10393,6 +10407,9 @@ export class ImplementationTabComponent implements OnInit {
     // `seeding` is, and it is already true for the whole of this call (see the effect that wraps
     // it, where the `valueChanges` subscription returns early while it is set). Letting the patch
     // emit therefore reaches the derived signals without reopening that loop.
+    // The per-type budget shares, blank (even) for a draft saved before they existed.
+    this.googleChannelPctForm.reset();
+    if (draft.googleChannelBudgetPcts) this.googleChannelPctForm.patchValue(draft.googleChannelBudgetPcts);
     this.campaignForm.patchValue({
       eventName: draft.eventName,
       countryCode: draft.countryCode,
@@ -11084,6 +11101,7 @@ export class ImplementationTabComponent implements OnInit {
       descriptions: form.descriptions as string[],
       budgetUsd: form.budgetUsd,
       searchBudgetPct: form.searchBudgetPct,
+      googleChannelBudgetPcts: this.googleChannelPctForm.getRawValue(),
       startDate: form.startDate,
       endDate: form.endDate,
       includeSearch: form.includeSearch,
@@ -11684,6 +11702,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   private resetGoogleFields(): void {
     this.googleCreativeSeeds.set({});
+    this.googleChannelPctForm.reset();
     this.campaignForm.patchValue({
       searchBudgetPct: CAMPAIGN_BUDGET_DEFAULTS.searchBudgetPct,
       includeSearch: true,
@@ -12059,14 +12078,11 @@ export class ImplementationTabComponent implements OnInit {
    * `normalizeBudgetSplit` (`campaign-proxy.service.ts`) reads the percentage only when both
    * `search` and `demand-gen` are present — a Search-only selection is forced to 100/0, a Demand
    * Gen-only selection to 0/100, and `performance-max`, `video` and `display` are not consulted at
-   * all because that road never builds them. On the CUTOVER road the controller does compute
-   * `budget * pct` for a multi-channel selection, but campaign-service refuses every multi-channel
-   * Google create outright (one config, one channel), so no selection reaches a platform with a
-   * split applied.
+   * all because that road never builds them. The CUTOVER road splits the budget per ticked type
+   * instead (`googleChannelSplit`), one create per type, each sent its own share as its whole budget.
    *
-   * So the slider is shown for Search + Demand Gen on the LEGACY road only, and withheld otherwise —
-   * including that same pair on the cutover road, where it would offer a split nothing applies
-   * (#4755). Previously it rendered
+   * So this slider is shown for Search + Demand Gen on the LEGACY road only, and withheld otherwise —
+   * including that same pair on the cutover road, which has its own per-type split. Previously it rendered
    * for every Google selection and labelled its second half "Display" — a channel the split has
    * never funded, next to real Display and Performance Max boxes that it does not fund either.
    * The control is left in the form regardless; hiding it must not drop a restored draft's value.
@@ -12239,24 +12255,13 @@ export class ImplementationTabComponent implements OnInit {
    * Empty whenever Google is unselected, and empty for a Search-only campaign — Search has no
    * creative object at all, its copy being the two arrays above.
    *
-   * Only ONE entry can ever be non-empty in practice, because the BFF emits one `googleAdsConfig`
-   * with one `channel` and campaign-service refuses a multi-channel Google create. This is written
-   * as a list anyway rather than a single resolved channel: the one-at-a-time rule lives in
-   * `canSubmit`, and duplicating it here as "take the first" would silently hide the second
-   * section a user had already typed into, making the refusal they are about to get harder to
-   * understand, not easier.
+   * One section per ticked type that takes creative. Each ticked type is its own create on the
+   * campaign-service road, built under `googleChannelOverride`, so each create sends only its own
+   * type's section — while the form shows them all, so each can be filled in.
    *
-   * Two further things empty it, and both are the same rule — never render a control whose value
-   * cannot reach Google:
-   *
-   * - `googleCreativeAvailable()`. The creative objects ride on `googleAdsConfig`, which only the
-   *   campaign-service create path builds; with the cutover dark the legacy creator reads no
-   *   creative key at all and the create still reports success.
-   * - Search being ticked. `buildGoogleAdsConfig`'s Search branch emits `headlines`/`descriptions`
-   *   and calls `googleCreative` for `search` alone (its campaign assets, #5262), so a Search+Demand
-   *   Gen pair discards the Demand Gen creative even with the cutover on. The pair funds Demand Gen out of the budget split — it is
-   *   a real selection, not an invalid one — which is exactly why the section has to go rather than
-   *   the selection.
+   * `googleCreativeAvailable()` empties it, by the rule never to render a control whose value cannot
+   * reach Google: the creative objects ride on `googleAdsConfig`, which only the campaign-service
+   * create path builds; with the cutover dark the legacy creator reads no creative key at all.
    */
   private initGoogleCreativeSections(): Signal<GoogleCreativeSection[]> {
     return computed(() => {
@@ -12283,14 +12288,17 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  /** The channel half of {@link initGoogleCreativeSections}: Google picked, and Demand Gen dropped beside Search. */
+  /**
+   * The channel half of {@link initGoogleCreativeSections}: every ticked type that takes creative. Demand Gen
+   * used to be dropped beside Search, when the pair was one create whose Search branch discarded it; each type
+   * is now its own create, so a Demand Gen ticked beside Search has its creative sent with its own campaign.
+   */
   private initGoogleCreativeChannelsInReach(): Signal<GoogleCreativeChannel[]> {
     return computed(() => {
       void this.campaignFormRevision();
       if (!this.showGoogleSection()) return [];
       const selected = this.selectedGoogleChannels();
-      const reachesGoogle = selected.includes('search') ? selected.filter((channel) => channel !== 'demand-gen') : selected;
-      return GOOGLE_CHANNELS_WITH_CREATIVE.filter((channel) => reachesGoogle.includes(channel));
+      return GOOGLE_CHANNELS_WITH_CREATIVE.filter((channel) => selected.includes(channel));
     });
   }
 
