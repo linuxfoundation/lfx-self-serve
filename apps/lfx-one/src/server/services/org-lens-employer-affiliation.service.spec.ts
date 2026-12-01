@@ -214,6 +214,41 @@ describe('OrgLensEmployerAffiliationService', () => {
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
   });
 
+  // `IS_MEMBER: null` is dbt declining to answer. Folding it into `false` would state that a company
+  // holds no membership on the strength of a question the model never settled.
+  it('reports an employer whose account has no modeled verdict as unresolved, never as a non-member', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour')]);
+    execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: null }));
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toEqual({
+      employerName: 'Delta Harbour',
+      membership: 'unresolved',
+    });
+  });
+
+  // One unverdicted employer withholds the negative for the whole set, exactly as an unmatched one does.
+  it('withholds the negative when one of several employers has no modeled verdict', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour'), experience('Corner Shop Ltd')]);
+    execute.mockResolvedValue(
+      rows(
+        { ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: false },
+        { ACCOUNT_ID: 'acc-cs', ACCOUNT_NAME: 'Corner Shop Ltd', IS_MEMBER: null }
+      )
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'unresolved' });
+  });
+
+  // A missing verdict only withholds the negative; a member elsewhere in the set still settles it.
+  it('still reports a member when another employer is one and a verdict is missing', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour'), experience('Vendor Corp')]);
+    execute.mockResolvedValue(
+      rows({ ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: null }, { ACCOUNT_ID: 'acc-vc', ACCOUNT_NAME: 'Vendor Corp', IS_MEMBER: true })
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
+  });
+
   // One account returning several membership rows is the view's own grain, not two companies.
   it('treats repeated rows for one account as an unambiguous match', async () => {
     getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour')]);
@@ -384,14 +419,6 @@ describe('OrgLensEmployerAffiliationService', () => {
       employerName: 'Employer 3',
       membership: 'member',
     });
-  });
-
-  // The model can answer NULL; that is "no verdict", which may not be read as a member.
-  it('treats a null membership verdict as not a member', async () => {
-    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour')]);
-    execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-n', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: null }));
-
-    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'non-member' });
   });
 
   // Duplicate account names must not let an empty row downgrade a member company.

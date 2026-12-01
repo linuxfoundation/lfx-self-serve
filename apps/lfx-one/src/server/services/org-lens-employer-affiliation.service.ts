@@ -117,21 +117,29 @@ export class OrgLensEmployerAffiliationService {
     // key, and a negative stated over that conflation is a negative about whichever of them the
     // reducer happened to collapse.
     const accountsByKey = new Map<string, Set<string>>();
+    // Keys whose matched account carries no modeled verdict. `IS_MEMBER: null` is dbt declining to
+    // answer — an unknown wearing a falsy value, not a membership nobody holds.
+    const verdictlessKeys = new Set<string>();
     for (const row of rows) {
       const key = employerMatchKey(row.ACCOUNT_NAME);
       const accounts = accountsByKey.get(key) ?? new Set<string>();
       accounts.add(row.ACCOUNT_ID);
       accountsByKey.set(key, accounts);
+      if (row.IS_MEMBER === null) {
+        verdictlessKeys.add(key);
+      }
     }
     // A member anywhere in the set settles it: the state exists for someone with no LF-member
     // employer at all, and a day job plus a foundation role is one person, not two answers.
     const member = rows.find((row) => row.IS_MEMBER === true) ?? null;
     // "Non-member" may only be stated once every current employer has actually been checked, against
-    // exactly one account. A name with no queryable key was never asked about, one past the `IN` cap
+    // exactly one account the model has a verdict for. A name with no queryable key was never asked
+    // about, one past the `IN` cap
     // was never asked about, a queried name that matched nothing means the match failed rather than
     // that the company holds no membership — its account exists under a spelling this does not reduce
     // to — and a name that matched several accounts was checked against a conflation of companies,
-    // not against the caller's employer. All four answer `unresolved`, which renders no claim either
+    // not against the caller's employer, and a matched account whose `IS_MEMBER` is `null` is one dbt
+    // holds no verdict on. All five answer `unresolved`, which renders no claim either
     // way. The cost is that a company genuinely split across two Salesforce accounts now falls back
     // to the unchanged `no-organization` copy; that is the cheaper error. Telling an employee of a
     // paying member that their employer is not a member is the one outcome this state must never
@@ -142,7 +150,7 @@ export class OrgLensEmployerAffiliationService {
     // verdict nor shows up as ambiguity: profile "Acme" + non-member "Acme Ltd" + member "Acme
     // Corporation International" still answers `non-member`. Name matching cannot close that; only
     // the id route (#4225) or a modeled alias table can. Tracked on #4381.
-    const everyEmployerChecked = keys.every((key) => key !== '' && accountsByKey.get(key)?.size === 1);
+    const everyEmployerChecked = keys.every((key) => key !== '' && accountsByKey.get(key)?.size === 1 && !verdictlessKeys.has(key));
     const membership: OrgLensEmployerMembership = OrgLensEmployerAffiliationService.classifyMembership(!!member, everyEmployerChecked);
     // Always the caller's own spelling, never the account's: `employerName` is read back to them in
     // their own sentence, and a field that means the profile name on one answer and the Salesforce
@@ -160,7 +168,7 @@ export class OrgLensEmployerAffiliationService {
     return { employerName, membership };
   }
 
-  /** `member` wins over everything; `non-member` needs every current employer checked against exactly one account. */
+  /** `member` wins over everything; `non-member` needs every current employer checked against exactly one account dbt has a verdict for. */
   private static classifyMembership(hasMemberEmployer: boolean, everyEmployerChecked: boolean): OrgLensEmployerMembership {
     if (hasMemberEmployer) {
       return 'member';
