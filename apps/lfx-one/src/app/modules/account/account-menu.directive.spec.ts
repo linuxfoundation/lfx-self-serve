@@ -34,6 +34,9 @@ describe('AccountMenuDirective and AccountMenuItemDirective', () => {
     expect(otherMenu.classList).not.toContain('!p-[4px]');
     expect(host.querySelector('#make-primary')?.classList).toContain('!h-[32px]');
     expect(host.querySelector('#make-primary')?.classList).toContain('!text-[13px]');
+    // Both the uikit item's own classes and these colour classes stay on the element.
+    expect(host.querySelector('#make-primary')?.classList).toContain('h-ui-menu-item');
+    expect(host.querySelector('#make-primary')?.classList).toContain('!text-ui-neutral-700');
     expect(host.querySelector('#plain')?.classList).not.toContain('!h-[32px]');
   });
 
@@ -42,6 +45,8 @@ describe('AccountMenuDirective and AccountMenuItemDirective', () => {
     const deleteItem = fixture.debugElement.query(By.css('#delete'));
 
     expect(deleteItem.nativeElement.classList).toContain('text-ui-danger-700');
+    expect(deleteItem.nativeElement.classList).toContain('[&:not([aria-disabled=true]):hover]:!bg-ui-danger-50');
+    expect(deleteItem.nativeElement.classList).not.toContain('!text-ui-neutral-700');
     expect(deleteItem.nativeElement.getAttribute('aria-disabled')).toBe('true');
     expect(deleteItem.injector.get(UiTooltipDirective).hostSide()).toBe('top');
     expect(fixture.debugElement.query(By.css('#plain')).injector.get(UiTooltipDirective).hostSide()).toBe('right');

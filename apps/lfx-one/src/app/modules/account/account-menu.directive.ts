@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Directive, inject, OnInit } from '@angular/core';
+import { computed, Directive, inject, OnInit, Signal } from '@angular/core';
+import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
 /**
@@ -25,13 +26,22 @@ export class AccountMenuDirective {}
 @Directive({
   selector: 'lfx-ui-menu-item[lfxAccountMenuItem]',
   host: {
-    // Important: these replace the uikit item's own size, type and colours. A danger item carries `text-ui-danger-700`.
+    // Important: these replace the uikit item's own size, type and disabled look; the colours follow the item's variant below.
     class:
-      '!h-[32px] !gap-[10px] !rounded-[8px] !text-[13px] !font-normal !leading-[18px] [&_[data-testid=ui-menu-item-icon]]:!w-[16px] [&_[data-testid=ui-menu-item-icon]]:!justify-center [&_[data-testid=ui-menu-item-icon]]:!text-[13px] [&:not(.text-ui-danger-700)]:!text-ui-neutral-700 [&:not(.text-ui-danger-700)_[data-testid=ui-menu-item-icon]]:!text-ui-neutral-500 [&:not(.text-ui-danger-700):not([aria-disabled=true]):hover]:!bg-ui-neutral-100 [&:not(.text-ui-danger-700):not([aria-disabled=true]):hover]:!text-ui-neutral-900 [&:not(.text-ui-danger-700):not([aria-disabled=true]):hover_[data-testid=ui-menu-item-icon]]:!text-ui-neutral-700 [&:not(.text-ui-danger-700):not([aria-disabled=true]):active]:!bg-ui-neutral-200 [&.text-ui-danger-700:not([aria-disabled=true]):hover]:!bg-ui-danger-50 [&.text-ui-danger-700:not([aria-disabled=true]):hover]:!text-ui-danger-800 [&.text-ui-danger-700:not([aria-disabled=true]):hover_[data-testid=ui-menu-item-icon]]:!text-ui-danger-800 [&.text-ui-danger-700:not([aria-disabled=true]):active]:!bg-ui-danger-100 [&[aria-disabled=true]]:!bg-transparent [&[aria-disabled=true]]:!text-ui-neutral-400 [&[aria-disabled=true]_[data-testid=ui-menu-item-icon]]:!text-ui-neutral-300',
+      '!h-[32px] !gap-[10px] !rounded-[8px] !text-[13px] !font-normal !leading-[18px] [&_[data-testid=ui-menu-item-icon]]:!w-[16px] [&_[data-testid=ui-menu-item-icon]]:!justify-center [&_[data-testid=ui-menu-item-icon]]:!text-[13px] [&[aria-disabled=true]]:!bg-transparent [&[aria-disabled=true]]:!text-ui-neutral-400 [&[aria-disabled=true]_[data-testid=ui-menu-item-icon]]:!text-ui-neutral-300',
+    '[class]': 'colorClasses()',
   },
 })
 export class AccountMenuItemDirective implements OnInit {
   private readonly tooltip = inject(UiTooltipDirective, { self: true });
+  private readonly menuItem = inject(UiMenuItemComponent, { self: true });
+
+  /** A danger item stays red and turns a deeper red on hover; any other item is slate. A disabled item takes neither hover. */
+  protected readonly colorClasses: Signal<string> = computed(() =>
+    this.menuItem.variant() === 'danger'
+      ? '[&:not([aria-disabled=true]):hover]:!bg-ui-danger-50 [&:not([aria-disabled=true]):hover]:!text-ui-danger-800 [&:not([aria-disabled=true]):hover_[data-testid=ui-menu-item-icon]]:!text-ui-danger-800 [&:not([aria-disabled=true]):active]:!bg-ui-danger-100'
+      : '!text-ui-neutral-700 [&_[data-testid=ui-menu-item-icon]]:!text-ui-neutral-500 [&:not([aria-disabled=true]):hover]:!bg-ui-neutral-100 [&:not([aria-disabled=true]):hover]:!text-ui-neutral-900 [&:not([aria-disabled=true]):hover_[data-testid=ui-menu-item-icon]]:!text-ui-neutral-700 [&:not([aria-disabled=true]):active]:!bg-ui-neutral-200'
+  );
 
   public ngOnInit(): void {
     // The menu item puts its disabled reason beside the row; these rows show it above, over the item.

@@ -12,7 +12,6 @@ import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
-import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
@@ -20,6 +19,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { DialogService } from 'primeng/dynamicdialog';
 import { take } from 'rxjs';
 
+import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { AccountSettingsComponent } from '../../settings/account-settings/account-settings.component';
 import { AccountDeleteEmailDialogComponent } from './delete-email-dialog/account-delete-email-dialog.component';
 

@@ -211,7 +211,7 @@ export const AUTH0_LINKED_ONLY_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['
  * Coloured brand logos for identity providers, shown on Account & Settings in place of their monochrome icons (#6498). A
  * provider with none here, such as email, keeps its icon.
  */
-export const IDENTITY_PROVIDER_LOGOS: Readonly<Record<string, string>> = {
+export const IDENTITY_PROVIDER_LOGOS: Readonly<Partial<Record<IdentityProvider, string>>> = {
   github: '/images/brands/github.svg',
   gitlab: '/images/brands/gitlab.svg',
   google: '/images/brands/google.svg',

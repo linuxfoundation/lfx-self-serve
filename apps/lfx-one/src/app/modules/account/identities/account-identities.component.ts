@@ -12,7 +12,6 @@ import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
-import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
@@ -20,6 +19,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Observable, take } from 'rxjs';
 
+import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { ProfileIdentitiesComponent } from '../../profile/identities/profile-identities.component';
 import { AccountAddIdentityDialogComponent } from './components/add-identity-dialog/account-add-identity-dialog.component';
 import { AccountRemoveIdentityDialogComponent } from './components/remove-identity-dialog/account-remove-identity-dialog.component';
@@ -55,7 +55,8 @@ export class AccountIdentitiesComponent extends ProfileIdentitiesComponent {
 
   protected override readonly authReturnPath = ACCOUNT_IDENTITIES_PATH;
   protected readonly copy = ACCOUNT_IDENTITIES_COPY;
-  protected readonly providerLogos = IDENTITY_PROVIDER_LOGOS;
+  // Keyed by string here: the row template's `let-identity` is untyped.
+  protected readonly providerLogos: Readonly<Record<string, string | undefined>> = IDENTITY_PROVIDER_LOGOS;
   /** Why each verified identity can't be removed, keyed by id; absent when it can. */
   protected readonly removeBlockedReasons: Signal<Map<string, string>> = this.initRemoveBlockedReasons();
   protected readonly hasAny: Signal<boolean> = computed(() => !this.loading() && this.identities().length > 0);
