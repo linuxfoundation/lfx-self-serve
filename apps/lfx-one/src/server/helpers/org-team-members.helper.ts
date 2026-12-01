@@ -37,17 +37,18 @@ export async function readWithOrgTeamMembersFallback<T>(
   teamMembers: OrgTeamMembersFilter,
   operation: string,
   read: (teamMembers: OrgTeamMembersFilter) => Promise<T>,
-  column = ORG_CDP_TEAM_MEMBER_COLUMN
+  column: string | readonly string[] = ORG_CDP_TEAM_MEMBER_COLUMN
 ): Promise<{ value: T; teamMembersUnavailable: boolean }> {
   try {
     return { value: await read(teamMembers), teamMembersUnavailable: false };
   } catch (error) {
-    if (teamMembers !== 'exclude' || !isInvalidIdentifierError(error, column)) {
+    const missing = teamMembers === 'exclude' ? [column].flat().find((candidate) => isInvalidIdentifierError(error, candidate)) : undefined;
+    if (!missing) {
       throw error;
     }
-    logger.warning(undefined, operation, `${column} is not in the warehouse yet; reading the Include team members query instead`, {
+    logger.warning(undefined, operation, `${missing} is not in the warehouse yet; reading the Include team members query instead`, {
       err: error,
-      column,
+      column: missing,
     });
     return { value: await read('include'), teamMembersUnavailable: true };
   }

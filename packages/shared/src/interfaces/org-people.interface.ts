@@ -4,7 +4,9 @@
 import type { OrgCommitFilters, OrgCountUnit, OrgProjectScope } from './org-commit-filters.interface';
 import type { OrgAccessBadgeState } from './org-lens-access.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
+import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgKeyContactRole, OrgKeyContactRolePillVm } from './org-people-key-contacts.interface';
+import type { OrgLensRollUpCoverage } from './org-selector.interface';
 
 /** Tab identifier for the Org People page tab strip. */
 export type PeopleTabId = 'all' | 'board' | 'committee' | 'contacts' | 'contributors' | 'events' | 'training' | 'access';
@@ -66,6 +68,10 @@ export interface OrgLensOrgScope {
   insightsOrgName: string | null;
   /** Distinct organizations with code activity on the account in two years. */
   relatedOrgCount: number;
+  /** Roll-up only: the companies with no Insights organization, which count all their related organizations under `insights`. */
+  organizationsWithoutInsightsOrg?: OrgLensRowOrganization[];
+  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 /** The account's CDP team members, as the server reads them for a Team members pick (lfx-self-serve#4685). */
