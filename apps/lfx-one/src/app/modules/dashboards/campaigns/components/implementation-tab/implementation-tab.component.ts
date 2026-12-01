@@ -5751,6 +5751,8 @@ export class ImplementationTabComponent implements OnInit {
    * finished run's results are not written over the next create's screen.
    */
   private multiCreateRun = 0;
+  /** Teardown moves the run on too, so a multi-type create that settles after the tab is gone writes nothing to it. */
+  private readonly multiCreateTeardown = this.destroyRef.onDestroy(() => this.multiCreateRun++);
 
   /**
    * True while the constructor effect is rebuilding the form from the brief and the draft.
@@ -8845,6 +8847,12 @@ export class ImplementationTabComponent implements OnInit {
     // Not `jobSubscription` and not `takeUntilDestroyed`: once Create is clicked every ticked type is sent, as one
     // create sends every platform at once. The chain ends by itself (each poll is bounded).
     const run = ++this.multiCreateRun;
+    // Every write to the screen goes through the run check, so a run a reset or teardown has moved past keeps sending
+    // its creates but never writes into the next run's progress log or results.
+    const current = (): boolean => run === this.multiCreateRun;
+    const log = (message: string): void => {
+      if (current()) this.creationProgress.update((msgs) => [...msgs, message]);
+    };
     from(requests)
       .pipe(
         concatMap(({ channel, request }): Observable<GoogleChannelCreateOutcome> => {
@@ -8855,7 +8863,7 @@ export class ImplementationTabComponent implements OnInit {
               : `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
           const failed = (message: string, started = false): Observable<GoogleChannelCreateOutcome> =>
             of({ outcome: { campaigns: [], errors: [message] }, label, started });
-          this.creationProgress.update((msgs) => [...msgs, `Creating the ${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign...`]);
+          log(`Creating the ${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign...`);
           return this.campaignService.createCampaign(request, projectSlug, briefId).pipe(
             switchMap((response) => {
               if (response.result) return of({ outcome: { campaigns: response.result.campaigns, errors: response.result.errors }, label, started: true });
@@ -8863,7 +8871,7 @@ export class ImplementationTabComponent implements OnInit {
               if (response.error) return failed(response.error, response.indeterminate === true);
               if (!response.jobId)
                 return failed('Campaign creation could not be started. The ad platform integration may not be configured.', response.indeterminate === true);
-              this.creationProgress.update((msgs) => [...msgs, `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} job started: ${response.jobId}`]);
+              log(`${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} job started: ${response.jobId}`);
               return this.campaignService.getCreateResult(response.jobId, projectSlug).pipe(
                 map((outcome) => ({
                   outcome: outcome ?? {
@@ -8889,7 +8897,7 @@ export class ImplementationTabComponent implements OnInit {
         toArray()
       )
       .subscribe((settled) => {
-        if (run !== this.multiCreateRun) return;
+        if (!current()) return;
         const platformResults = settled.flatMap((s) => s.outcome.platformResults ?? []);
         this.results.set(settled.flatMap((s) => s.outcome.campaigns));
         this.platformResults.set(platformResults);
