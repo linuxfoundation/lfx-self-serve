@@ -653,8 +653,8 @@ export class ProjectService {
    * `WRITER_SUMMARY_MAX_CHILD_CHECKS` inherited checks, instead of access-checking every visible
    * project. Inherited grants deeper than one level are not found (see the resolver). Cached per user for `WRITER_SUMMARY_CACHE_TTL_MS`, with
    * concurrent callers sharing one lookup. A failed lookup rejects and is not cached; a lookup whose
-   * inherited-grant step failed returns the direct-grant answer without caching it. With no stable
-   * identifier on the request, the lookup runs uncached.
+   * ROOT probe or inherited-grant step failed returns the available answer without caching it. With
+   * no stable identifier on the request, the lookup runs uncached.
    */
   public async getCompleteWriterSummary(req: Request): Promise<WriterSummary> {
     // Namespaced by identity kind, so one caller's username can never collide with another's email.
@@ -8525,7 +8525,8 @@ export class ProjectService {
    *
    * 1. **ROOT probe** — one strict `writer_guard` check on the tenant ROOT project. Global-team
    *    writers and ROOT-cascading writers hold `writer_guard` on every eligible foundation and
-   *    project, so `true` answers both booleans. A failure, or an unresolvable ROOT uid, skips it.
+   *    project, so `true` answers both booleans. A failure, or an unresolvable ROOT uid, skips it
+   *    and prevents caching the resulting answer.
    * 2. **Direct grants** — the caller's direct-tuple rows, checked for `writer_guard` in sequential
    *    chunks of `ACCESS_CHECK_BATCH_SIZE` with early exit. Not capped: one check per direct row until
    *    both booleans are known, so this step is bounded only by the caller's own direct-grant count.
@@ -8567,11 +8568,13 @@ export class ProjectService {
 
     // 1. ROOT probe.
     const rootUid = await resolveRootProjectUid(req, this.natsService);
+    let rootProbeDegraded = !rootUid;
     if (rootUid) {
       stats.checks_issued += 1;
       try {
         stats.root_writer = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'project', id: rootUid, access: 'writer_guard' });
       } catch (error) {
+        rootProbeDegraded = true;
         logger.warning(req, 'get_complete_writer_summary', 'Root-writer probe failed, continuing with direct grants', { err: error });
       }
       if (stats.root_writer) {
@@ -8601,7 +8604,7 @@ export class ProjectService {
     }
 
     if (isComplete() || writerRows.length === 0) {
-      return finish(true);
+      return finish(!rootProbeDegraded);
     }
 
     // 3. One level of inherited grants, for the missing boolean only.
@@ -8648,7 +8651,7 @@ export class ProjectService {
       return finish(false);
     }
 
-    return finish(true);
+    return finish(!rootProbeDegraded);
   }
 
   /** Maps upstream failures on the formation-record read/write to the #5134 error table. */

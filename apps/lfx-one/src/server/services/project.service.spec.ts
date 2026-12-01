@@ -577,6 +577,37 @@ describe('ProjectService — create picker methods', () => {
       expect(directReads()).toBe(2);
     });
 
+    it('caches email-only callers separately from matching usernames and other emails', async () => {
+      const emailReq = (email: string): Request => ({ oidc: { user: { email, email_verified: true } } }) as unknown as Request;
+      serveQueries([foundation('fdn')]);
+      grantWriter(['fdn']);
+      const emailSummary = await service.getCompleteWriterSummary(emailReq('writer@example.com'));
+
+      serveQueries([]);
+      expect(await service.getCompleteWriterSummary(userReq('writer@example.com'))).toEqual(NONE);
+      expect(await service.getCompleteWriterSummary(emailReq('other@example.com'))).toEqual(NONE);
+      expect(await service.getCompleteWriterSummary(emailReq('writer@example.com'))).toEqual(emailSummary);
+      expect(emailSummary).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(3);
+    });
+
+    it('shares an impersonated target cache entry without sharing the impersonator entry', async () => {
+      serveQueries([foundation('fdn')]);
+      grantWriter(['fdn']);
+      const targetSummary = await service.getCompleteWriterSummary(userReq('target-user'));
+
+      serveQueries([]);
+      expect(await service.getCompleteWriterSummary(userReq('admin-user'))).toEqual(NONE);
+      const impersonatedReq = {
+        ...userReq('admin-user'),
+        impersonationActive: true,
+        appSession: { impersonationUser: { username: 'target-user' } },
+      } as unknown as Request;
+      expect(await service.getCompleteWriterSummary(impersonatedReq)).toEqual(targetSummary);
+      expect(targetSummary).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
     it('serves a cached answer within the TTL and resolves again after it', async () => {
       vi.useFakeTimers();
       try {
@@ -622,7 +653,7 @@ describe('ProjectService — create picker methods', () => {
     });
 
     it('skips the ROOT probe when the ROOT uid cannot be resolved, and still checks direct grants', async () => {
-      resolveRootProjectUid.mockResolvedValue(null);
+      resolveRootProjectUid.mockResolvedValueOnce(null);
       serveQueries([nonFoundation('proj')]);
       grantWriter(['proj']);
 
@@ -631,10 +662,14 @@ describe('ProjectService — create picker methods', () => {
       expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true });
       expect(checkSingleAccessStrict).not.toHaveBeenCalled();
       expect(directReads()).toBe(1);
+
+      checkSingleAccessStrict.mockResolvedValueOnce(true);
+      expect(await service.getCompleteWriterSummary(userReq('no-root'))).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
     });
 
     it('treats a failed ROOT probe as "not a ROOT writer" and continues', async () => {
-      checkSingleAccessStrict.mockRejectedValue(new Error('probe failed'));
+      checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
       serveQueries([nonFoundation('proj')]);
       grantWriter(['proj']);
 
@@ -647,6 +682,23 @@ describe('ProjectService — create picker methods', () => {
         expect.stringContaining('Root-writer probe failed'),
         expect.anything()
       );
+
+      checkSingleAccessStrict.mockResolvedValueOnce(true);
+      expect(await service.getCompleteWriterSummary(userReq('probe-fail'))).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['missing-root', 'failed-probe'])('does not cache an empty direct-grant answer after %s', async (failure) => {
+      if (failure === 'missing-root') {
+        resolveRootProjectUid.mockResolvedValueOnce(null);
+      } else {
+        checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
+      }
+
+      expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual(NONE);
+      checkSingleAccessStrict.mockResolvedValueOnce(true);
+      expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
     });
 
     it('runs uncached when the request carries no identity', async () => {
