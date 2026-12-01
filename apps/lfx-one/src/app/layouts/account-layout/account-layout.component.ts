@@ -2,7 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  linkedSignal,
+  PLATFORM_ID,
+  Signal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -74,7 +87,7 @@ export class AccountLayoutComponent {
   /** True on the landing page at `/account`, which lists every page itself and so drops the left nav and header rule. */
   protected readonly isLanding: Signal<boolean> = computed(() => this.currentPage() === '');
   /** The page select's value. It follows the route, and goes back to the shown page when leaving it is cancelled. */
-  protected readonly selectedPage = signal<string | null>(null);
+  protected readonly selectedPage = linkedSignal(() => this.currentPage() || null);
   /** Hidden while impersonating, when editing is disabled. */
   protected readonly showSaveBar = computed(() => this.unsavedChanges.dirty() && !this.impersonating());
   /** Whether keyboard focus is on a save bar button, so it can be moved before the bar goes away. */
@@ -91,9 +104,6 @@ export class AccountLayoutComponent {
   protected readonly navTopPx: Signal<number> = computed(() => this.headerTopPx() + this.headerHeightPx() + 20);
 
   public constructor() {
-    toObservable(this.currentPage)
-      .pipe(takeUntilDestroyed())
-      .subscribe((page) => this.selectedPage.set(page || null));
     // A profile save stashed before a Flow C redirect from Personal information is replayed here, and the page shows it.
     this.authReturn.listen((metadata) => this.accountProfile.applySaved(metadata));
     // Save or Revert clears the changes and the bar goes with the button that had focus; focus moves to the heading rather
@@ -126,9 +136,13 @@ export class AccountLayoutComponent {
   protected onPageSelect(page: string | null): void {
     this.selectedPage.set(page);
     if (!page || page === this.currentPage()) return;
-    void this.router.navigate([ACCOUNT_BASE_PATH, page]).then((navigated) => {
-      if (!navigated) this.selectedPage.set(this.currentPage() || null);
-    });
+    // A failed navigation (a lazy load or resolver error) rejects rather than resolving false; either way the page didn't change.
+    void this.router
+      .navigate([ACCOUNT_BASE_PATH, page])
+      .catch(() => false)
+      .then((navigated) => {
+        if (!navigated) this.selectedPage.set(this.currentPage() || null);
+      });
   }
 
   protected onScroll(): void {

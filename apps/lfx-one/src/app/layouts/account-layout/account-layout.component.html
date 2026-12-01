@@ -82,9 +82,9 @@
       </div>
     }
 
-    <!-- Left nav beside the page; at 860px and below it stacks above the page. The landing page lists every page itself, so it
-         has none. One outlet in a fixed place, so a page opened from the landing page is built once. -->
-    <!-- At 860px and below the select replaces the nav, and the page starts 12px further down. -->
+    <!-- Left nav beside the page; at 860px and below the header's page select replaces it and the page starts 12px further down.
+         The landing page lists every page itself, so it has none. One outlet in a fixed place, so a page opened from the landing
+         page is built once. -->
     <div class="flex flex-row items-start gap-[24px] max-[860px]:mt-[12px] max-[860px]:flex-col max-[860px]:items-stretch">
       @if (!isLanding()) {
         <nav
@@ -123,7 +123,7 @@
     <!-- At 860px and below, unsaved changes get a footer stuck to the bottom of the page; its negative margins span the padding. -->
     @if (showSaveBar()) {
       <div
-        class="sticky bottom-0 z-[9] -mx-[20px] -mb-[56px] mt-[8px] hidden flex-row flex-wrap items-center justify-between gap-[12px] bg-white px-[20px] pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-[12px] shadow-[0_-1px_0_var(--ui-neutral-alpha-200),0_-8px_24px_-12px_rgba(15,23,43,0.18)] max-[860px]:flex"
+        class="sticky bottom-0 z-[9] -mx-[20px] -mb-[56px] mt-[8px] hidden flex-row flex-wrap items-center justify-between gap-[12px] bg-white px-[20px] pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-[12px] shadow-[0_-1px_0_var(--ui-neutral-alpha-200),0_-8px_24px_-12px_theme(colors.gray.900/18%)] max-[860px]:flex"
         role="region"
         aria-label="Unsaved changes"
         (focusin)="saveBarHasFocus = true"

@@ -219,6 +219,17 @@ describe('AccountLayoutComponent', () => {
     expect(layout.selectedPage()).toBe('identities');
   });
 
+  it('shows the current page again in the select when the navigation fails', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as { onPageSelect(page: string | null): void; selectedPage: () => string | null };
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockRejectedValue(new Error('chunk load failed'));
+
+    layout.onPageSelect('transactions');
+    await fixture.whenStable();
+
+    expect(layout.selectedPage()).toBe('identities');
+  });
+
   it('shows the unsaved-changes footer for narrow screens beside the header bar, both saving and reverting', async () => {
     await setup();
     expect(query('account-layout-save-footer')).toBeNull();
