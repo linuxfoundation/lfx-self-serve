@@ -820,27 +820,20 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(c['step']()).toBe('creating');
     });
 
-    it('treats a retry over a taken Search slot as a plain create, not Create another', STATE_ONLY, () => {
+    it('treats a retry over taken Search and LinkedIn slots as a plain create, not Create another', STATE_ONLY, () => {
       const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
-      fixture.componentRef.setInput('multiCampaignPlatforms', ['google-ads']);
+      c['selectedPlatforms'].set(['google-ads', 'linkedin-ads']);
+      fixture.componentRef.setInput('multiCampaignPlatforms', ['google-ads', 'linkedin-ads']);
+      const row = { project_id: 'tlf', brief_id: 'b-1', status: 'active', version: 1, slot_version: 1, variant: 'default' };
       fixture.componentRef.setInput('briefCampaigns', [
-        {
-          id: 's-1',
-          project_id: 'tlf',
-          brief_id: 'b-1',
-          platform: 'google-ads',
-          platform_campaign_id: 'pc-1',
-          campaign_name: 'Search',
-          status: 'active',
-          version: 1,
-          slot_version: 1,
-          variant: 'default',
-        },
+        { ...row, id: 's-1', platform: 'google-ads', platform_campaign_id: 'pc-1', campaign_name: 'Search' },
+        { ...row, id: 'l-1', platform: 'linkedin-ads', platform_campaign_id: 'pc-2', campaign_name: 'LinkedIn' },
       ]);
       fixture.detectChanges();
 
       expect(c['createAnotherMode']()).toBe(false);
-      expect(c['withGoogleChannel']('search', () => c['createAnotherBlock']())).toBeNull();
+      expect(c['createAnotherBlock']()).toBeNull();
+      expect(c['withGoogleChannel']('display', () => c['createAnotherBlock']())).toBeNull();
     });
   });
 });

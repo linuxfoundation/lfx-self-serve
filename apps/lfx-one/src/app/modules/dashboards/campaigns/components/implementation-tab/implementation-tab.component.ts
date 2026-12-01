@@ -8008,12 +8008,6 @@ export class ImplementationTabComponent implements OnInit {
 
   protected submit(): void {
     if (!this.canSubmit()) return;
-    // Create another confirms a second campaign on ONE slot, and a multi-type create spans several.
-    if (this.googleMultiChannelCreate() && this.createAnotherMode()) {
-      this.errors.set(['Create another adds one campaign at a time. Tick one Google campaign type to add another campaign of that type.']);
-      this.revealCreateMessage();
-      return;
-    }
     // Adding another campaign on a platform that already has one is confirmed every time (#4983): the
     // dialog lists what exists and says the new campaign is separately budgeted. Only Create another in
     // it sends `new_version`; anything else sends nothing.
@@ -11994,11 +11988,13 @@ export class ImplementationTabComponent implements OnInit {
    */
   private initOverlappingPlatforms(): Signal<string[]> {
     return computed(() => {
-      // A multi-type Google create is a plain create, and a type whose slot is taken returns its campaign
-      // (`reused`), so a retry after a partial failure is never Create another. Under the override the
-      // selection is one type, so the override itself says a multi-type run is checking it.
-      const multiTypeGoogle = this.googleMultiChannelCreate() || this.googleChannelOverride() !== null;
-      return this.selectedPlatforms().filter((platform) => !(multiTypeGoogle && platform === 'google-ads') && this.slotLatest(platform) !== null);
+      // A multi-type Google create is a plain create for EVERY platform in it: a slot that is taken
+      // returns its campaign (`reused`), so a retry after a partial failure re-sends the batch and only
+      // the missing types are created. Create another adds one campaign on one slot, so it needs a single
+      // Google type. Under the override the selection is one type, so the override itself says a
+      // multi-type run is checking it.
+      if (this.googleMultiChannelCreate() || this.googleChannelOverride() !== null) return [];
+      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null);
     });
   }
 
