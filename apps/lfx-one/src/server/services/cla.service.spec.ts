@@ -451,6 +451,18 @@ describe('toMyClaAgreement', () => {
     expect(a).toMatchObject({ kind: 'ECLA', companyName: 'Acme Inc', pdfAvailable: false });
   });
 
+  it('carries the employer Salesforce account id on an ECLA', () => {
+    expect(toMyClaAgreement(ecla({ companySFID: ' 0014100000Te1EXAAA ' })).companySfid).toBe('0014100000Te1EXAAA');
+  });
+
+  it('drops a companySFID that is not account-shaped, absent, or on an ICLA', () => {
+    expect(toMyClaAgreement(ecla({ companySFID: 'a09P000000DsCE5IAN' })).companySfid).toBeUndefined();
+    expect(toMyClaAgreement(ecla({ companySFID: '0014100000Te1EXAAA/../x' })).companySfid).toBeUndefined();
+    expect(toMyClaAgreement(ecla({ companySFID: '' })).companySfid).toBeUndefined();
+    expect(toMyClaAgreement(ecla()).companySfid).toBeUndefined();
+    expect(toMyClaAgreement(icla({ companySFID: '0014100000Te1EXAAA' })).companySfid).toBeUndefined();
+  });
+
   it('prefers claGroupName, falling back to claGroupID', () => {
     expect(toMyClaAgreement(icla({ claGroupName: 'My Project', claGroupID: 'cg-1' })).claGroupName).toBe('My Project');
     expect(toMyClaAgreement(icla({ claGroupName: undefined, claGroupID: 'cg-1' })).claGroupName).toBe('cg-1');

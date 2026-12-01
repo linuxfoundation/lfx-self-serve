@@ -11,7 +11,7 @@
 // `skippedIdentities` — SS surfaces that as identity-gap telemetry.
 
 import { GITLAB_AUTH0_CONNECTION, GITLAB_AUTH0_PROVIDER, MY_CLAS_MAX_IDENTITY_KEYS, MY_CLAS_PATH } from '@lfx-one/shared/constants';
-import { isHttpsUrl } from '@lfx-one/shared/utils';
+import { isHttpsUrl, isOrgAccountIdSegment } from '@lfx-one/shared/utils';
 import {
   Auth0Identity,
   ClaGroupOption,
@@ -350,6 +350,12 @@ function asSignedVia(via: string | undefined): ClaSignedVia | undefined {
   return via !== undefined && KNOWN_CLA_SIGNED_VIA.has(via) ? (via as ClaSignedVia) : undefined;
 }
 
+/** The wire `companySFID`, trimmed, or undefined unless it is a Salesforce account id: it becomes a Company lens path segment. */
+function asCompanySfid(sfid: string | undefined): string | undefined {
+  const trimmed = sfid?.trim();
+  return trimmed && isOrgAccountIdSegment(trimmed) ? trimmed : undefined;
+}
+
 /**
  * Maps an upstream `my-cla` record to the UI view model.
  *
@@ -399,6 +405,7 @@ export function toMyClaAgreement(cla: EasyClaMyCla): MyClaAgreement {
     claGroupId: cla.claGroupID?.trim() || undefined,
     claManager: cla.claManager === true,
     companyName: !isIcla ? cla.signingEntityName || cla.companyName || undefined : undefined,
+    companySfid: !isIcla ? asCompanySfid(cla.companySFID) : undefined,
     signedOn: cla.signedOn ?? '',
     signedVia: asSignedVia(cla.signedVia),
     signedAs: cla.signedAs?.trim() || undefined,
