@@ -380,7 +380,7 @@ function mapOrg(row: ProjectParticipatingOrgsRow): ProjectParticipatingOrg {
   return {
     participantKey: row.PARTICIPANT_KEY as string,
     accountId,
-    organizationId: isUnidentified ? row.ORGANIZATION_ID?.trim() || null : null,
+    organizationId: isUnidentified ? row.ORGANIZATION_ID?.trim().toLowerCase() || null : null,
     name: row.PARTICIPANT_NAME?.trim() || (row.PARTICIPANT_KEY as string),
     logoUrl: row.PARTICIPANT_LOGO_URL || null,
     isUnidentified,
