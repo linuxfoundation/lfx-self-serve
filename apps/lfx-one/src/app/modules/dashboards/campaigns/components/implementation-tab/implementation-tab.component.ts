@@ -149,7 +149,6 @@ import {
   GOOGLE_ADS_CHANNEL_TYPE_ENUMS,
   GOOGLE_ASSET_PLAN_SLOT_CONTROLS,
   GOOGLE_CAMPAIGN_CHANNEL_LABELS,
-  GOOGLE_CAMPAIGN_CHANNELS,
   GOOGLE_CAMPAIGN_CHANNELS_REQUIRING_FLAG,
   GOOGLE_CAMPAIGN_NAME_TOKENS,
   GOOGLE_CHANNELS_WITH_AD_EXTENSIONS,
@@ -671,6 +670,7 @@ import {
   metaBasicsRefusal,
   metaBriefSeed,
   googleBriefGeoSeed,
+  googleSlotGroupsNotShown,
   metaCreateRefusal,
   metaDraftFields,
   metaDraftRestore,
@@ -1870,16 +1870,14 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly videoCreateUnsupportedReason = GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON;
   /** Each creative section's standing line, by channel: the empty-shell warning, or Search's optional-assets line (#5262). */
   protected readonly googleCreativeNotices = GOOGLE_CREATIVE_SECTION_NOTICES;
-  /** The prefill notice of each channel the brief seeds; Search has none, because it is not seeded (#5262). */
+  /** The prefill notice of each channel the brief seeds; Search's names only its business name, the one Search asset seeded (#6483). */
   protected readonly googleCreativePrefillNotices: Readonly<Partial<Record<GoogleCreativeChannel, string>>> = GOOGLE_CREATIVE_PREFILL_NOTICES;
   /**
-   * The Google plan groups this tab sends no images for (#1614): every Google channel without a
-   * creative section here, which is Video alone now that Search sends its ad images and business logo
-   * (#5262). The coverage grid must not list a group whose slots no control can fill.
+   * The Google plan groups the coverage grid leaves out (#1614, #6483): every Google channel whose
+   * creative section is not on screen, so an unticked type, and Video, which has no section, list no
+   * "Missing" slots. The coverage grid must not list a group whose slots no control can fill.
    */
-  protected readonly googleSlotGroupsNotSent: readonly string[] = GOOGLE_CAMPAIGN_CHANNELS.filter(
-    (channel) => !(GOOGLE_CHANNELS_WITH_CREATIVE as readonly string[]).includes(channel)
-  ).map((channel) => `google-ads/${GOOGLE_ADS_CHANNEL_TYPE_ENUMS[channel]}`);
+  protected readonly googleSlotGroupsNotShown: Signal<string[]> = computed(() => googleSlotGroupsNotShown(this.googleCreativeChannelsInReach()));
   /** {@link creativeFieldSelectOptions}' cache, keyed by the catalogue's own options array. */
   private readonly creativeSelectOptions = new Map<readonly GoogleCreativeFieldOption[], GoogleCreativeFieldOption[]>();
   protected readonly redditMaxBudget = REDDIT_MAX_BUDGET_USD;
@@ -10731,6 +10729,20 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
+   * Prefill the Search campaign's business name from the brief (#6483), as Demand Gen's is filled: the
+   * Demand Gen copy's name, fitted to the field's 25 units or left empty. Only the name: the images
+   * (#5262) are linked before the ad groups and a refused one leaves the campaign without its ads, so
+   * they are sent only when the operator adds them. campaign-service accepts the name on its own and
+   * checks its width before any request, so the fitted seed cannot be the refusal.
+   */
+  private seedSearchCreative(brief: CampaignBriefOutput): void {
+    const channel = 'search';
+    this.seedGoogleCreative(channel, {
+      businessName: this.fittingCreativeCopy(channel, 'businessName', [this.generatedDemandGenCopy(brief)?.['business_name']])[0] ?? '',
+    });
+  }
+
+  /**
    * Prefill the responsive display ad from the brief's generated copy (#1614), on Demand Gen's terms:
    * the headlines, descriptions, business name and call to action come from the same copy, by the same
    * rules, because the brief writes one `google_display` set for both channels. The call to action is
@@ -11353,9 +11365,7 @@ export class ImplementationTabComponent implements OnInit {
     this.seedDemandGenCreative(brief);
     this.seedPerformanceMaxCreative(brief);
     this.seedDisplayCreative(brief);
-    // The Search assets (#5262) are deliberately NOT seeded, though the brief holds a business name:
-    // campaign-service links them before the ad groups and returns on a refusal there, which leaves
-    // the campaign with no ad group, ad or keyword, so that step runs only when the operator asks.
+    this.seedSearchCreative(brief);
 
     const linkedInSeed = linkedInBriefSeed(brief.linkedInCopy, () => this.nextLinkedInVariantKey());
     if (linkedInSeed) {
