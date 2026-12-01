@@ -751,7 +751,7 @@ function getLinkedInStrategySystemPrompt(programType?: CampaignProgramType): str
  * button rather than an `<a href>`. Under the shared anchor-only rule the model was told to return
  * null for exactly those pages, and the brief lost its primary call to action.
  */
-const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url and sponsorship_url: copy the URL exactly as it appears in
+const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url, sponsorship_url, speakers_url, attend_url and pricing_url: copy the URL exactly as it appears in
 an href attribute in the HTML above. Never construct, complete, guess or "correct" a URL, and never
 derive one from the site's URL pattern. If the page does not link to it, use null.
 For registration_url: give the page's primary registration or enrollment destination, copied exactly
@@ -774,7 +774,10 @@ const EVENT_EXTRACTION_PROMPT = `Extract structured event details from this HTML
   "agenda_url": "URL of the agenda/schedule/program page",
   "cfp_url": "URL of the call-for-proposals or speaker-submission page",
   "venue_url": "URL of the venue/travel/hotel page",
-  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page"
+  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page",
+  "speakers_url": "URL of the speakers or keynotes page",
+  "attend_url": "URL of the why-attend or attendee-information page",
+  "pricing_url": "URL of the registration fees or pricing page"
 }
 
 ${LINK_EXTRACTION_RULE}
@@ -3078,6 +3081,12 @@ const SITELINK_SOURCES_EVENTS: readonly { key: string; text: string }[] = [
   { key: 'cfp_url', text: 'Submit a Talk' },
   { key: 'venue_url', text: 'Venue & Travel' },
   { key: 'sponsorship_url', text: 'Become a Sponsor' },
+  // Three more pages an event site usually links (#6512), so a page can give the six sitelinks
+  // Google wants for a good ad strength rather than four. Each is verified against the page like
+  // the rest, so one the page does not link is simply left out.
+  { key: 'speakers_url', text: 'Featured Speakers' },
+  { key: 'attend_url', text: 'Why Attend' },
+  { key: 'pricing_url', text: 'Registration Fees' },
 ];
 
 const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
@@ -3108,7 +3117,7 @@ const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
  * is behind a link this code has not read. An operator who wants them has the editor.
  *
  * Over-cap entries are dropped silently, matching the Implementation tab's own editor: it refuses
- * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Four candidates against a cap
+ * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Seven candidates against a cap
  * of twenty means the slice is inert today; it is here so the cap is enforced by the code that
  * produces the list rather than by the table's current length.
  *

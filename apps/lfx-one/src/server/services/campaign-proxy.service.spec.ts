@@ -881,6 +881,43 @@ describe('CampaignProxyService Google extensions', () => {
     ]);
   });
 
+  it('emits up to seven sitelinks when the page links every source (#6512)', async () => {
+    const links = {
+      agenda_url: AGENDA_URL,
+      cfp_url: CFP_URL,
+      venue_url: 'https://events.example.com/venue',
+      sponsorship_url: 'https://events.example.com/sponsor',
+      speakers_url: 'https://events.example.com/speakers',
+      attend_url: 'https://events.example.com/why-attend',
+      pricing_url: 'https://events.example.com/register/fees',
+    };
+    const html = `<html><body>${Object.values(links)
+      .map((href) => `<a href="${href}">link</a>`)
+      .join('')}</body></html>`;
+    stubStream({ payload: JSON.stringify({ ...JSON.parse(payload), ...links }), html });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual([
+      'View the Agenda',
+      'Submit a Talk',
+      'Venue & Travel',
+      'Become a Sponsor',
+      'Featured Speakers',
+      'Why Attend',
+      'Registration Fees',
+    ]);
+  });
+
   /**
    * The other half of that table, and the reason it was split.
    *
