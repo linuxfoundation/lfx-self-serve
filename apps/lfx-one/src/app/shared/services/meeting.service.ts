@@ -528,7 +528,7 @@ export class MeetingService {
       params = params.set('deleteType', deleteType);
     }
     const body: CancelMeetingOccurrenceRequest | undefined = note ? { note } : undefined;
-    return this.http.delete<void>(`/api/meetings/${id}`, { params, body }).pipe(
+    return this.http.delete<void>(`/api/meetings/${encodeURIComponent(id)}`, { params, body }).pipe(
       take(1),
       tap(() => this.meetingDetailCache.delete(id)),
       catchError((error) => {
