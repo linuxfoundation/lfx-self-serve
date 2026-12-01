@@ -2103,7 +2103,10 @@ export class CampaignProxyService {
     if (!isEmailLike && !isRefinement && selectedPlatforms.includes('google-ads')) {
       // Deterministic and free — no model call, so no try/catch and no status line of its own.
       // An empty result is the honest answer for a page that carries none of the four links.
-      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType);
+      // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
+      // registration page.
+      const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
+      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl);
       if (sitelinks.length > 0) {
         yield { type: 'sitelinks', data: sitelinks };
       }
@@ -3095,6 +3098,20 @@ const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
 ];
 
 /**
+ * One page's key for comparing two sitelink destinations (#6512): the URL without its fragment or a
+ * trailing slash, host lowercased. `''` for anything that does not parse.
+ */
+function sitelinkDestinationKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Build sitelinks from the scraped page's own verified links.
  *
  * Labels come from {@link SITELINK_SOURCES_EVENTS} or {@link SITELINK_SOURCES_EDUCATION} according
@@ -3130,12 +3147,16 @@ function buildSitelinksFromPage(
   eventDetails: Record<string, unknown> | null,
   pageLinks: Map<string, string>,
   pageBaseUrl: string,
-  programType?: CampaignProgramType
+  programType?: CampaignProgramType,
+  registrationUrl = ''
 ): CampaignSitelink[] {
   if (!eventDetails) return [];
   const sources = programType === 'education' ? SITELINK_SOURCES_EDUCATION : SITELINK_SOURCES_EVENTS;
   const sitelinks: CampaignSitelink[] = [];
   const seen = new Set<string>();
+  // The ad's own destination, which is why `registration_url` is not a source: a key that resolves to
+  // the same page, as `pricing_url` often does, is dropped too (#6512).
+  const registration = sitelinkDestinationKey(registrationUrl);
   for (const source of sources) {
     const finalUrl = verifyPageLink(eventDetails[source.key], pageLinks, pageBaseUrl);
     if (!finalUrl) continue;
@@ -3160,6 +3181,7 @@ function buildSitelinksFromPage(
     // than upstream: two rows they must read twice to tell apart, one of them mislabelled.
     if (seen.has(finalUrl)) continue;
     seen.add(finalUrl);
+    if (registration !== '' && sitelinkDestinationKey(finalUrl) === registration) continue;
     // The same byte cap the other four places enforce, applied here because this is the one path
     // into the editor that bypasses the editor. `addGoogleSitelink` refuses an over-long URL the
     // operator types, the controller refuses the create, and the brief-restore path drops a stored

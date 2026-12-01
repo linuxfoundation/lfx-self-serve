@@ -150,7 +150,7 @@ Ad extensions add links and details to your ads. Which ones a campaign takes dep
 - Fill in both description lines or neither. Each can be up to 35 characters.
 - The destination must be a full `http://` or `https://` address with no embedded user name or password, up to 2,084 bytes.
 
-The brief fills in sitelinks from the event page's own links: the agenda, call for proposals, venue, sponsorship, speakers, why-attend and registration-fees pages, whichever the page links to. Google recommends at least six for a good ad strength, so add more if the page has fewer.
+The brief fills in sitelinks from the event page's own links: the agenda, call for proposals, venue, sponsorship, speakers, why-attend and registration-fees pages, whichever the page links to, except one that is the same page as the ad's own link. Google can show up to six sitelinks with an ad, so add more if the page gives fewer.
 
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
