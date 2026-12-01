@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
-<div class="flex flex-col gap-[20px]" data-testid="account-identities">
+<div class="flex flex-col gap-[20px] max-[860px]:gap-[32px]" data-testid="account-identities">
   @if (identitiesLoadError()) {
     <lfx-ui-note variant="error" label="Identity service unavailable" data-testid="account-identities-error">
       Identity verification status cannot be loaded right now. Please try again in a few minutes.

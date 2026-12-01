@@ -7,6 +7,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { filter, map } from 'rxjs';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import {
+  ACCOUNT_BASE_PATH,
   ACCOUNT_SETTINGS_DESCRIPTION,
   ACCOUNT_SETTINGS_NAV,
   ACCOUNT_SETTINGS_TITLE,
@@ -22,6 +23,9 @@ import { NavbarCollapseService } from '@services/navbar-collapse.service';
 import { ProfileAuthReturnService } from '@services/profile-auth-return.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiOptionGroupComponent } from '@shared/uikit/select/option-group.component';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 
 /**
@@ -30,7 +34,16 @@ import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
  */
 @Component({
   selector: 'lfx-account-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LinkedEmailSupportToastComponent, UiButtonComponent],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    LinkedEmailSupportToastComponent,
+    UiButtonComponent,
+    UiSelectComponent,
+    UiOptionGroupComponent,
+    UiOptionComponent,
+  ],
   providers: [ProfileAuthReturnService, AccountProfileService],
   templateUrl: './account-layout.component.html',
   // Negative margins cancel main-layout's page padding, so the white page and its sticky header run edge to edge.
@@ -56,8 +69,12 @@ export class AccountLayoutComponent {
   protected readonly impersonating = this.userService.impersonating;
   /** The shown page's unsaved changes, for the header save bar. */
   protected readonly unsavedChanges = inject(AccountUnsavedChangesService);
+  /** The shown page's route, such as `identities`: empty on the landing page, null until the page's route has activated. */
+  private readonly currentPage: Signal<string | null> = this.initCurrentPage();
   /** True on the landing page at `/account`, which lists every page itself and so drops the left nav and header rule. */
-  protected readonly isLanding: Signal<boolean> = this.initIsLanding();
+  protected readonly isLanding: Signal<boolean> = computed(() => this.currentPage() === '');
+  /** The page select's value. It follows the route, and goes back to the shown page when leaving it is cancelled. */
+  protected readonly selectedPage = signal<string | null>(null);
   /** Hidden while impersonating, when editing is disabled. */
   protected readonly showSaveBar = computed(() => this.unsavedChanges.dirty() && !this.impersonating());
   /** Whether keyboard focus is on a save bar button, so it can be moved before the bar goes away. */
@@ -74,6 +91,9 @@ export class AccountLayoutComponent {
   protected readonly navTopPx: Signal<number> = computed(() => this.headerTopPx() + this.headerHeightPx() + 20);
 
   public constructor() {
+    toObservable(this.currentPage)
+      .pipe(takeUntilDestroyed())
+      .subscribe((page) => this.selectedPage.set(page || null));
     // A profile save stashed before a Flow C redirect from Personal information is replayed here, and the page shows it.
     this.authReturn.listen((metadata) => this.accountProfile.applySaved(metadata));
     // Save or Revert clears the changes and the bar goes with the button that had focus; focus moves to the heading rather
@@ -102,6 +122,15 @@ export class AccountLayoutComponent {
     this.saveBarHasFocus = event.currentTarget instanceof Element && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget);
   }
 
+  /** Opens the page picked in the select. If the unsaved-changes guard keeps the user here, the select shows this page again. */
+  protected onPageSelect(page: string | null): void {
+    this.selectedPage.set(page);
+    if (!page || page === this.currentPage()) return;
+    void this.router.navigate([ACCOUNT_BASE_PATH, page]).then((navigated) => {
+      if (!navigated) this.selectedPage.set(this.currentPage() || null);
+    });
+  }
+
   protected onScroll(): void {
     if (isPlatformBrowser(this.platformId)) this.scrolled.set(window.scrollY > 2);
   }
@@ -111,16 +140,16 @@ export class AccountLayoutComponent {
     if (header) this.headerHeightPx.set(header.offsetHeight);
   }
 
-  private initIsLanding(): Signal<boolean> {
+  private initCurrentPage(): Signal<string | null> {
     // The landing page is the shell's empty-path child. The child's snapshot is only assigned once it activates, after this
     // layout is built, so it may be missing at first; each NavigationEnd reads it again.
-    const atLanding = () => this.route.firstChild?.snapshot?.routeConfig?.path === '';
+    const page = () => this.route.firstChild?.snapshot?.routeConfig?.path ?? null;
     return toSignal(
       this.router.events.pipe(
         filter((event) => event instanceof NavigationEnd),
-        map(() => atLanding())
+        map(() => page())
       ),
-      { initialValue: atLanding() }
+      { initialValue: page() }
     );
   }
 

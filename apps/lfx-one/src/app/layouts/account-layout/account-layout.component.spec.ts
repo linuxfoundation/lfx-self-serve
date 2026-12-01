@@ -193,6 +193,54 @@ describe('AccountLayoutComponent', () => {
     expect(query('account-layout-header-rule')?.classList.contains('hidden')).toBe(false);
   });
 
+  it('offers the pages in a select for narrow screens, set to the page shown, and none on the landing page', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as { selectedPage: () => string | null };
+
+    expect(query('account-layout-page-select')).not.toBeNull();
+    expect(layout.selectedPage()).toBe('identities');
+
+    TestBed.resetTestingModule();
+    childConfig = { path: '' };
+    await setup();
+    expect(query('account-layout-page-select')).toBeNull();
+  });
+
+  it('opens the page picked in the select, and shows the current page again when leaving is cancelled', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as { onPageSelect(page: string | null): void; selectedPage: () => string | null };
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+
+    layout.onPageSelect('clas');
+    expect(navigate).toHaveBeenCalledWith(['/account', 'clas']);
+    expect(layout.selectedPage()).toBe('clas');
+
+    await fixture.whenStable();
+    expect(layout.selectedPage()).toBe('identities');
+  });
+
+  it('shows the unsaved-changes footer for narrow screens beside the header bar, both saving and reverting', async () => {
+    await setup();
+    expect(query('account-layout-save-footer')).toBeNull();
+
+    unsaved.dirty.set(true);
+    fixture.detectChanges();
+
+    expect(query('account-layout-save-footer')?.textContent).toContain('You have unsaved changes');
+    (query('account-layout-footer-save')?.querySelector('button') as HTMLButtonElement).click();
+    expect(unsaved.save).toHaveBeenCalled();
+    (query('account-layout-footer-revert')?.querySelector('button') as HTMLButtonElement).click();
+    expect(unsaved.revert).toHaveBeenCalled();
+  });
+
+  it('hides the unsaved-changes footer while impersonating', async () => {
+    impersonating.set(true);
+    unsaved.dirty.set(true);
+    await setup();
+
+    expect(query('account-layout-save-footer')).toBeNull();
+  });
+
   it('shows the read-only notice only while impersonating', async () => {
     impersonating.set(true);
     await setup();
