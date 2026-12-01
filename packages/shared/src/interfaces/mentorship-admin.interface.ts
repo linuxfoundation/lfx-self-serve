@@ -145,12 +145,21 @@ export interface MentorshipAdminMentorInviteRequest {
   email?: string;
 }
 
-/** One action on a Mentors tab row: `key` names its copy, `status` is what it sets. */
-export interface MentorshipAdminMentorAction {
+/** A Mentors tab row action that moves the mentor to a status: `key` names its copy, `status` is what it sets. */
+export interface MentorshipAdminMentorStatusAction {
   key: 'accept' | 'decline' | 'revoke' | 'remove';
   label: string;
   status: MentorshipAdminMentorUpdateStatus;
 }
+
+/** The Mentors tab row action that invites a declined or withdrawn mentor again, through the invite endpoint. */
+export interface MentorshipAdminMentorReinviteAction {
+  key: 'reinvite';
+  label: string;
+}
+
+/** One action on a Mentors tab row. */
+export type MentorshipAdminMentorAction = MentorshipAdminMentorStatusAction | MentorshipAdminMentorReinviteAction;
 
 /** Mentor row on the Mentors tab. */
 export interface MentorshipProgramMentor extends MentorshipProgramPersonBase {
@@ -160,6 +169,8 @@ export interface MentorshipProgramMentor extends MentorshipProgramPersonBase {
   profileCreated?: boolean;
   /** True for an invitation sent by email to someone with no LF account yet; the row shows only its email. */
   accountPending?: boolean;
+  /** The mentor's LF username, which Invite again sends; absent for an email invitation and when upstream sent none. */
+  lfid?: string;
 }
 
 /** Term lifecycle on the admin program-detail Terms tab. */

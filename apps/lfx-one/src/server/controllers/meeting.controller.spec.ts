@@ -46,6 +46,7 @@ const {
     createMeetingRsvp: vi.fn(),
     updateOccurrence: vi.fn(),
     cancelOccurrence: vi.fn(),
+    deleteMeeting: vi.fn(),
     uploadMeetingAttachment: vi.fn(),
   },
   aiSvc: { generateMeetingAgenda: vi.fn() },
@@ -1224,6 +1225,46 @@ describe('MeetingController', () => {
       await controller.cancelOccurrence(buildCancelReq(body), buildRes(), next);
 
       expect(meetingSvc.cancelOccurrence).not.toHaveBeenCalled();
+      expect(fieldsIn(vi.mocked(next).mock.calls[0][0])).toEqual(['body']);
+    });
+  });
+
+  describe('deleteMeeting', () => {
+    const buildDeleteReq = (body: unknown): Request => buildReq({ params: { uid: MEETING_ID }, body } as Partial<Request>);
+    const fieldsIn = (error: unknown): string[] => ((error as FakeValidationError).validationErrors ?? []).map((e) => e.field);
+
+    beforeEach(() => {
+      meetingSvc.deleteMeeting.mockResolvedValue(undefined);
+    });
+
+    it('forwards a trimmed note and answers 204', async () => {
+      const res = buildRes();
+
+      await controller.deleteMeeting(buildDeleteReq({ note: '  Series ended ' }), res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.deleteMeeting).toHaveBeenCalledWith(expect.anything(), MEETING_ID, 'Series ended');
+      expect(res.status).toHaveBeenCalledWith(204);
+    });
+
+    it.each([[undefined], [{}], [{ note: null }], [{ note: '   ' }]])('deletes without a note for body %o', async (body) => {
+      await controller.deleteMeeting(buildDeleteReq(body), buildRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(meetingSvc.deleteMeeting).toHaveBeenCalledWith(expect.anything(), MEETING_ID, undefined);
+    });
+
+    it.each([[{ note: 42 }], [{ note: 'x'.repeat(4001) }]])('rejects %o without calling upstream', async (body) => {
+      await controller.deleteMeeting(buildDeleteReq(body), buildRes(), next);
+
+      expect(meetingSvc.deleteMeeting).not.toHaveBeenCalled();
+      expect(fieldsIn(vi.mocked(next).mock.calls[0][0])).toEqual(['note']);
+    });
+
+    it.each([[['note']], ['reason'], [42]])('rejects the non-object body %o without calling upstream', async (body) => {
+      await controller.deleteMeeting(buildDeleteReq(body), buildRes(), next);
+
+      expect(meetingSvc.deleteMeeting).not.toHaveBeenCalled();
       expect(fieldsIn(vi.mocked(next).mock.calls[0][0])).toEqual(['body']);
     });
   });

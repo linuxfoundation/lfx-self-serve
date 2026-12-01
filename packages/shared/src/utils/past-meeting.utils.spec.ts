@@ -9,6 +9,8 @@ import {
   getLargestSessionShareUrl,
   getPastMeetingResourceId,
   getPastMeetingStartTimeMs,
+  getTranscriptSpeakerPhoto,
+  getTranscriptSpeakerPhotos,
   isPastMeetingCalendarRow,
 } from './past-meeting.utils';
 
@@ -30,6 +32,7 @@ function participant(partial: Partial<EnrichedPastMeetingParticipant>): Enriched
     org_is_member: partial.org_is_member ?? false,
     org_is_project_member: partial.org_is_project_member ?? false,
     avatar_url: partial.avatar_url,
+    zoom_user_name: partial.zoom_user_name,
     username: partial.username,
     created_at: partial.created_at ?? '2024-01-01T00:00:00Z',
     updated_at: partial.updated_at ?? '2024-01-01T00:00:00Z',
@@ -260,5 +263,24 @@ describe('getLargestSessionShareUrl', () => {
   it('returns null when the largest session has an empty share URL, even if a smaller one has one', () => {
     const rec = recording([session({ total_size: 100, share_url: 'https://small.example' }), session({ total_size: 500, share_url: '' })]);
     expect(getLargestSessionShareUrl(rec)).toBeNull();
+  });
+});
+
+describe('getTranscriptSpeakerPhoto', () => {
+  const photos = getTranscriptSpeakerPhotos([
+    participant({ first_name: 'Alpha', last_name: 'Tester', avatar_url: 'https://example.com/alpha.png' }),
+    participant({ first_name: 'Beta', last_name: 'User', zoom_user_name: 'beta (zoom)', avatar_url: 'https://example.com/beta.png' }),
+    participant({ first_name: 'Gamma', last_name: 'NoPhoto' }),
+  ]);
+
+  it.each([
+    ['full name', 'Alpha Tester', 'https://example.com/alpha.png'],
+    ['case and spacing', '  alpha   TESTER ', 'https://example.com/alpha.png'],
+    ['Zoom name', 'Beta (Zoom)', 'https://example.com/beta.png'],
+    ['participant without a photo', 'Gamma NoPhoto', ''],
+    ['unknown speaker', 'Delta Stranger', ''],
+    ['empty speaker', '', ''],
+  ])('%s', (_case, speaker, expected) => {
+    expect(getTranscriptSpeakerPhoto(photos, speaker)).toBe(expected);
   });
 });

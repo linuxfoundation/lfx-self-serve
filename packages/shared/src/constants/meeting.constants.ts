@@ -5,8 +5,11 @@ import { ArtifactVisibility, MeetingType, MeetingVisibility, CancelOnCommitteeRe
 import type {
   AttachmentCategory,
   CardSelectorOption,
+  ComposerAccessIcon,
   MeetingTypeConfig,
   MeetingComposerPreviewFeature,
+  MeetingComposerSectionId,
+  MeetingTimeSlot,
   RsvpResponse,
   ShowMeetingAttendeesLockOptions,
 } from '../interfaces';
@@ -151,6 +154,20 @@ export const MEETING_FEATURE_BY_KEY = {
   },
 };
 
+/** Sentence-case feature names the redesigned composer shows, keyed like {@link MEETING_FEATURE_BY_KEY}. */
+export const MEETING_COMPOSER_FEATURE_LABELS: Record<keyof typeof MEETING_FEATURE_BY_KEY, string> = {
+  recording_enabled: 'Enable recording',
+  zoom_ai_enabled: 'AI meeting summary',
+  transcript_enabled: 'Generate transcripts',
+  youtube_upload_enabled: 'YouTube auto-upload',
+  auto_email_reminder_enabled: 'Send reminder email to participants',
+};
+
+/** Icons the redesigned composer shows in place of {@link MEETING_FEATURE_BY_KEY}'s, keyed the same way. */
+export const MEETING_COMPOSER_FEATURE_ICONS: Partial<Record<keyof typeof MEETING_FEATURE_BY_KEY, string>> = {
+  zoom_ai_enabled: 'fa-light fa-sparkles',
+};
+
 /**
  * Artifact visibility control options
  * @description Defines who can access meeting artifacts (recordings, transcripts, AI summaries)
@@ -227,6 +244,18 @@ export const MEETING_JOIN_RESTRICTION_OPTIONS: CardSelectorOption<boolean>[] = [
     },
   },
 ];
+
+/** Icon chips of the redesigned composer's visibility tiles, by visibility. */
+export const MEETING_COMPOSER_VISIBILITY_ICONS: Record<MeetingVisibility, ComposerAccessIcon> = {
+  [MeetingVisibility.PUBLIC]: { icon: 'fa-light fa-globe', checkedIcon: 'fa-solid fa-globe', tone: 'success' },
+  [MeetingVisibility.PRIVATE]: { icon: 'fa-light fa-lock', checkedIcon: 'fa-solid fa-lock', tone: 'neutral' },
+};
+
+/** Icon chips of the redesigned composer's join restriction tiles, by the `restricted` value as a string. */
+export const MEETING_COMPOSER_JOIN_ICONS: Record<string, ComposerAccessIcon> = {
+  false: { icon: 'fa-light fa-link', checkedIcon: 'fa-solid fa-link', tone: 'accent' },
+  true: { icon: 'fa-light fa-shield-halved', checkedIcon: 'fa-solid fa-shield-halved', tone: 'danger' },
+};
 
 /**
  * Meeting type color mappings
@@ -398,6 +427,23 @@ export const MEETING_COMPOSER_SECTIONS = [
   { id: 'agenda-resources', label: 'Agenda & resources', icon: 'fa-light fa-list-check', required: false },
 ] as const;
 
+/** One-line description under each section title in the redesigned composer. */
+export const MEETING_COMPOSER_SECTION_DESCRIPTIONS: Record<MeetingComposerSectionId, string> = {
+  'details-access': 'Name the meeting, pick its type and decide who can find and join it.',
+  'date-schedule': 'When it starts, how long it runs and whether it repeats.',
+  'platform-features': 'Where the meeting happens and what gets captured for people who can’t attend live.',
+  guests: 'Add people one by one, or invite a whole group at once.',
+  'agenda-resources': 'Share the plan and any material guests should look at beforehand.',
+};
+
+/** What an occurrence edit leaves out of each section, shown at the end of the section in the redesigned composer. */
+export const MEETING_COMPOSER_OCCURRENCE_NOTES: Partial<Record<MeetingComposerSectionId, string>> = {
+  'details-access': 'Meeting type, organizer, visibility and join restriction apply to every occurrence, so they’re not shown here.',
+  'date-schedule': 'Timezone, early join and how often the meeting repeats apply to every occurrence, so they’re not shown here.',
+  guests: 'Groups, and guests invited to every occurrence, belong to the series, so they can’t be changed here.',
+  'agenda-resources': 'Documents and links are shared by every occurrence, so they’re not shown here.',
+};
+
 /**
  * Sections the quick create dialog puts in front of the organizer.
  * @description Everything the dialog's two columns cover — platform and features are the one section
@@ -554,6 +600,12 @@ export const EMAIL_REMINDER_TOOLTIP =
  * component subscribes once instead of testing four keys separately in the template.
  */
 export const REMINDER_MINUTES_ERROR_KEYS = ['required', 'pattern', 'min', 'max'] as const;
+
+/** Redesigned composer: one note on every feature that needs recording. */
+export const RECORDING_REQUIRED_NOTE = 'Turn on recording to use this';
+
+/** Redesigned composer: suffix on a platform that is not available yet. */
+export const MEETING_PLATFORM_SOON_SUFFIX = ' (Soon)';
 
 /**
  * Why a recording-gated feature toggle can't be switched on yet, keyed by its form control
@@ -770,6 +822,12 @@ export const RESTRICTED_MEETING_FEATURE = {
   color: lfxColors.red[500],
 };
 
+/** Guests past this many get a filter over the redesigned composer's guest list. */
+export const COMPOSER_GUEST_FILTER_THRESHOLD = 10;
+
+/** Most addresses from one paste or entry that the composer's guests input looks up in the directory. */
+export const COMPOSER_GUEST_LOOKUP_LIMIT = 50;
+
 /**
  * Show meeting attendees feature configuration
  * @description Feature toggle config for sharing the guest list with guests in LFX: the guest list
@@ -801,7 +859,10 @@ export const COMPOSER_ATTENDEE_LOCK: ShowMeetingAttendeesLockOptions = { allowRe
 /** Character limit for the meeting agenda (`description`) */
 export const MEETING_AGENDA_MAX_LENGTH = 2000;
 
-/** Character limit for the note sent with a cancelled occurrence (matches the upstream ITX cap) */
+/** Native cap on the meeting title input in the redesigned composer; the API sets none. */
+export const MEETING_TITLE_MAX_LENGTH = 150;
+
+/** Character limit for the note sent with a cancelled occurrence or deleted meeting (matches the upstream ITX cap) */
 export const MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH = 4000;
 
 /** Agenda length at which the character counter turns amber */
@@ -895,6 +956,14 @@ export const EARLY_JOIN_CHIP_OPTIONS = [
  * Tooltip text explaining the early-join window
  */
 export const EARLY_JOIN_TOOLTIP = 'Allow guests to join the meeting early. Useful for informal networking before the official start time.';
+
+/** Start-time rows for the redesigned composer: every 15 minutes from 12:00 AM to 11:45 PM. */
+export const MEETING_START_TIME_SLOTS: readonly MeetingTimeSlot[] = Array.from({ length: 96 }, (_, index) => {
+  const minuteOfDay = index * 15;
+  const hours = Math.floor(minuteOfDay / 60);
+  const label = `${hours % 12 || 12}:${String(minuteOfDay % 60).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+  return { label, value: label, minuteOfDay };
+});
 
 // ============================================================================
 // Template Re-exports

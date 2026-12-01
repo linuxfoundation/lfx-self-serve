@@ -9,16 +9,33 @@ import {
   EMPTY_ORG_CONTRIBUTIONS_RESPONSE,
   ORG_CODE_CONTRIBUTIONS_DEFINITION,
   ORG_COMMITS_DEFINITION,
+  ORG_CONTRIBUTIONS_KPIS_ERROR,
+  ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION,
+  ORG_CONTRIBUTIONS_ROLL_UP_PAGE_DESCRIPTION,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
+  ORG_LENS_ROLL_UP_PAGES,
   ORG_MAIN_BRANCH_COMMITS_DEFINITION,
+  ORG_SCOPE_ROLL_UP_FALLBACK_NOTE,
 } from '@lfx-one/shared/constants';
-import type { Account, OrgContributionsResponse, OrgLensEmptyStateName, OrgLensOrgScope } from '@lfx-one/shared/interfaces';
+import type {
+  Account,
+  OrgContributionCommitRow,
+  OrgContributionRepoRow,
+  OrgContributionsQuery,
+  OrgContributionsResponse,
+  OrgLensEmptyStateName,
+  OrgLensOrgScope,
+} from '@lfx-one/shared/interfaces';
+import { orgRollUpAccount } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { MessageService } from 'primeng/api';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, type Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { OrgContributionsComponent } from './org-contributions.component';
@@ -51,11 +68,24 @@ async function render(
     queryParams = {} as Record<string, string>,
     response = EMPTY_ORG_CONTRIBUTIONS_RESPONSE as OrgContributionsResponse,
     orgScopeInfo = null as OrgLensOrgScope | null,
+    employeeView = false,
+    grantsLoaded = true,
+    rollUp = false,
+    rollUpScope = null as OrgLensOrgScope | null,
+    failing = false,
   } = {}
 ) {
   const pageState = signal<OrgLensEmptyStateName | null>(state);
-  const getContributions = vi.fn(() => of(response));
-  const selectedAccount = signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
+  const loaded = signal(grantsLoaded);
+  const employeeViewState = signal(employeeView);
+  const getContributions: Mock<(orgUid: string, query: OrgContributionsQuery, company?: string) => Observable<OrgContributionsResponse>> = vi.fn(() =>
+    failing ? throwError(() => new Error('boom')) : of(response)
+  );
+  const getOrgScope: Mock<(orgUid: string, company?: string) => Observable<OrgLensOrgScope | null>> = vi.fn(() => of(rollUpScope));
+  const selectedAccount = signal<Account>(
+    rollUp ? orgRollUpAccount(ROLL_UP_ROOT) : { accountId: 'acc-1', accountName: 'Acme Motors, Inc.', membershipTier: '', uid: 'org-uid-1', slug: 'acme' }
+  );
+  const isRollUp = signal(rollUp);
   const queryParamMap = new BehaviorSubject(convertToParamMap(queryParams));
 
   await TestBed.configureTestingModule({
@@ -64,8 +94,8 @@ async function render(
       provideRouter([]),
       MessageService,
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: queryParamMap.value }, queryParamMap } },
-      { provide: AccountContextService, useValue: { selectedAccount } },
-      { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+      { provide: AccountContextService, useValue: { selectedAccount, isRollUp } },
+      { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null), loaded } },
       {
         provide: OrgLensEmptyStateService,
         useValue: {
@@ -78,8 +108,12 @@ async function render(
         },
       },
       { provide: ContributionsService, useValue: { getContributions } },
-      { provide: OrgLensOrgScopeService, useValue: { current: signal<OrgLensOrgScope | null>(orgScopeInfo), retryFailedRead: () => undefined } },
+      {
+        provide: OrgLensOrgScopeService,
+        useValue: { current: signal<OrgLensOrgScope | null>(orgScopeInfo), retryFailedRead: () => undefined, getOrgScope },
+      },
       { provide: PersonDetailDrawerService, useValue: personDrawerStub() },
+      { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeViewState } },
     ],
   }).compileComponents();
 
@@ -91,8 +125,56 @@ async function render(
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
-  return { fixture, navigate, getContributions, queryParamMap, selectedAccount };
+  return { fixture, navigate, getContributions, getOrgScope, queryParamMap, selectedAccount, isRollUp, loaded, employeeViewState };
 }
+
+const ROLL_UP_ROOT = '0014100000MgaAAAAA';
+const ROLL_UP_UID = `family-${ROLL_UP_ROOT}`;
+const ACME = { accountId: '0014100000AcmeAAAA', name: 'Acme Motors, Inc.' };
+const BETA = { accountId: '0014100000BetaAAAA', name: 'Beta Labs' };
+
+const repoRow = (organization?: { accountId: string; name: string }): OrgContributionRepoRow => ({
+  repositoryId: 'https://github.com/acme/widgets',
+  repositoryPath: 'acme/widgets',
+  projectId: 'p-1',
+  projectName: 'Widgets',
+  projectSlug: 'widgets',
+  projectLogoUrl: null,
+  source: 'github',
+  upstreamUrl: 'https://github.com/acme/widgets',
+  commits: 7,
+  firstCommitTs: '2025-01-01T00:00:00Z',
+  lastCommitTs: '2026-01-01T00:00:00Z',
+  ...(organization ? { organization } : {}),
+});
+
+const commitRow = (organization?: { accountId: string; name: string }): OrgContributionCommitRow => ({
+  commitSha: 'abc123',
+  contributorId: 'member-one',
+  personKey: 'person-one',
+  projectName: 'Widgets',
+  committerName: 'Mary Somerville',
+  committerAvatarUrl: null,
+  committerTitle: null,
+  username: 'example-gh-user',
+  source: 'github',
+  committedTs: '2026-10-01T00:00:00Z',
+  message: 'Fix widget',
+  commitUrl: 'https://github.com/example/widgets/commit/abc123',
+  ...(organization ? { organization } : {}),
+});
+
+const ROLL_UP_RESPONSE: OrgContributionsResponse = {
+  ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE,
+  accountId: ROLL_UP_UID,
+  kpis: { projectsWithActivity: 2, repositories: 2, commits: 1 },
+  repositories: [repoRow(ACME), repoRow(BETA)],
+  commits: [commitRow(ACME), commitRow(BETA)],
+  totalRecords: 2,
+  commitsTotalRecords: 2,
+  organizations: [ACME, BETA],
+  rollUp: { complete: true, excludedCount: 0 },
+};
 
 /** Advances virtual time past the filter form's 250ms debounce, then renders and settles. */
 async function pastDebounce(fixture: ComponentFixture<OrgContributionsComponent>): Promise<void> {
@@ -105,6 +187,50 @@ afterEach(() => {
   TestBed.resetTestingModule();
   vi.clearAllTimers();
   vi.useRealTimers();
+});
+
+describe('OrgContributionsComponent all employee view (epic #5845)', () => {
+  it('renders aggregates only: no Commits tab, no Employees filter, no person drawer, and asks the repositories view without employees', async () => {
+    const { fixture, getContributions } = await render(null, { employeeView: true, queryParams: { view: 'commits', employees: 'm1' } });
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-contributions-kpis"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="org-contributions-repositories-table"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="org-contributions-tabs"]')).toBeNull();
+    expect(el.querySelector('[data-testid="org-contributions-commits-table"]')).toBeNull();
+    expect(el.querySelector('lfx-person-detail-drawer')).toBeNull();
+    expect(el.textContent).not.toContain('All Employees');
+    for (const call of getContributions.mock.calls as unknown as [string, { view: string; employees: string[] }][]) {
+      expect(call[1]).toMatchObject({ view: 'repositories', employees: [] });
+    }
+  });
+
+  it('sends no request until the role-grants answer lands, so a commits link never reaches the server as a full view', async () => {
+    const { fixture, getContributions, loaded, employeeViewState } = await render(null, {
+      grantsLoaded: false,
+      queryParams: { view: 'commits', employees: 'm1' },
+    });
+
+    expect(getContributions).not.toHaveBeenCalled();
+
+    employeeViewState.set(true);
+    loaded.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getContributions).toHaveBeenCalledTimes(1);
+    expect((getContributions.mock.calls as unknown as [string, { view: string; employees: string[] }][])[0][1]).toMatchObject({
+      view: 'repositories',
+      employees: [],
+    });
+  });
+
+  it('keeps the Commits tab and Employees filter in the full view', async () => {
+    const el = (await render(null)).fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-contributions-tabs"]')).not.toBeNull();
+    expect(el.querySelector('lfx-person-detail-drawer')).not.toBeNull();
+  });
 });
 
 describe('OrgContributionsComponent', () => {
@@ -440,6 +566,7 @@ describe('OrgContributionsComponent', () => {
       metric: 'code',
       teamMembers: 'exclude',
       orgScope: 'insights',
+      company: '',
     });
     expect(getContributions).toHaveBeenLastCalledWith(
       'org-uid-1',
@@ -931,6 +1058,292 @@ describe('OrgContributionsComponent', () => {
       fixture.detectChanges();
       await fixture.whenStable();
       expect(toggle(el).textContent?.trim()).toBe('More filters');
+    });
+  });
+});
+
+describe('OrgContributionsComponent family roll-up (#6368)', () => {
+  const lastQuery = (getContributions: Mock<(orgUid: string, query: OrgContributionsQuery, company?: string) => Observable<OrgContributionsResponse>>) =>
+    getContributions.mock.lastCall![1];
+  const caption = (el: HTMLElement): string => el.querySelector('[data-testid="org-contributions-window-caption"]')?.textContent ?? '';
+
+  describe('tables', () => {
+    it('lists a shared repository once per company, each with its Company cell', async () => {
+      const el = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE })).fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-company-header"]')?.textContent).toContain('Company');
+      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${ACME.accountId}"]`)?.textContent).toBe(ACME.name);
+      expect(el.querySelector(`[data-testid="org-contributions-row-company-https://github.com/acme/widgets-${BETA.accountId}"]`)?.textContent).toBe(BETA.name);
+    });
+
+    it('lists a commit credited to two companies once per company on the Commits tab', async () => {
+      const el = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { view: 'commits' } })).fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-commits-company-header"]')).not.toBeNull();
+      expect(el.querySelector(`[data-testid="org-contributions-commit-company-abc123-${ACME.accountId}"]`)?.textContent?.trim()).toBe(ACME.name);
+      expect(el.querySelector(`[data-testid="org-contributions-commit-company-abc123-${BETA.accountId}"]`)?.textContent?.trim()).toBe(BETA.name);
+    });
+
+    it('sorts the repositories by company, ascending first, then descending', async () => {
+      const { fixture, getContributions } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE });
+      const el = fixture.nativeElement as HTMLElement;
+
+      el.querySelector<HTMLButtonElement>('[data-testid="org-contributions-sort-company"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'company', dir: 1 });
+      expect(el.querySelector('[data-testid="org-contributions-company-header"]')?.getAttribute('aria-sort')).toBe('ascending');
+
+      el.querySelector<HTMLButtonElement>('[data-testid="org-contributions-sort-company"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'company', dir: -1 });
+    });
+
+    it('sorts the commits feed by company', async () => {
+      const { fixture, getContributions } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { view: 'commits' } });
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="org-contributions-commits-sort-company"]')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(lastQuery(getContributions)).toMatchObject({ commitSort: 'company', commitDir: 1 });
+    });
+
+    it('lets a response for the previous company that lands during the debounce of a newer Company pick reconcile nothing', async () => {
+      const withCncf: OrgContributionsResponse = { ...ROLL_UP_RESPONSE, foundationOptions: [{ foundationId: 'f-cncf', foundationName: 'CNCF' }] };
+      const { fixture, getContributions } = await render(null, {
+        rollUp: true,
+        response: withCncf,
+        queryParams: { foundation: 'f-cncf', company: ACME.accountId },
+      });
+      const { dateRange, company, foundation } = fixture.componentInstance['filterForm'].controls;
+
+      const acmeRange = new Subject<OrgContributionsResponse>();
+      getContributions.mockReturnValueOnce(acmeRange);
+      dateRange.setValue('90d');
+      await pastDebounce(fixture);
+      expect(getContributions).toHaveBeenLastCalledWith(ROLL_UP_UID, expect.objectContaining({ dateRange: '90d', foundation: 'f-cncf' }), ACME.accountId);
+
+      company.setValue(BETA.accountId);
+      acmeRange.next({ ...withCncf, foundationOptions: [] });
+      acmeRange.complete();
+      expect(foundation.value).toBe('f-cncf');
+    });
+
+    it("opens the committer's drawer under the row's company", async () => {
+      const { fixture } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { view: 'commits' } });
+      const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(`[data-testid="org-contributions-committer-abc123-${ACME.accountId}"]`)!.click();
+
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ personKey: 'person-one', organization: ACME }));
+    });
+  });
+
+  describe('page', () => {
+    const FAMILY_SCOPE: OrgLensOrgScope = {
+      accountId: ROLL_UP_UID,
+      hasInsightsOrg: true,
+      insightsOrgId: null,
+      insightsOrgName: null,
+      relatedOrgCount: 9,
+      organizationsWithoutInsightsOrg: [BETA],
+    };
+
+    it('is a roll-up page, so a family roll-up renders it instead of the roll-up-unavailable state', () => {
+      expect(ORG_LENS_ROLL_UP_PAGES['contributions']).toBe(true);
+    });
+
+    it("describes the family's figures and offers a Company filter of the roll-up's companies", async () => {
+      const { fixture, getOrgScope } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, rollUpScope: FAMILY_SCOPE });
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-subtitle"]')?.textContent).toContain(ORG_CONTRIBUTIONS_ROLL_UP_PAGE_DESCRIPTION);
+      expect(el.querySelector('[data-test="org-contributions-company-filter"]')).not.toBeNull();
+      expect(fixture.componentInstance['companyOptions']()).toEqual([
+        { label: 'All Companies', value: '' },
+        { label: ACME.name, value: ACME.accountId },
+        { label: BETA.name, value: BETA.accountId },
+      ]);
+      expect(getOrgScope).toHaveBeenLastCalledWith(ROLL_UP_UID, '');
+      expect(caption(el)).toContain('affiliated with your companies');
+    });
+
+    it("narrows every read to a deep-linked company once the family's read names it, and names it in the caption", async () => {
+      const { fixture, getContributions, getOrgScope } = await render(null, {
+        rollUp: true,
+        response: ROLL_UP_RESPONSE,
+        rollUpScope: FAMILY_SCOPE,
+        queryParams: { company: BETA.accountId },
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(getContributions.mock.calls.map((call) => call[2])).toEqual([undefined, BETA.accountId]);
+      expect(getOrgScope).toHaveBeenLastCalledWith(ROLL_UP_UID, BETA.accountId);
+      expect(caption(fixture.nativeElement as HTMLElement)).toContain(`affiliated with ${BETA.name}`);
+    });
+
+    it('drops a company outside the roll-up and reads the whole family', async () => {
+      const { fixture, getContributions, navigate } = await render(null, {
+        rollUp: true,
+        response: ROLL_UP_RESPONSE,
+        queryParams: { company: '0014100000GoneAAAA' },
+      });
+      await pastDebounce(fixture);
+
+      expect(fixture.componentInstance['filterForm'].controls.company.value).toBe('');
+      expect(getContributions.mock.calls.every((call) => call[2] === undefined)).toBe(true);
+      expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ company: null }) }));
+    });
+
+    it('clears an unavailable foundation from a deep link whose company is outside the roll-up', async () => {
+      const { fixture } = await render(null, {
+        rollUp: true,
+        response: ROLL_UP_RESPONSE,
+        queryParams: { company: '0014100000GoneAAAA', foundation: 'f-gone' },
+      });
+      await pastDebounce(fixture);
+
+      const { company, foundation } = fixture.componentInstance['filterForm'].controls;
+      expect(company.value).toBe('');
+      expect(foundation.value).toBe('');
+    });
+
+    it('writes a picked company to the URL, and Clear filters resets it', async () => {
+      const { fixture, navigate, getContributions } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE });
+      const el = fixture.nativeElement as HTMLElement;
+
+      fixture.componentInstance['filterForm'].controls.company.setValue(ACME.accountId);
+      await pastDebounce(fixture);
+      expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ company: ACME.accountId }) }));
+      expect(getContributions.mock.lastCall![2]).toBe(ACME.accountId);
+
+      el.querySelector<HTMLButtonElement>('[data-testid="org-contributions-filter-bar-clear-filters"]')!.click();
+      await pastDebounce(fixture);
+      expect(fixture.componentInstance['filterForm'].controls.company.value).toBe('');
+      expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ company: null }) }));
+    });
+
+    it('states the count definition under a commits measure only', async () => {
+      const commits = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, queryParams: { metric: 'commits' } })).fixture;
+      expect(caption(commits.nativeElement as HTMLElement)).toContain(ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION);
+      TestBed.resetTestingModule();
+
+      const code = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE })).fixture;
+      expect(caption(code.nativeElement as HTMLElement)).not.toContain(ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION);
+      TestBed.resetTestingModule();
+
+      const single = (await render(null, { queryParams: { metric: 'commits' } })).fixture;
+      expect(caption(single.nativeElement as HTMLElement)).not.toContain(ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION);
+    });
+
+    it('names a company with no LFX Insights page under the Insights company scope, in the caption and the scope tooltip', async () => {
+      const { fixture } = await render(null, { rollUp: true, response: ROLL_UP_RESPONSE, rollUpScope: FAMILY_SCOPE });
+      const note = 'Beta Labs has no LFX Insights page, so it counts all its related companies.';
+
+      expect(caption(fixture.nativeElement as HTMLElement)).toContain(note);
+      expect(fixture.componentInstance['orgScopeNote']()).toBe(note);
+
+      fixture.componentInstance['filterForm'].controls.orgScope.setValue('all');
+      await pastDebounce(fixture);
+      expect(fixture.componentInstance['orgScopeNote']()).toBeNull();
+      expect(caption(fixture.nativeElement as HTMLElement)).not.toContain(note);
+    });
+
+    it('says companies with no LFX Insights page count all their related companies when there are more than three', async () => {
+      const many = [ACME, BETA, { accountId: '0014100000CccAAAAA', name: 'C' }, { accountId: '0014100000DddAAAAA', name: 'D' }];
+      const { fixture } = await render(null, {
+        rollUp: true,
+        response: ROLL_UP_RESPONSE,
+        rollUpScope: { ...FAMILY_SCOPE, organizationsWithoutInsightsOrg: many },
+      });
+
+      expect(fixture.componentInstance['orgScopeNote']()).toBe(ORG_SCOPE_ROLL_UP_FALLBACK_NOTE);
+    });
+
+    it('says when some of the family is left out or could not all be loaded', async () => {
+      const el = (await render(null, { rollUp: true, response: { ...ROLL_UP_RESPONSE, rollUp: { complete: false, excludedCount: 2 } } })).fixture
+        .nativeElement as HTMLElement;
+      const notice = el.querySelector('[data-testid="org-contributions-roll-up-notice"]');
+
+      expect(notice?.getAttribute('role')).toBe('status');
+      expect(notice?.textContent).toContain(ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE);
+      expect(notice?.textContent).toContain(ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE);
+    });
+
+    it('shows no notice when the whole family is counted', async () => {
+      const el = (await render(null, { rollUp: true, response: ROLL_UP_RESPONSE })).fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-roll-up-notice"]')).toBeNull();
+    });
+
+    it('shows an error state instead of zeros when the read fails', async () => {
+      const el = (await render(null, { rollUp: true, failing: true })).fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-kpis-error"]')?.textContent).toContain(ORG_CONTRIBUTIONS_KPIS_ERROR);
+      expect(el.querySelector('[data-testid="org-contributions-kpis"]')).toBeNull();
+      expect(el.querySelector('[data-testid="org-contributions-error"]')).not.toBeNull();
+    });
+  });
+
+  describe('the single-organization page', () => {
+    it('shows an error state instead of zero KPIs and tab counts when the read fails', async () => {
+      const { fixture } = await render(null, { failing: true });
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-kpis-error"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="org-contributions-kpis"]')).toBeNull();
+      expect(fixture.componentInstance['mainTabs']().map((tab) => tab.label)).toEqual(['Repositories', 'Commits']);
+    });
+
+    it('has no Company filter, notice or roll-up wording, and reads no roll-up scope', async () => {
+      const { fixture, getOrgScope } = await render(null, { queryParams: { company: ACME.accountId } });
+      const el = fixture.nativeElement as HTMLElement;
+      await pastDebounce(fixture);
+
+      expect(el.querySelector('[data-test="org-contributions-company-filter"]')).toBeNull();
+      expect(el.querySelector('[data-testid="org-contributions-roll-up-notice"]')).toBeNull();
+      expect(el.querySelector('[data-testid="org-contributions-subtitle"]')?.textContent).toContain('across your projects.');
+      expect(caption(el)).toContain('affiliated with Acme Motors, Inc.');
+      expect(getOrgScope).not.toHaveBeenCalled();
+      expect(fixture.componentInstance['filterForm'].controls.company.value).toBe('');
+    });
+
+    it('has no Company column and serves a shared company-sort link the default sorts', async () => {
+      const { fixture, getContributions } = await render(null, {
+        response: { ...ROLL_UP_RESPONSE, accountId: 'org-uid-1', repositories: [repoRow()], organizations: undefined, rollUp: undefined },
+        queryParams: { sort: 'company', dir: 'asc', commitSort: 'company', commitDir: 'asc' },
+      });
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('[data-testid="org-contributions-company-header"]')).toBeNull();
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'commits', dir: -1, commitSort: 'date', commitDir: -1 });
+      expect(getContributions.mock.lastCall).toHaveLength(2);
+    });
+
+    it('reverses the served default sorts on the first header click after a shared company-sort link', async () => {
+      const { fixture, getContributions } = await render(null, {
+        response: { ...ROLL_UP_RESPONSE, accountId: 'org-uid-1', repositories: [repoRow()], organizations: undefined, rollUp: undefined },
+        queryParams: { sort: 'company', dir: 'asc', commitSort: 'company', commitDir: 'asc' },
+      });
+
+      fixture.componentInstance['onSort']('commits');
+      fixture.componentInstance['onSortCommits']('date');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(lastQuery(getContributions)).toMatchObject({ sort: 'commits', dir: 1, commitSort: 'date', commitDir: 1 });
+    });
+
+    it("opens the committer's drawer without a company", async () => {
+      const { fixture } = await render(null, { response: { ...EMPTY_ORG_CONTRIBUTIONS_RESPONSE, commits: [commitRow()] }, queryParams: { view: 'commits' } });
+      const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="org-contributions-committer-abc123"]')!.click();
+
+      expect(open.mock.lastCall![0]).not.toHaveProperty('organization');
     });
   });
 });

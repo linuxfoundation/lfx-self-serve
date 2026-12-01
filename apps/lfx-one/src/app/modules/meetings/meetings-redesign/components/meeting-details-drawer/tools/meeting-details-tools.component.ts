@@ -146,7 +146,7 @@ export class MeetingDetailsToolsComponent {
       const summary = list.length
         ? { invited: list.length, attended: list.filter((participant) => participant.is_attended).length }
         : (feed ?? { invited: meeting.participant_count ?? 0, attended: meeting.attended_count ?? 0 });
-      return getPastMeetingAttendance(summary, { withAbsent: true });
+      return getPastMeetingAttendance(summary);
     });
   }
 }

@@ -86,6 +86,7 @@ import {
   MktgPendingGeneration,
   MktgRunAnsweredNotice,
   MktgDocumentCommentScope,
+  MktgRedraftElsewhere,
   MktgRedraftLanding,
   MktgCommentAgentKey,
 } from '@lfx-one/shared/interfaces';
@@ -123,6 +124,7 @@ import { MktgPrintService } from '@services/mktg-print.service';
 import { Member360Service } from '@services/member-360.service';
 import { UserService } from '@services/user.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
+import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { TooltipHostFocusDirective } from '@shared/directives/tooltip-host-focus.directive';
@@ -142,6 +144,7 @@ import {
   expand,
   ignoreElements,
   merge,
+  Observable,
   throwError,
   timer,
   TimeoutError,
@@ -162,6 +165,7 @@ import { MktgRunQuestionsComponent } from '../mktg-run-questions/mktg-run-questi
 import { MktgAssetMetaComponent } from '../components/mktg-asset-meta/mktg-asset-meta.component';
 import { AeoGeoReportComponent } from '../components/aeo-geo-report/aeo-geo-report.component';
 import { BrandKitWebViewComponent } from '../brand-kit-web-view/brand-kit-web-view.component';
+import { LinkedinPostIdentityComponent } from '../components/linkedin-post-identity/linkedin-post-identity.component';
 import { LinkedinPostOptionsComponent } from '../components/linkedin-post-options/linkedin-post-options.component';
 import { MktgCommentsPanelComponent } from '../components/mktg-comments-panel/mktg-comments-panel.component';
 import { MktgBoilerplatesViewComponent } from '../mktg-boilerplates-view/mktg-boilerplates-view.component';
@@ -180,6 +184,7 @@ import { MktgAgentRunService } from '@services/mktg-agent-run.service';
 import { MktgRunAttemptService } from '@services/mktg-run-attempt.service';
 import { MktgRunAnswersService } from '@services/mktg-run-answers.service';
 import { isTransientHttpError } from '@shared/utils/http-error.utils';
+import { isMktgRunClosedError } from '@shared/utils/mktg-run-closed.util';
 import { mktgRunAnsweredNoticeAsLanded } from '@shared/utils/mktg-run-answered-notice.utils';
 import { createVisibilityPoll, pollBackoffDelayMs } from '@shared/utils/visibility-poll.util';
 
@@ -221,6 +226,7 @@ import { createVisibilityPoll, pollBackoffDelayMs } from '@shared/utils/visibili
     MktgCommentsPanelComponent,
     TooltipModule,
     TooltipHostFocusDirective,
+    LinkedinPostIdentityComponent,
     LinkedinPostOptionsComponent,
     ReactiveFormsModule,
     InputTextComponent,
@@ -237,6 +243,7 @@ import { createVisibilityPoll, pollBackoffDelayMs } from '@shared/utils/visibili
 export class MktgDocumentViewComponent {
   // === Injections ===
   private readonly dialogService = inject(DialogService);
+  private readonly messages = inject(MessageService);
   private readonly dependencyService = inject(MktgDependencyService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -606,7 +613,8 @@ export class MktgDocumentViewComponent {
     );
   });
   protected readonly runAgentId = computed(() => {
-    if (this.params().agentKey === 'member-360') return '';
+    // Member 360 and the audit are tracked runs with their own receivers here: neither uses the shared run controls.
+    if (this.params().agentKey === 'member-360' || this.isPendingReportAgent(this.params().agentKey)) return '';
     const type = this.runDetail()?.type ?? MKTG_DOCUMENT_TYPES.find((type) => type.agentKey === this.params().agentKey);
     const id = type?.catalogAgentId;
     const intake = id ? MKTG_AGENT_INTAKES[id] : undefined;
@@ -860,6 +868,9 @@ export class MktgDocumentViewComponent {
                     });
                     return EMPTY;
                   }
+                  // The server closed this run (discarded, or replaced by a newer one) and reads it no further: not a failure
+                  // to confirm. The record read beside this poll shows the closed-run line and the way to the newer run.
+                  if (isMktgRunClosedError(error)) return EMPTY;
                   const errorType = error instanceof Error ? error.name : typeof error;
                   console.error('Failed to confirm Marketing OS run', error instanceof HttpErrorResponse ? { status: error.status } : { errorType });
                   this.unconfirmed.set(true);
@@ -1213,6 +1224,26 @@ export class MktgDocumentViewComponent {
     });
   }
 
+  /** The server refused a send for another run on this document: say who holds it, then open that run as the guard's Open it does. */
+  protected onRedraftElsewhere(scope: MktgDocumentCommentScope, elsewhere: MktgRedraftElsewhere): void {
+    const commands = mktgRunRouteFor(scope.agentKey, mktgKitRootPath(this.router.url));
+    // No recorded run yet, or the page moved on: the panel keeps the line and nothing navigates.
+    if (
+      !elsewhere.runId ||
+      !MKTG_STARTED_RUN_ID_REGEX.test(elsewhere.runId) ||
+      !commands ||
+      this.projectContext.activeContextUid() !== scope.projectUid ||
+      this.params().agentKey !== scope.agentKey ||
+      this.params().documentId !== scope.documentId
+    )
+      return;
+    // The app-level toast outlives the navigation, so the line is still read on the run page.
+    this.messages.add({ severity: 'info', summary: elsewhere.message });
+    void this.router.navigate(commands, {
+      queryParams: { project: this.projectSlug(), ...MKTG_RUN_RESUME_QUERY_CLEAR, mode: null, type: null, run: elsewhere.runId },
+    });
+  }
+
   protected onDownloadWorkbook(): void {
     const view = this.view();
     const envelope = view?.member360;
@@ -1478,6 +1509,23 @@ export class MktgDocumentViewComponent {
       state: { [LINKEDIN_PROFILE_EDIT_PUSHED_STATE_KEY]: LINKEDIN_PROFILE_EDIT_ORIGINS.document },
       queryParams: { profile: 'edit', revision: null, type: null, ...(this.profileWarning() && { profileDocument: this.params().documentId }) },
       queryParamsHandling: 'merge',
+    });
+  }
+
+  /** An objection to the identity changes the profile, then drafts again: the agent reads it as the saved profile, never as feedback. */
+  protected onEditProfileAndRedraft(): void {
+    if (!this.linkedinContent()?.isAuthor || !this.writer()) return;
+    void this.router.navigate([LINKEDIN_POST_INTAKE.agentId], {
+      relativeTo: this.route.parent,
+      state: { [LINKEDIN_PROFILE_EDIT_PUSHED_STATE_KEY]: LINKEDIN_PROFILE_EDIT_ORIGINS.redraft },
+      queryParams: {
+        ...this.runAgainParams(),
+        profile: 'edit',
+        revision: null,
+        type: null,
+        mode: mktgRunModeFor(LINKEDIN_POST_INTAKE.agentId),
+        ...(this.profileWarning() && { profileDocument: this.params().documentId }),
+      },
     });
   }
 
@@ -1778,8 +1826,13 @@ export class MktgDocumentViewComponent {
         const type = this.runDetail()?.type;
         // A confirmed run with no revision can name its asset; never guess from route params.
         if (!type) return '';
-        // A Member 360 title needs its period, which only a revision has; a failed run never gets one, so name the run.
-        if (type.agentKey === 'member-360') return this.runFailed() ? `The ${type.itemLabel} wasn't finished` : '';
+        // A Member 360 title needs its period, which only a revision has. A failed run never gets one, so name the run.
+        // A discarded or superseded run never gets one either: name the type instead, so the title placeholder
+        // (announced as "Loading…") does not stay over the closure message.
+        if (type.agentKey === 'member-360') {
+          if (this.runFailed()) return `The ${type.itemLabel} wasn't finished`;
+          return this.closedRun() ? type.label : '';
+        }
         const label = mktgKitAssetLabel(type.agentKey) ?? type.itemLabel;
         return `${this.projectContext.activeContext()?.name ?? ''} ${label}`.trim();
       }
@@ -2018,15 +2071,30 @@ export class MktgDocumentViewComponent {
     );
     const startedAt = Date.parse(pending?.savedAt ?? '');
     this.aeoActivityStartedAt.set(Number.isFinite(startedAt) ? startedAt : Date.now());
+    // The server's record of this audit while no report is stored: the run tracker lists it on every writer's read.
+    let tracked: MktgDocumentRunProgress | undefined;
+    // Following a run without its capability has one absolute end: the run's writing budget, counted from this view's
+    // first read of it as running (the public record carries no renewed deadline). A tab return or a focus never moves it.
+    let followUntil = 0;
     const read = () =>
-      revisionId
-        ? this.documentStore.getRevision(project, agentKey, documentId, revisionId)
-        : this.documentStore.getDocument(project, agentKey, documentId, false, undefined, canResume).pipe(
-            switchMap((detail) => {
-              const id = detail.current?.revisionId ?? detail.revisions.find((revision) => revision.latest)?.id ?? detail.revisions[0]?.id;
-              return id ? this.documentStore.getRevision(project, agentKey, documentId, id) : throwError(() => new HttpErrorResponse({ status: 404 }));
-            })
-          );
+      defer(() => {
+        // Each read stands alone: a run the server no longer lists must not be followed on what an earlier read said.
+        tracked = undefined;
+        return revisionId
+          ? this.documentStore.getRevision(project, agentKey, documentId, revisionId)
+          : this.documentStore.getDocument(project, agentKey, documentId, false, undefined, canResume).pipe(
+              switchMap((detail) => {
+                const id = detail.current?.revisionId ?? detail.revisions.find((revision) => revision.latest)?.id ?? detail.revisions[0]?.id;
+                tracked = id ? undefined : detail.runs?.find((run) => run.documentId === documentId);
+                if (id) return this.documentStore.getRevision(project, agentKey, documentId, id);
+                // A run record the server could not read says nothing about the audit: a transient failure, as on the living
+                // document's receiver. The poller retries it; a follow's deadline (`followUntil`) is kept across the retry
+                // and ends it too, so a record that stays unreadable cannot hold the retrying line past the run's budget.
+                if (detail.progressUnavailable && followUntil && Date.now() >= followUntil) return throwError(() => new TimeoutError());
+                return throwError(() => new HttpErrorResponse({ status: detail.progressUnavailable ? 503 : 404 }));
+              })
+            );
+      });
     // The storage wait's budget is absolute from the moment this view first began waiting (persisted with the pending
     // record, so a tab return, a focus or a reload never moves it); research and answering time are not spent from it.
     // Only a record that cannot be anchored falls back to the run's savedAt.
@@ -2035,12 +2103,39 @@ export class MktgDocumentViewComponent {
       return (Number.isFinite(anchor) ? anchor : Date.now()) + MKTG_RUN_POLL.timeoutMs;
     };
     let denied = false;
-    const attempt = () => {
+    // This browser's capability belongs on the run page until the audit is writing: research and a questions turn are
+    // resumed there from the same capability. No storage wait starts here, so the wait's anchor is never set early.
+    const runPageUnopened = new Error('The audit run page could not be opened.');
+    const resumeOnRunPage = (): Observable<never> =>
+      defer(() => {
+        const commands = this.runAgainLink();
+        return commands ? this.router.navigate(commands, { queryParams: this.runAgainParams(), replaceUrl: true }) : of(false);
+      }).pipe(
+        catchError((error: unknown) => {
+          console.error('Failed to open the audit run page', error);
+          return of(false);
+        }),
+        switchMap((opened) => (opened ? EMPTY : throwError(() => runPageUnopened)))
+      );
+    const attempt = (): Observable<MktgRevisionResponse | null> => {
       // A refused read is latched for this report (RFC 9110 §15.5.4): no wake sends the same credentials again.
       if (denied) return EMPTY;
       return read().pipe(
         catchError((error: HttpErrorResponse) => {
+          if (error.status === 404 && !canResume && (tracked?.state === 'writing' || tracked?.state === 'storing')) {
+            // Opened without this browser's capability (another browser, another writer): the server is still running
+            // the audit and each read advances it, so the same read is repeated until the report is stored, the run ends,
+            // the server stops listing it (the next read's 404 is then final) or the run's deadline passes.
+            followUntil ||= Date.now() + MKTG_RUN_POLL.timeoutMs;
+            if (Date.now() >= followUntil) throw new TimeoutError();
+            this.refreshWarning.set('');
+            this.generating.set(true);
+            return timer(MKTG_RUN_POLL.intervalMs).pipe(switchMap(() => attempt()));
+          }
           if (error.status !== 404 || !canResume || !pending || !intake) throw error;
+          // The report is not stored and the audit is not writing yet (still researching, or the server records it as
+          // waiting for answers): the run page shows it, and the questions when they arrive.
+          if (pending.phase !== 'writing' || tracked?.state === 'questions') return resumeOnRunPage();
           // The server answered (the report is not stored yet): nothing is retrying while the storage wait runs.
           this.refreshWarning.set('');
           this.generating.set(true);
@@ -2057,9 +2152,16 @@ export class MktgDocumentViewComponent {
           // A transient HTTP failure (RFC 9110: 408, 429, 5xx, no response) is retried by the poller below; a refusal, the
           // audit's own deadline and everything else, HTTP or not, is final.
           if (!refused && !(error instanceof TimeoutError) && isTransientHttpError(error)) throw error;
-          denied = status === 401 || status === 403;
+          // A closed run stays closed: like a refused read, no wake sends its poll again.
+          denied = status === 401 || status === 403 || isMktgRunClosedError(error);
           if (refused) this.errorText.set(error.message);
+          else if (error === runPageUnopened) this.errorText.set('This audit is not finished. Open AEO/GEO from the kit to continue it.');
           else if (error instanceof TimeoutError) this.errorText.set(AEO_GEO_TIMEOUT_MESSAGE);
+          // The server closed this run (discarded, or replaced by a newer audit) and reads it no further: Run again is below.
+          else if (isMktgRunClosedError(error)) this.errorText.set('This audit was closed. Start a new audit.');
+          else if (status === 404 && !canResume && tracked?.state === 'questions')
+            this.errorText.set('This audit is waiting for answers. Answer them in the browser where it was started, or run a new audit.');
+          else if (status === 404 && !canResume && tracked?.state === 'failed') this.errorText.set('The audit ended without a report. Start a new audit.');
           else this.errorText.set(this.loadErrorText(status, error instanceof HttpErrorResponse ? error.error?.code : undefined));
           return of(null);
         })

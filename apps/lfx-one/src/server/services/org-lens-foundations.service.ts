@@ -96,7 +96,7 @@ export class OrgLensFoundationsService {
     let rolesMissing = false;
     return withOrgCache(
       accountId,
-      'foundations:v4',
+      'foundations:v5',
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         const fetched = await this.fetchFoundationsAndProjects(accountId);
@@ -241,6 +241,10 @@ export class OrgLensFoundationsService {
             // Outside LF emits NULL bucket → render em-dash.
             governanceParticipation: raw.GOVERNANCE_PARTICIPATION_BUCKET ?? '—',
             governanceAttendancePct: raw.GOVERNANCE_ATTENDANCE_PCT,
+          },
+          governanceSeats: {
+            boardMember: (raw.BOARD_MEMBER_SEAT_COUNT ?? 0) > 0,
+            committeeMember: (raw.COMMITTEE_MEMBER_SEAT_COUNT ?? 0) > 0,
           },
           projects: [],
         };

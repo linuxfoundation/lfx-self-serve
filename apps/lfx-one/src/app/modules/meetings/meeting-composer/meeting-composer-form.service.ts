@@ -41,6 +41,7 @@ import {
   MeetingAttachment,
   MeetingAttachmentOperationResults,
   MeetingComposerContext,
+  MeetingComposerInitOptions,
   MeetingComposerLoadFailure,
   MeetingComposerMode,
   MeetingComposerSection,
@@ -193,6 +194,16 @@ export class MeetingComposerFormService {
       : MEETING_COMPOSER_SECTIONS
   );
   public readonly submitting = signal<boolean>(false);
+
+  /**
+   * Set when a save is rejected with 409: upstream now conditions a meeting write on the version read at
+   * the start of the request (PCC-1672/PCC-1676), so a second edit landing first means this one is stale.
+   * @description A host renders this as a dismissible prompt offering Reload, not a toast -- the form stays
+   * on screen exactly as the organizer left it (LFXV2-3393: "don't drop the user's input silently") until
+   * they choose to reload, which {@link reloadAfterConflict} does by reopening the composer through the
+   * normal `initialize()` path with fresh data, not a page reload -- see that method's own doc comment.
+   */
+  public readonly saveConflict = signal<boolean>(false);
 
   public readonly attachments = signal<MeetingAttachment[]>([]);
   public readonly pendingAttachmentDeletions = signal<string[]>([]);
@@ -426,7 +437,7 @@ export class MeetingComposerFormService {
   }
 
   /** Resets every piece of composer state and, in edit mode, hydrates from the saved meeting. */
-  public initialize(context: MeetingComposerContext): void {
+  public initialize(context: MeetingComposerContext, options: MeetingComposerInitOptions = {}): void {
     this.formSubscriptions.unsubscribe();
     this.formSubscriptions = new Subscription();
     this.reset$.next();
@@ -462,6 +473,7 @@ export class MeetingComposerFormService {
     this.ownerManualEntry.set(false);
     this.contextProjectUid.set(context.projectUid ?? null);
     this.submitting.set(false);
+    this.saveConflict.set(false);
     this.loading.set(false);
     this.form.set(this.createMeetingFormGroup());
     this.revision.set(0);
@@ -488,6 +500,14 @@ export class MeetingComposerFormService {
       if (detectedTimezone) {
         this.form().get('timezone')?.setValue(detectedTimezone);
       }
+    }
+
+    // Create only, and only for the surfaces that ask: recording and AI summary start on.
+    if (context.mode === 'create' && options.featureDefaultsOn) {
+      const form = this.form();
+      form.patchValue({ recording_enabled: true, zoom_ai_enabled: true });
+      form.get('transcript_enabled')?.enable();
+      form.get('youtube_upload_enabled')?.enable();
     }
 
     // Set after the subscriptions are wired so the type's visibility/restriction defaults still apply.
@@ -531,6 +551,12 @@ export class MeetingComposerFormService {
     }
 
     this.suppressedGuestEmails.update((current) => new Set(current).add(email.toLowerCase()));
+  }
+
+  /** Lets group reconciliation invite these removed group guests again, for a group's Add all. */
+  public unsuppressGuestEmails(emails: readonly string[]): void {
+    const restored = new Set(emails.map((email) => email.toLowerCase()));
+    this.suppressedGuestEmails.update((current) => new Set([...current].filter((email) => !restored.has(email))));
   }
 
   public isSectionValid(section: MeetingComposerSectionId): boolean {
@@ -748,6 +774,34 @@ export class MeetingComposerFormService {
   }
 
   /**
+   * Reopens the composer fresh after a {@link saveConflict}, discarding the organizer's edits on their
+   * explicit choice.
+   * @description Not `window.location.reload()`: the composer's edit deep link (`MeetingComposerRouteComponent`)
+   * immediately `replaceUrl`s the address bar to the meetings list, so a real page reload would land there,
+   * not back in the composer -- it would close the editor instead of showing the latest version as promised.
+   * Re-`open()`ing with a shallow copy of the current context instead goes through the exact in-app path
+   * every other open of this composer does: the host's own subscription on `composer.context()` calls
+   * `initialize()` again, which re-fetches the meeting and resets the form (participants, committees, parsed
+   * recurrence, attachments, and `saveConflict` itself, all included) -- the copy only exists to give the
+   * signal a new reference to notice, since the context's own field values haven't changed.
+   * "Re-fetches" depends on `MeetingService.updateMeeting`/`updateOccurrence` evicting the meeting detail
+   * cache on the failed write that set `saveConflict` in the first place -- without that, this reopen would
+   * hit the cache within its short TTL and rebuild the form from the same pre-conflict payload.
+   * A no-op if the composer isn't open or a save is in flight: reinitializing mid-save would reset the very
+   * state `submit()`'s in-flight attachment/registrant writes are reading, same reasoning as disabling Save.
+   */
+  public reloadAfterConflict(): void {
+    if (this.submitting()) {
+      return;
+    }
+
+    const context = this.composer.context();
+    if (context) {
+      this.composer.open({ ...context });
+    }
+  }
+
+  /**
    * Re-runs the opening group-context lookup after a failure.
    * @description The only way out of {@link committeeContextFailed}, which is otherwise terminal for the
    * open: the composer was opened from a group, and nothing else in either surface fetches it.
@@ -832,6 +886,11 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // Clear a conflict banner left over from a previous failed attempt: the organizer chose to retry
+    // rather than reload, so the stale warning must not keep offering Reload while this new save is
+    // itself in flight (that button is also guarded on submitting(), but this is the real fix --
+    // there is no reason for the old banner to survive a deliberate retry).
+    this.saveConflict.set(false);
     const existingMeetingId = this.meetingId();
     const save$: Observable<Meeting | null> =
       this.isEditMode() && existingMeetingId
@@ -896,9 +955,19 @@ export class MeetingComposerFormService {
       }),
       catchError((error: unknown) => {
         console.error('Error saving meeting:', error);
+        const isStale = generation !== this.generation;
+
+        // Only a same-open edit conflict gets the reload prompt: a stale save is for a meeting the
+        // organizer has already moved on from (reloading would discard the *new* one they're on now,
+        // not recover the old one), and a 409 on create means something else entirely (the meeting
+        // already exists), not a version conflict this composer can resolve by reloading.
+        if (!isStale && wasEditMode && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         // A stale failure still gets reported, but worded so the user doesn't read it as their current
         // draft failing and hit Save again — that would duplicate the meeting.
-        const isStale = generation !== this.generation;
         const pastVerb = wasEditMode ? 'updated' : 'created';
         const verb = wasEditMode ? 'update' : 'create';
         this.messageService.add({
@@ -1687,6 +1756,8 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // See submit()'s identical line: clears a leftover conflict banner on a deliberate retry.
+    this.saveConflict.set(false);
 
     // The occurrence itself is only written when one of its own fields changed: upstream stores every
     // occurrence update as an override of the series, so a guests-only save must not create one.
@@ -1730,6 +1801,13 @@ export class MeetingComposerFormService {
       catchError((error: unknown) => {
         console.error('Error saving meeting occurrence:', error);
         const isStale = generation !== this.generation;
+
+        // Same reasoning as submit()'s catchError: only a same-open conflict gets the reload prompt.
+        if (!isStale && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         this.messageService.add({
           severity: 'error',
           summary: 'Error',

@@ -91,14 +91,14 @@
       <!-- Compact board proportions fit the desktop content area; smaller areas scroll only the table. -->
       <table class="w-full min-w-[940px] table-fixed text-left text-sm [&_td]:break-words [&_td]:whitespace-normal [&_td]:px-2 [&_th]:px-2">
         <colgroup>
-          <col class="w-[3%]" />
+          <col class="w-[5%]" />
           <col class="w-[14%]" />
           <col class="w-[9%]" />
           <col class="w-[5%]" />
           <col class="w-[12%]" />
           <col class="w-[6%]" />
           <col class="w-[8%]" />
-          <col class="w-[23%]" />
+          <col class="w-[21%]" />
           <col class="w-[11%]" />
           <col class="w-[9%]" />
         </colgroup>
@@ -118,7 +118,10 @@
         <tbody>
           @for (row of rows(); track row.key) {
             <tr class="border-t border-gray-100" [class.bg-blue-50]="expanded() === row.key" data-testid="member-360-ranking-row">
-              <td class="p-3">{{ row.member.rank }}</td>
+              <td class="p-3">
+                <!-- One unbreakable box: the cells' break-words would otherwise split a rank digit by digit. -->
+                <span class="inline-block whitespace-nowrap tabular-nums" data-testid="member-360-rank">{{ row.member.rank }}</span>
+              </td>
               <td class="p-3">
                 <button
                   type="button"
@@ -129,7 +132,7 @@
                   class="min-h-10 text-left font-semibold text-blue-700">
                   {{ row.member.member_organization }}
                 </button>
-                <p class="text-xs text-gray-500">{{ row.member.membership_tier }}</p>
+                <p class="text-xs text-gray-500" data-testid="member-360-ranking-tier">{{ row.tierLabel }}</p>
               </td>
               <td class="p-3">
                 <span class="whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold" [ngClass]="row.tierClass">{{ row.member.engagement_tier }}</span>
@@ -168,7 +171,7 @@
                   Unknown
                 }
               </td>
-              <td class="p-3">{{ row.member.recommended_next_action }}</td>
+              <td class="p-3" data-testid="member-360-ranking-action">{{ row.actionText }}</td>
               <td class="p-3">{{ row.member.action_owner }}</td>
               <td class="p-3" [class.text-red-700]="row.member.priority === 'High'">{{ row.member.priority }}</td>
             </tr>
@@ -221,16 +224,19 @@
     <section class="flex min-w-0 flex-col gap-3 rounded-xl border border-gray-200 bg-white p-5" data-testid="member-360-actions">
       <h3 class="text-lg font-bold">Actions by Team</h3>
       @for (team of teams(); track team.owner) {
-        <div class="flex flex-col gap-2 rounded-lg border border-gray-200 p-4" [attr.data-testid]="'member-360-team-' + team.key">
-          <div class="flex items-center justify-between gap-2">
+        <!-- Tighter on a phone, where the longest team name with a three-digit count needs the width to hold one line. -->
+        <div class="flex flex-col gap-2 rounded-lg border border-gray-200 p-3 sm:p-4" [attr.data-testid]="'member-360-team-' + team.key">
+          <!-- The row wraps before the heading does: when the two do not fit, Copy list drops under the heading. -->
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- A heading too long for its row breaks before the count, never inside the team name. -->
             <h4 class="font-semibold">
-              {{ team.owner
-              }}<span class="whitespace-nowrap font-normal text-gray-500">
-                · {{ team.actions.length }} {{ team.actions.length === 1 ? 'action' : 'actions' }}</span
+              <span class="whitespace-nowrap" data-testid="member-360-team-name">{{ team.owner }}</span
+              >&ngsp;<span class="whitespace-nowrap font-normal text-gray-500"
+                >· {{ team.actions.length }} {{ team.actions.length === 1 ? 'action' : 'actions' }}</span
               >
             </h4>
             <lfx-button
-              class="shrink-0 whitespace-nowrap"
+              class="ml-auto shrink-0 whitespace-nowrap"
               label="Copy list"
               [outlined]="true"
               size="small"
@@ -253,10 +259,11 @@
               <li class="flex flex-col gap-0.5 border-t border-gray-200 py-2.5" data-testid="member-360-action-row">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="font-semibold">{{ row.action.member_organization }}</span>
-                  <span class="flex items-center gap-2 text-xs">
+                  <span class="flex min-w-0 items-baseline gap-2 text-xs">
                     <span class="rounded-full px-2 py-0.5 font-semibold" [ngClass]="row.priorityClass">{{ row.action.priority }}</span>
                     @if (row.dueText) {
-                      <span class="whitespace-nowrap tabular-nums text-gray-700">Due {{ row.dueText }}</span>
+                      <!-- A deadline is free text in the contract: it wraps inside the card. A date is short enough to keep one line. -->
+                      <span class="min-w-0 break-words tabular-nums text-gray-700" data-testid="member-360-action-due">Due {{ row.dueText }}</span>
                     }
                   </span>
                 </div>

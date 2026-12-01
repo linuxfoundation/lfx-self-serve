@@ -98,8 +98,10 @@
                         <lfx-tag
                           [value]="resultsStatusTag().value"
                           [severity]="resultsStatusTag().severity"
+                          [icon]="resultsStatusTag().icon"
                           data-testid="vote-detail-overview-results-status" />
                       </div>
+                      <ng-container [ngTemplateOutlet]="majorityQuorumCard" />
                       <ng-container [ngTemplateOutlet]="overviewResultsSummary" />
                       <div class="flex justify-end border-t border-gray-100 pt-3">
                         <lfx-button
@@ -171,6 +173,7 @@
                           [abstainedHeld]="resultsHeld()"
                           testId="vote-detail-participation" />
                       }
+                      <ng-container [ngTemplateOutlet]="majorityQuorumCard" />
                       <ng-container [ngTemplateOutlet]="resultsBody" />
                     </div>
                   </lfx-card>
@@ -259,6 +262,9 @@
                 testIdPrefix="vote-detail-option-"
                 [showVoterLinks]="showNamedBallotLinks()"
                 (viewVoters)="onViewOptionVoters(question.questionId, $event)" />
+              @if (showMajorityVerdict() && majorityOutcomes().get(question.questionId); as outcome) {
+                <lfx-vote-majority-outcome [outcome]="outcome" />
+              }
             </div>
           }
         } @else if (isCondorcetPoll()) {
@@ -282,6 +288,8 @@
               [variant]="audience()"
               [showVoterLinks]="showNamedBallotLinks()"
               [showOutcome]="showRankedOutcome()"
+              [isEnded]="isEnded()"
+              [isDraft]="!isActive() && !isEnded()"
               (viewVoters)="onViewVoters($event)" />
           }
         }
@@ -301,7 +309,7 @@
       }
     </ng-template>
 
-    <!-- Compact Overview results: bars for a single generic question, else one leader/winner line per question; the full breakdown stays on the Results tab (#4450, #4769). -->
+    <!-- Compact Overview results: bars for a single generic question, else one leader/winner line per question, or the final ranked outcome once it is known (#6124); the full breakdown stays on the Results tab (#4450, #4769). -->
     <ng-template #overviewResultsSummary>
       @if (loadingVoteResults()) {
         <div class="flex flex-col gap-3" data-testid="vote-detail-results-loading">
@@ -315,7 +323,7 @@
         <ng-container [ngTemplateOutlet]="heldPanel" [ngTemplateOutletContext]="{ $implicit: 'vote-detail-results-held' }" />
       } @else {
         <ng-container [ngTemplateOutlet]="youVotedNote" />
-        @if (hasZeroVotes()) {
+        @if (showOverviewEmpty()) {
           <p class="text-sm text-gray-500" data-testid="vote-detail-results-empty">
             {{ isVoteClosed() ? 'No votes were submitted.' : 'No votes recorded yet.' }}
           </p>
@@ -323,23 +331,54 @@
           <div class="flex flex-col gap-3" data-testid="vote-detail-overview-bars">
             <h3 class="text-sm font-semibold text-gray-900">{{ q.question }}</h3>
             <lfx-vote-option-results [options]="q.options" variant="compact" testIdPrefix="vote-detail-overview-option-" />
+            @if (showMajorityVerdict() && majorityOutcomes().get(q.questionId); as outcome) {
+              <lfx-vote-majority-outcome [outcome]="outcome" />
+            }
           </div>
         } @else {
           @for (line of overviewSummary(); track line.questionId; let idx = $index) {
-            <div class="flex flex-col gap-1">
+            <div class="flex flex-col" [class.gap-1]="!overviewOutcomes().has(line.questionId)" [class.gap-2]="overviewOutcomes().has(line.questionId)">
               <h3 class="text-sm font-semibold text-gray-900">
                 @if (overviewSummary().length > 1) {
                   Q{{ idx + 1 }}.
                 }
                 {{ line.question }}
               </h3>
-              <p class="text-sm text-gray-700 break-words" [attr.data-testid]="'vote-detail-overview-summary-' + line.questionId">{{ line.text }}</p>
+              @if (overviewOutcomes().get(line.questionId); as outcome) {
+                <lfx-vote-overview-outcome
+                  [outcome]="outcome"
+                  [variant]="overviewSummary().length > 1 ? 'compact' : 'full'"
+                  [ariaLabel]="overviewSummary().length > 1 ? 'Q' + (idx + 1) + ' outcome' : 'Outcome'"
+                  [attr.data-testid]="'vote-detail-overview-outcome-' + line.questionId" />
+              } @else {
+                <p class="text-sm text-gray-700 break-words" [attr.data-testid]="'vote-detail-overview-summary-' + line.questionId">{{ line.text }}</p>
+              }
             </div>
           }
         }
         @if (showAbstain()) {
-          <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" />
+          @if (overviewOutcomes().size > 0) {
+            <lfx-vote-abstain-result
+              [stats]="participationStats()"
+              variant="inline"
+              testId="vote-detail-overview-abstain"
+              [showVoterLinks]="showNamedBallotLinks()"
+              (viewVoters)="onViewAbstainedVoters()" />
+          } @else {
+            <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" />
+          }
         }
+      }
+    </ng-template>
+
+    <!-- Majority rules and turnout against the quorum, on the Overview and Results tabs (#6392); held secret-ballot totals show the rules only. -->
+    <ng-template #majorityQuorumCard>
+      @if (isMajorityPoll() && hasLoadedResults()) {
+        <lfx-vote-majority-quorum
+          [status]="majorityQuorum()"
+          [rules]="majorityRules()"
+          [variant]="showMajorityVerdict() ? 'final' : 'live'"
+          [held]="resultsHeld()" />
       }
     </ng-template>
 

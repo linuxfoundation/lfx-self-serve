@@ -2499,6 +2499,28 @@ describe('MeetingService.cancelOccurrence', () => {
   });
 });
 
+describe('MeetingService.deleteMeeting', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockResolvedValue({ resources: [] });
+    service = new MeetingService();
+  });
+
+  it('sends the note as the DELETE body', async () => {
+    await service.deleteMeeting(req, 'mtg 1', 'Series ended');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg%201', 'DELETE', undefined, { note: 'Series ended' });
+  });
+
+  it('sends no body without a note', async () => {
+    await service.deleteMeeting(req, 'mtg-1');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg-1', 'DELETE', undefined, undefined);
+  });
+});
+
 describe('MeetingService.updateOccurrence', () => {
   let service: MeetingService;
 

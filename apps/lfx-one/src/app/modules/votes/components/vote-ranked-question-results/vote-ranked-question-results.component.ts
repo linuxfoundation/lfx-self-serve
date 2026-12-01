@@ -2,15 +2,21 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, input, output, Signal } from '@angular/core';
-import { RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
+import { VOTE_RANKED_OUTCOME_EXPLANATIONS, VOTE_RANKED_STATUS_COPY } from '@lfx-one/shared/constants';
+import { CondorcetRankSummaryRow, RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
 import { joinNames } from '@lfx-one/shared/utils';
 
+import { VoteIrvRoundsComponent } from '../vote-irv-rounds/vote-irv-rounds.component';
+import { VoteRankCountsTableComponent } from '../vote-rank-counts-table/vote-rank-counts-table.component';
+
 /**
- * Ranked-choice breakdown for one question: the final outcome banner and standings (when `showOutcome`), then the rank
- * distribution. `creator` adds test ids and empty states; `voter` renders the same content without them.
+ * Ranked-choice breakdown for one question: the final outcome banner, standings and, for an instant-runoff outcome, the
+ * round-by-round count (when `showOutcome`), or else a not-open, in-progress or finalizing status (#6305); then the rank
+ * distribution and its exact rank counts. `creator` adds test ids and empty states; `voter` renders the same content without them.
  */
 @Component({
   selector: 'lfx-vote-ranked-question-results',
+  imports: [VoteRankCountsTableComponent, VoteIrvRoundsComponent],
   templateUrl: './vote-ranked-question-results.component.html',
   host: { class: 'contents' },
 })
@@ -24,15 +30,22 @@ export class VoteRankedQuestionResultsComponent {
   public readonly showVoterLinks = input<boolean>(false);
   /** Render the final outcome banner and standings — callers pass true only for ended, final results. */
   public readonly showOutcome = input<boolean>(false);
+  /** Voting has ended; without `showOutcome` the final totals are still being confirmed (#6305). */
+  public readonly isEnded = input<boolean>(false);
+  /** Drafts have not opened, so they must not be described as voting in progress (#6305). */
+  public readonly isDraft = input<boolean>(false);
 
   // === Outputs ===
   /** `<question_id>:<choice_id>` of the choice whose first-choice voters were asked for. */
   public readonly viewVoters = output<string>();
 
+  protected readonly statusCopy = VOTE_RANKED_STATUS_COPY;
+
   // === Computed Signals ===
   protected readonly isCreator: Signal<boolean> = computed(() => this.variant() === 'creator');
   /** Outcome banner sentence split around the bolded winner names; null without an outcome. */
   protected readonly outcomeCopy: Signal<RankedOutcomeCopy | null> = this.initOutcomeCopy();
+  protected readonly rankCountRows: Signal<CondorcetRankSummaryRow[]> = this.initRankCountRows();
   /** Standings rows with their rank and status text. */
   protected readonly standingRows: Signal<RankedStandingRow[]> = computed(() =>
     this.question().standings.map((row) => ({ ...row, rankText: this.ordinal(row.rank), statusText: this.standingLabel(row) }))
@@ -44,6 +57,15 @@ export class VoteRankedQuestionResultsComponent {
   }
 
   // === Private Initializers ===
+  private initRankCountRows(): Signal<CondorcetRankSummaryRow[]> {
+    return computed(() =>
+      this.question().choiceDistributions.map((row) => ({
+        candidate: { choiceId: row.choiceId, choiceText: row.choiceText },
+        counts: row.rankCounts.map((rc) => rc.count),
+      }))
+    );
+  }
+
   private initOutcomeCopy(): Signal<RankedOutcomeCopy | null> {
     return computed(() => {
       const outcome = this.question().outcome;
@@ -52,26 +74,24 @@ export class VoteRankedQuestionResultsComponent {
       const names = joinNames(outcome.winnerTexts);
       const rounds = outcome.roundCount;
       const roundsText = rounds === 1 ? '1 round' : `${rounds} rounds`;
-      if (outcome.result === 'none') return { lead: 'No winner could be determined.', names: '', tail: '' };
+      if (outcome.result === 'none') return { lead: VOTE_RANKED_OUTCOME_EXPLANATIONS.noWinner, names: '', tail: '' };
       if (outcome.kind === 'meek_stv') {
         const verb = outcome.winnerTexts.length === 1 ? 'was' : 'were';
-        return { lead: '', names, tail: ` ${verb} elected using Meek STV proportional counting.` };
+        return { lead: '', names, tail: ` ${verb} elected ${VOTE_RANKED_OUTCOME_EXPLANATIONS.meekStv}` };
       }
-      if (outcome.result === 'tie') return { lead: '', names, tail: ' are tied. No single winner could be determined.' };
-      if (outcome.kind === 'condorcet') return { lead: '', names, tail: ' is the winner, having defeated every other candidate in head-to-head matchups.' };
+      // Share the Condorcet IRV method explanations and tie wording across results surfaces (#6124).
+      if (outcome.result === 'tie') return { lead: 'There is a tie between ', names, tail: `. ${VOTE_RANKED_OUTCOME_EXPLANATIONS.tie}` };
+      if (outcome.kind === 'condorcet') return { lead: '', names, tail: ` is the winner. ${VOTE_RANKED_OUTCOME_EXPLANATIONS.condorcetWinner}` };
       if (outcome.condorcetFallback) {
         return {
-          lead: 'No candidate beat every other candidate head-to-head, so the vote went to instant-runoff elimination. ',
+          lead: `${VOTE_RANKED_OUTCOME_EXPLANATIONS.condorcetIrvFallback} `,
           names,
           tail: rounds > 0 ? ` is the winner after ${roundsText}.` : ' is the winner.',
         };
       }
-      return {
-        lead: '',
-        names,
-        tail:
-          rounds > 0 ? ` is the winner, with a majority of continuing ballots in round ${rounds}.` : ' is the winner, with a majority of continuing ballots.',
-      };
+      const majority =
+        rounds > 0 ? VOTE_RANKED_OUTCOME_EXPLANATIONS.irvMajorityRound.replace('{round}', String(rounds)) : VOTE_RANKED_OUTCOME_EXPLANATIONS.irvMajority;
+      return { lead: '', names, tail: ` is the winner, with ${majority}` };
     });
   }
 

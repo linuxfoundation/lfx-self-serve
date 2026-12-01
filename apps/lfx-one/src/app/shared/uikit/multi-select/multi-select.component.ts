@@ -10,6 +10,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  contentChildren,
   DestroyRef,
   ElementRef,
   inject,
@@ -25,7 +26,9 @@ import { ControlValueAccessor, NgControl } from '@angular/forms';
 import { UiInputSize, UiOption } from '@lfx-one/shared/interfaces';
 
 import { UiBadgeComponent } from '../badge/badge.component';
+import { UiCheckboxComponent } from '../checkbox/checkbox.component';
 import { UiOptionHost } from '../select/option-host';
+import { UiOptionComponent } from '../select/option.component';
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 
 /**
@@ -52,11 +55,11 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * picked. Arrow Up and Arrow Down move between rows, Home and End to the first and last, Arrow Right moves from a row's checkbox to its Only
  * button and Arrow Left back. Space toggles a checkbox, Enter toggles it or presses Only. Escape closes the list and returns focus to the
  * trigger; Tab closes it and moves on from the trigger, and Shift+Tab closes it and stops on the trigger. Nothing is picked or dropped by
- * closing. Use it for filters and settings with a few known values; for one value use the select, and for a long searchable list the combobox.
+ * closing. A `selectAllLabel` adds a first row that picks every option that can be picked, or drops them all once they are. Use it for filters and settings with a few known values; for one value use the select, and for a long searchable list the combobox.
  */
 @Component({
   selector: 'lfx-ui-multi-select',
-  imports: [CdkConnectedOverlay, CdkOverlayOrigin, UiBadgeComponent, UiTooltipDirective],
+  imports: [CdkConnectedOverlay, CdkOverlayOrigin, UiBadgeComponent, UiCheckboxComponent, UiTooltipDirective],
   providers: [{ provide: UiOptionHost, useExisting: UiMultiSelectComponent }],
   templateUrl: './multi-select.component.html',
   styleUrl: './multi-select.component.scss',
@@ -71,6 +74,7 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   private readonly destroyRef = inject(DestroyRef);
   protected readonly origin = viewChild.required(CdkOverlayOrigin);
   private readonly nameEl = viewChild.required<ElementRef<HTMLElement>>('nameEl');
+  private readonly optionComponents = contentChildren(UiOptionComponent, { descendants: true });
   public override readonly multiple = true;
 
   /** The field's name, shown in the trigger and used as its accessible name. Without one, set `ariaLabel`. */
@@ -83,6 +87,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** The `value`s of the picked options, in the order they were picked. Supports two-way binding with `[(values)]`. */
   public readonly values = model<string[]>([]);
+  /** Label of a "Select all" row above the options. No row without it. */
+  public readonly selectAllLabel = input<string>('');
   /** Emits `true` when the list opens and `false` when it closes. */
   public readonly openChange = output<boolean>();
 
@@ -100,6 +106,19 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   // True while the field's name is cut off by the trigger's width; the name tooltip only shows then.
   protected readonly truncated = signal(false);
   protected readonly tooltipOff: Signal<boolean> = computed(() => this.expanded() || !this.truncated());
+  /** Values of the options that can be picked, in document order. */
+  private readonly pickableValues: Signal<string[]> = computed(() =>
+    this.optionComponents()
+      .map((option) => option.item)
+      .filter((option) => !option.disabled)
+      .map((option) => option.value)
+  );
+  protected readonly allPicked: Signal<boolean> = computed(() => {
+    const pickable = this.pickableValues();
+    return pickable.length > 0 && pickable.every((value) => this.values().includes(value));
+  });
+  protected readonly nothingPickable: Signal<boolean> = computed(() => this.pickableValues().length === 0);
+  protected readonly somePicked: Signal<boolean> = computed(() => !this.allPicked() && this.pickableValues().some((value) => this.values().includes(value)));
   protected readonly triggerClasses: Signal<string> = this.initTriggerClasses();
   protected readonly chevronClasses: Signal<string> = this.initChevronClasses();
 
@@ -161,6 +180,19 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
 
   public highlight(): void {
     // Rows take real focus here; hover is styled by CSS.
+  }
+
+  /** Picks every option that can be picked, or drops them all when they already are; a picked disabled option stays. */
+  protected toggleAll(): void {
+    const pickable = this.pickableValues();
+    if (this.isDisabled() || pickable.length === 0) return;
+    const kept = this.values().filter((value) => !pickable.includes(value));
+    this.commit(this.allPicked() ? kept : [...this.values(), ...pickable.filter((value) => !this.values().includes(value))]);
+  }
+
+  // A click on the row's padding toggles too; the checkbox handles its own clicks.
+  protected onSelectAllRowClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) this.toggleAll();
   }
 
   protected toggle(): void {
@@ -326,7 +358,7 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   }
 
   private boxSelector(): string {
-    return 'lfx-ui-option input[type="checkbox"]:not(:disabled)';
+    return '[data-ui-select-all] input[type="checkbox"]:not(:disabled), lfx-ui-option input[type="checkbox"]:not(:disabled)';
   }
 
   private actionSelector(): string {

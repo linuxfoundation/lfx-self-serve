@@ -14,7 +14,7 @@ import {
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_SPECULATIVE_DELETE_RETRY_DELAY_MS,
 } from '@lfx-one/shared/constants';
-import { PollStatus, VoteRowParticipationState } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
 import {
   CommentResponseInput,
   CreateVoteRequest,
@@ -49,7 +49,7 @@ import {
   VoteSummaryPreviewResponse,
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
-import { computeVoteRowParticipation, isVoteClosingSoon } from '@lfx-one/shared/utils';
+import { computeVoteRowParticipation, isVoteClosingSoon, matchesVotePollTypeFilter } from '@lfx-one/shared/utils';
 import { catchError, defer, EMPTY, finalize, map, Observable, of, retry, shareReplay, Subject, switchMap, take, tap, throwError, timer } from 'rxjs';
 
 @Injectable({
@@ -150,12 +150,13 @@ export class VoteService {
   }
 
   /** Status-tab count failures propagate: unavailable counts must never appear as confirmed zeros. */
-  public getVoteStatusCountsByProject(projectUid: string, searchName?: string, group?: string): Observable<VoteStatusCounts> {
+  public getVoteStatusCountsByProject(projectUid: string, searchName?: string, group?: string, pollType?: PollType | null): Observable<VoteStatusCounts> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
     const name = searchName?.trim();
     if (name) params = params.set('name', name);
     const groupName = group?.trim();
     if (groupName) params = params.set('group', groupName);
+    if (pollType) params = params.set('poll_type', pollType);
     return this.http.get<VoteStatusCounts>('/api/votes/status-counts', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote status counts', {
@@ -636,6 +637,8 @@ export class VoteService {
    * - `searchName`/`group` mirror the same free-text search and Group dropdown the fetch itself is
    *   scoped to (dealako, GH-4007 round 2) — without these a carried vote would insert into a page
    *   the user has filtered to a different search term or committee, one the fetched rows all honor.
+   * - `pollType` mirrors the Voting Type dropdown (#6361): a carried vote of another method stays out,
+   *   and a carried vote with no `poll_type` matches Plurality, the same normalization the BFF applies.
    * - `isFirstPage` (default `true`) limits insertion to the first page of a paginated fetch so the
    *   same optimistic row isn't prepended to every page.
    *
@@ -658,10 +661,11 @@ export class VoteService {
       nowMs?: number;
       searchName?: string;
       group?: string;
+      pollType?: PollType | null;
       isFirstPage?: boolean;
     } = {}
   ): Vote[] {
-    const { projectUid, committeeUid, statusFilter, closingOnly, nowMs = Date.now(), searchName, group, isFirstPage = true } = options;
+    const { projectUid, committeeUid, statusFilter, closingOnly, nowMs = Date.now(), searchName, group, pollType, isFirstPage = true } = options;
     votes = this.reconcileConfirmedEndedVotes(votes, statusFilter);
     const recentlyCreated = this.getLiveRecentlyCreatedVotes();
     if (recentlyCreated.size === 0) {
@@ -699,6 +703,7 @@ export class VoteService {
       if (closingOnly && !isVoteClosingSoon(vote, nowMs)) continue;
       if (searchName && !vote.name.toLowerCase().includes(searchName.toLowerCase())) continue;
       if (group && vote.committee_name !== group) continue;
+      if (!matchesVotePollTypeFilter(vote, pollType)) continue;
       missing.push(vote);
     }
 

@@ -240,6 +240,24 @@ export const ORG_SCOPE_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> 
   all: 'Every company related to this one, in every repository.',
 };
 
+export const ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP =
+  "Counts only each company's LFX Insights page, and only repositories LFX Insights counts. Maintainer roles are not affected.";
+
+export const ORG_SCOPE_ROLL_UP_ALL_TOOLTIP =
+  'Counts every company linked to each company account (subsidiaries, acquisitions and duplicate records), in every repository.';
+
+export const ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE =
+  'None of these companies has an LFX Insights page with code activity in the past two years; counts include every related company.';
+
+export const ORG_SCOPE_ROLL_UP_CAPTION_PHRASE: Readonly<Record<OrgScopeFilter, string>> = {
+  insights: "Only each company's LFX Insights page, in repositories LFX Insights counts.",
+  all: 'Every company related to each of these companies, in every repository.',
+};
+
+export const ORG_SCOPE_ROLL_UP_NAMED_NOTE_LIMIT = 3;
+
+export const ORG_SCOPE_ROLL_UP_FALLBACK_NOTE = 'Companies with no LFX Insights page count all their related companies.';
+
 // Trainees tab (LFXV2-1876) — bulk-load + client-side filter pattern.
 
 /** Rows-per-page options of the Trainees table and of its learners-not-on-the-people-list section. */
@@ -260,6 +278,7 @@ export const EMPTY_ORG_TRAINEES_RESPONSE: OrgTraineesResponse = {
   accountId: '',
   timeRange: ORG_LENS_DEFAULT_TIME_RANGE,
   trainees: [],
+  pairs: [],
   details: [],
   outsideLearners: [],
   formerOnPeopleList: { people: 0, pairs: 0 },

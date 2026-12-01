@@ -7,12 +7,14 @@
       <i class="fa-light fa-layer-group text-sm text-gray-500" aria-hidden="true"></i>
       <span>{{ companyName() }}'s Foundations and Projects</span>
     </h2>
-    <a
-      [routerLink]="membershipsLink()"
-      class="text-sm text-blue-600 hover:text-blue-700 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none rounded"
-      data-testid="org-overview-foundations-and-projects-view-all-link"
-      >View all on Memberships page ›</a
-    >
+    @if (showMembershipsLink()) {
+      <a
+        [routerLink]="membershipsLink()"
+        class="text-sm text-blue-600 hover:text-blue-700 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none rounded"
+        data-testid="org-overview-foundations-and-projects-view-all-link"
+        >View all on Memberships page ›</a
+      >
+    }
   </header>
 
   @if (loading()) {
@@ -54,9 +56,14 @@
           <thead class="bg-gray-50">
             <tr class="text-left text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200">
               <th class="px-4 py-2 font-medium">Foundation</th>
-              <th class="px-4 py-2 font-medium">Company Role</th>
-              <th class="px-4 py-2 font-medium">Voting Status</th>
-              <th class="px-4 py-2 font-medium">Governance Participation</th>
+              @if (employeeView()) {
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-board-member-header">Board Member</th>
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-committee-member-header">Committee Member</th>
+              } @else {
+                <th class="px-4 py-2 font-medium">Company Role</th>
+                <th class="px-4 py-2 font-medium">Voting Status</th>
+                <th class="px-4 py-2 font-medium">Governance Participation</th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -65,12 +72,14 @@
                 [row]="row"
                 [expanded]="!!expansionMap()[row.foundationId]"
                 [index]="i"
+                [navigable]="showMembershipsLink()"
+                [employeeView]="employeeView()"
                 (toggle)="toggleExpansion(row.foundationId)"
                 (rowClick)="onRowClick($event)"
                 (caretToggle)="onCaretToggle($event)" />
               @if (expansionMap()[row.foundationId]) {
                 <tr class="bg-gray-50" [attr.data-testid]="'org-overview-foundations-and-projects-row-' + (row.foundationSlug || row.foundationId) + '-detail'">
-                  <td colspan="4" class="px-12 py-4">
+                  <td [attr.colspan]="columnCount()" class="px-12 py-4">
                     @if (row.projects.length === 0) {
                       <p class="italic text-gray-500 text-sm">No projects from this foundation are currently active for your company.</p>
                     } @else {

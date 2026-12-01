@@ -15,8 +15,12 @@ import {
 } from '../constants/poll.constants';
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import {
+  VOTE_MAJORITY_DEFAULT_QUORUM,
+  VOTE_MAJORITY_DEFAULT_THRESHOLD,
   VOTE_METHOD_OPTIONS,
   VOTE_PARTICIPATION_STATUS_FILTER_LABELS,
+  VOTE_QUORUM_OPTIONS,
+  VOTE_WINNING_THRESHOLD_OPTIONS,
   VOTE_VOTER_MAX_CHOICE_CHIPS,
   VOTE_VOTER_NOT_VOTED_LABELS,
   VOTE_VOTER_STATUS_FILTER_LABELS,
@@ -30,6 +34,7 @@ import { maxCodePointsValidator } from '../validators/max-code-points.validator'
 import { combineDateTime, formatTo12HourInTimezone, getUserTimezone, parseTime12Hour, toZonedDateCarrier, wallTimeExistsInTimezone } from './date-time.utils';
 import { normalizePollStatus, sortCommentResponsesByRecency } from './poll.utils';
 import { splitIntoParagraphs, truncateToUtf16Units } from './string.utils';
+import { resolveMajorityRuleValue } from './vote-majority.utils';
 import { isRankedPollType, rankedAnswerChoices, votePermalinkPath } from './vote-results.utils';
 import type { PaginatedResponse } from '../interfaces/api.interface';
 import type { CommitteeReference } from '../interfaces/committee.interface';
@@ -62,6 +67,8 @@ import type {
   VoteBasicsDefaults,
   VoteCastFormPrefill,
   VoteFormValue,
+  VoteMajorityRuleChoice,
+  VoteMajorityRuleOption,
   VoteParticipationStatusCounts,
   VoteParticipationVoter,
   VoteParticipationVoterRowView,
@@ -79,6 +86,7 @@ import type {
 // Node-safe participation and result shaping live in their own files; re-exported so every existing import path is unchanged.
 export { computeVoteRowParticipation } from './vote-participation.utils';
 export {
+  buildRankedOverviewOutcome,
   buildRankedQuestionViews,
   buildVoteResultsQuestions,
   buildVoteResultsSummary,
@@ -241,6 +249,39 @@ export function mapApiCommentPromptToFormValue(prompt: PollCommentPrompt): Comme
   };
 }
 
+/** One stored Majority rule as its select value: a preset maps to itself, any other number to Custom, and an absent rule to None. */
+function toMajorityRuleFormValue(stored: number | undefined, presets: VoteMajorityRuleOption[]): { choice: VoteMajorityRuleChoice; custom: number | null } {
+  if (stored === undefined || stored === null) return { choice: null, custom: null };
+  return presets.some((option) => option.value === stored) ? { choice: stored, custom: null } : { choice: 'custom', custom: stored };
+}
+
+/**
+ * Majority rule form values for a vote (#6303) — mirrors PCC's `manage-poll` hydration
+ * @description A Majority vote hydrates its stored rules, where an absent rule is None. Any other method gets the create defaults,
+ * so selecting Majority on a create or clone form starts from PCC's defaults (no quorum, 50% threshold).
+ */
+function toMajorityRuleFormValues(
+  vote: Vote,
+  pollType: PollType
+): Pick<VoteFormValue, 'quorum_percentage' | 'quorum_percentage_custom' | 'winning_threshold_percentage' | 'winning_threshold_percentage_custom'> {
+  if (pollType !== PollType.MAJORITY) {
+    return {
+      quorum_percentage: VOTE_MAJORITY_DEFAULT_QUORUM,
+      quorum_percentage_custom: null,
+      winning_threshold_percentage: VOTE_MAJORITY_DEFAULT_THRESHOLD,
+      winning_threshold_percentage_custom: null,
+    };
+  }
+  const quorum = toMajorityRuleFormValue(vote.quorum_percentage, VOTE_QUORUM_OPTIONS);
+  const threshold = toMajorityRuleFormValue(vote.winning_threshold_percentage, VOTE_WINNING_THRESHOLD_OPTIONS);
+  return {
+    quorum_percentage: quorum.choice,
+    quorum_percentage_custom: quorum.custom,
+    winning_threshold_percentage: threshold.choice,
+    winning_threshold_percentage_custom: threshold.custom,
+  };
+}
+
 /**
  * Maps a Vote API response to a VoteFormValue for populating the edit form
  * @param vote - Vote entity from the API
@@ -266,6 +307,7 @@ export function mapVoteToFormValue(vote: Vote): VoteFormValue {
     allow_abstain: vote.allow_abstain ?? false,
     // Legacy votes predate the setting and behave as "allowed" (#4723).
     allow_vote_change: vote.allow_vote_change ?? true,
+    ...toMajorityRuleFormValues(vote, pollType),
     questions: (vote.poll_questions?.filter((question) => !isDraftPlaceholderPollQuestion(question, pollType)) ?? []).map(mapApiQuestionToFormValue),
     commentPrompts: (vote.poll_comment_prompts ?? []).map(mapApiCommentPromptToFormValue),
   };
@@ -281,8 +323,8 @@ export function mapVoteToFormValue(vote: Vote): VoteFormValue {
  * known, accepted tradeoff (not yet surfaced to the organizer) rather than an oversight — unlike the
  * poll-type/pseudo-anonymity guard below, which refuses to clone a source it can't faithfully represent,
  * electorate widening degrades silently. Revisit if this needs its own warning (GH-3781 review 3).
- * The method is normalized to an available creation method (including legacy Majority to Plurality);
- * the caller must still reject ranked and pseudo-anonymous sources before mapping them.
+ * The method is normalized to an available creation method (Majority stays Majority with its quorum and winning
+ * threshold, #6303); the caller must still reject ranked and pseudo-anonymous sources before mapping them.
  * Two fields are deliberately mutated: the title gets a "Copy of " prefix (skipped if already present, and
  * clamped to VOTE_TITLE_MAX_LENGTH) so the organizer can tell the draft apart from the source vote, and a
  * deadline that has already elapsed resets to CLONE_VOTE_DEFAULT_DURATION_DAYS out in the organizer's own
@@ -409,9 +451,13 @@ export function getRecentCommentResponses(commentResults: PollCommentResult[], l
   }));
 }
 
-/** API question type for a form question — ranked votes always send `multiple_choice`, which ITX requires of every ranked question. */
+/**
+ * API question type for a form question — ranked votes always send `multiple_choice`, which ITX requires of every ranked question,
+ * and Majority votes always send `single_choice`, because voters pick one option per question (#6303).
+ */
 function resolveQuestionApiType(question: QuestionFormValue, pollType: PollType): CreatePollQuestion['type'] {
   if (isRankedPollType(pollType)) return 'multiple_choice';
+  if (pollType === PollType.MAJORITY) return 'single_choice';
   return question.response_type === 'single' ? 'single_choice' : 'multiple_choice';
 }
 
@@ -560,9 +606,38 @@ function resolveDraftEndTimeTimezone(formValue: VoteFormValue): string {
   return formValue.timezone || LEGACY_VOTE_TIMEZONE;
 }
 
+/**
+ * Majority rules for a request body (#6303)
+ * @description Sent only when `poll_type` is Majority, so switching away keeps the form values but drops them from the payload.
+ * A rule set to None is omitted, which ITX reads as not set. Open and Save as Draft both refuse an invalid custom number; should
+ * one reach this builder anyway, it is omitted rather than sent for ITX to reject.
+ * @param formValue - The vote form values (read with `getRawValue()`, so a locked `poll_type` is still present in edit mode)
+ * @returns The rule fields to spread into a create or update request
+ */
+export function resolveMajorityRules(formValue: VoteFormValue): Pick<CreateVoteRequest, 'quorum_percentage' | 'winning_threshold_percentage'> {
+  if (formValue.poll_type !== PollType.MAJORITY) return {};
+  const quorum = resolveMajorityRuleValue(formValue.quorum_percentage, formValue.quorum_percentage_custom);
+  const threshold = resolveMajorityRuleValue(formValue.winning_threshold_percentage, formValue.winning_threshold_percentage_custom);
+  return {
+    ...(quorum !== null ? { quorum_percentage: quorum } : {}),
+    ...(threshold !== null ? { winning_threshold_percentage: threshold } : {}),
+  };
+}
+
 /** Keeps a non-empty description byte-for-byte (indentation, blank lines) so display surfaces can preserve it; blank-only becomes ''. */
 function normalizeDescription(description: string | null | undefined): string {
   return description?.trim() ? description : '';
+}
+
+/**
+ * Display text for a Majority rule (#6303), shared by the review step and the Majority quorum card on the vote detail page
+ * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
+ * @param kind - Which rule, for the not-set wording
+ * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`
+ */
+export function formatMajorityRule(value: number | null | undefined, kind: 'quorum' | 'threshold'): string {
+  if (value === null || value === undefined) return kind === 'quorum' ? 'No quorum' : 'None (plurality)';
+  return `${value}%`;
 }
 
 /**
@@ -585,6 +660,7 @@ export function buildCreateVoteRequest(formValue: VoteFormValue, projectUid: str
     poll_type: formValue.poll_type,
     poll_questions: formValue.questions.map((question) => mapQuestionToApiFormat(question, formValue.poll_type)),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
@@ -603,13 +679,15 @@ export function buildDraftVoteRequest(formValue: VoteFormValue, projectUid: stri
     poll_type: formValue.poll_type,
     poll_questions: resolveDraftQuestions(formValue),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
 /**
  * Builds an UpdateVoteRequest from form values
  * @description Never sends `poll_type`: ITX keeps the stored method when it is absent, while an explicit
- * value would replace a draft's method — omitting it is what locks the method once the vote exists.
+ * value would replace a draft's method — omitting it is what locks the method once the vote exists. Majority rules are always
+ * resent (see {@link resolveMajorityRules}), because ITX replaces the whole poll on update and an omitted rule clears it (#6303).
  * @param formValue - The vote form values
  * @param projectUid - The project UID from context
  * @returns UpdateVoteRequest for the PUT API endpoint
@@ -627,10 +705,11 @@ export function buildUpdateVoteRequest(formValue: VoteFormValue, projectUid: str
     allow_vote_change: formValue.allow_vote_change,
     poll_questions: formValue.questions.map((question) => mapQuestionToApiFormat(question, formValue.poll_type)),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
-/** Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft. Like buildUpdateVoteRequest, never sends `poll_type`. */
+/** Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft. Like buildUpdateVoteRequest, never sends `poll_type` and always resends Majority rules. */
 export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid: string): UpdateVoteRequest {
   return {
     name: formValue.title.trim(),
@@ -644,6 +723,7 @@ export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid
     allow_vote_change: formValue.allow_vote_change,
     poll_questions: resolveDraftQuestions(formValue),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 

@@ -184,6 +184,26 @@ describe('MeetingDetailsDrawerComponent', () => {
     TestBed.inject(OverlayContainer).ngOnDestroy();
   });
 
+  describe('slide in', () => {
+    it('holds the slide at its start until the first frame is painted', async () => {
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+      await render(row(MEETING));
+      const drawer = find('meeting-details-drawer') as HTMLElement;
+
+      expect(drawer.classList).toContain('is-entering');
+      expect(drawer.classList).toContain('is-right');
+      // The 24px sticky gap is the page's; the drawer keeps 20px.
+      expect(find('meeting-details-body')?.parentElement?.classList).not.toContain('[--md-side-gap:24px]');
+      // Two frames: the one that paints the body, then the one after it.
+      frames.splice(0).forEach((frame) => frame(0));
+      frames.splice(0).forEach((frame) => frame(0));
+      await settle();
+      expect(drawer.classList).not.toContain('is-entering');
+      vi.restoreAllMocks();
+    });
+  });
+
   describe('title block', () => {
     it('shows the project, title, badges and organizer', async () => {
       await render(row(MEETING));

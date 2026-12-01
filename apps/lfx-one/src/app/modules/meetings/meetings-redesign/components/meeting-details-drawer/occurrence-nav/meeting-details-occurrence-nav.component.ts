@@ -23,6 +23,7 @@ import {
 import { MeetingService } from '@services/meeting.service';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
 import { distinctUntilChanged, filter, map, switchMap } from 'rxjs';
@@ -46,6 +47,8 @@ export class MeetingDetailsOccurrenceNavComponent {
   private readonly context = inject(MeetingDetailsContext);
   private readonly meetingService = inject(MeetingService);
 
+  /** The menu is 380px in the drawer and 340px on the meeting page. */
+  protected readonly menuWidth = inject(UiDrawerContext, { optional: true }) ? 380 : 340;
   /** The menu tab picked; null follows the shown date. */
   protected readonly menuTab = signal<'upcoming' | 'past' | null>(null);
   protected readonly timeline: Signal<OccurrenceNavItem[]> = this.initTimeline();

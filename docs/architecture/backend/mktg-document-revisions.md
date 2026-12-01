@@ -198,6 +198,44 @@ Freshness compares exact approved member/ref sets, including lost or newly gaine
 approvals and restored older revisions. A new Draft alone does not stale a family
 export. No personal identity is written into export records.
 
+A family exports one at a time, and the first start wins. Before it reads or sends
+anything, `POST /start` takes the family's in-flight marker
+(`slides-export-active/{project}/{familyId}.json`, private and never sent to a
+browser) with a conditional write: created only when absent (`If-None-Match: *`),
+or written over the exact version read (`If-Match`) when that one holds nothing any
+more (released, past its deadline, or unreadable). A start that finds a live marker,
+or loses the write to another start, is answered 409 `MKTG_FAMILY_EXPORT_ACTIVE`
+with `startedBy` (a display name, or null), `startedByViewer` and `startedAt` at the
+top level of the body, read from the marker that won, so it names only an export
+that already holds the family. Nothing was read or sent. A start that loses every
+attempt without a holder it can read gets the same code and names nobody. Update
+therefore reads the last deck with no other export in flight. The marker stores
+the opaque effective subject; the name is resolved only for a response and is
+neither stored nor logged, and an email or the subject is never returned as a name.
+
+The marker is released, by setting its deadline to 0 over the version read, on every
+way an export ends with a known outcome: a start that fails before anything is sent
+(nothing approved, no deck to update, an unreadable asset, a storage failure) or
+that Guild refused (`redraftWasNotAccepted`: a 4xx other than 408 and 429, a 501, a
+refused connection); a result that is ready (after its record is kept), failed, or
+whose signed revisions are gone; and this server's own poll giving up at its
+deadline. A pending result, or a poll that throws on something the next one may
+read, keeps it. So does a ready result whose record could not be written: the poll
+answers 503 `MKTG_FAMILY_EXPORT_RECORD_NOT_KEPT`, which the browser's and the
+server's polls retry, and the marker goes only once a poll keeps the record. A send
+with no certain outcome (a timeout, a 2xx without a session id, a 5xx) may be an
+export Guild accepted that nobody can follow: the start still answers the error, and
+its marker is kept, cut to the poll deadline of an export sent then
+(`MKTG_SLIDES_EXPORT_POLL.timeoutMs`). A result poll releases by the session
+id bound to the marker once the session exists, so any replica can; the server that
+started the export also holds the start's claim, for a marker that could not be
+bound. A release never frees a newer export's marker and never fails a response.
+Whatever is left holds nothing after `MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS` (the export's
+poll deadline plus two minutes for the start's own work), so no start waits on a
+marker whose server is gone. `GET /last` reads the marker before the records and
+reports the export in flight as `running` (the same three facts, null when none):
+an answer with `running: null` always carries a finished export's deck.
+
 The Family page eagerly checks last export independently of its document-list read.
 A failed check disables export rather than guessing Create. Download PDF composes
 the approved-current framework, brand kit, boilerplates and FAQ in exporter order,
@@ -353,16 +391,18 @@ There is no historical backfill, new source-file store or attachment-reuse claim
 ## Answers validation
 
 The shared `mktgAnswerProblem` guard rejects blank text and the existing non-answer tokens for
-kit and LinkedIn answer transports. Only LinkedIn's stable `avoid` question accepts literal
-`none`; its client applies the exemption to that question, not the whole route. Validators
+kit, LinkedIn and AEO/GEO answer transports. One stable question id per agent accepts literal
+`none`, listed in `MKTG_NONE_ALLOWED_QUESTION_IDS`: LinkedIn's `avoid` and AEO/GEO's `exclude`
+(since aeo-geo 2.1.2 the question about what to leave out of the audit always has that id, and
+no other question does). Each client applies the exemption to that question, not the whole
+route; the AEO/GEO run page passes it under the stepper's key, `aeo-exclude`. Validators
 retain their origin/id/uniqueness and length limits; invalid answers return a plain 400 before
-sending or resuming a session. AEO/GEO retains its explicitly approved non-empty compatibility
-policy until the agent supplies a stable exclusion-question id; empty/whitespace HTTP submissions fail.
+sending or resuming a session.
 The HTTP guard `isAeoGeoSubmittedAnswers` is separate from the agent-protocol shape guard
 `isAeoGeoAnswers`: empty frames/text remain valid for byte-exact rendering and internal retry handling.
 Member 360's questions branch carries a companion schema patch and retains its exact-key coverage.
-The current main run record does not store asked questions, so complete-turn coverage for kit,
-LinkedIn and AEO/GEO is a follow-on once that server-side evidence is available, not inferred here.
+Complete-turn coverage for kit, LinkedIn and AEO/GEO answers is enforced by the tracked claim below: the run record
+stores the asked questions, and the claim requires exactly one answer per asked question, with no extras.
 
 ## Durable started runs
 
@@ -408,9 +448,14 @@ Only one observed ETag wins. A lost/stale claim is 409 `MKTG_RUN_ANSWERED`, with
 the stored subject, and `answeredAt` is ISO or null for unknown legacy attribution. The message is
 “Already answered by <name>”, or “Already answered” when no name is available. Public progress immediately
 reads `writing`; an old questions result cannot reopen the answered block. A send failure does not roll
-back the claim because delivery may be uncertain; it must not invite a second answers message.
+back the claim because delivery may be uncertain; it must not invite a second answers message. The one-off
+creator result (`ownedOneOffResult`, LinkedIn and AEO/GEO) holds to that too: a `questions` result whose
+`questionsId` the record has claimed is answered `pending` (with its activity), so a page that re-reads the
+run after a failed answers POST is not handed a turn its next send could only get 409 for; an unclaimed turn
+and a later turn with a new id are returned as `questions`. Only a poll that could not read the record (the
+transient-storage fallback) returns what Guild reports unchanged.
 The four kit creator-token answer endpoints require project and questions id and use this same claim
-before their existing domain senders, passing the validated answers into the same stored-key coverage check. LinkedIn's dedicated route requires the recorded one-off creator and performs read-only event/turn/key validation plus rendering before the claim; only delivery follows it, with no second events lookup. A preparation failure leaves the questions unclaimed, while uncertain delivery retains the claim. The public writer route still refuses one-offs.
+before their existing domain senders, passing the validated answers into the same stored-key coverage check. LinkedIn's dedicated route requires the recorded one-off creator and performs read-only event/turn/key validation plus rendering before the claim; only delivery follows it, with no second events lookup. AEO/GEO's dedicated route does the same with its own questions check: a turn Guild no longer waits on goes to the claim unsent, so a stale window gets the 409 rather than a 400. A preparation failure leaves the questions unclaimed, while uncertain delivery retains the claim. The public writer route still refuses one-offs.
 No client owner token or session id is trusted or returned by the public route; the ACK is
 only `{ runId, state: 'writing' }`. Viewers are refused (403), and one-offs always receive the plain
 creator-only reason (403) and keep their dedicated answer routes. Public progress includes the stored
@@ -425,7 +470,7 @@ completion data. The captured one-off body and the existing redraft
 `prior-revision-id` semantics stay separate; neither field populates the other.
 
 Dedicated one-offs opt in with `tracksDocumentRun` on their registered intake.
-LinkedIn Post and Member 360 Generate preflight tracking storage before creating a Guild session,
+LinkedIn Post, Member 360 and AEO/GEO Generate preflight tracking storage before creating a Guild session,
 then call `startForOneOff` before returning an opaque `runId` alongside their existing response.
 The destination is the exact session-derived `run-…` document ID, never `living`;
 separate one-off sessions cannot supersede each other's progress. Plain writer-entitled
@@ -447,16 +492,22 @@ Its ready result carries the shared exact persistence receipt as well as the exi
 flag; existing clients remain compatible.
 
 Every Generate or new catalog chat checks stored `writing`/`questions`/`storing` records: living slots use project + type + documentId; one-off slots use creator + type within the project, never another creator's run. A 409 `MKTG_RUN_ACTIVE` returns `activeRunId`, `state`, `agentKey`, `documentId`, `message`, `startedBy` (resolved only on conflict, fallback 'Another writer', response-only); stale discard ids get the same conflict.
-Only `discard: <current activeRunId>` settles any comment send and closes that run as `discarded`; a non-blocking best-effort interrupt mirrors `guild session interrupt <id>`: POST `/sessions/{id}/interrupt` with `{}` (`@guildai/cli src/commands/session/interrupt.ts`). Each successful discard writes an INFO `mktg_run_discard` audit with the project/run/document/agent IDs, opaque actor and creator subjects, a self-discard flag and closure time; names, emails and session capabilities are excluded. The known actor is persisted as private `closed-by` metadata with `closed-at`, never copied into the public display-name field. A refused/replayed metadata transition does not emit a new discard audit. No replacement ID is known at this pre-create step. Discarded runs are excluded from listing progress and skipped before body/Guild reads during reconciliation.
-The full-list preflight uses bounded read batches and the terminal cache, not an atomic reservation: individual read failures (including transient errors) warn and fail open; `retireOlderRuns` remains the same-document safety net, not a type-wide net for different one-off document ids. An explicitly selected active run is read and reconciled independently of the 128-entry navigation window, so Open it can reach an older uncached active record. A row already reconciled in the current snapshot avoids a duplicate Guild call; selected closed markers retain the lightweight metadata-only result path. After a selected run's result reconciliation, a newly observed discarded/superseded state wins over the old active snapshot, including when a pending result did not need a metadata write.
+Only `discard: <current activeRunId>` settles any comment send and closes that run as `discarded`; a non-blocking best-effort interrupt mirrors `guild session interrupt <id>`: POST `/sessions/{id}/interrupt` with `{}` (`@guildai/cli src/commands/session/interrupt.ts`). Each successful discard writes an INFO `mktg_run_discard` audit with the project/run/document/agent IDs, opaque actor and creator subjects, a self-discard flag and closure time; names, emails and session capabilities are excluded. The known actor is persisted as private `closed-by` metadata with `closed-at`, never copied into the public display-name field; a discard made while impersonating persists `closed-at` only. A refused/replayed metadata transition does not emit a new discard audit. No replacement ID is known at this pre-create step. Discarded runs are excluded from listing progress and skipped before body/Guild reads during reconciliation.
+A start that creates a Guild session (a Generate, a new catalog chat, a one-off, a comments redraft) reserves its slot first, so two simultaneous starts give one session and one 409. `MktgDocumentRunService.withActiveSlot` wraps the whole start: `MktgRunSlotService.claim` writes the slot's one reservation (`document-run-slots/<project>/<agentKey>/<slot hash>.json`, private bucket, outside the started-run prefix) with a conditional write, created only when absent (`ifNoneMatch`) or written over the exact version read (`ifMatch`) when that one holds nothing any more (released, expired, unreadable). Only with the slot held are its stored runs checked and a `discard` applied; the start callback then creates the session and publishes the run record, and the reservation is released once that record holds the slot. A release is fenced by the start's random claim and the version read, so a late one never frees a newer start's reservation. How a start ends decides the reservation: a failure before anything is sent, or a refusal Guild confirmed (`redraftWasNotAccepted`; `GuildService.createSession` records per request whether the call was sent or answered with a session id), releases it at once; a send with no certain outcome (a timeout, a 2xx with no session id, a 5xx) or a session whose record could not be written keeps it until it expires, because Guild may hold a run nobody can follow. No reservation outlives `MKTG_RUN_SLOT_TTL_MS` (two minutes from its claim).
+
+A start that finds the slot reserved is refused at once and discards nothing. A published active run answers first, with the 409 above. Otherwise the 409 `MKTG_RUN_ACTIVE` is about the reservation: it carries `agentKey`, `startedBy`, `startedByViewer` and `startedAt` (who is starting and since when; none of the three when the holder could not be read) and deliberately no `activeRunId`, `state` or `documentId`, because a start with no run record yet is not a run a page can open or discard. Its message is "<Whose> <label> run is starting. Try again in a moment." The browser's conflict reader requires a run id, so the pages show their ordinary could-not-start line for it, and the next attempt gets the named dialog once the record is published.
+
+The full-list check itself still uses bounded read batches and the terminal cache: individual read failures (including transient errors) warn and fail open, and a start that outlives its reservation can be overtaken, so `retireOlderRuns` remains the same-document safety net, not a type-wide net for different one-off document ids. An explicitly selected active run is read and reconciled independently of the 128-entry navigation window, so Open it can reach an older uncached active record. A row already reconciled in the current snapshot avoids a duplicate Guild call; selected closed markers retain the lightweight metadata-only result path. After a selected run's result reconciliation, a newly observed discarded/superseded state wins over the old active snapshot, including when a pending result did not need a metadata write.
 Refusal uses stored state without reconciling deadlines; Discard is the escape for an unreconciled dead run. Discard commits before createSession: if creation fails, the old run stays closed and the person starts again (no orphan session).
-Retry of a failed run uses the same slot pre-check before returning to writing (no discard on Retry); another active run yields 409. Explicit null creators remain in the unknown-creator slot, never the retrying writer's slot. Catalog chat follow-ups check the stored session before sending: discarded/superseded sessions return `MKTG_RUN_CLOSED` (409), and a different active run in the slot returns `MKTG_RUN_ACTIVE`. Only the verified continuing session is exempt from its own slot check. The same pre-send check now protects Brand Kit, Framework, Boilerplates, FAQ and LinkedIn answers in this PR alone, with required project authorization; omitting project cannot skip it. The shared check recognizes creator-scoped tracked one-offs as well as living documents. The companion #4592 exact-turn answer claim remains the stronger conditional-write belt. Turn tracking also rejects retired records and excludes retired metadata from its write predicate, so a late follow-up cannot reopen them. This does not add a cross-writer atomic reservation to the existing HEAD/check/PUT store. Excluded follow-up: comments-redraft sends are not pre-checked and may supersede Generate.
+Retry of a failed run uses the same slot pre-check before returning to writing (no discard on Retry); another active run yields 409. Explicit null creators remain in the unknown-creator slot, never the retrying writer's slot. Catalog chat follow-ups check the stored session before sending: discarded/superseded sessions return `MKTG_RUN_CLOSED` (409), and a different active run in the slot returns `MKTG_RUN_ACTIVE`. Only the verified continuing session is exempt from its own slot check. The same pre-send check protects Brand Kit, Framework, Boilerplates, FAQ, LinkedIn and AEO/GEO answers, with required project authorization; omitting project cannot skip it. The shared check recognizes creator-scoped tracked one-offs as well as living documents. The companion #4592 exact-turn answer claim remains the stronger conditional-write belt. Turn tracking also rejects retired records and excludes retired metadata from its write predicate, so a late follow-up cannot reopen them. Retry and a catalog chat follow-up create no Guild session and take no reservation: each still re-occupies a slot with the check followed by its conditional record write, so one racing a new start can leave two active runs for `retireOlderRuns` to settle. A comments-redraft send holds the same living-slot reservation as a Generate (see "Reserved comment sends and release"), so it never starts over an active Generate or redraft, or beside one that is still starting.
 
-`POST /api/mktg-agents/documents/:agentKey/:documentId/runs/:runId/dismiss` with `{ project }` takes a failed run off Started runs for everyone. Any canonical project writer may dismiss any writer's failed run (as with Retry); the route is blocked while impersonating, so the recorded closer is never the impersonated user. Only a `failed` record can be dismissed: any other open state, including a retry that wins between the read and the write, returns 409 `MKTG_RUN_NOT_FAILED` with response-only `{ runId }`. A run that is already closed (`completed`, `superseded` or `discarded`) answers 204 again with no write and no audit. Dismiss settles any comment send as failed ("This run was dismissed."), then reuses the `discarded` state with the same private `closed-by`/`closed-at` metadata, so no new state exists and every listing already omits it; no document, revision or Guild session is touched. A successful dismiss writes an INFO `mktg_run_dismiss_audit` (instead of `mktg_run_discard`) with the same opaque-subject payload. The 204 has no body. A direct `?run=` link to a dismissed run then shows the ordinary closed marker, "This run was discarded by … at …". The Documents page offers Dismiss on failed Started runs rows only, removes the row locally before re-reading the list, and hides the control while impersonating.
+A result poll stores the document it reads, so a closed run's poll is refused before anything is read. The living-document result endpoints (`/brand-kit/result`, `/foundation-message/result`, `/boilerplates/result`, `/icp/result`, `/faq/result`) call `MktgDocumentRunService.assertResultOpen` after the owner proof: a session whose run record is discarded or superseded gets 409 `MKTG_RUN_CLOSED`, so a stale tab cannot store a late revision of a closed run (the one-offs refuse the same poll inside `ownedOneOffResult`). The record is read in the partition the poll would store into, the caller's writable project, resolved as the write path resolves it; with no such partition nothing is stored and nothing is refused, and a session with no record reads as before. The check is paid on every poll that carries a project scope, `pending` ones included: one project lookup with its writer check (`getProjectById`, not cached) and, for a writer, one run-record read. The write path's own project resolution stays lazy (only once a ready envelope exists), so before this check a `pending` poll made no project lookup. A project lookup that fails lets that one poll through unchecked (the write path resolves the project the same way and stores nothing without it), and so does a record read that fails for a moment, as in `ownedOneOffResult`; any other read error fails the poll. The check and the write are not one conditional write: a run closed between them can still store. The browser takes the answer as final and not as a failure (`isMktgRunClosedError`). `MktgAgentRunService` leaves the stored attempt as it is, because a discarded or replaced run did not fail and marking it would write this window's copy over a newer run's attempt that another window stored under the same key, and it ends its persistence retry. The run page follows the run's record, whose reader shows the closed-run line and the link to the current run; the document page ends on the record's closed-run line; a comments redraft ends as failed with "This redraft was closed. The comments are reopened; send again explicitly."
 
-A validated Generate 409 opens a scoped confirmation: living intakes name the starter; dedicated LinkedIn and Member 360 intakes say "Your … run is in progress". "Open it" navigates to the returned document/run; "Discard and start over" resends the exact submitted body with only `discard: activeRunId` added. Catalog bodies and conflict handoffs are same-visit memory only, never persisted as future discard permission or uploaded bytes. If that body cannot be replayed safely after reload, the intake asks for review/reattachment and another explicit Create. Context or identity changes invalidate the old dialog's actions. The shared guard re-sends the retained start without `discard` on open, visible timer checks and focus: a fresh 409 updates the same dialog's ownership/time and choices; an accepted start closes it, announces “The earlier run has finished — yours started.” and follows the normal start flow. Choices stay disabled while checking; focus never overlaps or cancels an in-flight start POST, and an uncertain non-409 ACK stops automatic retries rather than risking a second start.
+`POST /api/mktg-agents/documents/:agentKey/:documentId/runs/:runId/dismiss` with `{ project }` takes a failed run off Started runs for everyone. Any canonical project writer may dismiss any writer's failed run (as with Retry); the route is blocked while impersonating, and a discard made while impersonating ("Discard and start over") records `closed-at` with no `closed-by`, so the recorded closer is never the impersonated user, for a dismiss or a discard. Only a `failed` record can be dismissed, and the first answer wins: a dismiss that finds the run already closed or retried by a recorded writer, on its read or after losing the write, returns 409 `MKTG_RUN_NOT_FAILED` with response-only `{ runId, change, changedBy, changedByViewer, changedAt }`. `change` is `closed` for a `discarded` run whose private `closed-by` is another writer (with `closed-at`), and `retried` for a run in `writing`, `questions`, `storing` or `completed` whose latest Retry is on record. Retry writes the retrying writer's opaque subject and the time as private `retried-by`/`retried-at` metadata, carried through every later state write except `failed` (a retry made while impersonating records the time only, so it names nobody); a `failed` write drops both, so only a retry made after the run's latest failure is on record and a run that failed again and was then completed by a late result names nobody; `retried-at` does not move when an answers continuation renews `retry-at`, and a new turn that rewrites the record's metadata drops both. `changedBy` is the directory display name, resolved only on the conflict and never stored or logged: an email, the subject or markup is returned as `null`, and the viewer's own retry is `changedByViewer: true` with no lookup. `changedAt` is `null` when the record has no usable time. An open run with no retry on record keeps the unnamed 409 with only `{ runId }`. A closed run with nobody else to name (the caller's own dismiss, `superseded`, a `discarded` run with no recorded closer, a `completed` run with no retry on record) answers 204 again with no write and no audit. Dismiss settles any comment send as failed ("This run was dismissed."), then reuses the `discarded` state with the same private `closed-by`/`closed-at` metadata, so no new state exists and every listing already omits it; no document, revision or Guild session is touched. A successful dismiss writes an INFO `mktg_run_dismiss_audit` (instead of `mktg_run_discard`) with the same opaque-subject payload. The 204 has no body. A direct `?run=` link to a dismissed run then shows the ordinary closed marker, "This run was discarded by … at …". The Documents page offers Dismiss on failed Started runs rows only, removes the row locally before re-reading the list, and hides the control while impersonating. It validates the 409 body against the run it dismissed (`readMktgRunNotFailedConflict`) before naming anyone, then shows one line in the Started runs section, "<name> already closed the <label> run started at <started> (closed at <time>)." or "<name> already retried the <label> run started at <started> (retried at <time>).", with "You" for the viewer and "Someone on your team" when there is no display name. The line names the run as its Dismiss button does, by the document's label and the started time, and leaves the bracket out when the record has no time. A closed run's row leaves as a dismissed one does; a retried run's row stays and the list is read again. A 409 that does not validate keeps the unnamed line under the row.
 
-Document and run-page detail reads forward the optional validated `run` selector to read that record's closed marker without a Guild lookup, on navigation and timer reads. Only selected details project `discarded`/`superseded`, with `closedAt` from closure metadata when recorded. A selected `completed` run with a valid matching stored receipt instead projects `producedRevisionId`, taken from the tracker's `revision-id` metadata, so a public follower can identify the exact produced revision rather than infer it from the document's current selection. Completion markers contain no identity enrichment, activity, questions or failure prose; ordinary listings still omit them. No destination is projected before completion or without a matching stored receipt. Both surfaces use one closure-message component. `closedBy` is a cheaply resolved display name or null, never the private subject/email; legacy unknown actors remain null. The raw scoped closure-marker helper remains attribution-free; only selected HTTP progress enriches its display-name field. `replacedBy` is supplied only when the already-read progress contains a newer run of the same type and document, without extra listing/Guild work or a guessed replacement. The document link opens that exact replacement when supplied; otherwise it says “View started runs” and opens the project's Documents/Started runs list. Closed views have no polling, feed, stepper or retry; the run page does not infer completion from a discarded row. Listings continue to omit closed records. A selected closed marker also cancels the document receiver's matching prepared/recovery stream and prevents late questions or result events from navigating away from that closed view. Both the shared living reader and the direct one-off receiver process closure metadata before attempting a revision-body read, so a body 503 cannot restore the previous active snapshot.
+A validated Generate 409 opens a scoped confirmation: living intakes name the starter; dedicated LinkedIn, Member 360 and AEO/GEO intakes say "Your … run is in progress". "Open it" navigates to the returned document/run; "Discard and start over" resends the exact submitted body with only `discard: activeRunId` added. Catalog bodies and conflict handoffs are same-visit memory only, never persisted as future discard permission or uploaded bytes. If that body cannot be replayed safely after reload, the intake asks for review/reattachment and another explicit Create. Context or identity changes invalidate the old dialog's actions. The shared guard re-sends the retained start without `discard` on open, visible timer checks and focus: a fresh 409 updates the same dialog's ownership/time and choices; an accepted start closes it, announces “The earlier run has finished — yours started.” and follows the normal start flow. Choices stay disabled while checking; focus never overlaps or cancels an in-flight start POST, and an uncertain non-409 ACK stops automatic retries rather than risking a second start.
+
+Document and run-page detail reads forward the optional validated `run` selector to read that record's closed marker without a Guild lookup, on navigation and timer reads. Only selected details project `discarded`/`superseded`, with `closedAt` from closure metadata when recorded. A selected `completed` run with a valid matching stored receipt instead projects `producedRevisionId`, taken from the tracker's `revision-id` metadata, so a public follower can identify the exact produced revision rather than infer it from the document's current selection. Completion markers contain no identity enrichment, activity, questions or failure prose; ordinary listings still omit them. No destination is projected before completion or without a matching stored receipt. Both surfaces use one closure-message component. A closed Member 360 run never gets its period title, so the document page titles it with the type label (“Member 360”) instead of leaving the title placeholder, which is announced as “Loading…”, over the closure message. `closedBy` is a cheaply resolved display name or null, never the private subject/email; legacy unknown actors remain null. The raw scoped closure-marker helper remains attribution-free; only selected HTTP progress enriches its display-name field. `replacedBy` is supplied only when the already-read progress contains a newer run of the same type and document, without extra listing/Guild work or a guessed replacement. The document link opens that exact replacement when supplied; otherwise it says “View started runs” and opens the project's Documents/Started runs list. Closed views have no polling, feed, stepper or retry; the run page does not infer completion from a discarded row. Listings continue to omit closed records. A selected closed marker also cancels the document receiver's matching prepared/recovery stream and prevents late questions or result events from navigating away from that closed view. Both the shared living reader and the direct one-off receiver process closure metadata before attempting a revision-body read, so a body 503 cannot restore the previous active snapshot.
 
 The revision write and the later tracker-completed transition are separate, non-atomic writes (an observed hand-test interval was approximately 0.56 seconds). `producedRevisionId` is available only after the tracker records completion; it does not close that interval or add a cross-object reservation. Receipt-aware admission/atomicity hardening remains a follow-up.
 
@@ -569,6 +620,25 @@ previous, comments: [{ field, comment }] }` in `faq_intake_form`, alongside the
 stored approved framework. The agent publishes a supplied answer with source
 label Notes; the host never edits the answer or its source itself.
 
+A redraft's intake ends with the stored version's own run, for the Framework,
+the FAQ, the Boilerplates and the Brand Kit alike. `MktgDocumentRedraftInputService`
+hands each renderer `previous_run: { report, quality }` from the stored sidecar,
+and the renderer writes it as the `PREVIOUS RUN` block (`renderMktgPreviousRun` in
+`mktg-previous-run.utils.ts`), the last block of the intake: the agent refuses a
+revision intake with any text after its last block. The block holds only what the
+agent's carry reads (`mktgCarriedKeysOf`, a mirror of `carriedKeysOf` in
+marketing-os-agents `agents/<agent>/src/inherited.ts`): the report's sources read
+and failed, its findings, the rows it had itself inherited and, of the read
+ledger, the LFX standard metrics row. Every text is cut to one line and the
+block's body stays within 60,000 characters, the agent's limit. The agent copies
+those rows into the new envelope as `report.inherited`, each marked with the
+version whose run produced it, apart from the report's own lists, which stay what
+the redraft read itself. The four envelope validators check that key when it is
+present (`mktgReportInheritedErrors`, the agents' `inheritedSchema`), and it is
+stored with the rest of the report in the sidecar. The Sources and gaps tab lists
+those rows after the run's own, each with the version that produced it (see
+[Marketing kit](../frontend/marketing-kit.md#inherited-rows-on-the-sources-and-gaps-tab)).
+
 Adds retry bounded ETag comparisons with `putConditionalObject`. Retrying the
 same request preserves the original comment ID/time; reusing it for different
 content or an effective author conflicts. Concurrent adds preserve both entries.
@@ -609,6 +679,39 @@ not its version authority. Unknown requests and existing requests owned by someo
 else both release as `{ state: 'unknown' }` without creating or rewriting a ledger;
 the distinction is logged only at DEBUG. Writer and effective-subject checks still
 run, and only the creator may change an existing reservation.
+
+First answer wins, and the server decides it before any reservation is written. A
+new send is admitted in this order, each a read-only check:
+
+1. A request ID already in the ledger is a replay: it skips the two checks below
+   and re-observes its own run (its own active run would otherwise refuse its ACK).
+   A replay never creates a session.
+2. Another live send (`reserved` within the Run timeout, bound, or `started`) that
+   holds any of the same comments returns 409 `MKTG_REDRAFT_COMMENTS_BUSY` with
+   response-only `sentBy` (the sender's directory display name, or null when there
+   is none or the sender is the caller), `sentByViewer`, `sentAt` (that send's
+   reservation time) and `runId` (its opaque run hash, null until that send is
+   `started`: a bound hash has no run record to open yet). The name
+   is resolved only on this conflict and is never stored or logged; an email or the
+   subject itself is never returned as a name. The reservation repeats this check
+   inside its conditional write, so a send that loses the race there gets the same
+   answer. The creator-only release keeps its unnamed `MKTG_REDRAFT_COMMENTS_BUSY`.
+3. `withActiveSlot` for the document's living slot, without `discard`: the slot is
+   reserved, and any other active run on the document (a Generate, or a redraft of
+   other comments) returns the shared 409 `MKTG_RUN_ACTIVE` with `startedBy`,
+   `startedAt` and `activeRunId`. A send has no discard choice. The reservation is
+   held through the ledger reservation, the Guild session and the run record, and
+   is released as for Generate (see "Durable started runs"), so a send whose comments differ
+   from a send still starting (reserved, no run record yet) is refused too: with the
+   reservation's 409, which names who and when and no run.
+
+All three precede the ledger reservation, so either 409 proves nothing was sent: no
+ledger row, no session. One answer is not a 409: when the slot is reserved by a start
+with no run published yet, and that start is not known to be another writer's (the
+caller's own, or a holder that could not be read), it may be this same request sent
+twice (a reload while the first POST is still in flight), so the send answers
+503 `MKTG_REDRAFT_START_UNCERTAIN` and the browser keeps its recovery ID. The retry
+then replays its own run, or gets the named 409 of the other send.
 
 Known window (a tracked follow-up): unknown releases write no tombstone. After a transport
 failure, an original revise request still in flight can reserve after its unknown

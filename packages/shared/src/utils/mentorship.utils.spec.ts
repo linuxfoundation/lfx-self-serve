@@ -126,6 +126,7 @@ import {
   getMentorshipMentorProfileErrors,
   getMentorshipMentorRegisterErrors,
   getMentorshipTermDateErrors,
+  isMentorshipApplicationEndAfterStartMonth,
   isMentorshipTermEnded,
   mentorshipDateOnlyFloor,
   mentorshipDescriptionLength,
@@ -162,8 +163,31 @@ import {
   toMentorshipUtcInstant,
   buildMentorshipGraduateTaskWarning,
   mentorshipMenteeApplyBlockedState,
+  mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
 } from './mentorship.utils';
+import {
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
+} from '../constants/mentorship.constants';
+
+describe('mentorshipMentorInviteErrorMessage', () => {
+  it.each([
+    [400, undefined, MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE],
+    [422, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: something else', MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: belongs to another Mentorship user', MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS[0].message],
+    [503, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE],
+  ])('on a %i with upstream text %j says %s', (status, upstream, expected) => {
+    expect(mentorshipMentorInviteErrorMessage(status, upstream)).toBe(expected);
+  });
+
+  it.each([0, 403, 404, 409, 500, 502])('leaves a %i to the caller', (status) => {
+    expect(mentorshipMentorInviteErrorMessage(status, 'belongs to another Mentorship user')).toBeNull();
+  });
+});
 
 describe('mentorshipUpstreamReasonMessage', () => {
   const entries = [
@@ -1023,6 +1047,21 @@ describe('getMentorshipEnrollTermDateErrors', () => {
     expect(getMentorshipEnrollTermDateErrors({ ...term, applicationEndDate: '2099-02-01' })).toEqual({
       applicationEndDate: 'Application end date must be on or after the application start date.',
     });
+  });
+});
+
+describe('isMentorshipApplicationEndAfterStartMonth', () => {
+  it.each([
+    ['2099-09-01', '2099-08-15', false],
+    ['2099-09-01', '2099-09-30', false],
+    ['2099-09-01', '2099-10-01', true],
+    ['2099-09-01', '2099-12-31', true],
+    ['2100-02-01', '2100-02-28', false],
+    ['2100-02-01', '2100-03-01', true],
+    ['', '2099-10-01', false],
+    ['2099-09-01', '', false],
+  ])('term starting %s with applications ending %s warns: %s', (startDate, applicationEndDate, expected) => {
+    expect(isMentorshipApplicationEndAfterStartMonth(startDate, applicationEndDate)).toBe(expected);
   });
 });
 

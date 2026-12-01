@@ -54,6 +54,8 @@ export interface VoteFilterState {
   status: PollStatus | null;
   /** Group/committee name filter */
   group: string | null;
+  /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
+  pollType?: PollType | null;
 }
 
 /**
@@ -277,6 +279,10 @@ export interface Vote {
   allow_abstain?: boolean;
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
+  /** Majority votes only (#6303): share of eligible voters (votes and abstentions) who must take part. Absent when no quorum is set. */
+  quorum_percentage?: number;
+  /** Majority votes only (#6303): share of the votes cast for an option the leading option needs to win. Absent means plurality (the leader wins). */
+  winning_threshold_percentage?: number;
   /** Questions in this poll */
   poll_questions?: PollQuestion[];
   /** Optional comment prompts for voter feedback */
@@ -964,6 +970,14 @@ export interface VoteFormValue {
   allow_abstain: boolean;
   /** Whether voters may change a submitted ballot until the vote ends */
   allow_vote_change: boolean;
+  /** Majority quorum select (#6303): a preset percentage, `'custom'`, or `null` for no quorum. Sent only for Majority votes. */
+  quorum_percentage: VoteMajorityRuleChoice;
+  /** Organizer's own quorum, read when `quorum_percentage` is `'custom'` */
+  quorum_percentage_custom: number | null;
+  /** Majority winning-threshold select (#6303): a preset percentage, `'custom'`, or `null` for plurality. Sent only for Majority votes. */
+  winning_threshold_percentage: VoteMajorityRuleChoice;
+  /** Organizer's own winning threshold, read when `winning_threshold_percentage` is `'custom'` */
+  winning_threshold_percentage_custom: number | null;
   /** Array of question form values */
   questions: QuestionFormValue[];
   /** Array of comment-prompt form values (optional, creator authoring only) */
@@ -998,6 +1012,23 @@ export interface VoteMethodOption {
   icon: string;
   /** Unavailable for new votes; does not change existing votes or ballots. */
   disabled?: boolean;
+}
+
+/** A Majority rule select value (#6303): a preset percentage, `'custom'` for the organizer's own number, or `null` for None. */
+export type VoteMajorityRuleChoice = number | 'custom' | null;
+
+/** One preset in the Majority Quorum or Winning Threshold select (#6303). */
+export interface VoteMajorityRuleOption {
+  /** Display label (e.g. "50%", "None (plurality)") */
+  label: string;
+  /** Select value */
+  value: VoteMajorityRuleChoice;
+}
+
+/** One Voting Type filter choice on the votes table; `null` is All Voting Types. */
+export interface VotePollTypeFilterOption {
+  label: string;
+  value: PollType | null;
 }
 
 /**
@@ -1053,6 +1084,50 @@ export interface VoteReviewCommentPrompt {
   prompt: string;
 }
 
+/** A Majority vote's stored rules (#6392); `null` means the rule is not set. */
+export interface VoteMajorityRules {
+  /** Required turnout percentage, or `null` for no quorum */
+  quorumPercentage: number | null;
+  /** Share of option votes the leader needs, or `null` for plurality */
+  winningThresholdPercentage: number | null;
+}
+
+/** Turnout against a Majority vote's quorum (#6392). */
+export interface VoteMajorityQuorumStatus {
+  /** Required turnout percentage, or `null` when no quorum is set */
+  required: number | null;
+  /** Display turnout (votes and abstentions ÷ eligible voters), capped like other participation figures */
+  turnoutPercent: number;
+  /** The quorum rule passes — always true when no quorum is set */
+  met: boolean;
+  /** A quorum is set and turnout has reached it — false when no quorum is set */
+  reached: boolean;
+}
+
+/** Result of judging one Majority question (#6392). */
+export type VoteMajorityOutcomeResult = 'winner' | 'tie' | 'none';
+
+/** Why a closed Majority question has no winner (#6392). */
+export type VoteMajorityNoWinnerReason = 'quorum_not_met' | 'threshold_not_met' | 'quorum_and_threshold_not_met' | 'no_votes';
+
+/** Majority verdict for one question (#6392), judged in the frontend because upstream computes none. */
+export interface VoteMajorityQuestionOutcome {
+  /** Question identifier */
+  questionId: string;
+  /** Winner, tie, or no winner (always `'none'` while the vote is open) */
+  result: VoteMajorityOutcomeResult;
+  /** Why there is no winner on a closed vote; `null` for a winner, a tie, or an open vote */
+  reason: VoteMajorityNoWinnerReason | null;
+  /** Option texts that won or tied; empty when there is no winner */
+  winnerTexts: string[];
+  /** Votes for the leading option */
+  leaderVotes: number;
+  /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
+  leaderShare: number;
+  /** Winning threshold percentage, or `null` for plurality */
+  threshold: number | null;
+}
+
 /**
  * Processed option data for vote results display
  * @description Contains computed values for displaying vote results
@@ -1092,7 +1167,7 @@ export interface VoteResultsQuestion {
 /**
  * One-line results summary for a question
  * @description Built by `buildVoteResultsSummary` for the vote detail Overview card, which shows the leading choice
- * (or, for an ended ranked vote, its final outcome) instead of the full breakdown.
+ * instead of the full breakdown; an ended ranked vote's final outcome uses `VoteOverviewOutcome` instead (#6124).
  */
 export interface VoteResultsSummaryLine {
   /** Question identifier */
@@ -1101,6 +1176,35 @@ export interface VoteResultsSummaryLine {
   question: string;
   /** Summary sentence, e.g. "Yes leads with 87%" */
   text: string;
+}
+
+/** One runner-up row under the vote detail Overview outcome (#6124); `detail` is null when there is nothing to add. */
+export interface VoteOverviewStanding {
+  choiceId: string;
+  choiceText: string;
+  /** Competition rank, rendered as an ordinal */
+  rank: number;
+  /** e.g. "Won 2 out of 3 possible head-to-head matchups", "Eliminated in round 1" or "Not elected" */
+  detail: string | null;
+}
+
+/**
+ * Method-agnostic final outcome of a ranked question for the vote detail Overview card (#6124)
+ * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV) or `buildRankedOverviewOutcome` (IRV, Meek STV)
+ * and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows after the winners, capped to
+ * `VOTE_OVERVIEW_STANDINGS_LIMIT`; `hiddenCount` is how many more rows the Results tab lists.
+ */
+export interface VoteOverviewOutcome {
+  questionId: string;
+  prompt: string;
+  result: 'winner' | 'tie' | 'none';
+  label: 'Winner' | 'Elected' | 'Tied' | 'No winner';
+  /** Winning, elected or tied option names; empty for no winner */
+  winnerTexts: string[];
+  /** How the result was decided; null when there is nothing to explain */
+  explanation: string | null;
+  standings: VoteOverviewStanding[];
+  hiddenCount: number;
 }
 
 /**
@@ -1750,15 +1854,104 @@ export interface RankedStandingRow extends RankedStanding {
   statusText: string | null;
 }
 
+/**
+ * One counting round (a column) of the instant-runoff round view, built by `buildIrvRoundsView` (#6152)
+ * @description `continuingBallots` is the round's `total_votes`; `exhaustedBallots` is the running total of ballots with
+ * no continuing choice left; `threshold` is the majority needed to win that round.
+ */
+export interface IrvRoundColumn {
+  roundNumber: number;
+  continuingBallots: number;
+  exhaustedBallots: number;
+  threshold: number;
+  isFinal: boolean;
+}
+
+/**
+ * One candidate's count in one round of the instant-runoff round view (#6152)
+ * @description `percentage` is a whole-number share of that round's continuing ballots. `status` is `out` (null votes
+ * and percentage) once the candidate is no longer in the race, `eliminated` in the round it is eliminated, and
+ * `winner`/`tied` in a final round that eliminates nobody.
+ */
+export interface IrvRoundCell {
+  roundNumber: number;
+  votes: number | null;
+  percentage: number | null;
+  status: 'continuing' | 'eliminated' | 'winner' | 'tied' | 'out';
+}
+
+/** One candidate row of the instant-runoff round view, with a cell per round (#6152). */
+export interface IrvRoundRow {
+  choiceId: string;
+  choiceText: string;
+  cells: IrvRoundCell[];
+}
+
+/** Ballots an eliminated candidate passed to one continuing candidate (#6152). */
+export interface IrvRoundTransfer {
+  choiceId: string;
+  choiceText: string;
+  votes: number;
+}
+
+/**
+ * What happened in one round of the instant-runoff round view, built by `buildIrvRoundsView` (#6152)
+ * @description `kind` is `eliminated` for a round with an elimination; a final round without one follows the displayed
+ * winner or tie. With no displayed winners, it is `exhausted` (no continuing ballots) or `none`. `votes` is the eliminated
+ * candidate's count, or the (first) winner's final count. `transfers` and `exhaustedFromElimination` say where an eliminated
+ * candidate's ballots went; exhaustion is null when transfer details are missing. `tieBreak` is read from the round message.
+ */
+export interface IrvRoundStep {
+  roundNumber: number;
+  kind: 'eliminated' | 'winner' | 'tie' | 'exhausted' | 'none';
+  choiceTexts: string[];
+  votes: number | null;
+  continuingBallots: number;
+  threshold: number;
+  transfers: IrvRoundTransfer[];
+  exhaustedFromElimination: number | null;
+  tieBreak: 'lower_preference' | 'random' | null;
+  tieBreakLevel: number | null;
+}
+
+/** Round-by-round instant-runoff count for a ranked question, rendered by `lfx-vote-irv-rounds` (#6152). */
+export interface IrvRoundsView {
+  rounds: IrvRoundColumn[];
+  rows: IrvRoundRow[];
+  steps: IrvRoundStep[];
+}
+
+/** A round cell with its display text, derived by `lfx-vote-irv-rounds`; `statusLabel` is null for a continuing or out cell (#6152). */
+export interface IrvRoundDisplayCell extends IrvRoundCell {
+  votesText: string;
+  percentageText: string;
+  statusLabel: string | null;
+}
+
+/** A candidate row with display cells, derived by `lfx-vote-irv-rounds` (#6152). */
+export interface IrvRoundDisplayRow extends IrvRoundRow {
+  cells: IrvRoundDisplayCell[];
+}
+
+/** One plain-language line of the round-by-round notes, derived by `lfx-vote-irv-rounds` (#6152). */
+export interface IrvRoundStepLine {
+  roundNumber: number;
+  text: string;
+}
+
 /** Results view model for a ranked-choice question — projection of PollQuestionResult built by `buildRankedQuestionViews` (vote.utils) and rendered by `lfx-vote-ranked-question-results`. */
 export interface RankedQuestionView {
   questionId: string;
   prompt: string;
+  /** Rank positions 1..N, one per option, then any reported rank beyond N (#6305); every distribution row has one count per rank, in this order */
+  ranks: number[];
   choiceDistributions: RankedChoiceDistribution[];
   /** Final outcome, or null when the payload has no ranked votes */
   outcome: RankedOutcome | null;
   /** Ordered standings rows, empty when `outcome` is null */
   standings: RankedStanding[];
+  /** Round-by-round count for an instant-runoff outcome (`outcome.kind === 'irv'`) with round summaries; null otherwise */
+  irvRounds: IrvRoundsView | null;
 }
 
 /** A candidate in a Condorcet IRV question, in `question.choices` order (#5969). */
@@ -1828,6 +2021,8 @@ export interface CondorcetQuestionView {
   rankSummary: CondorcetRankSummaryRow[];
   /** Distinct ballot orderings, most common first; null when individual ballots aren't available */
   ballotPatterns: CondorcetBallotPatternRow[] | null;
+  /** Round-by-round count of the instant-runoff fallback; null unless `usedIrv` and round summaries exist (#6152) */
+  irvRounds: IrvRoundsView | null;
 }
 
 /** Context for polling a named Condorcet vote's ballots on the Results tab (#5969). */
