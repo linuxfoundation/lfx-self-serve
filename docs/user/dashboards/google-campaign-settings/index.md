@@ -262,7 +262,7 @@ If a saved ad holds a call to action outside its list, a message under **Call to
 
 Each Google Ads campaign in the results has an **Open in Google Ads** link. It opens the campaign in the Google Ads account you are signed in to; if that is a different account, switch to the campaign's account in Google Ads.
 
-For Google Ads, **Image slot coverage** lists the image slots of the campaign types you ticked: Demand Gen, Display, Performance Max and Search. A type you did not tick is not listed. Video image slots are never listed, because the tab sends no Video images.
+For Google Ads, **Image slot coverage** lists the image slots of each ticked campaign type whose creative section is shown: Demand Gen, Display, Performance Max and Search. A type you did not tick is not listed, and neither is one whose creative section is not shown, because no images are sent for it. Video image slots are never listed, because the tab sends no Video images.
 
 ## Performance Max descriptions
 

@@ -1874,8 +1874,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleCreativePrefillNotices: Readonly<Partial<Record<GoogleCreativeChannel, string>>> = GOOGLE_CREATIVE_PREFILL_NOTICES;
   /**
    * The Google plan groups the coverage grid leaves out (#1614, #6483): every Google channel whose
-   * creative section is not on screen, so an unticked type, and Video, which has no section, list no
-   * "Missing" slots. The coverage grid must not list a group whose slots no control can fill.
+   * creative section is not in reach (ticked, and with a section beside the other ticked types), so an
+   * unticked type, and Video, which has no section, list no "Missing" slots. The coverage grid must not list a group whose slots no control can fill.
    */
   protected readonly googleSlotGroupsNotShown: Signal<string[]> = computed(() => googleSlotGroupsNotShown(this.googleCreativeChannelsInReach()));
   /** {@link creativeFieldSelectOptions}' cache, keyed by the catalogue's own options array. */
@@ -10733,7 +10733,9 @@ export class ImplementationTabComponent implements OnInit {
    * Demand Gen copy's name, fitted to the field's 25 units or left empty. Only the name: the images
    * (#5262) are linked before the ad groups and a refused one leaves the campaign without its ads, so
    * they are sent only when the operator adds them. campaign-service accepts the name on its own and
-   * checks its width before any request, so the fitted seed cannot be the refusal.
+   * checks its width before any request, so the fitted seed cannot be refused for its width. Google
+   * can still refuse a name on its editorial rules: the prefill notice says the name came from the
+   * brief, so the operator can check or clear it.
    */
   private seedSearchCreative(brief: CampaignBriefOutput): void {
     const channel = 'search';
