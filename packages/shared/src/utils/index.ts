@@ -219,6 +219,7 @@ export * from './campaign-meta-form.utils';
 export * from './campaign-meta-image.utils';
 export * from './campaign-meta-draft.utils';
 export * from './campaign-google-criteria.utils';
+export * from './campaign-search-keywords.utils';
 export * from './campaign-google-demographics.utils';
 export * from './campaign-google-search-ads.utils';
 export * from './campaign-ad-copy.utils';
