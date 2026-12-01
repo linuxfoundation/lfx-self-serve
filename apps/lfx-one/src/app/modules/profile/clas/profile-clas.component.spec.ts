@@ -360,7 +360,7 @@ describe('ProfileClasComponent', () => {
     expect(menuItems('s-attn').map((item) => item.label)).toEqual([eclaDownloadLabel, 'Request approval', 'Request Removal', 'Contact CLA Manager']);
   });
 
-  it('offers Manage in Company lens last on a manager-flagged row, opening the CLA group under the employer', async () => {
+  it('offers Manage in Company Lens last on a manager-flagged row, opening the CLA group under the employer', async () => {
     await render([
       agreement({
         id: 's-ecla',
@@ -375,29 +375,63 @@ describe('ProfileClasComponent', () => {
     ]);
 
     const items = menuItems('s-ecla');
-    expect(items.map((item) => item.label)).toEqual([eclaDownloadLabel, 'Request Removal', 'Contact CLA Manager', 'Manage in Company lens']);
+    expect(items.map((item) => item.label)).toEqual([eclaDownloadLabel, 'Request Removal', 'Contact CLA Manager', 'Manage in Company Lens']);
 
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     items.at(-1)?.command?.({} as never);
-    expect(navigate).toHaveBeenCalledWith('/company/0014100000Te1EXAAA/easycla/g-anuket-005');
+    expect(navigate).toHaveBeenCalledWith(['/company', '0014100000Te1EXAAA', 'easycla', 'g-anuket-005'], { queryParams: undefined });
     expect(open).not.toHaveBeenCalled();
     navigate.mockRestore();
     open.mockRestore();
   });
 
-  it('opens the lens EasyCLA home when the row carries no employer Salesforce id', async () => {
-    await render([agreement({ id: 's-ecla', kind: 'ECLA', pdfAvailable: false, companyName: 'Acme', claGroupId: 'g-anuket-005', claManager: true })]);
+  it('names the covering CCLA when opening the CLA group, so the lens opens that signing entity', async () => {
+    await render([
+      agreement({
+        id: 's-ecla',
+        kind: 'ECLA',
+        pdfAvailable: false,
+        companyName: 'Acme',
+        companySfid: '0014100000Te1EXAAA',
+        cclaSignatureId: '3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b',
+        claGroupId: 'g-anuket-005',
+        claManager: true,
+      }),
+    ]);
 
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     menuItems('s-ecla')
       .at(-1)
       ?.command?.({} as never);
-    expect(navigate).toHaveBeenCalledWith('/company/easycla');
+    expect(navigate).toHaveBeenCalledWith(['/company', '0014100000Te1EXAAA', 'easycla', 'g-anuket-005'], {
+      queryParams: { sig: '3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b' },
+    });
     navigate.mockRestore();
   });
 
-  it('hides Manage in Company lens on ICLA, on a missing CLA group id, and when the row is not manager-flagged', async () => {
+  it('opens the lens EasyCLA home when the row carries no employer Salesforce id', async () => {
+    await render([
+      agreement({
+        id: 's-ecla',
+        kind: 'ECLA',
+        pdfAvailable: false,
+        companyName: 'Acme',
+        cclaSignatureId: '3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b',
+        claGroupId: 'g-anuket-005',
+        claManager: true,
+      }),
+    ]);
+
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    menuItems('s-ecla')
+      .at(-1)
+      ?.command?.({} as never);
+    expect(navigate).toHaveBeenCalledWith(['/company/easycla'], { queryParams: undefined });
+    navigate.mockRestore();
+  });
+
+  it('hides Manage in Company Lens on ICLA, on a missing CLA group id, and when the row is not manager-flagged', async () => {
     await render([agreement({ id: 's-icla', kind: 'ICLA', pdfAvailable: true, claGroupId: 'g-anuket-005', claManager: true })]);
     expect(menuItems('s-icla').map((item) => item.label)).toEqual(['Download PDF']);
 
@@ -430,7 +464,7 @@ describe('ProfileClasComponent', () => {
       'Request approval',
       'Request Removal',
       'Contact CLA Manager',
-      'Manage in Company lens',
+      'Manage in Company Lens',
     ]);
     expect(menuItems('s-attn').every((item) => item.disabled)).toBe(true);
     expect(actionsTrigger('s-attn')).not.toBeNull();
@@ -451,8 +485,8 @@ describe('ProfileClasComponent', () => {
     ]);
 
     // Both items are on the first paint — nothing is awaited, so no row can lag another.
-    expect(menuItems('s-1').map((item) => item.label)).toContain('Manage in Company lens');
-    expect(menuItems('s-2').map((item) => item.label)).toContain('Manage in Company lens');
+    expect(menuItems('s-1').map((item) => item.label)).toContain('Manage in Company Lens');
+    expect(menuItems('s-2').map((item) => item.label)).toContain('Manage in Company Lens');
     expect(getClaManagersSpy).not.toHaveBeenCalled();
   });
 

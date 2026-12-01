@@ -11,7 +11,7 @@
 // `skippedIdentities` — SS surfaces that as identity-gap telemetry.
 
 import { GITLAB_AUTH0_CONNECTION, GITLAB_AUTH0_PROVIDER, MY_CLAS_MAX_IDENTITY_KEYS, MY_CLAS_PATH } from '@lfx-one/shared/constants';
-import { isHttpsUrl, isOrgAccountIdSegment } from '@lfx-one/shared/utils';
+import { isHttpsUrl, isOrgAccountIdSegment, isUuid } from '@lfx-one/shared/utils';
 import {
   Auth0Identity,
   ClaGroupOption,
@@ -355,6 +355,11 @@ function asCompanySfid(sfid: string | undefined): string | undefined {
   return trimmed && isOrgAccountIdSegment(trimmed) ? trimmed : undefined;
 }
 
+function asSignatureId(id: string | undefined): string | undefined {
+  const trimmed = id?.trim();
+  return trimmed && isUuid(trimmed) ? trimmed : undefined;
+}
+
 /**
  * Maps an upstream `my-cla` record to the UI view model.
  *
@@ -405,6 +410,7 @@ export function toMyClaAgreement(cla: EasyClaMyCla): MyClaAgreement {
     claManager: cla.claManager === true,
     companyName: !isIcla ? cla.signingEntityName || cla.companyName || undefined : undefined,
     companySfid: !isIcla ? asCompanySfid(cla.companySFID) : undefined,
+    cclaSignatureId: !isIcla ? asSignatureId(cla.cclaSignatureID) : undefined,
     signedOn: cla.signedOn ?? '',
     signedVia: asSignedVia(cla.signedVia),
     signedAs: cla.signedAs?.trim() || undefined,
