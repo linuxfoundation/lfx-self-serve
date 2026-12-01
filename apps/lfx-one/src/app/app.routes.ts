@@ -3,6 +3,7 @@
 
 import {
   COMMITTEE_LABEL,
+  DEFER_WRITER_GRANTS_ROUTE_DATA_KEY,
   DOCUMENT_LABEL,
   MAILING_LIST_LABEL,
   MKTG_OS_AGENTS_LABEL,
@@ -1064,15 +1065,18 @@ export const routes: Routes = [
     loadComponent: () => import('./modules/votes/vote-presenter/vote-presenter.component').then((m) => m.VotePresenterComponent),
   },
   // Paired like `meetings/:id` below: the redesigned not-found page when `meetingPageRedesignGuard` matches, else the legacy one.
+  // All four top-level meeting routes defer the writer-grants lookup: these pages never read it (#6417/#6418).
   {
     path: 'meetings/not-found',
     title: 'Meeting Not Found',
     canMatch: [meetingPageRedesignGuard],
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-page/not-found/meeting-page-not-found.component').then((m) => m.MeetingPageNotFoundComponent),
   },
   {
     path: 'meetings/not-found',
     title: 'Meeting Not Found',
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-not-found/meeting-not-found.component').then((m) => m.MeetingNotFoundComponent),
   },
   // Paired by path: the redesigned page when `meetingPageRedesignGuard` matches, else the legacy page below.
@@ -1081,11 +1085,13 @@ export const routes: Routes = [
     path: 'meetings/:id',
     title: 'Meeting',
     canMatch: [meetingPageRedesignGuard],
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-page/meeting-page.component').then((m) => m.MeetingPageComponent),
   },
   {
     path: 'meetings/:id',
     title: 'Meeting',
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-join/meeting-join.component').then((m) => m.MeetingJoinComponent),
   },
   {
