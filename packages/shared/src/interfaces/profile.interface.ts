@@ -41,12 +41,14 @@ export type AccountSettingsSection = (typeof ACCOUNT_SETTINGS_SECTIONS)[keyof ty
  */
 /**
  * A profile change kept in session storage while a Flow C redirect authorizes it. The shell that the redirect returns to replays
- * `userMetadata`; `avatarPending` asks the user to pick the photo again, since a file can't be kept.
+ * `userMetadata`; `avatarPending` asks the user to pick the photo again, since a file can't be kept, and `avatarRemovalPending`
+ * asks them to select Remove photo again.
  */
 export interface PendingProfileSave {
   savedAt: number;
   userMetadata?: Partial<UserMetadata>;
   avatarPending?: boolean;
+  avatarRemovalPending?: boolean;
 }
 
 /** A Linux.com forwarding address chosen on Account & Settings, kept while its save leaves for Flow C. */
@@ -57,12 +59,6 @@ export interface PendingLinuxForward {
 
 /** A Personal information field that has a length limit. */
 export type PersonalInformationLimitedField = keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS;
-
-/** A primary email chosen on Personal information, kept while its save leaves for Flow C. */
-export interface PendingPrimaryEmail {
-  savedAt: number;
-  email: string;
-}
 
 export interface AccountPageForm {
   /** True while the fields differ from what is saved. */

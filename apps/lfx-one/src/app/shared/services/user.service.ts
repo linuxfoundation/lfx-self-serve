@@ -100,14 +100,15 @@ export class UserService {
    * The current user's uploaded avatar (Auth0 user_metadata.picture), null until either the
    * one-time post-hydration profile fetch resolves or the profile-edit upload flow sets it
    * directly. It never arrives via `user` — that field is absent from the OIDC claims `user` is
-   * seeded from (LFXV2-2628).
+   * seeded from (LFXV2-2628). An empty string means the user removed their photo (#6496).
    */
   public readonly uploadedAvatarUrl: WritableSignal<string | null> = signal<string | null>(null);
   /**
    * Single source of truth for "which avatar to show" everywhere in the app for the logged-in
-   * user: the uploaded avatar when set, else the always-present Auth0 OIDC `picture` claim.
+   * user: the uploaded avatar when set, else the always-present Auth0 OIDC `picture` claim. A removed photo stays empty, so the
+   * user's initials show rather than the sign-in picture.
    */
-  public readonly effectiveAvatarUrl: Signal<string> = computed(() => this.uploadedAvatarUrl() || this.user()?.picture || '');
+  public readonly effectiveAvatarUrl: Signal<string> = computed(() => this.uploadedAvatarUrl() ?? (this.user()?.picture || ''));
   /**
    * The identity a meeting join is performed as — the real viewer, never the impersonation target.
    * While impersonating, `user` is the target (SSR overrides it), so the join link's display name
@@ -226,7 +227,8 @@ export class UserService {
           // Only seed from this fetch if nothing has set the signal since it was kicked off —
           // an in-session upload (onProfileSaved) that completes first must win, not get
           // clobbered by this slower, now-stale fetch resolving afterward.
-          if (profile.profile?.picture && this.uploadedAvatarUrl() === null) {
+          // An empty picture is a removed photo, and is kept so the sign-in picture doesn't come back.
+          if (typeof profile.profile?.picture === 'string' && this.uploadedAvatarUrl() === null) {
             this.uploadedAvatarUrl.set(profile.profile.picture);
           }
           // The SSR `user.name` is the OIDC claim, which Auth0 only refreshes on the next login, so
@@ -291,6 +293,14 @@ export class UserService {
       tap((response) => {
         if (response.public_url) this.savedFields.record({ picture: response.public_url });
       })
+    );
+  }
+
+  /** Removes the profile photo: LFX then shows the user's initials, not the sign-in picture. */
+  public deleteProfilePicture(): Observable<void> {
+    return this.http.delete<void>('/api/profile/picture').pipe(
+      take(1),
+      tap(() => this.savedFields.record({ picture: '' }))
     );
   }
 
