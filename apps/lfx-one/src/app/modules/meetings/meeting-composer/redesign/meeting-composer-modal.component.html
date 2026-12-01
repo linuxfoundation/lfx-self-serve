@@ -156,10 +156,14 @@
             class="flex flex-wrap items-center justify-between gap-[12px] border-t border-red-200 bg-red-50 px-[max(40px,calc((100%-760px)/2))] py-[10px] max-[972px]:px-[24px] max-[640px]:px-[20px]"
             data-testid="meeting-composer-save-conflict">
             <span class="text-[13px] text-red-700">
-              This meeting was changed by someone else while you were editing it. Reload to see the latest version, then make your change
-              again. Your current edits will be lost.
+              This meeting was changed by someone else while you were editing it. Reload to see the latest version, then make your change again. Your current
+              edits will be lost.
             </span>
-            <lfx-ui-button variant="danger-tertiary" size="small" data-testid="meeting-composer-save-conflict-reload" (click)="formService.reloadAfterConflict()">
+            <lfx-ui-button
+              variant="danger-tertiary"
+              size="small"
+              data-testid="meeting-composer-save-conflict-reload"
+              (click)="formService.reloadAfterConflict()">
               Reload
             </lfx-ui-button>
           </div>
