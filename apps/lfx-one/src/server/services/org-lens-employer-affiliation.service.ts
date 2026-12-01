@@ -14,6 +14,7 @@ import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper'
 import { CdpService } from './cdp.service';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
+import { withEmployerAffiliationCache } from './valkey.service';
 
 /**
  * The shape both sides of the comparison are reduced to: upper-cased, punctuation dropped, one
@@ -112,16 +113,36 @@ export class OrgLensEmployerAffiliationService {
     // unchecked below — so an eleventh employer cannot be silently dropped out of the answer.
     const matchKeys = [...new Set(keys.filter(Boolean))].slice(0, MAX_CURRENT_EMPLOYERS);
     const rows = matchKeys.length > 0 ? await this.fetchEmployerMembershipRows(matchKeys) : [];
-    const matched = new Set(rows.map((row) => employerMatchKey(row.ACCOUNT_NAME)));
+    // Accounts per key, not merely "something matched": two different companies can reduce onto one
+    // key, and a negative stated over that conflation is a negative about whichever of them the
+    // reducer happened to collapse.
+    const accountsByKey = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const key = employerMatchKey(row.ACCOUNT_NAME);
+      const accounts = accountsByKey.get(key) ?? new Set<string>();
+      accounts.add(row.ACCOUNT_ID);
+      accountsByKey.set(key, accounts);
+    }
     // A member anywhere in the set settles it: the state exists for someone with no LF-member
     // employer at all, and a day job plus a foundation role is one person, not two answers.
     const member = rows.find((row) => row.IS_MEMBER === true) ?? null;
-    // "Non-member" may only be stated once every current employer has actually been checked. A name
-    // with no queryable key was never asked about, one past the `IN` cap was never asked about, and a
-    // queried name that matched nothing means the match failed, not that the company holds no
-    // membership — its account exists under a spelling this does not reduce to. All three answer
-    // `unresolved`, which renders no claim either way.
-    const everyEmployerChecked = keys.every((key) => key !== '' && matched.has(key));
+    // "Non-member" may only be stated once every current employer has actually been checked, against
+    // exactly one account. A name with no queryable key was never asked about, one past the `IN` cap
+    // was never asked about, a queried name that matched nothing means the match failed rather than
+    // that the company holds no membership — its account exists under a spelling this does not reduce
+    // to — and a name that matched several accounts was checked against a conflation of companies,
+    // not against the caller's employer. All four answer `unresolved`, which renders no claim either
+    // way. The cost is that a company genuinely split across two Salesforce accounts now falls back
+    // to the unchanged `no-organization` copy; that is the cheaper error. Telling an employee of a
+    // paying member that their employer is not a member is the one outcome this state must never
+    // produce, and it is the error a reader has no way to detect.
+    //
+    // This narrows the negative; it does not make it sound. A member account whose own name does not
+    // reduce to the caller's key is absent from `rows` entirely, so it neither supplies the member
+    // verdict nor shows up as ambiguity: profile "Acme" + non-member "Acme Ltd" + member "Acme
+    // Corporation International" still answers `non-member`. Name matching cannot close that; only
+    // the id route (#4225) or a modeled alias table can. Tracked on #4381.
+    const everyEmployerChecked = keys.every((key) => key !== '' && accountsByKey.get(key)?.size === 1);
     const membership: OrgLensEmployerMembership = OrgLensEmployerAffiliationService.classifyMembership(!!member, everyEmployerChecked);
     // Always the caller's own spelling, never the account's: `employerName` is read back to them in
     // their own sentence, and a field that means the profile name on one answer and the Salesforce
@@ -139,7 +160,7 @@ export class OrgLensEmployerAffiliationService {
     return { employerName, membership };
   }
 
-  /** `member` wins over everything; `non-member` needs every current employer actually checked. */
+  /** `member` wins over everything; `non-member` needs every current employer checked against exactly one account. */
   private static classifyMembership(hasMemberEmployer: boolean, everyEmployerChecked: boolean): OrgLensEmployerMembership {
     if (hasMemberEmployer) {
       return 'member';
@@ -187,6 +208,9 @@ export class OrgLensEmployerAffiliationService {
    * the member accounts first, so neither a duplicated company name nor a second current employer can
    * leave a member company behind a non-member row.
    *
+   * The answer depends only on the keys, so it is cached across callers for
+   * `ORG_EMPLOYER_AFFILIATION_TTL_SECONDS`; the predicate wraps the column and so cannot prune.
+   *
    * `IS_MEMBER` is selected, never recomputed: what counts as a membership is a modeled definition and
    * belongs in dbt (`docs/reviews/shared-and-sql-checklist.md` §10). This is the same flag #4225 reads
    * through `getOrgLensAccountContextByCdevOrgId`, so the two routes to rule 6/7 cannot disagree about
@@ -205,7 +229,18 @@ export class OrgLensEmployerAffiliationService {
       ORDER BY IS_MEMBER DESC NULLS LAST
     `;
 
-    const result = await this.snowflakeService.execute<OrgLensEmployerMembershipWarehouseRow>(query, matchKeys);
-    return result.rows;
+    // Cached across callers (#4314). The match key is computed over `ACCOUNT_NAME`, so the predicate
+    // cannot prune and every call scans the view; the honest fix is a modeled match-key column in
+    // lf-dbt, and until that exists this keeps one scan from being charged to each of a company's
+    // employees. The entry holds no caller identity — see `ORG_EMPLOYER_AFFILIATION_NAMESPACE`.
+    return withEmployerAffiliationCache<OrgLensEmployerMembershipWarehouseRow[]>(
+      matchKeys,
+      async () => {
+        const result = await this.snowflakeService.execute<OrgLensEmployerMembershipWarehouseRow>(query, matchKeys);
+        return result.rows;
+      },
+      // A cached entry is only usable if it still looks like rows; a failed query throws and stores nothing.
+      (value) => Array.isArray(value)
+    );
   }
 }

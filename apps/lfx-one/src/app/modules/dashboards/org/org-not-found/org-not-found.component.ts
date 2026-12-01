@@ -103,12 +103,12 @@ export class OrgNotFoundComponent {
   /** FR-011 support reference; null unless the staff check failed. */
   protected readonly correlationId: Signal<string | null> = this.orgRoleGrants.correlationId;
 
-  /** The shared Retry is in flight. */
-  protected readonly retrying: Signal<boolean> = this.emptyState.retrying;
+  /** The dead end's Retry is in flight — the roster half only, since this page reads no employer answer. */
+  protected readonly retrying: Signal<boolean> = this.emptyState.deadEndRetrying;
 
   /** Retry action of `could-not-load` / `staff-check-failed`: re-run the lookup and the list in place. */
   protected retry(): void {
-    this.emptyState.retry();
+    this.emptyState.retryDeadEnd();
   }
 
   /** Select one of the caller's own organizations and leave the dead end for its overview — the switcher's own selection path. */

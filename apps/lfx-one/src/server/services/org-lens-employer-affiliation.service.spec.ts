@@ -5,9 +5,12 @@ import { LEGAL_FORM_SUFFIXES } from '@lfx-one/shared/constants';
 import type { WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { execute, getWorkExperiencesForKnownUser } = vi.hoisted(() => ({
+const { execute, getWorkExperiencesForKnownUser, withEmployerAffiliationCache } = vi.hoisted(() => ({
   execute: vi.fn(),
   getWorkExperiencesForKnownUser: vi.fn(),
+  // Pass-through: the helper's own key building and TTL are the cache's tests, not this service's.
+  // What belongs here is that the warehouse read goes through it, and with which keys.
+  withEmployerAffiliationCache: vi.fn((_matchKeys: readonly string[], fetcher: () => Promise<unknown>) => fetcher()),
 }));
 
 // The shared barrels pull Angular-compiled modules into a Node test run; narrow them to the entries
@@ -34,6 +37,8 @@ vi.mock('./cdp.service', () => ({
     public getWorkExperiencesForUser = vi.fn();
   },
 }));
+// The real module reaches ioredis and the full constants barrel; this spec stays narrow, as above.
+vi.mock('./valkey.service', () => ({ withEmployerAffiliationCache }));
 vi.mock('./logger.service', () => ({
   logger: { debug: vi.fn(), startOperation: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
@@ -181,6 +186,53 @@ describe('OrgLensEmployerAffiliationService', () => {
       employerName: 'Delta Harbour',
       membership: 'non-member',
     });
+  });
+
+  // Two different companies can reduce onto one key. A negative stated over that conflation is a
+  // negative about whichever of them the reducer happened to collapse, not about the caller's
+  // employer, so the ambiguity is answered rather than resolved by guesswork.
+  it('reports an employer whose key matches several accounts as unresolved, never as a non-member', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Acme')]);
+    execute.mockResolvedValue(
+      rows({ ACCOUNT_ID: 'acc-ltd', ACCOUNT_NAME: 'Acme Ltd', IS_MEMBER: false }, { ACCOUNT_ID: 'acc-gmbh', ACCOUNT_NAME: 'Acme GmbH', IS_MEMBER: false })
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toEqual({
+      employerName: 'Acme',
+      membership: 'unresolved',
+    });
+  });
+
+  // Ambiguity only withholds the negative. A member anywhere in the set still settles it: the state
+  // exists for someone with no LF-member employer at all.
+  it('still reports a member when an ambiguous key matches one member account', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Acme')]);
+    execute.mockResolvedValue(
+      rows({ ACCOUNT_ID: 'acc-ltd', ACCOUNT_NAME: 'Acme Ltd', IS_MEMBER: true }, { ACCOUNT_ID: 'acc-gmbh', ACCOUNT_NAME: 'Acme GmbH', IS_MEMBER: false })
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
+  });
+
+  // One account returning several membership rows is the view's own grain, not two companies.
+  it('treats repeated rows for one account as an unambiguous match', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour')]);
+    execute.mockResolvedValue(
+      rows({ ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: false }, { ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: false })
+    );
+
+    await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'non-member' });
+  });
+
+  // The query cannot prune (the match key is computed over the column), so it scans. Charging that
+  // scan to each of a company's employees is what the shared entry exists to stop.
+  it('reads the warehouse through the cross-caller cache, keyed on the match keys', async () => {
+    getWorkExperiencesForKnownUser.mockResolvedValue([experience('Delta Harbour'), experience('Corner Shop Ltd')]);
+    execute.mockResolvedValue(rows({ ACCOUNT_ID: 'acc-dh', ACCOUNT_NAME: 'Delta Harbour', IS_MEMBER: false }));
+
+    await service.getEmployerAffiliation(REQ, 'lfid');
+
+    expect(withEmployerAffiliationCache).toHaveBeenCalledWith(['DELTAHARBOUR', 'CORNERSHOP'], expect.any(Function), expect.any(Function));
   });
 
   it('asks once per distinct current employer', async () => {

@@ -798,6 +798,24 @@ export function withOrgCache<T>(
   return valkeyService.withCache(buildOrgCacheKey(accountId, subResource), ttlSeconds, fetcher, accept, storable);
 }
 
+/**
+ * Employer name-key lookup cache key (#4314): the match keys are sha256-hashed as a set, so neither a
+ * profile-supplied company name nor its length can shape the key. No principal segment, by design —
+ * see `ORG_EMPLOYER_AFFILIATION_NAMESPACE`: the answer is a property of the key set, not of the caller.
+ */
+function buildEmployerAffiliationCacheKey(matchKeys: readonly string[]): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([...matchKeys].sort()))
+    .digest('hex')
+    .slice(0, 16);
+  return `${keyPrefix()}:${VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_NAMESPACE}:${digest}`;
+}
+
+/** Read-through helper for the employer name-key lookup (#4314). */
+export function withEmployerAffiliationCache<T>(matchKeys: readonly string[], fetcher: () => Promise<T>, accept?: (value: unknown) => boolean): Promise<T> {
+  return valkeyService.withCache(buildEmployerAffiliationCacheKey(matchKeys), VALKEY_CACHE.ORG_EMPLOYER_AFFILIATION_TTL_SECONDS, fetcher, accept);
+}
+
 /** Read-through helper for a per-org Snowflake-backed cache whose stored form differs from the caller's (GH-1906); a null key (unsafe account id) fetches directly. */
 export function withOrgCompactCache<T, S>(
   accountId: string,

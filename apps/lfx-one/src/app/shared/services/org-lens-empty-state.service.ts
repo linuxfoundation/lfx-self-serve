@@ -332,18 +332,12 @@ export class OrgLensEmptyStateService {
   public readonly hasPageState: Signal<boolean> = computed(() => this.pageState() !== null);
 
   /**
-   * The shared Retry is in flight — bind to the state's `retrying` so the control cannot be re-fired.
-   * Covers both phases of `retry()`: the role-grants refresh and the org-list refresh it chains — but
-   * only the list refresh Retry itself started, since `orgNavigation.loading()` also covers switcher
-   * search and pagination.
+   * The roster half of a Retry is in flight: the role-grants refresh and the org-list refresh it
+   * chains — but only the list refresh Retry itself started, since `orgNavigation.loading()` also
+   * covers switcher search and pagination.
    */
-  public readonly retrying: Signal<boolean> = computed(() => {
+  private readonly rosterRetrying: Signal<boolean> = computed(() => {
     if (this.roleGrants.loading()) {
-      return true;
-    }
-    // #4314 — the employer half of `retry()`, which outlives the grants refresh: the control must stay
-    // busy until the answer that decides rules 6–8 has landed, not just until the roster has.
-    if (this.employerAffiliation.refreshing()) {
       return true;
     }
     const retryGeneration = this.retryGeneration();
@@ -352,6 +346,22 @@ export class OrgLensEmptyStateService {
     // the first page.
     return retryGeneration !== null && retryGeneration === this.orgNavigation.generation() && this.orgNavigation.firstPageLandedGeneration() < retryGeneration;
   });
+
+  /**
+   * The shared Retry is in flight — bind to the state's `retrying` so the control cannot be re-fired.
+   * Covers both halves of `retry()`: the roster, and the employer probe, which outlives it. The
+   * control must stay busy until the answer that decides rules 6-8 has landed, not just until the
+   * roster has.
+   */
+  public readonly retrying: Signal<boolean> = computed(() => this.rosterRetrying() || this.employerAffiliation.refreshing());
+
+  /**
+   * The dead end's Retry is in flight. Deliberately not `retrying`: `/org/not-found` picks among the
+   * staff, outage, contractor and addressed-but-unheld states and reads no employer answer at all
+   * (the same reason it gates on `deadEndReady`, not `settled`). Waiting on the probe would hold its
+   * spinner up for as long as the 5 s cap after the roster it does read has already landed.
+   */
+  public readonly deadEndRetrying: Signal<boolean> = computed(() => this.rosterRetrying());
 
   /**
    * FR-016 rules 2–4 — the outage head every page-level decision shares. `holdsAnything` is the
@@ -390,6 +400,20 @@ export class OrgLensEmptyStateService {
   public retry(): void {
     // #4314 — the employer probe is the other half of what rule 6/7 read, and it has its own failure.
     this.employerAffiliation.refresh();
+    this.retryRoster();
+  }
+
+  /**
+   * Retry action of the `/org/not-found` dead end: the roster half alone. That page reads no employer
+   * answer, so re-asking would spend a CDP round trip and a Snowflake query on a result it discards,
+   * and would keep its own control busy until that query landed.
+   */
+  public retryDeadEnd(): void {
+    this.retryRoster();
+  }
+
+  /** The roster half of both Retry actions: the grants lookup past the BFF cache, then the list it filters. */
+  private retryRoster(): void {
     this.roleGrants
       .refresh(true)
       .pipe(take(1))

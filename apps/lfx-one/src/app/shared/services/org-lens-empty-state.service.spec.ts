@@ -614,6 +614,33 @@ describe('OrgLensEmptyStateService.pageState', () => {
     expect(h.refresh).toHaveBeenCalledWith(true);
   });
 
+  // `/org/not-found` picks among the staff, outage, contractor and addressed-but-unheld states and
+  // reads no employer answer, so its Retry must not spend a CDP round trip and a Snowflake query on
+  // a result it discards.
+  it('leaves the employer probe alone on the dead-end Retry', () => {
+    h.service.retryDeadEnd();
+
+    expect(h.refreshAffiliation).not.toHaveBeenCalled();
+    expect(h.refresh).toHaveBeenCalledWith(true);
+  });
+
+  // ...and must not hold its own control busy waiting for one either, for up to the probe's cap
+  // after the roster it does read has landed.
+  it('releases the dead-end Retry while the employer re-ask is still out', () => {
+    h.affiliationRefreshing.set(true);
+
+    expect(h.service.deadEndRetrying()).toBe(false);
+    expect(h.service.retrying()).toBe(true);
+  });
+
+  // The roster half is shared: the dead end's control is only released early by the employer answer,
+  // never by the grants refresh it does read.
+  it('keeps the dead-end Retry busy while the grants refresh is out', () => {
+    h.grantsLoading.set(true);
+
+    expect(h.service.deadEndRetrying()).toBe(true);
+  });
+
   it('renders staff-check-failed ahead of affiliated-non-member', () => {
     h.affiliatedToNonMember.set(true);
     h.staffCheck.set('failed');
