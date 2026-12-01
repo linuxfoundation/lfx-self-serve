@@ -78,7 +78,7 @@ export class CdpCompanyService {
       return notFound();
     }
     if (entry.kind === 'redirect') {
-      return this.redirect(req, entry.targetKind, entry.targetId);
+      return this.redirect(req, cdpId, entry.targetKind, entry.targetId);
     }
 
     const { profile } = entry;
@@ -370,15 +370,18 @@ export class CdpCompanyService {
 
   /**
    * One step to the final target. A CDP target is answered as is (the warehouse guarantees it is
-   * addressable); a B2B target is read from the Company Lens index with the caller's own token — never a service
+   * addressable), except the requested id itself: a redirect to the address already asked for would send the browser
+   * to the same address, so it is "No company at this address", whether the entry was read or cached. A B2B target is
+   * read from the Company Lens index with the caller's own token — never a service
    * token or a cache (ADR-0039) — and an unreadable or missing one is "No company at this address". A readable B2B
    * target is answered by its SFID, never its slug: slugs are not unique, and the path guard trusts a slug that matches
    * the current selection without resolving it, so a shared slug could open another company. The guard canonicalizes
    * the SFID address once it adopts the target.
    */
-  private async redirect(req: Request, targetKind: 'cdp' | 'b2b', targetId: string): Promise<CdpCompanyServiceResult<CdpCompanyResponse>> {
+  private async redirect(req: Request, cdpId: string, targetKind: 'cdp' | 'b2b', targetId: string): Promise<CdpCompanyServiceResult<CdpCompanyResponse>> {
     if (targetKind === 'cdp') {
       const target = targetId.toLowerCase();
+      if (target === cdpId.toLowerCase()) return notFound();
       return CDP_COMPANY_ID_PATTERN.test(target) ? { ok: true, value: { redirect: { kind: 'cdp', target } }, outcome: 'redirect' } : notFound();
     }
 

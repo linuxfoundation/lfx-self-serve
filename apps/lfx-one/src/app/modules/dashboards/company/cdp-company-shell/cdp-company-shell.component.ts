@@ -140,15 +140,13 @@ export class CdpCompanyShellComponent {
 
   /**
    * One step to the final address, replacing the old one in history. A target that is not a well-formed
-   * address, or that is the address already on screen, is treated as no company rather than followed: a
-   * navigation to the same address would not re-run the shell and would leave the page on its skeleton.
+   * address is treated as no company rather than followed.
    */
   private followRedirect(redirect: CdpCompanyRedirectTarget): Observable<CdpCompanyShellView> {
     const target = typeof redirect.target === 'string' ? redirect.target : '';
     const segment = normalizeOrgSegment(target);
     let commands: string[] | null = null;
     if (redirect.kind === 'cdp' && CDP_COMPANY_ID_PATTERN.test(target)) {
-      if (target === this.enteredId) return of(NO_COMPANY);
       commands = [`/${CDP_COMPANY_ROUTE_PREFIX}`, target, this.currentSection()];
     } else if (redirect.kind === 'b2b' && (isOrgSlugSegment(segment) || isOrgAccountIdSegment(segment))) {
       commands = [`/${CDP_COMPANY_ROUTE_PREFIX}`, segment];
