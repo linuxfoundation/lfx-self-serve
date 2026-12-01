@@ -17,6 +17,14 @@ export const MAX_CURRENT_EMPLOYERS = 10;
  * Only these, and only one of them, and only at the end: a trailing legal form is the one part of a
  * company name that is routinely written or omitted at will. Anything more aggressive starts merging
  * genuinely different companies, and a wrong "member" answer silently hides that state.
+ *
+ * Every entry must be a single uppercase alphanumeric word — no spaces, no punctuation. The list is
+ * read twice, once by `employerMatchKey` in TypeScript and once by the SQL expression it builds, and
+ * the two agree only under that constraint. TypeScript compares entries against whole words, so
+ * "PTE LTD" could never match there, while SQL's ` +(...)$` alternation would strip it; punctuation
+ * diverges the other way, since "." is a literal to one side and a wildcard to the other. Either
+ * drift makes the profile and the account reduce to different keys, and the match fails silently.
+ * A spec pins this shape.
  */
 export const LEGAL_FORM_SUFFIXES: readonly string[] = [
   'INC',

@@ -445,4 +445,17 @@ describe('OrgLensEmployerAffiliationService', () => {
     await expect(service.getEmployerAffiliation(REQ, 'lfid')).resolves.toMatchObject({ membership: 'member' });
     expect(execute.mock.calls[0][0]).toContain('ORDER BY IS_MEMBER DESC NULLS LAST');
   });
+
+  // The TS key and its SQL twin agree only because every suffix is a single bare word. The TS side
+  // compares list entries against whole words, so a multi-word entry ("PTE LTD") could never match
+  // there while the SQL side's ' +(...)$' alternation would strip it — the profile keeps the suffix,
+  // the account loses it, the keys miss, and a member company reads as unresolved or non-member. A
+  // regex metacharacter diverges the other way: '.' is a literal to the TS comparison and a wildcard
+  // to Snowflake. Neither shows up as a test failure anywhere else, so pin the precondition itself.
+  it('keeps every legal-form suffix a single bare word, which is what makes the two match keys agree', () => {
+    expect(LEGAL_FORM_SUFFIXES.length).toBeGreaterThan(0);
+    for (const suffix of LEGAL_FORM_SUFFIXES) {
+      expect(suffix, `${suffix} must be one uppercase alphanumeric word`).toMatch(/^[A-Z0-9]+$/);
+    }
+  });
 });
