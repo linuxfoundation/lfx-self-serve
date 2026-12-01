@@ -311,3 +311,70 @@ describe('OrgLensKeyContactsService — a key-contact write drops the caller’s
     expect(evictPerUserOrgFetch).not.toHaveBeenCalled();
   });
 });
+
+describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', () => {
+  const body = {
+    contactType: 'representative',
+    email: 'new@lfx-partner.example',
+    firstName: 'New',
+    lastName: 'Person',
+  } as never;
+  const previous = contact({ uid: 'kc-old', role: 'Representative/Voting Contact', first_name: 'Old', last_name: 'Holder', email: 'old@lfx-partner.example' });
+
+  // Records the order of writes; the create is rejected while the old holder is still present, as member-service does.
+  function stubWrites(opts: { createFails?: boolean } = {}): string[] {
+    const writes: string[] = [];
+    let oldHolderPresent = true;
+    proxyRequestWithResponseMock.mockResolvedValue({ headers: { etag: '"1"' }, data: previous });
+    proxyRequestMock.mockImplementation(
+      async (_req: unknown, _service: string, _path: string, method: string, params: { type?: string }, data?: { email?: string }) => {
+        if (method === 'DELETE') {
+          writes.push('delete');
+          oldHolderPresent = false;
+          return undefined;
+        }
+        if (method === 'POST') {
+          writes.push(`create:${data?.email}`);
+          if (oldHolderPresent) throw new Error('Representative/Voting Contact is limited to 1 per membership');
+          if (opts.createFails && data?.email === 'new@lfx-partner.example') throw new Error('upstream unavailable');
+          return { uid: 'kc-created', role: 'Representative/Voting Contact', status: 'Active', email: data?.email };
+        }
+        return { resources: params?.type === 'project_membership' ? [membership()] : [] };
+      }
+    );
+    return writes;
+  }
+
+  beforeEach(() => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: unknown, page: (token?: string) => Promise<{ resources?: unknown[] }>) => {
+      const response = await page(undefined);
+      return response.resources ?? [];
+    });
+  });
+
+  it('removes the old holder before creating the new one so the role cap is not hit', async () => {
+    const writes = stubWrites();
+
+    const row = await new OrgLensKeyContactsService().replaceKeyContact(req, ORG, 'cncf', 'kc-old', body);
+
+    expect(writes).toEqual(['delete', 'create:new@lfx-partner.example']);
+    expect(row.people.map((p) => p.personId)).toEqual(['kc-created']);
+  });
+
+  it('puts the old holder back and rethrows the create error when the create fails', async () => {
+    const writes = stubWrites({ createFails: true });
+
+    await expect(new OrgLensKeyContactsService().replaceKeyContact(req, ORG, 'cncf', 'kc-old', body)).rejects.toThrow('upstream unavailable');
+
+    expect(writes).toEqual(['delete', 'create:new@lfx-partner.example', 'create:old@lfx-partner.example']);
+  });
+
+  it('asks the user to reload when the create fails and the old holder cannot be restored', async () => {
+    const writes = stubWrites({ createFails: true });
+    proxyRequestWithResponseMock.mockResolvedValue({ headers: { etag: '"1"' }, data: {} });
+
+    await expect(new OrgLensKeyContactsService().replaceKeyContact(req, ORG, 'cncf', 'kc-old', body)).rejects.toThrow(/reload to review/);
+
+    expect(writes).toEqual(['delete', 'create:new@lfx-partner.example']);
+  });
+});
