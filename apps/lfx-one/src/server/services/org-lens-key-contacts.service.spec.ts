@@ -444,6 +444,7 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
     await expect(replace()).resolves.toBeDefined();
 
     expect(writes).toEqual(['delete', NEW]);
+    expect(rosterDrops()).toBeGreaterThanOrEqual(1);
   });
 
   it('rethrows the DELETE error without creating when the old holder is still there', async () => {
