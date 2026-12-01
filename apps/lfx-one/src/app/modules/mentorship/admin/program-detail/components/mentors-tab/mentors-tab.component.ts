@@ -21,9 +21,14 @@ import {
   MENTORSHIP_ADMIN_MENTOR_ACTION_CONFIRM_MESSAGES,
   MENTORSHIP_ADMIN_MENTOR_ACTION_SUCCESS_MESSAGES,
   MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_CHANGED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_INVITE_BUTTON_LABEL,
   MENTORSHIP_ADMIN_MENTOR_INVITE_DIALOG_HEADER,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
   MENTORSHIP_ADMIN_MENTOR_STATUS_BADGE_CLASSES,
   MENTORSHIP_ADMIN_MENTOR_STATUS_LABELS,
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
@@ -34,17 +39,19 @@ import {
 import {
   FilterOption,
   MentorshipAdminMentorAction,
+  MentorshipAdminMentorInviteRequest,
   MentorshipAdminMentorStatus,
+  MentorshipAdminMentorStatusAction,
   MentorshipInviteMentorDialogData,
   MentorshipProgramMentor,
 } from '@lfx-one/shared/interfaces';
-import { formatIsoDateLabel, mentorshipPersonAvatarClass, mentorshipPersonInitials } from '@lfx-one/shared/utils';
+import { formatIsoDateLabel, mentorshipPersonAvatarClass, mentorshipPersonInitials, mentorshipUpstreamReasonMessage } from '@lfx-one/shared/utils';
 import { MentorshipPublicUrlPipe } from '@pipes/mentorship-public-url.pipe';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap, take, tap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
 
 import { InviteMentorDialogComponent } from '../invite-mentor-dialog/invite-mentor-dialog.component';
 
@@ -52,8 +59,9 @@ import { InviteMentorDialogComponent } from '../invite-mentor-dialog/invite-ment
  * Mentors tab — the program's mentors and their invitation status, one server page at a time. The toolbar pairs a
  * search and status filter (both go upstream) with an Invite mentor button, which opens the Invite a mentor dialog:
  * pick an LF user found by name, LF username or full email, or invite a full email no LF account uses by email. Rows expose
- * Approve / Decline / Revoke invite / Remove, gated by the mentor's status; each confirms, writes through the BFF, then
- * reloads the page and has the parent refresh the tab counts.
+ * Approve / Decline / Revoke invite / Remove / Invite again, gated by the mentor's status; each confirms, writes through
+ * the BFF, then reloads the page and has the parent refresh the tab counts. Invite again re-sends the invite, which sets
+ * the same row back to Invited and emails the mentor.
  */
 @Component({
   selector: 'lfx-mentorship-mentors-tab',
@@ -170,7 +178,13 @@ export class MentorsTabComponent {
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: action.key === 'remove' ? 'p-button-sm p-button-danger' : 'p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-      accept: () => this.writeMentorStatus(mentor.id, action),
+      accept: () => {
+        if (action.key === 'reinvite') {
+          this.reinviteMentor(mentor);
+        } else {
+          this.writeMentorStatus(mentor.id, action);
+        }
+      },
     });
   }
 
@@ -251,10 +265,12 @@ export class MentorsTabComponent {
       // Any mentor with a profile on a published program links, whatever the status.
       hasPublicPage: this.programPublished() && !!person.profileCreated,
       profileCreatedClass: person.profileCreated ? 'text-emerald-600' : 'text-red-600',
-      actions: MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS[person.status].map((action) => ({
-        ...action,
-        ...MENTORSHIP_ADMIN_MENTOR_ACTION_APPEARANCE[action.key],
-      })),
+      actions: MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS[person.status]
+        .filter((action) => action.key !== 'reinvite' || this.canReinvite(person))
+        .map((action) => ({
+          ...action,
+          ...MENTORSHIP_ADMIN_MENTOR_ACTION_APPEARANCE[action.key],
+        })),
     };
   }
 
@@ -263,14 +279,37 @@ export class MentorsTabComponent {
    * leave the change unknown and untoasted. A write that lands after the tab is gone still toasts and refreshes the
    * parent's counts, but skips the table reload.
    */
-  private writeMentorStatus(memberId: string, action: MentorshipAdminMentorAction): void {
+  private writeMentorStatus(memberId: string, action: MentorshipAdminMentorStatusAction): void {
+    this.runWrite(
+      () => this.mentorshipAdminService.updateProgramMentor(this.programId(), memberId, { status: action.status }),
+      action,
+      (err) => this.onWriteError(err, MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE)
+    );
+  }
+
+  /**
+   * Invites a declined or withdrawn mentor again through the invite endpoint: by LFID, or by email for an email
+   * invitation. Upstream reuses the mentor's row, sets it back to invited and emails the invitation.
+   */
+  private reinviteMentor(mentor: MentorshipProgramMentor): void {
+    const invitee = this.reinviteRequest(mentor);
+    const action = MENTORSHIP_ADMIN_MENTOR_ACTIONS_BY_STATUS[mentor.status].find((candidate) => candidate.key === 'reinvite');
+    if (!invitee || !action) return;
+    this.runWrite(
+      () => this.mentorshipAdminService.inviteProgramMentor(this.programId(), invitee),
+      action,
+      (err) => this.onReinviteError(err)
+    );
+  }
+
+  /** Runs one write at a time, never cancelled by the tab going away, as `writeMentorStatus` describes. */
+  private runWrite(write: () => Observable<void>, action: MentorshipAdminMentorAction, onError: (err: unknown) => void): void {
     if (this.writeInFlight()) {
       this.showToast('info', 'Please wait', MENTORSHIP_ADMIN_DECISION_IN_FLIGHT_MESSAGE, 3000);
       return;
     }
     this.writeInFlight.set(true);
-    this.mentorshipAdminService
-      .updateProgramMentor(this.programId(), memberId, { status: action.status })
+    write()
       .pipe(take(1))
       .subscribe({
         next: () => {
@@ -281,13 +320,24 @@ export class MentorsTabComponent {
         },
         error: (err: unknown) => {
           this.writeInFlight.set(false);
-          this.onWriteError(err);
+          onError(err);
         },
       });
   }
 
+  /** Upstream invites only to a published program, and needs the mentor's LFID, or the address of an email invitation. */
+  private canReinvite(mentor: MentorshipProgramMentor): boolean {
+    return this.programPublished() && !!this.reinviteRequest(mentor);
+  }
+
+  /** Sends the LFID, never an account's email: users edit their own email, so it may now name someone else. */
+  private reinviteRequest(mentor: MentorshipProgramMentor): MentorshipAdminMentorInviteRequest | null {
+    if (mentor.accountPending) return mentor.email ? { email: mentor.email } : null;
+    return mentor.lfid ? { lfid: mentor.lfid } : null;
+  }
+
   /** A 409 means the mentor moved on, so the page reloads; an impersonation 403 shows the server's text. */
-  private onWriteError(err: unknown): void {
+  private onWriteError(err: unknown, fallback: string): void {
     const status = err instanceof HttpErrorResponse ? err.status : 0;
     if (status === 409) {
       this.reloadPage();
@@ -295,10 +345,33 @@ export class MentorsTabComponent {
       return;
     }
     if (status === 403 && (err as HttpErrorResponse).error?.code === MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE) {
-      this.showToast('error', 'Error', serverAuthoredMessage(err, MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE), 5000);
+      this.showToast('error', 'Error', serverAuthoredMessage(err, fallback), 5000);
       return;
     }
-    this.showToast('error', 'Error', MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE, 5000);
+    this.showToast('error', 'Error', fallback, 5000);
+  }
+
+  /**
+   * As in the Invite a mentor dialog: a 400 is an unpublished program, a 422 an invite upstream refuses (a reason in
+   * `MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS`, else no LF account) and a 503 the account lookup being down. A 409
+   * (the mentor asked to join or was approved meanwhile) and the rest go as for a status change.
+   */
+  private onReinviteError(err: unknown): void {
+    const status = err instanceof HttpErrorResponse ? err.status : 0;
+    if (status === 400) {
+      this.showToast('error', 'Error', MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE, 5000);
+      return;
+    }
+    if (status === 422) {
+      const reason = mentorshipUpstreamReasonMessage(MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS, serverAuthoredMessage(err, ''));
+      this.showToast('error', 'Error', reason ?? MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE, 5000);
+      return;
+    }
+    if (status === 503) {
+      this.showToast('error', 'Error', MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE, 5000);
+      return;
+    }
+    this.onWriteError(err, MENTORSHIP_ADMIN_MENTOR_INVITE_FAILED_MESSAGE);
   }
 
   private reloadPage(): void {

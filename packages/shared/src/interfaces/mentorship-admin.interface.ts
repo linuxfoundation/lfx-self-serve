@@ -145,12 +145,21 @@ export interface MentorshipAdminMentorInviteRequest {
   email?: string;
 }
 
-/** One action on a Mentors tab row: `key` names its copy, `status` is what it sets. */
-export interface MentorshipAdminMentorAction {
+/** A Mentors tab row action that moves the mentor to a status: `key` names its copy, `status` is what it sets. */
+export interface MentorshipAdminMentorStatusAction {
   key: 'accept' | 'decline' | 'revoke' | 'remove';
   label: string;
   status: MentorshipAdminMentorUpdateStatus;
 }
+
+/** The Mentors tab row action that invites a declined or withdrawn mentor again, through the invite endpoint. */
+export interface MentorshipAdminMentorReinviteAction {
+  key: 'reinvite';
+  label: string;
+}
+
+/** One action on a Mentors tab row. */
+export type MentorshipAdminMentorAction = MentorshipAdminMentorStatusAction | MentorshipAdminMentorReinviteAction;
 
 /** Mentor row on the Mentors tab. */
 export interface MentorshipProgramMentor extends MentorshipProgramPersonBase {
