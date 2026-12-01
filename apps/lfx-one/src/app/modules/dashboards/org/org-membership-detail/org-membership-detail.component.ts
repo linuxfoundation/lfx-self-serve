@@ -89,7 +89,7 @@ export class OrgMembershipDetailComponent {
   protected readonly tabs = [
     { id: 'key-contacts' as const, label: 'Key Contacts', icon: 'fa-light fa-address-card' },
     { id: 'board' as const, label: 'Board & Committee', icon: 'fa-light fa-users-rectangle' },
-    { id: 'docs' as const, label: 'Documentation', icon: 'fa-light fa-file-lines' },
+    { id: 'docs' as const, label: 'Membership Agreements', icon: 'fa-light fa-file-lines' },
     // INFO: Future Epic implementation — the Governance tab is hidden until governance
     // roles/seats are built. Restore the entry below to re-enable it.
     // { id: 'governance' as const, label: 'Governance', icon: 'fa-light fa-layer-group' },
