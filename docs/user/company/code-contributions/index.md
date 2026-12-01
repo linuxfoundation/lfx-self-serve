@@ -1,10 +1,10 @@
 ---
 title: Code Contributions
-description: How to read the Code Contributions page for the selected company — its repositories and commits, what All code contributions, All commits and Only main branch commits count, how to filter it, and how the time range carries to People.
+description: How to read the Code Contributions page for the selected company — its repositories and commits, what All code contributions, All commits and Only main branch commits count, how to filter it, how the time range carries to People, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope]
-last_updated: 2026-11-06
+tags: [company, org, org-lens, code-contributions, contributions, commits, repositories, time-range, team-members, company-scope, roll-up, company-family]
+last_updated: 2026-11-30
 intercom_collection: Company
 ---
 
@@ -103,9 +103,33 @@ Yes. The time range you pick on Code Contributions carries to **People** when yo
 
 See [People](../people/) for that page.
 
+## What does the Code Contributions page show for a company family?
+
+For a company family, the Code Contributions page combines the code contributions of every company in that family that you have access to. You pick a family in the company selector, where it is listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**). The line under the page heading then reads **Commits, contributors, and collaborators across your companies' projects.** The cards, both tabs and the sentence under the cards follow the time range, the filters, **Company scope** and the **Company** filter.
+
+For a company family, both tabs list each company's rows separately:
+
+- The **Repositories** tab has one row per repository and company, with a **Company** column after **Repository**. A repository that two of the family's companies contributed to has a row for each company, with that company's own code count and dates.
+- The **Commits** tab has one row per commit and company, with a **Company** column after **Committer**. A commit credited to two of the family's companies has a row for each company.
+- Select **Company** on either tab to sort by company name. The **Company** column is shown only for a company family.
+- Selecting a committer's name opens their details for that row's company.
+
+For a company family, commits, repositories and **Company scope** count across the companies like this:
+
+- When you count commits (**All commits** or **Only main branch commits**), a commit credited to more than one of the family's companies counts once in the **Commits** card. While the **Company** filter is on **All Companies**, the sentence under the cards ends **A commit credited to more than one company is counted once in the totals. Repositories and projects count for each company.**
+- Under **All code contributions**, the **Code contributions** card adds up each company's activities.
+- The **Repositories** and **Projects with Activity** cards add up each company's count, so a repository or project that two of the family's companies contributed to counts twice.
+- **Company scope** applies to each company. **Insights company**, the default, counts only each company's LFX Insights page, in the repositories LFX Insights counts, and a company with no LFX Insights page counts all its related companies instead. **All related companies** counts every company linked to each company account (subsidiaries, acquisitions and duplicate records), in every repository.
+- Under **Insights company**, the sentence under the cards names each company in the family that has no LFX Insights page, such as **Acme has no LFX Insights page, so it counts all its related companies.** It names up to three companies. When there are more, it says **Companies with no LFX Insights page count all their related companies.**
+- When none of the family's companies has an LFX Insights page with code activity in the past two years, **Company scope** stays on **All related companies**, and its info icon says **None of these companies has an LFX Insights page with code activity in the past two years; counts include every related company.**
+
+A **Company** filter, next to the search, narrows the cards, both tabs and the sentence under the cards to one company of the family. It starts on **All Companies**. It is kept in the page address (`?company=`), and **Clear filters** resets it with the other filters. A company that is not in the family is removed from the address, and the page shows every company.
+
+If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
+
 ## Why is Code Contributions empty, or why did it fail to load?
 
-When the filters match nothing, the table says so. When the page fails to load, it says **Failed to load code contributions** and **Please try again.** Select **Retry**. An empty table is not the same as a failed load.
+When the filters match nothing, the table says so. When the page fails to load, it says **Failed to load code contributions** and **Please try again.**, and the cards are replaced by **These figures couldn't be loaded.** Select **Retry**. An empty table is not the same as a failed load.
 
 | What you see                                     | What it means                            | What to do                                                        |
 | ------------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------- |

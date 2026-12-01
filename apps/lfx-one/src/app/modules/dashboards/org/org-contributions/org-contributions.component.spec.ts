@@ -1151,8 +1151,8 @@ describe('OrgContributionsComponent family roll-up (#6368)', () => {
       organizationsWithoutInsightsOrg: [BETA],
     };
 
-    it('stays behind the roll-up-unavailable state: Code Contributions is not a roll-up page yet', () => {
-      expect(ORG_LENS_ROLL_UP_PAGES['contributions']).toBeUndefined();
+    it('is a roll-up page, so a family roll-up renders it instead of the roll-up-unavailable state', () => {
+      expect(ORG_LENS_ROLL_UP_PAGES['contributions']).toBe(true);
     });
 
     it("describes the family's figures and offers a Company filter of the roll-up's companies", async () => {
