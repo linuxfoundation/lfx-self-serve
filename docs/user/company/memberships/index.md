@@ -4,7 +4,7 @@ description: How to read the Memberships list for the selected company, open a f
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, memberships, membership, key-contacts, board, committee, agreements]
-last_updated: 2026-11-06
+last_updated: 2026-12-01
 intercom_collection: Company
 ---
 
@@ -122,13 +122,13 @@ A membership detail page is one foundation membership for the selected company. 
 
 **Back to Memberships** returns to the list. The heading is the foundation name. The line under it is the membership tier, the status **Active** or **Expired**, and **Member since** followed by the month and year.
 
-The page has three tabs. The address ends in `#key-contacts` for **Key Contacts**, `#board` or `#board-committee` for **Board & Committee**, or `#docs` or `#documentation` for **Documentation**, and every other ending opens **Key Contacts**.
+The page has three tabs. The address ends in `#key-contacts` for **Key Contacts**, `#board` or `#board-committee` for **Board & Committee**, or `#docs` or `#documentation` for **Membership Agreements**, and every other ending opens **Key Contacts**.
 
-| Tab                   | What it shows                                        |
-| --------------------- | ---------------------------------------------------- |
-| **Key Contacts**      | The people named on this membership, by contact type |
-| **Board & Committee** | Board seats and committee seats, and who holds them  |
-| **Documentation**     | Membership agreements for this foundation            |
+| Tab                       | What it shows                                                            |
+| ------------------------- | ------------------------------------------------------------------------ |
+| **Key Contacts**          | The people named on this membership, by contact type                     |
+| **Board & Committee**     | Board seats and committee seats, and who holds them                      |
+| **Membership Agreements** | The current membership agreement and past agreements for this foundation |
 
 When the membership cannot be loaded, the page says **Failed to load membership detail** and **Please try again.** Select **Retry**. When the foundation is not a membership of this company, the page says **Membership not found** and **We couldn't find that membership for your company.** Select **Back to Memberships**.
 
@@ -207,15 +207,17 @@ An email that is not valid shows **Enter a valid email address**. A person who a
 
 A seat you cannot change has no pencil. It has **Why can't I edit?** That dialog is titled **Why can't I edit this member?** and shows the reason for that seat. When the seat has no reason, it says **This seat is controlled by the foundation and cannot be edited from your company's view.** Select **Got it** to close it.
 
-## What does the Documentation tab show?
+## What does the Membership Agreements tab show?
 
-The **Documentation** tab lists membership agreements for this foundation. The heading is **Membership Agreements**.
+The **Membership Agreements** tab shows the agreement currently in force for this foundation, with past agreements tucked away below it.
 
-1. Select **Documentation**.
-2. Select **View** on an agreement to open it in a new tab. A **View** that cannot open the file is gray, and its hover text is **Document not available**.
-3. Select the download button at the right of the heading to download every agreement as a CSV file. Its hover text is **Download all as CSV**. When there are no agreements, the button is unavailable and its hover text is **No agreements to download**.
+1. Select **Membership Agreements**.
+2. The agreement marked **Current** is shown first, with the line **Auto-renews annually** and, when a date is on file, **Originally signed** followed by the month and year of the oldest agreement.
+3. Select **View** to open the agreement in a new tab. A **View** that cannot open the file is gray, and its hover text is **Document not available**.
+4. To see earlier agreements, select **Past agreements** followed by the number in brackets. Each past agreement shows its name, a date, and **View**. Select **Hide past agreements** to collapse the list.
+5. Select the download button beside **View** to download every agreement, current and past, as a CSV file. Its hover text is **Download all agreements as CSV**. When there are no agreements, the button is unavailable and its hover text is **No agreements to download**.
 
-Each agreement shows its name, **Signed** followed by the date, the file format, and the size in KB when a size is available. The agreement in force is marked **Current**.
+When no agreement is marked **Current**, the tab says **No current membership agreement.** and any earlier agreements stay under **Past agreements**.
 
 When there are no agreements, the tab says **No membership agreements found.** When the documents fail to load, it says **Failed to load documents** and **Please try again.** Select **Retry**.
 
@@ -229,7 +231,7 @@ A failed load keeps you on the same tab and tells you to retry. It is not the sa
 | **Failed to load expired memberships**                             | Select **Retry** on **Expired**                    |
 | **Failed to load discover opportunities**                          | Select **Retry** on **Discover**                   |
 | **Failed to load membership detail**                               | Select **Retry** on the detail page                |
-| **Failed to load documents**                                       | Select **Retry** on **Documentation**              |
+| **Failed to load documents**                                       | Select **Retry** on **Membership Agreements**      |
 | **Couldn't load Board Seats** or **Couldn't load Committee Seats** | Select **Retry** in that section                   |
 | **Failed to load projects.**                                       | Select **Retry** in the **Company Projects** panel |
 
