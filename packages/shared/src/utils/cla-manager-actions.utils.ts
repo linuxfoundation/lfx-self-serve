@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// Visibility gates for the My CLAs manager kebab items (Contact modal + Manage in Company lens).
+// Visibility gates for the My CLAs manager kebab items.
 // Framework-free so the branching is unit-testable without an Angular harness. The menu
 // factories map these to PrimeNG MenuItems; they do not re-derive the rules.
 
@@ -37,12 +37,6 @@ export function canManageCclaInCompanyLens(agreement: MyClaAgreement): boolean {
   return agreement.kind === 'ECLA' && agreement.status !== 'revoked' && agreement.claManager === true && Boolean(agreement.claGroupId?.trim());
 }
 
-/**
- * Where a CLA manager manages this CCLA: the CLA group's page under the employer in the Company lens,
- * `/company/{companySfid}/easycla/{claGroupId}`. Without an account-shaped company id or a CLA group id
- * it is the lens EasyCLA home, which resolves to the selected company, rather than an address naming
- * the wrong company or none.
- */
 export function companyLensClaPath(agreement: Pick<MyClaAgreement, 'companySfid' | 'claGroupId'>): string {
   const company = agreement.companySfid?.trim();
   const claGroupId = agreement.claGroupId?.trim();

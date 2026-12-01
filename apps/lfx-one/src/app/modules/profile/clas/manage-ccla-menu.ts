@@ -6,7 +6,7 @@ import { canManageCclaInCompanyLens, companyLensClaPath } from '@lfx-one/shared/
 import { MenuItem } from 'primeng/api';
 
 /**
- * Kebab item for Manage in Company lens (#1575, #5521).
+ * Kebab item for Manage in Company lens (#1575).
  *
  * Returns `[]` when the caller is not a CLA manager, the row is ICLA/Revoked, or the CLA
  * group id is missing — safe to spread onto every row. Does not edit the Contact CLA Manager factory.

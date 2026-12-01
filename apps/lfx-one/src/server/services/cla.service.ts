@@ -360,7 +360,6 @@ function asSignedVia(via: string | undefined): ClaSignedVia | undefined {
   return via !== undefined && KNOWN_CLA_SIGNED_VIA.has(via) ? (via as ClaSignedVia) : undefined;
 }
 
-/** The wire `companySFID`, trimmed, or undefined unless it is a Salesforce account id: it becomes a Company lens path segment. */
 function asCompanySfid(sfid: string | undefined): string | undefined {
   const trimmed = sfid?.trim();
   return trimmed && isOrgAccountIdSegment(trimmed) ? trimmed : undefined;
