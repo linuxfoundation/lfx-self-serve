@@ -2038,13 +2038,12 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
+        const filtered = filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), isEducation);
         yield {
           type: 'keywords',
-          // A conversions brief keeps its High-intent keywords only (#6447), unless too few would remain.
-          data: keywordsForCampaignGoal(
-            filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), body.programType === 'education'),
-            body.campaignGoal
-          ),
+          // An event conversions brief keeps its High-intent keywords only (#6447), unless too few would remain.
+          // Education is exempt: its prompt asks for topic and training terms, which the event intent scale would drop.
+          data: isEducation ? filtered : keywordsForCampaignGoal(filtered, body.campaignGoal),
         };
       } catch (error) {
         logger.warning(req, 'campaign_brief_keywords', 'Keyword generation failed', { err: error });
@@ -2240,13 +2239,13 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
+        const isEducation = body.programType === 'education';
+        const filtered = filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), isEducation);
         yield {
           type: 'keywords',
-          // The same goal rule as the generate path (#6447), so a refine cannot bring Medium intent back.
-          data: keywordsForCampaignGoal(
-            filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), body.programType === 'education'),
-            body.campaignGoal
-          ),
+          // The same goal rule as the generate path (#6447), education exempt there too, so a refine cannot bring
+          // Medium intent back to an event brief.
+          data: isEducation ? filtered : keywordsForCampaignGoal(filtered, body.campaignGoal),
         };
       } catch (error) {
         if (signal.aborted) return;
@@ -3495,7 +3494,9 @@ Return a JSON array where each object has EXACTLY these keys:
 - "notes": any flag (e.g. "added per user feedback")
 
 Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${
-    body.campaignGoal === 'conversions' ? '\nThis is a CONVERSIONS campaign: return only "High" intent keywords. No "Medium" or "Low" keywords.' : ''
+    body.campaignGoal === 'conversions' && !isEducation
+      ? '\nThis is a CONVERSIONS campaign: return only "High" intent keywords. No "Medium" or "Low" keywords.'
+      : ''
   }${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
 }
 

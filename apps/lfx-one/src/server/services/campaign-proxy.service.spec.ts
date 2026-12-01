@@ -3123,6 +3123,45 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(high.map((k) => k.term));
     });
 
+    it('leaves an education brief on its default conversions goal with every keyword, on generate and refine (#6447)', async () => {
+      const mixed = [
+        { term: 'cka certification', match_type: 'Exact', intent_level: 'High', notes: '' },
+        { term: 'kubernetes training', match_type: 'Phrase', intent_level: 'Medium', notes: '' },
+      ];
+      const service = stub(
+        {
+          name: 'CKA',
+          keywords: [
+            ...Array(5)
+              .fill(mixed[0])
+              .map((k, i) => ({ ...k, term: `${k.term} ${i}` })),
+            mixed[1],
+          ],
+        },
+        {}
+      );
+      const terms = (events: { type: string; data: unknown }[]) => (events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term);
+
+      const generated = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education', campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const refined = await drain(
+        service.streamRefinedBrief(
+          req,
+          { currentCopy: {}, currentKeywords: [], feedback: 'more', platforms: ['google-ads'], programType: 'education', campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(terms(generated)).toContain('kubernetes training');
+      expect(terms(refined)).toContain('kubernetes training');
+      expect(userPrompts.find((p) => p.startsWith('Regenerate keywords'))).not.toContain('This is a CONVERSIONS campaign');
+    });
+
     it('leaves an education refine prompt and its keywords without the event rule and filter', async () => {
       const service = stub({ keywords: [{ term: 'CKA alternative certification', match_type: 'Phrase' }] }, {});
 
