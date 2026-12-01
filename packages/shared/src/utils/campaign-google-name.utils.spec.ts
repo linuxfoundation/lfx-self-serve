@@ -29,6 +29,11 @@ describe('googleCampaignConventionName', () => {
     expect(googleCampaignConventionName({ eventName: '  ', countryCode: 'ES', channel: 'search' })).toBe('');
     expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: undefined, channel: 'search' })).toContain('| Global |');
   });
+
+  it('reads a value that is not a string as missing instead of throwing', () => {
+    expect(googleCampaignConventionName({ eventName: ['x'], countryCode: 'ES', channel: 'search' })).toBe('');
+    expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: 123, channel: 'search' })).toContain('| Global |');
+  });
 });
 
 describe('campaignNameRegion', () => {
@@ -44,11 +49,11 @@ describe('campaignNameRegion', () => {
 
 describe('campaignNameFoundation', () => {
   it.each([
-    ['KubeCon + CloudNativeCon India 2026', '', 'CNCF'],
-    ['ArgoCon', 'CNCF', 'CNCF'],
-    ['Open Source Summit Europe', 'Linux Foundation', 'LF Events'],
-    ['Kubeconish Meetup', '', 'LF Events'],
-  ])('%s (%s) is %s', (event, project, foundation) => {
-    expect(campaignNameFoundation(event, project)).toBe(foundation);
+    ['KubeCon + CloudNativeCon India 2026', 'CNCF'],
+    ['CNCF ArgoCon', 'CNCF'],
+    ['Open Source Summit Europe', 'LF Events'],
+    ['Kubeconish Meetup', 'LF Events'],
+  ])('%s is %s', (event, foundation) => {
+    expect(campaignNameFoundation(event)).toBe(foundation);
   });
 });

@@ -12222,12 +12222,7 @@ export class ImplementationTabComponent implements OnInit {
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
-        googleCampaignConventionName({
-          eventName: form.eventName,
-          countryCode: form.countryCode,
-          channel,
-          project: this.briefData()?.eventDetails?.themes?.[0],
-        })
+        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel })
       );
     });
   }

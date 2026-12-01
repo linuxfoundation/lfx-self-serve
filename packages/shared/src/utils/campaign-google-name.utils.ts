@@ -4,17 +4,23 @@
 import { CAMPAIGN_NAME_REGION_BY_COUNTRY, GOOGLE_CAMPAIGN_NAME_TOKENS } from '../constants/campaign.constants';
 import { GoogleCampaignChannel } from '../interfaces/campaign.interface';
 
+/** A request body is untrusted, so anything but a string reads as empty rather than throwing. */
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 /** The region segment for an event's country (#6508): `EMEA` for `ES`, `Global` for one not listed. */
-export function campaignNameRegion(countryCode: string | undefined): string {
-  return CAMPAIGN_NAME_REGION_BY_COUNTRY[(countryCode ?? '').trim().toUpperCase()] ?? 'Global';
+export function campaignNameRegion(countryCode: unknown): string {
+  return CAMPAIGN_NAME_REGION_BY_COUNTRY[text(countryCode).trim().toUpperCase()] ?? 'Global';
 }
 
 /**
- * The foundation segment (#6508): `CNCF` for a KubeCon or CloudNativeCon event, or one whose project
- * is CNCF, and `LF Events` for every other event, such as Open Source Summit.
+ * The foundation segment (#6508): `CNCF` for a KubeCon, CloudNativeCon or CNCF event, and `LF Events`
+ * for every other event, such as Open Source Summit. Read from the event name alone, the one input the
+ * preview and the create request share, so the two cannot name different foundations.
  */
-export function campaignNameFoundation(eventName: string | undefined, project?: string): string {
-  return /\b(kubecon|cloudnativecon|cncf)\b/i.test(`${eventName ?? ''} ${project ?? ''}`) ? 'CNCF' : 'LF Events';
+export function campaignNameFoundation(eventName: unknown): string {
+  return /\b(kubecon|cloudnativecon|cncf)\b/i.test(text(eventName)) ? 'CNCF' : 'LF Events';
 }
 
 /**
@@ -24,16 +30,11 @@ export function campaignNameFoundation(eventName: string | undefined, project?: 
  * and `BoFU`, every other type `Intent` and `MoFU`. A `|` in the event name becomes `-`, so it cannot
  * add a segment. campaign-service adds a short brief id to keep the name unique in the account
  * (linuxfoundation/lfx-v2-campaign-service#697). With no event name there is no name to give, so it
- * is `''`, and campaign-service keeps its own; a missing country is `Global`. Neither throws, since a
- * request body is untrusted.
+ * is `''`, and campaign-service keeps its own; a missing country is `Global`. A value that is not a
+ * string counts as missing, since a request body is untrusted.
  */
-export function googleCampaignConventionName(input: {
-  eventName: string | undefined;
-  countryCode: string | undefined;
-  channel: GoogleCampaignChannel;
-  project?: string;
-}): string {
-  const eventName = (input.eventName ?? '').replace(/\|/g, '-').trim();
+export function googleCampaignConventionName(input: { eventName: unknown; countryCode: unknown; channel: GoogleCampaignChannel }): string {
+  const eventName = text(input.eventName).replace(/\|/g, '-').trim();
   if (eventName === '') return '';
   const search = input.channel === 'search';
   return [
@@ -43,7 +44,7 @@ export function googleCampaignConventionName(input: {
     'Conversions',
     search ? 'Prospecting' : 'Intent',
     GOOGLE_CAMPAIGN_NAME_TOKENS[input.channel],
-    campaignNameFoundation(input.eventName, input.project),
+    campaignNameFoundation(eventName),
     search ? 'BoFU' : 'MoFU',
   ].join(' | ');
 }

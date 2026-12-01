@@ -8493,6 +8493,8 @@ export class CampaignController {
       // too, but naming it keeps the two branches of this function symmetrical and makes
       // a future default change unable to repoint this one silently.
       channel: 'search',
+      // The convention campaign name (#6508), as on every other channel above.
+      ...this.googleCampaignName(body, 'search'),
       ...this.googleFlightWindow(body),
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
@@ -8634,18 +8636,18 @@ export class CampaignController {
     return googleExcludedPlacementsRefusal(raw);
   }
 
+  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
+  private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
+    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel });
+    return campaignName === '' ? {} : { campaignName };
+  }
+
   /**
    * `excludedPlacements` as dispatched (#462), spread-ready, on Display alone: strings only, each
    * trimmed as Go trims it. Blanks are KEPT so they are refused by name, and repeats are kept for
    * upstream to fold. `{}` when empty, so a create without the list is byte-identical to one made
    * before it existed.
    */
-  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
-  private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
-    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel, project: body.project });
-    return campaignName === '' ? {} : { campaignName };
-  }
-
   private googleExcludedPlacements(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { excludedPlacements?: string[] } {
     if (!(GOOGLE_CHANNELS_WITH_PLACEMENT_EXCLUSIONS as readonly string[]).includes(channel)) return {};
     const raw: unknown = body?.excludedPlacements;
