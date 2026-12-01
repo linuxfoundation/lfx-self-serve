@@ -21,8 +21,8 @@ import { finalize, map, Observable, shareReplay } from 'rxjs';
  *
  * One lookup, kicked off post-hydration in `afterNextRender` (LFXV2-2857): `ProjectService.getWriterSummary()`
  * calls `GET /api/projects/writer-summary`, which returns the complete answer — direct, inherited
- * (one level below a direct grant) and global-team grants — in a small, bounded number of
- * permission checks, sharing concurrent lookups and caching the answer per user on the server for
+ * (one level below a direct grant) and global-team grants — in one ROOT check, one check per direct
+ * grant (early exit) and a capped number of inherited checks, sharing concurrent lookups and caching the answer per user on the server for
  * `WRITER_SUMMARY_CACHE_TTL_MS` (#6419). There is no client-side sweep of every visible project.
  *
  * Both signals start `false` and only ever OR-merge to `true` — never back — so a retry after a

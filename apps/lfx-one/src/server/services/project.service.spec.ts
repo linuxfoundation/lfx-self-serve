@@ -255,6 +255,7 @@ import {
   PROJECT_SETTINGS_NOT_FOUND_CODE,
   WRITER_SUMMARY_CACHE_TTL_MS,
   WRITER_SUMMARY_MAX_CHILD_CHECKS,
+  WRITER_SUMMARY_MAX_EXPANSION_PARENTS,
 } from '@lfx-one/shared/constants';
 
 import { ResourceNotFoundError } from '../errors';
@@ -525,6 +526,30 @@ describe('ProjectService — create picker methods', () => {
       expect(childBatch).toHaveLength(WRITER_SUMMARY_MAX_CHILD_CHECKS);
       // Only children of the missing kind are checked; the sub-foundation is skipped.
       expect(childBatch.map((r) => r.id)).not.toContain('sub-fdn');
+    });
+
+    it('reads children of at most the expansion-parent cap of writer-held direct grants', async () => {
+      const parents = Array.from({ length: WRITER_SUMMARY_MAX_EXPANSION_PARENTS + 2 }, (_, i) => foundation(`fdn-${i}`));
+      serveQueries(parents);
+      grantWriter(parents.map((p) => p.uid as string));
+
+      const result = await service.getCompleteWriterSummary(userReq('many-fdn-writer'));
+
+      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(childReads()).toHaveLength(WRITER_SUMMARY_MAX_EXPANSION_PARENTS);
+      expect(childReads().map((params) => params['parent'])).not.toContain(`project:fdn-${WRITER_SUMMARY_MAX_EXPANSION_PARENTS}`);
+    });
+
+    it('does not look below one level: a project reachable only through a sub-foundation is not found (accepted limit)', async () => {
+      serveQueries([foundation('fdn')], { fdn: [foundation('sub-fdn')], 'sub-fdn': [nonFoundation('grandchild')] });
+      grantWriter(['fdn', 'sub-fdn', 'grandchild']);
+
+      const result = await service.getCompleteWriterSummary(userReq('deep-writer'));
+
+      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(childReads()).toEqual([expect.objectContaining({ parent: 'project:fdn' })]);
+      // No child of the missing kind at one level, so no inherited check is issued.
+      expect(checksIssued()).toBe(2);
     });
 
     it('stops checking direct grants once both booleans are known', async () => {

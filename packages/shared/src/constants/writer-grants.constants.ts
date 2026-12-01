@@ -8,7 +8,8 @@
  * resubscribes through a fresh timeout window instead of sharing this one. Without this bound, a
  * hung request never settles, so `WriterGrantsService.summaryResolved` would stay `false` for the
  * session; with it, a timeout fails closed to `lookupFailed` and the menu offers a retry. Generous
- * relative to the endpoint's typical latency (a cache hit, or a small bounded set of checks).
+ * relative to the endpoint's typical latency (a cache hit, or a ROOT check plus the caller's direct
+ * grants and a capped number of inherited checks).
  */
 export const WRITER_SUMMARY_TIMEOUT_MS = 10000;
 

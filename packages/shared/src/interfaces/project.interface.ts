@@ -373,7 +373,8 @@ export interface PendingSurveyRow {
  *
  * `GET /api/projects/writer-summary` returns the complete answer for `WriterGrantsService`
  * (#6419): `ProjectService.getCompleteWriterSummary` covers direct, inherited (one level below a
- * direct grant) and global-team grants in a bounded number of checks, cached per user on the
+ * direct grant) and global-team grants in one ROOT check, one check per direct grant (early exit)
+ * and a capped number of inherited checks, cached per user on the
  * server. There is no client-side sweep. The gw-embed middleware still uses the direct-only
  * `ProjectService.getWriterSummary` (LFXV2-2857), which reduces `getDirectGrantProjects`.
  */

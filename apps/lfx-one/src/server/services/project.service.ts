@@ -647,9 +647,11 @@ export class ProjectService {
 
   /**
    * The caller's complete writer summary for `GET /api/projects/writer-summary` (#6419) — direct,
-   * inherited (one level below a direct grant) and global-team `writer_guard` grants — resolved in a
-   * small, bounded number of permission checks by {@link resolveCompleteWriterSummary}, instead of
-   * access-checking every visible project. Cached per user for `WRITER_SUMMARY_CACHE_TTL_MS`, with
+   * inherited (one level below a direct grant) and global-team `writer_guard` grants — resolved by
+   * {@link resolveCompleteWriterSummary} in one ROOT check, one check per direct grant (early exit;
+   * bounded by the caller's own direct-grant count, not by anything this method enforces) and at most
+   * `WRITER_SUMMARY_MAX_CHILD_CHECKS` inherited checks, instead of access-checking every visible
+   * project. Inherited grants deeper than one level are not found (see the resolver). Cached per user for `WRITER_SUMMARY_CACHE_TTL_MS`, with
    * concurrent callers sharing one lookup. A failed lookup rejects and is not cached; a lookup whose
    * inherited-grant step failed returns the direct-grant answer without caching it. With no stable
    * identifier on the request, the lookup runs uncached.
@@ -8524,14 +8526,22 @@ export class ProjectService {
    * 1. **ROOT probe** — one strict `writer_guard` check on the tenant ROOT project. Global-team
    *    writers and ROOT-cascading writers hold `writer_guard` on every eligible foundation and
    *    project, so `true` answers both booleans. A failure, or an unresolvable ROOT uid, skips it.
-   * 2. **Direct grants** — the caller's direct-tuple rows, checked for `writer_guard` in chunks of
-   *    `ACCESS_CHECK_BATCH_SIZE` with early exit. `writer_guard` itself includes inheritance, so
-   *    each check is complete for that project. A failure here rejects the lookup.
+   * 2. **Direct grants** — the caller's direct-tuple rows, checked for `writer_guard` in sequential
+   *    chunks of `ACCESS_CHECK_BATCH_SIZE` with early exit. Not capped: one check per direct row until
+   *    both booleans are known, so this step is bounded only by the caller's own direct-grant count.
+   *    `writer_guard` itself includes inheritance, so each check is complete for that project. A
+   *    failure here rejects the lookup.
    * 3. **One-level expansion** — for the still-missing boolean only: one page of children of up to
    *    `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` writer-held direct rows, keeping children of the
    *    missing kind and checking at most `WRITER_SUMMARY_MAX_CHILD_CHECKS` of them in one strict
    *    batch. The check, not the parent grant, decides (`global_writer` does not cascade). A failure
    *    here returns the direct-grant answer, marked not cacheable.
+   *
+   * Accepted limit (#6419): inherited access is found only one level below a writer-held direct grant,
+   * among the first `WRITER_SUMMARY_CHILD_PAGE_SIZE` children of the first
+   * `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` such grants. A grant reachable only deeper (for example
+   * foundation → sub-foundation → project with no direct project child) or past those caps is not
+   * found, and that answer is cached like any other.
    */
   private async resolveCompleteWriterSummary(req: Request, cache: 'miss' | 'uncached'): Promise<{ summary: WriterSummary; cacheable: boolean }> {
     const stats = { root_writer: false, direct_grant_count: 0, checks_issued: 0, expanded_parents: 0 };
