@@ -88,7 +88,7 @@ export class MeetingHomeRowComponent {
 
   protected readonly titleTruncated = signal(false);
   protected readonly projectTruncated = signal(false);
-  /** A Past row of a date that ended but is still in its join buffer: it keeps the upcoming row's RSVP, Join and menu. */
+  /** A Past row of a date that ended but is still in its join buffer: it keeps the upcoming row's Join and menu, but takes no RSVP. */
   protected readonly live: Signal<boolean> = computed(() => this.view() === 'past' && this.row().inJoinBuffer === true);
   protected readonly rowView: Signal<MeetingDashboardView> = computed(() => (this.live() ? 'upcoming' : this.view()));
   protected readonly past: Signal<boolean> = computed(() => this.rowView() === 'past');
