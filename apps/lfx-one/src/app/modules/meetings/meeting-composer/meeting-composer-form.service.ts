@@ -200,8 +200,8 @@ export class MeetingComposerFormService {
    * the start of the request (PCC-1672/PCC-1676), so a second edit landing first means this one is stale.
    * @description A host renders this as a dismissible prompt offering Reload, not a toast -- the form stays
    * on screen exactly as the organizer left it (LFXV2-3393: "don't drop the user's input silently") until
-   * they choose to reload, which {@link reloadAfterConflict} does via a full page reload rather than a
-   * partial re-fetch, so it goes through the same load path every other open of this composer does.
+   * they choose to reload, which {@link reloadAfterConflict} does by reopening the composer through the
+   * normal `initialize()` path with fresh data, not a page reload -- see that method's own doc comment.
    */
   public readonly saveConflict = signal<boolean>(false);
 
@@ -784,6 +784,9 @@ export class MeetingComposerFormService {
    * `initialize()` again, which re-fetches the meeting and resets the form (participants, committees, parsed
    * recurrence, attachments, and `saveConflict` itself, all included) -- the copy only exists to give the
    * signal a new reference to notice, since the context's own field values haven't changed.
+   * "Re-fetches" depends on `MeetingService.updateMeeting`/`updateOccurrence` evicting the meeting detail
+   * cache on the failed write that set `saveConflict` in the first place -- without that, this reopen would
+   * hit the cache within its short TTL and rebuild the form from the same pre-conflict payload.
    * A no-op if the composer isn't open or a save is in flight: reinitializing mid-save would reset the very
    * state `submit()`'s in-flight attachment/registrant writes are reading, same reasoning as disabling Save.
    */
