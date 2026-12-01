@@ -103,14 +103,16 @@
               } @else {
                 <div class="flex items-center gap-3">
                   <span class="text-sm text-gray-600" data-testid="membership-detail-docs-no-current">No current membership agreement.</span>
-                  <button
-                    type="button"
-                    class="inline-flex h-11 w-11 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
-                    aria-label="Download all agreements as CSV"
-                    data-testid="membership-detail-docs-download-all"
-                    (click)="onDownloadAll()">
-                    <i class="fa-light fa-download"></i>
-                  </button>
+                  <span class="inline-flex" pTooltip="Download all agreements as CSV" tooltipPosition="top">
+                    <button
+                      type="button"
+                      class="inline-flex h-11 w-11 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+                      aria-label="Download all agreements as CSV"
+                      data-testid="membership-detail-docs-download-all"
+                      (click)="onDownloadAll()">
+                      <i class="fa-light fa-download"></i>
+                    </button>
+                  </span>
                 </div>
               }
             </div>
