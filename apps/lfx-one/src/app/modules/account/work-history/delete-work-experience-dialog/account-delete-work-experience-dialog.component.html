@@ -1,0 +1,40 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<lfx-ui-modal [heading]="copy.deleteTitle" [width]="480" closable data-testid="account-delete-work-experience-dialog">
+  <div class="flex flex-col gap-[16px]">
+    <p [id]="dialogRef.id + '-subtitle'" class="m-0 text-[14px] leading-[1.6] text-ui-neutral-700" data-testid="account-delete-work-experience-text">
+      {{ copy.deleteText }}
+    </p>
+    <!-- The entry being deleted: logo, company, job title and dates. -->
+    <div class="flex flex-row items-center gap-[12px] rounded-ui-md px-[14px] py-[12px] edge" data-testid="account-delete-work-experience-entry">
+      <span class="grid h-[36px] w-[36px] flex-none place-items-center overflow-hidden rounded-ui-sm bg-ui-background-100 edge" aria-hidden="true">
+        @if (entry.organization === 'Independent') {
+          <i class="fa-light fa-user text-[14px] text-ui-neutral-500"></i>
+        } @else if (entry.organizationLogo) {
+          <img [src]="entry.organizationLogo" alt="" class="size-[20px] object-contain" />
+        } @else {
+          <i class="fa-light fa-building text-[14px] text-ui-neutral-500"></i>
+        }
+      </span>
+      <span class="flex min-w-0 flex-col gap-[2px]">
+        <span class="truncate text-[14px] font-medium leading-[20px] text-ui-neutral-900">{{ entry.organization }}</span>
+        <span class="truncate text-[12px] leading-[16px] text-ui-neutral-500">
+          @if (entry.jobTitle) {
+            {{ entry.jobTitle }} ·
+          }
+          {{ entry.startDate }} – {{ entry.endDate || 'Present' }}
+        </span>
+      </span>
+    </div>
+  </div>
+  <ng-container modalActions>
+    <lfx-ui-button data-autofocus variant="secondary" (click)="dialogRef.close(false)" data-testid="account-delete-work-experience-cancel"
+      >Cancel</lfx-ui-button
+    >
+    <lfx-ui-button variant="danger" (click)="dialogRef.close(true)" data-testid="account-delete-work-experience-confirm">{{
+      copy.deleteConfirm
+    }}</lfx-ui-button>
+  </ng-container>
+</lfx-ui-modal>

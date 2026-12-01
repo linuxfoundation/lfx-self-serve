@@ -1,0 +1,109 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<lfx-ui-modal
+  [heading]="data.mode === 'add' ? copy.addTitle : copy.editTitle"
+  [subtitle]="data.mode === 'add' ? copy.addSubtitle : copy.editSubtitle"
+  [width]="560"
+  closable
+  data-testid="account-work-experience-dialog">
+  <form class="flex flex-col gap-[16px]" [formGroup]="form" (ngSubmit)="$event.preventDefault()" data-testid="account-work-experience-form">
+    <!-- The company search keeps its behaviour (search, or create a company with its website); only its field is restyled. -->
+    <div class="flex flex-col gap-[8px]" data-autofocus>
+      <span class="label-13 font-medium text-ui-neutral-900" id="account-work-experience-company-label">{{ copy.companyLabel }}</span>
+      <lfx-organization-search
+        class="[&_.p-autocomplete-input]:!h-[32px] [&_.p-autocomplete-input]:!rounded-[8px] [&_.p-autocomplete-input]:!text-[14px] [&_.p-inputtext]:!h-[32px] [&_.p-inputtext]:!rounded-[8px] [&_.p-inputtext]:!text-[14px]"
+        [form]="form"
+        nameControl="organization"
+        domainControl="domain"
+        idControl="organizationId"
+        [placeholder]="copy.companyPlaceholder"
+        [domainRequired]="true"
+        describedBy="account-work-experience-company-label"
+        dataTestId="account-work-experience-company"
+        (onOrganizationResolved)="onOrganizationResolved($event)" />
+      @if (resolveError()) {
+        <p class="m-0 text-[12px] leading-[16px] text-ui-danger-700" role="alert" data-testid="account-work-experience-company-error">
+          @if (!form.controls.domain.value) {
+            Select a company from the search results, or choose "I want to create" and provide a website.
+          } @else {
+            Couldn't resolve this company. Please try again.
+          }
+        </p>
+      }
+    </div>
+
+    <lfx-ui-input
+      [label]="copy.jobTitleLabel"
+      [placeholder]="copy.jobTitlePlaceholder"
+      [formControl]="form.controls.role"
+      data-testid="account-work-experience-role" />
+
+    <!-- Start and end side by side, each a month and a year; they stack at 520px and below. -->
+    <div class="grid grid-cols-2 gap-[16px] max-[520px]:grid-cols-1" data-testid="account-work-experience-dates">
+      <div class="flex flex-col gap-[8px]">
+        <span class="label-13 font-medium text-ui-neutral-900" id="account-work-experience-start-label">{{ copy.startLabel }}</span>
+        <div class="grid grid-cols-2 gap-[8px]">
+          <lfx-ui-select
+            ariaLabel="Start date month"
+            placeholder="Month"
+            [formControl]="form.controls.startMonth"
+            data-testid="account-work-experience-start-month">
+            @for (month of monthOptions; track month.value) {
+              <lfx-ui-option [value]="month.value" [label]="month.label" />
+            }
+          </lfx-ui-select>
+          <lfx-ui-select
+            ariaLabel="Start date year"
+            placeholder="Year"
+            [formControl]="form.controls.startYear"
+            data-testid="account-work-experience-start-year">
+            @for (year of yearOptions; track year.value) {
+              <lfx-ui-option [value]="year.value" [label]="year.label" />
+            }
+          </lfx-ui-select>
+        </div>
+      </div>
+      @if (!form.controls.currentlyWorkHere.value) {
+        <div class="flex flex-col gap-[8px]">
+          <span class="label-13 font-medium text-ui-neutral-900">{{ copy.endLabel }}</span>
+          <div class="grid grid-cols-2 gap-[8px]">
+            <lfx-ui-select
+              ariaLabel="End date month"
+              placeholder="Month"
+              [formControl]="form.controls.endMonth"
+              data-testid="account-work-experience-end-month">
+              @for (month of monthOptions; track month.value) {
+                <lfx-ui-option [value]="month.value" [label]="month.label" />
+              }
+            </lfx-ui-select>
+            <lfx-ui-select ariaLabel="End date year" placeholder="Year" [formControl]="form.controls.endYear" data-testid="account-work-experience-end-year">
+              @for (year of yearOptions; track year.value) {
+                <lfx-ui-option [value]="year.value" [label]="year.label" />
+              }
+            </lfx-ui-select>
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="flex flex-col gap-[8px]">
+      <lfx-ui-checkbox [label]="copy.currentlyWorkHere" [formControl]="form.controls.currentlyWorkHere" data-testid="account-work-experience-current" />
+      @if (dateError(); as error) {
+        <span class="text-[12px] leading-[16px] text-ui-danger-700" role="alert" data-testid="account-work-experience-date-error">{{ error }}</span>
+      }
+    </div>
+  </form>
+
+  <ng-container modalActions>
+    <lfx-ui-button variant="secondary" (click)="onCancel()" data-testid="account-work-experience-cancel">Cancel</lfx-ui-button>
+    <lfx-ui-button
+      [loading]="submitting() || !!orgSearch?.resolvingOrg()"
+      [disabled]="form.invalid || !datesComplete() || !!dateError() || submitting() || !!orgSearch?.resolvingOrg()"
+      (click)="onSubmit()"
+      data-testid="account-work-experience-submit">
+      {{ data.mode === 'add' ? copy.addConfirm : copy.editConfirm }}
+    </lfx-ui-button>
+  </ng-container>
+</lfx-ui-modal>
