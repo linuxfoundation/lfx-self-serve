@@ -712,7 +712,7 @@ export class ProfileClasComponent {
           disabled: true,
         },
         ...buildContactClaManagerMenuItems(agreement, this.dialogService, impersonating),
-        ...buildManageCclaMenuItems(agreement, impersonating, (path) => void this.router.navigateByUrl(path)),
+        ...buildManageCclaMenuItems(agreement, impersonating, (link) => void this.router.navigate(link.commands, { queryParams: link.queryParams })),
       ];
     }
     return [];

@@ -7,7 +7,7 @@ import { ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ACCOUNT_CLAS_COPY } from '@lfx-one/shared/constants';
 import { AccountClaRequestDialogData } from '@lfx-one/shared/interfaces';
-import { canManageCclaInCompanyLens, companyLensClaPath } from '@lfx-one/shared/utils';
+import { canManageCclaInCompanyLens, companyLensClaLink } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
@@ -20,7 +20,7 @@ import { ContactClaManagerComponent } from '../../../profile/clas/contact-cla-ma
 /**
  * The CCLA request dialog of Account & Settings › CLAs (#6077): ask the company's CLA managers to add you to, or remove you from,
  * a Corporate CLA's approval list, or send them a message. It keeps the hub dialog's manager list, message rules and sending by
- * extending it, with the design's copy and a link to manage the CCLA in the Company lens.
+ * extending it, with the design's copy and a link to manage the CCLA in the Company Lens.
  */
 @Component({
   selector: 'lfx-account-cla-request-dialog',
@@ -48,5 +48,5 @@ export class AccountClaRequestDialogComponent extends ContactClaManagerComponent
     if (error === 'too-long') return `Message must be ${this.messageMaxLength} characters or fewer.`;
     return '';
   });
-  protected readonly lensPath = canManageCclaInCompanyLens(this.request.agreement) ? companyLensClaPath(this.request.agreement) : '';
+  protected readonly lensLink = canManageCclaInCompanyLens(this.request.agreement) ? companyLensClaLink(this.request.agreement) : null;
 }

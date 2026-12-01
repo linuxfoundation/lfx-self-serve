@@ -40,6 +40,7 @@ export interface EasyClaMyCla {
   /** Employer company name — ECLA only. */
   companyName?: string;
   companySFID?: string;
+  cclaSignatureID?: string;
   /** Employer signing-entity name — ECLA only. */
   signingEntityName?: string;
   userID?: string;

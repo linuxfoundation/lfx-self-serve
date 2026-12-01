@@ -92,6 +92,8 @@ export interface MyClaAgreement {
   /** Employer company name — present for ECLA only. */
   companyName?: string;
   companySfid?: string;
+  /** Signature id of the CCLA covering this ECLA — names the signing entity when one company holds several at a CLA group. */
+  cclaSignatureId?: string;
   /**
    * RFC3339 instant the agreement was signed. A bare `YYYY-MM-DD` is accepted
    * and rendered as that UTC calendar day. Empty string when the producer sent
@@ -1456,6 +1458,12 @@ export type OrgClaIdentifyManagerField = keyof OrgClaDesigneeNominationValidatio
 
 /** What the dialog closes with. The detail page adds the signing project and sends it. */
 export type OrgClaIdentifyManagerResult = Omit<OrgClaDesigneeNominationRequest, 'projectSfid'>;
+
+/** Where Manage in Company Lens goes, as Router commands and query parameters so the Router does the URL encoding. */
+export interface CompanyLensClaLink {
+  commands: string[];
+  queryParams?: Record<string, string>;
+}
 
 /** What a CLA row's ⋯ menu offers on Account & Settings › CLAs (#6077). */
 export interface AccountClaRowActions {

@@ -10,7 +10,7 @@ import {
   canRequestClaApproval,
   canRequestClaRemoval,
   claRowActions,
-  companyLensClaPath,
+  companyLensClaLink,
 } from './cla-manager-actions.utils';
 
 function agreement(overrides: Partial<MyClaAgreement> = {}): MyClaAgreement {
@@ -92,28 +92,42 @@ describe('canManageCclaInCompanyLens', () => {
   });
 });
 
-describe('companyLensClaPath', () => {
+describe('companyLensClaLink', () => {
   const company = '0014100000Te1EXAAA';
+  const ccla = '3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b';
+  const home = { commands: ['/company/easycla'] };
 
-  it('addresses the CLA group under the employer in the Company lens', () => {
-    expect(companyLensClaPath({ companySfid: company, claGroupId: 'g-anuket-005' })).toBe(`/company/${company}/easycla/g-anuket-005`);
-    expect(companyLensClaPath({ companySfid: ` ${company} `, claGroupId: ' g-anuket-005 ' })).toBe(`/company/${company}/easycla/g-anuket-005`);
+  it('addresses the CLA group under the employer in the Company Lens', () => {
+    expect(companyLensClaLink({ companySfid: company, claGroupId: 'g-anuket-005' })).toEqual({ commands: ['/company', company, 'easycla', 'g-anuket-005'] });
+    expect(companyLensClaLink({ companySfid: ` ${company} `, claGroupId: ' g-anuket-005 ' })).toEqual({
+      commands: ['/company', company, 'easycla', 'g-anuket-005'],
+    });
   });
 
-  it('encodes the CLA group id so it cannot reshape the path', () => {
-    expect(companyLensClaPath({ companySfid: company, claGroupId: '../x?y#z' })).toBe(`/company/${company}/easycla/..%2Fx%3Fy%23z`);
+  it('names the covering CCLA so a company with several signing entities opens the right one', () => {
+    expect(companyLensClaLink({ companySfid: company, claGroupId: 'g-anuket-005', cclaSignatureId: ` ${ccla} ` })).toEqual({
+      commands: ['/company', company, 'easycla', 'g-anuket-005'],
+      queryParams: { sig: ccla },
+    });
+    expect(companyLensClaLink({ companySfid: company, claGroupId: 'g-anuket-005', cclaSignatureId: '  ' })).toEqual({
+      commands: ['/company', company, 'easycla', 'g-anuket-005'],
+    });
   });
 
-  it('falls back to the lens EasyCLA home without an account-shaped company id', () => {
-    expect(companyLensClaPath({ claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
-    expect(companyLensClaPath({ companySfid: '  ', claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
-    expect(companyLensClaPath({ companySfid: 'a09P000000DsCE5IAN', claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
-    expect(companyLensClaPath({ companySfid: `${company}/../x`, claGroupId: 'g-anuket-005' })).toBe('/company/easycla');
+  it('keeps the CLA group id one command, so the Router encodes it as one segment', () => {
+    expect(companyLensClaLink({ companySfid: company, claGroupId: '../x?y#z' }).commands).toEqual(['/company', company, 'easycla', '../x?y#z']);
+  });
+
+  it('falls back to the lens EasyCLA home without an account-shaped company id, dropping the signature', () => {
+    expect(companyLensClaLink({ claGroupId: 'g-anuket-005', cclaSignatureId: ccla })).toEqual(home);
+    expect(companyLensClaLink({ companySfid: '  ', claGroupId: 'g-anuket-005' })).toEqual(home);
+    expect(companyLensClaLink({ companySfid: 'a09P000000DsCE5IAN', claGroupId: 'g-anuket-005' })).toEqual(home);
+    expect(companyLensClaLink({ companySfid: `${company}/../x`, claGroupId: 'g-anuket-005' })).toEqual(home);
   });
 
   it('falls back to the lens EasyCLA home without a CLA group id', () => {
-    expect(companyLensClaPath({ companySfid: company })).toBe('/company/easycla');
-    expect(companyLensClaPath({ companySfid: company, claGroupId: '   ' })).toBe('/company/easycla');
+    expect(companyLensClaLink({ companySfid: company, cclaSignatureId: ccla })).toEqual(home);
+    expect(companyLensClaLink({ companySfid: company, claGroupId: '   ' })).toEqual(home);
   });
 });
 
