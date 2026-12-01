@@ -419,8 +419,8 @@ export class OrgLensKeyContactsService {
 
   // Replaces the holder of a single-slot role (Voting Contact, Authorized Signatory) with a person who is
   // not yet a known contact. member-service caps these roles at one active contact and rejects a create
-  // while the old holder is still active, so the old contact is removed first and put back if the create
-  // fails. The role is briefly empty between the two calls, which a create-then-delete order can't avoid.
+  // while the old holder is still active, so the old contact is removed first and put back only if
+  // member-service refuses the create. The role is briefly empty between the two calls, which a create-then-delete order can't avoid.
   private async replaceSingleSlotContact(
     req: Request,
     ctx: ResolvedMembershipContext,
@@ -477,23 +477,34 @@ export class OrgLensKeyContactsService {
       await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
       return created;
     } catch (createError) {
-      const restored = await this.restoreContact(req, ctx, restorePayload);
+      // Unless member-service refused the create (a 4xx other than 408), the new contact may still land: a gateway
+      // 502/503/504 or a BFF timeout can leave it running upstream, and a 500 can follow a committed Salesforce
+      // insert. Restoring on top of it can leave two holders, so only restore after a definite refusal.
+      const definiteRefusal =
+        createError instanceof MicroserviceError &&
+        createError.transportFailure !== true &&
+        createError.statusCode >= 400 &&
+        createError.statusCode < 500 &&
+        createError.statusCode !== 408;
+      const createUnconfirmed = !definiteRefusal;
+      const restored = createUnconfirmed ? false : await this.restoreContact(req, ctx, restorePayload);
       logger.warning(req, 'replace_org_key_contact', 'Single-slot replace: create failed after removing the old contact', {
         membership_uid: ctx.membershipUid,
         old_contact_uid: contactUid,
+        create_unconfirmed: createUnconfirmed,
         restored,
         err: createError instanceof Error ? createError.message : String(createError),
       });
       await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
       // Either way the old record's uid is gone (a restore creates a new one), so a retry from the open
       // dialog would target a deleted contact. Send the user to reload first.
-      const outcome = restored ? 'The previous contact was restored under a new record.' : 'The previous contact was removed and could not be restored.';
-      throw new MicroserviceError(
-        `The new contact could not be added. ${outcome} Reload to review the current contacts before retrying.`,
-        409,
-        'CONFLICT',
-        failureContext
-      );
+      let outcome = 'The new contact could not be added, and the previous contact may not have been restored.';
+      if (createUnconfirmed) {
+        outcome = 'The new contact may still have been added, so the previous contact was not restored.';
+      } else if (restored) {
+        outcome = 'The new contact could not be added. The previous contact was restored under a new record.';
+      }
+      throw new MicroserviceError(`${outcome} Reload to review the current contacts before retrying.`, 409, 'CONFLICT', failureContext);
     }
   }
 

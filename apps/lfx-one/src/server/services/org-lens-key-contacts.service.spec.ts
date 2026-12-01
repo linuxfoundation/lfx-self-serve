@@ -326,7 +326,10 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
 
   interface StubOptions {
     snapshot?: KeyContactDoc;
+    // member-service refuses the new contact outright (4xx).
     createFails?: boolean;
+    // The new contact's POST ends without a definite refusal, so it may still land upstream.
+    createUnconfirmedError?: Error;
     restoreFails?: boolean;
     // DELETE commits upstream but still reports an error.
     deleteFailsAfterCommit?: boolean;
@@ -363,7 +366,8 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
         if (method === 'POST') {
           writes.push(`create:${data?.email}`);
           if (oldHolderPresent) throw new Error('Representative/Voting Contact is limited to 1 per membership');
-          if (opts.createFails && data?.email === 'new@lfx-partner.example') throw new Error('upstream unavailable');
+          if (opts.createFails && data?.email === 'new@lfx-partner.example') throw new MicroserviceError('invalid email', 400, 'BAD_REQUEST');
+          if (opts.createUnconfirmedError && data?.email === 'new@lfx-partner.example') throw opts.createUnconfirmedError;
           if (opts.restoreFails && data?.email === 'old@lfx-partner.example') throw new Error('restore failed');
           return { uid: 'kc-created', role: 'Representative/Voting Contact', status: 'Active', email: data?.email };
         }
@@ -420,9 +424,23 @@ describe('OrgLensKeyContactsService.replaceKeyContact — single-slot roles', ()
   it('asks for a reload when the create fails and the old holder cannot be restored', async () => {
     const writes = stubWrites({ createFails: true, restoreFails: true });
 
-    await expect(replace()).rejects.toThrow(/could not be restored.*Reload/);
+    await expect(replace()).rejects.toThrow(/may not have been restored.*Reload/);
 
     expect(writes).toEqual(['delete', NEW, OLD]);
+  });
+
+  it.each([
+    ['times out in the BFF', new MicroserviceError('Request timeout after 30000ms', 408, 'TIMEOUT', { transportFailure: true })],
+    ['loses its connection', new MicroserviceError('fetch failed', 503, 'NETWORK_ERROR', { transportFailure: true })],
+    ['gets a gateway timeout', new MicroserviceError('Gateway Timeout', 504, 'GATEWAY_TIMEOUT')],
+    ['gets a server error, which can follow a committed Salesforce insert', new MicroserviceError('creating key contact in Salesforce', 500, 'INTERNAL_ERROR')],
+  ])('does not restore the old holder when the create %s, since the new contact may still land', async (_case, error) => {
+    const writes = stubWrites({ createUnconfirmedError: error });
+
+    await expect(replace()).rejects.toThrow(/may still have been added.*not restored.*Reload/);
+
+    expect(writes).toEqual(['delete', NEW]);
+    expect(rosterDrops()).toBeGreaterThanOrEqual(1);
   });
 
   it('refuses before deleting when the snapshot is too incomplete to restore', async () => {
