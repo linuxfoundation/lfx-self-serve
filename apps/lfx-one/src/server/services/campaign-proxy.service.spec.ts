@@ -3095,6 +3095,34 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ]);
     });
 
+    it('keeps a conversions refine to High-intent keywords too (#6447)', async () => {
+      const high = ['argocon', 'argocon europe', 'gitops conference', 'gitops summit', 'argocon barcelona'].map((term) => ({
+        term,
+        match_type: 'Exact',
+        intent_level: 'High',
+        notes: '',
+      }));
+      const service = stub({ keywords: [...high, { term: 'platform engineering', match_type: 'Phrase', intent_level: 'Medium', notes: '' }] }, {});
+
+      const events = await drain(
+        service.streamRefinedBrief(
+          req,
+          {
+            currentCopy: {},
+            currentKeywords: [],
+            feedback: 'more technical',
+            platforms: ['google-ads'],
+            campaignGoal: 'conversions',
+            eventDetails: { name: event.name, dates: event.dates, city: event.city } as never,
+          },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(userPrompts.find((p) => p.startsWith('Regenerate keywords'))).toContain('This is a CONVERSIONS campaign');
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(high.map((k) => k.term));
+    });
+
     it('leaves an education refine prompt and its keywords without the event rule and filter', async () => {
       const service = stub({ keywords: [{ term: 'CKA alternative certification', match_type: 'Phrase' }] }, {});
 

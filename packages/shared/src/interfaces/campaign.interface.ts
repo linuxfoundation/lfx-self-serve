@@ -5111,6 +5111,8 @@ export interface CampaignBriefRefineRequest {
   /** See `CampaignBriefRequest.deliveryType`. Refine re-runs the same generators. */
   deliveryType?: CampaignDeliveryType;
   programType?: CampaignProgramType;
+  /** The brief's goal, so a refine keeps a conversions brief to High-intent keywords as generation does (#6447). */
+  campaignGoal?: CampaignGoal;
 }
 
 // ---------------------------------------------------------------------------

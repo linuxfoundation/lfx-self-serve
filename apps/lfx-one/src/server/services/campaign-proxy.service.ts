@@ -2242,7 +2242,11 @@ export class CampaignProxyService {
         }));
         yield {
           type: 'keywords',
-          data: filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), body.programType === 'education'),
+          // The same goal rule as the generate path (#6447), so a refine cannot bring Medium intent back.
+          data: keywordsForCampaignGoal(
+            filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), body.programType === 'education'),
+            body.campaignGoal
+          ),
         };
       } catch (error) {
         if (signal.aborted) return;
@@ -3191,8 +3195,9 @@ function shapeCallouts(parsed: unknown): string[] {
     // one place in the system that invents wording nobody wrote: a 28-rune answer would seed the
     // editor as a phrase cut mid-word and ship that way if the operator did not catch it. Bounding
     // is defensible on the restore path, where the alternative is losing an entry the operator
-    // typed; the generator has no such excuse, and the prompt asks for 8-12 candidates already
-    // under the cap, so losing the odd over-runner costs nothing.
+    // typed; the generator has no such excuse. The prompt asks for 5-6 candidates under the cap, so
+    // a dropped over-runner leaves the operator a shorter list to top up, which still beats a
+    // phrase cut mid-word.
     if ([...text].length > GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES) continue;
     const key = googleAdsToLower(text);
     if (seen.has(key)) continue;
@@ -3489,7 +3494,9 @@ Return a JSON array where each object has EXACTLY these keys:
 - "intent_level": "High" (${intentLabel}), "Medium" (related topic), "Low" (broad)
 - "notes": any flag (e.g. "added per user feedback")
 
-Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
+Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${
+    body.campaignGoal === 'conversions' ? '\nThis is a CONVERSIONS campaign: return only "High" intent keywords. No "Medium" or "Low" keywords.' : ''
+  }${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
 }
 
 function buildLinkedInStrategyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
