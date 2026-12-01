@@ -1121,8 +1121,8 @@
         carry. Campaign-service v1.0.31's `validateCriteriaPlan` takes languages on every channel; on
         Demand Gen it attaches them to the ad group (#459).
 
-        Empty means every language, which is Google's own default: this list only ever NARROWS, so
-        an untouched section changes nothing about what the campaign serves.
+        Starts as English (`GOOGLE_DEFAULT_LANGUAGES`, #6451). Emptying it means every language, which
+        is Google's own default.
       -->
       @if (googleLanguagesChannel()) {
         <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-google-languages-section">

@@ -11395,8 +11395,9 @@ export class ImplementationTabComponent implements OnInit {
     const redditSeed = redditBriefSeed(brief);
     if (redditSeed) this.setRedditBriefLists(redditSeed);
 
-    // The brief's Google countries (#6451), only those the country picker offers. None leaves the event-country fallback.
-    this.googleGeoTargets.set(googleBriefGeoSeed(brief.structuredCopy));
+    // The brief's Google countries (#6451), from the same Search block the copy comes from (either brief shape), only
+    // codes the country picker offers. None leaves the event-country fallback.
+    this.googleGeoTargets.set(googleBriefGeoSeed(this.generatedCopy(brief, ['google_search'])?.['recommended_geos']));
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
