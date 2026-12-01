@@ -32,7 +32,7 @@ export const MENTORSHIP_TERM_NAME_MAX = 50;
 export const MENTORSHIP_NEW_TERM_ID_PREFIX = 'term-new-';
 /** Warning in the term dialog when the application window runs past the term's start month. It does not block saving. */
 export const MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING =
-  'Applications will stay open after the term starts. The program shows as "Accepting Applications" until this date.';
+  'The application period you have entered overlaps with the term, so mentees can apply while the term is running. We recommend choosing an Application End Date before the term starts.';
 export const MENTORSHIP_MAX_OPEN_TERMS = 4;
 export const MENTORSHIP_CUSTOM_PREREQ_NAME_MAX = 20;
 export const MENTORSHIP_CUSTOM_PREREQ_DESCRIPTION_MAX = 500;
