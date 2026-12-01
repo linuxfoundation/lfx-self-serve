@@ -428,16 +428,54 @@ export class OrgLensKeyContactsService {
     body: ReplaceKeyContactRequest
   ): Promise<OrgMembershipKeyContactPerson> {
     const path = `/project_memberships/${ctx.membershipUid}/key_contacts/${contactUid}`;
+    const failureContext = { operation: 'replace_org_key_contact', service: 'LFX_V2_SERVICE', path };
     const { doc: previous, etag } = await this.fetchContactWithEtag(req, ctx.membershipUid, contactUid);
 
-    await this.microserviceProxy.proxyRequest(req, 'LFX_V2_SERVICE', path, 'DELETE', undefined, undefined, etag ? { 'If-Match': etag } : undefined);
+    // Nothing has changed yet, so refuse here rather than delete a contact that could not be put back.
+    const restorePayload = this.toRestorePayload(previous);
+    if (!restorePayload) {
+      throw new MicroserviceError(
+        'This contact’s record is incomplete, so it cannot be replaced here without risk of leaving the role empty. Ask LF support to make this change.',
+        409,
+        'CONFLICT',
+        failureContext
+      );
+    }
+
+    try {
+      await this.microserviceProxy.proxyRequest(req, 'LFX_V2_SERVICE', path, 'DELETE', undefined, undefined, etag ? { 'If-Match': etag } : undefined);
+    } catch (deleteError) {
+      // A failed DELETE may still have committed upstream (e.g. a failure after the write), so check
+      // before treating the role as untouched.
+      const stillExists = await this.contactStillExists(req, ctx.membershipUid, contactUid);
+      if (stillExists === true) {
+        throw deleteError;
+      }
+      await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+      if (stillExists === undefined) {
+        throw new MicroserviceError(
+          'The previous contact may have been removed, but this could not be confirmed — reload to review the current contacts before retrying.',
+          409,
+          'CONFLICT',
+          failureContext
+        );
+      }
+      logger.warning(req, 'replace_org_key_contact', 'Single-slot replace: DELETE reported an error but the old contact is gone', {
+        membership_uid: ctx.membershipUid,
+        old_contact_uid: contactUid,
+        err: deleteError instanceof Error ? deleteError.message : String(deleteError),
+      });
+    }
     // The delete has landed, so the role row has already changed.
     await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
 
     try {
-      return await this.createContact(req, ctx, body);
+      const created = await this.createContact(req, ctx, body);
+      // The create is the final write; a directory fill that started while the role was empty must not outlive it.
+      await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+      return created;
     } catch (createError) {
-      const restored = await this.restoreContact(req, ctx, previous);
+      const restored = await this.restoreContact(req, ctx, restorePayload);
       logger.warning(req, 'replace_org_key_contact', 'Single-slot replace: create failed after removing the old contact', {
         membership_uid: ctx.membershipUid,
         old_contact_uid: contactUid,
@@ -445,24 +483,49 @@ export class OrgLensKeyContactsService {
         err: createError instanceof Error ? createError.message : String(createError),
       });
       await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
-      if (restored) {
-        // The role is back as it was, so surface the original create error (validation, conflict, …).
-        throw createError;
-      }
+      // Either way the old record's uid is gone (a restore creates a new one), so a retry from the open
+      // dialog would target a deleted contact. Send the user to reload first.
+      const outcome = restored ? 'The previous contact was restored under a new record.' : 'The previous contact was removed and could not be restored.';
       throw new MicroserviceError(
-        'The previous contact was removed but the new one could not be added — reload to review the current contacts, then add the new contact.',
+        `The new contact could not be added. ${outcome} Reload to review the current contacts before retrying.`,
         409,
         'CONFLICT',
-        { operation: 'replace_org_key_contact', service: 'LFX_V2_SERVICE', path }
+        failureContext
       );
     }
   }
 
-  // Re-creates a contact removed earlier in the same request; returns whether the write landed.
-  private async restoreContact(req: Request, ctx: ResolvedMembershipContext, previous: KeyContactDoc | undefined): Promise<boolean> {
-    if (!previous?.email || !previous.first_name || !previous.last_name || !previous.role) {
-      return false;
+  // Whether a key contact is still on the membership: true/false when known, undefined when the check itself failed.
+  private async contactStillExists(req: Request, membershipUid: string, contactUid: string): Promise<boolean | undefined> {
+    try {
+      await this.fetchContactWithEtag(req, membershipUid, contactUid);
+      return true;
+    } catch (error) {
+      return error instanceof MicroserviceError && error.statusCode === 404 ? false : undefined;
     }
+  }
+
+  // Builds the create body that puts a removed contact back, or null when the snapshot is too incomplete to do so.
+  private toRestorePayload(previous: KeyContactDoc | undefined): Record<string, unknown> | null {
+    const email = previous ? this.resolveEmail(previous) : '';
+    if (!previous || !email || !previous.first_name || !previous.last_name || !previous.role) {
+      return null;
+    }
+    return {
+      email,
+      first_name: previous.first_name,
+      last_name: previous.last_name,
+      ...(previous.title ? { title: previous.title } : {}),
+      role: previous.role,
+      status: 'Active',
+      primary_contact: previous.primary_contact ?? false,
+      board_member: previous.board_member ?? false,
+      send_invite: false,
+    };
+  }
+
+  // Re-creates a contact removed earlier in the same request; returns whether the write landed.
+  private async restoreContact(req: Request, ctx: ResolvedMembershipContext, payload: Record<string, unknown>): Promise<boolean> {
     try {
       await this.microserviceProxy.proxyRequest<KeyContactDoc>(
         req,
@@ -470,17 +533,7 @@ export class OrgLensKeyContactsService {
         `/project_memberships/${ctx.membershipUid}/key_contacts`,
         'POST',
         undefined,
-        {
-          email: previous.email,
-          first_name: previous.first_name,
-          last_name: previous.last_name,
-          ...(previous.title ? { title: previous.title } : {}),
-          role: previous.role,
-          status: 'Active',
-          primary_contact: previous.primary_contact ?? false,
-          board_member: previous.board_member ?? false,
-          send_invite: false,
-        }
+        payload
       );
       return true;
     } catch (restoreError) {
