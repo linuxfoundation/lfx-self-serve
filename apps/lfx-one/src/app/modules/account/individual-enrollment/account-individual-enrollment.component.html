@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
-<div class="flex flex-col gap-[20px]" data-testid="account-enrollment">
+<div class="flex flex-col gap-[20px] max-[860px]:gap-[32px]" data-testid="account-enrollment">
   @let state = displayState();
   @switch (state.kind) {
     @case ('loading') {
@@ -104,9 +104,9 @@
           }
 
           @if (!membership) {
-            <!-- Full-bleed footer band, out to the card's 24px padding. -->
+            <!-- Full-bleed footer band, out to the card's 24px padding; at 640px and below, where the card is a plain section, no band. -->
             <div
-              class="-mx-[24px] -mb-[24px] flex flex-row flex-wrap items-center justify-between gap-x-[40px] gap-y-[16px] bg-ui-accent-50 px-[24px] py-[16px] text-[14px] leading-[20px] text-ui-neutral-700 shadow-[inset_0_1px_0] shadow-ui-accent-100"
+              class="-mx-[24px] -mb-[24px] flex flex-row flex-wrap items-center justify-between gap-x-[40px] gap-y-[16px] bg-ui-accent-50 px-[24px] py-[16px] text-[14px] leading-[20px] text-ui-neutral-700 shadow-[inset_0_1px_0] shadow-ui-accent-100 max-[640px]:m-0 max-[640px]:bg-transparent max-[640px]:px-0 max-[640px]:py-[12px]"
               data-testid="account-enrollment-enroll">
               <span class="min-w-0 flex-[1_1_280px]">Become an Individual Supporter to support the Linux Foundation’s work and unlock member benefits.</span>
               <lfx-ui-button [href]="impersonating() ? null : item.enrollHref" [disabled]="impersonating()" data-testid="account-enrollment-enroll-button">
