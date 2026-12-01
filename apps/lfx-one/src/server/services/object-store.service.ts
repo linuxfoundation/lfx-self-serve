@@ -300,17 +300,17 @@ export class ObjectStoreService {
   }
 
   /**
-   * Delete a user's uploaded profile picture (`avatars/<username>`), so the public profile's guessed avatar URL stops resolving.
-   * Idempotent: a user with no upload has nothing to delete.
+   * Delete a user's uploaded profile picture (`avatars/<username>`), so the public profile's guessed avatar URL stops resolving
+   * once the CDN's cached copy expires (the upload's `max-age`, a day at most). Idempotent: a user with no upload has nothing to
+   * delete. The key holds the username, so it is not logged.
    */
   public async deleteProfilePicture(req: Request, username: string): Promise<void> {
-    const key = toAvatarObjectKey(username);
-    const startTime = logger.startOperation(req, 'object_store_delete_profile_picture', { key });
+    const startTime = logger.startOperation(req, 'object_store_delete_profile_picture', { purpose: 'avatars' });
     try {
-      await this.getBackend('avatars').deleteObject(key);
-      logger.success(req, 'object_store_delete_profile_picture', startTime, { key });
+      await this.getBackend('avatars').deleteObject(toAvatarObjectKey(username));
+      logger.success(req, 'object_store_delete_profile_picture', startTime, { purpose: 'avatars' });
     } catch (error) {
-      logger.error(req, 'object_store_delete_profile_picture', startTime, error, { key });
+      logger.error(req, 'object_store_delete_profile_picture', startTime, error, { purpose: 'avatars' });
       throw error;
     }
   }

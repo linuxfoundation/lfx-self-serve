@@ -30,8 +30,9 @@ export class AccountProfileService {
 
   public readonly loading = signal(false);
   public readonly failed = signal(false);
-  public readonly avatarUploading = signal(false);
-  public readonly avatarRemoving = signal(false);
+  // Shared app-wide, so a photo write started on one page holds the photo buttons on the other.
+  public readonly avatarUploading = this.savedFieldsStore.avatarUploading;
+  public readonly avatarRemoving = this.savedFieldsStore.avatarRemoving;
   /** Every field saved this session, newest value each, shared app-wide so the Profile page shows saves made here (#6082). */
   public readonly savedFields: Signal<Partial<UserMetadata>> = this.savedFieldsStore.fields;
   /** The fetched profile with every save made since laid over it; `null` until the first fetch lands. */

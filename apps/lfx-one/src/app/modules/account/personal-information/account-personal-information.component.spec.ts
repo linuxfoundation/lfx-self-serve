@@ -301,6 +301,7 @@ describe('AccountPersonalInformationComponent', () => {
 
       const pending = JSON.parse(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY) ?? '{}');
       expect(pending.userMetadata).toEqual(expect.objectContaining({ city: 'Paris' }));
+      expect(pending.avatarRemovalPending).toBe(true);
       expect(pending.avatarPending).toBeUndefined();
       expect(leaveForAuthorization).toHaveBeenCalledWith('#authorize');
     });

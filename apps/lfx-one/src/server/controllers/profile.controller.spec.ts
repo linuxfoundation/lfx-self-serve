@@ -192,6 +192,7 @@ vi.mock('../helpers/validation.helper', () => ({
 }));
 vi.mock('@lfx-one/shared/utils', () => ({
   isIdentityAlreadyLinkedError: isIdentityAlreadyLinkedErrorMock,
+  maskIdentifierForLogs: (value: string | null | undefined) => (value ? `${value.slice(0, 2)}***` : ''),
   isMeetingInvitePrimarySentinel: (value: string | null | undefined) => (value ?? '').trim().toLowerCase() === 'primary',
   emailsEqual: (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase(),
 }));

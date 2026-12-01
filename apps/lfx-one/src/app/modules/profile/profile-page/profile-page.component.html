@@ -38,6 +38,7 @@
             [ariaLabel]="avatarUploadLabel()"
             [lfxUiTooltip]="avatarUploadLabel()"
             [loading]="avatarUploading()"
+            [disabled]="avatarRemoving()"
             (click)="triggerAvatarUpload()"
             data-testid="profile-hero-avatar-upload" />
           <input

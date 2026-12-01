@@ -250,3 +250,28 @@ describe('AccountProfileService.removeAvatar', () => {
     expect(deleteProfilePicture).not.toHaveBeenCalled();
   });
 });
+
+describe('AccountProfileService photo writes across pages', () => {
+  it('shows a photo write started from one page on the other, which has its own instance', () => {
+    const removal = new Subject<void>();
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: UserService,
+          useValue: { getCurrentUserProfile: () => of(PROFILE), impersonating: signal(false), deleteProfilePicture: () => removal },
+        },
+        { provide: ProfileSaveSyncService, useValue: { apply: vi.fn() } },
+        { provide: UiToastService, useValue: { show: vi.fn() } },
+      ],
+    });
+    const personalInformation = TestBed.runInInjectionContext(() => new AccountProfileService());
+    const profilePage = TestBed.runInInjectionContext(() => new AccountProfileService());
+
+    personalInformation.removeAvatar(vi.fn());
+    expect(profilePage.avatarRemoving()).toBe(true);
+
+    removal.next();
+    removal.complete();
+    expect(profilePage.avatarRemoving()).toBe(false);
+  });
+});

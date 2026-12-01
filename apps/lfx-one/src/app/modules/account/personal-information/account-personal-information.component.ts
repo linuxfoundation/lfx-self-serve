@@ -230,10 +230,11 @@ export class AccountPersonalInformationComponent {
     });
   }
 
-  // Flow C: unsaved field edits go along; once back, the user selects Remove photo again.
+  // Flow C: unsaved field edits go along; once back, the user is asked to select Remove photo again.
   protected removeAvatar(): void {
     this.accountProfile.removeAvatar((authorizeUrl) => {
-      this.leaveForAuthorization(authorizeUrl, this.form.dirty ? { userMetadata: this.buildUserMetadataPayload() } : {});
+      const pending = this.form.dirty ? { userMetadata: this.buildUserMetadataPayload() } : {};
+      this.leaveForAuthorization(authorizeUrl, { avatarRemovalPending: true, ...pending });
     });
   }
 

@@ -68,7 +68,7 @@ import {
   VerifyEmailOtpNatsResponse,
   WorkExperienceCreateUpdateBody,
 } from '@lfx-one/shared/interfaces';
-import { emailsEqual, isIdentityAlreadyLinkedError, isMeetingInvitePrimarySentinel } from '@lfx-one/shared/utils';
+import { emailsEqual, isIdentityAlreadyLinkedError, isMeetingInvitePrimarySentinel, maskIdentifierForLogs } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -510,7 +510,7 @@ export class ProfileController {
         return next(this.mapUserMetadataUpdateError(response, username, 'delete_profile_picture', req.path));
       }
 
-      logger.success(req, 'delete_profile_picture', startTime, { username });
+      logger.success(req, 'delete_profile_picture', startTime, { username: maskIdentifierForLogs(username) });
       res.status(204).send();
     } catch (error) {
       next(error);
@@ -2515,7 +2515,7 @@ export class ProfileController {
     if (!isAuthelia && this.profileAuthService.isProfileAuthConfigured()) {
       const mgmtToken = this.profileAuthService.getManagementToken(req);
       if (mgmtToken) return mgmtToken;
-      logger.warning(req, operation, 'Management token required but not present in session', { username });
+      logger.warning(req, operation, 'Management token required but not present in session', { username: maskIdentifierForLogs(username) });
       res.status(403).json({
         error: 'management_token_required',
         message: 'Profile authorization required',
