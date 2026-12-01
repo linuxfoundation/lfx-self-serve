@@ -122,7 +122,7 @@ const {
   legacyKeywordActions: vi.fn(),
   svcGetAudience: vi.fn(),
   svcSearchHsCampaigns: vi.fn(),
-  svcRelatedHsCampaigns: vi.fn(() => []),
+  svcRelatedHsCampaigns: vi.fn((): { id: string; name: string; utm?: string }[] => []),
   svcCreateHsCampaign: vi.fn(),
   svcCreateSendWorkflow: vi.fn(),
   legacyLookupUtm: vi.fn(),
