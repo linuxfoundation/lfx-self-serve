@@ -70,6 +70,20 @@ link answers, source word count and original profile-initialization permission f
 reconciliation; the controller applies no completion policy. It reuses the fetched record
 and resolved outcome for tracking, without a duplicate pre-write record/result lookup.
 The existing post-write metadata winner confirmation remains unchanged.
+A `questions` result for a turn the record has already claimed is answered `pending`: Guild keeps reporting that
+turn until the agent writes something newer, and for good when the answers' delivery failed after the claim, and a
+browser poll that does not hold the answered id (a reload, or a send that failed) would otherwise be sent back to
+questions the server refuses with 409 `MKTG_RUN_ANSWERED`.
+The dedicated run page follows the run record, not this result. When its own answers POST fails with anything but
+a 409 or 412, it re-reads the record at once and holds the stepper until that read returns, so no second send goes
+out for a turn the server may have claimed. A record still in `questions` (the server never took the turn) keeps the
+stepper, the answers and “Your answers could not be sent. They are kept — try again.” A record that has left
+`questions` opens the Document; when it reads `writing`, which proves the claim and not the delivery, the page first
+shows one notice that stays until dismissed: “Your answers may not have reached the agent. If the post does not
+arrive, start a new one.” (never after a POST that succeeded).
+A poll for a stored run that is discarded or superseded is refused before the result is read (409 `MKTG_RUN_CLOSED`),
+so a late post is never stored for a closed run; the Document page treats that answer as no failure and ends on the
+record's closed-run line.
 Browser omissions or later source context cannot replace captured values. Legacy untracked
 sessions retain the result-body contract. One server utility classifies repository,
 Smithy timeout and network errors (including status 0, 408, 429 and 5xx). A transient tracking
@@ -110,6 +124,7 @@ and open that Document with `generation`; the existing receiver replaces it with
 `run`, resumes the saved run and handles registered result/answers endpoints. Do not use
 shared fresh-Generate or add another registry/poller; private owner proof stays out of URLs.
 A one-off intake may read `latestPending(project, agent)` for advisory same-visit UI only; it reads existing memory, never storage or Generate provenance.
+AEO/GEO is tracked on the server the same way but keeps its own page receiver (see [AEO/GEO audits](../frontend/mktg-aeo-geo.md)); it does not call `prepareAccepted`.
 
 ## Terminal Guild failures
 
@@ -174,3 +189,12 @@ Decided by the operator, 23 Oct 2026: a LinkedIn post is a one-off run, not an a
 Uses the generic document store from [#3773](https://github.com/linuxfoundation/lfx-self-serve/pull/3773): new LinkedIn revisions record only `author-id` object metadata through its shared author helper. Missing effective identity outside impersonation fails closed; an unidentified impersonation target stays unattributed, never attributed to the operator. No author display name or username is stored in revision bytes, sidecars or presentation metadata; the existing neutral-H1 transform is retained. LinkedIn's presentation service handles links and the read-time by-line: card attribution starts from the generic revision's resolved author and compares the effective viewer subject server-side (`LinkedinDocumentPresentationService.attribution`).
 
 On a writer-entitled revision read, `resolveAuthor(req, userId)` performs a request-memoized directory `getUserInfo` lookup and returns `{ name: string | null }`. A failed lookup — thrown, or answered `success: false`, which the directory gives for any upstream error — serves the author's last successfully resolved name from the process-wide stale-if-error map shared with the generic revision store (at most 500 subjects, each for one hour since its last success; success-only writes; a success with an empty name clears the entry; per process, so another replica answers with no name until its own lookup succeeds) and logs `served_stale: true`; with no name to serve it logs one warning per author/request and returns null. A username is never a fallback. The BFF compares the effective viewer subject with the stored id and returns `isAuthor`, never the id. The author sees Writing as followed by the identity they set at the profile step, with Edit profile (navigates to the LinkedIn page with `?profile=edit`): the BFF reads the viewer's own saved profile (`LinkedinProfileService.read`, keyed by the same effective subject the profile endpoints use, never a client-supplied value) and projects `profile.about.name` as `author.name`, so the profile step and the document agree. An author with no saved profile keeps the resolved account name; a failed profile read logs one warning (`linkedin_document_attribution`) and falls back to the account name rather than failing the document read. Other project writers see Drafted by with the resolved account name and no profile-edit control; their read never touches the author's profile, and no profile name reaches a revision, sidecar or presentation object. Null names render as name unavailable. Pre-existing revisions with no author-id have no byline at all. The generic revision pill is not shown on the structured LinkedIn document. Stored card sidecars cannot supply attribution; only the metadata-backed BFF projection may carry it. The explicit profile-edit entry is consumed on Save/Cancel; Draft another clears the edit flag so reload does not reopen a stale editor. There is no intake Open document action for a stored post; accepted-but-not-opened recovery uses the separate Open draft action above.
+
+## Objections to who a post is written as
+
+An objection to the identity a post is written as (the "Writing as" name, its role, audience or tone) is not content feedback, and no endpoint here accepts it as such. Its home is the drafter's profile. The Document shows a `Change who this is written as` disclosure (`LinkedinPostIdentityComponent`) to project writers, above the source card:
+
+- **The author** gets `Edit profile and draft again`. It opens the intake with `profile=edit`, `mode=new` and the pushed-state origin `LINKEDIN_PROFILE_EDIT_ORIGINS.redraft`. Saving keeps the intake open on the source form, with the writer's last inputs restored as for Draft another post, because a changed profile reaches a post only through a new draft; Cancel returns to the Document. The by-line's plain `Edit profile` is unchanged: it saves and returns to the Document.
+- **Another writer** gets `Draft it as me`, the same navigation as Draft another post. A profile is its owner's: no writer can change someone else's, and no objection text is stored or sent to the author.
+
+The agent reads the change only as the `SAVED PROFILE` block (or first-run setup) of the next Generate, exactly as for any profile edit. Nothing is added to the agent form, no feedback or prior options are sent, and the stored post is never rewritten. A later comment-and-revise loop for LinkedIn posts should keep identity objections on this action rather than in its feedback text.

@@ -10,6 +10,9 @@ import {
   CROWDFUNDING_ATTRIBUTION_TYPES,
   CROWDFUNDING_INITIATIVE_STATUSES,
   ORG_ACCOUNT_ID_PATTERN,
+  ORG_LENS_EMPLOYEE_VIEW,
+  ORG_LENS_EMPLOYEE_VIEW_FORBIDDEN_CODE,
+  ORG_LENS_EMPLOYEE_VIEW_FORBIDDEN_MESSAGE,
   SPONSORSHIP_DONATION_MODES,
   SPONSORSHIP_TIER_NAMES,
 } from '@lfx-one/shared/constants';
@@ -26,7 +29,9 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { isUuid, stripHtml } from '@lfx-one/shared/utils';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
+import { resolveOrgLensViewMode } from '../helpers/org-lens-read-access.helper';
 import { CrowdfundingService } from '../services/crowdfunding.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
@@ -35,6 +40,19 @@ const parseNonNegativeInt = (val: unknown): number | undefined => {
   if (val == null || val === '') return undefined;
   const n = Number(val);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
+};
+
+/**
+ * The Crowdfunding pages (Initiatives and Donations) are hidden entirely in the all employee view (epic #5845), and the
+ * Crowdfunding service would refuse an employee's token for these company reads anyway. These routes live under
+ * `/api/crowdfunding`, not `/api/orgs/:orgUid/lens`, so the lens gate is not mounted on them: the company is the `orgUid`
+ * the request names and the gate is asked here. A no-op while the employee view is off for this request.
+ */
+const refuseEmployeeView = async (req: Request, orgUid: string, operation: string): Promise<void> => {
+  if (!isOrgLensEmployeeViewEnabled(req)) return;
+  if ((await resolveOrgLensViewMode(req, orgUid, operation)) === ORG_LENS_EMPLOYEE_VIEW) {
+    throw new MicroserviceError(ORG_LENS_EMPLOYEE_VIEW_FORBIDDEN_MESSAGE, 403, ORG_LENS_EMPLOYEE_VIEW_FORBIDDEN_CODE, { operation, service: 'LFX_V2_SERVICE' });
+  }
 };
 
 /**
@@ -55,11 +73,27 @@ const parseInitiativesScope = (query: Request['query'], operation: string): Init
   }
   if (given(orgUid)) {
     if (typeof orgUid !== 'string' || !ORG_ACCOUNT_ID_PATTERN.test(orgUid)) {
-      throw ServiceValidationError.forField('orgUid', 'orgUid must be an organization account id', { operation });
+      throw ServiceValidationError.forField('orgUid', 'orgUid must be a company account id', { operation });
     }
     return { kind: 'organizations', uid: orgUid };
   }
   return undefined;
+};
+
+/**
+ * Path id and body of the donation/subscription anonymity PATCHes (lfx-crowdfunding#466). The id is a CF UUID
+ * interpolated into the CF path; `anonymous` must be a boolean so a missing field never flips the setting.
+ */
+const parseAnonymityRequest = (req: Request, idLabel: string, operation: string): { id: string; anonymous: boolean } => {
+  const id = (req.params['id'] ?? '').trim();
+  if (!isUuid(id)) {
+    throw ServiceValidationError.forField('id', `${idLabel} id must be a UUID`, { operation });
+  }
+  const anonymous = ((req.body ?? {}) as Record<string, unknown>)['anonymous'];
+  if (typeof anonymous !== 'boolean') {
+    throw ServiceValidationError.forField('anonymous', 'anonymous must be true or false', { operation });
+  }
+  return { id, anonymous };
 };
 
 /**
@@ -81,7 +115,7 @@ const parseAttributionInput = (body: Record<string, unknown>, operation: string)
   }
   if (type === 'organization') {
     if (typeof entityUid !== 'string' || !ORG_ACCOUNT_ID_PATTERN.test(entityUid)) {
-      throw ServiceValidationError.forField('entityUid', 'entityUid must be an organization account id', { operation });
+      throw ServiceValidationError.forField('entityUid', 'entityUid must be a company account id', { operation });
     }
     return { type, entityUid };
   }
@@ -105,12 +139,12 @@ export class CrowdfundingController {
 
       const { pageSize, offset } = req.query;
 
-      const initiatives = await this.crowdfundingService.getMyInitiatives(
-        req,
-        parseNonNegativeInt(pageSize),
-        parseNonNegativeInt(offset),
-        parseInitiativesScope(req.query, 'get_my_initiatives')
-      );
+      const scope = parseInitiativesScope(req.query, 'get_my_initiatives');
+      if (scope?.kind === 'organizations') {
+        await refuseEmployeeView(req, scope.uid, 'get_my_initiatives');
+      }
+
+      const initiatives = await this.crowdfundingService.getMyInitiatives(req, parseNonNegativeInt(pageSize), parseNonNegativeInt(offset), scope);
 
       logger.success(req, 'get_my_initiatives', startTime, { result_count: initiatives.data.length });
 
@@ -238,8 +272,10 @@ export class CrowdfundingController {
       const { orgUid, pageSize, offset } = req.query;
       // Interpolated into the CF path, so it must be an 18-char b2b_org SFID.
       if (typeof orgUid !== 'string' || !ORG_ACCOUNT_ID_PATTERN.test(orgUid)) {
-        throw ServiceValidationError.forField('orgUid', 'orgUid must be an organization account id', { operation: 'get_org_donations' });
+        throw ServiceValidationError.forField('orgUid', 'orgUid must be a company account id', { operation: 'get_org_donations' });
       }
+
+      await refuseEmployeeView(req, orgUid, 'get_org_donations');
 
       const donations = await this.crowdfundingService.getOrgDonations(req, orgUid, parseNonNegativeInt(pageSize), parseNonNegativeInt(offset));
 
@@ -260,7 +296,11 @@ export class CrowdfundingController {
         throw new AuthenticationError('User authentication required', { operation: 'get_initiatives_stats' });
       }
 
-      const stats = await this.crowdfundingService.getInitiativesStats(req, parseInitiativesScope(req.query, 'get_initiatives_stats'));
+      const scope = parseInitiativesScope(req.query, 'get_initiatives_stats');
+      if (scope?.kind === 'organizations') {
+        await refuseEmployeeView(req, scope.uid, 'get_initiatives_stats');
+      }
+      const stats = await this.crowdfundingService.getInitiativesStats(req, scope);
 
       logger.success(req, 'get_initiatives_stats', startTime);
 
@@ -308,6 +348,44 @@ export class CrowdfundingController {
       logger.success(req, 'cancel_subscription', startTime, { subscriptionId: id });
 
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** PATCH /api/crowdfunding/my-donations/:id — hide or show the caller's name on one of their one-time donations. */
+  public async updateMyDonationAnonymity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'update_my_donation_anonymity');
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation: 'update_my_donation_anonymity' });
+      }
+
+      const { id, anonymous } = parseAnonymityRequest(req, 'Donation', 'update_my_donation_anonymity');
+      const result = await this.crowdfundingService.updateMyDonationAnonymity(req, id, anonymous);
+
+      logger.success(req, 'update_my_donation_anonymity', startTime, { donationId: id, anonymous: result.anonymous });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** PATCH /api/crowdfunding/subscriptions/:id — hide or show the caller's name on every charge of a recurring donation. */
+  public async updateMySubscriptionAnonymity(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'update_my_subscription_anonymity');
+
+    try {
+      if (!(await getUsernameFromAuth(req))) {
+        throw new AuthenticationError('User authentication required', { operation: 'update_my_subscription_anonymity' });
+      }
+
+      const { id, anonymous } = parseAnonymityRequest(req, 'Subscription', 'update_my_subscription_anonymity');
+      const result = await this.crowdfundingService.updateMySubscriptionAnonymity(req, id, anonymous);
+
+      logger.success(req, 'update_my_subscription_anonymity', startTime, { subscriptionId: id, anonymous: result.anonymous });
+      res.json(result);
     } catch (error) {
       next(error);
     }

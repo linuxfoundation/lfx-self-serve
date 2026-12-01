@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { _IdGenerator } from '@angular/cdk/a11y';
+import { NgTemplateOutlet } from '@angular/common';
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { UiChoiceboxControlPosition, UiChoiceboxIconTone } from '@lfx-one/shared/interfaces';
 
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 import { UiChoiceboxGroupComponent } from './choicebox-group.component';
@@ -10,11 +12,12 @@ import { UiChoiceboxGroupComponent } from './choicebox-group.component';
 /**
  * One tile of an `lfx-ui-choicebox-group`: a native radio or checkbox (the group's `type`) with a title and a description.
  * The whole tile is the label, so one click or focus target. Put an `lfx-ui-badge` inside to show it after the title.
+ * An `icon` adds a round chip before the title: neutral at rest, filled with `iconTone` and white ink once chosen.
  * It must sit inside the group, which owns the `type`, the shared `name` and the chosen value.
  */
 @Component({
   selector: 'lfx-ui-choicebox',
-  imports: [UiTooltipDirective],
+  imports: [NgTemplateOutlet, UiTooltipDirective],
   templateUrl: './choicebox.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -40,6 +43,14 @@ export class UiChoiceboxComponent {
    * A tile with a reason stays focusable (`aria-disabled` instead of native `disabled`) so keyboard users can reach the reason.
    */
   public readonly disabledReason = input<string>('');
+  /** Font Awesome class string for the chip icon, e.g. `fa-light fa-globe`. No chip without it. */
+  public readonly icon = input<string>('');
+  /** Icon shown once the tile is chosen, e.g. the solid weight. Defaults to `icon`. */
+  public readonly checkedIcon = input<string>('');
+  /** Chip fill once the tile is chosen. */
+  public readonly iconTone = input<UiChoiceboxIconTone>('accent');
+  /** `end` puts the radio or checkbox after the text and centres the tile's content vertically. */
+  public readonly controlPosition = input<UiChoiceboxControlPosition>('start');
 
   protected readonly titleId = this.ids.getId('lfx-ui-choicebox-title-');
   protected readonly descriptionId = this.ids.getId('lfx-ui-choicebox-description-');
@@ -54,6 +65,9 @@ export class UiChoiceboxComponent {
   protected readonly titleClasses: Signal<string> = this.initTitleClasses();
   protected readonly controlClasses: Signal<string> = this.initControlClasses();
   protected readonly dotClasses: Signal<string> = this.initDotClasses();
+  protected readonly shownIcon: Signal<string> = computed(() => (this.isChecked() && this.checkedIcon()) || this.icon());
+  protected readonly chipClasses: Signal<string> = this.initChipClasses();
+  protected readonly controlAtEnd: Signal<boolean> = computed(() => this.controlPosition() === 'end');
 
   // A locked input is not natively disabled, so the click that would choose it is cancelled here.
   protected onClick(event: Event): void {
@@ -105,8 +119,9 @@ export class UiChoiceboxComponent {
   private initTileClasses(): Signal<string> {
     return computed(() => {
       // Exact px, not rem: 14px root. 12px gap and 12px/16px padding are library spacing-3 and spacing-4.
-      const base =
-        'relative flex items-start gap-[12px] rounded-ui-md px-[16px] py-[12px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none';
+      const align = this.controlAtEnd() ? 'items-center' : 'items-start';
+      // Full height, so tiles sharing a row match the tallest, as the library's grid items do.
+      const base = `relative flex h-full ${align} gap-[12px] rounded-ui-md px-[16px] py-[12px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none`;
       const ring = this.isChecked() ? 'ring-ui-accent-500' : 'ring-ui-neutral-alpha-300';
       if (this.isDisabled()) return `${base} ${ring} cursor-not-allowed bg-ui-neutral-50`;
       if (this.isChecked()) return `${base} ${ring} cursor-pointer bg-ui-accent-50`;
@@ -148,5 +163,22 @@ export class UiChoiceboxComponent {
       () =>
         `pointer-events-none absolute left-[4.5px] top-[4.5px] h-[7px] w-[7px] rounded-ui-full ${this.isDisabled() ? 'bg-ui-neutral-400 forced-colors:bg-[color:GrayText]' : 'bg-ui-accent-500 forced-colors:bg-[color:Highlight]'}`
     );
+  }
+
+  private initChipClasses(): Signal<string> {
+    return computed(() => {
+      // Exact px, not rem: 14px root. 32px round chip with a 13px glyph.
+      const base =
+        'grid h-[32px] w-[32px] shrink-0 place-items-center rounded-ui-full text-[13px] transition-colors duration-ui-base ease-ui-standard motion-reduce:transition-none';
+      if (!this.isChecked() || this.isDisabled()) return `${base} bg-ui-neutral-100 text-ui-neutral-600`;
+      const fills: Record<UiChoiceboxIconTone, string> = {
+        accent: 'bg-ui-accent-500',
+        success: 'bg-ui-success-500',
+        warning: 'bg-ui-warning-500',
+        danger: 'bg-ui-danger-600',
+        neutral: 'bg-ui-neutral-600',
+      };
+      return `${base} ${fills[this.iconTone()]} text-ui-white`;
+    });
   }
 }

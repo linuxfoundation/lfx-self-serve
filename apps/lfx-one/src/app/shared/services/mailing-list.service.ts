@@ -9,12 +9,18 @@ import {
   CreateMailingListRequest,
   GroupsIOMailingList,
   GroupsIOService,
+  InheritedGroupsIOService,
   MailingListMember,
   MyMailingList,
   QueryServiceCountResponse,
+  SyncApplyJobStatus,
+  SyncApplyRequest,
+  SyncDiffJobStatus,
+  SyncJobStart,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
 import { MAILING_LIST_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
+import { MailingListSyncDirection } from '@lfx-one/shared/enums';
 import { map, Observable, shareReplay, take, tap } from 'rxjs';
 
 /**
@@ -92,10 +98,48 @@ export class MailingListService {
     );
   }
 
+  /**
+   * Starts an async sync-diff job and returns its ID immediately. Poll with {@link getSyncDiffStatus}.
+   * `direction` is required when the list's `sync_mode` is `manual`/unset, rejected for an auto_* list.
+   */
+  public startSyncDiff(mailingListId: string, direction?: MailingListSyncDirection): Observable<SyncJobStart> {
+    const params = direction ? new HttpParams().set('direction', direction) : undefined;
+    return this.http.post<SyncJobStart>(`${this.baseUrl}/${mailingListId}/sync-diff/start`, {}, { params }).pipe(take(1));
+  }
+
+  /** Fetches the current progress/result of a sync-diff job started via {@link startSyncDiff}. `direction` must match the value passed to `startSyncDiff` for this job. */
+  public getSyncDiffStatus(mailingListId: string, jobId: string, direction?: MailingListSyncDirection): Observable<SyncDiffJobStatus> {
+    const params = direction ? new HttpParams().set('direction', direction) : undefined;
+    return this.http.get<SyncDiffJobStatus>(`${this.baseUrl}/${mailingListId}/sync-diff/${jobId}/status`, { params });
+  }
+
+  /** Starts an async sync-apply job for an admin-approved subset of a sync-diff's adds/removes. Poll with {@link getSyncApplyStatus}. */
+  public startSyncApply(mailingListId: string, data: SyncApplyRequest): Observable<SyncJobStart> {
+    return this.http.post<SyncJobStart>(`${this.baseUrl}/${mailingListId}/sync-apply/start`, data).pipe(take(1));
+  }
+
+  /** Fetches the current progress/result of a sync-apply job started via {@link startSyncApply}. Evicts the mailing list detail cache once the job finishes. */
+  public getSyncApplyStatus(mailingListId: string, jobId: string): Observable<SyncApplyJobStatus> {
+    return this.http.get<SyncApplyJobStatus>(`${this.baseUrl}/${mailingListId}/sync-apply/${jobId}/status`).pipe(
+      tap((status) => {
+        if (status.status === 'completed' || status.status === 'failed') {
+          this.mailingListDetailCache.delete(mailingListId);
+        }
+      })
+    );
+  }
+
   public getServicesByProject(projectUid: string): Observable<GroupsIOService[]> {
     const params = new HttpParams().set('tags', `project_uid:${projectUid}`);
 
     return this.http.get<GroupsIOService[]>(`${this.baseUrl}/services`, { params });
+  }
+
+  /** Services a project can attach lists to through its parent project, resolved server-side for project writers. */
+  public getInheritedServices(projectUid: string): Observable<InheritedGroupsIOService[]> {
+    const params = new HttpParams().set('project_uid', projectUid);
+
+    return this.http.get<InheritedGroupsIOService[]>(`${this.baseUrl}/services/inherited`, { params });
   }
 
   public createService(data: CreateGroupsIOServiceRequest): Observable<GroupsIOService> {

@@ -4,17 +4,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  addMinutesToDate,
+  dateOnlyToUtcMidnightIso,
   daysUntilInTimezone,
   detectBrowserTimezoneOption,
   findSameWallClockZone,
   formatIsoDateLabel,
   formatIsoDateShortLabel,
   formatMemberSince,
+  formatMemberSinceDate,
+  formatYearMonth,
   formatTo12HourInTimezone,
   formatVoteDeadline,
   getLongTimezoneName,
   getTimezoneAbbreviation,
   isLocalDateOnlyString,
+  isSameMinute,
   localDateStamp,
   normalizeSnowflakeTimestamp,
   parseIsoDateAsUtcMidnight,
@@ -69,7 +74,32 @@ describe('formatIsoDateLabel', () => {
   });
 });
 
+describe('formatYearMonth', () => {
+  it.each([
+    ['2026-03-01', 'Mar 2026'],
+    ['2026-03-01T00:00:00Z', 'Mar 2026'],
+    ['2026-12-31T23:59:59Z', 'Dec 2026'],
+    ['2026-13-01', ''],
+    ['March 2026', ''],
+    [undefined, ''],
+  ])('formats %s as %j', (value, expected) => {
+    expect(formatYearMonth(value)).toBe(expected);
+  });
+});
+
 // Empty/unparseable input returns '' so callers can hide the field, never show a placeholder.
+describe('formatMemberSinceDate', () => {
+  it('formats the account-creation date as a full date in UTC', () => {
+    expect(formatMemberSinceDate('2013-03-14T23:30:00Z')).toBe('March 14, 2013');
+  });
+
+  it('hides what formatMemberSince hides', () => {
+    expect(formatMemberSinceDate('0001-01-01T00:00:00Z')).toBe('');
+    expect(formatMemberSinceDate('2023-02-31T00:00:00Z')).toBe('');
+    expect(formatMemberSinceDate(undefined)).toBe('');
+  });
+});
+
 describe('formatMemberSince', () => {
   it('formats a valid ISO timestamp as "Mon YYYY" in UTC', () => {
     expect(formatMemberSince('2023-03-15T10:00:00Z')).toBe('Mar 2023');
@@ -371,6 +401,37 @@ describe('tryParseLocalDateString', () => {
   });
 });
 
+// Visa request dates (#6052): the picked calendar day must reach user-service unchanged, which keeps
+// only the UTC day of the RFC3339 value it receives.
+describe('dateOnlyToUtcMidnightIso', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('turns a calendar date into UTC midnight', () => {
+    expect(dateOnlyToUtcMidnightIso('1990-05-10')).toBe('1990-05-10T00:00:00.000Z');
+  });
+
+  it('returns null for empty input or a full timestamp', () => {
+    expect(dateOnlyToUtcMidnightIso(null)).toBeNull();
+    expect(dateOnlyToUtcMidnightIso(undefined)).toBeNull();
+    expect(dateOnlyToUtcMidnightIso('')).toBeNull();
+    expect(dateOnlyToUtcMidnightIso('1990-05-09T23:00:00.000Z')).toBeNull();
+  });
+
+  it('returns null for an impossible calendar date', () => {
+    expect(dateOnlyToUtcMidnightIso('1990-02-31')).toBeNull();
+    expect(dateOnlyToUtcMidnightIso('1990-13-01')).toBeNull();
+  });
+
+  it.each(['Africa/Lagos', 'Asia/Kolkata', 'Pacific/Auckland', 'America/Los_Angeles'])('keeps a date picked in %s on the same UTC day', (timeZone) => {
+    vi.stubEnv('TZ', timeZone);
+    const picked = new Date(1990, 4, 10);
+
+    expect(dateOnlyToUtcMidnightIso(toLocalDateOnlyString(picked))).toBe('1990-05-10T00:00:00.000Z');
+  });
+});
+
 // Gates which cached Snowflake `Date`s skip ISO normalization (server `isoDateReplacer`): only a bare
 // DATE may pass; every timestamp shape, including Snowflake's own output format, must not.
 describe('isLocalDateOnlyString', () => {
@@ -453,6 +514,45 @@ describe('toZonedDateCarrier', () => {
     expect(carrier.getMonth()).toBe(instant.getMonth());
     expect(carrier.getDate()).toBe(instant.getDate());
     expect(carrier.getHours()).toBe(12);
+  });
+});
+
+/**
+ * Pins the exact boundary a `<= 60_000` millisecond tolerance gets wrong (GH-4944 review feedback):
+ * a genuine one-minute edit -- the smallest increment a time picker supports -- must count as a
+ * real change, not get folded into "unchanged" alongside round-tripping seconds/ms noise.
+ */
+describe('isSameMinute', () => {
+  it('treats sub-minute differences as the same minute (round-tripping noise)', () => {
+    expect(isSameMinute('2026-11-11T20:00:00.000Z', '2026-11-11T20:00:45.000Z')).toBe(true);
+  });
+
+  it('treats an exact one-minute difference as a real change', () => {
+    // The exact boundary a `<= 60_000` ms tolerance let through.
+    expect(isSameMinute('2026-11-11T20:00:00.000Z', '2026-11-11T20:01:00.000Z')).toBe(false);
+  });
+
+  it('treats identical instants as the same minute', () => {
+    expect(isSameMinute('2026-11-11T20:00:00.000Z', '2026-11-11T20:00:00.000Z')).toBe(true);
+  });
+
+  // Pins the DST fall-back collision review feedback caught: truncating with the local-time
+  // `setSeconds` (rather than `setUTCSeconds`) reads and reconstructs through the host's
+  // wall-clock fields, and the repeated local hour during a fall-back can make two UTC instants
+  // a full hour apart reconstruct to the same result. 2027-11-07 05:30Z and 06:30Z are both
+  // 1:30 AM America/New_York (once EDT, once EST, an hour apart in UTC) -- a real one-hour Start
+  // time edit, not sub-minute noise, and must not be treated as unchanged.
+  describe('across a DST fall-back transition', () => {
+    const originalTz = process.env.TZ;
+
+    afterEach(() => {
+      process.env.TZ = originalTz;
+    });
+
+    it('does not collapse two UTC instants an hour apart that share a local wall-clock reading', () => {
+      process.env.TZ = 'America/New_York';
+      expect(isSameMinute('2027-11-07T05:30:00.000Z', '2027-11-07T06:30:00.000Z')).toBe(false);
+    });
   });
 });
 
@@ -582,5 +682,30 @@ describe('getTimezoneAbbreviation', () => {
 
   it('returns an empty string for an invalid date', () => {
     expect(getTimezoneAbbreviation('not-a-date', 'America/New_York')).toBe('');
+  });
+});
+
+describe('addMinutesToDate', () => {
+  const originalTz = process.env['TZ'];
+
+  afterEach(() => {
+    // Assigning undefined would set the literal string "undefined".
+    if (originalTz === undefined) {
+      delete process.env['TZ'];
+    } else {
+      process.env['TZ'] = originalTz;
+    }
+  });
+
+  it('adds the minutes, defaulting to 60', () => {
+    expect(addMinutesToDate('2030-01-08T15:00:00Z', 45).toISOString()).toBe('2030-01-08T15:45:00.000Z');
+    expect(addMinutesToDate('2030-01-08T15:00:00Z', null).toISOString()).toBe('2030-01-08T16:00:00.000Z');
+  });
+
+  it('keeps the length across a fall-back DST change in the viewer time zone', () => {
+    process.env['TZ'] = 'America/New_York';
+
+    // 1:30 EDT on the night clocks go back; 60 minutes later is 1:30 EST, 06:30Z.
+    expect(addMinutesToDate('2027-11-07T05:30:00Z', 60).toISOString()).toBe('2027-11-07T06:30:00.000Z');
   });
 });

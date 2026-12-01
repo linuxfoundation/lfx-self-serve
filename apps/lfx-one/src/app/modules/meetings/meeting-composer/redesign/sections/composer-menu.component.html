@@ -1,0 +1,30 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- A transparent backdrop closes the panel on an outside click and keeps the wheel from scrolling the form under it. -->
+<ng-template
+  cdkConnectedOverlay
+  [cdkConnectedOverlayOrigin]="origin()"
+  [cdkConnectedOverlayOpen]="open()"
+  [cdkConnectedOverlayPositions]="positions()"
+  [cdkConnectedOverlayHasBackdrop]="true"
+  cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+  [cdkConnectedOverlayViewportMargin]="8"
+  (backdropClick)="close(true)"
+  (detach)="open.set(false)"
+  (attach)="onAttach()">
+  <!-- Exact px from the design: the 14px root shrinks the rem scale. -->
+  <div
+    #panel
+    role="listbox"
+    tabindex="-1"
+    class="flex w-[320px] max-w-[calc(100vw-40px)] flex-col overflow-y-auto rounded-[12px] border border-gray-200 bg-white p-[4px] shadow-menu outline-none"
+    [style.max-height.px]="placement().maxHeight"
+    [attr.aria-label]="ariaLabel()"
+    [attr.aria-multiselectable]="multiselectable() ? 'true' : null"
+    (keydown)="onKeydown($event)"
+    (click)="onClick($event)"
+    data-testid="composer-menu">
+    <ng-content />
+  </div>
+</ng-template>

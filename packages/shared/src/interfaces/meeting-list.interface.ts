@@ -1,12 +1,27 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { Injector } from '@angular/core';
+import type { Injector, Signal } from '@angular/core';
 
 import type { MeetingVisibilityKind } from '../enums';
-import type { Meeting, MeetingOccurrence, MeetingResponseFilter, MeetingRsvp, PastMeetingSummary, RsvpResponse, RsvpScope } from './meeting.interface';
+import type { User } from './auth.interface';
 import type { FilterOption } from './filter.interface';
-import type { UiAvatarStatus, UiBadgeTone } from './uikit.interface';
+import type {
+  Meeting,
+  MeetingDashboardView,
+  MeetingOccurrence,
+  MeetingRegistrant,
+  MeetingResponseFilter,
+  MeetingRsvp,
+  OccurrenceNavItem,
+  PastMeeting,
+  PastMeetingSummary,
+  PublicCalendarMeeting,
+  PublicProjectMeetingsResponse,
+  RsvpResponse,
+  RsvpScope,
+} from './meeting.interface';
+import type { UiAvatarStatus, UiBadgeTone, UiBadgeVariant, UiButtonVariant } from './uikit.interface';
 
 /** One row of the meetings home list: a single date of a meeting. */
 export interface MeetingHomeRow {
@@ -25,6 +40,17 @@ export interface MeetingHomeRow {
   durationMinutes: number;
   /** The viewer's RSVP that applies to this date: null when none applies, undefined when RSVPs were not loaded. */
   myRsvp?: MeetingRsvp | null;
+  /** On the Past tab: an upcoming date whose end passed but whose join buffer has not, so it keeps RSVP and Join. */
+  inJoinBuffer?: boolean;
+  /** With `inJoinBuffer`, the past feed's row of the same date when it has one, for its artifacts. */
+  pastRow?: MeetingHomeRow;
+}
+
+/** What a meeting link names that was cancelled: one date (`?occurrence=`), or every date of the series. */
+export interface MeetingPageCancelledLink {
+  kind: 'occurrence' | 'series';
+  /** Start of the cancelled date the link named; null for a whole series. */
+  cancelledStart: string | null;
 }
 
 /** Next meeting card's join state: before the join window, inside it before the start, or under way. */
@@ -36,6 +62,10 @@ export interface MeetingsHomeFilters {
   foundation: string | null;
   /** Project UID; null means all projects. Takes precedence over `foundation`. */
   project: string | null;
+  /** Committee UID; null means all groups. Set only in a project or foundation lens. */
+  group: string | null;
+  /** Group type, as {@link getMeetingGroupType} names it; null means all types. Set only in a project or foundation lens. */
+  groupType: string | null;
   /** Exact `meeting_type`; null means all types. */
   meetingType: string | null;
   /** The viewer's RSVP for the row's date. */
@@ -44,6 +74,21 @@ export interface MeetingsHomeFilters {
   organizedByMe: boolean;
   /** Hide a series when the viewer declined every upcoming date of it; never hides meetings the viewer organizes. */
   hideDeclined: boolean;
+}
+
+/** The filters a paged past feed applies on the server; null means not filtered. */
+export interface MeetingsHomePastFilters {
+  projectUid: string | null;
+  committeeUid: string | null;
+  /** A group category the server can match; types read from group names are filtered on the loaded rows only. */
+  groupType: string | null;
+  meetingType: string | null;
+}
+
+/** Regex a group name is matched against when the group has no category, and the type it then reads as. */
+export interface MeetingGroupTypePattern {
+  pattern: RegExp;
+  type: string;
 }
 
 export interface MeetingResponseFilterOption {
@@ -171,6 +216,15 @@ export interface MeetingSummaryDialogData {
   showPending?: boolean;
 }
 
+/** What the meetings home transcript dialog opens with. */
+export interface MeetingTranscriptDialogData {
+  row: MeetingHomeRow;
+  /** The past meeting whose transcript file is read. */
+  pastMeetingId: string;
+  /** Defaults to `page`. */
+  origin?: MeetingDialogOrigin;
+}
+
 /** What the meetings home edit scope dialog opens with. */
 export interface MeetingEditScopeDialogData {
   row: MeetingHomeRow;
@@ -200,12 +254,12 @@ export interface MeetingHomeArtifact {
 }
 
 /** What a meetings home attendance count or bar segment measures; `attendedPoor` is attendance under 50%. */
-export type MeetingHomeAttendanceKind = 'yes' | 'maybe' | 'no' | 'attended' | 'attendedPoor' | 'absent';
+export type MeetingHomeAttendanceKind = 'yes' | 'maybe' | 'no' | 'attended' | 'attendedPoor';
 
 /** One answer count in the meetings home attendance legend. */
 export interface MeetingHomeAttendanceCount {
   kind: MeetingHomeAttendanceKind;
-  /** "Yes", "Maybe", "No", or "Attended" and "Absent" for a past meeting. */
+  /** "Yes", "Maybe" or "No". */
   label: string;
   count: number;
 }
@@ -225,7 +279,7 @@ export interface MeetingHomeAttendance {
   ariaLabel: string;
   /** Bar segments with a count above zero. */
   segments: MeetingHomeAttendanceSegment[];
-  /** Yes, Maybe and No counts, zeros included; for a past meeting empty, or Attended and Absent when asked for. */
+  /** Yes, Maybe and No counts, zeros included; empty for a past meeting. */
   answers: MeetingHomeAttendanceCount[];
   /** Invitees with no answer; null for a past meeting. */
   noResponse: number | null;
@@ -294,7 +348,7 @@ export type MeetingDetailsState = 'far' | 'soon' | 'live' | 'ended';
 export type MeetingDetailsTab = 'agenda' | 'guests';
 
 /** Where on the meetings home page the details drawer was opened from, sent with its analytics event. */
-export type MeetingDetailsEntryPoint = 'row' | 'next_card' | 'last_card' | 'pending_rsvps' | 'attendance';
+export type MeetingDetailsEntryPoint = 'row' | 'next_card' | 'last_card' | 'pending_rsvps' | 'attendance' | 'calendar';
 
 /** How the meeting details drawer opens. */
 export interface MeetingDetailsOpenOptions {
@@ -308,6 +362,8 @@ export interface MeetingDetailsDrawerData {
   tab: MeetingDetailsTab;
   /** The meetings home page's injector, so the drawer reaches the page's store and edit flow. */
   injector: Injector;
+  /** Reopens the drawer on another row, such as an upcoming date picked from a past one. */
+  open: (row: MeetingHomeRow) => void;
 }
 
 /** A meeting feature badge in the meeting details drawer, such as Recording, shown when its setting is on. */
@@ -384,10 +440,29 @@ export interface MeetingGuestRow {
   invited: boolean;
   /** Meeting committee uids the person belongs to; empty for a direct invite. */
   groups: string[];
-  /** The signed-in viewer, whose row takes no organizer actions. */
+  /** The signed-in viewer. */
   you: boolean;
   /** Lowercased name, meta and email, for search. */
   searchText: string;
+  /** The registrant behind an upcoming row, which organizer actions send back; absent on participant rows. */
+  registrant?: MeetingRegistrant;
+}
+
+/** Confirmation an organizer action on a guest row asks for. */
+export interface MeetingGuestConfirm {
+  heading: string;
+  message: string;
+  confirmLabel: string;
+  icon: string;
+  danger?: boolean;
+}
+
+/** Organizer actions one guest row offers. */
+export interface MeetingGuestRowActions {
+  resend: boolean;
+  /** Make or remove host. */
+  host: boolean;
+  remove: boolean;
 }
 
 /** Applied guest list filters; null means all. `group` is a committee uid or `direct`. */
@@ -423,14 +498,272 @@ export interface MeetingGuestViewer {
   email: string | null;
 }
 
-/** Heading and total of the guest list, such as "Meeting Guests" and "12 guests". */
-export interface MeetingGuestSummary {
-  title: string;
-  subtitle: string;
-}
-
 /** Load state of the meeting details drawer's guest list. */
 export interface MeetingGuestsLoad {
   status: 'loading' | 'ready' | 'error';
   rows: MeetingGuestRow[];
+}
+
+/** A date in the occurrence menu of the meeting details drawer. */
+export interface MeetingDetailsOccurrenceOption {
+  occurrence: OccurrenceNavItem;
+  cancelled: boolean;
+  /** The next date to come. */
+  next: boolean;
+}
+
+/** Dates of the occurrence menu: upcoming ones in order, past ones newest first. */
+export interface MeetingDetailsOccurrenceOptions {
+  upcoming: MeetingDetailsOccurrenceOption[];
+  past: MeetingDetailsOccurrenceOption[];
+}
+
+/** What the Register for Meeting dialog opens with. */
+export interface MeetingRegisterDialogData {
+  meetingId: string;
+  meetingTitle: string;
+  /** The signed-in user, whose profile fills the form. */
+  user: User | null;
+}
+
+/** What the Reconcile Attendance dialog opens with. */
+export interface MeetingReconcileDialogData {
+  row: MeetingHomeRow;
+  /** Resource id of the past meeting being reconciled. */
+  pastMeetingId: string;
+  /** Called after attendee records change, so the opener reloads its participants. */
+  onChange: () => void;
+}
+
+/** One page of the meetings home past feed; `pageToken` continues it when the feed is paged on the server. */
+export interface MeetingsHomePastPage {
+  meetings: PastMeeting[];
+  pageToken?: string;
+}
+
+/** One meeting date on the meetings home calendars, upcoming or past. */
+export interface MeetingCalendarEntry {
+  row: MeetingHomeRow;
+  past: boolean;
+}
+
+/** One meeting date on the calendar grid, whatever feed it comes from. */
+export interface MeetingCalendarGridEntry {
+  key: string;
+  title: string;
+  /** Meeting type, such as "Board"; a missing or unknown type shows as Other. */
+  type: string | null;
+  /** ISO start time. */
+  startTime: string;
+  durationMinutes: number;
+  past: boolean;
+}
+
+/** One day cell of the meetings home mini calendar. */
+export interface MeetingMiniCalendarDay {
+  /** Local day key, `YYYY-MM-DD`; list rows carry it as `data-day`. */
+  key: string;
+  /** Day of the month. */
+  day: number;
+  inMonth: boolean;
+  today: boolean;
+  /** Meetings that day, soonest first; empty outside the shown month. */
+  entries: MeetingCalendarEntry[];
+  /** Row keys of the day's dots, one per meeting up to three. */
+  dots: string[];
+  /** "Thu, Oct 1". */
+  label: string;
+  /** Tab that lists the day's meetings: Upcoming while one of them is, else Past for today and earlier days. */
+  tab: MeetingDashboardView;
+}
+
+/** One week row of the meetings home mini calendar. */
+export interface MeetingMiniCalendarWeek {
+  key: string;
+  days: MeetingMiniCalendarDay[];
+}
+
+/** Where a meetings home calendar tooltip sits: its bottom centre, in viewport px. */
+export interface MeetingCalendarTooltipAnchor {
+  left: number;
+  top: number;
+}
+
+/** Hover card over a meetings home calendar day. */
+export interface MeetingMiniCalendarTooltip extends MeetingCalendarTooltipAnchor {
+  /** Key of the day it describes. */
+  day: string;
+  /** Opens above the day; false when it would leave the top of the window, so it opens below. */
+  above: boolean;
+  head: string;
+  items: { key: string; time: string; title: string }[];
+  /** Meetings beyond the shown items. */
+  more: number;
+}
+
+/** Layout of the meetings home calendar dialog. */
+export type MeetingCalendarView = 'month' | 'week';
+
+/** Where the calendar grid sits: filling a dialog that scrolls it, or in a page's flow. */
+export type MeetingCalendarGridLayout = 'dialog' | 'page';
+
+/** One date of the public project calendar and the feed meeting it comes from. */
+export interface PublicCalendarItem {
+  meeting: PublicCalendarMeeting;
+  entry: MeetingCalendarGridEntry;
+}
+
+/** What a public calendar meeting modal opens with. */
+export interface PublicCalendarMeetingModalData {
+  meeting: PublicCalendarMeeting;
+  /** The date that was clicked. */
+  entry: MeetingCalendarGridEntry;
+  /** Names of the meeting's public groups. */
+  groups: string[];
+}
+
+/** A call to action in the public calendar meeting modal. */
+export type PublicCalendarModalAction =
+  | 'join'
+  | 'add-to-calendar'
+  | 'register'
+  | 'sign-in'
+  | 'sign-in-register'
+  | 'sign-in-summary'
+  | 'sign-in-watch'
+  | 'view-summary'
+  | 'watch-recording';
+
+/** How a public calendar modal action button looks. */
+export interface PublicCalendarModalActionStyle {
+  label: string;
+  variant: UiButtonVariant;
+  icon: string;
+}
+
+/** What the viewer is and what is known about one meeting date, for the public calendar modal. */
+export interface PublicCalendarModalFacts {
+  signedIn: boolean;
+  /** The viewer's details failed to load. */
+  failed: boolean;
+  past: boolean;
+  live: boolean;
+  restricted: boolean;
+  /** Signed in: invited to a restricted meeting, or registered for a public one. */
+  invited: boolean;
+  /** Past: a recording exists (signed in) or is enabled (signed out). */
+  recording: boolean;
+  /** Past: a summary exists (signed in) or is enabled (signed out). */
+  summary: boolean;
+  /** Past, signed in: the viewer may see the meeting's recording and summary. */
+  access: boolean;
+}
+
+/** What the public calendar modal loads about the viewer and the date once it opens. */
+export interface PublicCalendarModalDetails {
+  loading: boolean;
+  /** The lookup failed, so nothing is known about the viewer or the date's artifacts. */
+  failed: boolean;
+  invited: boolean;
+  /** Past, signed in: the viewer may see the meeting's recording and summary. */
+  access: boolean;
+  recording: boolean;
+  summary: boolean;
+  /** Signed in with access: the recording's share link. */
+  shareUrl: string | null;
+  /** Signed in: the agenda, which the feed leaves out of restricted meetings. */
+  description: string;
+}
+
+/** The public calendar modal's badge, note and actions for one set of facts. */
+export interface PublicCalendarModalState {
+  badge: { label: string; tone: UiBadgeTone; variant: UiBadgeVariant } | null;
+  note: { text: string; warning: boolean } | null;
+  actions: PublicCalendarModalAction[];
+}
+
+/** The public project calendar's meetings feed while it loads, after it fails, or once loaded. */
+export interface PublicCalendarFeedState {
+  status: 'loading' | 'error' | 'ready';
+  response: PublicProjectMeetingsResponse | null;
+}
+
+/** A meeting type and the colour its calendar chips and legend dot take. */
+export interface MeetingCalendarTypeColor {
+  type: string;
+  /** A CSS colour, such as `var(--ui-danger-500)`. */
+  color: string;
+}
+
+/** One meeting on the calendar dialog, coloured by type and by whether it is past. */
+export interface MeetingCalendarChip {
+  key: string;
+  entry: MeetingCalendarGridEntry;
+  /** "10:00 AM". */
+  time: string;
+  title: string;
+  background: string;
+  ink: string;
+  bar: string;
+  /** Tooltip line under the title: "Thu, Oct 1 · 10:00 AM · Board", with " · Past" for a past meeting. */
+  detail: string;
+}
+
+/** A chip placed in a week view day column. */
+export interface MeetingCalendarWeekEvent extends MeetingCalendarChip {
+  /** Offset from midnight in px. */
+  top: number;
+  height: number;
+  /** Lane among the overlapping events, from 0, and how many lanes they share. */
+  lane: number;
+  lanes: number;
+}
+
+/** Hover card over one meeting of the calendar dialog. */
+export interface MeetingCalendarChipTooltip extends MeetingCalendarTooltipAnchor {
+  /** Opens above the chip; false when there is no room above its visible part, so it opens below. */
+  above: boolean;
+  title: string;
+  /** "Thu, Oct 1 · 10:00 AM · Board", as on the chip. */
+  detail: string;
+}
+
+/** One day of the calendar dialog's month or week view. */
+export interface MeetingCalendarDialogDay {
+  key: string;
+  date: Date;
+  /** "Thu, Oct 1". */
+  label: string;
+  day: number;
+  inMonth: boolean;
+  today: boolean;
+  /** Chips shown, soonest first; at most three in the month view. */
+  chips: MeetingCalendarChip[];
+  /** Meetings left out of the month view's cell. */
+  more: number;
+  /** Week view only: every meeting placed by start and duration. */
+  events: MeetingCalendarWeekEvent[];
+}
+
+/** What the meetings home calendar dialog opens with. */
+export interface MeetingCalendarDialogData {
+  upcomingRows: Signal<MeetingHomeRow[]>;
+  pastRows: Signal<MeetingHomeRow[]>;
+  now: Signal<Date>;
+  /** The project or foundation the calendar belongs to. */
+  name: string;
+  logoUrl: string;
+  /** Opens the meeting details drawer above the dialog. */
+  openMeeting: (row: MeetingHomeRow) => void;
+  /** Asks for past meetings back to a local day (`YYYY-MM-DD`), the first one shown, so its past meetings can load. */
+  showPastFrom: (day: string) => void;
+  /** The past meetings, their first page or an older one, failed to load. */
+  pastFailed: Signal<boolean>;
+  /** Retries the failed past meetings, back to a local day (`YYYY-MM-DD`). */
+  retryPast: (day: string) => void;
+  /** The upcoming meetings failed to load. */
+  upcomingFailed: Signal<boolean>;
+  retryUpcoming: () => void;
+  /** A date in the month to open on; the current month without one. */
+  month?: Date;
 }

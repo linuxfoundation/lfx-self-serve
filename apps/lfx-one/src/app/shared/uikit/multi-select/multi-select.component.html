@@ -52,6 +52,22 @@
       [id]="panelId"
       [attr.aria-label]="name() || null"
       data-testid="ui-multi-select-group">
+      @if (selectAllLabel()) {
+        <!-- Same 40px row as an option, then a full-bleed rule like lfx-ui-option-separator. -->
+        <div
+          class="flex min-h-[40px] shrink-0 cursor-pointer items-center gap-[8px] rounded-[10px] px-[10px] label-14 text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 focus-within:bg-ui-neutral-alpha-50"
+          data-ui-select-all
+          (click)="onSelectAllRowClick($event)"
+          data-testid="ui-multi-select-all">
+          <lfx-ui-checkbox
+            [label]="selectAllLabel()"
+            [checked]="allPicked()"
+            [indeterminate]="somePicked()"
+            [disabled]="nothingPickable()"
+            (checkedChange)="toggleAll()" />
+        </div>
+        <div class="my-[6px] -mx-[6px] h-[1px] shrink-0 bg-ui-neutral-alpha-200" aria-hidden="true"></div>
+      }
       <ng-content />
     </div>
   </div>

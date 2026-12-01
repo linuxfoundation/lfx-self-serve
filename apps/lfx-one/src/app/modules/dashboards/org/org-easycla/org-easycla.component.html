@@ -7,9 +7,9 @@
     titleTestId="org-easycla-title"
     data-testid="org-easycla-header">
     <span pageHeaderDescription class="flex flex-col gap-1">
-      <span data-testid="org-easycla-subtitle">The corporate CLAs your organization holds across Linux Foundation projects.</span>
+      <span data-testid="org-easycla-subtitle">The corporate CLAs your company holds across Linux Foundation projects.</span>
       <a
-        href="/docs/organization/easycla"
+        href="/docs/company/easycla"
         target="_blank"
         rel="noopener noreferrer"
         class="self-start text-xs text-blue-600 hover:underline"
@@ -53,8 +53,8 @@
     <lfx-empty-state
       data-testid="org-easycla-no-company-empty-state"
       icon="fa-light fa-building"
-      title="No org selected"
-      subtitle="Select an organization to view its CLAs." />
+      title="No company selected"
+      subtitle="Select a company to view its CLAs." />
   } @else {
     @if (showToolbar()) {
       <!-- Survives both empty states on purpose: a viewer whose search matched nothing needs the
@@ -96,6 +96,17 @@
           {{ easyclaRoleMissingCopy.supportTail }}
         </p>
       </lfx-empty-state>
+    } @else if (accessRefused()) {
+      <lfx-empty-state data-testid="org-easycla-access-refused-state" icon="fa-light fa-lock" [title]="accessRefusedCopy.title">
+        <p class="text-sm text-gray-500" data-testid="org-easycla-access-refused-description">{{ accessRefusedCopy.retryLead }}</p>
+        <lfx-button
+          [label]="accessRefusedCopy.retryLabel"
+          icon="fa-light fa-arrow-rotate-right"
+          [outlined]="true"
+          size="small"
+          (onClick)="retryClaLoad()"
+          data-testid="org-easycla-access-refused-retry" />
+      </lfx-empty-state>
     } @else if (fetchError()) {
       <!-- Never the "signed nothing" copy: a failed load and an empty list are different facts,
            and only one of them is a statement about the organization's legal position. -->
@@ -103,7 +114,7 @@
         data-testid="org-easycla-error-state"
         icon="fa-light fa-triangle-exclamation"
         title="We couldn't load your CLAs"
-        subtitle="Something went wrong fetching this organization's corporate CLAs. Refresh the page to try again." />
+        subtitle="Something went wrong fetching this company's corporate CLAs. Refresh the page to try again." />
     } @else if (showNoClasEmptyState()) {
       <lfx-empty-state
         data-testid="org-easycla-empty-state"

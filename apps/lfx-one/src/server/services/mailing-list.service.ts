@@ -2,18 +2,32 @@
 // SPDX-License-Identifier: MIT
 
 import { QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
-import { MailingListAudienceAccess, MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
 import {
+  MailingListAudienceAccess,
+  MailingListMemberDeliveryMode,
+  MailingListMemberModStatus,
+  MailingListMemberType,
+  MailingListSyncDirection,
+} from '@lfx-one/shared/enums';
+import {
+  ApiRequestOptions,
   CreateGroupsIOServiceRequest,
   CreateMailingListMemberRequest,
   CreateMailingListRequest,
   GroupsIOMailingList,
   GroupsIOMemberResponse,
   GroupsIOService,
+  InheritedGroupsIOService,
   MailingListMember,
   MyMailingList,
   QueryServiceCountResponse,
   QueryServiceResponse,
+  SyncApplyJobStatus,
+  SyncApplyRequest,
+  SyncApplyResult,
+  SyncDiff,
+  SyncDiffJobStatus,
+  SyncJobStart,
   UpdateGroupsIOServiceRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
@@ -24,16 +38,40 @@ import { fetchEntityProject, toEntityProjectFields } from '../helpers/entity-pro
 import { pollEndpoint, pollUntilIndexed } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { getEffectiveEmail, getUsernameFromAuth, stripAuthPrefix } from '../utils/auth-helper';
+import { generateM2MToken } from '../utils/m2m-token.util';
 import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { ProjectService } from './project.service';
+
+/** Reduces a service to the identity fields safe to return for a service the caller has no direct access to. */
+function toInheritedService(service: GroupsIOService): InheritedGroupsIOService {
+  return {
+    uid: service.uid,
+    type: service.type,
+    domain: service.domain,
+    prefix: service.prefix,
+    project_slug: service.project_slug,
+    project_uid: service.project_uid,
+    project_name: service.project_name,
+    group_name: service.group_name,
+    status: service.status,
+    public: service.public,
+    url: service.url,
+    parent_service_uid: service.parent_service_uid,
+  };
+}
 
 /**
  * Service for handling mailing list business logic
  * Supports Groups.io provider with extensible design for future providers
  */
 export class MailingListService {
+  // Matches (with headroom) the 5-minute server-side poll timeout the upstream sync-diff/
+  // sync-apply endpoints use against ITX's job engine — see lfx-v2-mailing-list-service's
+  // internal/service/sync_job_poll.go.
+  private static readonly syncJobTimeoutMs = 330_000;
+
   private accessCheckService: AccessCheckService;
   private microserviceProxy: MicroserviceProxyService;
   private projectService: ProjectService;
@@ -70,6 +108,49 @@ export class MailingListService {
 
     // Add writer access field to all services
     return await this.accessCheckService.addAccessToResources(req, services, 'groupsio_service');
+  }
+
+  /**
+   * Resolves the Groups.io services a project can attach mailing lists to through its parent project.
+   *
+   * A parent's service is indexed against the parent project, so a user who only holds a role on the
+   * child project (e.g. a Maintainer) cannot see it through the query service. The user's own token is
+   * tried first; only when that finds nothing and the user holds `writer_guard` on the child project
+   * — the same check the upstream applies to creating that project's shared service — is the lookup
+   * repeated with an M2M token scoped to that one call. Only identity fields are returned.
+   */
+  public async getInheritedServices(req: Request, projectUid: string): Promise<InheritedGroupsIOService[]> {
+    logger.debug(req, 'get_inherited_groupsio_services', 'Resolving parent project services', { project_uid: projectUid });
+
+    const project = await this.projectService.getProjectById(req, projectUid, false);
+    if (!project.parent_uid) {
+      logger.debug(req, 'get_inherited_groupsio_services', 'Project has no parent project', { project_uid: projectUid });
+      return [];
+    }
+
+    const userVisible = await this.queryServicesByProject(req, project.parent_uid);
+    if (userVisible.length > 0) {
+      return userVisible.map(toInheritedService);
+    }
+
+    const isWriter = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'project', id: projectUid, access: 'writer_guard' });
+    if (!isWriter) {
+      logger.debug(req, 'get_inherited_groupsio_services', 'User cannot write to project, not resolving parent services privately', {
+        project_uid: projectUid,
+      });
+      return [];
+    }
+
+    const m2mToken = await generateM2MToken(req);
+    const inherited = await this.queryServicesByProject(req, project.parent_uid, { bearerToken: m2mToken });
+
+    logger.info(req, 'get_inherited_groupsio_services', 'Resolved parent project services with M2M token', {
+      project_uid: projectUid,
+      parent_project_uid: project.parent_uid,
+      service_count: inherited.length,
+    });
+
+    return inherited.map(toInheritedService);
   }
 
   /**
@@ -352,6 +433,139 @@ export class MailingListService {
     await this.pollUntilResourceRemoved(req, 'delete_mailing_list', 'groupsio_mailing_list', 'groupsio_mailing_list_uid', mailingListId, {
       mailing_list_uid: mailingListId,
     });
+  }
+
+  // ============================================
+  // Committee ↔ Mailing List Sync (sync-diff / sync-apply)
+  // ============================================
+
+  /**
+   * Previews the pending changes between a committee's roster and its linked mailing list.
+   * The upstream call blocks until ITX's internal sync job completes (polled server-side,
+   * up to 5 minutes) — there is no separate job-status endpoint to poll from here.
+   */
+  public async getSyncDiff(req: Request, mailingListId: string, direction?: MailingListSyncDirection): Promise<SyncDiff> {
+    const diff = await this.microserviceProxy.proxyRequest<SyncDiff>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/sync-diff`,
+      'GET',
+      direction ? { direction } : undefined,
+      undefined,
+      undefined,
+      { timeoutMs: MailingListService.syncJobTimeoutMs }
+    );
+
+    logger.debug(req, 'get_sync_diff', 'Fetched sync diff', {
+      mailing_list_uid: mailingListId,
+      adds: diff.adds.length,
+      removes: diff.removes.length,
+      conflicts: diff.conflicts.length,
+    });
+
+    return diff;
+  }
+
+  /**
+   * Applies an admin-approved subset of a sync-diff's adds/removes. Like `getSyncDiff`, this
+   * blocks on the upstream job completing server-side (up to 5 minutes).
+   */
+  public async applySyncDiff(req: Request, mailingListId: string, data: SyncApplyRequest): Promise<SyncApplyResult> {
+    const result = await this.microserviceProxy.proxyRequest<SyncApplyResult>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/sync-apply`,
+      'POST',
+      undefined,
+      data,
+      undefined,
+      { timeoutMs: MailingListService.syncJobTimeoutMs }
+    );
+
+    logger.info(req, 'apply_sync_diff', 'Applied sync diff', {
+      mailing_list_uid: mailingListId,
+      added: result.added.length,
+      removed: result.removed.length,
+    });
+
+    return result;
+  }
+
+  /** Starts an async sync-diff job and returns its ID immediately — no long-poll timeout needed. */
+  public async startSyncDiff(req: Request, mailingListId: string, direction?: MailingListSyncDirection): Promise<SyncJobStart> {
+    const start = await this.microserviceProxy.proxyRequest<SyncJobStart>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/sync-diff/start`,
+      'POST',
+      direction ? { direction } : undefined
+    );
+
+    logger.debug(req, 'start_sync_diff', 'Started sync-diff job', {
+      mailing_list_uid: mailingListId,
+      job_id: start.job_id,
+    });
+
+    return start;
+  }
+
+  /**
+   * Fetches the current progress/result of a sync-diff job started via {@link startSyncDiff}.
+   * `direction` must match whatever was passed to `startSyncDiff` for this job.
+   */
+  public async getSyncDiffStatus(req: Request, mailingListId: string, jobId: string, direction?: MailingListSyncDirection): Promise<SyncDiffJobStatus> {
+    const status = await this.microserviceProxy.proxyRequest<SyncDiffJobStatus>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/sync-diff/${jobId}/status`,
+      'GET',
+      direction ? { direction } : undefined
+    );
+
+    logger.debug(req, 'get_sync_diff_status', 'Fetched sync-diff job status', {
+      mailing_list_uid: mailingListId,
+      job_id: jobId,
+      status: status.status,
+    });
+
+    return status;
+  }
+
+  /** Starts an async sync-apply job for an admin-approved subset of a sync-diff and returns its ID immediately. */
+  public async startSyncApply(req: Request, mailingListId: string, data: SyncApplyRequest): Promise<SyncJobStart> {
+    const start = await this.microserviceProxy.proxyRequest<SyncJobStart>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/sync-apply/start`,
+      'POST',
+      undefined,
+      data
+    );
+
+    logger.debug(req, 'start_sync_apply', 'Started sync-apply job', {
+      mailing_list_uid: mailingListId,
+      job_id: start.job_id,
+    });
+
+    return start;
+  }
+
+  /** Fetches the current progress/result of a sync-apply job started via {@link startSyncApply}. */
+  public async getSyncApplyStatus(req: Request, mailingListId: string, jobId: string): Promise<SyncApplyJobStatus> {
+    const status = await this.microserviceProxy.proxyRequest<SyncApplyJobStatus>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/sync-apply/${jobId}/status`,
+      'GET'
+    );
+
+    logger.debug(req, 'get_sync_apply_status', 'Fetched sync-apply job status', {
+      mailing_list_uid: mailingListId,
+      job_id: jobId,
+      status: status.status,
+    });
+
+    return status;
   }
 
   // ============================================
@@ -941,5 +1155,20 @@ export class MailingListService {
       unique_committees: uniqueCommitteeUids.length,
       resolved: nameByUid.size,
     });
+  }
+
+  private async queryServicesByProject(req: Request, projectUid: string, options?: ApiRequestOptions): Promise<GroupsIOService[]> {
+    return fetchAllQueryResources<GroupsIOService>(req, (pageToken) =>
+      this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOService>>(
+        req,
+        'LFX_V2_SERVICE',
+        '/query/resources',
+        'GET',
+        { type: 'groupsio_service', tags: `project_uid:${projectUid}`, ...(pageToken && { page_token: pageToken }) },
+        undefined,
+        undefined,
+        options
+      )
+    );
   }
 }

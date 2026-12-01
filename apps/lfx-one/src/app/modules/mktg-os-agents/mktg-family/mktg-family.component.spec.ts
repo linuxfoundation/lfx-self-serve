@@ -15,16 +15,17 @@ import {
   MKTG_AGENT_INTAKES,
   MKTG_KIT_FAMILIES,
   MKTG_KIT_POSITIONING_FAMILY_ID,
+  MKTG_POLL_RETRYING_TEXT,
   MKTG_RUN_POLL,
 } from '@lfx-one/shared/constants';
-import { MktgDocumentsResponse, MktgRevisionRef } from '@lfx-one/shared/interfaces';
+import { MktgDocumentsResponse, MktgRevisionRef, MktgRunCapabilityLookup } from '@lfx-one/shared/interfaces';
 import { resolveMktgKit } from '@lfx-one/shared/utils';
 import { MktgKitService } from '@services/mktg-kit.service';
+import { MktgPendingDocumentService } from '@services/mktg-pending-document.service';
 import { MktgDocumentStoreService } from '@services/mktg-document-store.service';
 import { MktgRebuildService } from '@services/mktg-rebuild.service';
 import { UserService } from '@services/user.service';
 import { MktgFamilyExportService } from '@services/mktg-family-export.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +37,7 @@ describe('Marketing family page', () => {
   const families = signal(resolveMktgKit({ project: 'synthetic', groups: [] }));
   const loading = signal(false);
   const error = signal('');
+  const retrying = signal(false);
   const accessDenied = signal(false);
   const refreshDenied = signal(false);
   const projectSlug = signal('synthetic');
@@ -49,12 +51,13 @@ describe('Marketing family page', () => {
   const refresh = vi.fn(() => of(documents()));
   const run = vi.fn(() => of({ project: 'synthetic', framework, chainId: 'chain', ownerToken: 'token', status: 'complete', steps: [] }));
   const writer = signal(false);
-  const pdfFlag = signal(true);
   const lastExport = vi.fn(() => of(null));
+  // This browser's audit capabilities (the pending-document store); none unless a test says so.
+  const loadPending = vi.fn<MktgRunCapabilityLookup>(() => null);
   beforeEach(() => {
+    loadPending.mockReset().mockReturnValue(null);
     MKTG_AGENTS.splice(0, MKTG_AGENTS.length, ...originalAgents);
     writer.set(true);
-    pdfFlag.set(true);
     lastExport.mockClear();
     projectSlug.set('synthetic');
     documents.set({ project: 'synthetic', groups: [] });
@@ -84,21 +87,21 @@ describe('Marketing family page', () => {
     );
     loading.set(false);
     error.set('');
+    retrying.set(false);
     accessDenied.set(false);
     refreshDenied.set(false);
     TestBed.configureTestingModule({
       providers: [
         { provide: DATE_PIPE_DEFAULT_OPTIONS, useValue: { timezone: 'UTC' } },
-        { provide: MktgRebuildService, useValue: { run } },
+        { provide: MktgRebuildService, useValue: { run, retrying: signal(false) } },
         { provide: UserService, useValue: { user: signal({ sub: 'synthetic-writer' }), impersonating: signal(false) } },
         {
           provide: ProjectContextService,
           useValue: { activeContext: computed(() => ({ uid: 'synthetic', name: 'Synthetic project', slug: projectSlug() })), canWrite: writer },
         },
         { provide: MktgFamilyExportService, useValue: { last: lastExport, running: () => null } },
-        // The Download PDF flag (#5302) pinned on: this page's export card is asserted with both actions; one test turns it off.
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => pdfFlag } },
         { provide: MktgDocumentStoreService, useValue: { getRevision: () => of(null) } },
+        { provide: MktgPendingDocumentService, useValue: { load: loadPending } },
         provideRouter([
           { path: 'project/mktg-os-agents/families/:familyId', component: MktgFamilyComponent },
           { path: '**', children: [] },
@@ -114,6 +117,7 @@ describe('Marketing family page', () => {
               families,
               loading,
               error,
+              retrying,
               accessDenied,
               refreshDenied,
               projectUid: signal('synthetic'),
@@ -245,6 +249,41 @@ describe('Marketing family page', () => {
     expect(row?.textContent).not.toContain(status);
     expect(root?.querySelector('[data-testid="mktg-family-run-status"]')).toBeNull();
     expect(primary?.getAttribute('href')).toBe(primaryHref);
+  });
+
+  it.each([true, false])('sends an audit waiting for answers to its questions only where its capability lives (here: %s)', async (here) => {
+    documents.set({
+      project: 'synthetic',
+      groups: [],
+      runs: [
+        {
+          agentKey: 'aeo-geo',
+          state: 'questions',
+          project: 'synthetic',
+          documentId: 'run-synthetic',
+          runId: 'synthetic-run',
+          startedAt: '2026-10-28T12:00:00Z',
+        },
+      ],
+    });
+    if (here) loadPending.mockReturnValue({ agentId: 'aeo-geo' });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/project/mktg-os-agents/families/website-web?project=synthetic', MktgFamilyComponent);
+    const root = harness.routeNativeElement;
+    const row = root?.querySelector('[data-testid="mktg-family-state-aeo-geo"] [data-testid="mktg-family-run-status-row"]');
+    const header = root?.querySelector('[data-testid="mktg-family-run-status"]');
+    expect(loadPending).toHaveBeenCalledWith('synthetic', 'run-synthetic');
+    // Without the capability (the creator on another browser, another writer) the run page would be a blank intake form:
+    // the row and the header open the run's Document page, which says the audit is waiting for answers.
+    const caption = here ? 'Waiting for your answers' : 'Waiting for answers';
+    expect(row?.querySelector('span')?.textContent).toBe(caption);
+    expect(header?.querySelector('span')?.textContent).toBe('AEO/GEO scorecard · ' + caption);
+    for (const link of [row?.querySelector('[data-testid="mktg-family-run-status-link"]'), header?.querySelector('a')]) {
+      expect(link?.textContent?.trim()).toBe(here ? 'Answer the questions' : 'Open');
+      expect(link?.getAttribute('href')).toBe(
+        '/project/mktg-os-agents/' + (here ? 'aeo-geo?project=synthetic' : 'documents/aeo-geo/run-synthetic?project=synthetic&run=synthetic-run')
+      );
+    }
   });
 
   it.each(['writing', 'storing', 'questions'] as const)('shows approved + %s in the row and shared header presentation', async (state) => {
@@ -555,19 +594,14 @@ describe('Marketing family page', () => {
     expect(current?.textContent).not.toContain('v1');
   });
 
-  it('reads the catalog intro while Download PDF is on, and its Slides-only intro while the flag is off (#5302)', async () => {
+  it('reads the catalog intro in the header, naming both exports, and a family without one its description', async () => {
     const positioning = MKTG_KIT_FAMILIES.find((family) => family.id === MKTG_KIT_POSITIONING_FAMILY_ID);
-    if (!positioning?.intro || !positioning.introSlidesOnly) throw new Error('The positioning family carries both intros');
+    if (!positioning?.intro) throw new Error('The positioning family carries an intro');
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(`/project/mktg-os-agents/families/${MKTG_KIT_POSITIONING_FAMILY_ID}`, MktgFamilyComponent);
     const intro = () => harness.routeNativeElement?.querySelector('[data-testid="mktg-family-intro"]')?.textContent?.trim();
     expect(intro()).toBe(positioning.intro);
     expect(intro()).toContain('PDF or Google Slides');
-    pdfFlag.set(false);
-    await harness.fixture.whenStable();
-    expect(intro()).toBe(positioning.introSlidesOnly);
-    expect(intro()).not.toContain('PDF');
-    // A family without a Slides-only intro keeps its intro, then its description, as before.
     await harness.navigateByUrl('/project/mktg-os-agents/families/events', MktgFamilyComponent);
     const events = MKTG_KIT_FAMILIES.find((family) => family.id === 'events');
     expect(intro()).toBe(events?.intro ?? events?.description);
@@ -715,7 +749,7 @@ describe('Marketing family page', () => {
     expect(root?.querySelector('[data-testid="mktg-family-actions"]')).toBeNull();
     expect(root?.querySelector('[data-testid="mktg-family-assets"]')).toBeNull();
     accessDenied.set(false);
-    error.set('The Marketing kit could not be loaded.');
+    error.set('The Marketing kit is not available.');
     await harness.fixture.whenStable();
     expect(root?.querySelector('[data-testid="mktg-family-actions"]')).toBeNull();
   });
@@ -813,7 +847,7 @@ describe('Marketing family page', () => {
     loading.set(true);
     await harness.fixture.whenStable();
     loading.set(false);
-    error.set(denied ? 'You need write access.' : 'The Marketing kit could not be loaded.');
+    error.set(denied ? 'You need write access.' : 'The Marketing kit is not available.');
     accessDenied.set(denied);
     await harness.fixture.whenStable();
     expect(documents()).not.toBeNull();
@@ -905,5 +939,37 @@ describe('Marketing family page', () => {
     expect(harness.routeNativeElement?.querySelector('[role="alert"]')?.textContent).toContain('write access');
     expect(harness.routeNativeElement?.querySelector('[data-testid="mktg-family-assets"]')).toBeNull();
     expect(harness.routeNativeElement?.querySelector('[data-testid="mktg-family-actions"]')).toBeNull();
+    expect(harness.routeNativeElement?.querySelector('[data-testid="mktg-family-error-retry"]')).toBeNull();
+    expect(harness.routeNativeElement?.querySelector('[data-testid="mktg-family-error"]')?.className).toContain('text-red-700');
+  });
+
+  it('keeps the loaded family usable under one grey line while the server cannot be reached, with no alert and no button', async () => {
+    retrying.set(true);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/project/mktg-os-agents/families/positioning-brand', MktgFamilyComponent);
+    const root = harness.routeNativeElement;
+    const line = root?.querySelector('[data-testid="mktg-family-retrying"]');
+    expect(line?.textContent?.trim()).toBe(MKTG_POLL_RETRYING_TEXT);
+    expect(line?.getAttribute('role')).toBe('status');
+    expect(line?.className).toContain('text-gray-500');
+    expect(root?.querySelector('[data-testid="mktg-family-assets"]')).not.toBeNull();
+    expect(root?.querySelector('[data-testid="mktg-family-error"]')).toBeNull();
+    expect(root?.querySelector('[data-testid="mktg-family-error-retry"]')).toBeNull();
+    retrying.set(false);
+    await harness.fixture.whenStable();
+    expect(root?.querySelector('[data-testid="mktg-family-retrying"]')).toBeNull();
+    expect(root?.querySelector('[data-testid="mktg-family-assets"]')).not.toBeNull();
+  });
+
+  it('shows the grey line over the loading skeleton when the family is opened offline', async () => {
+    documents.set(null);
+    loading.set(true);
+    retrying.set(true);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/project/mktg-os-agents/families/positioning-brand', MktgFamilyComponent);
+    const root = harness.routeNativeElement;
+    expect(root?.querySelector('[data-testid="mktg-family-retrying"]')?.textContent).toContain(MKTG_POLL_RETRYING_TEXT);
+    expect(root?.querySelector('[data-testid="mktg-family-content-loading"]')).not.toBeNull();
+    expect(root?.querySelector('[role="alert"]')).toBeNull();
   });
 });

@@ -8,8 +8,7 @@
 import { expect, Locator, Page, test } from '@playwright/test';
 
 import { MEETINGS_HOME_JOIN_URL, MEETINGS_HOME_RECORDING_URL, MEETINGS_HOME_SUMMARY_TEXT, MEETINGS_HOME_TITLES as TITLES } from './fixtures/mock-data';
-import { gotoMeetingsHome, homeRow, homeRows, homeToast, MEETINGS_HOME_TEST_OPTIONS, rightColumn } from './helpers/meetings-home.helper';
-import { stubMeetingsV2Flag } from './helpers/meetings-v2-flag.helper';
+import { gotoMeetingsHome, homeRow, homeRows, homeToast, MEETINGS_HOME_TEST_OPTIONS, openMeetingsSearch, rightColumn } from './helpers/meetings-home.helper';
 
 const UPCOMING_TITLES = [TITLES.next, TITLES.oneOff, TITLES.series, TITLES.series, TITLES.other];
 
@@ -32,7 +31,7 @@ async function applyMeetingTypeFilter(page: Page, type: string): Promise<void> {
   await expect(filtersDialog(page)).toBeVisible();
   await filtersDialog(page).getByRole('combobox', { name: 'Meeting type' }).click();
   await page.getByRole('option', { name: type, exact: true }).click();
-  await page.getByTestId('meetings-home-filters-apply').click();
+  await page.keyboard.press('Escape');
   await expect(filtersDialog(page)).toBeHidden();
 }
 
@@ -76,6 +75,7 @@ test.describe('Meetings home page', () => {
     test('search narrows rows by title and committee, and no results offers Reset filters', async ({ page }) => {
       await gotoMeetingsHome(page);
 
+      await openMeetingsSearch(page);
       await search(page).fill('budget');
       await expect(rowTitles(page)).toHaveText([TITLES.oneOff]);
       await search(page).fill('governing');
@@ -86,11 +86,13 @@ test.describe('Meetings home page', () => {
       await expect(noResults).toContainText('No results found');
       await expect(noResults).toContainText('No meetings match your search');
       await page.getByTestId('meetings-home-no-results-reset').click();
-      await expect(search(page)).toHaveValue('');
+      // The reset clears the search and collapses it back into its button.
+      await expect(search(page)).toHaveCount(0);
+      await expect(page.getByTestId('meetings-redesign-search-button')).toBeVisible();
       await expect(rowTitles(page)).toHaveText(UPCOMING_TITLES);
     });
 
-    test('Apply sets a filter chip, removing the chip clears it, and Reset Filters clears all', async ({ page }) => {
+    test('picking a filter sets a chip, removing the chip clears it, and Reset Filters clears all', async ({ page }) => {
       await gotoMeetingsHome(page);
 
       await applyMeetingTypeFilter(page, 'Technical');
@@ -189,7 +191,6 @@ test.describe('Meetings home page', () => {
 
   test.describe('Organizer actions', () => {
     test('Edit on a one-off meeting opens the editor without asking for a scope', async ({ page }) => {
-      await stubMeetingsV2Flag(page, true);
       await gotoMeetingsHome(page, { organizer: true });
 
       await openRowAction(page, homeRow(page, TITLES.oneOff), 'Edit Meeting');
@@ -200,7 +201,6 @@ test.describe('Meetings home page', () => {
     });
 
     test('Edit on a recurring row asks for the scope, then edits the picked occurrence', async ({ page }) => {
-      await stubMeetingsV2Flag(page, true);
       await gotoMeetingsHome(page, { organizer: true });
 
       await openRowAction(page, seriesRowOn(page, '13'), 'Edit Meeting');
@@ -381,7 +381,7 @@ test.describe('Meetings home page', () => {
       await foundation.click();
       await expect(page.getByRole('option')).toHaveText(['All foundations', 'Alpha Foundation', 'Omega Foundation']);
       await page.getByRole('option', { name: 'Omega Foundation', exact: true }).click();
-      // Omega has no child projects, so the drafted Beta Project is cleared and Project hides.
+      // Omega has no child projects, so the picked Beta Project is cleared and Project hides.
       await expect(project).toHaveCount(0);
 
       await foundation.click();
@@ -391,7 +391,6 @@ test.describe('Meetings home page', () => {
       await expect(page.getByRole('option')).toHaveText(['All projects', 'Beta Project']);
       await page.keyboard.press('Escape');
 
-      await panel.getByTestId('meetings-home-filters-apply').click();
       await expect(page.getByTestId('meetings-home-filters-chips')).toContainText('Foundation: Alpha Foundation');
       await expect(rowTitles(page)).toHaveText([TITLES.next, TITLES.oneOff, TITLES.other]);
     });

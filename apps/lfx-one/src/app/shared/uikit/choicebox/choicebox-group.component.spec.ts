@@ -14,13 +14,14 @@ import { UiChoiceboxComponent } from './choicebox.component';
   selector: 'lfx-ui-test-model-host',
   imports: [UiChoiceboxGroupComponent, UiChoiceboxComponent],
   template:
-    '<lfx-ui-choicebox-group [label]="label()" [ariaLabel]="ariaLabel()" [type]="type()" [columns]="columns()" [disabled]="disabled()" [name]="name()" [(value)]="value" [(values)]="values"><lfx-ui-choicebox value="gold" label="Gold" description="Elects board representatives." /><lfx-ui-choicebox value="silver" label="Silver" /><lfx-ui-choicebox value="associate" label="Associate" description="For academics." [disabled]="true" disabledReason="Only for academic institutions" /></lfx-ui-choicebox-group>',
+    '<lfx-ui-choicebox-group [label]="label()" [ariaLabel]="ariaLabel()" [type]="type()" [columns]="columns()" [joined]="joined()" [disabled]="disabled()" [name]="name()" [(value)]="value" [(values)]="values"><lfx-ui-choicebox value="gold" label="Gold" description="Elects board representatives." /><lfx-ui-choicebox value="silver" label="Silver" /><lfx-ui-choicebox value="associate" label="Associate" description="For academics." [disabled]="true" disabledReason="Only for academic institutions" /></lfx-ui-choicebox-group>',
 })
 class ModelHostComponent {
   public readonly label = signal('Membership Tier');
   public readonly ariaLabel = signal('');
   public readonly type = signal<UiChoiceboxType>('radio');
   public readonly columns = signal<UiChoiceboxColumns>(1);
+  public readonly joined = signal(false);
   public readonly disabled = signal(false);
   public readonly name = signal('');
   public readonly value = signal<string | null>('gold');
@@ -38,9 +39,19 @@ class FormHostComponent {
   public readonly targets = new FormControl<string[]>([]);
 }
 
+@Component({
+  selector: 'lfx-ui-test-icon-host',
+  imports: [UiChoiceboxGroupComponent, UiChoiceboxComponent],
+  template:
+    '<lfx-ui-choicebox-group label="Visibility" [(value)]="value"><lfx-ui-choicebox value="public" label="Public" icon="fa-light fa-globe" checkedIcon="fa-solid fa-globe" iconTone="success" controlPosition="end" /><lfx-ui-choicebox value="private" label="Private" /></lfx-ui-choicebox-group>',
+})
+class IconHostComponent {
+  public readonly value = signal<string | null>(null);
+}
+
 describe('UiChoiceboxGroupComponent and UiChoiceboxComponent', () => {
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [ModelHostComponent, FormHostComponent] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ModelHostComponent, FormHostComponent, IconHostComponent] }).compileComponents();
   });
 
   describe('with [(value)] and [(values)]', () => {
@@ -132,6 +143,16 @@ describe('UiChoiceboxGroupComponent and UiChoiceboxComponent', () => {
       fixture.componentInstance.columns.set(3);
       await fixture.whenStable();
       expect(grid().classList).toContain('grid-cols-3');
+    });
+
+    it('joins the tiles into one list that shares edges', async () => {
+      const grid = () => host.querySelector('[data-testid="ui-choicebox-group-fieldset"] > div') as HTMLElement;
+      fixture.componentInstance.columns.set(3);
+      fixture.componentInstance.joined.set(true);
+      await fixture.whenStable();
+      expect(grid().classList).toContain('gap-0');
+      expect(grid().classList).toContain('grid-cols-1');
+      expect(grid().classList).not.toContain('grid-cols-3');
     });
 
     it('disables one tile and explains why through a tooltip description and a hidden reason', () => {
@@ -265,6 +286,43 @@ describe('UiChoiceboxGroupComponent and UiChoiceboxComponent', () => {
 
     it('keeps two radio groups independent', () => {
       expect(groupInputs(0)[0].name).not.toBe(groupInputs(2)[0].name);
+    });
+  });
+
+  describe('with an icon chip and the control at the end', () => {
+    let fixture: ReturnType<typeof TestBed.createComponent<IconHostComponent>>;
+    let host: HTMLElement;
+    const tile = (index: number): HTMLElement => host.querySelectorAll<HTMLElement>('[data-testid="ui-choicebox-label"]')[index];
+
+    beforeEach(async () => {
+      fixture = TestBed.createComponent(IconHostComponent);
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+    });
+
+    it('shows a neutral chip with the rest icon before the title, and the radio last', () => {
+      const chip = tile(0).querySelector('[data-testid="ui-choicebox-icon"]') as HTMLElement;
+      expect(chip.className).toContain('bg-ui-neutral-100');
+      expect(chip.querySelector('i')?.classList.contains('fa-light')).toBe(true);
+      expect(tile(0).lastElementChild?.querySelector('[data-testid="ui-choicebox-input"]')).not.toBeNull();
+      expect(tile(0).className).toContain('items-center');
+      // Fills its grid cell, so tiles in one row share the tallest one's height.
+      expect(tile(0).classList).toContain('h-full');
+    });
+
+    it('fills the chip with its tone and swaps the icon once chosen', async () => {
+      (tile(0).querySelector('[data-testid="ui-choicebox-input"]') as HTMLInputElement).click();
+      await fixture.whenStable();
+
+      const chip = tile(0).querySelector('[data-testid="ui-choicebox-icon"]') as HTMLElement;
+      expect(fixture.componentInstance.value()).toBe('public');
+      expect(chip.className).toContain('bg-ui-success-500');
+      expect(chip.querySelector('i')?.classList.contains('fa-solid')).toBe(true);
+    });
+
+    it('keeps a tile without an icon chip-free, with the control first', () => {
+      expect(tile(1).querySelector('[data-testid="ui-choicebox-icon"]')).toBeNull();
+      expect(tile(1).firstElementChild?.querySelector('[data-testid="ui-choicebox-input"]')).not.toBeNull();
     });
   });
 });

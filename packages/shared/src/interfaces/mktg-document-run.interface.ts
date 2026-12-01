@@ -3,9 +3,9 @@
 
 import type { Observable } from 'rxjs';
 import type { MktgDocumentAgentKey, MktgDocumentLocation } from './mktg-document-store.interface';
-import type { MktgRunActivity, MktgRunAnswer, MktgRunQuestion } from './mktg-run.interface';
+import type { MktgRunActivity, MktgRunAnswer, MktgRunKeptDraft, MktgRunQuestion } from './mktg-run.interface';
 import type { Member360FailureReason } from './member-360.interface';
-import type { MKTG_RUN_ACTIVE, MKTG_RUN_ANSWERED } from '../constants/mktg-run.constants';
+import type { MKTG_RUN_ACTIVE, MKTG_RUN_ANSWERED, MKTG_RUN_NOT_FAILED, MKTG_RUN_SLOT_SCHEMA } from '../constants/mktg-run.constants';
 
 /** Safe conflict facts; never a Guild session id or owner capability. */
 export interface MktgActiveRunConflict {
@@ -27,6 +27,20 @@ export interface MktgRunAnsweredConflict {
   code: typeof MKTG_RUN_ANSWERED;
   answeredBy: string;
   answeredAt: string;
+}
+
+/** Safe facts of a refused dismiss: who closed or retried the run first and when; never a subject, email or session. */
+export interface MktgRunNotFailedConflict {
+  code: typeof MKTG_RUN_NOT_FAILED;
+  runId: string;
+  /** What the first writer did to the failed run: closed it (a dismiss, or a discard) or retried it. */
+  change: 'closed' | 'retried';
+  /** Directory display name; null for the viewer's own action or when the directory has none. */
+  changedBy: string | null;
+  /** Whether the effective viewer is the one who closed or retried it. */
+  changedByViewer: boolean;
+  /** When it was closed or retried (ISO); null when the record has no time for it. */
+  changedAt: string | null;
 }
 
 /** BFF-only Member claim; release is fenced to the exact winning object version. */
@@ -82,6 +96,37 @@ export interface MktgActiveRunStartOptions {
   continuingRunId?: string;
 }
 
+/** One active slot: a living document, or one creator's one-off runs of a type. `slotId` is an opaque hash, never a subject. */
+export interface MktgRunSlot {
+  project: string;
+  agentKey: MktgDocumentAgentKey;
+  slotId: string;
+}
+
+/**
+ * BFF-only reservation of a slot by one start, written only with conditional writes (create-if-absent, then
+ * replace-this-version). It is never sent to a browser: `creatorSubject` is the opaque effective subject of the
+ * requester, resolved to a display name only in a 409.
+ */
+export interface MktgRunSlotMarker extends MktgRunSlot {
+  schema: typeof MKTG_RUN_SLOT_SCHEMA;
+  /** Random per start: only the start that wrote it can release it. */
+  claim: string;
+  creatorSubject: string | null;
+  startedAt: string;
+  /** Epoch ms after which the reservation holds nothing, never later than `startedAt` plus the TTL; 0 once released. */
+  expiresAt: number;
+}
+
+/** The answer to a claim: this start's own reservation, or the live holder's (null when no holder could be read). */
+export interface MktgRunSlotClaim {
+  held: MktgRunSlotMarker | null;
+  holder: MktgRunSlotMarker | null;
+}
+
+/** How far this request's Guild session creation got: not sent, sent with no usable answer yet, or answered with a session id. */
+export type MktgGuildSessionDispatch = 'none' | 'sent' | 'accepted';
+
 /** Server-only facts shared by one-off result readers; a model turn alone is not session completion. */
 export interface MktgOneOffTerminalFacts {
   rootDone: boolean;
@@ -121,6 +166,8 @@ export interface MktgRunAnsweredNotice {
   runId: string;
   questionsId: string;
   message: string;
+  /** The block this browser was answering, with its typed draft, kept read-only under the notice wherever it shows. */
+  kept?: MktgRunKeptDraft;
 }
 
 /** Answers scoped to the opaque public run id in the route. */
@@ -225,6 +272,10 @@ export interface MktgStartedRunRecord {
   closedBySubject?: string;
   /** Retry/answers-continuation budget origin; does not change the original Started label. */
   retryAt?: string;
+  /** Private opaque actor of the explicit retry made after the latest failure; only a safe display name may reach a refused dismiss. */
+  retriedBySubject?: string;
+  /** When that retry was recorded; unlike retryAt, a later answers continuation does not move it. */
+  retriedAt?: string;
   /** Latest questions block answered on this session; a different block is a new human pause. */
   answeredQuestionsId?: string;
   /** Server-only Member claim attribution; never spread into public progress. */
@@ -275,5 +326,10 @@ export interface MktgDocumentRunCoverage {
 
 /** The Documents transport's retry body, scoped by its document/run route; no generation is started. */
 export interface MktgRetryDocumentRunRequest {
+  project: string;
+}
+
+/** The Documents transport's dismiss body: closes a failed run as discarded, never touching a document or revision. */
+export interface MktgDismissDocumentRunRequest {
   project: string;
 }
