@@ -160,6 +160,8 @@ export interface MentorshipProgramMentor extends MentorshipProgramPersonBase {
   profileCreated?: boolean;
   /** True for an invitation sent by email to someone with no LF account yet; the row shows only its email. */
   accountPending?: boolean;
+  /** The mentor's LF username, which Invite again sends; absent for an email invitation and when upstream sent none. */
+  lfid?: string;
 }
 
 /** Term lifecycle on the admin program-detail Terms tab. */
