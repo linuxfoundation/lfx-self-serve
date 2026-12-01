@@ -511,9 +511,13 @@ describe('OrgLensEmployerAffiliationService', () => {
 
     await service.getEmployerAffiliation(REQ, 'lfid');
 
-    const options = execute.mock.calls[0][2] as { timeout: number } | undefined;
+    const options = execute.mock.calls[0][2] as { timeout: number; expectTimeout: boolean } | undefined;
     expect(options?.timeout).toBeGreaterThan(0);
     expect(options?.timeout).toBeLessThanOrEqual(ORG_AFFILIATION_LOOKUP_TIMEOUT_MS);
+    // cursor[bot] and Copilot (PR #4319): the deadline is the caller's, and the breaker is pod-wide.
+    // A budget the CDP read has already mostly spent would otherwise book Snowflake failures for a
+    // healthy warehouse and fail unrelated analytics traffic.
+    expect(options?.expectTimeout).toBe(true);
   });
 
   // Expiry during the CDP half must not be followed by a warehouse read for a request that is gone.

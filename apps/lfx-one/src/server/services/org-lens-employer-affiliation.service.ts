@@ -291,7 +291,17 @@ export class OrgLensEmployerAffiliationService {
       async () => {
         // `timeout` cancels the statement, so an over-running query stops costing the shared pool
         // rather than running on for a caller who has already been told the lookup failed.
-        const result = await this.snowflakeService.execute<OrgLensEmployerMembershipWarehouseRow>(query, matchKeys, { timeout: budgetMs });
+        //
+        // `expectTimeout` because this deadline is the caller's, not Snowflake's. `budgetMs` is
+        // whatever the CDP read left of the 5s cap, so it can be a few milliseconds against a
+        // perfectly healthy warehouse, and the predicate wraps `ACCOUNT_NAME` so the scan cannot
+        // prune. A miss here says nothing about Snowflake's health, and the breaker is pod-wide:
+        // counting it would let a slow CDP fail unrelated analytics traffic. The exemption is narrow
+        // — only this query's own timer, and every other error still counts.
+        const result = await this.snowflakeService.execute<OrgLensEmployerMembershipWarehouseRow>(query, matchKeys, {
+          timeout: budgetMs,
+          expectTimeout: true,
+        });
         return result.rows;
       },
       // A cached entry is only usable if it still looks like rows; a failed query throws and stores nothing.
