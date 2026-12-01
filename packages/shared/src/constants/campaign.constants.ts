@@ -3926,6 +3926,12 @@ export const CAMPAIGN_NEGATIVE_KEYWORD_OUTCOMES: ReadonlySet<CampaignNegativeKey
 /** Most negative keywords one request may carry (the upstream payload's `MaxLength(60)`). */
 export const MAX_NEGATIVE_KEYWORDS_PER_REQUEST = 60;
 
+/**
+ * The fewest High-intent keywords a conversions brief keeps before falling back to the whole list
+ * (`keywordsForCampaignGoal`). Below it, dropping the rest would leave a Search campaign too thin to serve.
+ */
+export const MIN_HIGH_INTENT_KEYWORDS = 5;
+
 /** Most negative keywords one request may carry on X: one write per keyword, paced at one a second, so upstream caps it at 20. */
 export const MAX_X_NEGATIVE_KEYWORDS_PER_REQUEST = 20;
 

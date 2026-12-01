@@ -2403,6 +2403,7 @@ export class PlanningTabComponent implements OnInit {
       deliveryType: this.deliveryType(),
       platforms: [...this.selectedPlatforms()],
       programType: this.programTypeConfig().id,
+      campaignGoal: (this.briefForm.controls.campaignGoal.value as CampaignGoal) || undefined,
     };
 
     this.briefSubscription?.unsubscribe();

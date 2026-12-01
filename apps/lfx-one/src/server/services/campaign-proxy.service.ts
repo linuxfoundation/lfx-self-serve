@@ -37,6 +37,7 @@ import {
 } from '@lfx-one/shared/utils/campaign.utils';
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
+import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 
@@ -2037,9 +2038,12 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
+        const filtered = filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), isEducation);
         yield {
           type: 'keywords',
-          data: filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), body.programType === 'education'),
+          // An event conversions brief keeps its High-intent keywords only (#6447), unless too few would remain.
+          // Education is exempt: its prompt asks for topic and training terms, which the event intent scale would drop.
+          data: isEducation ? filtered : keywordsForCampaignGoal(filtered, body.campaignGoal),
         };
       } catch (error) {
         logger.warning(req, 'campaign_brief_keywords', 'Keyword generation failed', { err: error });
@@ -2061,7 +2065,9 @@ export class CampaignProxyService {
       try {
         const negativePrompt = buildNegativeKeywordsPrompt(body, eventDetails);
         const negativeText = stripJsonFences(await aiChat(NEGATIVE_KEYWORD_SYSTEM_PROMPT, negativePrompt, signal));
-        const negativeKeywords = shapeNegativeKeywords(JSON.parse(negativeText));
+        // An event's negatives never name a year (#6447): people search last year's edition by name for this one.
+        const shaped = shapeNegativeKeywords(JSON.parse(negativeText));
+        const negativeKeywords = body.programType === 'education' ? shaped : negativeKeywordsWithoutYears(shaped);
         // Guarded for the reason the callout yield is: an empty array is a value the client
         // assigns, so a response that shaped away to nothing would clear a list already held.
         if (negativeKeywords.length > 0) {
@@ -2233,9 +2239,13 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
+        const isEducation = body.programType === 'education';
+        const filtered = filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), isEducation);
         yield {
           type: 'keywords',
-          data: filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), body.programType === 'education'),
+          // The same goal rule as the generate path (#6447), education exempt there too, so a refine cannot bring
+          // Medium intent back to an event brief.
+          data: isEducation ? filtered : keywordsForCampaignGoal(filtered, body.campaignGoal),
         };
       } catch (error) {
         if (signal.aborted) return;
@@ -3184,8 +3194,9 @@ function shapeCallouts(parsed: unknown): string[] {
     // one place in the system that invents wording nobody wrote: a 28-rune answer would seed the
     // editor as a phrase cut mid-word and ship that way if the operator did not catch it. Bounding
     // is defensible on the restore path, where the alternative is losing an entry the operator
-    // typed; the generator has no such excuse, and the prompt asks for 8-12 candidates already
-    // under the cap, so losing the odd over-runner costs nothing.
+    // typed; the generator has no such excuse. The prompt asks for 5-6 candidates under the cap, so
+    // a dropped over-runner leaves the operator a shorter list to top up, which still beats a
+    // phrase cut mid-word.
     if ([...text].length > GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES) continue;
     const key = googleAdsToLower(text);
     if (seen.has(key)) continue;
@@ -3210,7 +3221,7 @@ function buildCalloutPrompt(body: CampaignBriefRequest, eventDetails: Record<str
     ? `COURSE: ${subject}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`
     : `EVENT: ${subject}\nDates: ${e['dates'] || ''}\nLocation: ${e['city'] || ''}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`;
 
-  return `Generate 8-12 Google Ads callout extensions for this ${isEducation ? 'training/certification program' : 'event'}.
+  return `Generate 5-6 Google Ads callout extensions for this ${isEducation ? 'training/certification program' : 'event'}.
 
 ${detailBlock}${extraBlock}
 
@@ -3225,7 +3236,8 @@ CRITICAL RULES:
 - No superlatives you cannot back ("Best", "#1", "World's Largest").
 - No calls to action ("Register Now", "Sign Up Today") — those belong in the ad copy, not a callout.
 - No phone numbers, URLs, or special characters beyond & and -.
-- Each callout must say something DIFFERENT from the others.`;
+- Each callout must say something DIFFERENT from the others.
+- Make each one as high intent as possible (a concrete reason to ${isEducation ? 'enrol' : 'attend'}) or as informational as possible (what ${isEducation ? 'the learner gets' : 'happens there'}). No filler.`;
 }
 
 /**
@@ -3258,6 +3270,20 @@ function shapeNegativeKeywords(parsed: unknown): string[] {
   return keywords.slice(0, MAX_NEGATIVE_KEYWORDS_PER_REQUEST);
 }
 
+/** `(for example "<event> <year before>")` for the negatives prompt, or nothing when the event's dates name no year. */
+function previousEditionExample(eventDetails: Record<string, unknown>): string {
+  const year = eventYearFromDates(eventDetails['dates']);
+  // Without the year the name may already carry ("ArgoCon Europe 2027"), so the example reads as last year's edition.
+  const name =
+    typeof eventDetails['name'] === 'string'
+      ? eventDetails['name']
+          .replace(/\b20\d{2}\b/gu, '')
+          .replace(/\s+/gu, ' ')
+          .trim()
+      : '';
+  return year && name ? ` (for example "${name.toLowerCase()} ${Number(year) - 1}")` : '';
+}
+
 function buildNegativeKeywordsPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
   const e = eventDetails || {};
   const isEducation = body.programType === 'education';
@@ -3281,10 +3307,8 @@ A negative keyword stops the ad showing for searches that contain it. Pick the t
 Negative keyword categories to cover:
 1. Free/cheap intent: searches looking for something at no cost.
 2. Jobs and careers: people searching for employment, not ${isEducation ? 'training' : 'a ticket'}.
-3. Research and study: definitions, tutorials, "what is", academic papers.
-4. Wrong format: ${isEducation ? 'conferences, meetups and events, when this is a course' : 'courses, certifications and exams, when this is an event'}.
-5. Past editions and wrong years, where the details above name a year.
-6. Adjacent but irrelevant topics the themes above make likely.
+3. Wrong format: ${isEducation ? 'conferences, meetups and events, when this is a course' : 'courses, certifications and exams, when this is an event'}.
+4. Adjacent but irrelevant topics the themes above make likely.
 
 Return a JSON array of plain strings. No objects, no keys.
 
@@ -3292,7 +3316,14 @@ CRITICAL RULES:
 - Each negative keyword must be ${MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH} characters or fewer.
 - Use only letters, digits, spaces and the characters & ' - . Never two of those punctuation characters next to each other.
 - Lower case. No quotation marks, no brackets, no match-type syntax.
-- Never exclude a term the campaign needs: nothing from the event or course name, its themes, or its audience above.
+- Never exclude a term the campaign needs: nothing from the event or course name, its themes, or its audience above.${
+    isEducation
+      ? ''
+      : `
+- Never exclude a year or a past edition's name: people search last year's edition by name when they look for this year's event${previousEditionExample(e)}.
+- Never exclude learning phrasing about this event's own topics ("learn", "tutorial", "guide", "course" with a theme above): people who learn a topic are the ones who attend its conference.`
+  }
+- Prefer phrases of two or more words. Never a single word that is one of the themes or technologies above.
 - Each negative keyword must be DIFFERENT from the others, not a case variant or a repeat.`;
 }
 
@@ -3396,7 +3427,12 @@ Return a JSON array where each object has EXACTLY these keys:
 
 CRITICAL RULES:
 - The event year is ${eventYear}. NEVER use any other year in keywords.
-- Prefer HIGH INTENT — keywords that indicate someone actively searching for this event.
+- Prefer HIGH INTENT — keywords that indicate someone actively searching for this event.${
+    body.campaignGoal === 'conversions'
+      ? `
+- This is a CONVERSIONS campaign: return only "High" intent keywords (the event's own name, and its topics with "conference", "summit" or "event"). No "Medium" or "Low" keywords.`
+      : ''
+  }
 - Avoid generic broad terms that waste budget (e.g. "conference" alone).
 ${KEYWORD_EVENT_TARGETING_RULES}`;
 }
@@ -3457,7 +3493,11 @@ Return a JSON array where each object has EXACTLY these keys:
 - "intent_level": "High" (${intentLabel}), "Medium" (related topic), "Low" (broad)
 - "notes": any flag (e.g. "added per user feedback")
 
-Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
+Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${
+    body.campaignGoal === 'conversions' && !isEducation
+      ? '\nThis is a CONVERSIONS campaign: return only "High" intent keywords. No "Medium" or "Low" keywords.'
+      : ''
+  }${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
 }
 
 function buildLinkedInStrategyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {

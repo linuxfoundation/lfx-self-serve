@@ -2543,6 +2543,8 @@ describe('PlanningTabComponent delivery-type mode', () => {
     component.submitRefine();
 
     expect(generateSubscription.closed, 'submitRefine() left the in-flight generate stream subscribed').toBe(true);
+    // The goal rides along, so a refine keeps a conversions brief to High-intent keywords (#6447).
+    expect(refineBrief.mock.calls[0]?.[1]).toMatchObject({ campaignGoal: 'conversions' });
   });
 
   /**
