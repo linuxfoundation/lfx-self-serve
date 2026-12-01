@@ -97,7 +97,9 @@
   }
 
   <ng-container modalActions>
-    <lfx-ui-button variant="secondary" (click)="cancel()" data-testid="account-add-email-cancel">Cancel</lfx-ui-button>
+    <lfx-ui-button variant="secondary" [disabled]="page.sendingCode() || page.verifyingOtp()" (click)="cancel()" data-testid="account-add-email-cancel">
+      Cancel
+    </lfx-ui-button>
     @if (!page.otpStep()) {
       <lfx-ui-button
         icon="fa-light fa-envelope"

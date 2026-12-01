@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, ElementRef, inject, input, signal, viewChildren } from '@angular/core';
-import { ControlValueAccessor, NgControl } from '@angular/forms';
+import { Component, ElementRef, input, signal, viewChildren } from '@angular/core';
+import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { EMAIL_VERIFICATION_CODE_LENGTH } from '@lfx-one/shared/constants';
 
 /**
@@ -13,10 +13,10 @@ import { EMAIL_VERIFICATION_CODE_LENGTH } from '@lfx-one/shared/constants';
 @Component({
   selector: 'lfx-ui-verification-code-input',
   templateUrl: './verification-code-input.component.html',
+  providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: UiVerificationCodeInputComponent, multi: true }],
   host: { class: 'block' },
 })
 export class UiVerificationCodeInputComponent implements ControlValueAccessor {
-  private readonly ngControl = inject(NgControl, { self: true, optional: true });
   private readonly boxes = viewChildren<ElementRef<HTMLInputElement>>('box');
 
   /** Names the group of boxes, such as "6-digit verification code"; ignored when `ariaLabelledBy` is set. */
@@ -31,11 +31,6 @@ export class UiVerificationCodeInputComponent implements ControlValueAccessor {
 
   private onChange: ((value: string) => void) | null = null;
   private onTouched: (() => void) | null = null;
-
-  public constructor() {
-    // The forms directive on this element reads the accessor from here, as the uikit inputs do.
-    if (this.ngControl) this.ngControl.valueAccessor = this;
-  }
 
   public writeValue(value: string | null): void {
     const chars = (value ?? '').replace(/\D/g, '').slice(0, EMAIL_VERIFICATION_CODE_LENGTH).split('');

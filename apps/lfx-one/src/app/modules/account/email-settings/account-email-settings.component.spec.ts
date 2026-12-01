@@ -307,6 +307,19 @@ describe('AccountAddEmailDialogComponent', () => {
     expect(close).toHaveBeenCalled();
   });
 
+  it('puts focus back in the email field after Use a different email', async () => {
+    const { fixture, host, page } = render(true);
+    document.body.appendChild(host);
+    await fixture.whenStable();
+
+    page.otpStep.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(host.querySelector('[data-testid="account-add-email-input"] input'));
+    host.remove();
+  });
+
   it('asks for the code in six boxes, with resend, a different email, the “No code yet?” note and Verify', async () => {
     const { fixture, host, page, button } = render(true);
     await fixture.whenStable();
@@ -320,6 +333,12 @@ describe('AccountAddEmailDialogComponent', () => {
 
     button('account-add-email-change').click();
     expect(page.changeEmail).toHaveBeenCalled();
+
+    page.verifyingOtp.set(true);
+    fixture.detectChanges();
+    expect(button('account-add-email-cancel').disabled).toBe(true);
+    page.verifyingOtp.set(false);
+    fixture.detectChanges();
 
     expect(button('account-add-email-verify').disabled).toBe(true);
     page.otpForm.controls.otp.setValue('123456');

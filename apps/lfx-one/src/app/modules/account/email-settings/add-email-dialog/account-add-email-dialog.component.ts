@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DialogRef } from '@angular/cdk/dialog';
-import { afterNextRender, Component, inject, Injector, viewChild } from '@angular/core';
+import { afterNextRender, Component, ElementRef, inject, Injector, viewChild } from '@angular/core';
 import { toObservable, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { UiVerificationCodeInputComponent } from '@shared/uikit/verification-code-input/verification-code-input.component';
@@ -39,18 +39,25 @@ export class AccountAddEmailDialogComponent {
   protected readonly page = inject(AccountSettingsComponent);
   protected readonly copy = ACCOUNT_EMAIL_SETTINGS_COPY;
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly codeInput = viewChild(UiVerificationCodeInputComponent);
 
   public constructor() {
-    // The code step opens on the first box, so the code can be typed or pasted straight away.
+    // Each step opens with focus in its field: the first code box, so the code can be typed or pasted straight away, or the email
+    // field after Use a different email, whose button goes with the code step.
     toObservable(this.page.otpStep)
       .pipe(skip(1), takeUntilDestroyed())
       .subscribe((codeStep) => {
-        if (codeStep) afterNextRender(() => this.codeInput()?.focus(), { injector: this.injector });
+        afterNextRender(
+          () => (codeStep ? this.codeInput()?.focus() : this.host.nativeElement.querySelector<HTMLInputElement>('[data-autofocus] input')?.focus()),
+          { injector: this.injector }
+        );
       });
   }
 
+  /** Held while a code is being sent or checked, so a late answer can't reach a dialog opened again after it. */
   protected cancel(): void {
+    if (this.page.sendingCode() || this.page.verifyingOtp()) return;
     this.page.cancelOtpStep();
     this.dialogRef.close();
   }
