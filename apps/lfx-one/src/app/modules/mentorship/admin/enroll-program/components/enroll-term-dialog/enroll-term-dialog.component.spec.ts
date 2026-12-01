@@ -115,4 +115,53 @@ describe('EnrollTermDialogComponent', () => {
     expect(close).not.toHaveBeenCalled();
     expect(component().dateErrors()['applicationEndDate']).toBe('Application end date must be on or before the term end month.');
   });
+
+  describe('application end after the start month warning', () => {
+    const warning = (): HTMLElement | null =>
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="mentorship-enroll-term-application-end-warning"]');
+
+    const fillSeptemberToDecember = (year: string, applicationEndDate: string): void => {
+      const start = parseMentorshipMonthYear(`${year}-09-01`);
+      const end = parseMentorshipMonthYear(`${year}-12-01`);
+      fixture.componentInstance['form'].patchValue({
+        name: `Fall - ${year}`,
+        startMonth: start?.month,
+        startYear: start?.year,
+        endMonth: end?.month,
+        endYear: end?.year,
+        applicationStartDate: parseMentorshipDateOnly(`${year}-07-01`),
+        applicationEndDate: parseMentorshipDateOnly(applicationEndDate),
+      });
+      fixture.detectChanges();
+    };
+
+    it('stays hidden when applications close by the last day of the start month', () => {
+      build({ mode: 'add' });
+      const year = String(new Date().getFullYear() + 2);
+
+      fillSeptemberToDecember(year, `${year}-09-30`);
+
+      expect(warning()).toBeNull();
+    });
+
+    it('shows before saving when applications run past the start month, and the term still saves', () => {
+      build({ mode: 'add' });
+      const year = String(new Date().getFullYear() + 2);
+
+      fillSeptemberToDecember(year, `${year}-10-01`);
+
+      expect(warning()?.textContent).toContain('Applications will stay open after the term starts.');
+      component().onSubmit();
+      expect(close).toHaveBeenCalledWith(expect.objectContaining({ applicationEndDate: `${year}-10-01` }));
+    });
+
+    it('shows when a saved term whose window already runs into the term is opened for editing', () => {
+      build({
+        mode: 'edit',
+        term: { ...pastTerm('9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'), applicationEndDate: '2020-04-15' },
+      });
+
+      expect(warning()).not.toBeNull();
+    });
+  });
 });
