@@ -161,6 +161,7 @@ describe('ProjectParticipatingOrgsService.getPage', () => {
         {
           participantKey: MEMBER_A,
           accountId: MEMBER_A,
+          organizationId: null,
           name: 'Synthetic Member A',
           logoUrl: null,
           isUnidentified: false,
@@ -178,6 +179,25 @@ describe('ProjectParticipatingOrgsService.getPage', () => {
 
     execute.mockResolvedValueOnce({ rows: [{ TOTAL_RECORDS: 0, FOUNDATION_SLUG_TOTAL: 'synthetic-foundation', IS_PAGE_ROW: null, PARTICIPANT_KEY: null }] });
     expect(await service.getPage(req, 's', baseQuery)).toEqual({ rows: [], totalRecords: 0, foundationSlug: 'synthetic-foundation' });
+  });
+
+  it('trims and lowercases the organization id of an Unidentified row, as every other CDP read does, so the link check matches', async () => {
+    execute.mockResolvedValueOnce({
+      rows: [
+        row({
+          PARTICIPANT_KEY: 'synthetic-key',
+          ACCOUNT_ID: null,
+          IS_UNIDENTIFIED: true,
+          IS_MEMBER: false,
+          MEMBERSHIP_TIER_CLASS: null,
+          ORGANIZATION_ID: ' 3F2504E0-4F89-41D3-9A0C-0305E82C3301 ',
+        }),
+      ],
+    });
+
+    const page = await service.getPage(req, 's', baseQuery);
+
+    expect(page.rows[0].organizationId).toBe('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
   });
 
   it('keys the shared page cache on every query dimension, after clamping', async () => {
