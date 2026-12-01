@@ -252,7 +252,25 @@ import { FileSelectEvent } from 'primeng/fileupload';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { ProjectContextService } from '@services/project-context.service';
 import { extractFieldOrEnvelopeMessage, isBffValidationError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
-import { catchError, filter, from, map, merge, Observable, of, pairwise, scan, startWith, Subscription, switchMap, take, tap, timer } from 'rxjs';
+import {
+  catchError,
+  concatMap,
+  filter,
+  from,
+  map,
+  merge,
+  Observable,
+  of,
+  pairwise,
+  scan,
+  startWith,
+  Subscription,
+  switchMap,
+  take,
+  tap,
+  timer,
+  toArray,
+} from 'rxjs';
 
 import type { Signal } from '@angular/core';
 import type {
@@ -339,6 +357,8 @@ import type {
   GoogleBudgetFlight,
   GoogleBudgetInputs,
   GoogleCampaignChannel,
+  GoogleChannelBudgetSplit,
+  GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
   GoogleCreativeChannel,
   GoogleCreativeEitherOrRule,
@@ -731,6 +751,7 @@ import {
   twitterComposedTweetLength,
   twitterStartDateTooSoon,
   twitterTweetTextError,
+  googleChannelBudgetSplit,
 } from '@lfx-one/shared/utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
@@ -1957,16 +1978,12 @@ export class ImplementationTabComponent implements OnInit {
     startDate: ['', [Validators.required]],
     endDate: ['', [Validators.required]],
     includeSearch: [true],
-    // Search only by default. Both on is a REFUSED combination once the campaign-service cutover
-    // is live: `createCampaigns` rejects a Google request carrying both `search` and `demand-gen`
-    // and does NOT fall back to the legacy creator, so a user who accepted the old defaults got a
-    // terminal failure on their first create rather than a campaign. Search alone and Demand Gen
-    // alone are each servable; only the pair is not. Defaulting to the one that works means the
-    // untouched form submits successfully, and choosing Demand Gen stays one click away.
+    // Search only by default, so the untouched form creates one campaign. On the campaign-service
+    // road any other ticked type is created as its own campaign (`dispatchMultiChannelCreate`),
+    // because the BFF emits ONE `googleAdsConfig` with ONE `channel` per create.
     includeDemandGen: [false],
-    // Performance Max, Video and Display. Off by default and one-at-a-time for the same
-    // reason Demand Gen is: the BFF emits ONE `googleAdsConfig` with ONE `channel`, so any pair is
-    // refused. These three are withheld entirely unless the deployment reports the capability.
+    // Performance Max, Video and Display. Off by default, and withheld entirely unless the
+    // deployment reports the capability.
     includePerformanceMax: [false],
     // DISABLED at construction, not merely unchecked: Google cannot create a Video campaign at
     // all, so there is no deployment and no capability answer that makes this box actionable.
@@ -2134,6 +2151,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googlePostalGeoForm = this.fb.nonNullable.group({ postalId: '' });
   /**
+   * Each ticked type's share of the Google daily budget, as typed (whole percent). Blank takes the even share
+   * (`googleChannelBudgetSplit`). Text, not number, so a half-typed value is not blanked by the browser; it
+   * reaches the saved draft and is reset with the other Google fields.
+   */
+  protected readonly googleChannelPctForm = this.fb.nonNullable.group({ search: '', 'demand-gen': '', 'performance-max': '', display: '' });
+  /**
    * The location picker's control, used when `googleGeoSearchAvailable` replaces the typed-id box. It
    * holds the autocomplete's own value — the typed text, then the picked option — and is cleared on
    * every pick, so like the boxes above it never reaches the draft itself; the picked id does.
@@ -2292,6 +2315,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleSearchKeywordsError: Signal<string | null> = this.initGoogleSearchKeywordsError();
   protected readonly briefHsToken = signal<string | null>(null);
   protected readonly selectedPlatforms = signal<CampaignPlatform[]>(['google-ads']);
+  /**
+   * The one Google channel a multi-channel create is building or checking right now, or null. While it
+   * is set, `selectedGoogleChannels` answers just that channel, so every channel-scoped computed (bidding,
+   * extensions, proximity, languages, creative, checks, the slot) is that channel's alone. Set and
+   * cleared synchronously by `withGoogleChannel`; never left set across a render.
+   */
+  private readonly googleChannelOverride = signal<GoogleCampaignChannel | null>(null);
   /** The LinkedIn ad variants as edited: seeded from the brief, carried in the draft (#5547). */
   protected readonly linkedInVariants = signal<LinkedInVariantDraft[]>([]);
   /**
@@ -2827,6 +2857,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googlePostalGeoDraft: Signal<string> = computed(() => this.googlePostalGeoFormDraft().postalId);
   private readonly googlePostalGeoFormDraft: Signal<{ postalId: string }> = this.initFormDraft(this.googlePostalGeoForm);
+  private readonly googleChannelPctFormDraft = this.initFormDraft(this.googleChannelPctForm);
   protected readonly googlePostalGeoIdMinDigits = GOOGLE_ADS_POSTAL_GEO_ID_MIN_DIGITS;
   /**
    * Display labels for picked postal-code ids, by id — Google's canonical name, recorded when an id
@@ -3528,41 +3559,40 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleGeoTargetsOverCap = computed(() => this.googleGeoTargetCount() > GOOGLE_ADS_MAX_GEO_TARGETS);
 
   /**
-   * Whether the "one type per create" note under the Google type row is shown (#4755): only on the
-   * campaign-service road, and only when there is more than one type to choose between.
+   * Whether the note under the Google type row is shown: only on the campaign-service road, and only
+   * when there is more than one type to tick. It says each ticked type becomes its own campaign.
    *
    * One signal for the note AND for the checkboxes' `aria-describedby`, so a box never points at a
-   * note that is not rendered. The description is what tells a screen-reader user why ticking one
-   * type unticks the others.
+   * note that is not rendered.
    */
   protected readonly googleChannelNoteShown = computed(() => this.googleCreativeAvailable() && (this.demandGenAvailable() || this.googleChannelsAvailable()));
 
   /**
-   * Why Create waits when more than one Google campaign type is ticked on the campaign-service road
-   * (#4755), or null when it does not.
-   *
-   * That road creates ONE type per create: `canSubmit` returns false for a pair because
-   * `createCampaigns` refuses every one. `onGoogleChannelPicked` keeps a click from ticking a second
-   * type once that road is known, so two routes remain: a restored draft saved with several, and a
-   * pair ticked while the capability was still unanswered (`null` reads as the legacy road, where a
-   * pair is allowed) that then resolves to this one. Without this the button sits disabled with
-   * nothing on screen saying why. Named rather than cleared: dropping a restored choice unseen would
-   * decide for the operator which campaign to make.
+   * Whether this create makes several Google campaigns, one per ticked type. Only on the campaign-service
+   * road: it has a slot per channel on a brief (`(brief_id, platform, variant)`), so each type is its own
+   * create, sent one after another by `dispatchMultiChannelCreate`. The legacy road keeps its own
+   * Search + Demand Gen pair and split.
    */
-  protected readonly googleChannelConflict = computed<string | null>(() => {
+  protected readonly googleMultiChannelCreate = computed(() => {
     void this.campaignFormRevision();
-    // No `showGoogleSection` test: the one consumer renders inside that section's own `@if`.
-    if (!this.googleCreativeAvailable()) return null;
-    const channels = this.selectedGoogleChannels();
-    if (channels.length < 2) return null;
-    const labels = channels.map((channel) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]);
-    const listed = `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
-    // The BFF refusal's first sentence (`createCampaigns`), and like that refusal it does NOT promise a
-    // second type can then be added to the same brief: that depends on the campaign-service version
-    // deployed, and a retry into a refusal after the first create has spent budget is worse than
-    // saying nothing.
-    return `${listed} cannot be created together. Keep one selected to create it.`;
+    return this.showGoogleSection() && this.googleCreativeAvailable() && this.selectedGoogleChannels().length > 1;
   });
+
+  /** How the Google daily budget splits across the ticked types on a multi-channel create; null otherwise. */
+  protected readonly googleChannelSplit = computed<GoogleChannelBudgetSplit | null>(() => {
+    void this.campaignFormRevision();
+    if (!this.googleMultiChannelCreate()) return null;
+    const typed = this.googleChannelPctFormDraft();
+    const pcts: Partial<Record<GoogleCampaignChannel, number>> = {};
+    for (const [channel, raw] of Object.entries(typed) as [keyof typeof typed, string][]) {
+      if (raw.trim() !== '') pcts[channel] = Number(raw.trim());
+    }
+    return googleChannelBudgetSplit(this.selectedGoogleChannels(), pcts, Number(this.campaignForm.controls.budgetUsd.value));
+  });
+
+  protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
+  /** A Google result row's type by its slot variant (`default` is Search), so two Google rows read apart. */
+  protected readonly googleVariantLabels: Partial<Record<string, string>> = { default: 'Search', ...GOOGLE_CAMPAIGN_CHANNEL_LABELS };
 
   /** The postal-code box's text as the add would judge it — trimmed with Go's rules, as the callout. */
   private readonly googlePostalGeoDraftText = computed(() => googleAdsTrimSpace(this.googlePostalGeoDraft()));
@@ -4791,37 +4821,25 @@ export class ImplementationTabComponent implements OnInit {
     if (googleSelected) {
       const channels = this.selectedGoogleChannels();
       if (channels.length === 0) return 'Google Ads: choose a campaign type.';
-      // Which pairs of Google channels may be submitted, and the answer differs by WHICH CREATOR
-      // is going to run — because the two refuse different sets.
+      // Which combinations of Google channels may be submitted depends on WHICH CREATOR runs.
       //
-      // Cutover owns create: `createCampaigns` refuses EVERY pair, unconditionally and with no
-      // flag test (`campaign-service.service.ts`, "cannot be created together"). Search + Demand
-      // Gen included. So in that state any second channel is a certain terminal refusal, and
-      // stopping here turns a failed create into a disabled button.
+      // Cutover owns create (`googleCreativeAvailable`): every ticked type is created as its own
+      // campaign, one create per type (`dispatchMultiChannelCreate`), so any combination is allowed
+      // and only the budget split can block here. Each type's own checks run per type on Create.
       //
-      // Cutover dark: the LEGACY in-process creator serves Search + Demand Gen perfectly well, so
-      // refusing that pair here would break a working capability for the whole staged rollout —
-      // the mistake the server-side guard's own comments record. Only the flag-gated channels are
-      // refused, and they cannot be selected in that state anyway (`canCreateGoogleChannels`
-      // requires the cutover), so the filter below is a belt on a road that already has braces.
-      //
-      // UNKNOWN (`null`) is treated as dark, like every other capability read on this form: a
-      // client that refuses a create the server would have accepted is the costlier mistake, and
-      // withholding a working pair while the capability call is in flight is exactly that.
-      //
-      // `googleCreativeAvailable` rather than `googleChannelsAvailable`: the question is "does the
-      // campaign-service create path own this create", which is what that input answers
-      // (`googleCreativeEnabled: cutoverOwnsCreate()` server-side). `googleChannelsEnabled` adds
-      // the channel flag on top of it, so reading it here would miss the cutover-on deployment
-      // that has not enabled the new channels — where Search + Demand Gen is still refused.
+      // Cutover dark, or UNKNOWN (`null`, treated as dark like every other capability read on this
+      // form): the LEGACY in-process creator serves Search + Demand Gen together, so only the
+      // flag-gated channels are refused — and they cannot be selected in that state anyway
+      // (`canCreateGoogleChannels` requires the cutover), a belt on a road that already has braces.
       if (channels.length > 1) {
-        if (this.googleCreativeAvailable()) return 'Google Ads: choose one campaign type. Each type is created on its own.';
-        // Derived from the shared constant, not an inverse literal. Both server consumers of this
-        // same policy read it (`campaign.controller.ts`, `campaign-service.service.ts`); a channel
-        // added to `GOOGLE_CAMPAIGN_CHANNELS` that does NOT require the flag would be misclassified
-        // here while those two stayed correct.
-        const flagged = channels.filter((c) => (GOOGLE_CAMPAIGN_CHANNELS_REQUIRING_FLAG as readonly string[]).includes(c));
-        if (flagged.length > 0) return 'Google Ads: choose one campaign type. Each type is created on its own.';
+        if (this.googleCreativeAvailable()) {
+          const splitError = this.googleChannelSplit()?.error ?? null;
+          if (splitError !== null) return `Google Ads: ${splitError}`;
+        } else {
+          // Derived from the shared constant, not an inverse literal; the server reads the same one.
+          const flagged = channels.filter((c) => (GOOGLE_CAMPAIGN_CHANNELS_REQUIRING_FLAG as readonly string[]).includes(c));
+          if (flagged.length > 0) return 'Google Ads: choose one campaign type. Each type is created on its own.';
+        }
       }
     }
     if (googleSelected && this.campaignForm.invalid) return `Google Ads: ${this.firstInvalidCampaignControlLabel()} is missing or not valid.`;
@@ -5728,6 +5746,14 @@ export class ImplementationTabComponent implements OnInit {
 
   // === Private State ===
   private jobSubscription: Subscription | null = null;
+  /**
+   * Which multi-type create is current. Its creates are not cancelled by a reset or by leaving the tab, because an
+   * earlier type may already exist and stopping would leave the set half made; a reset bumps this instead, so the
+   * finished run's results are not written over the next create's screen.
+   */
+  private multiCreateRun = 0;
+  /** Teardown moves the run on too, so a multi-type create that settles after the tab is gone writes nothing to it. */
+  private readonly multiCreateTeardown = this.destroyRef.onDestroy(() => this.multiCreateRun++);
 
   /**
    * True while the constructor effect is rebuilding the form from the brief and the draft.
@@ -6001,6 +6027,7 @@ export class ImplementationTabComponent implements OnInit {
     this.anotherForm.reset({ stage: null, tactic: null });
     this.jobSubscription?.unsubscribe();
     this.jobSubscription = null;
+    this.multiCreateRun++;
     this.step.set('form');
     this.creationProgress.set([]);
     this.results.set([]);
@@ -6020,6 +6047,8 @@ export class ImplementationTabComponent implements OnInit {
    * apart; the preview in particular used to re-derive this and froze the capability at mount.
    */
   protected selectedGoogleChannels(): GoogleCampaignChannel[] {
+    // Read first so every computed that asks for the channels also tracks the override.
+    const override = this.googleChannelOverride();
     const form = this.campaignForm.getRawValue();
     const channels: GoogleCampaignChannel[] = [];
     if (form.includeSearch) channels.push('search');
@@ -6034,6 +6063,7 @@ export class ImplementationTabComponent implements OnInit {
       if (GOOGLE_VIDEO_CREATE_SUPPORTED && form.includeVideo) channels.push('video');
       if (form.includeDisplay) channels.push('display');
     }
+    if (override !== null) return channels.includes(override) ? [override] : [];
     return channels;
   }
 
@@ -7420,25 +7450,6 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Keep a Google campaign-type tick exclusive on the campaign-service road (#4755).
-   *
-   * That road creates one type per create and refuses any pair, so ticking a second type unticks the
-   * first instead of silently disabling Create; the note under the row says each type is created on
-   * its own. Only on a tick, never an untick, and never on the legacy road, which still creates
-   * Search and Demand Gen together. Video is constructed disabled and is not part of the choice.
-   */
-  protected onGoogleChannelPicked(channel: GoogleCampaignChannel, event: Event): void {
-    if (!this.googleCreativeAvailable()) return;
-    if (!(event.target instanceof HTMLInputElement) || !event.target.checked) return;
-    this.campaignForm.patchValue({
-      includeSearch: channel === 'search',
-      includeDemandGen: channel === 'demand-gen',
-      includePerformanceMax: channel === 'performance-max',
-      includeDisplay: channel === 'display',
-    });
-  }
-
-  /**
    * Drop every postal-code and radius target held while the capability is not an explicit yes — the
    * operator's explicit choice to create with country targeting instead, which is the only way past
    * {@link googleLocationsCapabilityBlock} short of the check succeeding. Their sections are hidden
@@ -7991,6 +8002,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Save a typed budget share with the draft, as every other Google field is. */
+  protected onGoogleChannelPctInput(): void {
+    this.emitDraft();
+  }
+
   protected submit(): void {
     if (!this.canSubmit()) return;
     // Adding another campaign on a platform that already has one is confirmed every time (#4983): the
@@ -8034,6 +8050,10 @@ export class ImplementationTabComponent implements OnInit {
     }
 
     const platforms = this.selectedPlatforms();
+    if (another === undefined && this.googleMultiChannelCreate()) {
+      this.dispatchMultiChannelCreate(platforms);
+      return;
+    }
     this.step.set('creating');
     this.createStarted.emit();
     this.creationProgress.set(['Submitting campaign...']);
@@ -8041,274 +8061,7 @@ export class ImplementationTabComponent implements OnInit {
     this.platformResults.set([]);
     this.errors.set([]);
 
-    const form = this.campaignForm.getRawValue();
-    const campaignTypes: CampaignType[] = this.selectedGoogleChannels();
-    const slug = form.eventSlug || form.eventName.toLowerCase().replace(/\s+/g, '-');
-
-    const request = {
-      // A confirmed "create another" (#4983). Absent otherwise, so a repeat create stays a retry.
-      ...(another === undefined ? {} : { another }),
-      eventName: form.eventName,
-      eventSlug: slug,
-      countryCode: form.countryCode,
-      registrationUrl: form.registrationUrl,
-      hsToken: this.briefHsToken() ?? undefined,
-      campaignTypes,
-      budgetUsd: form.budgetUsd,
-      searchBudgetPct: form.searchBudgetPct,
-      startDate: form.startDate,
-      endDate: form.endDate,
-      keywords: this.googleSearchKeywords(),
-      headlines: (form.headlines as string[]).filter((h) => h.trim()),
-      descriptions: (form.descriptions as string[]).filter((d) => d.trim()),
-      // The SAME derivation the Google section previews, for the reason `metaEffectiveGeoTargets`
-      // exists: deriving the request's targets separately from the displayed ones is how a screen
-      // ends up claiming one country while the request buys another.
-      geoTargets: this.googleEffectiveGeoTargets(),
-      // The radius targets, Google-gated for the same reason the creative is below, and already
-      // withheld unless the dispatched channel is one upstream accepts proximity on.
-      ...(platforms.includes('google-ads') ? this.googleProximityPayload() : {}),
-      // The per-channel creative objects, present only for a selected channel that has one and
-      // only when something was actually typed into it. Google-gated for the same reason the
-      // section is: a LinkedIn-only create must not carry a Google creative the operator left
-      // behind from an earlier selection.
-      // With several Demand Gen ads, the single ad rides as the first of `demandGenAds` instead (#5226).
-      ...(platforms.includes('google-ads') ? this.googleCreativeWirePayload() : {}),
-      // The named Demand Gen ad groups (#5226), on the same gate; absent unless the split is active,
-      // when the payload above carries no Demand Gen creative.
-      ...(platforms.includes('google-ads') ? this.googleDemandGenAdGroupsPayload() : {}),
-      // The single ad group's Audience (#5244), on the same gate; absent unless one was picked and the
-      // campaign is not split.
-      ...(platforms.includes('google-ads') ? this.googleDemandGenAudiencePayload() : {}),
-      // The single ad group's demographics (#498), on the same terms as its Audience.
-      ...(platforms.includes('google-ads') ? this.googleDemandGenDemographicsPayload() : {}),
-      // The named Display ad groups (#475), on the same terms.
-      ...(platforms.includes('google-ads') ? this.googleDisplayAdGroupsPayload() : {}),
-      // The Display audiences outside the named groups (#5262), on the same gate; absent unless any is picked.
-      ...(platforms.includes('google-ads') ? this.googleDisplayAudiencesPayload() : {}),
-      // The Performance Max search themes (#5262), on the same gate, and already withheld unless the
-      // dispatched channel is Performance Max.
-      ...(platforms.includes('google-ads') ? this.googleSearchThemesPayload() : {}),
-      // The Performance Max audience signal (#5262), on the same gate, and already withheld unless the
-      // dispatched channel is Performance Max.
-      ...(platforms.includes('google-ads') ? this.googlePerformanceMaxAudienceSignalPayload() : {}),
-      // The bidding plan, Google-gated for the same reason the creative is, and already narrowed
-      // to the fields the effective strategy and channel actually take.
-      ...(platforms.includes('google-ads') ? this.googleBiddingPayload() : {}),
-      // The language narrowing, Google-gated for the same reason, and already withheld unless the
-      // dispatched channel is one upstream accepts campaign languages on.
-      ...(platforms.includes('google-ads') ? this.googleLanguagesPayload() : {}),
-      // Ad schedules and device adjustments, on the same Google gate, already withheld per channel.
-      ...(platforms.includes('google-ads') ? this.googleTargetingPayload() : {}),
-      // The first ad's display paths, the further ads, the negatives and Search partners, on the
-      // same gate, and
-      // already withheld unless the dispatched channel is Search.
-      ...(platforms.includes('google-ads') ? this.googleSearchAdsPayload() : {}),
-      // The audience segments, Google-gated for the same reason, and already withheld unless the
-      // dispatched channel is Search, the one channel upstream attaches audience criteria on.
-      ...(platforms.includes('google-ads') ? this.googleAudienceSegmentsPayload() : {}),
-      // The callout extensions, Google-gated for the same reason the creative and the bidding plan
-      // are, and already narrowed by `googleCalloutsAvailable` to Search and Performance Max, where
-      // upstream accepts them.
-      ...(platforms.includes('google-ads') ? this.googleCalloutsPayload() : {}),
-      // The sitelink extensions, on the same Google gate, and already narrowed by
-      // `googleSitelinksAvailable` to Search, Demand Gen and Performance Max, where upstream accepts them.
-      ...(platforms.includes('google-ads') ? this.googleSitelinksPayload() : {}),
-      ...(platforms.includes('google-ads') ? this.googleStructuredSnippetsPayload() : {}),
-      // The call, promotion and price extensions, on the same Google gate, and already narrowed by
-      // `googleAssetExtensionsAvailable` to Search: upstream refuses them on Performance Max.
-      ...(platforms.includes('google-ads') ? this.googleAssetExtensionsPayload() : {}),
-      platforms,
-      ...(platforms.includes('linkedin-ads')
-        ? {
-            linkedInConfig: {
-              eventName: form.eventName,
-              eventSlug: slug,
-              dates: `${form.startDate} - ${form.endDate}`,
-              registrationUrl: form.registrationUrl,
-              hsToken: this.briefHsToken() ?? undefined,
-              budgetUsd: this.linkedInBudgetUsd(),
-              lifetimeBudget: this.linkedInLifetimeBudget(),
-              // Only beside a lifetime budget and only when set (#5774), so a create without a cap
-              // sends exactly what it always did.
-              ...linkedInDailyCapField(this.linkedInDailyCapInput()),
-              startDate: form.startDate,
-              endDate: form.endDate,
-              geoTargets: this.linkedInGeoTargets(),
-              targetingProfile: this.linkedInTargetingProfile(),
-              // Custom targeting (#5764 rows 8–11) in place of a profile edit; otherwise the edit, only when
-              // something was removed, so an untouched profile sends what it always did.
-              ...this.linkedInTargetingField(),
-              // Text Ads (#5764 row 19) send their ads and no variants; otherwise the variants as today.
-              ...this.linkedInCreativesField(),
-              // The legacy creator reads the form's account. When the connection decides it, only a
-              // chosen non-default account is sent, as `selectedAdAccountId` (#5809).
-              ...this.linkedInAccountFieldsNow(),
-              // With automatic bidding's target cost (campaign-service#674) only while offered and typed.
-              ...linkedInBiddingWithTargetCost(this.biddingField('linkedin-ads'), this.linkedInObjectiveDraft(), this.linkedInTargetCostShown()),
-              // The objective and conversion rules (#5764 rows 2 and 4), only when chosen, so a create without a
-              // choice sends what it always did and the bidding decides.
-              // Lead generation (campaign-service#664) sends its form and button on its own capability.
-              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable(), this.linkedInLeadGenAvailable()),
-              // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
-              ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
-            },
-          }
-        : {}),
-      ...(platforms.includes('reddit-ads')
-        ? {
-            redditConfig: {
-              eventName: form.eventName,
-              eventSlug: slug,
-              registrationUrl: form.registrationUrl,
-              hsToken: this.briefHsToken() ?? undefined,
-              budgetUsd: this.redditBudgetUsd(),
-              startDate: form.startDate,
-              endDate: form.endDate,
-              // The SAME derivation the preview renders. Reading `[form.countryCode]` here instead
-              // would let the two disagree: a cleared country code previews nothing and dispatches
-              // [''], which the operator cannot see and Reddit cannot use.
-              // Less each location's country while the locations are sent (#6108 row 7).
-              geoTargets: this.redditSentGeoTargets(),
-              // The normalised list, matching the preview above for the same reason geoTargets
-              // does: dispatch strips an optional `r/`, so sending the raw value would submit
-              // something the operator was never shown.
-              subreddits: this.redditEffectiveSubreddits(),
-              interests: this.redditTargetingLists().interests,
-              keywords: this.redditKeywords().length > 0 ? this.redditKeywords() : this.briefKeywords().map((k) => k.term),
-              // The edits only while one ad per variant is offered (#6108 row 6), else the brief's, as before; variant 1 alone with a video post (row 8).
-              variants: this.redditVariantsSentNow(),
-              // Always sent, never conditioned on differing from the default: both creators fall
-              // back to the same objective when it is absent, so an explicit value is the only
-              // thing that makes the payload say what the screen shows.
-              //
-              // Sent even when `redditObjectiveIsUnavailable()`, and that is the deliberate half:
-              // omitting the field would fall back to `conversions` and quietly build a campaign the
-              // operator never chose, against an objective the select is showing them as
-              // "(no longer available)". Unreachable today — every objective is selectable.
-              objective: this.redditObjective(),
-              // Only with `video_views`: both creators require it there and ignore it elsewhere, so
-              // a goal left over from an earlier Video Views choice is not sent with another
-              // objective. `canSubmit` guarantees it is present whenever the objective needs it.
-              ...this.redditVideoGoalPayload(),
-              // Only offered, on conversions, and other than the default; a held one blocks Create instead (#6108 row 2).
-              ...redditConversionEventField(this.redditConversionEvent(), this.redditObjective(), this.redditConversionEventEnabled()),
-              // Only on an explicit yes, and only non-empty lists; held picks block Create instead (#6108 row 1).
-              ...redditCustomAudiencesField(this.redditCustomAudiences(), this.redditCustomAudiencesEnabled()),
-              // The same for the excluded communities and countries (#6108 row 3).
-              ...redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()),
-              // The regions, cities and DMAs, only on an explicit yes and once one is added (#6108 row 7).
-              ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
-              // The gender, languages and schedule, only on an explicit yes and each only once set (#6108 row 9).
-              ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
-              // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
-              ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
-              // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
-              // "author a post instead", and an empty `callToAction` as "use the default" — both
-              // the same decision an absent key makes, so a blank string would only add a value
-              // for a reader to misread.
-              ...(this.redditPostUrl() ? { postUrl: this.redditPostUrl() } : {}),
-              // Gated on the capability, not merely on the text, for the reason the Google
-              // creative is: with the cutover dark these two reach a creator that reads neither,
-              // and a create that silently discards them still reports success. The draft keeps
-              // what was typed; only the request drops it.
-              //
-              // The image is ONE of an uploaded asset or the pasted URL — see `redditImageField`.
-              ...this.redditImageField(),
-              // The stored video post, only on an explicit yes and once picked (#6108 row 8); Create holds an incomplete pair.
-              ...this.redditVideoPostFields(),
-              ...(this.redditCreativeAvailable() && this.redditCallToAction() ? { callToAction: this.redditCallToAction() as RedditCallToAction } : {}),
-              // Omitted when blank — upstream reads empty as "use the connection's pixel", the same
-              // thing an absent key means — and gated on the capability, because the legacy
-              // creator never reads it and the create route refuses it there (#3484).
-              ...(this.redditConversionPixelAvailable() && this.redditConversionPixelId() ? { conversionPixelId: this.redditConversionPixelId() } : {}),
-              project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
-              ...this.biddingField('reddit-ads'),
-            },
-          }
-        : {}),
-      ...(platforms.includes('meta-ads')
-        ? {
-            metaConfig: {
-              eventName: form.eventName,
-              eventSlug: slug,
-              registrationUrl: form.registrationUrl,
-              hsToken: this.briefHsToken() ?? undefined,
-              budgetUsd: this.metaBudgetUsd(),
-              lifetimeBudget: this.metaLifetimeBudget(),
-              startDate: form.startDate,
-              endDate: form.endDate,
-              // The SAME value the preview renders — see `metaEffectiveGeoTargets`.
-              geoTargets: this.metaEffectiveGeoTargets(),
-              // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
-              ...this.metaCreativesField(),
-              objective: this.metaObjective(),
-              placements: this.metaPlacementOverrides(),
-              // Sent only under `conversions`. Under every other objective the promoted object is
-              // a page id or nothing at all, so an id left in the box from an earlier selection
-              // would be a field the service ignores — and one a reader of the payload would
-              // reasonably take as meaningful. Trimmed to match the upstream trim.
-              ...metaPixelField(this.metaObjective(), this.metaPixelId()),
-              ...this.metaInstagramDsaFields(),
-              // Defaults dropped; nothing at all when the targeting asks for nothing (#5905).
-              ...this.metaTargetingField(),
-              // Only the choices this deployment confirmed; any other holds Create ({@link metaAdOptionsBlock}).
-              ...this.metaAdOptionsField(),
-              // Only the schedule and cap this deployment confirmed; any other holds Create ({@link metaDeliveryBlock}).
-              ...this.metaDeliveryRequested(),
-              // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
-              ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
-              project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
-              ...this.biddingField('meta-ads'),
-            },
-          }
-        : {}),
-      ...(platforms.includes('microsoft-ads')
-        ? {
-            microsoftConfig: {
-              eventName: form.eventName,
-              eventSlug: slug,
-              registrationUrl: form.registrationUrl,
-              hsToken: this.briefHsToken() ?? undefined,
-              budgetUsd: this.microsoftBudgetUsd(),
-              // The flight dates, exactly as `metaConfig` sends them — but ONLY on an explicit yes.
-              // A campaign-service without linuxfoundation/lfx-v2-campaign-service#409 discards
-              // them silently, and the create route refuses them while the capability is off.
-              ...(this.microsoftScheduleAvailable() ? { startDate: form.startDate, endDate: form.endDate } : {}),
-
-              // The SAME computeds the section renders and `canSubmit` gates on, so the screen,
-              // the guard and the request cannot disagree — see `microsoftEffectiveGeoTargets`.
-              geoTargets: this.microsoftEffectiveGeoTargets(),
-              keywords: this.microsoftEffectiveKeywords(),
-              // Sent only when set. An explicit 0 would claim a bid the account does not have,
-              // whereas omitting it lets Microsoft apply the account-currency minimum.
-              //
-              // Never beside `bidding` (#3299): the Bidding control replaces this field, and
-              // campaign-service refuses an automatic `bidding` with any `cpcBid`.
-              ...(this.microsoftLegacyCpcBidApplies() && this.microsoftEffectiveCpcBid() !== null ? { cpcBid: this.microsoftEffectiveCpcBid() as number } : {}),
-              project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
-              ...this.biddingField('microsoft-ads'),
-              // Sent only while `microsoftImageSent()`; `microsoftImageAssetBlock` holds Create for
-              // an upload the request cannot carry, so it is never left out without a word.
-              ...(this.microsoftImageSent() ? { imageAssetId: this.microsoftImageAssetId() } : {}),
-            },
-          }
-        : {}),
-      // X only on an explicit yes. `canSubmit` already refuses a held X without one
-      // (`twitterCreateBlock`); the gate here is what makes the request agree with that on its own.
-      ...(platforms.includes('twitter-ads') && this.twitterCreateAvailable()
-        ? { twitterConfig: this.twitterConfigForCreate(form.startDate, form.endDate) }
-        : {}),
-      // Gated on the id, NOT on `platforms.includes('hubspot')`. `selectedPlatforms` is typed
-      // `CampaignPlatform[]`, whose union has no 'hubspot' member, so a platform test here could
-      // never be true and would silently drop the value the day a trigger appears.
-      //
-      // Trimmed before the emptiness test so a whitespace-only id is treated as absent rather
-      // than sent as a present-but-blank config. The server applies the same rule
-      // (`buildHubSpotConfig` trims and returns null — UNCONFIGURED — when blank), so the two
-      // sides agree instead of the client sending something the server then has to reject.
-      ...(this.sourceEmailId().trim() ? { hubspotConfig: { sourceEmailId: this.sourceEmailId().trim() } } : {}),
-    };
+    const request = this.buildCreateRequest(platforms, another);
 
     // Read once, here, and carry it into the poll rather than re-reading per request. The
     // foundation is switchable while a job runs, and `GetJob` matches the brief's project
@@ -8740,6 +8493,428 @@ export class ImplementationTabComponent implements OnInit {
    */
   private revealCreateMessage(): void {
     afterNextRender(() => this.createMessage()?.nativeElement.scrollIntoView({ block: 'center' }), { injector: this.injector });
+  }
+
+  /**
+   * The create request for the form as it stands. On a multi-channel Google create it is built once per
+   * channel under `googleChannelOverride`, so every channel-scoped field is that channel's alone.
+   */
+  private buildCreateRequest(platforms: CampaignPlatform[], another?: CampaignCreateAnother) {
+    const form = this.campaignForm.getRawValue();
+    const campaignTypes: CampaignType[] = this.selectedGoogleChannels();
+    const slug = form.eventSlug || form.eventName.toLowerCase().replace(/\s+/g, '-');
+
+    const request = {
+      // A confirmed "create another" (#4983). Absent otherwise, so a repeat create stays a retry.
+      ...(another === undefined ? {} : { another }),
+      eventName: form.eventName,
+      eventSlug: slug,
+      countryCode: form.countryCode,
+      registrationUrl: form.registrationUrl,
+      hsToken: this.briefHsToken() ?? undefined,
+      campaignTypes,
+      budgetUsd: form.budgetUsd,
+      searchBudgetPct: form.searchBudgetPct,
+      startDate: form.startDate,
+      endDate: form.endDate,
+      keywords: this.googleSearchKeywords(),
+      headlines: (form.headlines as string[]).filter((h) => h.trim()),
+      descriptions: (form.descriptions as string[]).filter((d) => d.trim()),
+      // The SAME derivation the Google section previews, for the reason `metaEffectiveGeoTargets`
+      // exists: deriving the request's targets separately from the displayed ones is how a screen
+      // ends up claiming one country while the request buys another.
+      geoTargets: this.googleEffectiveGeoTargets(),
+      // The radius targets, Google-gated for the same reason the creative is below, and already
+      // withheld unless the dispatched channel is one upstream accepts proximity on.
+      ...(platforms.includes('google-ads') ? this.googleProximityPayload() : {}),
+      // The per-channel creative objects, present only for a selected channel that has one and
+      // only when something was actually typed into it. Google-gated for the same reason the
+      // section is: a LinkedIn-only create must not carry a Google creative the operator left
+      // behind from an earlier selection.
+      // With several Demand Gen ads, the single ad rides as the first of `demandGenAds` instead (#5226).
+      ...(platforms.includes('google-ads') ? this.googleCreativeWirePayload() : {}),
+      // The named Demand Gen ad groups (#5226), on the same gate; absent unless the split is active,
+      // when the payload above carries no Demand Gen creative.
+      ...(platforms.includes('google-ads') ? this.googleDemandGenAdGroupsPayload() : {}),
+      // The single ad group's Audience (#5244), on the same gate; absent unless one was picked and the
+      // campaign is not split.
+      ...(platforms.includes('google-ads') ? this.googleDemandGenAudiencePayload() : {}),
+      // The single ad group's demographics (#498), on the same terms as its Audience.
+      ...(platforms.includes('google-ads') ? this.googleDemandGenDemographicsPayload() : {}),
+      // The named Display ad groups (#475), on the same terms.
+      ...(platforms.includes('google-ads') ? this.googleDisplayAdGroupsPayload() : {}),
+      // The Display audiences outside the named groups (#5262), on the same gate; absent unless any is picked.
+      ...(platforms.includes('google-ads') ? this.googleDisplayAudiencesPayload() : {}),
+      // The Performance Max search themes (#5262), on the same gate, and already withheld unless the
+      // dispatched channel is Performance Max.
+      ...(platforms.includes('google-ads') ? this.googleSearchThemesPayload() : {}),
+      // The Performance Max audience signal (#5262), on the same gate, and already withheld unless the
+      // dispatched channel is Performance Max.
+      ...(platforms.includes('google-ads') ? this.googlePerformanceMaxAudienceSignalPayload() : {}),
+      // The bidding plan, Google-gated for the same reason the creative is, and already narrowed
+      // to the fields the effective strategy and channel actually take.
+      ...(platforms.includes('google-ads') ? this.googleBiddingPayload() : {}),
+      // The language narrowing, Google-gated for the same reason, and already withheld unless the
+      // dispatched channel is one upstream accepts campaign languages on.
+      ...(platforms.includes('google-ads') ? this.googleLanguagesPayload() : {}),
+      // Ad schedules and device adjustments, on the same Google gate, already withheld per channel.
+      ...(platforms.includes('google-ads') ? this.googleTargetingPayload() : {}),
+      // The first ad's display paths, the further ads, the negatives and Search partners, on the
+      // same gate, and
+      // already withheld unless the dispatched channel is Search.
+      ...(platforms.includes('google-ads') ? this.googleSearchAdsPayload() : {}),
+      // The audience segments, Google-gated for the same reason, and already withheld unless the
+      // dispatched channel is Search, the one channel upstream attaches audience criteria on.
+      ...(platforms.includes('google-ads') ? this.googleAudienceSegmentsPayload() : {}),
+      // The callout extensions, Google-gated for the same reason the creative and the bidding plan
+      // are, and already narrowed by `googleCalloutsAvailable` to Search and Performance Max, where
+      // upstream accepts them.
+      ...(platforms.includes('google-ads') ? this.googleCalloutsPayload() : {}),
+      // The sitelink extensions, on the same Google gate, and already narrowed by
+      // `googleSitelinksAvailable` to Search, Demand Gen and Performance Max, where upstream accepts them.
+      ...(platforms.includes('google-ads') ? this.googleSitelinksPayload() : {}),
+      ...(platforms.includes('google-ads') ? this.googleStructuredSnippetsPayload() : {}),
+      // The call, promotion and price extensions, on the same Google gate, and already narrowed by
+      // `googleAssetExtensionsAvailable` to Search: upstream refuses them on Performance Max.
+      ...(platforms.includes('google-ads') ? this.googleAssetExtensionsPayload() : {}),
+      platforms,
+      ...(platforms.includes('linkedin-ads')
+        ? {
+            linkedInConfig: {
+              eventName: form.eventName,
+              eventSlug: slug,
+              dates: `${form.startDate} - ${form.endDate}`,
+              registrationUrl: form.registrationUrl,
+              hsToken: this.briefHsToken() ?? undefined,
+              budgetUsd: this.linkedInBudgetUsd(),
+              lifetimeBudget: this.linkedInLifetimeBudget(),
+              // Only beside a lifetime budget and only when set (#5774), so a create without a cap
+              // sends exactly what it always did.
+              ...linkedInDailyCapField(this.linkedInDailyCapInput()),
+              startDate: form.startDate,
+              endDate: form.endDate,
+              geoTargets: this.linkedInGeoTargets(),
+              targetingProfile: this.linkedInTargetingProfile(),
+              // Custom targeting (#5764 rows 8–11) in place of a profile edit; otherwise the edit, only when
+              // something was removed, so an untouched profile sends what it always did.
+              ...this.linkedInTargetingField(),
+              // Text Ads (#5764 row 19) send their ads and no variants; otherwise the variants as today.
+              ...this.linkedInCreativesField(),
+              // The legacy creator reads the form's account. When the connection decides it, only a
+              // chosen non-default account is sent, as `selectedAdAccountId` (#5809).
+              ...this.linkedInAccountFieldsNow(),
+              // With automatic bidding's target cost (campaign-service#674) only while offered and typed.
+              ...linkedInBiddingWithTargetCost(this.biddingField('linkedin-ads'), this.linkedInObjectiveDraft(), this.linkedInTargetCostShown()),
+              // The objective and conversion rules (#5764 rows 2 and 4), only when chosen, so a create without a
+              // choice sends what it always did and the bidding decides.
+              // Lead generation (campaign-service#664) sends its form and button on its own capability.
+              ...linkedInObjectiveFieldsForCreate(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable(), this.linkedInLeadGenAvailable()),
+              // Audience Expansion and the Audience Network (campaign-service#667), only when on and offered.
+              ...linkedInDeliveryOptionsForCreate(this.linkedInDeliveryOptions(), this.linkedInDeliveryOptionsEnabled(), this.linkedInAudienceNetworkOffered()),
+            },
+          }
+        : {}),
+      ...(platforms.includes('reddit-ads')
+        ? {
+            redditConfig: {
+              eventName: form.eventName,
+              eventSlug: slug,
+              registrationUrl: form.registrationUrl,
+              hsToken: this.briefHsToken() ?? undefined,
+              budgetUsd: this.redditBudgetUsd(),
+              startDate: form.startDate,
+              endDate: form.endDate,
+              // The SAME derivation the preview renders. Reading `[form.countryCode]` here instead
+              // would let the two disagree: a cleared country code previews nothing and dispatches
+              // [''], which the operator cannot see and Reddit cannot use.
+              // Less each location's country while the locations are sent (#6108 row 7).
+              geoTargets: this.redditSentGeoTargets(),
+              // The normalised list, matching the preview above for the same reason geoTargets
+              // does: dispatch strips an optional `r/`, so sending the raw value would submit
+              // something the operator was never shown.
+              subreddits: this.redditEffectiveSubreddits(),
+              interests: this.redditTargetingLists().interests,
+              keywords: this.redditKeywords().length > 0 ? this.redditKeywords() : this.briefKeywords().map((k) => k.term),
+              // The edits only while one ad per variant is offered (#6108 row 6), else the brief's, as before; variant 1 alone with a video post (row 8).
+              variants: this.redditVariantsSentNow(),
+              // Always sent, never conditioned on differing from the default: both creators fall
+              // back to the same objective when it is absent, so an explicit value is the only
+              // thing that makes the payload say what the screen shows.
+              //
+              // Sent even when `redditObjectiveIsUnavailable()`, and that is the deliberate half:
+              // omitting the field would fall back to `conversions` and quietly build a campaign the
+              // operator never chose, against an objective the select is showing them as
+              // "(no longer available)". Unreachable today — every objective is selectable.
+              objective: this.redditObjective(),
+              // Only with `video_views`: both creators require it there and ignore it elsewhere, so
+              // a goal left over from an earlier Video Views choice is not sent with another
+              // objective. `canSubmit` guarantees it is present whenever the objective needs it.
+              ...this.redditVideoGoalPayload(),
+              // Only offered, on conversions, and other than the default; a held one blocks Create instead (#6108 row 2).
+              ...redditConversionEventField(this.redditConversionEvent(), this.redditObjective(), this.redditConversionEventEnabled()),
+              // Only on an explicit yes, and only non-empty lists; held picks block Create instead (#6108 row 1).
+              ...redditCustomAudiencesField(this.redditCustomAudiences(), this.redditCustomAudiencesEnabled()),
+              // The same for the excluded communities and countries (#6108 row 3).
+              ...redditTargetingExclusionsField(this.redditTargetingExclusions(), this.redditTargetingExclusionsEnabled()),
+              // The regions, cities and DMAs, only on an explicit yes and once one is added (#6108 row 7).
+              ...redditSubCountryGeoField(this.redditSubCountryGeoTargets(), this.redditSubCountryGeoEnabled()),
+              // The gender, languages and schedule, only on an explicit yes and each only once set (#6108 row 9).
+              ...redditDemographicsField(this.redditDemographics(), this.redditDemographicsEnabled()),
+              // Only what differs from campaign-service's default, and nothing a capability does not confirm (#6108 row 5).
+              ...redditDeliveryField(this.redditDelivery(), this.redditDeliveryCapabilities()),
+              // Omitted when blank rather than sent empty: upstream treats an empty `postUrl` as
+              // "author a post instead", and an empty `callToAction` as "use the default" — both
+              // the same decision an absent key makes, so a blank string would only add a value
+              // for a reader to misread.
+              ...(this.redditPostUrl() ? { postUrl: this.redditPostUrl() } : {}),
+              // Gated on the capability, not merely on the text, for the reason the Google
+              // creative is: with the cutover dark these two reach a creator that reads neither,
+              // and a create that silently discards them still reports success. The draft keeps
+              // what was typed; only the request drops it.
+              //
+              // The image is ONE of an uploaded asset or the pasted URL — see `redditImageField`.
+              ...this.redditImageField(),
+              // The stored video post, only on an explicit yes and once picked (#6108 row 8); Create holds an incomplete pair.
+              ...this.redditVideoPostFields(),
+              ...(this.redditCreativeAvailable() && this.redditCallToAction() ? { callToAction: this.redditCallToAction() as RedditCallToAction } : {}),
+              // Omitted when blank — upstream reads empty as "use the connection's pixel", the same
+              // thing an absent key means — and gated on the capability, because the legacy
+              // creator never reads it and the create route refuses it there (#3484).
+              ...(this.redditConversionPixelAvailable() && this.redditConversionPixelId() ? { conversionPixelId: this.redditConversionPixelId() } : {}),
+              project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
+              ...this.biddingField('reddit-ads'),
+            },
+          }
+        : {}),
+      ...(platforms.includes('meta-ads')
+        ? {
+            metaConfig: {
+              eventName: form.eventName,
+              eventSlug: slug,
+              registrationUrl: form.registrationUrl,
+              hsToken: this.briefHsToken() ?? undefined,
+              budgetUsd: this.metaBudgetUsd(),
+              lifetimeBudget: this.metaLifetimeBudget(),
+              startDate: form.startDate,
+              endDate: form.endDate,
+              // The SAME value the preview renders — see `metaEffectiveGeoTargets`.
+              geoTargets: this.metaEffectiveGeoTargets(),
+              // A carousel (#6331) sends its cards as the variants, in order, and `format`; else exactly as before, no `format`.
+              ...this.metaCreativesField(),
+              objective: this.metaObjective(),
+              placements: this.metaPlacementOverrides(),
+              // Sent only under `conversions`. Under every other objective the promoted object is
+              // a page id or nothing at all, so an id left in the box from an earlier selection
+              // would be a field the service ignores — and one a reader of the payload would
+              // reasonably take as meaningful. Trimmed to match the upstream trim.
+              ...metaPixelField(this.metaObjective(), this.metaPixelId()),
+              ...this.metaInstagramDsaFields(),
+              // Defaults dropped; nothing at all when the targeting asks for nothing (#5905).
+              ...this.metaTargetingField(),
+              // Only the choices this deployment confirmed; any other holds Create ({@link metaAdOptionsBlock}).
+              ...this.metaAdOptionsField(),
+              // Only the schedule and cap this deployment confirmed; any other holds Create ({@link metaDeliveryBlock}).
+              ...this.metaDeliveryRequested(),
+              // Only under `leads` for a caller who may send one; `canSubmit` has already refused a missing or bad form (#5940).
+              ...(this.metaLeadFormRequested() ? { leadFormId: this.metaLeadFormId().trim() } : {}),
+              project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
+              ...this.biddingField('meta-ads'),
+            },
+          }
+        : {}),
+      ...(platforms.includes('microsoft-ads')
+        ? {
+            microsoftConfig: {
+              eventName: form.eventName,
+              eventSlug: slug,
+              registrationUrl: form.registrationUrl,
+              hsToken: this.briefHsToken() ?? undefined,
+              budgetUsd: this.microsoftBudgetUsd(),
+              // The flight dates, exactly as `metaConfig` sends them — but ONLY on an explicit yes.
+              // A campaign-service without linuxfoundation/lfx-v2-campaign-service#409 discards
+              // them silently, and the create route refuses them while the capability is off.
+              ...(this.microsoftScheduleAvailable() ? { startDate: form.startDate, endDate: form.endDate } : {}),
+
+              // The SAME computeds the section renders and `canSubmit` gates on, so the screen,
+              // the guard and the request cannot disagree — see `microsoftEffectiveGeoTargets`.
+              geoTargets: this.microsoftEffectiveGeoTargets(),
+              keywords: this.microsoftEffectiveKeywords(),
+              // Sent only when set. An explicit 0 would claim a bid the account does not have,
+              // whereas omitting it lets Microsoft apply the account-currency minimum.
+              //
+              // Never beside `bidding` (#3299): the Bidding control replaces this field, and
+              // campaign-service refuses an automatic `bidding` with any `cpcBid`.
+              ...(this.microsoftLegacyCpcBidApplies() && this.microsoftEffectiveCpcBid() !== null ? { cpcBid: this.microsoftEffectiveCpcBid() as number } : {}),
+              project: this.briefData()?.eventDetails?.themes?.[0] || undefined,
+              ...this.biddingField('microsoft-ads'),
+              // Sent only while `microsoftImageSent()`; `microsoftImageAssetBlock` holds Create for
+              // an upload the request cannot carry, so it is never left out without a word.
+              ...(this.microsoftImageSent() ? { imageAssetId: this.microsoftImageAssetId() } : {}),
+            },
+          }
+        : {}),
+      // X only on an explicit yes. `canSubmit` already refuses a held X without one
+      // (`twitterCreateBlock`); the gate here is what makes the request agree with that on its own.
+      ...(platforms.includes('twitter-ads') && this.twitterCreateAvailable()
+        ? { twitterConfig: this.twitterConfigForCreate(form.startDate, form.endDate) }
+        : {}),
+      // Gated on the id, NOT on `platforms.includes('hubspot')`. `selectedPlatforms` is typed
+      // `CampaignPlatform[]`, whose union has no 'hubspot' member, so a platform test here could
+      // never be true and would silently drop the value the day a trigger appears.
+      //
+      // Trimmed before the emptiness test so a whitespace-only id is treated as absent rather
+      // than sent as a present-but-blank config. The server applies the same rule
+      // (`buildHubSpotConfig` trims and returns null — UNCONFIGURED — when blank), so the two
+      // sides agree instead of the client sending something the server then has to reject.
+      ...(this.sourceEmailId().trim() ? { hubspotConfig: { sourceEmailId: this.sourceEmailId().trim() } } : {}),
+    };
+    return request;
+  }
+
+  /** Run `fn` with the form scoped to one Google channel (see `googleChannelOverride`), always clearing it after. */
+  private withGoogleChannel<T>(channel: GoogleCampaignChannel, fn: () => T): T {
+    this.googleChannelOverride.set(channel);
+    try {
+      return fn();
+    } finally {
+      this.googleChannelOverride.set(null);
+    }
+  }
+
+  /**
+   * Create one Google campaign per ticked type, one create after another under the same brief. campaign-service
+   * keeps a slot per Google channel on a brief, so the creates do not collide; one create carries one type,
+   * which is all `buildGoogleAdsConfig` can send.
+   *
+   * Each type's request and checks are built under `withGoogleChannel`, so every channel-scoped field is that
+   * type's alone and carries its share of the daily budget. The first create carries every other selected
+   * platform too; the rest carry Google only. All requests are built before the first is sent, so an edit made
+   * while they run cannot change a later one. Every outcome is shown together once the last one settles, each
+   * error prefixed with its type.
+   */
+  private dispatchMultiChannelCreate(platforms: CampaignPlatform[]): void {
+    const split = this.googleChannelSplit();
+    // Unreachable while `createBlockedReason` holds Create for a split error, and said rather than ignored.
+    if (split === null || split.error !== null) {
+      this.errors.set([split?.error ?? 'The Google budget split could not be read, so nothing was created.']);
+      this.revealCreateMessage();
+      return;
+    }
+    // Each type's own checks. The button can run them for one type only, so a second type's shortfall is caught
+    // here. The form shows the first type's settings, so a later type's refusal says how to reach its own.
+    // A type whose slot already holds a campaign is NOT refused: its create returns that campaign (`reused`), which
+    // is what makes a retry after a partial failure safe. The progress log names those types before anything is sent.
+    const existing = split.shares
+      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null)
+      .map((share) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel]);
+    for (const [i, share] of split.shares.entries()) {
+      const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel];
+      const reason = this.withGoogleChannel(share.channel, () => this.createBlockedReason());
+      if (reason !== null) {
+        const reach = i === 0 ? '' : ` To edit the ${label} settings, tick ${label} on its own, then tick the others again.`;
+        this.errors.set([`${label} campaign: ${reason}${reach}`]);
+        this.revealCreateMessage();
+        return;
+      }
+    }
+    const requests = split.shares.map((share, i) =>
+      this.withGoogleChannel(share.channel, () => {
+        const request = this.buildCreateRequest(i === 0 ? platforms : ['google-ads']);
+        return { channel: share.channel, request: { ...request, budgetUsd: share.budgetUsd, ...(i === 0 ? {} : { hubspotConfig: undefined }) } };
+      })
+    );
+
+    this.step.set('creating');
+    this.createStarted.emit();
+    this.creationProgress.set([
+      `Submitting ${requests.length} Google campaigns...`,
+      ...existing.map((label) => `A ${label} campaign already exists for this brief; it is returned, not created again.`),
+    ]);
+    this.results.set([]);
+    this.platformResults.set([]);
+    this.errors.set([]);
+
+    // Read once, for the reason `dispatchCreate` gives: a foundation switched mid-poll answers `not_found`.
+    const projectSlug = this.projectContextService.activeContext()?.slug ?? '';
+    const briefId = this.briefPersistence().briefId ?? '';
+    const connectionFallback = 'Unable to reach the campaign service. Please check your connection and try again.';
+
+    // Not `jobSubscription` and not `takeUntilDestroyed`: once Create is clicked every ticked type is sent, as one
+    // create sends every platform at once. The chain ends by itself (each poll is bounded).
+    const run = ++this.multiCreateRun;
+    // Every write to the screen goes through the run check, so a run a reset or teardown has moved past keeps sending
+    // its creates but never writes into the next run's progress log or results.
+    const current = (): boolean => run === this.multiCreateRun;
+    const log = (message: string): void => {
+      if (current()) this.creationProgress.update((msgs) => [...msgs, message]);
+    };
+    // The first create that is refused before it starts stops the run: the first one carries every other
+    // platform, so sending the later Google types would create part of the selection and silently drop the
+    // rest. Each type after it is reported as not sent; a retry returns the types already created (`reused`).
+    let refusedLabel: string | null = null;
+    from(requests)
+      .pipe(
+        concatMap(({ channel, request }): Observable<GoogleChannelCreateOutcome> => {
+          // The first create also carries every other selected platform, so its errors may not be Google's.
+          const label =
+            requests[0]?.channel === channel && platforms.length > 1
+              ? `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign and the other platforms`
+              : `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
+          const failed = (message: string, started = false): Observable<GoogleChannelCreateOutcome> =>
+            of({ outcome: { campaigns: [], errors: [message] }, label, started });
+          if (refusedLabel !== null) return failed(`Not sent, because the ${refusedLabel} was refused. Fix that and create again.`);
+          log(`Creating the ${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign...`);
+          return this.campaignService.createCampaign(request, projectSlug, briefId).pipe(
+            switchMap((response) => {
+              if (response.result) return of({ outcome: { campaigns: response.result.campaigns, errors: response.result.errors }, label, started: true });
+              // `indeterminate`: the create may already have started, so it stays on the results path, as in `dispatchCreate`.
+              if (response.error) return failed(response.error, response.indeterminate === true);
+              if (!response.jobId)
+                return failed('Campaign creation could not be started. The ad platform integration may not be configured.', response.indeterminate === true);
+              log(`${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} job started: ${response.jobId}`);
+              return this.campaignService.getCreateResult(response.jobId, projectSlug).pipe(
+                map((outcome) => ({
+                  outcome: outcome ?? {
+                    campaigns: [],
+                    errors: ['Campaign creation is taking longer than expected. Check Google Ads to see if it was created.'],
+                  },
+                  label,
+                  started: true,
+                })),
+                catchError((error: unknown) =>
+                  failed(
+                    error instanceof Error && error.message ? error.message : 'Lost connection to the campaign creation process. Check Google Ads directly.',
+                    true
+                  )
+                )
+              );
+            }),
+            catchError((err) =>
+              failed(isBffValidationError(err) ? extractFieldOrEnvelopeMessage(err, connectionFallback) : serverAuthoredMessage(err, connectionFallback))
+            ),
+            tap((settled) => {
+              if (!settled.started) refusedLabel = `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
+            })
+          );
+        }),
+        toArray()
+      )
+      .subscribe((settled) => {
+        if (!current()) return;
+        const platformResults = settled.flatMap((s) => s.outcome.platformResults ?? []);
+        this.results.set(settled.flatMap((s) => s.outcome.campaigns));
+        this.platformResults.set(platformResults);
+        this.errors.set(settled.flatMap((s) => s.outcome.errors.map((error) => `${s.label}: ${error}`)));
+        this.rememberSlotVersions(platformResults);
+        // Nothing started anywhere: back to the form with the reasons, as a single refused create does.
+        if (settled.every((s) => !s.started)) {
+          this.step.set('form');
+          this.revealCreateMessage();
+        } else {
+          this.step.set('results');
+        }
+        this.createJobSettled.emit();
+      });
   }
 
   /**
@@ -10258,6 +10433,9 @@ export class ImplementationTabComponent implements OnInit {
     // `seeding` is, and it is already true for the whole of this call (see the effect that wraps
     // it, where the `valueChanges` subscription returns early while it is set). Letting the patch
     // emit therefore reaches the derived signals without reopening that loop.
+    // The per-type budget shares, blank (even) for a draft saved before they existed.
+    this.googleChannelPctForm.reset();
+    if (draft.googleChannelBudgetPcts) this.googleChannelPctForm.patchValue(draft.googleChannelBudgetPcts);
     this.campaignForm.patchValue({
       eventName: draft.eventName,
       countryCode: draft.countryCode,
@@ -10965,6 +11143,7 @@ export class ImplementationTabComponent implements OnInit {
       descriptions: form.descriptions as string[],
       budgetUsd: form.budgetUsd,
       searchBudgetPct: form.searchBudgetPct,
+      googleChannelBudgetPcts: this.googleChannelPctForm.getRawValue(),
       startDate: form.startDate,
       endDate: form.endDate,
       includeSearch: form.includeSearch,
@@ -11563,6 +11742,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   private resetGoogleFields(): void {
     this.googleCreativeSeeds.set({});
+    this.googleChannelPctForm.reset();
     this.campaignForm.patchValue({
       searchBudgetPct: CAMPAIGN_BUDGET_DEFAULTS.searchBudgetPct,
       includeSearch: true,
@@ -11822,7 +12002,15 @@ export class ImplementationTabComponent implements OnInit {
    * channel, or the retry that reconciles an unfinished row, neither of which `new_version` serves.
    */
   private initOverlappingPlatforms(): Signal<string[]> {
-    return computed(() => this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null));
+    return computed(() => {
+      // A multi-type Google create is a plain create for EVERY platform in it: a slot that is taken
+      // returns its campaign (`reused`), so a retry after a partial failure re-sends the batch and only
+      // the missing types are created. Create another adds one campaign on one slot, so it needs a single
+      // Google type. Under the override the selection is one type, so the override itself says a
+      // multi-type run is checking it.
+      if (this.googleMultiChannelCreate() || this.googleChannelOverride() !== null) return [];
+      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null);
+    });
   }
 
   private initCreateAnotherBlock(): Signal<string | null> {
@@ -11938,14 +12126,11 @@ export class ImplementationTabComponent implements OnInit {
    * `normalizeBudgetSplit` (`campaign-proxy.service.ts`) reads the percentage only when both
    * `search` and `demand-gen` are present — a Search-only selection is forced to 100/0, a Demand
    * Gen-only selection to 0/100, and `performance-max`, `video` and `display` are not consulted at
-   * all because that road never builds them. On the CUTOVER road the controller does compute
-   * `budget * pct` for a multi-channel selection, but campaign-service refuses every multi-channel
-   * Google create outright (one config, one channel), so no selection reaches a platform with a
-   * split applied.
+   * all because that road never builds them. The CUTOVER road splits the budget per ticked type
+   * instead (`googleChannelSplit`), one create per type, each sent its own share as its whole budget.
    *
-   * So the slider is shown for Search + Demand Gen on the LEGACY road only, and withheld otherwise —
-   * including that same pair on the cutover road, where it would offer a split nothing applies
-   * (#4755). Previously it rendered
+   * So this slider is shown for Search + Demand Gen on the LEGACY road only, and withheld otherwise —
+   * including that same pair on the cutover road, which has its own per-type split. Previously it rendered
    * for every Google selection and labelled its second half "Display" — a channel the split has
    * never funded, next to real Display and Performance Max boxes that it does not fund either.
    * The control is left in the form regardless; hiding it must not drop a restored draft's value.
@@ -12118,24 +12303,13 @@ export class ImplementationTabComponent implements OnInit {
    * Empty whenever Google is unselected, and empty for a Search-only campaign — Search has no
    * creative object at all, its copy being the two arrays above.
    *
-   * Only ONE entry can ever be non-empty in practice, because the BFF emits one `googleAdsConfig`
-   * with one `channel` and campaign-service refuses a multi-channel Google create. This is written
-   * as a list anyway rather than a single resolved channel: the one-at-a-time rule lives in
-   * `canSubmit`, and duplicating it here as "take the first" would silently hide the second
-   * section a user had already typed into, making the refusal they are about to get harder to
-   * understand, not easier.
+   * One section per ticked type that takes creative. Each ticked type is its own create on the
+   * campaign-service road, built under `googleChannelOverride`, so each create sends only its own
+   * type's section — while the form shows them all, so each can be filled in.
    *
-   * Two further things empty it, and both are the same rule — never render a control whose value
-   * cannot reach Google:
-   *
-   * - `googleCreativeAvailable()`. The creative objects ride on `googleAdsConfig`, which only the
-   *   campaign-service create path builds; with the cutover dark the legacy creator reads no
-   *   creative key at all and the create still reports success.
-   * - Search being ticked. `buildGoogleAdsConfig`'s Search branch emits `headlines`/`descriptions`
-   *   and calls `googleCreative` for `search` alone (its campaign assets, #5262), so a Search+Demand
-   *   Gen pair discards the Demand Gen creative even with the cutover on. The pair funds Demand Gen out of the budget split — it is
-   *   a real selection, not an invalid one — which is exactly why the section has to go rather than
-   *   the selection.
+   * `googleCreativeAvailable()` empties it, by the rule never to render a control whose value cannot
+   * reach Google: the creative objects ride on `googleAdsConfig`, which only the campaign-service
+   * create path builds; with the cutover dark the legacy creator reads no creative key at all.
    */
   private initGoogleCreativeSections(): Signal<GoogleCreativeSection[]> {
     return computed(() => {
@@ -12162,14 +12336,17 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  /** The channel half of {@link initGoogleCreativeSections}: Google picked, and Demand Gen dropped beside Search. */
+  /**
+   * The channel half of {@link initGoogleCreativeSections}: every ticked type that takes creative. Demand Gen
+   * used to be dropped beside Search, when the pair was one create whose Search branch discarded it; each type
+   * is now its own create, so a Demand Gen ticked beside Search has its creative sent with its own campaign.
+   */
   private initGoogleCreativeChannelsInReach(): Signal<GoogleCreativeChannel[]> {
     return computed(() => {
       void this.campaignFormRevision();
       if (!this.showGoogleSection()) return [];
       const selected = this.selectedGoogleChannels();
-      const reachesGoogle = selected.includes('search') ? selected.filter((channel) => channel !== 'demand-gen') : selected;
-      return GOOGLE_CHANNELS_WITH_CREATIVE.filter((channel) => reachesGoogle.includes(channel));
+      return GOOGLE_CHANNELS_WITH_CREATIVE.filter((channel) => selected.includes(channel));
     });
   }
 

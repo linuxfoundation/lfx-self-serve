@@ -221,6 +221,7 @@ export * from './campaign-meta-draft.utils';
 export * from './campaign-google-criteria.utils';
 export * from './campaign-search-keywords.utils';
 export * from './campaign-google-brief-seed.utils';
+export * from './campaign-google-channel-split.utils';
 export * from './campaign-google-demographics.utils';
 export * from './campaign-google-search-ads.utils';
 export * from './campaign-google-slot-groups.utils';

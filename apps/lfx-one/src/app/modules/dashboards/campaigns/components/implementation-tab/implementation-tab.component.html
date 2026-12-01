@@ -580,8 +580,7 @@
                 type="checkbox"
                 formControlName="includeSearch"
                 data-testid="implementation-include-search"
-                (change)="onGoogleChannelPicked('search', $event)"
-                [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                 class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
               Search Campaign
             </label>
@@ -593,8 +592,7 @@
                 <input
                   type="checkbox"
                   formControlName="includeDemandGen"
-                  (change)="onGoogleChannelPicked('demand-gen', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                   data-testid="implementation-include-demand-gen" />
                 Demand Gen Campaign
@@ -610,8 +608,7 @@
                 <input
                   type="checkbox"
                   formControlName="includePerformanceMax"
-                  (change)="onGoogleChannelPicked('performance-max', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   data-testid="implementation-include-performance-max"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 Performance Max Campaign
@@ -646,25 +643,52 @@
                 <input
                   type="checkbox"
                   formControlName="includeDisplay"
-                  (change)="onGoogleChannelPicked('display', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   data-testid="implementation-include-display"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 Display Campaign
               </label>
             }
           </div>
-          <!-- #4755. The campaign-service road creates one Google type per create, so the row above is
-               an exclusive choice there; say so, since checkboxes alone read as "tick several". -->
-          <!-- Only where there is a choice to make: with Search the sole box offered, "choose one" says nothing.
-               The id is each type checkbox's `aria-describedby`, gated on the same signal. -->
+          <!-- Only where there is more than one type to tick. The id is each type checkbox's
+               `aria-describedby`, gated on the same signal. -->
           @if (googleChannelNoteShown()) {
-            <p id="implementation-google-channel-single-note" class="mt-2 text-xs text-gray-500" data-testid="implementation-google-channel-single-note">
-              Each Google campaign type is created on its own, so choose one.
+            <p id="implementation-google-channel-note" class="mt-2 text-xs text-gray-500" data-testid="implementation-google-channel-note">
+              Each ticked type is created as its own Google campaign, with its share of the daily budget.
             </p>
           }
-          @if (googleChannelConflict(); as conflict) {
-            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-channel-conflict">{{ conflict }}</p>
+          <!-- The daily budget's split across the ticked types, one whole-percent box per type
+               (`googleChannelBudgetSplit`). Untouched boxes show the even split. -->
+          @if (googleChannelSplit(); as split) {
+            <fieldset class="mt-3 flex flex-col gap-2" data-testid="implementation-google-channel-split">
+              <legend class="text-xs font-medium text-gray-700">Daily budget split</legend>
+              <div class="flex flex-wrap gap-4">
+                @for (share of split.shares; track share.channel) {
+                  <label class="flex items-center gap-2 text-sm text-gray-700">
+                    {{ googleChannelLabels[share.channel] }}
+                    <!-- `lfx-input-text` over `googleChannelPctForm`, as frontend-checklist 14.1 requires; text, so a
+                         half-typed share is not blanked. `input` bubbles from the wrapper's own field. -->
+                    <lfx-input-text
+                      [form]="googleChannelPctForm"
+                      [control]="share.channel"
+                      [inputId]="'implementation-google-channel-pct-' + share.channel"
+                      type="text"
+                      size="small"
+                      inputmode="numeric"
+                      styleClass="!w-16 !text-xs"
+                      [placeholder]="'' + share.pct"
+                      [invalid]="split.error !== null"
+                      [ariaLabel]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
+                      [dataTest]="'implementation-google-channel-pct-' + share.channel"
+                      (input)="onGoogleChannelPctInput()" />
+                    <span class="text-xs text-gray-500">% · ${{ share.budgetUsd | number: '1.2-2' }}/day</span>
+                  </label>
+                }
+              </div>
+              @if (split.error; as error) {
+                <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-channel-split-error">{{ error }}</p>
+              }
+            </fieldset>
           }
           @if (googleSearchKeywordsError(); as error) {
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-search-keywords-error">{{ error }}</p>
@@ -6653,7 +6677,12 @@
             ariaLabel="Create campaign"
             data-testid="implementation-submit-btn" />
           @if (errors().length > 0) {
-            <p #createMessage role="alert" class="text-sm text-red-600" data-testid="implementation-submit-error">{{ errors()[0] }}</p>
+            <!-- Every error, not only the first: a multi-type create that is refused before any job starts names each type. -->
+            <p #createMessage role="alert" class="flex flex-col gap-1 text-sm text-red-600" data-testid="implementation-submit-error">
+              @for (err of errors(); track $index) {
+                <span>{{ err }}</span>
+              }
+            </p>
           }
         </div>
         @if (createBlockedReason(); as reason) {
@@ -6841,13 +6870,14 @@
             sentences campaign-service #208 added, which render as `nothing-created`. The
             classification and the reasoning live in `platformOutcomes`.
           -->
-          @for (pr of platformOutcomes(); track pr.platform) {
+          <!-- Tracked by platform AND slot variant: a multi-type Google create returns one Google row per type. -->
+          @for (pr of platformOutcomes(); track pr.platform + '|' + (pr.variant ?? 'default')) {
             @let outcome = pr.outcome;
             <div
               class="rounded-md border bg-white p-3"
               [class.border-green-200]="outcome === 'created'"
               [class.border-amber-200]="outcome !== 'created'"
-              [attr.data-testid]="'implementation-platform-result-' + pr.platform">
+              [attr.data-testid]="'implementation-platform-result-' + pr.platform + (pr.variant && pr.variant !== 'default' ? '-' + pr.variant : '')">
               <div class="flex items-center gap-2">
                 @switch (outcome) {
                   @case ('created') {
@@ -6865,6 +6895,9 @@
                 }
                 <p class="text-sm font-medium text-gray-900">
                   {{ pr.platform }}
+                  @if (pr.platform === 'google-ads' && pr.variant) {
+                    ({{ googleVariantLabels[pr.variant] ?? pr.variant }})
+                  }
                   <!--
                     The icon is aria-hidden and the colour is not announced, so without this the
                     row reads as a bare platform name. `error` is optional on the wire, so it

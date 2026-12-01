@@ -121,6 +121,31 @@ export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video'
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
 
+/** One ticked Google channel's share of the daily budget when several are created together. */
+export interface GoogleChannelBudgetShare {
+  channel: GoogleCampaignChannel;
+  /** Whole percent of the daily budget, 1–99 when there are two or more channels. */
+  pct: number;
+  /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
+  budgetUsd: number;
+}
+
+/** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
+export interface GoogleChannelCreateOutcome {
+  outcome: CampaignJobOutcome;
+  /** How the outcome's errors are prefixed, e.g. "Display campaign". */
+  label: string;
+  /** False only when the create was refused before any job started. */
+  started: boolean;
+}
+
+/** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
+export interface GoogleChannelBudgetSplit {
+  shares: GoogleChannelBudgetShare[];
+  /** Null when every share is usable; otherwise one sentence naming what to fix. */
+  error: string | null;
+}
+
 /**
  * How a Google campaign bids, named in the Google Ads UI's own vocabulary.
  *
@@ -1339,6 +1364,11 @@ export interface CampaignImplementationDraft {
    */
   budgetUsd: number;
   searchBudgetPct: number;
+  /**
+   * Each ticked Google type's share of the daily budget, as typed (whole percent; blank takes the even share).
+   * Optional: drafts saved before multi-type creates have none.
+   */
+  googleChannelBudgetPcts?: Partial<Record<GoogleCampaignChannel, string>>;
   startDate: string;
   endDate: string;
   includeSearch: boolean;
