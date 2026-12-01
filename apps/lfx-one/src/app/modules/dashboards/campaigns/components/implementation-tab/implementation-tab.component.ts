@@ -1874,10 +1874,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleCreativePrefillNotices: Readonly<Partial<Record<GoogleCreativeChannel, string>>> = GOOGLE_CREATIVE_PREFILL_NOTICES;
   /**
    * The Google plan groups the coverage grid leaves out (#1614, #6483): every Google channel whose
-   * creative section is not in reach (ticked, and with a section beside the other ticked types), so an
-   * unticked type, and Video, which has no section, list no "Missing" slots. The coverage grid must not list a group whose slots no control can fill.
+   * creative section is not rendered, so an unticked type, Video, which has no section, and every type
+   * while the creative capability is off or unread list no "Missing" slots. Read from the rendered
+   * sections, not the channels in reach, because only the sections apply the capability gate.
    */
-  protected readonly googleSlotGroupsNotShown: Signal<string[]> = computed(() => googleSlotGroupsNotShown(this.googleCreativeChannelsInReach()));
+  protected readonly googleSlotGroupsNotShown: Signal<string[]> = computed(() =>
+    googleSlotGroupsNotShown(this.googleCreativeSections().map((section) => section.channel))
+  );
   /** {@link creativeFieldSelectOptions}' cache, keyed by the catalogue's own options array. */
   private readonly creativeSelectOptions = new Map<readonly GoogleCreativeFieldOption[], GoogleCreativeFieldOption[]>();
   protected readonly redditMaxBudget = REDDIT_MAX_BUDGET_USD;

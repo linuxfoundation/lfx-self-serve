@@ -681,6 +681,8 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
 
   it('leaves every Google type out of the coverage grid but the ticked ones (#6483)', STATE_ONLY, () => {
     seed(undefined);
+    fixture.componentRef.setInput('googleCreativeEnabled', true);
+    fixture.detectChanges();
     expect(component()['googleSlotGroupsNotShown']()).toEqual([
       'google-ads/DEMAND_GEN',
       'google-ads/PERFORMANCE_MAX',
@@ -692,5 +694,10 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     component()['campaignForm'].patchValue({ includeDisplay: true });
     fixture.detectChanges();
     expect(component()['googleSlotGroupsNotShown']()).toEqual(['google-ads/DEMAND_GEN', 'google-ads/PERFORMANCE_MAX', 'google-ads/VIDEO']);
+
+    // With the creative capability off no section renders, so no ticked type keeps its slots either.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toHaveLength(5);
   });
 });
