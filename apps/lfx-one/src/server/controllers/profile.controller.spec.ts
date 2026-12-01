@@ -446,40 +446,51 @@ describe('ProfileController.deleteProfilePicture', () => {
     controller = new ProfileController();
   });
 
-  it('saves an empty picture, then deletes the uploaded object, responding 204', async () => {
+  it('deletes the uploaded object, then saves an empty picture, responding 204', async () => {
     const res = buildRes();
     const next = vi.fn();
 
     await controller.deleteProfilePicture(buildReq(), res, next);
 
+    expect(objectStoreSvc.deleteProfilePicture).toHaveBeenCalledWith(expect.anything(), 'testuser');
     expect(userSvc.updateUserMetadata).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ username: 'testuser', user_metadata: { picture: '' } })
     );
-    expect(objectStoreSvc.deleteProfilePicture).toHaveBeenCalledWith(expect.anything(), 'testuser');
-    expect(userSvc.updateUserMetadata.mock.invocationCallOrder[0]).toBeLessThan(objectStoreSvc.deleteProfilePicture.mock.invocationCallOrder[0]);
+    expect(objectStoreSvc.deleteProfilePicture.mock.invocationCallOrder[0]).toBeLessThan(userSvc.updateUserMetadata.mock.invocationCallOrder[0]);
     expect(res.status).toHaveBeenCalledWith(204);
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('still responds 204 when only the object delete fails, since LFX no longer shows the photo', async () => {
-    objectStoreSvc.deleteProfilePicture.mockRejectedValue(new Error('delete denied'));
+  it('fails without touching the picture when the object delete fails, so a removal is never reported while the photo is public', async () => {
+    const deleteError = new Error('delete denied');
+    objectStoreSvc.deleteProfilePicture.mockRejectedValue(deleteError);
     const res = buildRes();
     const next = vi.fn();
 
     await controller.deleteProfilePicture(buildReq(), res, next);
 
-    expect(res.status).toHaveBeenCalledWith(204);
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(deleteError);
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
   });
 
-  it('keeps the object and routes a failed picture update through mapUserMetadataUpdateError', async () => {
+  it('routes a failed picture update through mapUserMetadataUpdateError, leaving a retry to finish it', async () => {
     userSvc.updateUserMetadata.mockResolvedValue({ success: false, error: 'something broke' });
     const next = vi.fn();
 
     await controller.deleteProfilePicture(buildReq(), buildRes(), next);
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'INTERNAL_ERROR', statusCode: 500 }));
+  });
+
+  it('fails with a config error when no M2M issuer is set and Flow C is off', async () => {
+    process.env['M2M_AUTH_ISSUER_BASE_URL'] = '';
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'M2M_ISSUER_NOT_CONFIGURED' }));
     expect(objectStoreSvc.deleteProfilePicture).not.toHaveBeenCalled();
   });
 

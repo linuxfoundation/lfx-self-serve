@@ -58,12 +58,6 @@ export interface PendingLinuxForward {
 /** A Personal information field that has a length limit. */
 export type PersonalInformationLimitedField = keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS;
 
-/** A primary email chosen on Personal information, kept while its save leaves for Flow C. */
-export interface PendingPrimaryEmail {
-  savedAt: number;
-  email: string;
-}
-
 export interface AccountPageForm {
   /** True while the fields differ from what is saved. */
   dirty: Signal<boolean>;
