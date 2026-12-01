@@ -3,7 +3,12 @@
 
 <!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. A filled box shows its digit as a dot; the box with
      the cursor shows "_". -->
-<div class="flex flex-row items-center gap-[10px] max-[420px]:gap-[6px]" role="group" [attr.aria-label]="ariaLabel()" [attr.data-testid]="testId()">
+<div
+  class="flex flex-row items-center gap-[10px] max-[420px]:gap-[6px]"
+  role="group"
+  [attr.aria-labelledby]="ariaLabelledBy() || null"
+  [attr.aria-label]="ariaLabelledBy() ? null : ariaLabel()"
+  [attr.data-testid]="testId()">
   @for (digit of digits(); track $index; let index = $index) {
     <input
       #box

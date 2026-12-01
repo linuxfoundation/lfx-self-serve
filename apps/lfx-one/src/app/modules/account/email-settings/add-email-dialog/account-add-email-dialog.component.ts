@@ -5,7 +5,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { afterNextRender, Component, inject, Injector, viewChild } from '@angular/core';
 import { toObservable, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { VerificationCodeInputComponent } from '@components/verification-code-input/verification-code-input.component';
+import { UiVerificationCodeInputComponent } from '@shared/uikit/verification-code-input/verification-code-input.component';
 import { ACCOUNT_EMAIL_SETTINGS_COPY } from '@lfx-one/shared/constants';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
@@ -23,7 +23,15 @@ import { AccountSettingsComponent } from '../../../settings/account-settings/acc
  */
 @Component({
   selector: 'lfx-account-add-email-dialog',
-  imports: [ReactiveFormsModule, OpenIntercomDirective, UiButtonComponent, UiInputComponent, UiModalComponent, UiNoteComponent, VerificationCodeInputComponent],
+  imports: [
+    ReactiveFormsModule,
+    OpenIntercomDirective,
+    UiButtonComponent,
+    UiInputComponent,
+    UiModalComponent,
+    UiNoteComponent,
+    UiVerificationCodeInputComponent,
+  ],
   templateUrl: './account-add-email-dialog.component.html',
 })
 export class AccountAddEmailDialogComponent {
@@ -31,7 +39,7 @@ export class AccountAddEmailDialogComponent {
   protected readonly page = inject(AccountSettingsComponent);
   protected readonly copy = ACCOUNT_EMAIL_SETTINGS_COPY;
   private readonly injector = inject(Injector);
-  private readonly codeInput = viewChild(VerificationCodeInputComponent);
+  private readonly codeInput = viewChild(UiVerificationCodeInputComponent);
 
   public constructor() {
     // The code step opens on the first box, so the code can be typed or pasted straight away.

@@ -350,7 +350,7 @@ export class AccountSettingsComponent {
   // ══════════════════════════════════════════
 
   public sendVerificationCode(): void {
-    if (this.addEmailForm.invalid || this.sendingCode()) {
+    if (this.addEmailForm.invalid || this.sendingCode() || this.impersonating()) {
       return;
     }
 
@@ -389,7 +389,8 @@ export class AccountSettingsComponent {
   }
 
   public verifyAndLink(): void {
-    if (this.otpForm.invalid) {
+    // Also guards the keyboard: Enter in the code boxes reaches here while a check is still running.
+    if (this.otpForm.invalid || this.verifyingOtp()) {
       return;
     }
 
@@ -727,12 +728,12 @@ export class AccountSettingsComponent {
   // EMAIL PROTECTED METHODS
   // ══════════════════════════════════════════
 
-  /** Asks before deleting `email`, then runs `accept` or `reject`. Account & Settings › Email settings asks in its own dialog. */
   /** Runs once a new address is verified and linked; the Account & Settings page closes its add dialog here. */
   protected onEmailAdded(): void {
     return;
   }
 
+  /** Asks before deleting `email`, then runs `accept` or `reject`. Account & Settings › Email settings asks in its own dialog. */
   protected confirmDeleteEmail(email: string, accept: () => void, reject: () => void): void {
     this.confirmationService.confirm({
       message: `Are you sure you want to delete ${email}? This action cannot be undone.`,

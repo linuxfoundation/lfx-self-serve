@@ -11,16 +11,19 @@ import { EMAIL_VERIFICATION_CODE_LENGTH } from '@lfx-one/shared/constants';
  * browser fills in, spreads across the boxes.
  */
 @Component({
-  selector: 'lfx-verification-code-input',
+  selector: 'lfx-ui-verification-code-input',
   templateUrl: './verification-code-input.component.html',
   host: { class: 'block' },
 })
-export class VerificationCodeInputComponent implements ControlValueAccessor {
+export class UiVerificationCodeInputComponent implements ControlValueAccessor {
   private readonly ngControl = inject(NgControl, { self: true, optional: true });
   private readonly boxes = viewChildren<ElementRef<HTMLInputElement>>('box');
 
-  /** Names the group of boxes, such as "6-digit verification code". */
+  /** Names the group of boxes, such as "6-digit verification code"; ignored when `ariaLabelledBy` is set. */
   public readonly ariaLabel = input<string>(`${EMAIL_VERIFICATION_CODE_LENGTH}-digit verification code`);
+  /** The id of a visible label that names the group of boxes instead. */
+  public readonly ariaLabelledBy = input<string>('');
+  /** Prefix for the test ids: the group gets it, and each box gets it with its index, such as `code-0`. */
   public readonly testId = input<string>('verification-code');
 
   protected readonly digits = signal<string[]>(this.empty());
@@ -59,7 +62,10 @@ export class VerificationCodeInputComponent implements ControlValueAccessor {
 
   protected onInput(index: number, event: Event): void {
     const box = event.target as HTMLInputElement;
-    const typed = box.value.replace(/\D/g, '');
+    let typed = box.value.replace(/\D/g, '');
+    // Typing into a box that already holds a digit, with the caret beside it, replaces that digit.
+    const current = this.digits()[index];
+    if (typed.length === 2 && current && typed.includes(current)) typed = typed.replace(current, '');
     if (typed.length > 1) {
       // A browser-filled code lands in one box: spread it, from the start when it is a whole code.
       this.fill(typed.length >= EMAIL_VERIFICATION_CODE_LENGTH ? 0 : index, typed);
@@ -106,6 +112,9 @@ export class VerificationCodeInputComponent implements ControlValueAccessor {
     chars.forEach((char, offset) => (digits[start + offset] = char));
     this.digits.set(digits);
     this.emit();
+    // The box typed or pasted into keeps the browser's text until it is set back; the others follow the binding.
+    const box = this.boxes()[start]?.nativeElement;
+    if (box) box.value = digits[start];
     this.focusBox(Math.min(start + chars.length, EMAIL_VERIFICATION_CODE_LENGTH - 1));
   }
 

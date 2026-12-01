@@ -25,8 +25,12 @@
           {{ page.verificationInstructions }}
         </p>
       </div>
-      <!-- Enter in any box verifies, as the Verify button does. -->
-      <lfx-verification-code-input [formControl]="page.otpForm.controls.otp" testId="account-add-email-code" (keydown.enter)="page.verifyAndLink()" />
+      <!-- Enter in any box verifies; like the Verify button, it does nothing while a check is running or the code is incomplete. -->
+      <lfx-ui-verification-code-input
+        ariaLabelledBy="account-add-email-code-label"
+        [formControl]="page.otpForm.controls.otp"
+        testId="account-add-email-code"
+        (keydown.enter)="page.verifyAndLink()" />
       <div class="flex flex-row flex-wrap gap-[8px]">
         @if (!page.showResendSupport()) {
           <lfx-ui-button

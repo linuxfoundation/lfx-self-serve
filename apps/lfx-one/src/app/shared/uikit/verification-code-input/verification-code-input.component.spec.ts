@@ -4,23 +4,27 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { VerificationCodeInputComponent } from './verification-code-input.component';
+import { UiVerificationCodeInputComponent } from './verification-code-input.component';
 
 @Component({
-  selector: 'lfx-test-code-host',
-  imports: [ReactiveFormsModule, VerificationCodeInputComponent],
-  template: '<lfx-verification-code-input [formControl]="code" testId="code" />',
+  selector: 'lfx-ui-test-code-host',
+  imports: [ReactiveFormsModule, UiVerificationCodeInputComponent],
+  template: '<lfx-ui-verification-code-input [formControl]="code" testId="code" />',
 })
 class HostComponent {
   public readonly code = new FormControl('');
 }
 
-describe('VerificationCodeInputComponent', () => {
+describe('UiVerificationCodeInputComponent', () => {
+  let attached: HTMLElement | null = null;
+  afterEach(() => attached?.remove());
+
   async function render() {
     const fixture = TestBed.createComponent(HostComponent);
-    document.body.appendChild(fixture.nativeElement);
+    attached = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(attached);
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
     const box = (index: number) => host.querySelector(`[data-testid="code-${index}"]`) as HTMLInputElement;
@@ -55,6 +59,16 @@ describe('VerificationCodeInputComponent', () => {
     type(1, '2');
 
     expect(code.value).toBe('42');
+  });
+
+  it('replaces the digit in a box typed into again, and shows only that digit', async () => {
+    const { box, type, code } = await render();
+    type(0, '4');
+
+    type(0, '47');
+
+    expect(box(0).value).toBe('7');
+    expect(code.value).toBe('7');
   });
 
   it('moves back on Backspace from an empty box, clearing the digit before it', async () => {

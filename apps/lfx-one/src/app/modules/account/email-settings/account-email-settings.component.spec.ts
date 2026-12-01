@@ -35,8 +35,10 @@ const EMAILS: EmailManagementData = {
 class StateEmailSettingsComponent extends AccountEmailSettingsComponent {}
 
 describe('AccountEmailSettingsComponent', () => {
-  function setup(invite: string | null = 'ada@invites.example', emails: EmailManagementData | null = EMAILS, inviteFails = false) {
+  function setup(invite: string | null = 'ada@invites.example', emails: EmailManagementData | null = EMAILS, inviteFails = false, impersonating = false) {
     const closed = new Subject<boolean | undefined>();
+    const verifyAndLinkEmail = vi.fn(() => new Subject());
+    const sendEmailVerificationCode = vi.fn(() => new Subject());
     const close = vi.fn();
     const open = vi.fn(() => ({ closed, close }));
     TestBed.configureTestingModule({
@@ -50,8 +52,10 @@ describe('AccountEmailSettingsComponent', () => {
         {
           provide: UserService,
           useValue: {
-            impersonating: signal(false),
+            impersonating: signal(impersonating),
             getUserEmails: vi.fn(() => of(emails)),
+            verifyAndLinkEmail,
+            sendEmailVerificationCode,
             getMeetingInviteEmail: vi.fn(() => (inviteFails ? throwError(() => new Error('down')) : of({ email_id: invite ? 'e-1' : null, email: invite }))),
           },
         },
@@ -61,7 +65,7 @@ describe('AccountEmailSettingsComponent', () => {
         { provide: UiModalService, useValue: { open } },
       ],
     });
-    return { open, closed, close };
+    return { open, closed, close, verifyAndLinkEmail, sendEmailVerificationCode };
   }
 
   it('offers each address what it allows, with the design’s reasons Delete is off', async () => {
@@ -152,6 +156,34 @@ describe('AccountEmailSettingsComponent', () => {
     });
     expect(page.otpStep()).toBe(false);
     expect(page.pendingEmail()).toBe('');
+  });
+
+  it('opens no add dialog while impersonating, and sends no code then', async () => {
+    const { open, sendEmailVerificationCode } = setup('ada@invites.example', EMAILS, false, true);
+    const fixture = TestBed.createComponent(StateEmailSettingsComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.addEmailForm.controls.email.setValue('new@ada.example');
+
+    page['openAddEmail']();
+    page.sendVerificationCode();
+
+    expect(open).not.toHaveBeenCalled();
+    expect(sendEmailVerificationCode).not.toHaveBeenCalled();
+  });
+
+  it('sends one verify for a held Enter, ignoring the rest while it runs', async () => {
+    const { verifyAndLinkEmail } = setup();
+    const fixture = TestBed.createComponent(StateEmailSettingsComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.pendingEmail.set('new@ada.example');
+    page.otpForm.controls.otp.setValue('123456');
+
+    page.verifyAndLink();
+    page.verifyAndLink();
+
+    expect(verifyAndLinkEmail).toHaveBeenCalledTimes(1);
   });
 
   it('closes the add dialog once the address is linked, and with the page', async () => {
