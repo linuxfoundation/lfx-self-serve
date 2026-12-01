@@ -6417,6 +6417,35 @@ export const GOOGLE_VIDEO_CREATE_SUPPORTED = false;
 export const GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON = 'The Google Ads API cannot create Video campaigns. Build the campaign directly in Google Ads.';
 
 /**
+ * The region segment of a campaign name, by the event's country (#6508). The marketing team's reporting
+ * groups by region, so a name carries `EMEA` rather than `ES`. A country not listed is `Global`. Moved
+ * here from the legacy create path's name builder so both create paths and the preview agree.
+ */
+export const CAMPAIGN_NAME_REGION_BY_COUNTRY: Readonly<Record<string, string>> = {
+  US: 'NA',
+  CA: 'NA',
+  MX: 'NA',
+  GB: 'EMEA',
+  DE: 'EMEA',
+  FR: 'EMEA',
+  NL: 'EMEA',
+  SE: 'EMEA',
+  CH: 'EMEA',
+  ES: 'EMEA',
+  IT: 'EMEA',
+  AT: 'EMEA',
+  BE: 'EMEA',
+  IL: 'EMEA',
+  IN: 'India',
+  JP: 'Japan',
+  KR: 'APAC',
+  SG: 'APAC',
+  AU: 'APAC',
+  CN: 'APAC',
+  BR: 'LATAM',
+};
+
+/**
  * The channel token the generated campaign NAME carries, per Google channel.
  *
  * Deliberately not `GOOGLE_CAMPAIGN_CHANNEL_LABELS`. These strings go into the pipe-delimited
@@ -6425,7 +6454,7 @@ export const GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON = 'The Google Ads API cannot
  * because a nicer product name exists. A name is also written once and then lives in reporting
  * for the life of the campaign, so renaming a token later splits a campaign's history in two.
  *
- * A selection of two or more channels is named `Multi` by the caller and has no entry here.
+ * A selection of two or more channels gets one name per channel (`googleCampaignConventionName`, #6508).
  */
 export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
   search: 'Search',

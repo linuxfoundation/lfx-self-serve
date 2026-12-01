@@ -38,6 +38,7 @@ import {
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
+import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 
@@ -3547,36 +3548,12 @@ RULES:
 - Job functions should target ${isEducation ? 'career-changers, practitioners seeking certification, and hiring managers who value certified professionals' : 'decision-makers and practitioners'}`;
 }
 
-const REGION_MAP: Record<string, string> = {
-  US: 'NA',
-  CA: 'NA',
-  MX: 'NA',
-  GB: 'EMEA',
-  DE: 'EMEA',
-  FR: 'EMEA',
-  NL: 'EMEA',
-  SE: 'EMEA',
-  CH: 'EMEA',
-  ES: 'EMEA',
-  IT: 'EMEA',
-  AT: 'EMEA',
-  BE: 'EMEA',
-  IL: 'EMEA',
-  IN: 'India',
-  JP: 'Japan',
-  KR: 'APAC',
-  SG: 'APAC',
-  AU: 'APAC',
-  CN: 'APAC',
-  BR: 'LATAM',
-};
-
 function sanitizeDelimiter(value: string): string {
   return value.replace(/\|/g, '-');
 }
 
 function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
-  const region = REGION_MAP[body.countryCode.toUpperCase()] || 'Global';
+  const region = campaignNameRegion(body.countryCode);
   const adFormat = campaignType === 'Search' ? 'Search' : 'DG Display';
   const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';

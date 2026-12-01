@@ -116,15 +116,15 @@ describe('ImplementationTabComponent demand gen capability gate', () => {
     c['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: true });
     fixture.detectChanges();
 
-    // `Multi` is what the raw form value would produce; `Search` is what will be created.
-    expect(c['campaignName']()).toContain('| Search |');
-    expect(c['campaignName']()).not.toContain('| Multi |');
+    // Two names is what the raw form value would produce; Search alone is what will be created.
+    expect(c['campaignNames']()).toHaveLength(1);
+    expect(c['campaignNames']()[0]).toContain('| Search |');
   });
 
   /**
    * The preview must follow the capability, not just the form.
    *
-   * `campaignName` is `toSignal` over `valueChanges`, so a signal read inside its `map` is NOT a
+   * `campaignNames` is `toSignal` over `valueChanges`, so a signal read inside its `map` is NOT a
    * reactive dependency — it re-evaluates only when the form changes. Gating the preview on the
    * capability therefore froze it at whatever the capability was AT MOUNT: a tab that mounts with
    * the capability still `null` previews Search, and a later `true` leaves the name saying Search
@@ -142,13 +142,13 @@ describe('ImplementationTabComponent demand gen capability gate', () => {
     const c = fixture.componentInstance as unknown as Record<string, any>;
     c['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: true });
     fixture.detectChanges();
-    expect(c['campaignName']()).toContain('| Search |');
+    expect(c['campaignNames']()).toHaveLength(1);
 
     // The capability resolves AFTER mount, with no further form edit.
     fixture.componentRef.setInput('demandGenEnabled', true);
     fixture.detectChanges();
 
-    expect(c['campaignName']()).toContain('| Multi |');
+    expect(c['campaignNames']()).toHaveLength(2);
   });
 
   /**
@@ -670,7 +670,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   ])('previews the %s name token', STATE_ONLY, (control, token) => {
     const c = seedGoogleForm({ [control]: true }, { googleChannels: true });
 
-    expect(c['campaignName']()).toContain(`| ${token} |`);
+    expect(c['campaignNames']()[0]).toContain(`| ${token} |`);
   });
 
   /**
@@ -680,14 +680,14 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   it('keeps the legacy DG Display token for demand gen', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeDemandGen: true }, { demandGen: true });
 
-    expect(c['campaignName']()).toContain('| DG Display |');
+    expect(c['campaignNames']()[0]).toContain('| DG Display |');
   });
 
   it('previews a Search-only name when a hidden flagged selection accompanies Search', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, { googleChannels: false });
 
-    expect(c['campaignName']()).toContain('| Search |');
-    expect(c['campaignName']()).not.toContain('| Multi |');
+    expect(c['campaignNames']()).toHaveLength(1);
+    expect(c['campaignNames']()[0]).toContain('| Search |');
   });
 
   /**
@@ -725,6 +725,16 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(q('implementation-google-channel-split')?.textContent).toContain('$250.00/day');
       expect(q('implementation-google-channel-note')?.textContent).toContain('created as its own Google campaign');
       expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBe('implementation-google-channel-note');
+    });
+
+    it('previews one convention campaign name per ticked type (#6508)', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['campaignForm'].patchValue({ eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+
+      expect(c['campaignNames']()).toEqual([
+        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU',
+        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | Display | CNCF | MoFU',
+      ]);
     });
 
     it('holds Create with the reason while the split does not add up to 100%', () => {

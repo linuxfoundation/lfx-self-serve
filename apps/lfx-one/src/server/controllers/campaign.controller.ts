@@ -10,6 +10,7 @@ import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
+import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
@@ -8400,6 +8401,11 @@ export class CampaignController {
       return {
         budget: body.budgetUsd ?? 0,
         channel: selectedChannels[0],
+        // The marketing convention name (#6508), the same the Implement tab previews; campaign-service
+        // builds the campaign, budget and ad group names from it and adds a short brief id
+        // (lfx-v2-campaign-service#697). An older campaign-service ignores it. Left out with no event
+        // name, so campaign-service keeps its own names.
+        ...this.googleCampaignName(body, selectedChannels[0]),
         ...this.googleFlightWindow(body),
         ...this.googleBidding(body),
         ...(cleanGeoTargets.length > 0 ? { geoTargets: cleanGeoTargets } : {}),
@@ -8487,6 +8493,8 @@ export class CampaignController {
       // too, but naming it keeps the two branches of this function symmetrical and makes
       // a future default change unable to repoint this one silently.
       channel: 'search',
+      // The convention campaign name (#6508), as on every other channel above.
+      ...this.googleCampaignName(body, 'search'),
       ...this.googleFlightWindow(body),
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
@@ -8626,6 +8634,12 @@ export class CampaignController {
       return `Google Ads takes placement exclusions only on Display campaigns, not on ${channelLabel} campaigns. Clear them or pick Display, then create again.`;
     }
     return googleExcludedPlacementsRefusal(raw);
+  }
+
+  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
+  private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
+    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel });
+    return campaignName === '' ? {} : { campaignName };
   }
 
   /**
