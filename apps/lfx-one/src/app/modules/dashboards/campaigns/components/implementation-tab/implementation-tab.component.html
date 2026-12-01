@@ -6677,7 +6677,12 @@
             ariaLabel="Create campaign"
             data-testid="implementation-submit-btn" />
           @if (errors().length > 0) {
-            <p #createMessage role="alert" class="text-sm text-red-600" data-testid="implementation-submit-error">{{ errors()[0] }}</p>
+            <!-- Every error, not only the first: a multi-type create that is refused before any job starts names each type. -->
+            <p #createMessage role="alert" class="flex flex-col gap-1 text-sm text-red-600" data-testid="implementation-submit-error">
+              @for (err of errors(); track $index) {
+                <span>{{ err }}</span>
+              }
+            </p>
           }
         </div>
         @if (createBlockedReason(); as reason) {
@@ -6865,13 +6870,14 @@
             sentences campaign-service #208 added, which render as `nothing-created`. The
             classification and the reasoning live in `platformOutcomes`.
           -->
-          @for (pr of platformOutcomes(); track pr.platform) {
+          <!-- Tracked by platform AND slot variant: a multi-type Google create returns one Google row per type. -->
+          @for (pr of platformOutcomes(); track pr.platform + '|' + (pr.variant ?? 'default')) {
             @let outcome = pr.outcome;
             <div
               class="rounded-md border bg-white p-3"
               [class.border-green-200]="outcome === 'created'"
               [class.border-amber-200]="outcome !== 'created'"
-              [attr.data-testid]="'implementation-platform-result-' + pr.platform">
+              [attr.data-testid]="'implementation-platform-result-' + pr.platform + (pr.variant && pr.variant !== 'default' ? '-' + pr.variant : '')">
               <div class="flex items-center gap-2">
                 @switch (outcome) {
                   @case ('created') {
@@ -6889,6 +6895,9 @@
                 }
                 <p class="text-sm font-medium text-gray-900">
                   {{ pr.platform }}
+                  @if (pr.platform === 'google-ads' && pr.variant) {
+                    ({{ googleVariantLabels[pr.variant] ?? pr.variant }})
+                  }
                   <!--
                     The icon is aria-hidden and the colour is not announced, so without this the
                     row reads as a bare platform name. `error` is optional on the wire, so it

@@ -130,6 +130,15 @@ export interface GoogleChannelBudgetShare {
   budgetUsd: number;
 }
 
+/** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
+export interface GoogleChannelCreateOutcome {
+  outcome: CampaignJobOutcome;
+  /** How the outcome's errors are prefixed, e.g. "Display campaign". */
+  label: string;
+  /** False only when the create was refused before any job started. */
+  started: boolean;
+}
+
 /** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
 export interface GoogleChannelBudgetSplit {
   shares: GoogleChannelBudgetShare[];

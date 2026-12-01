@@ -774,6 +774,8 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
       const service = TestBed.inject(CampaignService);
       const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
+      // jsdom has no scrollIntoView; the reveal itself is covered by the create-failures spec.
+      vi.spyOn(c as unknown as { revealCreateMessage: () => void }, 'revealCreateMessage').mockImplementation(() => undefined);
 
       c['dispatchCreate']();
 

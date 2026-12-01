@@ -359,6 +359,7 @@ import type {
   GoogleBudgetInputs,
   GoogleCampaignChannel,
   GoogleChannelBudgetSplit,
+  GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
   GoogleCreativeChannel,
   GoogleCreativeEitherOrRule,
@@ -3589,6 +3590,8 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
+  /** A Google result row's type by its slot variant (`default` is Search), so two Google rows read apart. */
+  protected readonly googleVariantLabels: Partial<Record<string, string>> = { default: 'Search', ...GOOGLE_CAMPAIGN_CHANNEL_LABELS };
 
   /** The postal-code box's text as the add would judge it — trimmed with Go's rules, as the callout. */
   private readonly googlePostalGeoDraftText = computed(() => googleAdsTrimSpace(this.googlePostalGeoDraft()));
@@ -5742,6 +5745,12 @@ export class ImplementationTabComponent implements OnInit {
 
   // === Private State ===
   private jobSubscription: Subscription | null = null;
+  /**
+   * Which multi-type create is current. Its creates are not cancelled by a reset or by leaving the tab, because an
+   * earlier type may already exist and stopping would leave the set half made; a reset bumps this instead, so the
+   * finished run's results are not written over the next create's screen.
+   */
+  private multiCreateRun = 0;
 
   /**
    * True while the constructor effect is rebuilding the form from the brief and the draft.
@@ -6015,6 +6024,7 @@ export class ImplementationTabComponent implements OnInit {
     this.anotherForm.reset({ stage: null, tactic: null });
     this.jobSubscription?.unsubscribe();
     this.jobSubscription = null;
+    this.multiCreateRun++;
     this.step.set('form');
     this.creationProgress.set([]);
     this.results.set([]);
@@ -8795,15 +8805,13 @@ export class ImplementationTabComponent implements OnInit {
     }
     // Each type's own checks. The button can run them for one type only, so a second type's shortfall is caught
     // here. The form shows the first type's settings, so a later type's refusal says how to reach its own.
+    // A type whose slot already holds a campaign is NOT refused: its create returns that campaign (`reused`), which
+    // is what makes a retry after a partial failure safe. The progress log names those types before anything is sent.
+    const existing = split.shares
+      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null)
+      .map((share) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel]);
     for (const [i, share] of split.shares.entries()) {
       const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel];
-      // A type whose slot already holds a campaign would come back as that campaign, not a new one; say so up
-      // front, since the Create another note on screen speaks for the first type only.
-      if (this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null) {
-        this.errors.set([`A ${label} campaign already exists for this brief. Untick ${label}, or tick it alone to use Create another.`]);
-        this.revealCreateMessage();
-        return;
-      }
       const reason = this.withGoogleChannel(share.channel, () => this.createBlockedReason());
       if (reason !== null) {
         const reach = i === 0 ? '' : ` To edit the ${label} settings, tick ${label} on its own, then tick the others again.`;
@@ -8821,7 +8829,10 @@ export class ImplementationTabComponent implements OnInit {
 
     this.step.set('creating');
     this.createStarted.emit();
-    this.creationProgress.set([`Submitting ${requests.length} Google campaigns...`]);
+    this.creationProgress.set([
+      `Submitting ${requests.length} Google campaigns...`,
+      ...existing.map((label) => `A ${label} campaign already exists for this brief; it is returned, not created again.`),
+    ]);
     this.results.set([]);
     this.platformResults.set([]);
     this.errors.set([]);
@@ -8831,23 +8842,27 @@ export class ImplementationTabComponent implements OnInit {
     const briefId = this.briefPersistence().briefId ?? '';
     const connectionFallback = 'Unable to reach the campaign service. Please check your connection and try again.';
 
-    this.jobSubscription?.unsubscribe();
-    this.jobSubscription = from(requests)
+    // Not `jobSubscription` and not `takeUntilDestroyed`: once Create is clicked every ticked type is sent, as one
+    // create sends every platform at once. The chain ends by itself (each poll is bounded).
+    const run = ++this.multiCreateRun;
+    from(requests)
       .pipe(
-        concatMap(({ channel, request }): Observable<{ outcome: CampaignJobOutcome; label: string; started: boolean }> => {
+        concatMap(({ channel, request }): Observable<GoogleChannelCreateOutcome> => {
           // The first create also carries every other selected platform, so its errors may not be Google's.
           const label =
             requests[0]?.channel === channel && platforms.length > 1
               ? `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign and the other platforms`
               : `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign`;
-          const failed = (message: string, started = false): Observable<{ outcome: CampaignJobOutcome; label: string; started: boolean }> =>
+          const failed = (message: string, started = false): Observable<GoogleChannelCreateOutcome> =>
             of({ outcome: { campaigns: [], errors: [message] }, label, started });
           this.creationProgress.update((msgs) => [...msgs, `Creating the ${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaign...`]);
           return this.campaignService.createCampaign(request, projectSlug, briefId).pipe(
             switchMap((response) => {
               if (response.result) return of({ outcome: { campaigns: response.result.campaigns, errors: response.result.errors }, label, started: true });
-              if (response.error) return failed(response.error);
-              if (!response.jobId) return failed('Campaign creation could not be started. The ad platform integration may not be configured.');
+              // `indeterminate`: the create may already have started, so it stays on the results path, as in `dispatchCreate`.
+              if (response.error) return failed(response.error, response.indeterminate === true);
+              if (!response.jobId)
+                return failed('Campaign creation could not be started. The ad platform integration may not be configured.', response.indeterminate === true);
               this.creationProgress.update((msgs) => [...msgs, `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} job started: ${response.jobId}`]);
               return this.campaignService.getCreateResult(response.jobId, projectSlug).pipe(
                 map((outcome) => ({
@@ -8871,10 +8886,10 @@ export class ImplementationTabComponent implements OnInit {
             )
           );
         }),
-        toArray(),
-        takeUntilDestroyed(this.destroyRef)
+        toArray()
       )
       .subscribe((settled) => {
+        if (run !== this.multiCreateRun) return;
         const platformResults = settled.flatMap((s) => s.outcome.platformResults ?? []);
         this.results.set(settled.flatMap((s) => s.outcome.campaigns));
         this.platformResults.set(platformResults);
