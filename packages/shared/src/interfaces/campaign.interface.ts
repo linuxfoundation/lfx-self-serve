@@ -963,7 +963,6 @@ export interface CampaignBriefOutput {
   negativeKeywords?: string[];
   hsUtm: string | null;
   totalBudget: number | null;
-  driveFolderUrl: string;
   campaignGoal: CampaignGoal | null;
   programType?: CampaignProgramType;
   /**
@@ -2815,7 +2814,6 @@ export interface LinkedInCampaignCreateRequest {
   targetingProfile: LinkedInTargetingProfile;
   variants: LinkedInCreativeVariant[];
   project?: string;
-  driveFolderUrl?: string;
   /** The legacy creator's ad account, from `linkedin.json`. Never forwarded on the campaign-service road. */
   adAccountId?: string;
   /**
@@ -6805,7 +6803,6 @@ export interface CampaignCreateRequest {
   cpcBid?: number;
   conversionActions?: string[];
   project?: string;
-  driveFolderUrl?: string;
   /**
    * Widened to `CampaignAnyPlatform` — this is the ONE request where the email channel is a legal
    * platform, because it is the only one that dispatches. The planning/refine requests keep the

@@ -379,7 +379,6 @@ export class PlanningTabComponent implements OnInit {
     targetAudience: [''],
     valueProp: [''],
     totalBudget: [''],
-    driveFolderUrl: [''],
   });
   /** The pages the suggestions panel reads, as typed. Its own form: it is not part of the brief. */
   protected readonly suggestionsForm = this.fb.nonNullable.group({ sources: [''] });
@@ -2101,7 +2100,6 @@ export class PlanningTabComponent implements OnInit {
       negativeKeywords: this.negativeKeywords().length > 0 ? this.negativeKeywords() : undefined,
       hsUtm: this.hsUtm(),
       totalBudget: budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : null,
-      driveFolderUrl: this.briefForm.controls.driveFolderUrl.value.trim(),
       campaignGoal: (this.briefForm.controls.campaignGoal.value as CampaignGoal) || null,
       selectedPlatforms: [...this.selectedPlatforms()],
       linkedInCopy: this.getLinkedInCopy(),
@@ -2624,7 +2622,6 @@ export class PlanningTabComponent implements OnInit {
       // without one instead of gaining 'conversions' nobody chose.
       campaignGoal: brief.campaignGoal ?? '',
       totalBudget: brief.totalBudget === null ? '' : String(brief.totalBudget),
-      driveFolderUrl: brief.driveFolderUrl,
     });
     this.briefForm.controls.url.disable();
     this.isRefining.set(false);

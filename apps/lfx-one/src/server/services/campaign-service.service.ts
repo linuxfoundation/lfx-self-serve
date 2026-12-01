@@ -5388,8 +5388,9 @@ function countryNameFor(countryCode: string | undefined): string {
  * round-trip: everything the Implementation tab reads off `CampaignBriefOutput` must survive a
  * save and a reload.
  *
- * `targeting` carries the campaign-level planning fields — goal, budget, the HubSpot UTM and the
- * Drive folder. `BriefInput` has no first-class home for them, and dropping them would make a
+ * `targeting` carries the campaign-level planning fields — goal, budget and the HubSpot UTM.
+ * Briefs saved before the Drive folder field was removed may still hold `driveFolderUrl` here;
+ * nothing reads it. `BriefInput` has no first-class home for them, and dropping them would make a
  * reloaded brief quietly less complete than the one the user approved. They are grouped under
  * `targeting` because it is the only opaque slot whose meaning ("how this campaign is aimed and
  * paid for") they fit; if the design later grows real fields for them, this is the one function
@@ -5448,7 +5449,6 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       campaignGoal: brief.campaignGoal,
       totalBudget: brief.totalBudget,
       hsUtm: brief.hsUtm,
-      driveFolderUrl: brief.driveFolderUrl,
     },
   };
 }
@@ -5600,7 +5600,6 @@ export function fromBriefResponse(found: CampaignServiceBrief): CampaignBriefOut
     campaignGoal: CAMPAIGN_GOALS.some((o) => o.id === targeting['campaignGoal']) ? (targeting['campaignGoal'] as CampaignGoal) : null,
     totalBudget: typeof targeting['totalBudget'] === 'number' && Number.isFinite(targeting['totalBudget']) ? targeting['totalBudget'] : null,
     hsUtm: typeof targeting['hsUtm'] === 'string' ? targeting['hsUtm'] : null,
-    driveFolderUrl: typeof targeting['driveFolderUrl'] === 'string' ? targeting['driveFolderUrl'] : '',
     // Read from the COLUMN, not from `targeting`. An earlier revision stored it in that free-form
     // blob to avoid a migration, which kept it invisible to the storage key — so one event could
     // hold only one brief. Validated against the union rather than cast, for the reason
