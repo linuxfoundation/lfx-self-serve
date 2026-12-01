@@ -67,6 +67,15 @@ describe('ImplementationTabComponent google extension seeding', () => {
     expect(c['googleSitelinks']()).toEqual([{ text: 'View the Agenda', finalUrl: 'https://events.example.com/agenda' }]);
   });
 
+  // #6451: the brief's Google countries seed the geo chips, keeping only codes the country picker offers.
+  it('seeds the Google countries from the brief, dropping codes Google does not offer', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+
+    remountBrief({ structuredCopy: { google_search: { headlines: ['Attend'], descriptions: ['Join'], recommended_geos: ['es', 'FR', 'ZZ'] } } });
+
+    expect(c['googleGeoTargets']()).toEqual(['ES', 'FR']);
+  });
+
   // A re-emit of the SAME brief must not lose typed entries. The live draft is fed back as the parent
   // does (`draftChange` -> `implementationDraft`), and `applyDraft` restores both lists over the reset (#4624).
   it('keeps hand-typed entries across a re-emit of the same brief that carries no lists', STATE_ONLY, () => {
@@ -132,7 +141,8 @@ describe('ImplementationTabComponent google extension seeding', () => {
       'googleGeoTargets googlePostalGeoTargets googleProximityTargets googleLanguages googleAudienceSegments googleCallouts googleSitelinks googleStructuredSnippets googleCallExtensions googlePromotions googlePrices'.split(
         ' '
       ) as (keyof CampaignImplementationDraft)[];
-    for (const key of listKeys) expect(held.draft?.[key]).toHaveLength(1);
+    // One typed entry per list; languages also hold the English default it was added to (#6451).
+    for (const key of listKeys) expect(held.draft?.[key]).toHaveLength(key === 'googleLanguages' ? 2 : 1);
     expect(held.draft).toMatchObject({ includeDemandGen: true, searchBudgetPct: 55, googleBiddingStrategy: 'maximize-clicks', googleCpcBid: '3' });
 
     const next = {
@@ -161,7 +171,8 @@ describe('ImplementationTabComponent google extension seeding', () => {
       googleConversionActions: '',
       googlePostalGeoLabels: {},
     });
-    for (const key of listKeys) expect(held.draft?.[key]).toEqual([]);
+    // Every list empties, except languages, which go back to the English default (#6451).
+    for (const key of listKeys) expect(held.draft?.[key]).toEqual(key === 'googleLanguages' ? ['EN'] : []);
     // Nothing typed for the previous brief survives. The NEXT brief's own generated Search copy prefills
     // the headlines and descriptions of the three image creatives (#4784, #1614), and every other field
     // stays empty; the Demand Gen video ad is never seeded.
