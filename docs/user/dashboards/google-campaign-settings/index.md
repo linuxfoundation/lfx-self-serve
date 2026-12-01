@@ -37,7 +37,7 @@ tags:
     implement,
     registration url,
   ]
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 intercom_collection: Dashboards
 ---
 
@@ -217,7 +217,7 @@ A Search campaign can show images, a business logo and a business name beside it
 
 Paste one `https://` image link per line, or pick or upload images from the brief's image library where it is offered. Each image can be up to 5 MB. If you add more ad images or logos than Google Ads takes, a message says so and **Create Campaign** stays unavailable until you remove some.
 
-Each image's size and shape are checked before anything is created. The images, logo and business name are then added to the campaign after it is created, all together or not at all. They are added before the campaign's ads, so if Google Ads refuses them, the campaign has already been created without them and without its ads and keywords. Finish it in Google Ads, or create it again here with images, a logo and a business name Google Ads accepts. That is why nothing in this section is filled in from the brief, not even the business name the other campaign types start with: they are sent only when you add them.
+Each image's size and shape are checked before anything is created. The images, logo and business name are then added to the campaign after it is created, all together or not at all. They are added before the campaign's ads, so if Google Ads refuses them, the campaign has already been created without them and without its ads and keywords. Finish it in Google Ads, or create it again here with images, a logo and a business name Google Ads accepts. That is why the images and logo are never filled in from the brief: they are sent only when you add them. The business name is filled in from the brief, as on the other campaign types, when it fits in 25 characters (see [Copy, dates and budget filled in from the brief](#copy-dates-and-budget-filled-in-from-the-brief)).
 
 ## Registration URL
 
@@ -244,8 +244,9 @@ When you open the **Implement** tab for a brief, some fields start with values f
 - **Demand Gen Creative** (image ad): headlines, descriptions and the business name. Headlines come from the brief's Demand Gen copy first, keeping only those of 30 characters or fewer, and then from its Search headlines. A longer headline is left out, not shortened.
 - **Display Creative**: headlines, descriptions and the business name, chosen the same way, plus a **Long headline**: the first Demand Gen headline the headlines did not use, or else the first Search description the descriptions did not use. A call to action from the brief is kept only if it is one Google accepts (see below).
 - **Performance Max Creative**: headlines, long headlines, descriptions and the business name. The descriptions include one of 60 characters or fewer when the brief has one (see [Performance Max descriptions](#performance-max-descriptions)).
+- **Search Creative**: the business name only. The images and logo are left for you to add (see [Images, logo and business name](#images-logo-and-business-name-search-only)).
 
-A note on each of these creative sections says the copy came from the brief, while it still does. Copy from the brief makes the ad a started one, so add the required images below it to create the ad, or clear the copy to create the campaign without one. The **Search Creative** section is never filled in from the brief (see [Images, logo and business name](#images-logo-and-business-name-search-only)). Copy you typed before you left the tab is kept when you come back.
+A note on each of these creative sections says the copy came from the brief, while it still does. Copy from the brief makes the ad a started one, so add the required images below it to create the ad, or clear the copy to create the campaign without one. Copy you typed before you left the tab is kept when you come back.
 
 ### Call to action
 
@@ -261,7 +262,7 @@ If a saved ad holds a call to action outside its list, a message under **Call to
 
 Each Google Ads campaign in the results has an **Open in Google Ads** link. It opens the campaign in the Google Ads account you are signed in to; if that is a different account, switch to the campaign's account in Google Ads.
 
-For Google Ads, **Image slot coverage** lists the image slots of the campaign types this tab sends images for: Demand Gen, Display, Performance Max and Search. Video image slots are not listed, because the tab sends no Video images.
+For Google Ads, **Image slot coverage** lists the image slots of the campaign types you ticked: Demand Gen, Display, Performance Max and Search. A type you did not tick is not listed. Video image slots are never listed, because the tab sends no Video images.
 
 ## Performance Max descriptions
 
