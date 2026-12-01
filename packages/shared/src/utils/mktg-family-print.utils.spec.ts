@@ -1424,6 +1424,15 @@ describe('mktgFamilyPrintFaqSourceLabel', () => {
     expect(mktgFamilyPrintFaqEntryHeight({ ...entry, source: 'Notes' }, width)).toBe(withChip - MKTG_FAMILY_PRINT_FAQ_LAYOUT.source);
     expect(mktgFamilyPrintFaqEntryHeight({ ...entry, source: '' }, width)).toBe(withChip - MKTG_FAMILY_PRINT_FAQ_LAYOUT.source);
   });
+
+  it('reads a source spelled as an inherited object member as a label of its own, and the chip prints it', () => {
+    // The label table is a plain object: `constructor` and `__proto__` are members it inherits, not labels it names.
+    const width = (MKTG_PORTRAIT_PAGE.contentWidth - MKTG_FAMILY_PRINT_FAQ_LAYOUT.columnGap) / 2;
+    for (const source of ['constructor', 'Constructor', '__proto__', 'toString']) {
+      expect(mktgFamilyPrintFaqSourceLabel(source)).toBe(source);
+      expect(mktgFamilyPrintFaqSourceChip(source, width)).toBe(source);
+    }
+  });
 });
 
 describe('mktgFamilyPrintBrand', () => {

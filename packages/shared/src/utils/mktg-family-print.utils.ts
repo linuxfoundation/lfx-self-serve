@@ -1258,10 +1258,16 @@ export function mktgFamilyPrintFaqBalancedPages(groups: MktgFamilyPrintFaqPlanGr
   return pages;
 }
 
-/** A FAQ answer's source as its chip prints it: the book's word for a stored source (MKTG_FAMILY_PRINT_FAQ_SOURCE_LABELS), else the source as stored; '' prints no chip. */
+/**
+ * A FAQ answer's source as a label: the book's word for a stored source (MKTG_FAMILY_PRINT_FAQ_SOURCE_LABELS), else the
+ * source as stored; '' prints no chip. The table is read by its own keys only, so a source spelled `constructor` or
+ * `__proto__` is a label like any other, never the object's inherited member. What the chip prints of the label is
+ * mktgFamilyPrintFaqSourceChip's.
+ */
 export function mktgFamilyPrintFaqSourceLabel(source: string): string {
   const trimmed = source.trim();
-  return MKTG_FAMILY_PRINT_FAQ_SOURCE_LABELS[trimmed.toLocaleLowerCase()] ?? trimmed;
+  const key = trimmed.toLocaleLowerCase();
+  return Object.hasOwn(MKTG_FAMILY_PRINT_FAQ_SOURCE_LABELS, key) ? MKTG_FAMILY_PRINT_FAQ_SOURCE_LABELS[key] : trimmed;
 }
 
 /** The widest face the width table knows, so a bound measured in it holds in every book's face. */

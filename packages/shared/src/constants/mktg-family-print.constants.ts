@@ -125,7 +125,7 @@ export const MKTG_FAMILY_PRINT_FAQ_LAYOUT = {
  */
 export const MKTG_FAMILY_PRINT_FAQ_LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(\S.*)?$/;
 
-/** The Sources page's fixed blocks: the conflicts' y and the Still open block's two y's (its lowest, under the conflicts printed), the page's bottom, the gap between the two blocks, and the rows' type for the fit model. */
+/** The Sources page's fixed blocks: the conflicts' y and the y their budget ends at (`openTop`; the Still open block stands under the conflicts printed, above that y or below it), the page's bottom, the gap between the two blocks, and the rows' type for the fit model. */
 export const MKTG_FAMILY_PRINT_SOURCES_LAYOUT = {
   conflictsTop: 410,
   openTop: 690,
@@ -186,7 +186,7 @@ export const MKTG_FAMILY_PRINT_ROUNDING_WORDS: readonly string[] = [
 /**
  * A FAQ answer's source as the family book's chip prints it, by the stored word in lower case; '' prints no chip. The
  * run's `Notes` is an internal source label, so it prints none (the editor's final round of 7 Nov 2026). A source not
- * named here prints as stored.
+ * named here is its own label, which the chip bounds to its column (mktgFamilyPrintFaqSourceChip).
  */
 export const MKTG_FAMILY_PRINT_FAQ_SOURCE_LABELS: Readonly<Record<string, string>> = { notes: '' };
 
