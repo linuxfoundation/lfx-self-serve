@@ -2155,40 +2155,43 @@ export class MeetingComposerFormService {
     const ownerInfo = resolveMeetingOwner(meeting);
     this.hydratedOwner.set(ownerInfo);
 
-    form.patchValue({
-      title: meeting.title,
-      ownerUsername: ownerInfo?.username || null,
-      ownerName: ownerInfo?.name || null,
-      ownerEmail: ownerInfo?.email || null,
-      description: meeting.description,
-      // Blank the legacy `None` sentinel so the required validator fires and the field shows its own
-      // error instead of silently blocking save. Any other stored value is kept verbatim and the
-      // details section synthesizes an option for it, so an unrecognized category stays visible and
-      // replaceable rather than being re-classified behind the organizer's back.
-      meeting_type: meeting.meeting_type === MeetingType.NONE ? '' : meeting.meeting_type,
-      startDate: startDate,
-      startTime: startTime,
-      timezone: meeting.timezone || getUserTimezone(),
-      early_join_time_minutes: meeting.early_join_time_minutes || DEFAULT_EARLY_JOIN_TIME,
-      isRecurring: Boolean(meeting.recurrence && finalRecurrenceValue !== 'none'),
-      visibility: meeting.visibility || MeetingVisibility.PRIVATE,
-      restricted: meeting.restricted ?? false,
-      recording_enabled: meeting.recording_enabled || false,
-      transcript_enabled: meeting.transcript_enabled || false,
-      youtube_upload_enabled: meeting.youtube_upload_enabled || false,
-      // Read through the composer lock, the rule this form writes with: a restricted (invite-only) meeting
-      // reopens with the organizer's stored choice, and only a Board meeting reads as undecided (off).
-      show_meeting_attendees: getSavedAttendeeVisibility(meeting, COMPOSER_ATTENDEE_LOCK) ?? false,
-      zoom_ai_enabled: meeting.ai_summary_enabled || false,
-      require_ai_summary_approval: meeting.require_ai_summary_approval ?? false,
-      artifact_visibility: meeting.artifact_visibility ?? DEFAULT_ARTIFACT_VISIBILITY,
-      cancel_on_committee_removal: meeting.cancel_on_committee_removal ?? CancelOnCommitteeRemoval.INHERIT,
-      auto_email_reminder_enabled: meeting.auto_email_reminder_enabled ?? false,
-      reminderHours: reminderHours,
-      reminderMinutes: reminderTotalMinutes % 60,
-      recurrenceType: finalRecurrenceValue,
-      committees: sanitizeMeetingCommittees(meeting.committees),
-    });
+    form.patchValue(
+      {
+        title: meeting.title,
+        ownerUsername: ownerInfo?.username || null,
+        ownerName: ownerInfo?.name || null,
+        ownerEmail: ownerInfo?.email || null,
+        description: meeting.description,
+        // Blank the legacy `None` sentinel so the required validator fires and the field shows its own
+        // error instead of silently blocking save. Any other stored value is kept verbatim and the
+        // details section synthesizes an option for it, so an unrecognized category stays visible and
+        // replaceable rather than being re-classified behind the organizer's back.
+        meeting_type: meeting.meeting_type === MeetingType.NONE ? '' : meeting.meeting_type,
+        startDate: startDate,
+        startTime: startTime,
+        timezone: meeting.timezone || getUserTimezone(),
+        early_join_time_minutes: meeting.early_join_time_minutes || DEFAULT_EARLY_JOIN_TIME,
+        isRecurring: Boolean(meeting.recurrence && finalRecurrenceValue !== 'none'),
+        visibility: meeting.visibility || MeetingVisibility.PRIVATE,
+        restricted: meeting.restricted ?? false,
+        recording_enabled: meeting.recording_enabled || false,
+        transcript_enabled: meeting.transcript_enabled || false,
+        youtube_upload_enabled: meeting.youtube_upload_enabled || false,
+        // Read through the composer lock, the rule this form writes with: a restricted (invite-only) meeting
+        // reopens with the organizer's stored choice, and only a Board meeting reads as undecided (off).
+        show_meeting_attendees: getSavedAttendeeVisibility(meeting, COMPOSER_ATTENDEE_LOCK) ?? false,
+        zoom_ai_enabled: meeting.ai_summary_enabled || false,
+        require_ai_summary_approval: meeting.require_ai_summary_approval ?? false,
+        artifact_visibility: meeting.artifact_visibility ?? DEFAULT_ARTIFACT_VISIBILITY,
+        cancel_on_committee_removal: meeting.cancel_on_committee_removal ?? CancelOnCommitteeRemoval.INHERIT,
+        auto_email_reminder_enabled: meeting.auto_email_reminder_enabled ?? false,
+        reminderHours: reminderHours,
+        reminderMinutes: reminderTotalMinutes % 60,
+        recurrenceType: finalRecurrenceValue,
+        committees: sanitizeMeetingCommittees(meeting.committees),
+      },
+      { emitEvent: false }
+    );
 
     // The stored groups count as resolved on arrival. Their members were registered when the meeting
     // was saved and are hydrated with the rest of the guest list, so nothing is owed for them — and
@@ -2233,18 +2236,21 @@ export class MeetingComposerFormService {
       form.get('patternTypeUI')?.setValue(patternTypeUI);
     }
 
-    form.get('recurrence')?.patchValue({
-      type: recurrence.type || null,
-      repeat_interval: recurrence.repeat_interval || 1,
-      weekly_days: recurrence.weekly_days || null,
-      monthly_day: recurrence.monthly_day || null,
-      monthly_week: recurrence.monthly_week || null,
-      monthly_week_day: recurrence.monthly_week_day || null,
-      end_date_time: recurrence.end_date_time && !isSentinel ? new Date(recurrence.end_date_time) : null,
-      end_times: recurrence.end_times || null,
-      monthlyTypeUI: monthlyTypeUI,
-      endTypeUI: endTypeUI,
-    });
+    form.get('recurrence')?.patchValue(
+      {
+        type: recurrence.type || null,
+        repeat_interval: recurrence.repeat_interval || 1,
+        weekly_days: recurrence.weekly_days || null,
+        monthly_day: recurrence.monthly_day || null,
+        monthly_week: recurrence.monthly_week || null,
+        monthly_week_day: recurrence.monthly_week_day || null,
+        end_date_time: recurrence.end_date_time && !isSentinel ? new Date(recurrence.end_date_time) : null,
+        end_times: recurrence.end_times || null,
+        monthlyTypeUI: monthlyTypeUI,
+        endTypeUI: endTypeUI,
+      },
+      { emitEvent: false }
+    );
   }
 
   private populateExistingLinks(): void {

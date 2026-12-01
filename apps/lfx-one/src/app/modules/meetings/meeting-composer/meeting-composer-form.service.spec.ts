@@ -2930,6 +2930,7 @@ describe('MeetingComposerFormService — save payload on an untouched Start date
   });
 });
 
+
 /**
  * Covers LFXV2-3393: upstream now rejects a meeting save with 409 once another write has landed since
  * this open read the meeting (PCC-1672/PCC-1676). The composer must surface that as something the
@@ -3098,5 +3099,90 @@ describe('MeetingComposerFormService — save conflict', () => {
 
       expect(open).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * GH-6472: hydrating a whole-series edit patches `startDate` to the next-occurrence stand-in
+ * (GH-4944's fix) and `recurrenceType` from the meeting's own stored recurrence, in the same
+ * `form.patchValue()` call. `composer-date-schedule.component`'s `startDate`/`recurrenceType`
+ * `valueChanges` subscriptions recompute `recurrence.monthly_week`/`monthly_week_day` from
+ * whichever `startDate` is live when they fire -- so an unguarded patch reaching that component
+ * while mounted would silently recompute the week-of-month from the display stand-in instead of
+ * the true origin, overwriting the correct value `populateRecurrenceGroup()` sets immediately
+ * after. Observed in prod on meeting 97338822784: stored `monthly_week` flipped from 1 (true
+ * origin, 1st Monday) to 2 (the stand-in's week, 2nd Monday). The fix patches the form with
+ * `{ emitEvent: false }` during hydration so no reactive subscriber -- in this component or any
+ * other -- can react to a value it didn't just type in.
+ */
+describe('MeetingComposerFormService — hydration does not emit valueChanges (GH-6472)', () => {
+  const mountEditing = (meeting: Partial<Meeting>): MeetingComposerFormService => {
+    const getMeeting = vi.fn().mockReturnValue(
+      of({
+        id: 'meeting-1',
+        organizer: true,
+        timezone: 'America/New_York',
+        duration: 30,
+        ...meeting,
+      } as Meeting)
+    );
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    return TestBed.inject(MeetingComposerFormService);
+  };
+
+  it('never emits startDate or recurrenceType valueChanges while populating an edit form', () => {
+    const service = mountEditing({
+      title: 'Quarterly briefing',
+      start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
+      next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
+      recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
+    });
+
+    const startDateEmissions: unknown[] = [];
+    const recurrenceTypeEmissions: unknown[] = [];
+    service
+      .form()
+      .get('startDate')!
+      .valueChanges.subscribe((value) => startDateEmissions.push(value));
+    service
+      .form()
+      .get('recurrenceType')!
+      .valueChanges.subscribe((value) => recurrenceTypeEmissions.push(value));
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    expect(startDateEmissions).toEqual([]);
+    expect(recurrenceTypeEmissions).toEqual([]);
+  });
+
+  it('hydrates monthly_week from the true origin, not the displayed next-occurrence date', () => {
+    const service = mountEditing({
+      title: 'Quarterly briefing',
+      start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
+      next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
+      recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    expect(service.form().get('recurrence')?.get('monthly_week')?.value).toBe(1);
+    expect(service.form().get('recurrence')?.get('monthly_week_day')?.value).toBe(2);
   });
 });
