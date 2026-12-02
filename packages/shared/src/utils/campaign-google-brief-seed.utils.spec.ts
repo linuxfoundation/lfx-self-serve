@@ -10,7 +10,12 @@ import {
   GOOGLE_MAX_SEEDED_GEO_TARGETS,
 } from '../constants/campaign.constants';
 import type { GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
-import { googleBriefBiddingSeed, googleBriefGeoSeed, googleEventConversionActionSeed } from './campaign-google-brief-seed.utils';
+import {
+  googleBriefBiddingSeed,
+  googleBriefGeoSeed,
+  googleEventConversionActionSeed,
+  googleEventConversionSeedPendingFromDraft,
+} from './campaign-google-brief-seed.utils';
 
 describe('googleBriefGeoSeed', () => {
   it('keeps the recommendation in order, upper-cased and without repeats', () => {
@@ -65,5 +70,17 @@ describe('googleEventConversionActionSeed', () => {
   it('picks nothing for a brief that is not an events brief, or an account without the action', () => {
     expect(googleEventConversionActionSeed('education', [action('3', GOOGLE_EVENT_CONVERSION_ACTION_NAME)])).toBeNull();
     expect(googleEventConversionActionSeed('events', [action('1', 'Events - Purchase (old)')])).toBeNull();
+  });
+});
+
+describe('googleEventConversionSeedPendingFromDraft', () => {
+  it('uses the saved flag, so a box left empty while the list loaded keeps the seed waiting', () => {
+    expect(googleEventConversionSeedPendingFromDraft({ googleConversionActions: '', googleEventConversionSeedPending: true })).toBe(true);
+    expect(googleEventConversionSeedPendingFromDraft({ googleConversionActions: '', googleEventConversionSeedPending: false })).toBe(false);
+  });
+
+  it('reads an older draft that saved the box as the operator answer, and a draft without it as no answer', () => {
+    expect(googleEventConversionSeedPendingFromDraft({ googleConversionActions: '' })).toBe(false);
+    expect(googleEventConversionSeedPendingFromDraft({})).toBeNull();
   });
 });

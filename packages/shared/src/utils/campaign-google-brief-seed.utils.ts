@@ -7,7 +7,7 @@ import {
   GOOGLE_EVENT_CONVERSION_ACTION_NAME,
   GOOGLE_MAX_SEEDED_GEO_TARGETS,
 } from '../constants/campaign.constants';
-import type { GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
+import type { CampaignImplementationDraft, GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
 
 /**
  * The Google countries a brief seeds the Implement tab with (#6451), from its Google Search copy's
@@ -48,6 +48,18 @@ export function googleEventConversionActionSeed(programType: unknown, actions: r
   if (programType !== 'events') return null;
   const wanted = conversionActionNameKey(GOOGLE_EVENT_CONVERSION_ACTION_NAME);
   return actions.find((action) => conversionActionNameKey(action.name) === wanted)?.id ?? null;
+}
+
+/**
+ * What a restored draft says about the Events - Purchase seed (#6522): its saved `googleEventConversionSeedPending`
+ * when it has one. A draft saved before that flag existed but holding the conversion-action box is the operator's
+ * answer (`false`); any other draft says nothing (`null`), and the brief's own seed state stands.
+ */
+export function googleEventConversionSeedPendingFromDraft(
+  draft: Pick<CampaignImplementationDraft, 'googleEventConversionSeedPending' | 'googleConversionActions'>
+): boolean | null {
+  if (typeof draft.googleEventConversionSeedPending === 'boolean') return draft.googleEventConversionSeedPending;
+  return typeof draft.googleConversionActions === 'string' ? false : null;
 }
 
 function conversionActionNameKey(name: string): string {

@@ -2054,6 +2054,12 @@ export interface CampaignImplementationDraft {
   googleCpcBid?: string;
   googleConversionActions?: string;
   /**
+   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522) when the account's list
+   * loads: true until the pick is tried or the operator edits the box. Saved so that leaving Implement while the list
+   * loads does not read the untouched empty box as the operator's answer. Absent on drafts saved before #6522.
+   */
+  googleEventConversionSeedPending?: boolean;
+  /**
    * The Display placement exclusions box verbatim, one domain per line, unsplit and untrimmed, kept
    * whichever channel is picked. Absent leaves the form alone.
    */

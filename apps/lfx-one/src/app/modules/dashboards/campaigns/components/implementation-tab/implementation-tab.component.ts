@@ -342,6 +342,7 @@ import type {
   CreativeSlotAssignment,
   GoogleAdsAgeRange,
   GoogleAdsConversionActionOption,
+  GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
@@ -692,6 +693,7 @@ import {
   googleBriefBiddingSeed,
   googleBriefGeoSeed,
   googleEventConversionActionSeed,
+  googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
   metaCreateRefusal,
   metaDraftFields,
@@ -5770,7 +5772,8 @@ export class ImplementationTabComponent implements OnInit {
 
   /**
    * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522). Set by
-   * `populateFromBrief`, cleared by a draft that saved the box and by the one attempt the loaded list allows.
+   * `populateFromBrief`, restored from the draft (`googleEventConversionSeedPendingFromDraft`), saved with it, and
+   * cleared by an operator edit of the box and by the one attempt the loaded list allows.
    */
   private readonly googleEventConversionSeedPending = signal(false);
 
@@ -5837,10 +5840,24 @@ export class ImplementationTabComponent implements OnInit {
     });
 
     // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
-    effect(() => {
-      const picker = this.googleConversionActionPicker();
-      if (picker.status !== 'loaded' || !this.googleEventConversionSeedPending()) return;
-      untracked(() => this.seedGoogleEventConversionAction(picker.actions));
+    // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
+    // the form and a signal.
+    toObservable(
+      computed(() => {
+        const picker = this.googleConversionActionPicker();
+        return picker.status === 'loaded' && this.googleEventConversionSeedPending() ? picker.actions : null;
+      })
+    )
+      .pipe(
+        filter((actions): actions is GoogleConversionActionPickerOption[] => actions !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((actions) => this.seedGoogleEventConversionAction(actions));
+
+    // An operator edit of the conversion-action box, typed or picked, is their answer, so the seed stands down. The
+    // rebuild's own writes run with `seeding` set, and the seed clears the flag before it writes.
+    this.campaignForm.controls.googleConversionActions.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (!this.seeding) this.googleEventConversionSeedPending.set(false);
     });
 
     // A same-event refine restores a pending X upload while `persistBrief` has the brief id
@@ -10698,9 +10715,9 @@ export class ImplementationTabComponent implements OnInit {
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
     // seeded value rather than leave it.
     this.restoreGoogleBidding(draft);
-    // A draft that saved the conversion-action box, even empty, is the operator's answer, so the Events - Purchase
-    // seed (#6522) stands down.
-    if (typeof draft.googleConversionActions === 'string') this.googleEventConversionSeedPending.set(false);
+    // Whether the Events - Purchase seed (#6522) still waits, as the draft saved it.
+    const seedPending = googleEventConversionSeedPendingFromDraft(draft);
+    if (seedPending !== null) this.googleEventConversionSeedPending.set(seedPending);
     // The search themes box (#5262), on the same present-only, string-only rule as the bidding text.
     if (typeof draft.googlePerformanceMaxSearchThemes === 'string') {
       this.campaignForm.controls.googlePerformanceMaxSearchThemes.setValue(draft.googlePerformanceMaxSearchThemes, { emitEvent: false });
@@ -11268,6 +11285,7 @@ export class ImplementationTabComponent implements OnInit {
       googleTargetRoas: form.googleTargetRoas,
       googleCpcBid: form.googleCpcBid,
       googleConversionActions: form.googleConversionActions,
+      googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
       googlePerformanceMaxSearchThemes: form.googlePerformanceMaxSearchThemes,
