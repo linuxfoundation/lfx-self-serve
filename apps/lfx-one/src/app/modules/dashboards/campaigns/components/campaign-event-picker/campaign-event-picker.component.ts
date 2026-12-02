@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, inject, Injector, input, output, Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { CampaignUpcomingEvent, CampaignUpcomingEventOption, CampaignUpcomingEventsState } from '@lfx-one/shared/interfaces';
 import { campaignUpcomingEventLabel, findCampaignUpcomingEvent } from '@lfx-one/shared/utils';
@@ -26,6 +26,8 @@ import { catchError, distinctUntilChanged, filter, map, of, startWith, switchMap
 })
 export class CampaignEventPickerComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly injector = inject(Injector);
+  private readonly combobox = viewChild(UiComboboxComponent);
 
   /** The project the request is made under. The list itself does not depend on it. */
   public readonly projectSlug = input.required<string>();
@@ -78,6 +80,11 @@ export class CampaignEventPickerComponent {
     // in use is not a new choice.
     if (event && event.url !== this.selected()?.url) {
       this.picked.emit(event);
+      // The parent may hold the pick for a start-over confirmation, or the operator may cancel it:
+      // the combobox then still shows the event just chosen while the confirmed one is unchanged,
+      // and choosing it again emits nothing. Once the parent's answer has rendered, show what it
+      // confirmed.
+      afterNextRender(() => this.combobox()?.writeValue(this.selectedValue()), { injector: this.injector });
     }
   }
 

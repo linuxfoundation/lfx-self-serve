@@ -2281,7 +2281,8 @@ export class AudienceBuilderTabComponent {
   protected onEventPicked(event: CampaignUpcomingEvent, confirmed = false): void {
     // Not while a write or a custom create is on the wire: the reset below would discard its outcome
     // and release the duplicate-prevention latch mid-write, as `onDiscover` refuses for the same reason.
-    if (this.composing() || this.composeOnWire() || this.attachInFlight() || this.customCreating()) {
+    // Nor while the selection is locked, as the picker and every other event change are.
+    if (this.degraded() || this.selectionLocked() || this.composing() || this.composeOnWire() || this.attachInFlight() || this.customCreating()) {
       return;
     }
     // A draft still being planned is work for the old event too: its criteria sit in the builder

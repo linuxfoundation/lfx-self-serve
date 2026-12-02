@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import type { CampaignUpcomingEvent, CampaignUpcomingEventsResult } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@shared/services/campaign.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
@@ -85,6 +87,24 @@ describe('CampaignEventPickerComponent', () => {
 
     expect(picked).toHaveBeenCalledTimes(1);
     expect(picked).toHaveBeenCalledWith(JAPAN);
+  });
+
+  it('shows the confirmed event again when the parent holds or cancels a pick, so the same pick can be made again', async () => {
+    await render({ selectedUrl: JAPAN.url });
+    const combobox = fixture.debugElement.query(By.directive(UiComboboxComponent)).componentInstance as UiComboboxComponent;
+
+    // The operator chooses Build Day in the combobox; the parent asks to start over and keeps Japan.
+    combobox.value.set(BUILD_DAY.url);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(picked).toHaveBeenCalledWith(BUILD_DAY);
+    expect(combobox.value(), 'the combobox kept showing the held pick').toBe(JAPAN.url);
+
+    combobox.value.set(BUILD_DAY.url);
+    fixture.detectChanges();
+    expect(picked, 'choosing the same event again after a cancel emitted nothing').toHaveBeenCalledTimes(2);
   });
 
   it('shows the page in use as the picked event, however the address is written, and does not report it as a new pick', async () => {
