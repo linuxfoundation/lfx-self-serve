@@ -1266,8 +1266,10 @@ export enum ServerFeatureFlag {
    * audience batch answers `lf-staff` for. OFF reports both sections `off-by-design` in the page payload and
    * refuses their data with 403 `SECTION_OFF_BY_DESIGN`, so the browser needs no flag of its own.
    *
-   * OFF by default; turned on last in the epic, after the parity check. Rolling-update overlap is
-   * harmless: a page loaded from a flag-on pod whose section read lands on a flag-off pod shows the off state.
+   * Unset in code means OFF; the chart default is ON since the parity check passed (2026-12-02), and setting it to
+   * `false` greys both sections again. The flag is a rollout switch, not the audience gate: with it ON, `getSection`
+   * still refuses anyone the batch did not answer `lf-staff` for. Rolling-update overlap is harmless: a page loaded
+   * from a flag-on pod whose section read lands on a flag-off pod shows the off state.
    */
   OrgLensCdpMeetingsGroups = 'LFX_ORG_LENS_CDP_MEETINGS_GROUPS',
 

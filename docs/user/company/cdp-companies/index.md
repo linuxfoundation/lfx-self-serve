@@ -4,7 +4,7 @@ description: Find and open a CDP company — a company seen in open source activ
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, cdp, search, switcher, lf-staff, participating-companies]
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 intercom_collection: Company
 ---
 
@@ -32,8 +32,10 @@ A CDP company page lives at `/company/<CDP id>`, where the CDP id is a long iden
 - **Company Profile** — the company's name, logo, top project and last active month
 - **Events** — per event, how many of the company's people attended, over the last 5 years
 - **Training & Certification** — the company's total training enrollments and certifications issued, over the last 5 years
+- **Meetings** — per project and meeting type, how many meeting attendances were credited to the company, over the last 5 years
+- **Groups** — per committee or board, how many active seats the company's people hold today
 
-On **Events** and **Training & Certification**, a number that would describe fewer than 5 people is not shown. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
+On **Events** and **Training & Certification**, a number that would describe fewer than 5 people is not shown; on **Meetings** and **Groups**, fewer than 4. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
 
 ## What do the messages on a CDP company address mean?
 
@@ -46,7 +48,7 @@ On **Events** and **Training & Certification**, a number that would describe few
 
 On a company with one of the two activity messages, the sidebar lists no pages: the message is all the page shows.
 
-A company whose recent activity comes from a single contributor is opened in full, listed in the switcher and linked from **Participating companies** for LF staff only; for anyone else it shows the **Not enough activity** message. Its **Events** and **Training & Certification** pages still hide any number that would describe fewer than 5 people.
+A company whose recent activity comes from a single contributor is opened in full, listed in the switcher and linked from **Participating companies** for LF staff only; for anyone else it shows the **Not enough activity** message. Its pages keep the same floors: fewer than 5 people on **Events** and **Training & Certification**, fewer than 4 on **Meetings** and **Groups**.
 
 An old address of a company that was merged into another opens the company it was merged into. An address of a company that now has a company account opens that company's Company lens home, if you can open it.
 
