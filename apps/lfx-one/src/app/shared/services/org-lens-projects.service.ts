@@ -3,6 +3,7 @@
 
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { ORG_PROJECTS_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type {
   OrgLensProjectSearchResponse,
   OrgLensProjectsResponse,
@@ -19,17 +20,24 @@ import { map, Observable } from 'rxjs';
 export class OrgLensProjectsService {
   private readonly http = inject(HttpClient);
 
-  /** `orgScope` (lfx-self-serve-ops#1219) and `teamMembers` (lfx-self-serve-ops#1246) apply to the contributors only. */
+  /**
+   * `orgScope` (lfx-self-serve-ops#1219) and `teamMembers` (lfx-self-serve-ops#1246) apply to the contributors only.
+   * A family roll-up sends no slugs (each company lists its own projects) and may narrow to one of its companies.
+   */
   public getProjects(
     orgUid: string,
     orgName: string,
     slugs: readonly string[],
     orgScope: OrgScopeFilter,
-    teamMembers: OrgTeamMembersFilter
+    teamMembers: OrgTeamMembersFilter,
+    company = ''
   ): Observable<OrgLensProjectsResponse> {
     let params = new HttpParams().set('orgName', orgName).set('orgScope', orgScope).set('teamMembers', teamMembers);
     if (slugs.length) {
       params = params.set('slugs', slugs.join(','));
+    }
+    if (company) {
+      params = params.set(ORG_PROJECTS_COMPANY_QUERY_PARAM, company);
     }
     return this.http.get<OrgLensProjectsResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/projects`, { params }).pipe(
       // Mirrors the BFF rule: no `healthOverallScore` means unavailable, so badge and popup agree.

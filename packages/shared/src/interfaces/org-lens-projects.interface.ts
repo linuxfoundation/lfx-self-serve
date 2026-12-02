@@ -228,7 +228,16 @@ export interface OrgProjectsWorkspacesResponse {
 }
 
 /** Sortable Projects-table column keys (`?sort=`). */
-export type OrgProjectsSortField = 'name' | 'health' | 'technicalInfluence' | 'ecosystemInfluence' | 'influenceTrend' | 'contributors' | 'participants';
+/** `participants` sorts single-company pages only, `company` family roll-ups only. */
+export type OrgProjectsSortField =
+  | 'name'
+  | 'health'
+  | 'technicalInfluence'
+  | 'ecosystemInfluence'
+  | 'influenceTrend'
+  | 'contributors'
+  | 'participants'
+  | 'company';
 
 /** Sort direction (`?dir=`). */
 export type SortDirection = 'asc' | 'desc';

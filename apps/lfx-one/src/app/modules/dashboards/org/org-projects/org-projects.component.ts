@@ -24,10 +24,18 @@ import {
   INFLUENCE_TREND_ARROW_ICON,
   INFLUENCE_TREND_COLOR,
   INFLUENCE_TREND_TEXT_CLASS,
+  ORG_EVENTS_ALL_COMPANIES_LABEL,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
+  ORG_LENS_URL_ROOT,
   ORG_PROJECTS_ALL_FOUNDATIONS_FILTER,
+  ORG_PROJECTS_COMPANY_QUERY_PARAM,
   ORG_PROJECTS_CONTRIBUTORS_TOOLTIP,
   ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL,
+  ORG_PROJECTS_PAGE_DESCRIPTION,
   ORG_PROJECTS_PAGE_SIZE_OPTIONS,
+  ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP,
+  ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION,
   ORG_PROJECTS_SEARCH_MIN_LENGTH,
   ORG_SCOPE_PROJECTS_NOTE,
   ORG_SCOPE_QUERY_PARAM,
@@ -44,9 +52,12 @@ import type {
   AddableProjectOption,
   HealthScore,
   InfluenceBand,
+  OrgDropdownOption,
+  OrgLensOrgScope,
   OrgLensProject,
   OrgLensProjectSearchResult,
   OrgLensProjectsResponse,
+  OrgLensRowOrganization,
   OrgProjectsAriaSort,
   OrgProjectsEmptyAction,
   OrgProjectsEmptyState,
@@ -66,7 +77,7 @@ import { DialogModule } from 'primeng/dialog';
 import { PopoverModule } from 'primeng/popover';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
-import { catchError, concat, distinctUntilChanged, filter, finalize, firstValueFrom, map, of, skip, switchMap, tap } from 'rxjs';
+import { catchError, concat, distinctUntilChanged, filter, finalize, firstValueFrom, map, Observable, of, skip, startWith, switchMap, tap } from 'rxjs';
 
 import { AvatarComponent } from '@components/avatar/avatar.component';
 import { ButtonComponent } from '@components/button/button.component';
@@ -87,6 +98,7 @@ import { AccountContextService } from '@shared/services/account-context.service'
 import { OrgEditAccessService } from '@shared/services/org-edit-access.service';
 import { OrgLensEmptyStateService } from '@shared/services/org-lens-empty-state.service';
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
+import { OrgLensOrgScopeService } from '@shared/services/org-lens-org-scope.service';
 import { OrgLensProjectsService } from '@shared/services/org-lens-projects.service';
 import { OrgLensViewModeService } from '@shared/services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@shared/services/org-role-grants.service';
@@ -94,8 +106,13 @@ import { orgScopeQueryParams, readOrgScope, syncOrgScopeWithUrl } from '@shared/
 import { readOrgTeamMembers, syncOrgTeamMembersWithUrl } from '@shared/utils/org-team-members-url.util';
 import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
 
-/** Table row plus its detail-page router commands, so the template binds a value instead of calling a method. */
-type OrgProjectsLinkedRow = OrgProjectsTableRow & { projectLink: string[] };
+import { describeRollUpScopeNote } from '../org-contributions/org-contributions.util';
+
+/**
+ * Table row plus its detail-page router commands, so the template binds a value instead of calling a method. `rowKey`
+ * is the project slug, plus the company's account id in a roll-up, where a project has one row per company.
+ */
+type OrgProjectsLinkedRow = OrgProjectsTableRow & { projectLink: string[]; projectLinkAriaLabel: string; rowKey: string };
 
 @Component({
   selector: 'lfx-org-projects',
@@ -131,6 +148,7 @@ export class OrgProjectsComponent {
   private readonly accountContext = inject(AccountContextService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly projectsService = inject(OrgLensProjectsService);
+  private readonly orgScopeService = inject(OrgLensOrgScopeService);
   private readonly orgRoleGrants = inject(OrgRoleGrantsService);
   private readonly orgEditAccess = inject(OrgEditAccessService);
   private readonly viewMode = inject(OrgLensViewModeService);
@@ -142,7 +160,7 @@ export class OrgProjectsComponent {
   protected readonly pageSizeOptions = [...ORG_PROJECTS_PAGE_SIZE_OPTIONS];
   /** Label for metrics a "no activity yet" row cannot report (influence, trend). */
   protected readonly metricUnavailableLabel = ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL;
-  protected readonly orgScopeNote = ORG_SCOPE_PROJECTS_NOTE;
+  protected readonly rollUpDisabledTooltip = ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP;
   protected readonly teamMembersOptions: OrgTeamMembersOption[] = [...ORG_TEAM_MEMBERS_OPTIONS];
   protected readonly teamMembersLabel = ORG_TEAM_MEMBERS_LABEL;
   protected readonly teamMembersTooltip = ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP;
@@ -163,6 +181,7 @@ export class OrgProjectsComponent {
   protected readonly filterForm = new FormGroup({
     foundation: new FormControl<string>(this.route.snapshot.queryParamMap.get('foundation') ?? ORG_PROJECTS_ALL_FOUNDATIONS_FILTER, { nonNullable: true }),
     employees: new FormControl<string[]>(this.readEmployeesFromUrl(), { nonNullable: true }),
+    company: new FormControl<string>((this.route.snapshot.queryParamMap.get(ORG_PROJECTS_COMPANY_QUERY_PARAM) ?? '').trim(), { nonNullable: true }),
   });
   /**
    * Organization scope (lfx-self-serve-ops#1219) and team members (lfx-self-serve-ops#1246): only the contributors
@@ -192,6 +211,8 @@ export class OrgProjectsComponent {
   protected readonly workspaceError = signal(false);
   protected readonly projectsError = signal(false);
   protected readonly error = computed(() => this.workspaceError() || this.projectsError());
+  /** The family's companies the last roll-up read served, kept across a Company pick so the picker keeps every option. */
+  private readonly servedOrganizations = signal<{ orgUid: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
   protected readonly addProjectsSearchLoading = signal(false);
   protected readonly addProjectsSearchError = signal(false);
   /** True when the last search matched only projects already in the workspace (so the empty panel can say so). */
@@ -252,6 +273,30 @@ export class OrgProjectsComponent {
 
   protected readonly companyName = computed(() => this.accountContext.selectedAccount()?.accountName ?? '');
   protected readonly hasCompany = computed(() => !!this.accountContext.selectedAccount()?.uid);
+  /** A family roll-up lists each company's own top projects, one row per project and company, and edits no workspace. */
+  protected readonly isRollUp = this.accountContext.isRollUp;
+  protected readonly description = computed(() => (this.isRollUp() ? ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION : ORG_PROJECTS_PAGE_DESCRIPTION));
+  private readonly organizations = computed<readonly OrgLensRowOrganization[] | null>(() => {
+    const served = this.servedOrganizations();
+    return served && this.isRollUp() && served.orgUid === this.accountContext.selectedAccount()?.uid ? served.organizations : null;
+  });
+  private readonly pickedCompany = computed(() => this.formValue().company ?? '');
+  /** The Company pick once checked against the served companies: `''` for all of them, `null` while they are not known yet. */
+  protected readonly company: Signal<string | null> = computed(() => {
+    const picked = this.pickedCompany();
+    if (!this.isRollUp() || !picked) return '';
+    const organizations = this.organizations();
+    if (!organizations) return null;
+    return organizations.some((organization) => organization.accountId === picked) ? picked : '';
+  });
+  protected readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
+    { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
+    ...(this.organizations() ?? []).map((organization) => ({ label: organization.name, value: organization.accountId })),
+  ]);
+  protected readonly isRollUpFamily = computed(() => this.isRollUp() && !this.company());
+  private readonly rollUpOrgScope: Signal<OrgLensOrgScope | null> = this.initRollUpOrgScope();
+  protected readonly orgScopeInfo: Signal<OrgLensOrgScope | null | undefined> = computed(() => (this.isRollUp() ? this.rollUpOrgScope() : undefined));
+  protected readonly orgScopeNote: Signal<string> = computed(() => this.initOrgScopeNote());
   // Spec 053 — the page-level state replacing the page, or null when the page renders (FR-016).
   protected readonly pageState = this.emptyState.pageState;
   protected readonly hasPageState = this.emptyState.hasPageState;
@@ -275,6 +320,11 @@ export class OrgProjectsComponent {
   private readonly response: Signal<OrgLensProjectsResponse | null> = this.initResponse();
   protected readonly maintainerRolesUnavailable = computed<boolean>(() => this.response()?.maintainerRolesUnavailable === true);
   protected readonly teamMembersUnavailable = computed<boolean>(() => this.response()?.teamMembersUnavailable === true);
+  protected readonly rollUpNotices = computed<string[]>(() => {
+    const coverage = this.isRollUp() && !this.projectsError() ? this.response()?.rollUp : undefined;
+    if (!coverage) return [];
+    return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
+  });
   protected readonly foundationOptions = this.initFoundationOptions();
   protected readonly employeeOptions = this.initEmployeeOptions();
 
@@ -295,7 +345,8 @@ export class OrgProjectsComponent {
    */
   /** All employee view: a read-only summary with no people, so no workspace editing and no Employees filter (the server redacts the people regardless). */
   protected readonly isEmployeeView = this.viewMode.isEmployeeView;
-  protected readonly canManageWorkspaces = computed(() => this.orgEditAccess.canEditSelected() && !this.isEmployeeView());
+  // A roll-up has no single company to save a workspace against (#4138).
+  protected readonly canManageWorkspaces = computed(() => this.orgEditAccess.canEditSelected() && !this.isEmployeeView() && !this.isRollUp());
   protected readonly canAddProjects = computed(() => this.canManageWorkspaces() && !!this.selectedWorkspace() && !this.loading() && !this.error());
   protected readonly addProjectDisabledReason = computed(() => this.initAddProjectDisabledReason());
   protected readonly selectedAddProjectCount = computed(() => this.addProjectsFormValue().projects?.length ?? 0);
@@ -364,9 +415,20 @@ export class OrgProjectsComponent {
       this.writeQueryParams({
         foundation: value.foundation === ORG_PROJECTS_ALL_FOUNDATIONS_FILTER ? null : value.foundation,
         employees: value.employees && value.employees.length ? value.employees.join(',') : null,
+        [ORG_PROJECTS_COMPANY_QUERY_PARAM]: value.company || null,
         page: null,
       });
     });
+
+    // A Company pick outside the served companies (or any pick off a roll-up) is dropped, in the form and the URL.
+    toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.company() })))
+      .pipe(takeUntilDestroyed())
+      .subscribe(({ picked, company }) => {
+        if (!picked || company !== '') return;
+        runWhenRouterIdle(this.router, this.destroyRef, () => {
+          if (this.pickedCompany() && this.company() === '') this.filterForm.controls.company.setValue('');
+        });
+      });
 
     this.addProjectsForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.syncSelectedAddableProjectOptions();
@@ -414,7 +476,9 @@ export class OrgProjectsComponent {
 
   // Protected methods
   protected toggleSort(field: OrgProjectsSortField): void {
-    const nextDir: SortDirection = this.sortField() === field && this.sortDir() === 'desc' ? 'asc' : 'desc';
+    // A first click sorts Company A to Z, every other column highest first; a repeat click flips the direction.
+    const firstDir: SortDirection = field === 'company' ? 'asc' : 'desc';
+    const nextDir: SortDirection = this.sortField() !== field ? firstDir : this.sortDir() === 'desc' ? 'asc' : 'desc';
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
@@ -441,12 +505,13 @@ export class OrgProjectsComponent {
   /** One navigation clears every filter, the organization scope, team members and the workspace, so no write can restore another's pre-reset params. */
   protected resetFilters(): void {
     this.resettingFilters = true;
-    this.filterForm.reset({ foundation: ORG_PROJECTS_ALL_FOUNDATIONS_FILTER, employees: [] });
+    this.filterForm.reset({ foundation: ORG_PROJECTS_ALL_FOUNDATIONS_FILTER, employees: [], company: '' });
     this.resettingFilters = false;
     // The organization scope and team members too, hidden behind "More filters" or not (lfx-self-serve#4735); the URL syncs reset their pickers.
     this.writeQueryParams({
       foundation: null,
       employees: null,
+      [ORG_PROJECTS_COMPANY_QUERY_PARAM]: null,
       workspace: null,
       page: null,
       [ORG_SCOPE_QUERY_PARAM]: null,
@@ -636,17 +701,29 @@ export class OrgProjectsComponent {
     if (!rows.length) {
       return;
     }
-    const header = ['Project', 'Health Score', 'Technical Influence', 'Ecosystem Influence', 'Influence Trend (1y) %', 'Our Contributors', 'Our Participants'];
+    // A roll-up names each row's company and, as on screen, has no Participants column.
+    const rollUp = this.isRollUp();
+    const header = [
+      'Project',
+      ...(rollUp ? ['Company'] : []),
+      'Health Score',
+      'Technical Influence',
+      'Ecosystem Influence',
+      'Influence Trend (1y) %',
+      'Our Contributors',
+      ...(rollUp ? [] : ['Our Participants']),
+    ];
     const body = rows.map((p) => {
       const orgMetricsUnavailable = this.isOrgMetricsUnavailable(p);
       return [
         p.name,
+        ...(rollUp ? [p.organization?.name ?? ''] : []),
         this.healthLabelFor(p),
         orgMetricsUnavailable ? ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL : INFLUENCE_BAND_LABELS[p.technicalInfluence],
         orgMetricsUnavailable ? ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL : INFLUENCE_BAND_LABELS[p.ecosystemInfluence],
         orgMetricsUnavailable ? ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL : p.trend.deltaPct,
         p.contributors.length,
-        p.participants.length,
+        ...(rollUp ? [] : [p.participants.length]),
       ];
     });
     const slug = this.response()?.orgSlug ?? 'org';
@@ -798,11 +875,14 @@ export class OrgProjectsComponent {
 
   // Private initializers
   private initWorkspaces(): Signal<unknown> {
-    const account$ = toObservable(computed(() => ({ account: this.accountContext.selectedAccount(), _reload: this.workspaceReload() })));
+    const account$ = toObservable(
+      computed(() => ({ account: this.accountContext.selectedAccount(), rollUp: this.isRollUp(), _reload: this.workspaceReload() }))
+    );
     return toSignal(
       account$.pipe(
-        switchMap(({ account }) => {
-          if (!account?.uid) {
+        switchMap(({ account, rollUp }) => {
+          // Workspaces are saved per company, so a roll-up reads none.
+          if (!account?.uid || rollUp) {
             this.workspaces.set([...DEFAULT_ORG_PROJECTS_WORKSPACES]);
             this.workspaceError.set(false);
             return of(null);
@@ -836,13 +916,22 @@ export class OrgProjectsComponent {
         _workspaces: this.workspacesResponse(),
         orgScope: this.orgScope(),
         teamMembers: this.teamMembers(),
+        rollUp: this.isRollUp(),
+        company: this.company(),
         _reload: this.reload(),
       }))
     );
     return toSignal(
       account$.pipe(
-        switchMap(({ account, workspace, workspaceError, workspaceLoading, _workspaces, orgScope, teamMembers }) => {
-          if (!account?.uid || !workspace || workspaceError || workspaceLoading || _workspaces === null) {
+        switchMap(({ account, workspace, workspaceError, workspaceLoading, _workspaces, orgScope, teamMembers, rollUp, company }) => {
+          if (rollUp && account?.uid) {
+            // Until the served companies are known, a Company pick reads the whole family, whose answer lists them.
+            return this.readProjects(
+              account.uid,
+              this.projectsService.getProjects(account.uid, account.accountName ?? '', [], orgScope, teamMembers, company ?? '')
+            );
+          }
+          if (!account?.uid || rollUp || !workspace || workspaceError || workspaceLoading || _workspaces === null) {
             this.projectsLoading.set(false);
             return of(null);
           }
@@ -851,30 +940,56 @@ export class OrgProjectsComponent {
             this.projectsError.set(false);
             return of(this.emptyProjectsResponse(account.accountName ?? '', account.uid));
           }
-          this.projectsLoading.set(true);
-          this.projectsError.set(false);
-          return concat(
-            of(null),
-            this.projectsService.getProjects(account.uid, account.accountName ?? '', workspace.projectSlugs, orgScope, teamMembers).pipe(
-              tap((response) => {
-                for (const project of response.projects) {
-                  for (const person of [...project.maintainers, ...project.contributors, ...project.participants]) {
-                    this.employeeLabels.set(person.id, person.name);
-                  }
-                }
-              }),
-              catchError((err) => {
-                console.error('Failed to load org projects', err);
-                this.projectsError.set(true);
-                return of(null);
-              }),
-              finalize(() => this.projectsLoading.set(false))
-            )
+          return this.readProjects(
+            account.uid,
+            this.projectsService.getProjects(account.uid, account.accountName ?? '', workspace.projectSlugs, orgScope, teamMembers)
           );
         })
       ),
       { initialValue: null }
     );
+  }
+
+  private readProjects(orgUid: string, read$: Observable<OrgLensProjectsResponse>): Observable<OrgLensProjectsResponse | null> {
+    this.projectsLoading.set(true);
+    this.projectsError.set(false);
+    return concat(
+      of(null),
+      read$.pipe(
+        tap((response) => {
+          if (response.organizations) this.servedOrganizations.set({ orgUid, organizations: response.organizations });
+          for (const project of response.projects) {
+            for (const person of [...project.maintainers, ...project.contributors, ...project.participants]) {
+              this.employeeLabels.set(person.id, person.name);
+            }
+          }
+        }),
+        catchError((err) => {
+          console.error('Failed to load org projects', err);
+          this.projectsError.set(true);
+          return of(null);
+        }),
+        finalize(() => this.projectsLoading.set(false))
+      )
+    );
+  }
+
+  private initRollUpOrgScope(): Signal<OrgLensOrgScope | null> {
+    const request = computed(() => ({ orgUid: this.accountContext.selectedAccount()?.uid ?? '', rollUp: this.isRollUp(), company: this.company() ?? '' }));
+    return toSignal(
+      toObservable(request).pipe(
+        distinctUntilChanged((a, b) => a.orgUid === b.orgUid && a.rollUp === b.rollUp && a.company === b.company),
+        switchMap(({ orgUid, rollUp, company }) => (rollUp && orgUid ? this.orgScopeService.getOrgScope(orgUid, company).pipe(startWith(null)) : of(null)))
+      ),
+      { initialValue: null }
+    );
+  }
+
+  /** The Contributors-only note, plus, under the Insights scope in a roll-up, the companies that count all their related companies. */
+  private initOrgScopeNote(): string {
+    const info = this.isRollUp() ? this.rollUpOrgScope() : null;
+    const fallback = info?.hasInsightsOrg && this.orgScope() === 'insights' ? describeRollUpScopeNote(info.organizationsWithoutInsightsOrg) : null;
+    return fallback ? `${ORG_SCOPE_PROJECTS_NOTE} ${fallback}` : ORG_SCOPE_PROJECTS_NOTE;
   }
 
   private initFoundationOptions(): Signal<{ label: string; value: string }[]> {
@@ -902,13 +1017,21 @@ export class OrgProjectsComponent {
     return computed(() =>
       this.sortedProjects().map((project) => {
         // Hoisted from the template: a method call there allocates a new command array per row on every change-detection pass (frontend-checklist §4).
-        const projectLink = this.orgLens.orgLensLink('projects', project.slug);
+        // A roll-up row opens its own company's project detail page, leaving the roll-up.
+        const organization = project.organization;
+        const projectLink = organization
+          ? [`/${ORG_LENS_URL_ROOT}`, organization.accountId, 'projects', project.slug]
+          : this.orgLens.orgLensLink('projects', project.slug);
+        // A project listed for two companies has two links, so each names its company.
+        const linkSubject = organization ? `${project.name} (${organization.name})` : project.name;
         // Fallback rows (org has no metrics row for the project) render org-relative metrics as "Unavailable".
         // A `full` row — including a participating project with no code activity — renders every metric for real.
         const orgMetricsUnavailable = this.isOrgMetricsUnavailable(project);
         return {
           ...project,
           projectLink,
+          projectLinkAriaLabel: `View ${linkSubject} project detail`,
+          rowKey: organization ? `${project.slug}-${organization.accountId}` : project.slug,
           orgMetricsUnavailable,
           // Fallback rows have no org-scoped influence data; render neutral (no bars, "Unavailable") rather
           // than mapProject's active-row fallbacks, which would misreport "Silent" / "Non-LF Project".
@@ -932,7 +1055,7 @@ export class OrgProjectsComponent {
           trendDeltaTextClass: INFLUENCE_TREND_TEXT_CLASS[project.trend.direction],
           trendArrowBadgeClass: INFLUENCE_TREND_ARROW_BADGE_CLASS[project.trend.direction],
           healthAriaLabel: this.healthAriaLabel(project),
-          contributorsAriaLabel: this.countAriaLabel(project.contributors.length, 'contributor', project.name),
+          contributorsAriaLabel: this.countAriaLabel(project.contributors.length, 'contributor', linkSubject),
           participantsAriaLabel: this.countAriaLabel(project.participants.length, 'participant', project.name),
         };
       })
@@ -952,7 +1075,9 @@ export class OrgProjectsComponent {
 
   private initSortField(): OrgProjectsSortField {
     const raw = this.queryParamMap().get('sort');
-    return raw && VALID_ORG_PROJECTS_SORT_FIELDS.has(raw as OrgProjectsSortField) ? (raw as OrgProjectsSortField) : DEFAULT_ORG_PROJECTS_SORT_FIELD;
+    const field = raw && VALID_ORG_PROJECTS_SORT_FIELDS.has(raw as OrgProjectsSortField) ? (raw as OrgProjectsSortField) : DEFAULT_ORG_PROJECTS_SORT_FIELD;
+    // Only a shown column sorts: a roll-up has no Participants column, a single company no Company column.
+    return field === (this.isRollUp() ? 'participants' : 'company') ? DEFAULT_ORG_PROJECTS_SORT_FIELD : field;
   }
 
   private initSortIconMap(): Record<OrgProjectsSortField, string> {
@@ -967,6 +1092,7 @@ export class OrgProjectsComponent {
       influenceTrend: field === 'influenceTrend' ? active : inactive,
       contributors: field === 'contributors' ? active : inactive,
       participants: field === 'participants' ? active : inactive,
+      company: field === 'company' ? active : inactive,
     };
   }
 
@@ -981,6 +1107,7 @@ export class OrgProjectsComponent {
       influenceTrend: field === 'influenceTrend' ? active : 'none',
       contributors: field === 'contributors' ? active : 'none',
       participants: field === 'participants' ? active : 'none',
+      company: field === 'company' ? active : 'none',
     };
   }
 
@@ -1009,6 +1136,7 @@ export class OrgProjectsComponent {
 
   private initAddProjectDisabledReason(): string | undefined {
     if (!this.hasCompany()) return 'Select a company first';
+    if (this.isRollUp()) return ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP;
     if (!this.canManageWorkspaces()) return 'You have view-only access to this company';
     if (this.loading()) return 'Projects are still loading';
     if (this.error()) return 'Resolve the loading error first';
@@ -1017,6 +1145,9 @@ export class OrgProjectsComponent {
   }
 
   private initTableEmptyState(): OrgProjectsEmptyState {
+    if (this.isRollUp()) {
+      return this.initRollUpTableEmptyState();
+    }
     const workspace = this.selectedWorkspace();
     if (workspace && !this.isCanonicalDefaultWorkspace(workspace) && workspace.projectSlugs.length === 0) {
       // The CTA is the same mutation the toolbar button gates, so it has to answer to the same grant:
@@ -1061,6 +1192,25 @@ export class OrgProjectsComponent {
       icon: 'fa-light fa-filter-slash',
       title: 'No results for filters',
       subtitle: 'Try a different workspace or clear your filters.',
+      ctaLabel: 'Reset filters',
+      ctaIcon: 'fa-light fa-rotate-left',
+      action: 'resetFilters',
+    };
+  }
+
+  /** A roll-up reads no workspace, so neither state mentions one. */
+  private initRollUpTableEmptyState(): OrgProjectsEmptyState {
+    if ((this.response()?.projects.length ?? 0) === 0) {
+      return {
+        icon: 'fa-light fa-folder-open',
+        title: 'No projects with activity yet',
+        subtitle: 'Projects will appear here once your companies have activity in the catalog.',
+      };
+    }
+    return {
+      icon: 'fa-light fa-filter-slash',
+      title: 'No results for filters',
+      subtitle: 'Try a different company or clear your filters.',
       ctaLabel: 'Reset filters',
       ctaIcon: 'fa-light fa-rotate-left',
       action: 'resetFilters',
@@ -1116,11 +1266,14 @@ export class OrgProjectsComponent {
 
   private buildSortedProjects(): OrgLensProject[] {
     const projects = [...this.filteredProjects()];
-    projects.sort((a, b) => this.compareProjects(a, b, this.sortField(), this.sortDir()));
+    const field = this.sortField();
+    const dir = this.sortDir();
+    const rollUp = this.isRollUp();
+    projects.sort((a, b) => this.compareProjects(a, b, field, dir, rollUp));
     return projects;
   }
 
-  private compareProjects(a: OrgLensProject, b: OrgLensProject, field: OrgProjectsSortField, dir: SortDirection): number {
+  private compareProjects(a: OrgLensProject, b: OrgLensProject, field: OrgProjectsSortField, dir: SortDirection, rollUp: boolean): number {
     if (field === 'health') {
       const availability = this.compareHealthAvailability(a.health, b.health);
       if (availability !== 0) {
@@ -1138,7 +1291,10 @@ export class OrgProjectsComponent {
     if (directed !== 0) {
       return directed;
     }
-    // Tie-break: participant count desc, then project name asc.
+    // Tie-break: a roll-up shows no participants, so project name then company name; otherwise participant count desc, then project name.
+    if (rollUp) {
+      return a.name.localeCompare(b.name) || this.compareByField(a, b, 'company');
+    }
     const participantTie = b.participants.length - a.participants.length;
     return participantTie !== 0 ? participantTie : a.name.localeCompare(b.name);
   }
@@ -1159,6 +1315,8 @@ export class OrgProjectsComponent {
         return a.contributors.length - b.contributors.length;
       case 'participants':
         return a.participants.length - b.participants.length;
+      case 'company':
+        return (a.organization?.name ?? '').localeCompare(b.organization?.name ?? '');
       default:
         return 0;
     }
