@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -323,6 +324,16 @@ describe('RegistrationSetupService.getSetup', () => {
       const result = await service.getSetup(req, SLUG);
       expect(result.status === 'ready' && result.setup.questions.every((q) => q.key === null)).toBe(true);
     });
+  });
+});
+
+describe('the committed registration template', () => {
+  // Same guarantee the share kits get: an invalid file fails the PR here, not every native event in production.
+  it('is valid', () => {
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'content', 'events');
+    const loaded = loadRegistrationTemplate(dir);
+    expect(loaded).not.toBeNull();
+    expect(JSON.parse(readFileSync(join(dir, 'registration-template.json'), 'utf8'))).toEqual(loaded);
   });
 });
 

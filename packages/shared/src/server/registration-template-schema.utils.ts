@@ -6,7 +6,7 @@
 // modes and duplicate keys fail instead of being ignored; the flag is edited in LaunchDarkly, so a malformed entry is rejected whole.
 import { z } from 'zod';
 
-import { REGISTRATION_QUESTION_REUSE_MODES } from '../constants/event-registration.constants';
+import { CVENT_ID_PATTERN, REGISTRATION_QUESTION_REUSE_MODES } from '../constants/event-registration.constants';
 import { EventRegistrationConfigEntry, RegistrationTemplate, RegistrationTemplateValidationResult } from '../interfaces/event-registration.interface';
 
 const reuse = z.enum(REGISTRATION_QUESTION_REUSE_MODES);
@@ -63,10 +63,7 @@ export function validateRegistrationTemplate(raw: unknown): RegistrationTemplate
 const eventRegistrationConfigEntrySchema = z.object({
   enabled: z.boolean(),
   testersOnly: z.boolean().optional(),
-  cventEventId: z
-    .string()
-    .regex(/^[A-Za-z0-9-]{1,64}$/)
-    .optional(),
+  cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
   questions: z.record(z.string().trim().min(1), z.string().trim().min(1)).default({}),
 });
