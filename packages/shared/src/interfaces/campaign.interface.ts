@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Signal } from '@angular/core';
+import type { Observable } from 'rxjs';
+
 import type {
   ACCOUNT_MONITOR_CONFLICT_REASONS,
   CAMPAIGN_BIDDING_PLATFORMS,
@@ -1950,6 +1953,11 @@ export interface CampaignImplementationDraft {
    * Absent and empty agree: the campaign excludes nowhere.
    */
   googleExcludedGeoTargets?: string[];
+  /**
+   * Display labels for {@link googleExcludedGeoTargets}, by id — Google's name, recorded when a place
+   * was PICKED from the location search (#6554). Display only, as {@link googlePostalGeoLabels} is.
+   */
+  googleExcludedGeoLabels?: Record<string, string>;
   /**
    * The first Search ad's display paths and the second and third ads, as the operator left them.
    * Held and restored on the same rule as {@link googleAdSchedules}, so they are kept, not sent,
@@ -4974,9 +4982,16 @@ export interface GoogleAdsGeoTargetSearchResult {
   truncated: boolean;
 }
 
+/** One excluded-location chip (#6554): the entry the request carries, and the text the chip shows. */
+export interface GoogleGeoChipView {
+  id: string;
+  label: string;
+}
+
 /**
- * One row of the Implement tab's location picker: a suggestion plus `disabled`, set when its id is
- * already a postal-code target, so the row is listed but cannot be picked twice.
+ * One row of a Google location picker on the Implement tab: a suggestion plus `disabled`, set when
+ * the row cannot be picked again — in the targeted-locations picker because its id is already a
+ * postal-code target, in the excluded-locations picker because it is already excluded.
  */
 export interface GoogleAdsGeoTargetOption extends GoogleAdsGeoTargetSuggestion {
   disabled: boolean;
@@ -4992,6 +5007,18 @@ export interface GoogleAdsGeoTargetSearchState {
   truncated: boolean;
   failed: boolean;
   pending: boolean;
+}
+
+/** Inputs for `createGoogleGeoSearchState`, the debounced search both Google location pickers share (#6554). */
+export interface GoogleGeoSearchOptions {
+  /** The picker's latest query text, already trimmed and cut to upstream's length. */
+  query: Signal<string>;
+  /** The active project; blank means no search. */
+  projectSlug: Signal<string>;
+  /** Whether the picker is offered at all. */
+  available: Signal<boolean>;
+  /** Runs one search for the project and query. */
+  search: (projectSlug: string, query: string) => Observable<GoogleAdsGeoTargetSearchResult>;
 }
 
 /**
