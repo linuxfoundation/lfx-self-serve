@@ -1369,7 +1369,7 @@
                     #googleUserListCombobox
                     label="Pick a user list"
                     placeholder="Search this account's user lists"
-                    [emptyText]="googleUserListTypeInEffect() === userListTypeFilterAll ? 'No user list matches' : userListPickerNoMatchOfType"
+                    [emptyText]="googleUserListPickerEmptyText()"
                     size="small"
                     (valueChange)="onGoogleUserListPicked($event)"
                     data-testid="implementation-google-user-list-picker">

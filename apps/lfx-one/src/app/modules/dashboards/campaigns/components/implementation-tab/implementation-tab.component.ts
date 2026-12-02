@@ -5523,9 +5523,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleUserListPickerOptions: Signal<GoogleUserListPickerOption[]> = computed(() =>
     googleUnpickedUserLists(this.googleUserListPicker().lists, this.googleAudienceSegments())
   );
-  /** The type filter's rows for the loaded lists (#6558); empty, and the filter hidden, while they hold one kind. */
+  /**
+   * The type filter's rows for the lists still to pick (#6558); empty, and the filter hidden, while they
+   * hold one kind. Built from the unpicked lists, not every loaded one, so a type whose lists are all
+   * picked is not offered only to narrow the picker to nothing.
+   */
   protected readonly googleUserListTypeOptions: Signal<GoogleUserListTypeFilterOption[]> = computed(() =>
-    googleUserListTypeFilterOptions(this.googleUserListPicker().lists)
+    googleUserListTypeFilterOptions(this.googleUserListPickerOptions())
   );
   /** The type filter value that applies: the chosen one while still offered, else all, so a stale choice never empties the picker. */
   protected readonly googleUserListTypeInEffect: Signal<GoogleUserListTypeFilter> = computed(() =>
@@ -5534,6 +5538,10 @@ export class ImplementationTabComponent implements OnInit {
   /** The unpicked lists of the filter's type: the rows the combobox shows. */
   protected readonly googleUserListOptionsOfType: Signal<GoogleUserListPickerOption[]> = computed(() =>
     googleUserListsOfType(this.googleUserListPickerOptions(), this.googleUserListTypeInEffect())
+  );
+  /** What the combobox says when its search matches nothing: naming the type while the filter narrows it. */
+  protected readonly googleUserListPickerEmptyText: Signal<string> = computed(() =>
+    this.googleUserListTypeInEffect() === GOOGLE_USER_LIST_TYPE_FILTER_ALL.value ? 'No user list matches' : GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE
   );
   /**
    * Every listed or added audience segment's name by resource name (#5493), so a chip shows the list's name
@@ -5561,8 +5569,6 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
-  protected readonly userListPickerNoMatchOfType = GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE;
-  protected readonly userListTypeFilterAll = GOOGLE_USER_LIST_TYPE_FILTER_ALL.value;
   protected readonly googleTakesCpcBid: Signal<boolean> = this.initGoogleTakesCpcBid();
   private readonly googleStrategyNeedsTarget: Signal<boolean> = this.initGoogleStrategyNeedsTarget();
   protected readonly googleTakesConversionActions: Signal<boolean> = this.initGoogleTakesConversionActions();
