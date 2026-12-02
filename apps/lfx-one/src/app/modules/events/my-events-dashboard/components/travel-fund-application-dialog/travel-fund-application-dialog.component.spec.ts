@@ -36,8 +36,12 @@ async function render() {
   return fixture;
 }
 
+function communityHost(fixture: Awaited<ReturnType<typeof render>>) {
+  return fixture.debugElement.query((el) => el.name === 'lfx-community-event-form');
+}
+
 function communityForm(fixture: Awaited<ReturnType<typeof render>>): CommunityEventFormComponent | undefined {
-  return fixture.debugElement.query((el) => el.componentInstance instanceof CommunityEventFormComponent)?.componentInstance;
+  return communityHost(fixture)?.componentInstance;
 }
 
 describe('TravelFundApplicationDialogComponent', () => {
@@ -61,7 +65,7 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(communityForm(fixture)?.form.getRawValue()).toMatchObject({ name: 'Example Meetup', city: 'Example City' });
   });
 
-  it('shows the community event section only for the community event', async () => {
+  it('hides the community event section for a regular event', async () => {
     const fixture = await render();
     const dialog = fixture.componentInstance;
     (dialog as unknown as { selectedEvent: { set(event: MyEvent): void } }).selectedEvent.set({ ...COMMUNITY_EVENT, isCommunityEvent: false });
@@ -70,6 +74,30 @@ describe('TravelFundApplicationDialogComponent', () => {
     dialog.onNextStep();
     fixture.detectChanges();
 
-    expect(communityForm(fixture)).toBeUndefined();
+    expect(communityHost(fixture)?.classes['hidden']).toBe(true);
+  });
+
+  it('keeps the community details in sync after switching events and back', async () => {
+    const fixture = await render();
+    const dialog = fixture.componentInstance;
+    const selected = (dialog as unknown as { selectedEvent: { set(event: MyEvent): void } }).selectedEvent;
+    selected.set(COMMUNITY_EVENT);
+    dialog.onNextStep();
+    dialog.onNextStep();
+    fixture.detectChanges();
+    const form = communityForm(fixture);
+    form?.form.patchValue({ name: 'Example Meetup' });
+
+    dialog.onPreviousStep();
+    dialog.onPreviousStep();
+    selected.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    selected.set(COMMUNITY_EVENT);
+    dialog.onNextStep();
+    dialog.onNextStep();
+    fixture.detectChanges();
+
+    expect(communityForm(fixture)).toBe(form);
+    expect(communityForm(fixture)?.form.getRawValue().name).toBe('Example Meetup');
+    expect(communityHost(fixture)?.classes['hidden']).toBeFalsy();
   });
 });

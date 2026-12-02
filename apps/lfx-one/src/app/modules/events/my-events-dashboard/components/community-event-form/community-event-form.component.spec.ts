@@ -51,6 +51,15 @@ describe('CommunityEventFormComponent', () => {
     expect(values.at(-1)).toEqual({ ...DETAILS, startDate: '2099-03-01', endDate: '2099-03-03' });
   });
 
+  it('treats whitespace-only text as missing', async () => {
+    const { component } = await render();
+
+    component.form.patchValue({ ...DETAILS, city: '   ', startDate: new Date(2099, 2, 1), endDate: new Date(2099, 2, 3) });
+
+    expect(component.form.get('city')?.hasError('required')).toBe(true);
+    expect(component.form.valid).toBe(false);
+  });
+
   it('rejects an end date before the start date', async () => {
     const { component } = await render();
 

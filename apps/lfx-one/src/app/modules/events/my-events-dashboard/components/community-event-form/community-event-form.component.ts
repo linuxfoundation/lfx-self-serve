@@ -25,6 +25,11 @@ function tomorrow(): Date {
   return date;
 }
 
+/** Whitespace-only text fails, as on the server. */
+function notBlank(control: AbstractControl): ValidationErrors | null {
+  return typeof control.value === 'string' && !control.value.trim() ? { required: true } : null;
+}
+
 /** End date must not be before the start date; mirrors openprofile's gtStartDate rule. */
 function endNotBeforeStart(group: AbstractControl): ValidationErrors | null {
   const start = group.get('startDate')?.value as Date | null;
@@ -46,12 +51,12 @@ export class CommunityEventFormComponent {
 
   public readonly form = this.fb.group(
     {
-      name: ['', Validators.required],
-      country: ['', Validators.required],
-      address: ['', Validators.required],
-      city: ['', Validators.required],
-      state: ['', Validators.required],
-      zip: ['', Validators.required],
+      name: ['', notBlank],
+      country: ['', notBlank],
+      address: ['', notBlank],
+      city: ['', notBlank],
+      state: ['', notBlank],
+      zip: ['', notBlank],
       startDate: this.fb.control<Date | null>(null, [Validators.required, startsAfterToday]),
       endDate: this.fb.control<Date | null>(null, Validators.required),
     },

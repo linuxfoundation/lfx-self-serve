@@ -31,12 +31,12 @@
       <!-- Kept mounted once reached so Previous Step doesn't wipe what the applicant entered -->
       @if (aboutMeReached()) {
         <div [class.hidden]="step() !== 'about-me'" data-testid="travel-fund-about-me-step">
-          @if (isCommunityEvent()) {
-            <lfx-community-event-form
-              class="mb-6 block"
-              (formValidityChange)="communityEventFormValid.set($event)"
-              (formChange)="communityEventData.set($event)" />
-          }
+          <!-- Always mounted with the step so its values and validity stay in sync with the dialog's copy -->
+          <lfx-community-event-form
+            class="mb-6 block"
+            [class.hidden]="!isCommunityEvent()"
+            (formValidityChange)="communityEventFormValid.set($event)"
+            (formChange)="communityEventData.set($event)" />
           <lfx-about-me-form (formValidityChange)="aboutMeFormValid.set($event)" (formChange)="aboutMeData.set($event)" />
         </div>
       }
