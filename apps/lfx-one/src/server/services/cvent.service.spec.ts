@@ -1,0 +1,391 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./logger.service', () => ({
+  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}));
+vi.mock('@lfx-one/shared/constants', async () => vi.importActual('../../../../../packages/shared/src/constants/event-registration.constants'));
+// The utils barrel pulls Angular into this node suite; single-flight only needs the filter-safety predicates.
+vi.mock('@lfx-one/shared/utils', async () => vi.importActual('@lfx-one/shared/utils/org-selector.utils'));
+
+import { logger } from './logger.service';
+import { CventService } from './cvent.service';
+import { TokenBucket } from '../utils/token-bucket';
+
+const EVENT_ID = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
+const SECRET = 'test-client-secret-value';
+const TOKEN = 'test-access-token-value';
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+const tokenResponse = () => json({ access_token: TOKEN, expires_in: 3600 });
+const empty = (status: number, headers: Record<string, string> = {}) => new Response(null, { status, headers });
+
+function setup() {
+  const sleeps: number[] = [];
+  let time = 1_000_000;
+  const sleep = async (ms: number) => {
+    sleeps.push(ms);
+    time += ms;
+  };
+  const now = () => time;
+  const advance = (ms: number) => {
+    time += ms;
+  };
+  const service = new CventService({ sleep, now, bucket: new TokenBucket({ ratePerSecond: 1000, now, sleep }) });
+  return { service, sleeps, advance };
+}
+
+describe('CventService', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.stubEnv('CVENT_CLIENT_ID', 'test-client-id');
+    vi.stubEnv('CVENT_CLIENT_SECRET', SECRET);
+    vi.stubEnv('CVENT_API_BASE_URL', 'https://cvent.example.test/api');
+    vi.stubEnv('CVENT_WRITE_CLIENT_ID', 'write-client-id-must-not-be-used');
+    vi.stubEnv('CVENT_WRITE_CLIENT_SECRET', 'write-client-secret-must-not-be-used');
+    vi.stubEnv('CVENT_TOKEN_URL', 'https://cvent.example.test/token');
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  const apiCalls = () => fetchMock.mock.calls.filter(([url]) => !String(url).endsWith('/token'));
+
+  it('reads registration types, including the default one, and sends only GET with a bearer token', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: '00000000-0000-0000-0000-000000000000', name: '', code: '', registrationPath: {}, openForRegistration: true },
+          { id: 't1', name: 'Attendee', code: 'Attendee', registrationPath: { id: 'p1' }, openForRegistration: true },
+          { id: 't2', name: 'Speaker', code: 'Speaker', registrationPath: {}, openForRegistration: false },
+        ],
+      })
+    );
+
+    const result = await service.getRegistrationTypes(undefined, EVENT_ID);
+
+    expect(result).toEqual({
+      status: 'ok',
+      data: [
+        { id: '00000000-0000-0000-0000-000000000000', name: '', code: '', pathId: null, openForRegistration: true },
+        { id: 't1', name: 'Attendee', code: 'Attendee', pathId: 'p1', openForRegistration: true },
+        { id: 't2', name: 'Speaker', code: 'Speaker', pathId: null, openForRegistration: false },
+      ],
+    });
+    const [url, init] = apiCalls()[0];
+    expect(String(url)).toBe(`https://cvent.example.test/api/events/${EVENT_ID}/registration-types?limit=100`);
+    expect(init.method).toBe('GET');
+    expect(init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('never issues a non-GET request to the Cvent API', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValue(json({ data: [] }));
+    await service.getRegistrationTypes(undefined, EVENT_ID);
+    await service.getAdmissionItems(undefined, EVENT_ID);
+    await service.getFeeItems(undefined, EVENT_ID);
+    await service.getQuestions(undefined, EVENT_ID);
+    expect(apiCalls().every(([, init]) => init.method === 'GET')).toBe(true);
+  });
+
+  it('uses only the read credentials, never the write pair', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ data: [] }));
+    await service.getRegistrationTypes(undefined, EVENT_ID);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers.Authorization).toBe(`Basic ${Buffer.from(`test-client-id:${SECRET}`).toString('base64')}`);
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('must-not-be-used');
+  });
+
+  it('reads admission items through the filtered collection, not the per-event path', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 'a1', name: 'Event Registration', createdBy: 'staff@example.test' }] }));
+    const result = await service.getAdmissionItems(undefined, EVENT_ID);
+    expect(result).toEqual({ status: 'ok', data: [{ id: 'a1', name: 'Event Registration' }] });
+    expect(String(apiCalls()[0][0])).toBe(`https://cvent.example.test/api/admission-items?filter=event.id%20eq%20'${EVENT_ID}'`);
+    expect(JSON.stringify(result)).not.toContain('staff@example.test');
+  });
+
+  it('reads the price from fee-items', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({ data: [{ id: 'f1', name: 'Fee', amount: 100, currency: 'USD', product: { id: 'a1', type: 'AdmissionItem' }, active: true, default: true }] })
+    );
+    expect(await service.getFeeItems(undefined, EVENT_ID)).toEqual({
+      status: 'ok',
+      data: [{ id: 'f1', name: 'Fee', amount: 100, currency: 'USD', productId: 'a1', active: true, isDefault: true }],
+    });
+    expect(String(apiCalls()[0][0])).toBe(`https://cvent.example.test/api/events/${EVENT_ID}/fee-items`);
+  });
+
+  it('treats a fee item without a readable amount as a bad response, never as free', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 'f1', name: 'Fee', product: { id: 'a1' } }] }));
+    expect(await service.getFeeItems(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'bad_response' });
+  });
+
+  it('reads the event', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({ id: EVENT_ID, title: 'Test Event', code: 'TEST1', status: 'Active', start: '2027-01-01', end: '2027-01-02', createdBy: 'staff@example.test' })
+    );
+    const result = await service.getEvent(undefined, EVENT_ID);
+    expect(result).toEqual({
+      status: 'ok',
+      data: { id: EVENT_ID, name: 'Test Event', code: 'TEST1', startDate: '2027-01-01', endDate: '2027-01-02', status: 'Active' },
+    });
+    expect(JSON.stringify(result)).not.toContain('staff@example.test');
+  });
+
+  it('reads questions with an optional code and choices, including a choice without an id', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: 'q1', text: 'Dietary Restrictions', code: 'Dietary Needs Information', type: 'SingleChoice' },
+          { id: 'q2', text: 'Zip Code', type: 'OpenEndedTextOneLine' },
+        ],
+      })
+    );
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: 'c1', text: 'Vegan', type: 'StandardChoice' },
+          { text: 'Other', type: 'OtherChoice' },
+        ],
+      })
+    );
+    fetchMock.mockResolvedValueOnce(json({ data: [] }));
+    expect(await service.getQuestions(undefined, EVENT_ID)).toEqual({
+      status: 'ok',
+      data: [
+        {
+          id: 'q1',
+          code: 'Dietary Needs Information',
+          text: 'Dietary Restrictions',
+          type: 'SingleChoice',
+          choices: [
+            { id: 'c1', text: 'Vegan' },
+            { id: null, text: 'Other' },
+          ],
+        },
+        { id: 'q2', code: null, text: 'Zip Code', type: 'OpenEndedTextOneLine', choices: [] },
+      ],
+    });
+    expect(String(apiCalls()[0][0])).toBe(`https://cvent.example.test/api/event-questions?filter=event.id%20eq%20'${EVENT_ID}'`);
+  });
+
+  it('treats a 404 on choices as a question without choices', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 'q1', text: 'Note', type: 'Text' }] }));
+    fetchMock.mockResolvedValueOnce(empty(404));
+    const result = await service.getQuestions(undefined, EVENT_ID);
+    expect(result).toEqual({ status: 'ok', data: [{ id: 'q1', code: null, text: 'Note', type: 'Text', choices: [] }] });
+  });
+
+  it('follows paging.nextToken', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 't1', name: 'A', code: 'A' }], paging: { nextToken: 'next-1' } }));
+    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 't2', name: 'B', code: 'B' }] }));
+    const result = await service.getRegistrationTypes(undefined, EVENT_ID);
+    expect(result.status === 'ok' && result.data.map((type) => type.id)).toEqual(['t1', 't2']);
+    expect(String(apiCalls()[1][0])).toContain('token=next-1');
+  });
+
+  it('defaults the API base and token URLs to the confirmed Cvent endpoints', async () => {
+    vi.stubEnv('CVENT_API_BASE_URL', '');
+    vi.stubEnv('CVENT_TOKEN_URL', '');
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ data: [] }));
+    await service.getRegistrationTypes(undefined, EVENT_ID);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://api-platform.cvent.com/ea/oauth2/token');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('https://api-platform.cvent.com/ea/events/');
+  });
+
+  describe('token', () => {
+    it('is cached until expiry, then renewed', async () => {
+      const { service, advance } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(json({ data: [] }));
+
+      await service.getRegistrationTypes(undefined, EVENT_ID, { refresh: true });
+      await service.getRegistrationTypes(undefined, EVENT_ID, { refresh: true });
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+
+      advance(3600 * 1000);
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      await service.getRegistrationTypes(undefined, EVENT_ID, { refresh: true });
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(2);
+    });
+
+    it('uses client credentials with Basic auth', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      await service.getRegistrationTypes(undefined, EVENT_ID);
+      const [, init] = fetchMock.mock.calls[0];
+      expect(init.method).toBe('POST');
+      expect(init.body).toBe('grant_type=client_credentials');
+      expect(init.headers.Authorization).toBe(`Basic ${Buffer.from(`test-client-id:${SECRET}`).toString('base64')}`);
+    });
+
+    it('shares one token request between concurrent reads', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockImplementation(async () => json({ data: [] }));
+      await Promise.all([service.getRegistrationTypes(undefined, EVENT_ID), service.getAdmissionItems(undefined, EVENT_ID)]);
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(1);
+    });
+  });
+
+  describe('errors', () => {
+    it.each([401, 403])('%i is logged once and returns unavailable without retrying', async (status) => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(empty(status));
+
+      const first = await service.getRegistrationTypes(undefined, EVENT_ID);
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      const second = await service.getAdmissionItems(undefined, EVENT_ID);
+
+      expect(first).toEqual({ status: 'unavailable', reason: 'unauthorized' });
+      expect(second).toEqual({ status: 'unavailable', reason: 'unauthorized' });
+      expect(apiCalls()).toHaveLength(2);
+      expect(vi.mocked(logger.warning)).toHaveBeenCalledTimes(1);
+    });
+
+    it('429 backs off using Retry-After, then succeeds', async () => {
+      const { service, sleeps } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(empty(429, { 'retry-after': '2' }));
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'ok', data: [] });
+      expect(sleeps).toContain(2000);
+    });
+
+    it('429 reports rate_limited once retries are exhausted', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(empty(429));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'rate_limited' });
+      expect(apiCalls()).toHaveLength(4);
+    });
+
+    it('5xx retries 3 times then returns unavailable', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(empty(503));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'server_error' });
+      expect(apiCalls()).toHaveLength(4);
+    });
+
+    it('5xx that clears within the retries succeeds', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(empty(500));
+      fetchMock.mockResolvedValueOnce(empty(502));
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'ok', data: [] });
+    });
+
+    it('a network failure retries then returns unavailable', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'network' });
+    });
+
+    it('returns unavailable when the token request is rejected', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(empty(401));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'unauthorized' });
+      expect(apiCalls()).toHaveLength(0);
+    });
+
+    it('returns not_configured without calling Cvent when env is missing', async () => {
+      vi.stubEnv('CVENT_CLIENT_SECRET', '');
+      const { service } = setup();
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'not_configured' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects an event id that is not a plain id before building a URL', async () => {
+      const { service } = setup();
+      expect(await service.getRegistrationTypes(undefined, '../admin?x=1')).toEqual({ status: 'unavailable', reason: 'not_found' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('cache', () => {
+    it('serves a repeat read from the 10-minute cache and refreshes on demand', async () => {
+      const { service, advance } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(json({ data: [] }));
+
+      await service.getRegistrationTypes(undefined, EVENT_ID);
+      await service.getRegistrationTypes(undefined, EVENT_ID);
+      expect(apiCalls()).toHaveLength(1);
+
+      await service.getRegistrationTypes(undefined, EVENT_ID, { refresh: true });
+      expect(apiCalls()).toHaveLength(2);
+
+      advance(10 * 60 * 1000 + 1);
+      await service.getRegistrationTypes(undefined, EVENT_ID);
+      expect(apiCalls()).toHaveLength(3);
+    });
+
+    it('shares one cache entry between an id in upper and lower case', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(json({ data: [] }));
+      await service.getRegistrationTypes(undefined, EVENT_ID);
+      await service.getRegistrationTypes(undefined, EVENT_ID.toUpperCase());
+      expect(apiCalls()).toHaveLength(1);
+    });
+
+    it('does not cache a failed read', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(empty(404));
+      await service.getRegistrationTypes(undefined, EVENT_ID);
+      fetchMock.mockResolvedValue(json({ data: [] }));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'ok', data: [] });
+    });
+  });
+
+  it('never logs the token, the client secret or the Authorization header', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValue(empty(500));
+    await service.getRegistrationTypes(undefined, EVENT_ID);
+    fetchMock.mockResolvedValueOnce(empty(401));
+    service.clearCache();
+
+    const logged = JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn as () => unknown).mock.calls));
+    expect(logged).not.toContain(SECRET);
+    expect(logged).not.toContain(TOKEN);
+    expect(logged.toLowerCase()).not.toContain('authorization');
+    expect(logged.toLowerCase()).not.toContain('bearer');
+  });
+});

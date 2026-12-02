@@ -1,0 +1,547 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  CVENT_DEFAULT_API_BASE_URL,
+  CVENT_DEFAULT_TOKEN_URL,
+  CVENT_MAX_PAGES,
+  CVENT_MAX_REQUESTS_PER_SECOND,
+  CVENT_MAX_RETRY_DELAY_MS,
+  CVENT_RATE_LIMIT_MAX_RETRIES,
+  CVENT_READ_CACHE_TTL_MS,
+  CVENT_REQUEST_TIMEOUT_MS,
+  CVENT_SERVER_ERROR_MAX_RETRIES,
+} from '@lfx-one/shared/constants';
+import {
+  CventAdmissionItem,
+  CventEvent,
+  CventFeeItem,
+  CventQuestion,
+  CventQuestionChoice,
+  CventReadResult,
+  CventRegistrationType,
+  CventUnavailableReason,
+} from '@lfx-one/shared/interfaces';
+import { Request } from 'express';
+
+import { singleFlight } from '../utils/single-flight';
+import { TokenBucket } from '../utils/token-bucket';
+import { logger } from './logger.service';
+
+type RawRecord = Record<string, unknown>;
+
+interface CachedToken {
+  token: string;
+  expiresAt: number;
+}
+
+interface CachedRead {
+  expiresAt: number;
+  value: unknown;
+}
+
+export interface CventServiceDeps {
+  bucket?: TokenBucket;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+export interface CventReadOptions {
+  /** Skip the 10-minute cache and read from Cvent again. */
+  refresh?: boolean;
+}
+
+/** Cvent ids are UUIDs; anything else never reaches a URL path. */
+const CVENT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
+/** Renew the token this long before Cvent says it expires. */
+const TOKEN_EXPIRY_BUFFER_MS = 60_000;
+
+const RETRY_BASE_DELAY_MS = 250;
+
+const OPERATION = 'cvent_read';
+
+/**
+ * Read-only client for the Cvent REST API (epic #6524, #6527). There is deliberately no write method: this
+ * class only issues GET requests to Cvent, plus the OAuth2 client-credentials token request.
+ *
+ * Every read returns data or the reason it is unavailable and never throws, so callers cannot leak an
+ * upstream failure into a user-facing error. Logs carry only the operation, path template, status and reason:
+ * never tokens, the client secret, response bodies or attendee/contact details.
+ *
+ * Config comes from the environment and is resolved lazily, after `process.loadEnvFile` has run: `CVENT_CLIENT_ID` and
+ * `CVENT_CLIENT_SECRET` (the read-only pair; required), plus optional `CVENT_API_BASE_URL` and `CVENT_TOKEN_URL`, which
+ * default to the values confirmed by live reads (#6525). The write pair is deliberately not read here.
+ */
+export class CventService {
+  private cachedToken: CachedToken | null = null;
+  private readonly cache = new Map<string, CachedRead>();
+  private unauthorizedLogged = false;
+  private notConfiguredLogged = false;
+
+  private readonly bucket: TokenBucket;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly now: () => number;
+
+  public constructor(deps: CventServiceDeps = {}) {
+    this.now = deps.now ?? Date.now;
+    this.sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    this.bucket = deps.bucket ?? new TokenBucket({ ratePerSecond: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
+  }
+
+  private get clientId(): string {
+    return process.env['CVENT_CLIENT_ID'] || '';
+  }
+
+  private get clientSecret(): string {
+    return process.env['CVENT_CLIENT_SECRET'] || '';
+  }
+
+  private get apiBaseUrl(): string {
+    return (process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  }
+
+  private get tokenUrl(): string {
+    return process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL;
+  }
+
+  private get isConfigured(): boolean {
+    return Boolean(this.clientId && this.clientSecret);
+  }
+
+  /** GET /events/{id}: name, code, dates, status. Capacity and open-for-registration live on registration types, not the event. */
+  public getEvent(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventEvent>> {
+    return this.cached(req, 'event', eventId, options, async () => {
+      const raw = await this.getObject(req, `/events/${this.segment(eventId)}`);
+      return this.mapOrBad(raw, mapEvent);
+    });
+  }
+
+  /** GET /events/{id}/registration-types: id, name, code, path id, open for registration. Includes the all-zero default type; callers skip it. */
+  public getRegistrationTypes(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventRegistrationType[]>> {
+    return this.cached(req, 'registration-types', eventId, options, async () => {
+      const items = await this.getList(req, `/events/${this.segment(eventId)}/registration-types`, { limit: '100' });
+      return this.mapListOrBad(items, mapRegistrationType);
+    });
+  }
+
+  /** GET /admission-items?filter=event.id eq '{id}' (the per-event path answers 403): id, name. */
+  public getAdmissionItems(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventAdmissionItem[]>> {
+    return this.cached(req, 'admission-items', eventId, options, async () => {
+      const items = await this.getList(req, '/admission-items', { filter: `event.id eq '${this.segment(eventId)}'` });
+      return this.mapListOrBad(items, mapAdmissionItem);
+    });
+  }
+
+  /** GET /events/{id}/fee-items: the price (amount, currency) of each product, here the admission item. */
+  public getFeeItems(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventFeeItem[]>> {
+    return this.cached(req, 'fee-items', eventId, options, async () => {
+      const items = await this.getList(req, `/events/${this.segment(eventId)}/fee-items`);
+      return this.mapListOrBad(items, mapFeeItem);
+    });
+  }
+
+  /** GET /event-questions?filter=event.id eq '{id}', then GET /event-questions/{id}/choices for each: id, code (optional), text, type, choices. */
+  public getQuestions(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventQuestion[]>> {
+    return this.cached(req, 'questions', eventId, options, async () => {
+      const items = await this.getList(req, '/event-questions', { filter: `event.id eq '${this.segment(eventId)}'` });
+      if (items.status === 'unavailable') {
+        return items;
+      }
+
+      const questions: CventQuestion[] = [];
+      for (const item of items.data) {
+        const base = mapQuestion(item);
+        if (!base) {
+          return unavailable('bad_response');
+        }
+        const choices = await this.getList(req, `/event-questions/${this.segment(base.id)}/choices`);
+        if (choices.status === 'unavailable') {
+          // A question type without choices may answer 404; that is "no choices", not a failed read.
+          if (choices.reason === 'not_found') {
+            questions.push(base);
+            continue;
+          }
+          return choices;
+        }
+        const mapped: CventQuestionChoice[] = [];
+        for (const choice of choices.data) {
+          const parsed = mapChoice(choice);
+          if (!parsed) {
+            return unavailable('bad_response');
+          }
+          mapped.push(parsed);
+        }
+        questions.push({ ...base, choices: mapped });
+      }
+      return { status: 'ok', data: questions };
+    });
+  }
+
+  /** Drops cached reads (for tests and the on-demand refresh path). */
+  public clearCache(): void {
+    this.cache.clear();
+  }
+
+  // ---- internals ----
+
+  private segment(id: string): string {
+    if (!CVENT_ID_PATTERN.test(id)) {
+      throw new InvalidCventIdError();
+    }
+    return encodeURIComponent(id);
+  }
+
+  private async cached<T>(
+    req: Request | undefined,
+    kind: string,
+    eventId: string,
+    options: CventReadOptions,
+    load: () => Promise<CventReadResult<T>>
+  ): Promise<CventReadResult<T>> {
+    // Cvent ids come back in either letter case; one event must not get two cache entries.
+    const key = `${kind}:${eventId.toLowerCase()}`;
+    if (!options.refresh) {
+      const hit = this.cache.get(key);
+      if (hit && hit.expiresAt > this.now()) {
+        return { status: 'ok', data: hit.value as T };
+      }
+    }
+
+    try {
+      const result = await singleFlight(`cvent:${key}`, () => load());
+      if (result.status === 'ok') {
+        this.cache.set(key, { value: result.data, expiresAt: this.now() + CVENT_READ_CACHE_TTL_MS });
+      }
+      return result;
+    } catch (error) {
+      if (!(error instanceof InvalidCventIdError)) {
+        logger.warning(req, OPERATION, 'Unexpected Cvent read failure', { reason: 'network', error_type: error instanceof Error ? error.name : 'unknown' });
+        return unavailable('network');
+      }
+      return unavailable('not_found');
+    }
+  }
+
+  private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<RawRecord>> {
+    const result = await this.request(req, path);
+    if (result.status === 'unavailable') {
+      return result;
+    }
+    return isRecord(result.data) ? { status: 'ok', data: result.data } : unavailable('bad_response');
+  }
+
+  /** Reads every page of a list response (`data` array, `paging.nextToken`), bounded by CVENT_MAX_PAGES. */
+  private async getList(req: Request | undefined, path: string, query: Record<string, string> = {}): Promise<CventReadResult<RawRecord[]>> {
+    const items: RawRecord[] = [];
+    let token: string | undefined;
+
+    for (let page = 0; page < CVENT_MAX_PAGES; page++) {
+      // encodeURIComponent (%20 for spaces), the encoding the live runs used; URLSearchParams would send '+'.
+      const pairs = Object.entries(token ? { ...query, token } : query);
+      const suffix = pairs.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
+      const result = await this.request(req, suffix ? `${path}?${suffix}` : path);
+      if (result.status === 'unavailable') {
+        return result;
+      }
+
+      const body = result.data;
+      if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
+        return unavailable('bad_response');
+      }
+      items.push(...(body['data'] as RawRecord[]));
+
+      const paging = body['paging'];
+      const next = isRecord(paging) && typeof paging['nextToken'] === 'string' && paging['nextToken'] ? paging['nextToken'] : undefined;
+      if (!next) {
+        return { status: 'ok', data: items };
+      }
+      token = next;
+    }
+
+    logger.warning(req, OPERATION, 'Cvent list exceeded the page bound; reporting unavailable', { path: pathTemplate(path), pages: CVENT_MAX_PAGES });
+    return unavailable('bad_response');
+  }
+
+  /** One GET with throttling, token handling and the retry rules from #6527. */
+  private async request(req: Request | undefined, path: string): Promise<CventReadResult<unknown>> {
+    if (!this.isConfigured) {
+      if (!this.notConfiguredLogged) {
+        this.notConfiguredLogged = true;
+        logger.warning(req, OPERATION, 'Cvent credentials or URLs are not configured; reads are unavailable');
+      }
+      return unavailable('not_configured');
+    }
+
+    let rateLimitRetries = 0;
+    let serverErrorRetries = 0;
+
+    for (;;) {
+      const token = await this.getToken(req);
+      if (token.status === 'unavailable') {
+        return token;
+      }
+
+      await this.bucket.take();
+
+      let response: Response;
+      try {
+        response = await fetch(`${this.apiBaseUrl}${path}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token.data}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
+        });
+      } catch {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+          await this.sleep(retryDelay(serverErrorRetries++));
+          continue;
+        }
+        logger.warning(req, OPERATION, 'Cvent request failed after retries', { path: pathTemplate(path), reason: 'network' });
+        return unavailable('network');
+      }
+
+      if (response.ok) {
+        try {
+          return { status: 'ok', data: await response.json() };
+        } catch {
+          logger.warning(req, OPERATION, 'Cvent returned a body that is not JSON', { path: pathTemplate(path) });
+          return unavailable('bad_response');
+        }
+      }
+
+      const status = response.status;
+      await discard(response);
+
+      if (status === 401 || status === 403) {
+        // The token may have been revoked; drop it so the next read fetches a fresh one. Logged once per process.
+        this.cachedToken = null;
+        this.logUnauthorizedOnce(req, status, path);
+        return unavailable('unauthorized');
+      }
+      if (status === 404) {
+        return unavailable('not_found');
+      }
+      if (status === 429) {
+        if (rateLimitRetries < CVENT_RATE_LIMIT_MAX_RETRIES) {
+          await this.sleep(parseRetryAfter(response.headers.get('retry-after')) ?? retryDelay(rateLimitRetries));
+          rateLimitRetries++;
+          continue;
+        }
+        logger.warning(req, OPERATION, 'Cvent rate limit retries exhausted', { path: pathTemplate(path), status });
+        return unavailable('rate_limited');
+      }
+      if (status >= 500) {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+          await this.sleep(retryDelay(serverErrorRetries++));
+          continue;
+        }
+        logger.warning(req, OPERATION, 'Cvent server error retries exhausted', { path: pathTemplate(path), status });
+        return unavailable('server_error');
+      }
+
+      logger.warning(req, OPERATION, 'Cvent returned an unexpected status', { path: pathTemplate(path), status });
+      return unavailable('bad_response');
+    }
+  }
+
+  private logUnauthorizedOnce(req: Request | undefined, status: number, path: string): void {
+    if (this.unauthorizedLogged) {
+      return;
+    }
+    this.unauthorizedLogged = true;
+    logger.warning(req, OPERATION, 'Cvent rejected the credentials; reads are unavailable', { status, path: pathTemplate(path) });
+  }
+
+  /** OAuth2 client credentials, cached until shortly before expiry; concurrent callers share one token request. */
+  private async getToken(req: Request | undefined): Promise<CventReadResult<string>> {
+    if (this.cachedToken && this.cachedToken.expiresAt > this.now()) {
+      return { status: 'ok', data: this.cachedToken.token };
+    }
+    try {
+      return await singleFlight('cvent:token', () => this.fetchToken(req));
+    } catch {
+      return unavailable('network');
+    }
+  }
+
+  private async fetchToken(req: Request | undefined): Promise<CventReadResult<string>> {
+    const basic = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64');
+    let response: Response;
+    try {
+      response = await fetch(this.tokenUrl, {
+        method: 'POST',
+        headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
+        signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      logger.warning(req, 'cvent_token', 'Cvent token request failed', { reason: 'network' });
+      return unavailable('network');
+    }
+
+    if (!response.ok) {
+      const status = response.status;
+      await discard(response);
+      if (status === 401 || status === 403) {
+        this.logUnauthorizedOnce(req, status, '/token');
+        return unavailable('unauthorized');
+      }
+      logger.warning(req, 'cvent_token', 'Cvent token request returned an error status', { status });
+      return unavailable(status >= 500 ? 'server_error' : 'bad_response');
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      return unavailable('bad_response');
+    }
+    if (!isRecord(body) || typeof body['access_token'] !== 'string' || !body['access_token']) {
+      return unavailable('bad_response');
+    }
+
+    const expiresIn = typeof body['expires_in'] === 'number' && body['expires_in'] > 0 ? body['expires_in'] : 300;
+    const lifetimeMs = Math.max(0, expiresIn * 1000 - TOKEN_EXPIRY_BUFFER_MS);
+    this.cachedToken = { token: body['access_token'], expiresAt: this.now() + lifetimeMs };
+    return { status: 'ok', data: body['access_token'] };
+  }
+
+  private mapOrBad<T>(raw: CventReadResult<RawRecord>, map: (value: RawRecord) => T | null): CventReadResult<T> {
+    if (raw.status === 'unavailable') {
+      return raw;
+    }
+    const mapped = map(raw.data);
+    return mapped ? { status: 'ok', data: mapped } : unavailable('bad_response');
+  }
+
+  private mapListOrBad<T>(raw: CventReadResult<RawRecord[]>, map: (value: RawRecord) => T | null): CventReadResult<T[]> {
+    if (raw.status === 'unavailable') {
+      return raw;
+    }
+    const mapped: T[] = [];
+    for (const item of raw.data) {
+      const value = map(item);
+      if (!value) {
+        return unavailable('bad_response');
+      }
+      mapped.push(value);
+    }
+    return { status: 'ok', data: mapped };
+  }
+}
+
+class InvalidCventIdError extends Error {}
+
+function unavailable(reason: CventUnavailableReason): { status: 'unavailable'; reason: CventUnavailableReason } {
+  return { status: 'unavailable', reason };
+}
+
+function isRecord(value: unknown): value is RawRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Path without ids or query values, for logs. */
+function pathTemplate(path: string): string {
+  return path.split('?')[0].replace(/\/[A-Za-z0-9-]{8,}(?=\/|$)/g, '/{id}');
+}
+
+function retryDelay(attempt: number): number {
+  return Math.min(CVENT_MAX_RETRY_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** attempt);
+}
+
+/** `Retry-After` as seconds, capped to the retry budget. HTTP-date values are ignored in favour of the backoff. */
+function parseRetryAfter(value: string | null): number | null {
+  if (!value) {
+    return null;
+  }
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return null;
+  }
+  return Math.min(CVENT_MAX_RETRY_DELAY_MS, Math.ceil(seconds * 1000));
+}
+
+/** Drains an error response without reading or logging it. */
+async function discard(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Nothing to release.
+  }
+}
+
+// ---- Response mapping ----
+// Field names follow the live responses recorded in #6525. A mapper that cannot find a required field returns null, which
+// surfaces as `bad_response` rather than a guess. Staff fields such as `createdBy` are never read.
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function mapEvent(raw: RawRecord): CventEvent | null {
+  const id = str(raw['id']);
+  const name = str(raw['title']);
+  if (!id || !name) {
+    return null;
+  }
+  return { id, name, code: str(raw['code']), startDate: str(raw['start']), endDate: str(raw['end']), status: str(raw['status']) };
+}
+
+/** The default type has an empty code and name, so only `id` is required; callers skip the all-zero id. */
+function mapRegistrationType(raw: RawRecord): CventRegistrationType | null {
+  const id = str(raw['id']);
+  if (!id) {
+    return null;
+  }
+  const path = raw['registrationPath'];
+  return {
+    id,
+    name: typeof raw['name'] === 'string' ? raw['name'] : '',
+    code: typeof raw['code'] === 'string' ? raw['code'] : '',
+    pathId: isRecord(path) ? str(path['id']) : null,
+    openForRegistration: raw['openForRegistration'] === true,
+  };
+}
+
+function mapAdmissionItem(raw: RawRecord): CventAdmissionItem | null {
+  const id = str(raw['id']);
+  const name = str(raw['name']);
+  return id && name ? { id, name } : null;
+}
+
+/** An amount that is not a non-negative number is a bad response: a price must never default to free. */
+function mapFeeItem(raw: RawRecord): CventFeeItem | null {
+  const id = str(raw['id']);
+  const name = str(raw['name']);
+  const amount = raw['amount'];
+  const product = raw['product'];
+  const productId = isRecord(product) ? str(product['id']) : null;
+  if (!id || !name || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || !productId) {
+    return null;
+  }
+  return {
+    id,
+    name,
+    amount,
+    currency: str(raw['currency']) ?? 'USD',
+    productId,
+    active: raw['active'] !== false,
+    isDefault: raw['default'] === true,
+  };
+}
+
+function mapQuestion(raw: RawRecord): CventQuestion | null {
+  const id = str(raw['id']);
+  const text = str(raw['text']);
+  const type = str(raw['type']);
+  if (!id || !text || !type) {
+    return null;
+  }
+  return { id, code: str(raw['code']), text, type, choices: [] };
+}
+
+/** The "Other" choice has no id. */
+function mapChoice(raw: RawRecord): CventQuestionChoice | null {
+  const text = str(raw['text']);
+  return text ? { id: str(raw['id']), text } : null;
+}
