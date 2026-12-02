@@ -752,7 +752,7 @@ function getLinkedInStrategySystemPrompt(programType?: CampaignProgramType): str
  * button rather than an `<a href>`. Under the shared anchor-only rule the model was told to return
  * null for exactly those pages, and the brief lost its primary call to action.
  */
-const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url and sponsorship_url: copy the URL exactly as it appears in
+const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url, sponsorship_url, speakers_url, attend_url and pricing_url: copy the URL exactly as it appears in
 an href attribute in the HTML above. Never construct, complete, guess or "correct" a URL, and never
 derive one from the site's URL pattern. If the page does not link to it, use null.
 For registration_url: give the page's primary registration or enrollment destination, copied exactly
@@ -775,7 +775,10 @@ const EVENT_EXTRACTION_PROMPT = `Extract structured event details from this HTML
   "agenda_url": "URL of the agenda/schedule/program page",
   "cfp_url": "URL of the call-for-proposals or speaker-submission page",
   "venue_url": "URL of the venue/travel/hotel page",
-  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page"
+  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page",
+  "speakers_url": "URL of the speakers or keynotes page",
+  "attend_url": "URL of the why-attend or attendee-information page",
+  "pricing_url": "URL of the registration fees or pricing page"
 }
 
 ${LINK_EXTRACTION_RULE}
@@ -2100,8 +2103,11 @@ export class CampaignProxyService {
     // regenerated them would discard the operator's edits the same way.
     if (!isEmailLike && !isRefinement && selectedPlatforms.includes('google-ads')) {
       // Deterministic and free — no model call, so no try/catch and no status line of its own.
-      // An empty result is the honest answer for a page that carries none of the four links.
-      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType);
+      // An empty result is the honest answer for a page that carries none of these links.
+      // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
+      // registration page.
+      const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
+      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl);
       if (sitelinks.length > 0) {
         yield { type: 'sitelinks', data: sitelinks };
       }
@@ -3079,12 +3085,32 @@ const SITELINK_SOURCES_EVENTS: readonly { key: string; text: string }[] = [
   { key: 'cfp_url', text: 'Submit a Talk' },
   { key: 'venue_url', text: 'Venue & Travel' },
   { key: 'sponsorship_url', text: 'Become a Sponsor' },
+  // Three more pages an event site usually links (#6512), so a page can give the six sitelinks
+  // Google wants for a good ad strength rather than four. Each is verified against the page like
+  // the rest, so one the page does not link is simply left out.
+  { key: 'speakers_url', text: 'Featured Speakers' },
+  { key: 'attend_url', text: 'Why Attend' },
+  { key: 'pricing_url', text: 'Registration Fees' },
 ];
 
 const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
   { key: 'agenda_url', text: 'Course Outline' },
   { key: 'venue_url', text: 'Training Details' },
 ];
+
+/**
+ * One page's key for comparing two sitelink destinations (#6512): the URL without its fragment or a
+ * trailing slash, host lowercased. `''` for anything that does not parse.
+ */
+function sitelinkDestinationKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Build sitelinks from the scraped page's own verified links.
@@ -3109,7 +3135,7 @@ const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
  * is behind a link this code has not read. An operator who wants them has the editor.
  *
  * Over-cap entries are dropped silently, matching the Implementation tab's own editor: it refuses
- * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Four candidates against a cap
+ * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Seven candidates against a cap
  * of twenty means the slice is inert today; it is here so the cap is enforced by the code that
  * produces the list rather than by the table's current length.
  *
@@ -3122,12 +3148,16 @@ function buildSitelinksFromPage(
   eventDetails: Record<string, unknown> | null,
   pageLinks: Map<string, string>,
   pageBaseUrl: string,
-  programType?: CampaignProgramType
+  programType?: CampaignProgramType,
+  registrationUrl = ''
 ): CampaignSitelink[] {
   if (!eventDetails) return [];
   const sources = programType === 'education' ? SITELINK_SOURCES_EDUCATION : SITELINK_SOURCES_EVENTS;
   const sitelinks: CampaignSitelink[] = [];
   const seen = new Set<string>();
+  // The ad's own destination, which is why `registration_url` is not a source: a key that resolves to
+  // the same page, as `pricing_url` often does, is dropped too (#6512).
+  const registration = sitelinkDestinationKey(registrationUrl);
   for (const source of sources) {
     const finalUrl = verifyPageLink(eventDetails[source.key], pageLinks, pageBaseUrl);
     if (!finalUrl) continue;
@@ -3152,6 +3182,7 @@ function buildSitelinksFromPage(
     // than upstream: two rows they must read twice to tell apart, one of them mislabelled.
     if (seen.has(finalUrl)) continue;
     seen.add(finalUrl);
+    if (registration !== '' && sitelinkDestinationKey(finalUrl) === registration) continue;
     // The same byte cap the other four places enforce, applied here because this is the one path
     // into the editor that bypasses the editor. `addGoogleSitelink` refuses an over-long URL the
     // operator types, the controller refuses the create, and the brief-restore path drops a stored
