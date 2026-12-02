@@ -7,17 +7,17 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router } from '@angular/router';
 import { ACCOUNT_IDENTITIES_PATH, ACCOUNT_WORK_HISTORY_COPY } from '@lfx-one/shared/constants';
-import { CdpProjectAffiliation, CdpProjectAffiliationEntry } from '@lfx-one/shared/interfaces';
+import { AffiliationTimelineResult, CdpProjectAffiliation, CdpProjectAffiliationEntry } from '@lfx-one/shared/interfaces';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { MessageService } from 'primeng/api';
-import { DialogService } from 'primeng/dynamicdialog';
+import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AffiliationTimelineDialogComponent } from '../../../profile/components/affiliation-timeline-dialog/affiliation-timeline-dialog.component';
 import { AccountProjectInvolvementComponent } from './account-project-involvement.component';
+import { AccountAffiliationDialogComponent } from './affiliation-dialog/account-affiliation-dialog.component';
 import { AccountVerifyRoleDialogComponent } from './verify-role-dialog/account-verify-role-dialog.component';
 
 const entry = (overrides: Partial<CdpProjectAffiliationEntry> = {}): CdpProjectAffiliationEntry => ({
@@ -62,6 +62,7 @@ describe('AccountProjectInvolvementComponent', () => {
     const closed = new Subject<unknown>();
     const open = vi.fn(() => ({ closed, close: vi.fn() }));
     const navigateByUrl = vi.fn(() => Promise.resolve(true));
+    const patchProjectAffiliation = vi.fn(() => of({ success: true }));
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
@@ -74,6 +75,7 @@ describe('AccountProjectInvolvementComponent', () => {
             getCdpProjectAffiliations: () => of(affiliations),
             getWorkExperiences: () => of([]),
             getIdentities: () => of([]),
+            patchProjectAffiliation,
           },
         },
         { provide: ProjectService, useValue: { getProjectSlugs: () => of(null) } },
@@ -82,7 +84,7 @@ describe('AccountProjectInvolvementComponent', () => {
         { provide: UiModalService, useValue: { open } },
       ],
     });
-    return { open, closed, navigateByUrl };
+    return { open, closed, navigateByUrl, patchProjectAffiliation };
   }
 
   async function render() {
@@ -142,18 +144,96 @@ describe('AccountProjectInvolvementComponent', () => {
     (fixture.nativeElement as HTMLElement).remove();
   });
 
-  it('opens Edit Affiliation in today’s affiliation dialog', async () => {
-    setup();
+  it('edits an affiliation in its own dialog and keeps the project role on save', async () => {
+    const { open, closed, patchProjectAffiliation } = setup();
     const { fixture, query } = await render();
     document.body.appendChild(fixture.nativeElement);
-    const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue({ onClose: of(null) } as never);
 
-    query('account-project-menu-zeta')?.querySelector('button')?.click();
+    query('account-project-menu-kube')?.querySelector('button')?.click();
     fixture.detectChanges();
-    (document.querySelector('[data-testid="account-project-edit-zeta"]') as HTMLElement).click();
+    (document.querySelector('[data-testid="account-project-edit-kube"]') as HTMLElement).click();
 
-    expect(open).toHaveBeenCalledWith(AffiliationTimelineDialogComponent, expect.objectContaining({ header: 'Edit project affiliation(s)' }));
+    const [component, , options] = open.mock.calls[0] as unknown as [
+      unknown,
+      unknown,
+      { providers: (ref: unknown) => { provide: unknown; useValue: unknown }[] },
+    ];
+    expect(component).toBe(AccountAffiliationDialogComponent);
+    const config = options.providers({}).find((provider) => provider.provide === DynamicDialogConfig)?.useValue as DynamicDialogConfig;
+    expect(config.data.projects[0].projectName).toBe('Kubernetes');
+
+    // The dialog closes with Contributor on every period; the card keeps the maintainer role and its Source.
+    const saved: AffiliationTimelineResult = {
+      projects: [
+        {
+          projectName: 'Kubernetes',
+          segments: [
+            {
+              id: 'period-1',
+              role: 'Contributor',
+              roleSource: 'user-confirmed',
+              organization: 'Acme Motors',
+              startDate: 'Jan 2022',
+              sourceLabel: 'Confirmed by user',
+              sourceType: 'user-confirmed',
+              needsConfirmation: false,
+            },
+          ],
+        },
+      ],
+    };
+    closed.next(saved);
+    fixture.detectChanges();
+
+    expect(query('account-project-role-menu-kube')?.textContent).toContain('Maintainer');
+    expect(query('account-project-source-kube')?.getAttribute('href')).toBe('https://github.example/kube/OWNERS');
+    expect(query('account-project-segment-period-1')?.textContent).toContain('Jan 2022 – Present');
+    expect(patchProjectAffiliation).toHaveBeenCalledWith('kube', expect.objectContaining({ projectSlug: 'kube' }));
     (fixture.nativeElement as HTMLElement).remove();
+  });
+
+  it('gives a project with no affiliation the role CDP reports once one is added', async () => {
+    const { open, closed } = setup([project('alpha', 'Alpha', 'Maintainer', { affiliations: [] })]);
+    const { fixture, query } = await render();
+
+    query('account-project-add-affiliation-alpha')?.querySelector('button')?.click();
+    expect(open).toHaveBeenCalledWith(AccountAffiliationDialogComponent, expect.anything(), expect.anything());
+    closed.next({
+      projects: [
+        {
+          projectName: 'Alpha',
+          segments: [
+            {
+              id: 'period-2',
+              role: 'Contributor',
+              roleSource: 'user-confirmed',
+              organization: 'Acme Motors',
+              startDate: 'Jan 2022',
+              sourceLabel: 'Confirmed by user',
+              sourceType: 'user-confirmed',
+              needsConfirmation: false,
+            },
+          ],
+        },
+      ],
+    } satisfies AffiliationTimelineResult);
+    fixture.detectChanges();
+
+    // Saving confirms the role, so it shows as a maintainer role rather than one to confirm.
+    expect(query('account-project-confirm-role-alpha')).toBeNull();
+    expect(query('account-project-role-menu-alpha')?.textContent).toContain('Maintainer');
+  });
+
+  it('does nothing when the affiliation dialog is cancelled', async () => {
+    const { closed, patchProjectAffiliation } = setup();
+    const { fixture, query } = await render();
+
+    query('account-project-add-affiliation-alpha')?.querySelector('button')?.click();
+    closed.next(undefined);
+    fixture.detectChanges();
+
+    expect(patchProjectAffiliation).not.toHaveBeenCalled();
+    expect(query('account-project-add-affiliation-alpha')).not.toBeNull();
   });
 
   it('confirms a detected role in its own dialog and shows the answer', async () => {

@@ -1,0 +1,194 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. The project name is a 12px subtitle. -->
+<lfx-ui-modal
+  class="[&_[data-testid=ui-modal-subtitle]]:text-[12px] [&_[data-testid=ui-modal-subtitle]]:leading-[16px] [&_[data-testid=ui-modal-subtitle]]:text-ui-neutral-500"
+  [heading]="copy.affiliationTitle"
+  [subtitle]="project().projectName"
+  [width]="720"
+  closable
+  data-testid="account-affiliation-dialog">
+  @if (hasUnverifiedWorkExperienceOnly()) {
+    <p class="m-0 flex-none text-[14px] leading-[20px] text-ui-neutral-600" data-testid="account-affiliation-pending">{{ copy.affiliationPending }}</p>
+  } @else if (hasNoWorkExperience()) {
+    <p class="m-0 flex-none text-[14px] leading-[20px] text-ui-neutral-600" data-testid="account-affiliation-no-work">{{ copy.affiliationNoWork }}</p>
+  } @else {
+    <!-- The description and warning stay put; only the company list scrolls. -->
+    <p class="m-0 flex-none text-[14px] leading-[20px] text-ui-neutral-600">{{ copy.affiliationIntro }}</p>
+    @if (hasOverlap()) {
+      <lfx-ui-note class="flex-none" variant="warning" size="small" fill announce data-testid="account-affiliation-overlap">{{
+        copy.affiliationOverlap
+      }}</lfx-ui-note>
+    }
+
+    <!-- cdkScrollable lets the open selects follow the list's scrolling; the padding keeps the cards' rings in view. -->
+    <div class="-mx-[4px] flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto px-[4px] py-[2px]" cdkScrollable data-testid="account-affiliation-list">
+      @for (org of companyOrgs(); track org.organization) {
+        <div class="flex-none overflow-hidden rounded-ui-md bg-ui-background-100 edge" [attr.data-testid]="'account-affiliation-org-' + org.organization">
+          <!-- The whole row turns the company on or off; the switch is its keyboard control. -->
+          <div
+            class="flex cursor-pointer flex-row items-center gap-[10px] px-[16px] py-[12px] transition-colors duration-ui-fast ease-ui-standard hover:bg-ui-neutral-50 motion-reduce:transition-none"
+            (click)="toggleOrganization(org.organization)"
+            [attr.data-testid]="'account-affiliation-org-header-' + org.organization">
+            <lfx-ui-toggle
+              [checked]="org.enabled"
+              [ariaLabel]="copy.affiliateWith + ' ' + org.organization"
+              (checkedChange)="toggleOrganization(org.organization)"
+              (click)="$event.stopPropagation()"
+              [attr.data-testid]="'account-affiliation-org-toggle-' + org.organization" />
+            <span class="grid size-[18px] flex-none place-items-center overflow-hidden rounded-[4px] bg-ui-background-100 shadow-small" aria-hidden="true">
+              @if (org.organizationLogo) {
+                <img [src]="org.organizationLogo" alt="" loading="lazy" class="size-full object-contain" />
+              } @else {
+                <i class="fa-light fa-building text-[9px] text-ui-neutral-400"></i>
+              }
+            </span>
+            <span class="min-w-0 text-[14px] font-medium leading-[20px] text-ui-neutral-800 [overflow-wrap:anywhere]">{{ org.organization }}</span>
+            @if (org.rangeLabel; as range) {
+              <span class="text-[12px] leading-[16px] text-ui-neutral-500">({{ range }})</span>
+            }
+          </div>
+
+          @if (org.enabled) {
+            <div
+              class="flex flex-col gap-[8px] px-[16px] py-[12px] shadow-[inset_0_1px_0] shadow-ui-neutral-100"
+              [attr.data-testid]="'account-affiliation-periods-' + org.organization">
+              <span class="px-[8px] text-[12px] font-semibold leading-[16px] text-ui-neutral-600">{{ copy.affiliationPeriods }}</span>
+
+              @for (period of org.periods; track period.id; let n = $index) {
+                @let years = availableYearsMap().get(period.id) ?? yearOptions;
+                @let label = org.organization + ' period ' + (n + 1);
+                <!-- Rows wrap on narrow screens, where the dash between Start and End is hidden. -->
+                <div
+                  class="flex flex-row flex-wrap items-center gap-[8px] rounded-ui-sm px-[8px] py-[4px]"
+                  [class.bg-ui-warning-50]="overlappingPeriodIds().has(period.id)"
+                  [attr.data-testid]="'account-affiliation-period-' + period.id">
+                  <span class="flex flex-row items-center gap-[8px]">
+                    <span class="whitespace-nowrap text-[12px] font-medium leading-[16px] text-ui-neutral-500">{{ copy.periodStart }}</span>
+                    <lfx-ui-select
+                      class="w-[96px]"
+                      size="small"
+                      [ariaLabel]="'Start month, ' + label"
+                      [placeholder]="copy.monthPlaceholder"
+                      [value]="period.startMonth || null"
+                      (valueChange)="updatePeriodField(org.organization, period.id, 'startMonth', $event ?? '')"
+                      [attr.data-testid]="'account-affiliation-start-month-' + period.id">
+                      @for (month of monthOptions; track month.value) {
+                        <lfx-ui-option [value]="month.value" [label]="month.label" />
+                      }
+                    </lfx-ui-select>
+                    <lfx-ui-select
+                      class="w-[92px]"
+                      size="small"
+                      [ariaLabel]="'Start year, ' + label"
+                      [placeholder]="copy.yearPlaceholder"
+                      [value]="period.startYear || null"
+                      (valueChange)="updatePeriodField(org.organization, period.id, 'startYear', $event ?? '')"
+                      [attr.data-testid]="'account-affiliation-start-year-' + period.id">
+                      @for (year of years; track year.value) {
+                        <lfx-ui-option [value]="year.value" [label]="year.label" />
+                      }
+                    </lfx-ui-select>
+                  </span>
+                  <span class="text-[12px] text-ui-neutral-400 max-[640px]:hidden" aria-hidden="true">–</span>
+                  @if (period.isPresent) {
+                    <span class="whitespace-nowrap text-[12px] font-medium leading-[16px] text-ui-neutral-500">{{ copy.periodEndPresent }}</span>
+                  } @else {
+                    <span class="flex flex-row items-center gap-[8px]">
+                      <span class="whitespace-nowrap text-[12px] font-medium leading-[16px] text-ui-neutral-500">{{ copy.periodEnd }}</span>
+                      <lfx-ui-select
+                        class="w-[96px]"
+                        size="small"
+                        [ariaLabel]="'End month, ' + label"
+                        [placeholder]="copy.monthPlaceholder"
+                        [value]="period.endMonth || null"
+                        (valueChange)="updatePeriodField(org.organization, period.id, 'endMonth', $event ?? '')"
+                        [attr.data-testid]="'account-affiliation-end-month-' + period.id">
+                        @for (month of monthOptions; track month.value) {
+                          <lfx-ui-option [value]="month.value" [label]="month.label" />
+                        }
+                      </lfx-ui-select>
+                      <lfx-ui-select
+                        class="w-[92px]"
+                        size="small"
+                        [ariaLabel]="'End year, ' + label"
+                        [placeholder]="copy.yearPlaceholder"
+                        [value]="period.endYear || null"
+                        (valueChange)="updatePeriodField(org.organization, period.id, 'endYear', $event ?? '')"
+                        [attr.data-testid]="'account-affiliation-end-year-' + period.id">
+                        @for (year of years; track year.value) {
+                          <lfx-ui-option [value]="year.value" [label]="year.label" />
+                        }
+                      </lfx-ui-select>
+                    </span>
+                  }
+                  <lfx-ui-checkbox
+                    class="[&_[data-testid=ui-checkbox-text]]:text-[12px] [&_[data-testid=ui-checkbox-text]]:font-medium [&_[data-testid=ui-checkbox-text]]:text-ui-neutral-600"
+                    [label]="copy.present"
+                    [checked]="period.isPresent"
+                    (checkedChange)="updatePeriodField(org.organization, period.id, 'isPresent', $event)"
+                    [attr.data-testid]="'account-affiliation-present-' + period.id" />
+                  @if (org.periods.length > 1) {
+                    <lfx-ui-button
+                      class="ml-auto"
+                      variant="tertiary"
+                      size="small"
+                      icon="fa-light fa-trash-can"
+                      iconOnly
+                      [ariaLabel]="'Remove period, ' + label"
+                      (click)="removePeriod(org.organization, period.id)"
+                      [attr.data-testid]="'account-affiliation-remove-' + period.id" />
+                  }
+                </div>
+                @if (periodErrorsMap().get(period.id); as errors) {
+                  @if (errors.startAfterEnd) {
+                    <p
+                      class="m-0 flex flex-row items-center gap-[6px] px-[8px] text-[12px] leading-[16px] text-ui-danger-600"
+                      [attr.data-testid]="'account-affiliation-error-order-' + period.id">
+                      <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>{{ copy.startAfterEnd }}
+                    </p>
+                  }
+                  @if (errors.outsideWorkExperience) {
+                    <p
+                      class="m-0 flex flex-row items-center gap-[6px] px-[8px] text-[12px] leading-[16px] text-ui-danger-600"
+                      [attr.data-testid]="'account-affiliation-error-outside-' + period.id">
+                      <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>{{ copy.outsideWorkHistory }} {{ org.organization }}
+                    </p>
+                  }
+                  @if (errors.incompleteEnd) {
+                    <p
+                      class="m-0 flex flex-row items-center gap-[6px] px-[8px] text-[12px] leading-[16px] text-ui-danger-600"
+                      [attr.data-testid]="'account-affiliation-error-end-' + period.id">
+                      <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>{{ copy.incompleteEnd }}
+                    </p>
+                  }
+                }
+              }
+
+              <lfx-ui-button
+                class="self-start"
+                variant="tertiary-accent"
+                size="tiny"
+                icon="fa-light fa-plus"
+                [disabled]="!areAllPeriodsComplete(org.organization)"
+                (click)="addPeriod(org.organization)"
+                [attr.data-testid]="'account-affiliation-add-period-' + org.organization">
+                {{ copy.addPeriod }}
+              </lfx-ui-button>
+            </div>
+          }
+        </div>
+      }
+    </div>
+    <p class="m-0 flex-none text-[12px] leading-[16px] text-ui-neutral-500">{{ copy.affiliationIndependent }}</p>
+  }
+
+  <!-- No footer without companies to affiliate. -->
+  <ng-container modalActions>
+    @if (!hasNoWorkExperience()) {
+      <lfx-ui-button variant="secondary" (click)="cancel()" data-testid="account-affiliation-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button [disabled]="saveDisabled()" (click)="save()" data-testid="account-affiliation-save">{{ copy.editConfirm }}</lfx-ui-button>
+    }
+  </ng-container>
+</lfx-ui-modal>

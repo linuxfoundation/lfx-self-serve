@@ -490,6 +490,13 @@ export interface AffiliationTimelineDialogData {
 }
 
 /**
+ * What the affiliation timeline dialog closes with on save: the edited projects
+ */
+export interface AffiliationTimelineResult {
+  projects: TimelineProjectData[];
+}
+
+/**
  * Editable period within an affiliation org card (dialog internal state)
  */
 export interface AffiliationEditPeriod {
