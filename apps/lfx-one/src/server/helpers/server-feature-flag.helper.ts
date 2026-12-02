@@ -298,7 +298,7 @@ export enum ServerFeatureFlag {
    * them), on every Google channel.
    *
    * A CAPABILITY flag, like `CampaignServiceGoogleGeoSearch`: it says the DEPLOYED campaign-service is
-   * v1.0.47 or later, the first release with the field. An older one refuses it, so every create that
+   * a release that includes linuxfoundation/lfx-v2-campaign-service#700 (none yet after v1.0.46). An older one refuses it, so every create that
    * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the
    * legacy creator ignores it. Off (the default), the Implement tab offers no choice and the create route
    * refuses the field with a 400, never dropping it, since dropping it would quietly narrow the campaign to

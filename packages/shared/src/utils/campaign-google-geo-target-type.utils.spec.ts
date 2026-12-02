@@ -13,6 +13,7 @@ describe('googleGeoTargetTypeRefusal', () => {
     ['presence', 'presence', true, null],
     ['presence-or-interest', 'presence-or-interest', true, null],
     ['a value while the flag is off', 'presence-or-interest', false, 'not enabled on this deployment'],
+    ['even the default while the flag is off', 'presence', false, 'not enabled on this deployment'],
     ['an unknown value', 'interest', true, 'must be "presence" (Presence) or "presence-or-interest" (Presence or interest)'],
     ["Google's own enum spelling", 'PRESENCE_OR_INTEREST', true, 'must be "presence"'],
     ['a padded value', ' presence ', true, 'must be "presence"'],

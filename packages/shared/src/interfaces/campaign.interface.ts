@@ -9653,7 +9653,7 @@ export interface CampaignListResult {
   /**
    * Whether a Google create may carry `geoTargetType` (#6557): the campaign-service create path AND
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service accepts
-   * the field (linuxfoundation/lfx-v2-campaign-service#700, v1.0.47). The Implement tab offers the choice
+   * the field (linuxfoundation/lfx-v2-campaign-service#700). The Implement tab offers the choice
    * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
    */
   googleGeoTargetTypeEnabled?: boolean;

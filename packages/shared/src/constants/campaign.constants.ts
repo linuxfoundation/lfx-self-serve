@@ -2501,7 +2501,7 @@ export const GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS = 500;
 
 /**
  * Who a Google campaign's targeted locations reach (`googleAdsConfig.geoTargetType`, I8 part 2, #6557;
- * linuxfoundation/lfx-v2-campaign-service#700, released in v1.0.47). `presence` is people in or
+ * linuxfoundation/lfx-v2-campaign-service#700, in the first release after v1.0.46). `presence` is people in or
  * regularly in the locations; `presence-or-interest` also reaches people searching for or interested
  * in them. campaign-service accepts exactly these two spellings, on every Google channel, and refuses
  * any other value before anything is created. Omitted means `presence`, Google's narrower choice and
