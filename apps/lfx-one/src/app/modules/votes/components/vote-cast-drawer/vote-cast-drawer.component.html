@@ -116,6 +116,9 @@
         }
 
         @if (!showsRecordedBallot() || myBallot()) {
+          @if (majorityRules(); as rules) {
+            <lfx-vote-majority-rules-note [rules]="rules" [allowAbstain]="allowAbstain()" testId="vote-cast-majority-rules" />
+          }
           <form [formGroup]="form" class="flex flex-col gap-6">
             <h2 class="text-lg font-semibold text-slate-900">Questions</h2>
             @for (question of questions(); track question.question_id) {

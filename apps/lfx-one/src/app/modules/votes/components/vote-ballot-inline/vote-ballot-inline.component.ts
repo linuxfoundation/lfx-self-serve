@@ -16,8 +16,16 @@ import {
   VOTE_LAST_VOTER_CONFIRMATION,
   VOTE_RATE_LIMITED_MESSAGE,
 } from '@lfx-one/shared/constants';
-import { CommentResponseFormData, CommentResponseInput, PollCommentPrompt, PollQuestion, Vote, VoteAnswerInput } from '@lfx-one/shared/interfaces';
-import { buildCommentResponses, getCommentPromptsData, isVoteChangeAllowed, reconcileCommentFormControls } from '@lfx-one/shared/utils';
+import {
+  CommentResponseFormData,
+  CommentResponseInput,
+  PollCommentPrompt,
+  PollQuestion,
+  Vote,
+  VoteAnswerInput,
+  VoteMajorityRules,
+} from '@lfx-one/shared/interfaces';
+import { buildCommentResponses, getCommentPromptsData, isVoteChangeAllowed, reconcileCommentFormControls, toMajorityBallotRules } from '@lfx-one/shared/utils';
 import { VoteService } from '@services/vote.service';
 import { UserService } from '@services/user.service';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
@@ -27,9 +35,20 @@ import { CheckboxModule } from 'primeng/checkbox';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { finalize } from 'rxjs';
 
+import { VoteMajorityRulesNoteComponent } from '../vote-majority-rules-note/vote-majority-rules-note.component';
+
 @Component({
   selector: 'lfx-vote-ballot-inline',
-  imports: [ReactiveFormsModule, CheckboxModule, ConfirmDialogModule, ButtonComponent, RadioButtonComponent, TextareaComponent, CodePointLengthPipe],
+  imports: [
+    ReactiveFormsModule,
+    CheckboxModule,
+    ConfirmDialogModule,
+    ButtonComponent,
+    RadioButtonComponent,
+    TextareaComponent,
+    CodePointLengthPipe,
+    VoteMajorityRulesNoteComponent,
+  ],
   // Scoped so the last-voter dialog (#4726) never renders through Pending Actions' own <p-confirmDialog>.
   providers: [ConfirmationService],
   templateUrl: './vote-ballot-inline.component.html',
@@ -65,6 +84,8 @@ export class VoteBallotInlineComponent {
   protected readonly question = computed(() => this.vote().poll_questions?.[0] ?? null);
   protected readonly isMultipleChoice = computed(() => this.question()?.type === 'multiple_choice');
   protected readonly allowAbstain = computed(() => !!this.vote().allow_abstain);
+  /** Compact Majority rules note under the question (#6484); plurality and ranked votes get none. */
+  protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() => toMajorityBallotRules(this.vote()));
   /** Pre-submit notice when the vote makes submitted ballots final (#4723); a missing setting means allowed. */
   protected readonly finalNotice: Signal<string | null> = computed(() => (isVoteChangeAllowed(this.vote()) ? null : VOTE_BALLOT_FINAL_NOTICE));
   protected readonly abstain: Signal<boolean> = toSignal(this.abstainControl.valueChanges, { initialValue: this.abstainControl.value });

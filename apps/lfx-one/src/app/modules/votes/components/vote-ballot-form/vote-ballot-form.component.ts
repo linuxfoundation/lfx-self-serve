@@ -19,10 +19,20 @@ import {
   VoteBallotSubmission,
   VoteLinkBallot,
   VoteLinkBallotState,
+  VoteMajorityRules,
 } from '@lfx-one/shared/interfaces';
-import { buildCommentResponses, getCommentPromptsData, isRankedPollType, rankedAnswerChoices, reconcileCommentFormControls } from '@lfx-one/shared/utils';
+import {
+  buildCommentResponses,
+  getCommentPromptsData,
+  isRankedPollType,
+  rankedAnswerChoices,
+  reconcileCommentFormControls,
+  toMajorityBallotRules,
+} from '@lfx-one/shared/utils';
 import { CodePointLengthPipe } from '@pipes/code-point-length.pipe';
 import { CheckboxModule } from 'primeng/checkbox';
+
+import { VoteMajorityRulesNoteComponent } from '../vote-majority-rules-note/vote-majority-rules-note.component';
 
 /**
  * Presentational ballot form for the login-free vote link page (#4363): questions (single choice, multiple choice,
@@ -31,7 +41,16 @@ import { CheckboxModule } from 'primeng/checkbox';
  */
 @Component({
   selector: 'lfx-vote-ballot-form',
-  imports: [ReactiveFormsModule, DragDropModule, CheckboxModule, ButtonComponent, RadioButtonComponent, TextareaComponent, CodePointLengthPipe],
+  imports: [
+    ReactiveFormsModule,
+    DragDropModule,
+    CheckboxModule,
+    ButtonComponent,
+    RadioButtonComponent,
+    TextareaComponent,
+    CodePointLengthPipe,
+    VoteMajorityRulesNoteComponent,
+  ],
   templateUrl: './vote-ballot-form.component.html',
 })
 export class VoteBallotFormComponent {
@@ -68,6 +87,11 @@ export class VoteBallotFormComponent {
   /** Only named recorded ballots may prefill answers; private ballots retain their existing non-prefill policy. */
   protected readonly preservesRecordedChoices: Signal<boolean> = computed(() => !!this.prefill()?.already_voted && this.ballot().pseudo_anonymity === false);
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.ballot().allow_abstain);
+  /**
+   * Majority rules note above the first question (#6484). The link payload omits the rules until the voting service
+   * sends them, so an absent pair hides the note rather than claiming the vote has no quorum or threshold.
+   */
+  protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() => toMajorityBallotRules(this.ballot(), true));
   protected readonly commentPrompts: Signal<PollCommentPrompt[]> = computed(() => this.ballot().poll_comment_prompts ?? []);
   protected readonly commentPromptsData: Signal<CommentResponseFormData[]> = computed(() => {
     this.formVersion();

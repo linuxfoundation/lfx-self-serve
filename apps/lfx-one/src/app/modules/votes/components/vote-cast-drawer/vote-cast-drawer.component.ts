@@ -41,6 +41,7 @@ import {
   UserChoice,
   Vote,
   VoteAnswerInput,
+  VoteMajorityRules,
 } from '@lfx-one/shared/interfaces';
 import {
   buildBallotCommentPrompts,
@@ -53,6 +54,7 @@ import {
   isVoteChangeAllowed,
   mapMyBallotToCastForm,
   reconcileCommentFormControls,
+  toMajorityBallotRules,
 } from '@lfx-one/shared/utils';
 import { CodePointLengthPipe } from '@pipes/code-point-length.pipe';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
@@ -88,6 +90,8 @@ import {
 
 import { ExternalLinksDirective } from '@shared/directives/external-links.directive';
 
+import { VoteMajorityRulesNoteComponent } from '../vote-majority-rules-note/vote-majority-rules-note.component';
+
 @Component({
   selector: 'lfx-vote-cast-drawer',
   imports: [
@@ -106,6 +110,7 @@ import { ExternalLinksDirective } from '@shared/directives/external-links.direct
     RadioButtonComponent,
     TagComponent,
     TextareaComponent,
+    VoteMajorityRulesNoteComponent,
     PollStatusLabelPipe,
     PollStatusSeverityPipe,
     CodePointLengthPipe,
@@ -197,6 +202,8 @@ export class VoteCastDrawerComponent {
   protected readonly isRankedPoll: Signal<boolean> = this.initIsRankedPoll();
   protected readonly questions: Signal<PollQuestion[]> = this.initQuestions();
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.vote()?.allow_abstain);
+  /** Majority rules note above the questions (#6484); the unconfirmed list-row fallback carries no poll_type, so it waits for the detail fetch. */
+  protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() => toMajorityBallotRules(this.vote()));
   protected readonly submitDisabled: Signal<boolean> = this.initSubmitDisabled();
   protected readonly impersonating = this.userService.impersonating;
   protected readonly ballotPrivacyRestricted = computed(() => this.impersonating() && this.vote()?.pseudo_anonymity !== false);

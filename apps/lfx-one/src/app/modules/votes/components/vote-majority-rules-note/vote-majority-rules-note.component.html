@@ -1,0 +1,16 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div
+  role="note"
+  class="flex flex-col gap-1 rounded-lg border border-blue-200 bg-blue-50 text-slate-700"
+  [class]="boxClass()"
+  [attr.aria-labelledby]="testId() + '-heading'"
+  [attr.data-testid]="testId()">
+  <p class="font-semibold text-slate-900" [id]="testId() + '-heading'">How this vote is decided</p>
+  <ul class="flex flex-col gap-1 list-disc pl-4">
+    @for (line of lines(); track line) {
+      <li [attr.data-testid]="testId() + '-line'">{{ line }}</li>
+    }
+  </ul>
+</div>

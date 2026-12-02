@@ -8,6 +8,9 @@
     <lfx-button label="Close" severity="secondary" (onClick)="cancelled.emit()" data-testid="dashboard-pending-actions-vote-readonly-close" />
   } @else {
     <p class="text-xs font-medium text-gray-700">{{ question()?.prompt }}</p>
+    @if (majorityRules(); as rules) {
+      <lfx-vote-majority-rules-note [rules]="rules" [allowAbstain]="allowAbstain()" variant="compact" testId="dashboard-pending-actions-vote-majority-rules" />
+    }
 
     <div [formGroup]="form">
       @if (isMultipleChoice()) {

@@ -3,6 +3,9 @@
 
 <section class="flex flex-col gap-4 rounded-lg border border-gray-200 p-4" data-testid="vote-my-ballot">
   <h3 class="text-base font-semibold text-gray-900">Your ballot</h3>
+  @if (majorityRules(); as rules) {
+    <lfx-vote-majority-rules-note [rules]="rules" [allowAbstain]="allowAbstain()" testId="vote-my-ballot-majority-rules" />
+  }
 
   @if (ballot().abstained) {
     <p class="flex items-center gap-2 text-sm text-gray-700" data-testid="vote-my-ballot-abstained">

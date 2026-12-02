@@ -654,4 +654,36 @@ describe('VoteBallotFormComponent (#4363)', () => {
       expect(notice?.getAttribute('role')).toBe('note');
     });
   });
+
+  describe('majority rules note (#6484)', () => {
+    const noteLines = (): string[] =>
+      Array.from(el().querySelectorAll('[data-testid="vote-link-majority-rules-line"]')).map((line) => line.textContent?.trim() ?? '');
+
+    it('renders the rules note before the first question once the payload carries the rules', async () => {
+      await render(baseBallot({ poll_type: 'majority', quorum_percentage: 50, winning_threshold_percentage: 60, allow_abstain: true }));
+
+      const note = byId('vote-link-majority-rules');
+      expect(note?.textContent).toContain('How this vote is decided');
+      expect(noteLines()).toEqual([
+        'This vote counts only if 50% or more of eligible voters take part.',
+        'The leading option wins with 60% or more of the votes cast for an option.',
+        'Abstaining counts toward turnout but not toward any option.',
+      ]);
+      expect(note!.compareDocumentPosition(byId('vote-link-question-q1')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('renders no note while the payload carries no rule fields', async () => {
+      await render(baseBallot({ poll_type: 'majority' }));
+
+      expect(byId('vote-link-question-q1')).not.toBeNull();
+      expect(byId('vote-link-majority-rules')).toBeNull();
+    });
+
+    it.each(['generic', 'condorcet_irv'])('renders no note on a %s ballot with rule fields', async (pollType) => {
+      await render(baseBallot({ poll_type: pollType, quorum_percentage: 50, winning_threshold_percentage: 60 }));
+
+      expect(byId('vote-link-question-q1')).not.toBeNull();
+      expect(byId('vote-link-majority-rules')).toBeNull();
+    });
+  });
 });

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, input, Signal } from '@angular/core';
-import { MyVoteBallot, PollCommentPrompt, Vote, VoteBallotChoiceView, VoteBallotQuestionView } from '@lfx-one/shared/interfaces';
-import { buildBallotCommentPrompts, buildVoteBallotQuestions } from '@lfx-one/shared/utils';
+import { MyVoteBallot, PollCommentPrompt, Vote, VoteBallotChoiceView, VoteBallotQuestionView, VoteMajorityRules } from '@lfx-one/shared/interfaces';
+import { buildBallotCommentPrompts, buildVoteBallotQuestions, toMajorityBallotRules } from '@lfx-one/shared/utils';
+
+import { VoteMajorityRulesNoteComponent } from '../vote-majority-rules-note/vote-majority-rules-note.component';
 
 /**
  * Read-only view of the viewer's own current ballot on the vote page (#4331).
@@ -13,6 +15,7 @@ import { buildBallotCommentPrompts, buildVoteBallotQuestions } from '@lfx-one/sh
  */
 @Component({
   selector: 'lfx-vote-my-ballot',
+  imports: [VoteMajorityRulesNoteComponent],
   templateUrl: './vote-my-ballot.component.html',
 })
 export class VoteMyBallotComponent {
@@ -27,6 +30,9 @@ export class VoteMyBallotComponent {
     buildBallotCommentPrompts(this.vote().poll_comment_prompts, this.ballot().comment_responses)
   );
   protected readonly commentsByPrompt: Signal<Record<string, string | null>> = this.initCommentsByPrompt();
+  /** Majority rules note under the heading (#6484); plurality and ranked votes get none. */
+  protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() => toMajorityBallotRules(this.vote()));
+  protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.vote().allow_abstain);
 
   // === Private Initializers ===
   private initSelectedChoicesByQuestion(): Signal<Record<string, VoteBallotChoiceView[]>> {

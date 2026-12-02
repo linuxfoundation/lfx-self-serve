@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { VOTE_MAJORITY_PERCENT_MAX, VOTE_MAJORITY_PERCENT_MIN } from '../constants/vote.constants';
-import type { VoteMajorityRuleChoice } from '../interfaces/poll.interface';
+import { PollType } from '../enums/poll.enum';
+import type { VoteLinkBallot, VoteMajorityRuleChoice, VoteMajorityRules } from '../interfaces/poll.interface';
+import { toMajorityRules } from './majority-results.utils';
 
 // Framework-free on purpose: the Majority validator, the request builders and the review step all read rules through here.
 
@@ -26,4 +28,42 @@ export function parseMajorityPercent(value: unknown): number | null {
 export function resolveMajorityRuleValue(choice: VoteMajorityRuleChoice | undefined, custom: unknown): number | null {
   if (choice === 'custom') return parseMajorityPercent(custom);
   return typeof choice === 'number' ? choice : null;
+}
+
+/**
+ * Rules a voter-facing Majority ballot explains (#6484)
+ * @param source - A `Vote` or a `VoteLinkBallot`; a missing source reads as not Majority
+ * @param requireStoredRule - Also return `null` when neither rule is set. The link ballot uses it: there an absent rule
+ * means the voting service has not sent it yet, not that the vote has none
+ * @returns The quorum and winning threshold of a Majority ballot, otherwise `null` (plurality and ranked ballots get no note)
+ */
+export function toMajorityBallotRules(
+  source: Partial<Pick<VoteLinkBallot, 'poll_type' | 'quorum_percentage' | 'winning_threshold_percentage'>> | null | undefined,
+  requireStoredRule = false
+): VoteMajorityRules | null {
+  if (source?.poll_type !== PollType.MAJORITY) return null;
+  const rules = toMajorityRules(source);
+  if (requireStoredRule && rules.quorumPercentage === null && rules.winningThresholdPercentage === null) return null;
+  return rules;
+}
+
+/**
+ * Sentences of the "How this vote is decided" note on a Majority ballot (#6484)
+ * @description Thresholds read "N% or more", matching the inclusive checks in `majority-results.utils.ts`. An abstention
+ * counts toward turnout but not toward any option's share, so its sentence appears only when the voter can abstain.
+ * @param rules - The ballot's rules from {@link toMajorityBallotRules}
+ * @param allowAbstain - Whether the vote allows abstaining
+ * @returns The quorum sentence, the threshold sentence and, when abstaining is allowed, the abstention sentence
+ */
+export function describeMajorityBallotRules(rules: VoteMajorityRules, allowAbstain: boolean): string[] {
+  const lines = [
+    rules.quorumPercentage === null
+      ? 'No minimum turnout: the vote counts however many eligible voters take part.'
+      : `This vote counts only if ${rules.quorumPercentage}% or more of eligible voters take part.`,
+    rules.winningThresholdPercentage === null
+      ? 'The option with the most votes wins.'
+      : `The leading option wins with ${rules.winningThresholdPercentage}% or more of the votes cast for an option.`,
+  ];
+  if (allowAbstain) lines.push('Abstaining counts toward turnout but not toward any option.');
+  return lines;
 }

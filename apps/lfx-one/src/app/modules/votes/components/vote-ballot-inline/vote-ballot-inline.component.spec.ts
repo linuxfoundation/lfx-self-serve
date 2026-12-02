@@ -10,7 +10,7 @@ import { FormControl } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { VOTE_COMMENT_RESPONSE_MAX_LENGTH, VOTE_LAST_VOTER_CONFIRMATION, VOTE_RATE_LIMITED_MESSAGE } from '@lfx-one/shared/constants';
-import { PollStatus } from '@lfx-one/shared/enums';
+import { PollStatus, PollType } from '@lfx-one/shared/enums';
 import { Vote } from '@lfx-one/shared/interfaces';
 import { VoteService } from '@services/vote.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
@@ -335,6 +335,81 @@ describe('VoteBallotInlineComponent — final notice (#4723)', () => {
     ['a legacy vote without the setting', undefined],
   ])('shows no notice on %s', async (_label, allowVoteChange) => {
     expect(await notice({ ...VOTE, allow_vote_change: allowVoteChange } as Vote)).toBeNull();
+  });
+});
+
+describe('VoteBallotInlineComponent — Majority rules note (#6484)', () => {
+  let fixture: ComponentFixture<VoteBallotInlineComponent>;
+
+  const VOTE: Vote = {
+    uid: 'vote-1',
+    name: 'Test vote',
+    status: PollStatus.ACTIVE,
+    project_uid: 'project-1',
+    end_time: '2099-01-01T00:00:00Z',
+    poll_type: PollType.MAJORITY,
+    quorum_percentage: 50,
+    winning_threshold_percentage: 60,
+    allow_abstain: true,
+    poll_questions: [
+      {
+        question_id: 'q1',
+        prompt: 'Approve the budget?',
+        type: 'single_choice',
+        choices: [
+          { choice_id: 'c1', choice_text: 'Yes' },
+          { choice_id: 'c2', choice_text: 'No' },
+        ],
+      },
+    ],
+  } as Vote;
+
+  async function note(vote: Vote, impersonating = false): Promise<HTMLElement | null> {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [VoteBallotInlineComponent],
+      providers: [
+        provideRouter([]),
+        provideNoopAnimations(),
+        { provide: BreakpointObserver, useValue: { observe: () => of({ matches: false, breakpoints: {} }), isMatched: () => false } },
+        { provide: VoteService, useValue: { submitMyResponse: vi.fn(() => of(undefined)) } },
+        { provide: UserService, useValue: { impersonating: signal(impersonating) } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(VoteBallotInlineComponent);
+    fixture.componentRef.setInput('vote', vote);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture.nativeElement.querySelector('[data-testid="dashboard-pending-actions-vote-majority-rules"]');
+  }
+
+  it('shows the compact rules note on a Majority ballot', async () => {
+    const el = await note(VOTE);
+    const lines = Array.from(el?.querySelectorAll('[data-testid="dashboard-pending-actions-vote-majority-rules-line"]') ?? []).map((line) =>
+      line.textContent?.trim()
+    );
+
+    expect(el?.textContent).toContain('How this vote is decided');
+    expect(lines).toEqual([
+      'This vote counts only if 50% or more of eligible voters take part.',
+      'The leading option wins with 60% or more of the votes cast for an option.',
+      'Abstaining counts toward turnout but not toward any option.',
+    ]);
+    expect(el?.classList).toContain('text-xs');
+  });
+
+  it.each([
+    ['without a poll_type', undefined],
+    ['on a generic vote', PollType.GENERIC],
+  ])('shows no note %s', async (_label, pollType) => {
+    expect(await note({ ...VOTE, poll_type: pollType } as Vote)).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="dashboard-pending-actions-vote-choice-c1"]')).toBeTruthy();
+  });
+
+  it('shows no note on the read-only impersonation view', async () => {
+    expect(await note(VOTE, true)).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="dashboard-pending-actions-vote-readonly"]')).toBeTruthy();
   });
 });
 

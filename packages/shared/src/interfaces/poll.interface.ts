@@ -683,6 +683,10 @@ export interface VoteLinkBallot {
   allow_abstain?: boolean;
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
+  /** Majority votes only (#6484): share of eligible voters who must take part. Absent when no quorum is set, or until the voting service sends it on this payload. */
+  quorum_percentage?: number;
+  /** Majority votes only (#6484): share of the votes cast for an option the leading option needs. Absent when not set, or until the voting service sends it on this payload. */
+  winning_threshold_percentage?: number;
   pseudo_anonymity?: boolean;
   poll_questions: PollQuestion[];
   poll_comment_prompts?: PollCommentPrompt[];

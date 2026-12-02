@@ -151,4 +151,43 @@ describe('VoteMyBallotComponent (#4331)', () => {
     expect(text('vote-my-ballot-comment-blank-prompt')).toBeUndefined();
     expect(VOTE.poll_comment_prompts).toHaveLength(2);
   });
+
+  describe('Majority rules note (#6484)', () => {
+    const MAJORITY_VOTE: Vote = Object.assign({}, VOTE, {
+      poll_type: PollType.MAJORITY,
+      quorum_percentage: 50,
+      winning_threshold_percentage: 60,
+      allow_abstain: true,
+    });
+    const noteLines = (): string[] =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="vote-my-ballot-majority-rules-line"]')).map(
+        (line) => line.textContent?.trim() ?? ''
+      );
+    const RULE_LINES = [
+      'This vote counts only if 50% or more of eligible voters take part.',
+      'The leading option wins with 60% or more of the votes cast for an option.',
+      'Abstaining counts toward turnout but not toward any option.',
+    ];
+
+    it('shows the rules under the heading of a Majority ballot', () => {
+      render(MAJORITY_VOTE, ballot({ poll_answers: [answer('q-1', [yes])] }));
+
+      expect(text('vote-my-ballot-majority-rules')).toContain('How this vote is decided');
+      expect(noteLines()).toEqual(RULE_LINES);
+    });
+
+    it('shows the rules when the voter abstained', () => {
+      render(MAJORITY_VOTE, ballot({ abstained: true }));
+
+      expect(text('vote-my-ballot-abstained')).toBe('You abstained.');
+      expect(noteLines()).toEqual(RULE_LINES);
+    });
+
+    it('shows no note on a plurality ballot', () => {
+      render(VOTE, ballot({ poll_answers: [answer('q-1', [yes])] }));
+
+      expect(text('vote-my-ballot')).toContain('Your ballot');
+      expect(text('vote-my-ballot-majority-rules')).toBeUndefined();
+    });
+  });
 });

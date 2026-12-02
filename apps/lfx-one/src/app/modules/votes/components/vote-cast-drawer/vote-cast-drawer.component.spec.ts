@@ -378,6 +378,67 @@ describe('VoteCastDrawerComponent — majority poll_type renders single-choice (
   });
 });
 
+describe('VoteCastDrawerComponent — Majority rules note (#6484)', () => {
+  const MAJORITY_VOTE: Vote = { ...VOTE, poll_type: PollType.MAJORITY, quorum_percentage: 50, winning_threshold_percentage: 60, allow_abstain: true };
+  const noteLines = (): string[] =>
+    Array.from(document.querySelectorAll('[data-testid="vote-cast-majority-rules-line"]')).map((line) => line.textContent?.trim() ?? '');
+
+  it('shows the quorum, threshold and abstention lines above the questions', async () => {
+    await setup(vi.fn().mockReturnValue(of(MAJORITY_VOTE)));
+
+    await openWithoutListVote();
+
+    const note = el('vote-cast-majority-rules');
+    expect(note?.textContent).toContain('How this vote is decided');
+    expect(noteLines()).toEqual([
+      'This vote counts only if 50% or more of eligible voters take part.',
+      'The leading option wins with 60% or more of the votes cast for an option.',
+      'Abstaining counts toward turnout but not toward any option.',
+    ]);
+    expect(note!.compareDocumentPosition(el('vote-cast-question-q1')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('describes a Majority vote with no rules, and no abstention line when abstaining is off', async () => {
+    await setup(vi.fn().mockReturnValue(of({ ...VOTE, poll_type: PollType.MAJORITY, allow_abstain: false })));
+
+    await openWithoutListVote();
+
+    expect(noteLines()).toEqual(['No minimum turnout: the vote counts however many eligible voters take part.', 'The option with the most votes wins.']);
+  });
+
+  it.each([PollType.GENERIC, PollType.CONDORCET_IRV])('shows no note on a %s ballot', async (pollType) => {
+    await setup(vi.fn().mockReturnValue(of({ ...MAJORITY_VOTE, poll_type: pollType })));
+
+    await openWithoutListVote();
+
+    expect(el('vote-cast-question-q1')).toBeTruthy();
+    expect(el('vote-cast-majority-rules')).toBeNull();
+  });
+
+  it('keeps the note when reviewing a recorded Majority ballot', async () => {
+    const ballot: MyVoteBallot = {
+      vote_response_uid: 'vr-1',
+      vote_uid: VOTE.uid,
+      abstained: false,
+      poll_answers: [
+        { question_id: 'q1', prompt: '', type: 'single_choice', user_choice: [{ choice_id: 'c1', choice_text: 'Approve' }], ranked_user_choice: [] },
+      ],
+      comment_responses: [],
+      can_change_vote: false,
+    };
+    await setup(vi.fn().mockReturnValue(of(MAJORITY_VOTE)), { getMyVoteBallot: vi.fn().mockReturnValue(of(ballot)) });
+    fixture.componentRef.setInput('changeMode', true);
+
+    await openWithoutListVote();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el('vote-cast-ballot-final')).toBeTruthy();
+    expect(el('vote-cast-question-q1')).toBeTruthy();
+    expect(noteLines()).toHaveLength(3);
+  });
+});
+
 /**
  * PR #4076 review (dealako, copilot-pull-request-reviewer): the first-open fallback strips poll_type
  * from an unconfirmed listVote so an unconfirmed majority claim can't flip the ballot to ranked (see
