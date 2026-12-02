@@ -164,6 +164,8 @@ On Search, Display and Demand Gen campaigns, the bidding settings include **Conv
 
 Performance Max campaigns do not offer **Conversion Actions** here, and use the account's own conversion goals.
 
+For an Events Campaigns brief, the bidding strategy starts at **Maximize Conversions** on every campaign type, instead of the channel default. Once the list loads, **Conversion Actions** starts with the account's **Events - Purchase** action. You can change either one. Settings you saved earlier for the brief are kept. If the account has no action named Events - Purchase, or you can't see the list, the box starts empty. Education Campaigns briefs keep the channel default.
+
 - **Pick conversion actions** lists the account's enabled conversion actions, each with its category. **Primary** marks one that counts toward the account's conversions by default. Picking one adds its id to the **Conversion Actions** box.
 - Only the LF marketing team sees the list. Every foundation shares one Google Ads account, so the list names every foundation's conversion actions. Everyone else types ids into the box.
 - You can still type ids into the box, one per line, as an id such as 987654321 or a full `customers/<id>/conversionActions/<id>` name. Picking keeps the ids you typed.
