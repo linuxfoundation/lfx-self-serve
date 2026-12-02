@@ -463,6 +463,8 @@ describe('googleUnknownDemographicExclusionWarning', () => {
   it('says nothing while no shown list excludes Unknown', () => {
     expect(googleUnknownDemographicExclusionWarning([])).toBeNull();
     expect(googleUnknownDemographicExclusionWarning([{ label: 'age', values: ['18-24', 'AGE_RANGE_65_UP'] }])).toBeNull();
+    // A restored draft can carry a non-string entry; the warning skips it rather than throwing.
+    expect(googleUnknownDemographicExclusionWarning([{ label: 'gender', values: [7, null, 'FEMALE'] }])).toBeNull();
   });
 
   it('names every list that excludes Unknown, in either spelling', () => {

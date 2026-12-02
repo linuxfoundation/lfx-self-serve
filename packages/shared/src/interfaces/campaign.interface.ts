@@ -6386,7 +6386,8 @@ export interface GoogleDemographicFieldRefusal {
 /** One demographic exclusion list the Implement tab shows, named as its Unknown warning names it (#6542). */
 export interface GoogleExcludedDemographicList {
   label: string;
-  values: readonly string[];
+  /** As the list holds them: a restored draft can carry a non-string entry, which the warning skips. */
+  values: readonly unknown[];
 }
 
 /** The exclusion lists a targeted or observed demographic is compared with, as the request carries them. */

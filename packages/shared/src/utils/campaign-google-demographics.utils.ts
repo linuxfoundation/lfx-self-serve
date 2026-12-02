@@ -534,10 +534,13 @@ export function googleDemandGenDemographicsLeftOut(raw: unknown): string[] {
  * The warning the Implement tab shows when a shown demographic exclusion list holds Unknown (#6542): `null` when none
  * does. Unknown is Google's bucket for people it could not classify (`UNDETERMINED`, `AGE_RANGE_UNDETERMINED`,
  * `INCOME_RANGE_UNDETERMINED` and so on), often most of an audience, so excluding it can quietly remove most of a
- * campaign's reach. A warning only: the exclusion is still sent if the operator keeps it.
+ * campaign's reach. A warning only: the exclusion is still sent if the operator keeps it. A non-string entry, which a
+ * restored draft can carry for the shared refusal to name, is skipped rather than read.
  */
 export function googleUnknownDemographicExclusionWarning(lists: readonly GoogleExcludedDemographicList[]): string | null {
-  const labels = lists.filter(({ values }) => values.some((value) => value.trim().toUpperCase().endsWith('UNDETERMINED'))).map(({ label }) => label);
+  const labels = lists
+    .filter(({ values }) => values.some((value) => typeof value === 'string' && value.trim().toUpperCase().endsWith('UNDETERMINED')))
+    .map(({ label }) => label);
   if (labels.length === 0) return null;
   return `Excluding Unknown (${labels.join(', ')}) removes everyone Google Ads could not classify, which is often most of the audience. Untick Unknown unless you mean to leave those people out.`;
 }
