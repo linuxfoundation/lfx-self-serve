@@ -523,6 +523,7 @@ import {
   googleSeededFlight,
   googleStrategyTakesScheduleAdjustments,
   googleSuggestedNegativeKeywordsText,
+  googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
   googleUpperCodeList,
   googleUserListLabel,
@@ -5386,6 +5387,23 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleParentalExclusionsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_PARENTAL_EXCLUSIONS));
   protected readonly googleObservedDemographicsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_OBSERVED_DEMOGRAPHICS));
   protected readonly googleDemographicTargetingAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_TARGETING));
+  /**
+   * The warning shown when a demographic exclusion list on screen holds Unknown (#6542, Google Ads review I7), or
+   * `null`. Only the lists the campaign type shows count, since a hidden one is not sent. Rule and wording in
+   * `googleUnknownDemographicExclusionWarning`.
+   */
+  protected readonly googleUnknownExclusionWarning = computed(() =>
+    googleUnknownDemographicExclusionWarning([
+      ...(this.googleDemographicExclusionsAvailable()
+        ? [
+            { label: 'age', values: this.googleExcludedAgeRanges() },
+            { label: 'gender', values: this.googleExcludedGenders() },
+          ]
+        : []),
+      ...(this.googleIncomeExclusionsAvailable() ? [{ label: 'household income', values: this.googleExcludedIncomeRanges() }] : []),
+      ...(this.googleParentalExclusionsAvailable() ? [{ label: 'parental status', values: this.googleExcludedParentalStatuses() }] : []),
+    ])
+  );
   /**
    * The shared ad-group demographic refusal — exclusions, then observed dimensions, then Display
    * targeting, the BFF's order — judged on exactly what the request will carry, or `null`.

@@ -6383,6 +6383,12 @@ export interface GoogleDemographicFieldRefusal {
   message: string;
 }
 
+/** One demographic exclusion list the Implement tab shows, named as its Unknown warning names it (#6542). */
+export interface GoogleExcludedDemographicList {
+  label: string;
+  values: readonly string[];
+}
+
 /** The exclusion lists a targeted or observed demographic is compared with, as the request carries them. */
 export interface GoogleDemographicExclusionLists {
   ageRanges?: unknown;

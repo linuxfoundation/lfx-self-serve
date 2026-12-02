@@ -1270,6 +1270,12 @@
           (displayDemographicsChange)="onGoogleDisplayDemographicsChange($event)"
           [error]="googleAdGroupDemographicsError()" />
       }
+      <!-- Excluding Unknown removes everyone Google could not classify, often most of the audience (#6542, review I7). -->
+      @if (googleUnknownExclusionWarning(); as warning) {
+        <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-unknown-exclusion-warning">
+          <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}
+        </p>
+      }
       @if (googleTargetingWithheldMessage(); as warning) {
         <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-targeting-withheld">
           <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}

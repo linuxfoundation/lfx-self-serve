@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   googleAdGroupDemographicExclusionsRefusal,
-  googleDisplayDemographicsCarried,
   googleDemandGenDemographicsLeftOut,
   googleDemandGenDemographicsMalformed,
   googleDemandGenDemographicsRefusal,
   googleDemographicValuesAsOffered,
+  googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
   googleObservedDemographicsRefusal,
+  googleUnknownDemographicExclusionWarning,
 } from './campaign-google-demographics.utils';
 
 // One test per branch of campaign-service v1.0.35's `validateAdGroupDemographicExclusions`,
@@ -455,5 +456,21 @@ describe('googleDemandGenDemographicsMalformed', () => {
     ['empty segment lists', { audienceSegments: [], customAudiences: null }],
   ])('is false for %s', (_label, raw) => {
     expect(googleDemandGenDemographicsMalformed(raw)).toBe(false);
+  });
+});
+
+describe('googleUnknownDemographicExclusionWarning', () => {
+  it('says nothing while no shown list excludes Unknown', () => {
+    expect(googleUnknownDemographicExclusionWarning([])).toBeNull();
+    expect(googleUnknownDemographicExclusionWarning([{ label: 'age', values: ['18-24', 'AGE_RANGE_65_UP'] }])).toBeNull();
+  });
+
+  it('names every list that excludes Unknown, in either spelling', () => {
+    const warning = googleUnknownDemographicExclusionWarning([
+      { label: 'age', values: ['18-24', 'AGE_RANGE_UNDETERMINED'] },
+      { label: 'gender', values: ['FEMALE'] },
+      { label: 'household income', values: [' undetermined '] },
+    ]);
+    expect(warning).toContain('Excluding Unknown (age, household income) removes everyone Google Ads could not classify');
   });
 });
