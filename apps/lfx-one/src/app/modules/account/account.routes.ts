@@ -44,7 +44,7 @@ export const ACCOUNT_ROUTES: Routes = [
       {
         path: 'work-history',
         title: 'Work history & Affiliations',
-        loadComponent: () => import('../profile/attribution/profile-attribution.component').then((m) => m.ProfileAttributionComponent),
+        loadComponent: () => import('./work-history/account-work-history-page.component').then((m) => m.AccountWorkHistoryPageComponent),
       },
       {
         path: 'identities',

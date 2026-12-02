@@ -184,6 +184,19 @@ export interface EmailOption {
   value: string | null;
 }
 
+/** What the work experience form closes with: the entered values, with the company's resolved id once it has one. */
+export interface WorkExperienceFormResult {
+  organization: string;
+  organizationId: string;
+  domain: string;
+  role: string;
+  startMonth: string;
+  startYear: string;
+  endMonth: string;
+  endYear: string;
+  currentlyWorkHere: boolean;
+}
+
 /**
  * Dialog data for add/edit work experience form
  */
@@ -233,6 +246,8 @@ export interface AffiliationSegment {
   sourceLabel: AffiliationSourceLabel;
   sourceType: AffiliationSourceType;
   needsConfirmation: boolean;
+  /** The repository file a `repo-file` role was read from, for its Source link: only an http(s) address. */
+  roleSourceUrl?: string;
 }
 
 /**

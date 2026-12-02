@@ -54,9 +54,9 @@
           [description]="copy.emptyText"
           data-testid="account-transactions-empty" />
       } @else {
-        <!-- Narrow screens scroll the table sideways from 560px. -->
+        <!-- Narrow screens scroll the table sideways from 560px. Rows keep 10px above and below when a cell's text wraps. -->
         <lfx-ui-table
-          class="[&_table]:min-w-[560px]"
+          class="[&_table]:min-w-[560px] [&_tbody_td]:py-[10px]"
           [label]="copy.heading"
           rowKey="id"
           [columns]="columns"

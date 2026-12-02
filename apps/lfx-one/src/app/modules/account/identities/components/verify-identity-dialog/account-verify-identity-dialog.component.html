@@ -8,7 +8,11 @@
     class="flex flex-row items-center gap-[10px] border-y border-ui-neutral-200 px-[24px] py-[16px]"
     data-testid="account-verify-identity-context">
     <span class="grid h-[28px] w-[28px] flex-none place-items-center rounded-ui-xs bg-ui-background-100 shadow-small" aria-hidden="true">
-      <i class="text-[14px] text-ui-neutral-700" [class]="identity.icon"></i>
+      @if (providerLogos[identity.provider]; as logo) {
+        <img [src]="logo" alt="" class="size-[16px]" data-testid="account-verify-identity-logo" />
+      } @else {
+        <i class="text-[14px] text-ui-neutral-700" [class]="identity.icon"></i>
+      }
     </span>
     <span class="flex min-w-0 flex-col">
       <span class="truncate text-[14px] font-medium leading-[20px] text-ui-neutral-900" [title]="identity.identifier">{{ identity.identifier }}</span>

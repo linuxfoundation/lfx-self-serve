@@ -204,6 +204,17 @@ export const CDP_DISPLAYABLE_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['gi
 export const AUTH0_LINKED_ONLY_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['gitlab+username']);
 
 /**
+ * Coloured brand logos for identity providers, shown on Account & Settings in place of their monochrome icons (#6498). A
+ * provider with none here, such as email, keeps its icon.
+ */
+export const IDENTITY_PROVIDER_LOGOS: Readonly<Partial<Record<IdentityProvider, string>>> = {
+  github: '/images/brands/github.svg',
+  gitlab: '/images/brands/gitlab.svg',
+  google: '/images/brands/google.svg',
+  linkedin: '/images/brands/linkedin.svg',
+};
+
+/**
  * CDP platform to icon class mapping
  */
 export const CDP_PLATFORM_ICONS: Record<string, string> = {
@@ -506,6 +517,63 @@ export const PERSONAL_INFORMATION_COPY = {
   saved: 'Personal information updated',
 } as const;
 
+/** Copy for the Account & Settings Work history & Affiliations page and its dialogs (#6073). */
+export const ACCOUNT_WORK_HISTORY_COPY = {
+  heading: 'Work history',
+  addButton: 'Add work experience',
+  note: 'Your contributions are automatically attributed based on your verified identities and work history.',
+  emptyTitle: 'No work history yet',
+  emptyText: 'Add the companies you’ve worked for so your contributions are attributed to the right employer.',
+  impersonating: 'This action is unavailable while impersonating another user',
+  addTitle: 'Add work experience',
+  editTitle: 'Edit work experience',
+  addSubtitle:
+    'Add your work experience to ensure your contributions are attributed to the correct company over time. This information will be used to compute your project affiliations.',
+  editSubtitle:
+    'Update your work experience to ensure your contributions are attributed to the correct company over time. This information will be used to compute your project affiliations.',
+  companyLabel: 'Company',
+  companyPlaceholder: 'Search companies',
+  jobTitleLabel: 'Job title',
+  jobTitlePlaceholder: 'Enter your job title',
+  startLabel: 'Start date',
+  endLabel: 'End date',
+  currentlyWorkHere: 'I currently work here',
+  endBeforeStart: 'End date can’t be before the start date.',
+  addConfirm: 'Add experience',
+  editConfirm: 'Save changes',
+  deleteTitle: 'Delete work experience',
+  deleteText: 'Are you sure you want to delete this work experience? This action cannot be undone.',
+  deleteConfirm: 'Delete experience',
+  involvementTitle: 'Project Involvement',
+  involvementSubtitle: 'Your affiliation for each project you’re involved in, whether through code, events, training, or other activity.',
+  noContributionsTitle: 'No project contributions found',
+  noContributionsText: 'We couldn’t find any project contributions linked to your profile yet.',
+  noSetupTitle: 'No project affiliations yet',
+  noSetupText: 'Connect your identities and add work experience to see your project affiliations.',
+  verifyIdentities: 'Verify identities',
+  addAffiliation: 'No project specific affiliation set — add one',
+  editAffiliation: 'Edit Affiliation',
+  source: 'Source',
+  verifyRoleTitle: 'Verify your role',
+  verifyRoleHeading: 'Verify maintainer role',
+  verifyRoleTextBefore: 'Our system detected that you may be a maintainer on',
+  verifyRoleTextAfter: '. Can you confirm your role?',
+  verifyRoleYes: 'Yes, I’m a maintainer',
+  verifyRoleNo: 'No, I’m a contributor',
+  present: 'Present',
+  actionsFor: 'Actions for',
+  workActions: 'Work experience actions',
+  projectActions: 'Project actions',
+  roleMenu: 'Role',
+  contributor: 'Contributor',
+  monthPlaceholder: 'Month',
+  yearPlaceholder: 'Year',
+  startMonth: 'Start date month',
+  startYear: 'Start date year',
+  endMonth: 'End date month',
+  endYear: 'End date year',
+} as const;
+
 /** Copy for the Account & Settings Identities page and its dialogs (#6074). */
 export const ACCOUNT_IDENTITIES_COPY = {
   subtitle: 'Manage the accounts used to identify you and attribute contributions.',
@@ -585,6 +653,15 @@ export const ACCOUNT_EMAIL_SETTINGS_COPY = {
   heading: 'Email Addresses',
   subtitle: 'Manage your email addresses. All email addresses are verified before they can be used.',
   primaryHint: 'Used for account communications',
+  addButton: 'Add email address',
+  addTitle: 'Add email address',
+  verifyTitle: 'Verify email address',
+  emailLabel: 'Email address',
+  emailPlaceholder: 'Enter email address',
+  emailInvalid: 'Please enter a valid email address',
+  addHint: 'Confirm you own the email address before we check whether it can be linked to your account.',
+  codeLabel: 'Enter verification code',
+  useDifferentEmail: 'Use a different email',
   deletePrimaryReason: 'You can’t delete your primary email.',
   deleteInviteReason: 'This email is set for meeting invitations.',
   deleteTitle: 'Delete email address?',

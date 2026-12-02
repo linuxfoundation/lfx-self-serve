@@ -53,6 +53,8 @@ export class AutocompleteComponent {
   public completeOnFocus = input<boolean>(false);
   public autoHighlight = input<boolean>(false);
   public appendTo = input<any>(undefined);
+  /** Added to PrimeNG's overlay z-index, so the suggestions can open above a CDK modal. */
+  public baseZIndex = input<number>(0);
   public dropdown = input<boolean>(false);
   public dropdownMode = input<'blank' | 'current'>('blank');
   public dataKey = input<string>();

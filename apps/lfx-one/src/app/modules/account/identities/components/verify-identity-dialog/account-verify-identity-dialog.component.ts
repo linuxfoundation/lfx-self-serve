@@ -4,7 +4,7 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { isPlatformBrowser } from '@angular/common';
 import { Component, inject, PLATFORM_ID } from '@angular/core';
-import { ACCOUNT_IDENTITIES_PATH, IDENTITY_PROVIDER_LABELS } from '@lfx-one/shared/constants';
+import { ACCOUNT_IDENTITIES_PATH, IDENTITY_PROVIDER_LABELS, IDENTITY_PROVIDER_LOGOS } from '@lfx-one/shared/constants';
 import { VerifyIdentityDialogData } from '@lfx-one/shared/interfaces';
 import { EmailCodeVerificationService } from '@services/email-code-verification.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -28,6 +28,7 @@ export class AccountVerifyIdentityDialogComponent {
   private readonly platformId = inject(PLATFORM_ID);
 
   protected readonly identity = inject<VerifyIdentityDialogData>(DIALOG_DATA).identity;
+  protected readonly providerLogos = IDENTITY_PROVIDER_LOGOS;
   protected readonly providerLabel: string = IDENTITY_PROVIDER_LABELS[this.identity.provider] ?? this.identity.provider;
   protected readonly isEmail = this.identity.provider === 'email';
 
