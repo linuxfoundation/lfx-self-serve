@@ -55,6 +55,11 @@ export interface CompactOrgLensProjectsCache {
   participants: number[][];
 }
 
+export interface CompactOrgLensFamilyProjectsCache {
+  projects: CompactOrgLensProjectsCache;
+  accountIds: string[];
+}
+
 /**
  * One project as stored: `foundation`, `trend` and `changeDriver` flattened to scalars (so the row
  * is columnar-able) and the three people arrays lifted out into
