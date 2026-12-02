@@ -226,5 +226,15 @@ describe('CampaignGoogleExclusionsPanelComponent', () => {
     (fixture.componentInstance as unknown as { removeExcludedGeo(id: string): void }).removeExcludedGeo('1023191');
     expect(geos.at(-1)).toEqual(['IN']);
     expect(labels.at(-1)).toEqual({});
+
+    // A country found by search is the Countries list's entry: India is already excluded as `IN`, and
+    // the United States joins as `US`, so the Countries picker shows it ticked.
+    const select = (fixture.componentInstance as unknown as { onGeoSearchSelect(e: { value: GoogleAdsGeoTargetOption }): void }).onGeoSearchSelect.bind(
+      fixture.componentInstance
+    );
+    select({ value: { ...austin, id: '2356', name: 'India', canonicalName: 'India', targetType: 'Country', countryCode: 'IN' } });
+    expect(geos.at(-1)).toEqual(['IN']);
+    select({ value: { ...austin, id: '2840', name: 'United States', canonicalName: 'United States', targetType: 'Country' } });
+    expect(geos.at(-1)).toEqual(['IN', 'US']);
   });
 });

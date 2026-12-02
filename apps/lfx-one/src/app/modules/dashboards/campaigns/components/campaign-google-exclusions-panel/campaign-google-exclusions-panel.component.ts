@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, ElementRef, inject, input, model, signal, Signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, model, signal, Signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup } from '@angular/forms';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { ButtonComponent } from '@components/button/button.component';
@@ -25,7 +25,7 @@ import type {
   GoogleGeoChipView,
   UiFocusable,
 } from '@lfx-one/shared/interfaces';
-import { googleGeoChips, googleGeoLabelsFor } from '@lfx-one/shared/utils';
+import { googleExcludedGeoEntryFor, googleExcludedGeoIds, googleGeoChips, googleGeoLabelsFor } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
@@ -69,6 +69,7 @@ import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/auto
 export class CampaignGoogleExclusionsPanelComponent {
   private readonly campaignService = inject(CampaignService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   public readonly showDemographics = input.required<boolean>();
   public readonly showExcludedGeos = input.required<boolean>();
@@ -95,9 +96,9 @@ export class CampaignGoogleExclusionsPanelComponent {
   private readonly geoIdInput = viewChild('geoIdInput', { read: ElementRef<HTMLElement> });
 
   private readonly geoSearchState: Signal<GoogleAdsGeoTargetSearchState> = this.initGeoSearchState();
-  /** The search's rows, a place already excluded marked `disabled`. */
+  /** The search's rows, a place already excluded — however it was entered, `US` or `2840` — marked `disabled`. */
   protected readonly geoSearchOptions: Signal<GoogleAdsGeoTargetOption[]> = computed(() => {
-    const excluded = new Set(this.excludedGeoTargets());
+    const excluded = googleExcludedGeoIds(this.excludedGeoTargets());
     return this.geoSearchState().suggestions.map((s) => ({ ...s, disabled: excluded.has(s.id) }));
   });
   protected readonly geoSearchFailed = computed(() => this.geoSearchState().failed);
@@ -181,12 +182,22 @@ export class CampaignGoogleExclusionsPanelComponent {
     this.geoSearchQuery.set([...googleAdsTrimSpace(event.query)].slice(0, GOOGLE_ADS_GEO_SEARCH_BOUNDS.maxQueryLength).join(''));
   }
 
-  /** Exclude the picked place by its id and keep its name for the chip. A full list or a place already excluded adds nothing. */
+  /**
+   * Exclude the picked place and keep its name for the chip; a country is excluded by its code, as the
+   * Countries picker does. A full list or a place already excluded adds nothing. The pick that fills
+   * the list unmounts the search box, so focus moves to the notice that replaces it.
+   */
   protected onGeoSearchSelect(event: AutoCompleteSelectEvent): void {
     const option = event.value as GoogleAdsGeoTargetOption | null;
-    if (option && !option.disabled && !this.excludedGeosFull() && !this.excludedGeoTargets().includes(option.id)) {
-      this.excludedGeoLabels.update((labels) => ({ ...labels, [option.id]: option.canonicalName || option.name }));
-      this.excludedGeoTargets.update((list) => [...list, option.id]);
+    if (option && !option.disabled && !this.excludedGeosFull() && !googleExcludedGeoIds(this.excludedGeoTargets()).has(option.id)) {
+      const entry = googleExcludedGeoEntryFor(option.id);
+      if (entry === option.id) this.excludedGeoLabels.update((labels) => ({ ...labels, [entry]: option.canonicalName || option.name }));
+      this.excludedGeoTargets.update((list) => [...list, entry]);
+      if (this.excludedGeosFull()) {
+        afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="implementation-google-excluded-geo-full"]')?.focus(), {
+          injector: this.injector,
+        });
+      }
     }
     // Cleared whatever the outcome, so the box reads "search another" rather than naming the pick.
     this.geoSearchForm.controls.location.setValue(null);

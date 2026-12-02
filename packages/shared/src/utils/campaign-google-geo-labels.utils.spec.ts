@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleGeoChips, googleGeoLabelsFor } from './campaign-google-geo-labels.utils';
+import { googleExcludedGeoEntryFor, googleExcludedGeoIds, googleGeoChips, googleGeoLabelsFor } from './campaign-google-geo-labels.utils';
 
 describe('googleGeoChips', () => {
   it('labels each entry, falling back to the entry itself', () => {
@@ -22,5 +22,21 @@ describe('googleGeoLabelsFor', () => {
 
   it('does not read inherited keys', () => {
     expect(googleGeoLabelsFor(['toString'], {})).toEqual({});
+  });
+});
+
+describe('googleExcludedGeoEntryFor', () => {
+  it.each([
+    ['2840', 'US'],
+    ['2356', 'IN'],
+    ['1023191', '1023191'],
+  ])('excludes %j as %j', (id, entry) => {
+    expect(googleExcludedGeoEntryFor(id)).toBe(entry);
+  });
+});
+
+describe('googleExcludedGeoIds', () => {
+  it('covers a country by its resolved id and keeps unresolved entries as written', () => {
+    expect([...googleExcludedGeoIds(['US', '1023191', 'XX'])]).toEqual(['2840', '1023191', 'XX']);
   });
 });

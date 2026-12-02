@@ -78,7 +78,7 @@
           }
         </lfx-ui-multi-select>
         @if (geoSearchAvailable() && excludedGeosFull()) {
-          <span class="text-xs text-gray-500" data-testid="implementation-google-excluded-geo-full">
+          <span class="text-xs text-gray-500" tabindex="-1" data-testid="implementation-google-excluded-geo-full">
             Maximum of {{ maxExcludedGeos }} excluded places reached. Remove one to add another.
           </span>
         } @else if (geoSearchAvailable()) {
