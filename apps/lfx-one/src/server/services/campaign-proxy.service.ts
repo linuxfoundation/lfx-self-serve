@@ -14,6 +14,8 @@ import {
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
   GOOGLE_ADS_MAX_SITELINKS,
   GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES,
+  GOOGLE_BRIEF_AUDIENCE_APPROACHES,
+  GOOGLE_BRIEF_TARGETING_LIMITS,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
   googleAdsToLower,
@@ -36,6 +38,7 @@ import {
   surveySourceTitle,
 } from '@lfx-one/shared/utils/campaign.utils';
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
+import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
@@ -612,6 +615,11 @@ GOOGLE SEARCH (RSA):
 - Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT). At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
 - recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the 10-15 highest-intent countries for attendees: the host country, its neighbours and the region's largest tech markets. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
+- recommended_audience (in "google_search"): who the Google campaigns should reach, as an object:
+  - approach: one of ${GOOGLE_BRIEF_AUDIENCE_APPROACHES.map((value) => `"${value}"`).join(', ')}. "prospecting" reaches new people through audience segments; "target_lists" reaches people already known through customer lists and remarketing; "both" does both. When the Campaign Goal is conversions or lead generation, lean "target_lists" or "both" (remarketing to site visitors, past attendees or learners). When it is brand awareness, traffic or engagement, or no goal is given, lean "prospecting".
+  - segments: 3-${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments} short descriptions of audience segment TYPES that Google Ads offers, each naming its type first, e.g. "Custom segment: people searching Kubernetes, cloud native", "Customer list: past attendees (HubSpot)", "Website visitors: event site, last 180 days", "In-market: Software / Cloud services". Describe segments only; never claim a list already exists in the account.
+  - rationale: ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.rationaleLength} characters, one plain sentence on why this approach fits the goal and audience.
+- assets_note (in "google_search"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo for Demand Gen and Performance Max; sitelinks and callouts are generated from the page. A note, not a checklist.
 
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
@@ -2913,7 +2921,9 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  *
  * The Google copy then gets one description short enough for Performance Max
  * ({@link ensureShortGoogleDescription}, #5494). The older nesting under `platforms`, and the older
- * `demand_gen` key, are held to the same limits.
+ * `demand_gen` key, are held to the same limits. The Google Search block's targeting fields
+ * (`recommended_audience`, `assets_note`) are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
+ * brief saves what the Plan tab's Targeting block shows.
  */
 export function truncateAdCopy(obj: Record<string, unknown>): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
@@ -2947,6 +2957,7 @@ export function truncateAdCopy(obj: Record<string, unknown>): void {
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
+    normalizeGoogleBriefTargetingFields(gs);
     if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
     if (Array.isArray(gs['descriptions'])) gs['descriptions'] = fitLines(gs['descriptions'], widths.searchDescription, googleWidth);
   }
@@ -3549,12 +3560,15 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest): string {
   if (hasReddit) keyInstructions.push('"reddit_promoted"');
   if (hasMeta) keyInstructions.push('"meta_ads"');
   const keyList = keyInstructions.join(', ');
+  // The goal, as generation's copy prompt carries it: the system prompt picks the Google audience approach from it
+  // (#6560), so a refine without it would fall back to prospecting on a conversions brief.
+  const goalLine = body.campaignGoal ? `Campaign Goal: ${body.campaignGoal}\n` : '';
 
   return `I have existing ad copy that needs refinement based on user feedback.
 
 CURRENT AD COPY:
 ${JSON.stringify(body.currentCopy, null, 2)}
-${eventBlock}
+${eventBlock}${goalLine}
 USER FEEDBACK:
 ${body.feedback}
 

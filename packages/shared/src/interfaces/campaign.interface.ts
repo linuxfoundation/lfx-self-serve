@@ -28,6 +28,7 @@ import type {
   GOOGLE_ADS_SCHEDULE_DAYS,
   GOOGLE_ADS_SCHEDULE_MINUTES,
   GOOGLE_BIDDING_STRATEGIES,
+  GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_CAMPAIGN_CHANNELS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
   GOOGLE_USER_LIST_TYPE_FILTER_ALL,
@@ -161,6 +162,36 @@ export interface GoogleChannelBudgetSplit {
  * anywhere it can be typed.
  */
 export type GoogleBiddingStrategy = (typeof GOOGLE_BIDDING_STRATEGIES)[number];
+
+/** Who a brief's Google targeting recommends reaching (#6560): new people, known people, or both. */
+export type GoogleBriefAudienceApproach = (typeof GOOGLE_BRIEF_AUDIENCE_APPROACHES)[number];
+
+/** One country a brief's Google targeting recommends (#6560): the ISO 3166-1 alpha-2 code and its display name. */
+export interface GoogleBriefLocation {
+  code: string;
+  name: string;
+}
+
+/** The audience a brief's Google targeting recommends (#6560), read from `google_search.recommended_audience`. */
+export interface GoogleBriefAudience {
+  /** `null` when the model gave no approach or one outside `GOOGLE_BRIEF_AUDIENCE_APPROACHES`. */
+  approach: GoogleBriefAudienceApproach | null;
+  /** Short descriptions of audience segment types usable in Google Ads, e.g. "Customer list: past attendees". */
+  segments: string[];
+  rationale: string;
+}
+
+/**
+ * What the Plan tab's Targeting block shows for a Google brief (#6560): where it targets, who it targets and what
+ * creative assets it needs. Read from the brief's Google Search copy, so a saved brief carries it with the rest.
+ */
+export interface GoogleBriefTargeting {
+  locations: GoogleBriefLocation[];
+  /** `null` when the brief recommends no audience. */
+  audience: GoogleBriefAudience | null;
+  /** `''` when the brief has no assets note. */
+  assetsNote: string;
+}
 
 export type DateRangeOption = 7 | 14 | 30;
 

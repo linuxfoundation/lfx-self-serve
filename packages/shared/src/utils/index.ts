@@ -222,6 +222,7 @@ export * from './campaign-google-criteria.utils';
 export * from './campaign-search-keywords.utils';
 export * from './campaign-keyword-history.utils';
 export * from './campaign-google-brief-seed.utils';
+export * from './campaign-brief-targeting.utils';
 export * from './campaign-google-channel-split.utils';
 export * from './campaign-google-demographics.utils';
 export * from './campaign-google-search-ads.utils';

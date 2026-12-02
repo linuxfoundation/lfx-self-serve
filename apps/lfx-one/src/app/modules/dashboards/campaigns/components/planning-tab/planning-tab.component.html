@@ -1571,6 +1571,11 @@
         </div>
       }
 
+      <!-- READ-ONLY MODE: Google targeting (#6560), the locations, audience and assets note the brief recommends. -->
+      @if (googleTargeting(); as targeting) {
+        <lfx-campaign-brief-targeting [targeting]="targeting" />
+      }
+
       <!-- READ-ONLY MODE: LinkedIn Sponsored Content -->
       @if (linkedInSponsoredCopy(); as liCopy) {
         <div class="rounded-lg border border-blue-200 bg-white p-5" data-testid="planning-linkedin-copy">

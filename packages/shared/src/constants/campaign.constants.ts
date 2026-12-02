@@ -51,6 +51,7 @@ import type {
   CreativeAssetUploadMimeType,
   CreativeAssetQueueItemStatus,
   CreativeAssetQueueStatusView,
+  GoogleBriefAudienceApproach,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
@@ -2766,6 +2767,31 @@ export const GOOGLE_DEFAULT_LANGUAGES: readonly string[] = ['EN'];
 
 /** The most countries a brief's Google recommendation seeds (#6451); the reviewer asked for the top 10–15. */
 export const GOOGLE_MAX_SEEDED_GEO_TARGETS = 15;
+
+/**
+ * The audience approaches a brief's Google targeting can recommend (#6560): new people through audience segments
+ * (`prospecting`), people already known through customer lists and remarketing (`target_lists`), or both. The prompt
+ * asks for one of these, and anything else is dropped rather than shown.
+ */
+export const GOOGLE_BRIEF_AUDIENCE_APPROACHES = ['prospecting', 'target_lists', 'both'] as const;
+
+/** How the Plan tab's Targeting block names each audience approach (#6560). */
+export const GOOGLE_BRIEF_AUDIENCE_APPROACH_LABELS: Record<GoogleBriefAudienceApproach, string> = {
+  prospecting: 'Prospecting: reach new people',
+  target_lists: 'Target lists: people we already know',
+  both: 'Both: target lists and prospecting',
+};
+
+/**
+ * The bounds a brief's Google targeting is held to (#6560). The prompt asks for 3–6 segments and a rationale and assets
+ * note of up to 200 characters each; the parser keeps at most these, so a long answer cannot flood the review step.
+ */
+export const GOOGLE_BRIEF_TARGETING_LIMITS = {
+  maxSegments: 6,
+  segmentLength: 120,
+  rationaleLength: 200,
+  assetsNoteLength: 200,
+} as const;
 
 /**
  * A Google Ads language entry that is a raw language constant id rather than an ISO 639-1 code.
