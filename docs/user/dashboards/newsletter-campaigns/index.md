@@ -27,6 +27,7 @@ In **Which newsletter issue?**:
 4. Write your **Notes for this issue**: the items, dates and links it should carry. Only the links in your notes appear in the issue. Notes over the character limit are refused, not cut.
 5. Optionally, under **Offers and news from the brand's site**, enter up to three pages to check (pre-filled from the links in the last issue) and choose **Find offers & news**. Add any suggestion you want to your notes.
 6. Choose **Generate Brief**.
+7. Review the brief, then choose **Proceed to Implement**. If you edited the brief, the button reads **Save & Proceed to Implement**. Nothing is written and no recipients are attached until you do.
 
 If a brief was already saved for the same brand and issue, it is offered under **Saved brief**, and its notes fill the notes box until you edit them.
 
@@ -35,7 +36,7 @@ If a brief was already saved for the same brand and issue, it is offered under *
 On the **Implement** tab:
 
 - **Send audience** reuses the template issue's recipients when all its lists can still be used. Reading them can take up to a minute. Otherwise it shows suggested recipients: review both the **Send to** and **Exclude** lists, then choose **Use these recipients**. **Who this issue goes to** describes the attached lists in plain words.
-- The issue is written from your notes automatically when **Implement** opens. Wait for the draft, then review the preview and edit it if needed. If writing fails, choose **Generate email content** to try again; choose **Regenerate** only to rewrite an existing draft.
+- The issue is written from your notes automatically when you proceed to **Implement**. Wait for the draft, then review the preview and edit it if needed. If writing fails, choose **Generate email content** to try again; choose **Regenerate** only to rewrite an existing draft.
 - Choose **Stage Email Draft**. Staging clones the template issue and replaces its content with what you see, one block per item. The template issue's header, footer, social links, fonts and colours are usually kept; its images and buttons are not carried over. If its footer can't be kept, the draft gets the standard Linux Foundation footer instead and a warning says so.
 
 Read any staging warnings, then check the draft, including its footer, in HubSpot before sending. LFX stages the draft; it never sends it.
