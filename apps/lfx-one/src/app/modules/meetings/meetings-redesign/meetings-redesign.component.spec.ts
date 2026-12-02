@@ -405,9 +405,10 @@ describe('MeetingsRedesignComponent', () => {
     await typeSearch(fixture, '');
     const search = query(fixture, 'meetings-redesign-search');
     expect(search?.parentElement).toBe(tools);
-    // 280px that may shrink above 640px; a full row at 640px and below, where Filters also takes a full row.
-    expect(search?.className).toContain('max-w-full basis-full min-[641px]:w-[280px] min-[641px]:min-w-0 min-[641px]:basis-auto');
-    expect(query(fixture, 'meetings-home-filters-button')?.closest('lfx-meetings-filters')?.className).toContain('w-full min-[641px]:w-auto');
+    // 280px that may shrink above 640px; at 640px and below search fills the line and Filters ends it.
+    expect(tools?.className).toContain('flex-nowrap items-center gap-[8px] pb-[12px] min-[641px]:w-auto min-[641px]:flex-wrap');
+    expect(search?.className).toContain('min-w-0 max-w-full flex-1 min-[641px]:w-[280px] min-[641px]:flex-none');
+    expect(query(fixture, 'meetings-home-filters-button')?.closest('lfx-meetings-filters')?.className).toContain('ml-auto flex-none min-[641px]:ml-0');
   });
 
   it('puts search and Filters inside the tabs, on their rule', async () => {
