@@ -39,6 +39,12 @@ import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import {
+  keywordHistoryLowPerformers,
+  keywordHistoryPromptBlock,
+  keywordHistorySeriesName,
+  rankKeywordHistory,
+} from '@lfx-one/shared/utils/campaign-keyword-history.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 
@@ -84,6 +90,7 @@ import { GoogleAdsNotConfiguredError } from './google-ads-read-error';
 import { executeLinkedInCampaignCreation, resolveGeoTargets } from './linkedin-ads.service';
 import { logger } from './logger.service';
 import { executeMetaCampaignCreation, updateMetaCampaignStatus } from './meta-ads.service';
+import { ProjectService } from './project.service';
 import { executeRedditCampaignCreation, updateRedditCampaignStatus } from './reddit-ads.service';
 
 // Override gaxios@6's bundled node-fetch with Node's built-in fetch (undici).
@@ -1487,6 +1494,8 @@ function suggestionTextWithoutAddresses(value: unknown, maxLength: number): stri
 }
 
 export class CampaignProxyService {
+  private readonly projectService = new ProjectService();
+
   // === HubSpot UTM lookup/create ===
 
   public async lookupHubSpotUtm(_req: Request, eventName: string, clientUnderstandsTokenlessFound = false): Promise<HubSpotUtmLookupResult> {
@@ -1623,7 +1632,16 @@ export class CampaignProxyService {
     return { items, failedUrls };
   }
 
-  public async *streamBrief(req: Request, body: CampaignBriefRequest, signal: AbortSignal): AsyncGenerator<{ type: CampaignSSEEventType; data: unknown }> {
+  /**
+   * @param foundationSlug The `?project=` the route authorized the caller on. It scopes the keyword history read
+   *   (#6559); without it the keyword prompt is generated without history.
+   */
+  public async *streamBrief(
+    req: Request,
+    body: CampaignBriefRequest,
+    signal: AbortSignal,
+    foundationSlug = ''
+  ): AsyncGenerator<{ type: CampaignSSEEventType; data: unknown }> {
     checkRequiredEnv(req);
 
     const unsupported = (body.platforms ?? []).filter((p) => !SUPPORTED_PLATFORMS.has(p));
@@ -1932,6 +1950,12 @@ export class CampaignProxyService {
     // caller — so the delivery type is read explicitly.
     const selectedPlatforms = body.platforms?.length ? body.platforms : ['google-ads'];
 
+    // Started here so the warehouse read runs while the ad copy streams, and awaited only by the keyword stage
+    // (#6559). It never rejects: a failed or slow read is an empty block, and the keywords are generated without it.
+    const keywordHistoryBlockPromise = isEmailLike
+      ? Promise.resolve('')
+      : this.keywordHistoryBlock(req, body, eventDetails, selectedPlatforms, foundationSlug).catch(() => '');
+
     // SKIPPED for email, not run with an empty platform list. `buildCopySystemPrompt` composes
     // its output from per-platform sections and ends with "Keys: <joined>" — with no platforms
     // that asks the model for a JSON object with NO keys, which is a broken call rather than a
@@ -2032,7 +2056,7 @@ export class CampaignProxyService {
       yield { type: 'status', data: 'Generating keyword list...' };
 
       try {
-        const kwPrompt = buildKeywordPrompt(body, eventDetails);
+        const kwPrompt = buildKeywordPrompt(body, eventDetails, await keywordHistoryBlockPromise);
         const kwText = stripJsonFences(await aiChat(KEYWORD_SYSTEM_PROMPT, kwPrompt));
         let kwList = JSON.parse(kwText);
         if (kwList && typeof kwList === 'object' && !Array.isArray(kwList) && Array.isArray(kwList.keywords)) {
@@ -2393,6 +2417,28 @@ export class CampaignProxyService {
           operation: 'campaign_status_update',
         });
     }
+  }
+
+  // === Private: brief keyword history ===
+
+  /**
+   * The keyword prompt's history block for a brief (#6559): the keywords that performed, and the ones that did not,
+   * in earlier Google Ads campaigns of the event's series. `''` when the history cannot apply: an education brief
+   * (a course has no earlier editions), no Google Ads in the brief (the history is Google's), no authorized
+   * foundation to scope the read, or an event name too generic to name a series.
+   */
+  private async keywordHistoryBlock(
+    req: Request,
+    body: CampaignBriefRequest,
+    eventDetails: Record<string, unknown> | null,
+    platforms: readonly string[],
+    foundationSlug: string
+  ): Promise<string> {
+    if (body.programType === 'education' || foundationSlug === '' || !platforms.includes('google-ads')) return '';
+    const series = keywordHistorySeriesName(eventDetails?.['name'], eventDetails?.['city']);
+    if (series === null) return '';
+    const rows = await this.projectService.getKeywordHistoryForSeries(req, foundationSlug, series);
+    return keywordHistoryPromptBlock(series, rankKeywordHistory(rows), keywordHistoryLowPerformers(rows));
   }
 
   // === Private: campaign creation orchestration ===
@@ -3401,7 +3447,12 @@ export function filterGeneratedKeywords<T extends { term: string }>(keywords: T[
   });
 }
 
-function buildKeywordPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
+/**
+ * The keyword generator's user prompt. `historyBlock` is the event's keyword history (#6559), appended after the rules
+ * so they still govern the proven keywords it lists; `''` leaves the prompt as it was. Education ignores it, because
+ * a course has no earlier editions to learn from.
+ */
+function buildKeywordPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null, historyBlock = ''): string {
   const extraParts: string[] = [];
   if (body.campaignGoal) extraParts.push(`Campaign Goal: ${body.campaignGoal}`);
   if (body.targetAudience) extraParts.push(`Target Audience: ${body.targetAudience}`);
@@ -3474,7 +3525,7 @@ CRITICAL RULES:
       : ''
   }
 - Avoid generic broad terms that waste budget (e.g. "conference" alone).
-${KEYWORD_EVENT_TARGETING_RULES}`;
+${KEYWORD_EVENT_TARGETING_RULES}${historyBlock ? `\n\n${historyBlock}` : ''}`;
 }
 
 function buildRefinePrompt(body: CampaignBriefRefineRequest): string {

@@ -28,6 +28,12 @@ import {
   ROOT_PROJECT_SLUG,
   getYearForRange,
   isHealthMetricsRange,
+  KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_EDITION_YEAR_PATTERN,
+  KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS,
+  KEYWORD_HISTORY_MAX_ROWS,
+  KEYWORD_HISTORY_MIN_CLICKS,
+  KEYWORD_HISTORY_MIN_IMPRESSIONS,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -173,6 +179,7 @@ import {
 import type {
   AccessCheckRequest,
   ApiRequestOptions,
+  KeywordHistoryRow,
   MoMDirection,
   PaidProjectPerformance,
   ResolvedPeriodRange,
@@ -182,6 +189,8 @@ import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
   isPubliclyDiscoverableProject,
+  keywordHistoryCampaignNamePattern,
+  keywordHistoryStartDate,
   maskEmailForLogs,
   maskIdentifierForLogs,
   normalizeHealthScoreCategoryV2,
@@ -8429,6 +8438,85 @@ export class ProjectService {
         service: 'snowflake',
         originalError: error instanceof Error ? error : new Error(String(error)),
       });
+    }
+  }
+
+  /**
+   * Google Ads keyword traffic from earlier campaigns of one event series (#6559), for the brief's keyword prompt.
+   * A campaign belongs to the series when its name contains the series ("KubeCon" matches "Events | KubeCon +
+   * CloudNativeCon Europe 2027 | …" and the older "KubeCon NA 2024"), over the last
+   * KEYWORD_HISTORY_LOOKBACK_YEARS years, within the brief's foundation.
+   *
+   * Always scoped to the literal `FOUNDATION_SLUG`, never through `buildFoundationFilter`: its umbrella case drops the
+   * filter for `tlf`, which would let a campaign manager on `tlf` read every foundation's keyword history. A `tlf`
+   * brief therefore sees only campaigns attributed to `tlf` itself.
+   *
+   * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
+   * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
+   * and computes click-through rate. Rows are grouped on the helpers' own keyword key (case, spacing and edition
+   * year ignored, {@link KEYWORD_HISTORY_EDITION_YEAR_PATTERN}) BEFORE the floors and caps, so "kubecon 2024" and
+   * "kubecon 2025" count toward one keyword rather than each falling under a floor alone; each key is returned as
+   * its most-shown daily variant. Only keys that can qualify for either list are kept (the helpers' own floors). Two bounded pools survive the row cap: the most-clicked keywords, which the
+   * proven ranking orders by clicks, and the most-shown ones, which the low-performer ranking needs. One cap by
+   * impressions alone could drop a keyword with many clicks on fewer impressions.
+   *
+   * Best effort: a missed deadline or any other error is logged and answers `[]`, so the brief generates its
+   * keywords without history rather than failing. The deadline is `expectTimeout`, so a slow statement does not
+   * count toward the shared circuit breaker.
+   */
+  public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
+    try {
+      const query = `
+      WITH VARIANTS AS (
+        SELECT
+          LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT,
+          CLICKS,
+          IMPRESSIONS,
+          SPEND
+        FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
+        WHERE RECORD_TYPE = 'keyword'
+          AND CHANNEL = 'google_ads'
+          AND DATE_DAY >= TO_DATE(?)
+          AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
+          AND FOUNDATION_SLUG = ?
+      )
+      SELECT
+        MAX_BY(VARIANT, IMPRESSIONS) AS KEYWORD_TEXT,
+        SUM(CLICKS) AS CLICKS,
+        SUM(IMPRESSIONS) AS IMPRESSIONS,
+        SUM(SPEND) AS SPEND
+      FROM VARIANTS
+      GROUP BY REGEXP_REPLACE(VARIANT, '${KEYWORD_HISTORY_EDITION_YEAR_PATTERN}', '{year}')
+      HAVING SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_MIN_IMPRESSIONS}
+        AND (SUM(CLICKS) >= ${KEYWORD_HISTORY_MIN_CLICKS} OR SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS})
+      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+      `;
+      const result = await this.snowflakeService.execute<KeywordHistoryRow>(
+        query,
+        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), foundationSlug],
+        // Never run against live Snowflake before merge (see the PR): a wrong table or column name is answered as
+        // "no history" without booking a failure on the pod-wide circuit breaker other features share.
+        {
+          timeout: KEYWORD_HISTORY_DEADLINE_MS,
+          expectTimeout: true,
+          expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE',
+          expectInvalidIdentifier: ['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'SPEND', 'RECORD_TYPE', 'CHANNEL', 'DATE_DAY', 'CAMPAIGN_NAME', 'FOUNDATION_SLUG'],
+        }
+      );
+      logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {
+        foundation_slug: foundationSlug,
+        series,
+        row_count: result.rows.length,
+      });
+      return result.rows;
+    } catch (error) {
+      logger.warning(req, 'get_keyword_history_for_series', 'Keyword history unavailable, generating keywords without it', {
+        foundation_slug: foundationSlug,
+        series,
+        err: error,
+      });
+      return [];
     }
   }
 
