@@ -513,8 +513,8 @@ import {
   googlePerformanceMaxShortDescriptionMissing,
   googlePickedConversionActionIds,
   googlePriceExtensionRefusal,
-  googleRarelyUsedExtensionsOpen,
   googlePromotionRefusal,
+  googleRarelyUsedExtensionsOpen,
   googleScheduleAdjustmentIgnoredSentence,
   googleScheduleAdjustmentStrategiesOn,
   googleSearchAdCopyWidthRefusal,
@@ -5244,8 +5244,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleAssetExtensionsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_AD_EXTENSIONS));
   /**
    * Whether the collapsed "Call, promotion and price extensions" block is open (#6539): while the operator has it open,
-   * or while one of the three lists holds an entry, so a restored entry is never hidden and removing the last one does
-   * not shut it. Rule in `googleRarelyUsedExtensionsOpen`; the `<details>` toggle keeps `expanded` in step.
+   * or while one of the three lists holds an entry, so a restored entry opens it and removing the last one does not
+   * shut it. The operator can still close it with entries in it. Rule in `googleRarelyUsedExtensionsOpen`; the `<details>` toggle keeps `expanded` in step.
    */
   protected readonly googleRarelyUsedExtensionsOpen = computed(() =>
     googleRarelyUsedExtensionsOpen(

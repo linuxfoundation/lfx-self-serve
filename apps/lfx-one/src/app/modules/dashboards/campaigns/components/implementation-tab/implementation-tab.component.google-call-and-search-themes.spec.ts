@@ -69,7 +69,7 @@ describe('ImplementationTabComponent google call, promotion and price extensions
     await fixture.whenStable();
   });
 
-  it('shows the three sub-forms collapsed, and opens the block once one of them holds an entry', () => {
+  it('shows the three sub-forms collapsed, opens the block once one holds an entry, and keeps it open when emptied', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     fixture.detectChanges();
     const block = find('implementation-google-rarely-used-extensions') as HTMLDetailsElement;
@@ -78,7 +78,12 @@ describe('ImplementationTabComponent google call, promotion and price extensions
 
     c['addGoogleCallExtension']({ countryCode: 'US', phoneNumber: '+1 415 555 0100' });
     fixture.detectChanges();
+    expect(block.open).toBe(true);
 
+    // The browser reports the open through `toggle`; removing the last entry then leaves the block open.
+    block.dispatchEvent(new Event('toggle'));
+    c['removeGoogleCallExtension'](0);
+    fixture.detectChanges();
     expect(block.open).toBe(true);
   });
 
