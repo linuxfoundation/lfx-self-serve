@@ -101,10 +101,10 @@
                         {{ segment.role }}
                       </lfx-ui-badge>
                     }
-                    <!-- Shown on hover or focus for a maintainer role read from a repository file. -->
+                    <!-- Shown on hover or focus for a maintainer role read from a repository file; always shown on touch screens, which have no hover. -->
                     @if (segment.role === 'Maintainer' && segment.roleSource === 'repo-file' && segment.roleSourceUrl; as url) {
                       <a
-                        class="inline-flex h-[18px] items-center gap-[4px] rounded-[6px] px-[4px] text-[11px] font-medium text-ui-neutral-600 opacity-0 transition-opacity duration-ui-fast ease-ui-standard hover:text-ui-neutral-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus group-hover:opacity-100 motion-reduce:transition-none"
+                        class="inline-flex h-[18px] items-center gap-[4px] rounded-[6px] px-[4px] text-[11px] font-medium text-ui-neutral-600 opacity-0 transition-opacity duration-ui-fast ease-ui-standard hover:text-ui-neutral-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus group-hover:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
                         [href]="url"
                         target="_blank"
                         rel="noopener noreferrer"
