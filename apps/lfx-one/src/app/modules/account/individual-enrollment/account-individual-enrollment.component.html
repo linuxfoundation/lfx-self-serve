@@ -95,7 +95,7 @@
           @if (item.benefits.length > 0) {
             <div class="flex flex-col gap-[8px]" data-testid="account-enrollment-benefits">
               <span class="text-[14px] font-semibold leading-[20px] text-ui-neutral-900">Benefits:</span>
-              <ul class="m-0 flex flex-col gap-[6px] pl-[20px] text-[14px] leading-[20px] text-ui-neutral-700">
+              <ul class="m-0 flex list-disc flex-col gap-[6px] pl-[20px] text-[14px] leading-[20px] text-ui-neutral-700">
                 @for (benefit of item.benefits; track benefit) {
                   <li>{{ benefit }}</li>
                 }

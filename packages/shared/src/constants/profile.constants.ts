@@ -204,6 +204,17 @@ export const CDP_DISPLAYABLE_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['gi
 export const AUTH0_LINKED_ONLY_IDENTITY_COMBOS: ReadonlySet<string> = new Set(['gitlab+username']);
 
 /**
+ * Coloured brand logos for identity providers, shown on Account & Settings in place of their monochrome icons (#6498). A
+ * provider with none here, such as email, keeps its icon.
+ */
+export const IDENTITY_PROVIDER_LOGOS: Readonly<Partial<Record<IdentityProvider, string>>> = {
+  github: '/images/brands/github.svg',
+  gitlab: '/images/brands/gitlab.svg',
+  google: '/images/brands/google.svg',
+  linkedin: '/images/brands/linkedin.svg',
+};
+
+/**
  * CDP platform to icon class mapping
  */
 export const CDP_PLATFORM_ICONS: Record<string, string> = {
@@ -642,6 +653,15 @@ export const ACCOUNT_EMAIL_SETTINGS_COPY = {
   heading: 'Email Addresses',
   subtitle: 'Manage your email addresses. All email addresses are verified before they can be used.',
   primaryHint: 'Used for account communications',
+  addButton: 'Add email address',
+  addTitle: 'Add email address',
+  verifyTitle: 'Verify email address',
+  emailLabel: 'Email address',
+  emailPlaceholder: 'Enter email address',
+  emailInvalid: 'Please enter a valid email address',
+  addHint: 'Confirm you own the email address before we check whether it can be linked to your account.',
+  codeLabel: 'Enter verification code',
+  useDifferentEmail: 'Use a different email',
   deletePrimaryReason: 'You can’t delete your primary email.',
   deleteInviteReason: 'This email is set for meeting invitations.',
   deleteTitle: 'Delete email address?',
