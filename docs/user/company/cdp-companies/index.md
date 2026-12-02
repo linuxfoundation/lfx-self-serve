@@ -4,7 +4,7 @@ description: Find and open a CDP company — a company seen in open source activ
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, cdp, search, switcher, lf-staff, participating-companies]
-last_updated: 2026-11-24
+last_updated: 2026-12-01
 intercom_collection: Company
 ---
 
@@ -41,10 +41,12 @@ On **Events** and **Training & Certification**, a number that would describe few
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | **No company at this address**                                 | The address opens no CDP company you can see: it is unknown, it is not a CDP id, or CDP companies are not available to you. |
 | **No activity in the last 2 years — last active** _month year_ | The company has had no counted activity in the last 2 years, so it shows no figures.                                        |
-| **Not enough activity to show — last active** _month year_     | The company has some recent activity, but too little to show its figures.                                                   |
+| **Not enough activity to show — last active** _month year_     | The company has some recent activity, but too little to show its figures to you.                                            |
 | **Access could not be verified**                               | Whether you can see CDP companies could not be checked right now. Select **Retry**.                                         |
 
 On a company with one of the two activity messages, the sidebar lists no pages: the message is all the page shows.
+
+A company whose recent activity comes from a single contributor is opened in full, listed in the switcher and linked from **Participating companies** for LF staff only; for anyone else it shows the **Not enough activity** message. Its **Events** and **Training & Certification** pages still hide any number that would describe fewer than 5 people.
 
 An old address of a company that was merged into another opens the company it was merged into. An address of a company that now has a company account opens that company's Company lens home, if you can open it.
 

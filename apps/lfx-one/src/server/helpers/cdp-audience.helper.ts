@@ -16,7 +16,7 @@ const accessCheck = new AccessCheckService();
  * Is the caller in the CDP company audience? One strict authorizer batch of
  * `team:<id>#member` over `cdpAudienceTeamIds()` (`lf-staff`, plus the global org admins team while
  * `OrgLensCdpGlobalOrgAdmins` is on): in as a member of any of them. Never the fail-soft `isStaff` affordance or
- * `checkLFStaff`. The `lf-staff` answer of the same batch is kept for Meetings and Groups.
+ * `checkLFStaff`. The `lf-staff` answer of the same batch is kept for Meetings and Groups and for the small-group gates (page state, search, Participating Companies links).
  *
  * An impersonating session is outside for every CDP request, decided before any check: the token carries the
  * target's identity, and CDP access must not follow a target into a "view as" session.

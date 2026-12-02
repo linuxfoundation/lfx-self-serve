@@ -1252,7 +1252,8 @@ export enum ServerFeatureFlag {
    * OFF keeps the audience to `lf-staff` alone: `cdpAudienceTeamIds()` then returns `lf-staff` only, so
    * the strict audience batch never asks about the global org admins team. It covers CDP pages, sections,
    * redirects, search and the Participating Companies CDP links; Meetings and Groups stay `lf-staff`-only whatever
-   * this says.
+   * this says, and so do small groups (a company with 1 contributor): their page counts, search row and
+   * Participating Companies link.
    *
    * OFF by default. Turn it on per environment only after a real `cdp_company_view` event was confirmed in
    * that environment. Rolling-update overlap is harmless: a pod with it off answers a global org admin

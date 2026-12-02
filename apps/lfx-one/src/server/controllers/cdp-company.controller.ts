@@ -62,7 +62,7 @@ export class CdpCompanyController {
         });
       }
 
-      const response = await this.searchService.search(req, term);
+      const response = await this.searchService.search(req, term, cdpAudienceOf(res).lfStaff);
 
       logger.success(req, operation, startTime, { result_count: response.items.length, unavailable: response.unavailable === true });
       res.setHeader('Cache-Control', 'private, no-store');
@@ -85,7 +85,7 @@ export class CdpCompanyController {
       }
       logCdpCompanyViewOnFinish(req, res, cdpId, 'page');
 
-      const result = await this.service.getPage(req, cdpId);
+      const result = await this.service.getPage(req, cdpAudienceOf(res), cdpId);
 
       logger.success(req, operation, startTime, { outcome: result.outcome });
       sendResult(res, result);

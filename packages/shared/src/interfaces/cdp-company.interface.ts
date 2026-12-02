@@ -12,7 +12,7 @@ export type CdpSectionKey = (typeof CDP_COMPANY_SECTION_KEYS)[number];
 /** Whether the server serves a section for this company. */
 export type CdpSectionState = 'on' | 'off-by-design';
 
-/** `ok`: a searchable company with counts; the other two: addressable but below the search rule, shown with no counts. */
+/** `ok`: a searchable company with counts, or a small group shown to LF staff; the other two: addressable but below the search rule for this caller, shown with no counts. */
 export type CdpCompanyPageState = 'ok' | 'no-activity' | 'not-enough-activity';
 
 /** A refusal code of the CDP company BFF. */

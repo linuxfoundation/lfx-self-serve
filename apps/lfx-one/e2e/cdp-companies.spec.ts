@@ -25,7 +25,8 @@
  *   and not-enough-activity ids.
  *
  * Optional environment for the real-BFF cases: `E2E_CDP_COMPANY_ID` (a searchable CDP id; otherwise one is found by
- * search) and `E2E_CDP_LOW_ACTIVITY_ID` (an addressable CDP id below the search rule).
+ * search) and `E2E_CDP_LOW_ACTIVITY_ID` (an addressable CDP id with no counted activity in the last 2 years: LF staff
+ * also open a company with one contributor in full, so such an id is no longer "below the search rule" for them).
  */
 
 import { APIResponse, expect, Page, test } from '@playwright/test';
@@ -613,10 +614,10 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     test.skip((await realAudience(page)) !== 'available', 'The harness identity is outside the CDP audience');
     const lowActivityId = process.env['E2E_CDP_LOW_ACTIVITY_ID'];
-    if (!lowActivityId) skip('Set E2E_CDP_LOW_ACTIVITY_ID to an addressable CDP id below the search rule');
+    if (!lowActivityId) skip('Set E2E_CDP_LOW_ACTIVITY_ID to an addressable CDP id with no counted activity in the last 2 years');
 
     const lowPage = await realPage(page, lowActivityId);
-    expect(['no-activity', 'not-enough-activity']).toContain(lowPage.state);
+    expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
     for (const key of ['dashboard', 'projects', 'profile', 'events', 'training'] as const) {
       const section = await page.request.get(`/api/companies/${lowActivityId}/sections/${key}`, { failOnStatusCode: false });
       expect(section.status(), `${key} of a low-activity company`).toBe(404);

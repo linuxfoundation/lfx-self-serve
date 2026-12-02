@@ -10,7 +10,7 @@ import type { CdpCompanyErrorCode, CdpCompanyItem } from './cdp-company.interfac
 /**
  * The strict CDP audience answer for one request: `in` admits the caller to every CDP
  * read, `out` is answered as an unknown address, `unverifiable` as "could not verify". `lfStaff` is the
- * `team:lf-staff#member` answer of the same batch, read by Meetings and Groups; false unless `in`.
+ * `team:lf-staff#member` answer of the same batch, read by Meetings and Groups and by the small-group gates (page state, search, Participating Companies links); false unless `in`.
  */
 export interface CdpAudienceAnswer {
   status: 'in' | 'out' | 'unverifiable';
@@ -33,7 +33,7 @@ export interface CdpCompanySearchRow {
   BUILT_AT: string | Date | null;
 }
 
-/** The cached answer of one search term: the rows with the list's build time, re-checked against the 48-hour limit on every hit. */
+/** The cached answer of one search term and audience class: the rows with the list's build time, re-checked against the 48-hour limit on every hit. */
 export interface CdpCompanySearchCacheEntry {
   items: CdpCompanyItem[];
   /** ISO timestamp of the list build the rows came from; null only when the list is empty (no build to serve). */
@@ -48,6 +48,8 @@ export interface CdpCompanyProfileRow {
   TOP_PROJECT_NAME: string | null;
   LAST_ACTIVE_MONTH: string | Date | null;
   IS_SEARCHABLE: boolean | null;
+  /** Exactly 1 contributor in the last 730 days: counts are served, shown to LF staff only. */
+  IS_SMALL_GROUP: boolean | null;
   IS_ADDRESSABLE: boolean | null;
   /** Any counted activity in the last 730 days; tells the two low-activity states apart. */
   HAS_ACTIVITY_730D: boolean | null;
@@ -115,6 +117,8 @@ export interface CdpCompanyCachedProfile {
   topProjectName: string | null;
   lastActiveMonth: string | null;
   isSearchable: boolean;
+  /** Exactly 1 contributor in the last 730 days: the counts are real here, but only LF staff are shown them. */
+  isSmallGroup: boolean;
   hasActivity730d: boolean;
   contributors730d: number | null;
   activities730d: number | null;
