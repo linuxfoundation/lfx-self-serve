@@ -154,6 +154,8 @@ The brief fills in sitelinks from the event page's own links: the agenda, call f
 
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
+On a Search campaign, **Google Call Extensions**, **Google Promotions** and **Google Price Extensions** sit in a collapsed section, **Call, promotion and price extensions (optional)**, because event campaigns rarely use them. Select the section to open it. It opens by itself when one of the three already has an entry, for example from a saved draft.
+
 On a Performance Max campaign, **Google Sitelinks**, **Google Callouts** and **Google Structured Snippets** appear, with the same limits as on Search, and apply to the whole campaign. Call extensions, promotions and prices you entered on a Search campaign are kept but not sent on Performance Max, and a notice says to switch back to Search to keep them.
 
 On a Demand Gen campaign, **Google Sitelinks** is the only ad extension section that appears. If you entered callouts, structured snippets, call extensions, promotions or prices on a Search campaign and then switch to Demand Gen, they are kept but not sent, and a notice says so. On Display, sitelinks are kept but not sent too, and a notice says to switch to Search, Demand Gen or Performance Max to keep them.
