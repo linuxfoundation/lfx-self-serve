@@ -110,6 +110,8 @@ export class MeetingDetailsScheduleComponent {
       stopClosingOnDestroy();
       if (!registrant) return;
       this.registrantId.set(registrant.uid ?? '');
+      // Flips the list's rows of the series to RSVP until the feed lists the registration.
+      this.source.markSelfInvited?.(meeting.id, registrant.uid ? [registrant.uid] : []);
       this.context.markRegistered();
     });
   }

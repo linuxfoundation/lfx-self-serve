@@ -206,6 +206,17 @@ describe('MeetingDetailsScheduleComponent', () => {
     expect(query(fixture, 'meetings-home-rsvp-accepted')).not.toBeNull();
   });
 
+  it("marks the host list's series invited after registering", async () => {
+    const markSelfInvited = vi.fn();
+    source.markSelfInvited = markSelfInvited;
+    const fixture = await render();
+    (query(fixture, 'meeting-details-schedule-register')?.querySelector('button') as HTMLButtonElement).click();
+    modalClosed.next({ uid: 'registrant-1' });
+    await fixture.whenStable();
+
+    expect(markSelfInvited).toHaveBeenCalledWith('synthetic-meeting', ['registrant-1']);
+  });
+
   it("links Join to the viewer's join URL inside the window", async () => {
     state.set('live');
     link.set({ url: 'https://zoom.example.test/j/1', error: null, code: null });

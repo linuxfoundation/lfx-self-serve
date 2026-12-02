@@ -59,6 +59,8 @@ If the organizer turned on **Show attendees to guests**, invited people can open
 
 If a meeting is public and not restricted, and you haven't already been invited, a signed-in visitor sees a **Register for Meeting** button. Selecting it opens a short form: **First Name**, **Last Name**, and **Email** are required, and **Job Title** and **Company** are optional. The company field searches as you type, and you can also keep a name that isn't in the list. Submitting it adds you as a registrant.
 
+In a project's or foundation's meeting list, such a meeting shows a **Register** button where the **Yes**, **Maybe**, and **No** buttons would be. It opens the same form, with the meeting's project, title, and date at the top. Once you register, the row shows the RSVP buttons, on every date of a recurring meeting.
+
 The button doesn't appear if you aren't signed in, if you're already invited, or if the meeting is Restricted. For a Restricted meeting, ask the organizer to add you.
 
 ## Respond to an invitation (RSVP)

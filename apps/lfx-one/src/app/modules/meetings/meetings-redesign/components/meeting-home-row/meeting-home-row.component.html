@@ -188,7 +188,20 @@
             <lfx-meeting-home-artifacts [row]="pastRow" />
           }
           <!-- A live date in the past list keeps Join but takes no RSVP. -->
-          @if (!live()) {
+          @if (canRegister()) {
+            <!-- Wrapped in a span so the cell lays it out as it does the RSVP controls. -->
+            <span class="inline-flex flex-none" data-testid="meetings-home-row-register-cell">
+              <lfx-ui-button
+                variant="secondary"
+                size="small"
+                icon="fa-light fa-user-plus"
+                [ariaLabel]="'Register for ' + row().title"
+                (click)="register()"
+                data-testid="meetings-home-row-register"
+                >Register</lfx-ui-button
+              >
+            </span>
+          } @else if (!live()) {
             <lfx-meeting-rsvp-controls [row]="row()" />
           }
         </div>
