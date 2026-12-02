@@ -185,18 +185,13 @@ describe('googleSuggestedNegativeKeywordsText', () => {
 });
 
 describe('googleSharedAdCopyLabel', () => {
-  it('names Search alone when campaign-service creates, since Demand Gen has its own copy there', () => {
-    expect(googleSharedAdCopyLabel(['search'], true)).toBe('Search');
-    expect(googleSharedAdCopyLabel(['demand-gen', 'search', 'display'], true)).toBe('Search');
+  it('names the Search ad while Search is ticked, whatever else is', () => {
+    expect(googleSharedAdCopyLabel(['search'])).toBe('Search');
+    expect(googleSharedAdCopyLabel(['demand-gen', 'search', 'display'])).toBe('Search');
   });
 
-  it('names Demand Gen too on the legacy create path, Search first', () => {
-    expect(googleSharedAdCopyLabel(['demand-gen', 'search'], false)).toBe('Search and Demand Gen');
-    expect(googleSharedAdCopyLabel(['demand-gen'], false)).toBe('Demand Gen');
-  });
-
-  it('is empty when no ticked type reads the shared copy', () => {
-    expect(googleSharedAdCopyLabel(['demand-gen'], true)).toBe('');
-    expect(googleSharedAdCopyLabel([], false)).toBe('');
+  it('is empty when Search is not ticked, since no other type reads the shared copy', () => {
+    expect(googleSharedAdCopyLabel(['demand-gen'])).toBe('');
+    expect(googleSharedAdCopyLabel([])).toBe('');
   });
 });

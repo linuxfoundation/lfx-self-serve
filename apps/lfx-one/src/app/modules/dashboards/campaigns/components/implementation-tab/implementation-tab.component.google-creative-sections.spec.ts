@@ -89,20 +89,15 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     expect(c['campaignForm'].controls.headlines.invalid).toBe(true);
   });
 
-  // #6541: the headings name the ad the shared copy is for, Demand Gen included only on the legacy create path.
-  it('names the ad type in the headlines and descriptions headings, and follows a ticked type', () => {
-    const c = seedChannel(fixture, { includeSearch: true });
-    fixture.componentRef.setInput('googleCreativeEnabled', false);
-    fixture.detectChanges();
+  // #6541: the headings name the Search ad, the only one that reads the shared copy, and follow a ticked type.
+  it('names the Search ad in the headlines and descriptions headings, and follows a ticked type', () => {
+    const c = seedChannel(fixture, { includeDemandGen: true });
     const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement).textContent?.trim();
+    expect(heading('implementation-headlines-heading')).toBe('Headlines');
+
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
     expect(heading('implementation-headlines-heading')).toBe('Search ad headlines');
-
-    c['campaignForm'].patchValue({ includeDemandGen: true });
-    fixture.detectChanges();
-    expect(heading('implementation-headlines-heading')).toBe('Search and Demand Gen ad headlines');
-
-    fixture.componentRef.setInput('googleCreativeEnabled', true);
-    fixture.detectChanges();
     expect(heading('implementation-descriptions-heading')).toBe('Search ad descriptions');
   });
 
