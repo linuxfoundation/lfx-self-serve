@@ -4,7 +4,7 @@ description: Manage your LFX account in Account & Settings — personal informat
 audience: [all]
 product_area: Account
 tags: [account, settings, personal-information, affiliations, identities, linux-com-email, individual-enrollment, cla, transactions, password, developer]
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Account
 ---
 
@@ -14,7 +14,7 @@ What other people see about you is shown on your [Profile](../profile/) page. Mo
 
 ## What you can do
 
-- Update your name, bio, job title, primary email address, location, and t-shirt size
+- Update your name, photo, bio, job title, address and contact details, and t-shirt size
 - Review and update your work history and project affiliations
 - Manage the identities used to attribute your contributions
 - Claim a Linux.com email alias and choose where it forwards
@@ -40,7 +40,7 @@ The Open Profile card on the [Profile](../profile/) page links here too: **Edit 
 
 ## Navigation
 
-Every page keeps the **Account & Settings** heading at the top and a left nav with the same two groups. The current page is highlighted. On narrow screens the nav sits above the page instead of beside it.
+Every page keeps the **Account & Settings** heading at the top and a left nav with the same two groups. The current page is highlighted. On a screen 860px wide or narrower, the left nav is replaced by a drop-down list under the page description, with the pages grouped under **Account** and **Settings**. Choose a page from it to open that page.
 
 | Group    | Page                        | Route                                                              | Documentation                                                  |
 | -------- | --------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -59,14 +59,14 @@ Old links to account pages under `/profile/...`, such as `/profile/identities`, 
 
 ## Save changes
 
-Pages with editable fields, such as **Personal information** and the forwarding address on **Linux.com email**, don't save as you type. When you change something, **Revert changes** and **Save changes** appear in the page header. If you try to leave with unsaved changes, a **Discard unsaved changes?** dialog asks you to **Keep editing** or **Discard changes**.
+Pages with editable fields, such as **Personal information** and the forwarding address on **Linux.com email**, don't save as you type. When you change something, **Revert changes** and **Save changes** appear in the page header. On a screen 860px wide or narrower, they sit in a footer at the bottom of the page instead: _You have unsaved changes_, with **Revert** and **Save changes**. If you try to leave with unsaved changes, a **Discard unsaved changes?** dialog asks you to **Keep editing** or **Discard changes**.
 
 Other pages save each action on its own, such as **Change Password** or a menu action on an email address.
 
 ## Related sections
 
 - [Profile](../profile/) — the page that shows your work, recognitions and groups, and links to your public profile
-- [Edit your profile](../profile/edit-profile/) — the **Personal information** page: name, photo, bio, primary email, location, and t-shirt size
+- [Edit your profile](../profile/edit-profile/) — the **Personal information** page: name, photo, bio, address and contact details, and t-shirt size
 - [Work history & Affiliations](./work-history/) — record your employment history and review how contributions are attributed
 - [Identities](./identities/) — link, verify, and remove GitHub, social, and email identities
 - [Linux.com email](./linux-email/) — claim a personal `@linux.com` alias and choose where it forwards

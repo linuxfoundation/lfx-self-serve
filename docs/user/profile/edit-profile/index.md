@@ -1,10 +1,10 @@
 ---
 title: Edit Your Profile
-description: How to update your name, photo, About me, company, primary email, location and t-shirt size on the Personal information page in LFX Self Serve, including the About me character limit.
+description: How to update your name, photo, About me, company, address and contact details and t-shirt size on the Personal information page in LFX Self Serve, including removing your photo and the About me character limit.
 audience: [all]
 product_area: Profile
-tags: [profile, edit, personal-information, about-me, bio, photo, primary-email, location, lfid, username]
-last_updated: 2026-11-30
+tags: [profile, edit, personal-information, about-me, bio, photo, remove-photo, address, location, lfid, username]
+last_updated: 2026-12-02
 intercom_collection: Profile
 ---
 
@@ -12,7 +12,7 @@ Use the **Personal information** page to keep your account information current. 
 
 ## Where profile details live
 
-Your name, photo, About me, company, job title, primary email, location and t-shirt size are edited on **Account & Settings › Personal information** (`/account/personal-information`). The other Account & Settings pages — work history and affiliations, identities, Linux.com email, individual enrollment, CLAs, transactions, and email, password and developer settings — are covered in the [Account](../../account/) section.
+Your name, photo, About me, company, job title, address and contact details and t-shirt size are edited on **Account & Settings › Personal information** (`/account/personal-information`). The other Account & Settings pages — work history and affiliations, identities, Linux.com email, individual enrollment, CLAs, transactions, and email, password and developer settings — are covered in the [Account](../../account/) section.
 
 ## Open Personal information
 
@@ -28,7 +28,9 @@ You can also get there from your [**Profile**](/profile) page: select **Edit pro
 2. As soon as you make a change, **Revert changes** and **Save changes** appear in the page header.
 3. Select **Save changes**. A **Personal information updated** message confirms the save.
 
-**Save changes** saves every change on the page together, including a new primary email address. **Revert changes** puts every field back to its saved value. A field over its length limit shows an error (for example, **Must be 100 characters or fewer**) and the page won't save until you fix it.
+On a screen 860px wide or narrower, the buttons sit in a footer at the bottom of the page instead: _You have unsaved changes_, with **Revert** and **Save changes**.
+
+**Save changes** saves every change on the page together. **Revert changes** puts every field back to its saved value. A field over its length limit shows an error (for example, **Must be 100 characters or fewer**) and the page won't save until you fix it.
 
 If you have an LFX Mentorship mentor or mentee profile, a new name or picture is also copied onto it, so your public mentorship pages show it too. Your mentorship photo changes only when you upload a new picture, so a photo you added in Mentorship stays until then.
 
@@ -43,7 +45,7 @@ Reloading or closing the browser tab shows your browser's own leave prompt inste
 
 ### If you're asked to sign in again
 
-Some changes need you to confirm your sign-in first. If LFX sends you to sign in, your unsaved field changes are saved when you return, and a primary email you chose is selected again so you can select **Save changes**. A photo you were uploading isn't kept: choose the file again.
+Some changes need you to confirm your sign-in first. If LFX sends you to sign in, your unsaved field changes are saved when you return. A photo you were uploading isn't kept: choose the file again. If you were removing your photo, select **Remove photo** again.
 
 ### Profile picture
 
@@ -51,6 +53,8 @@ Select **Upload photo** next to your avatar to choose a new image. The upload ha
 
 - **Accepted formats:** PNG, JPEG, or WEBP.
 - **Maximum size:** 2 MB.
+
+To remove your photo, select the trash button (**Remove photo**) beside **Upload photo**. It shows only while you have a photo. The photo is removed straight away, like an upload, and **Profile photo removed** confirms it. LFX then shows your initials in its place in the sidebar, on your Profile page and on Personal information. Removing your photo doesn't change the photo on an LFX Mentorship profile.
 
 ### Personal information
 
@@ -67,15 +71,7 @@ Select **Upload photo** next to your avatar to choose a new image. The upload ha
 
 Your LFID (Linux Foundation ID) is the same as your **Username**. When a form or a Linux Foundation team asks for your LFID, give them this username, not your email address. It is shown in the **Username (read-only)** field on **Personal information**, after **LFID:** in your account menu in the sidebar, and at the end of your public profile link on the Open Profile card of your Profile page. You can't change it.
 
-### Primary email address
-
-The **Primary email address** card lists your verified email addresses. Select the one you want as primary; it is marked **Primary**. Your primary email is the address LFX sends notifications and account messages to.
-
-A new primary email is saved when you select **Save changes**, together with any other changes. Changing your primary email doesn't change where meeting invitations go — they stay on their current address.
-
-To add or verify a new address, use [**Email settings**](/account/email-settings) — see [Settings](../../account/settings/).
-
-### Location
+### Address and contact
 
 | Field                 | Required | Notes                                                                           |
 | --------------------- | -------- | ------------------------------------------------------------------------------- |
@@ -104,7 +100,7 @@ To add or change a work experience entry, open [**Work history & Affiliations**]
 
 ## Email, password, and API token
 
-Adding or verifying email addresses, changing your password, and your developer API tokens are managed on the [**Email settings**](/account/email-settings), [**Password**](/account/password) and [**Developer settings**](/account/developer-settings) pages, under **Settings** in Account & Settings — see [Settings](../../account/settings/). The Personal information page only sets which of your verified addresses is **primary**.
+Adding or verifying email addresses, changing your password, and your developer API tokens are managed on the [**Email settings**](/account/email-settings), [**Password**](/account/password) and [**Developer settings**](/account/developer-settings) pages, under **Settings** in Account & Settings — see [Settings](../../account/settings/). Your primary email, the address LFX sends notifications and account messages to, is chosen there too, with **Make Primary**.
 
 ## Related
 

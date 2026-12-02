@@ -4,7 +4,7 @@ description: Link, verify, and remove the social and email identities used to at
 audience: [all]
 product_area: Account
 tags: [account, identities, github, gitlab, email, verification, meeting-invitations, merge-accounts]
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Account
 ---
 
@@ -36,7 +36,7 @@ The **Identities** card (_Manage the accounts used to identify you and attribute
 
 Your primary email is always listed with a **Primary** badge. If your sign-in hasn't confirmed it as verified, it shows under **Unverified identities** with the note _This is your primary email. It can't be verified or removed here — contact support if it should show as verified._ instead of **Verify** and **This is not me**.
 
-The **Primary** badge follows your current primary email. Changing it on [Personal information](../../profile/edit-profile/#primary-email-address) updates the badge without signing out and back in.
+The **Primary** badge follows your current primary email. Changing it with **Make Primary** on [Email settings](../settings/#email-settings) updates the badge without signing out and back in.
 
 > **Note:** A single identity can only be linked to one LFX account. For email addresses, LFX asks for the code first and only tells you the address is already linked after you enter the correct code: the code is what proves you own the inbox. If the identity is linked to another LFX account that is also yours, ask support to merge the two accounts. See [Merge two LFX accounts](#merge-two-lfx-accounts).
 

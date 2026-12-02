@@ -4,7 +4,7 @@ description: Your Profile page in LFX Self Serve — your photo, name, role and 
 audience: [all]
 product_area: Profile
 tags: [profile, about-me, photo, recognitions, badges, involvement, groups, public-profile, visibility]
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Profile
 ---
 
@@ -102,7 +102,7 @@ Your company's logo, description, website and addresses are on a separate page i
 
 ## Related sections
 
-- [Edit your profile](./edit-profile/) — update your name, photo, About me, primary email and location on the Personal information page
+- [Edit your profile](./edit-profile/) — update your name, photo, About me, address and contact details on the Personal information page
 - [Your public profile](./public-profile/) — the page others can see at `app.lfx.dev/u/<username>`
 - [Open Profile settings](./public-profile-settings/) — control whether your profile is public and what it shows
 - [Account](../account/) — work history, identities, Linux.com email, individual enrollment, CLAs, transactions and settings

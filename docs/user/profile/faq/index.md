@@ -4,7 +4,7 @@ description: Frequently asked questions about your Profile page, your personal i
 audience: [all]
 product_area: Profile
 tags: [profile, faq, about-me, photo, personal-information, public-profile, visibility, lfid, username, linux foundation id, search]
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Profile
 ---
 
@@ -12,7 +12,7 @@ intercom_collection: Profile
 
 Open [**Account & Settings**](/account) from the left sidebar and select **Personal information**, or go straight to [**Personal information**](/account/personal-information). From your [**Profile**](/profile) page, **Edit profile** under the Open Profile card opens the same page. There you can update your name, photo, About me, company, job title, primary email, location, and t-shirt size.
 
-Select **Save changes** in the page header when done, or **Revert changes** to undo them. A new primary email saves with the rest. Only a new **photo** uploads immediately, as soon as you pick the file. See [Edit your profile](../edit-profile/).
+Select **Save changes** in the page header when done, or **Revert changes** to undo them. Only a new **photo** uploads immediately, as soon as you pick the file. See [Edit your profile](../edit-profile/).
 
 ## What is my LFID, and where do I find it?
 
