@@ -84,10 +84,10 @@ describe('MeetingDeleteModalComponent', () => {
       expect(query('meetings-home-delete-guests')?.textContent?.trim()).toBe('Guests: 1 guest');
     });
 
-    it("counts a series row's guests from its date's invited total", async () => {
+    it('shows no guests line when deleting a whole series', async () => {
       await render(buildData({ ...SERIES, registrant_count: undefined } as Meeting, null, { ...OCCURRENCE, rsvp_summary: { ...RSVP_SUMMARY, invited: 4 } }));
 
-      expect(query('meetings-home-delete-guests')?.textContent?.trim()).toBe('Guests: 4 guests');
+      expect(query('meetings-home-delete-guests')).toBeNull();
     });
 
     it('hides the guests line rather than show 0 when no count is known', async () => {
