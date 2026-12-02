@@ -69,7 +69,7 @@ function build(opts: { setup?: unknown; fees?: unknown; existing?: unknown; crea
       ),
   };
   const setup = { getSetup: vi.fn().mockResolvedValue(opts.setup ?? setupReady()) };
-  const service = new EventRegistrationService({ cvent: cvent as never, setup: setup as never });
+  const service = new EventRegistrationService({ cvent: cvent as never, setup: setup as never, sleep: async () => undefined });
   return { service, cvent };
 }
 const answers = [{ questionId: Q_REQUIRED, text: 'because' }];
@@ -124,6 +124,32 @@ describe('EventRegistrationService.register', () => {
   it('reports a Cvent failure as 502 with the finishing copy', async () => {
     const { service } = build({ created: { status: 'unavailable', reason: 'server_error' } });
     await expect(service.register(req, 'test-one-page-form-2027', who, { answers })).rejects.toMatchObject({ statusCode: 502, code: 'CVENT_FAILURE' });
+  });
+
+  it('polls the confirmation read-back when Cvent answers 404 right after create', async () => {
+    const { service, cvent } = build();
+    cvent.getAttendee
+      .mockResolvedValueOnce({ status: 'unavailable', reason: 'not_found' })
+      .mockResolvedValueOnce({ status: 'unavailable', reason: 'not_found' })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { id: 'att-1', confirmationNumber: 'LATE1', contactId: 'contact-1', referenceId: null, status: 'Accepted' },
+      });
+    await expect(service.register(req, 'test-one-page-form-2027', who, { answers })).resolves.toEqual({ confirmationNumber: 'LATE1', attendeeId: 'att-1' });
+    expect(cvent.createAttendee).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the event + contact lookup when the read-back keeps answering 404', async () => {
+    const { service, cvent } = build();
+    cvent.getAttendee.mockResolvedValue({ status: 'unavailable', reason: 'not_found' });
+    cvent.findAttendeeForContact
+      .mockResolvedValueOnce({ status: 'ok', data: null })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { id: 'att-1', confirmationNumber: 'VIALIST', contactId: 'contact-1', referenceId: null, status: 'Accepted' },
+      });
+    await expect(service.register(req, 'test-one-page-form-2027', who, { answers })).resolves.toEqual({ confirmationNumber: 'VIALIST', attendeeId: 'att-1' });
+    expect(cvent.getAttendee).toHaveBeenCalledTimes(4);
   });
 
   it('rejects missing required answers before any Cvent write', async () => {

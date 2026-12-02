@@ -57,6 +57,10 @@ export const CVENT_REFERENCE_ID_MAX_LENGTH = 100;
 export const REGISTRATION_TRACKING_KEYS = ['ref', 'gclid', 'fbclid', 'msclkid', 'dclid', 'twclid', 'li_fat_id', 'ttclid', 'wbraid', 'gbraid'] as const;
 export const REGISTRATION_TRACKING_UTM_PREFIX = 'utm_';
 
+/** Cvent can answer 404 for a just-created attendee: the confirmation read-back polls this many times, this far apart, then falls back to the event + contact lookup. */
+export const REGISTRATION_CONFIRMATION_READ_ATTEMPTS = 4;
+export const REGISTRATION_CONFIRMATION_READ_DELAY_MS = 750;
+
 /** Bounds on registrant input accepted by the native registration endpoint. */
 export const REGISTRATION_MAX_TEXT_ANSWER_LENGTH = 2000;
 export const REGISTRATION_MAX_NAME_LENGTH = 100;

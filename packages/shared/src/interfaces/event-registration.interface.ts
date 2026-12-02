@@ -265,6 +265,8 @@ export interface EventRegistrationSetupProvider {
 export interface EventRegistrationDeps {
   cvent?: EventRegistrationCventClient;
   setup?: EventRegistrationSetupProvider;
+  /** Waits between confirmation read-backs; tests pass an instant one. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface CventReadOptions {

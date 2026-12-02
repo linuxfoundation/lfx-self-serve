@@ -3,6 +3,8 @@
 
 import {
   CVENT_REFERENCE_ID_MAX_LENGTH,
+  REGISTRATION_CONFIRMATION_READ_ATTEMPTS,
+  REGISTRATION_CONFIRMATION_READ_DELAY_MS,
   REGISTRATION_MAX_NAME_LENGTH,
   REGISTRATION_MAX_TEXT_ANSWER_LENGTH,
   REGISTRATION_TICKET_CODE,
@@ -48,11 +50,13 @@ export class EventRegistrationError extends BaseApiError {
 export class EventRegistrationService {
   private readonly cvent: EventRegistrationCventClient;
   private readonly setup: EventRegistrationSetupProvider;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   public constructor(deps: EventRegistrationDeps = {}) {
     const cvent = new CventService();
     this.cvent = deps.cvent ?? cvent;
     this.setup = deps.setup ?? new RegistrationSetupService({ cvent });
+    this.sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   }
 
   /** What the page needs to render the form; 404 unless native registration is ready for this slug. */
@@ -130,15 +134,32 @@ export class EventRegistrationService {
     }
 
     if (!confirmationNumber) {
-      const attendee = await this.cvent.getAttendee(req, attendeeId);
-      if (attendee.status === 'unavailable' || !attendee.data.confirmationNumber) {
-        throw finishing(req, 'confirmation', attendee.status === 'unavailable' ? attendee.reason : 'bad_response');
+      confirmationNumber = await this.readConfirmationNumber(req, setup.cventEventId, attendeeId, contact.data);
+      if (!confirmationNumber) {
+        throw finishing(req, 'confirmation', 'not_found');
       }
-      confirmationNumber = attendee.data.confirmationNumber;
     }
 
     logger.info(req, OPERATION, 'Native registration completed', { slug });
     return { confirmationNumber, attendeeId };
+  }
+
+  /**
+   * The attendee exists once the create item succeeded, but Cvent can answer 404 for it briefly (live run, #6529). Poll the read-back,
+   * then fall back to the event + contact lookup, which carries the confirmation number too.
+   */
+  private async readConfirmationNumber(req: Request, eventId: string, attendeeId: string, contactId: string): Promise<string | null> {
+    for (let attempt = 0; attempt < REGISTRATION_CONFIRMATION_READ_ATTEMPTS; attempt++) {
+      const attendee = await this.cvent.getAttendee(req, attendeeId);
+      if (attendee.status === 'ok' && attendee.data.confirmationNumber) {
+        return attendee.data.confirmationNumber;
+      }
+      if (attempt < REGISTRATION_CONFIRMATION_READ_ATTEMPTS - 1) {
+        await this.sleep(REGISTRATION_CONFIRMATION_READ_DELAY_MS);
+      }
+    }
+    const found = await this.cvent.findAttendeeForContact(req, eventId, contactId);
+    return found.status === 'ok' ? (found.data?.confirmationNumber ?? null) : null;
   }
 
   private async resolveReady(req: Request, slug: string): Promise<{ setup: RegistrationSetup; ticket: RegistrationTicket }> {
