@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, Signal } from '@angular/core';
+import { Component, computed, effect, Signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
+import { map } from 'rxjs';
 import { OrganizationSearchComponent } from '@components/organization-search/organization-search.component';
 import { ACCOUNT_WORK_HISTORY_COPY } from '@lfx-one/shared/constants';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -36,7 +37,7 @@ import { WorkExperienceFormDialogComponent } from '../../../profile/components/w
 })
 export class AccountWorkExperienceDialogComponent extends WorkExperienceFormDialogComponent {
   protected readonly copy = ACCOUNT_WORK_HISTORY_COPY;
-  private readonly formValue = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
+  private readonly formValue = toSignal(this.form.valueChanges.pipe(map(() => this.form.getRawValue())), { initialValue: this.form.getRawValue() });
 
   /** Shown under the dates once both are picked and the end comes first. */
   protected readonly dateError: Signal<string> = this.initDateError();
@@ -45,10 +46,25 @@ export class AccountWorkExperienceDialogComponent extends WorkExperienceFormDial
 
   public constructor() {
     super();
+    // Locked while the company resolves and the dialog closes, so the values checked on Save are the ones it closes with.
+    effect(() => {
+      const locked = this.submitting();
+      for (const name of ['role', 'startMonth', 'startYear', 'endMonth', 'endYear', 'currentlyWorkHere'] as const) {
+        const control = this.form.controls[name];
+        if (locked) control.disable({ emitEvent: false });
+        else control.enable({ emitEvent: false });
+      }
+    });
     // A current job has no end date, so ticking the box clears it.
     this.form.controls.currentlyWorkHere.valueChanges.pipe(takeUntilDestroyed()).subscribe((current) => {
       if (current) this.form.patchValue({ endMonth: '', endYear: '' });
     });
+  }
+
+  /** Saves only with complete, ordered dates, whatever reached the button. */
+  public override onSubmit(): void {
+    if (!this.datesComplete() || this.dateError()) return;
+    super.onSubmit();
   }
 
   private initDateError(): Signal<string> {

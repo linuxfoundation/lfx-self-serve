@@ -57,6 +57,33 @@ describe('AccountWorkExperienceDialogComponent', () => {
     expect(dialog.form.getRawValue()).toEqual(expect.objectContaining({ endMonth: '', endYear: '' }));
   });
 
+  it('locks the fields while saving and unlocks them after', () => {
+    const { dialog } = create();
+    dialog.submitting.set(true);
+    TestBed.tick();
+    expect(dialog.form.controls.role.disabled).toBe(true);
+    expect(dialog.form.controls.endYear.disabled).toBe(true);
+
+    dialog.submitting.set(false);
+    TestBed.tick();
+    expect(dialog.form.controls.role.enabled).toBe(true);
+  });
+
+  it('does not close when the end comes before the start', () => {
+    const { dialog, close } = create();
+    dialog.form.patchValue({
+      organization: 'Acme Motors',
+      organizationId: 'org-1',
+      role: 'Engineer',
+      startMonth: '05',
+      startYear: '2022',
+      endMonth: '01',
+      endYear: '2021',
+    });
+    dialog.onSubmit();
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it('opens an edit with the entry’s values and closes with what was entered once the company has an id', () => {
     const { dialog, close } = create({
       mode: 'edit',

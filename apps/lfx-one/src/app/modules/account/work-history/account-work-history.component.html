@@ -85,15 +85,17 @@
         >
       </ng-template>
       <ng-template lfxUiTableCell="actions" let-row>
-        <lfx-ui-button
-          variant="tertiary"
-          icon="fa-light fa-ellipsis"
-          iconOnly
-          [disabled]="impersonating()"
-          [ariaLabel]="impersonating() ? copy.impersonating : 'Actions for ' + row.entry.organization"
-          [menu]="rowMenu"
-          menuAlign="end"
-          [attr.data-testid]="'account-work-history-menu-' + row.entry.id" />
+        <span class="inline-flex" [attr.tabindex]="impersonating() ? 0 : null" [lfxUiTooltip]="impersonating() ? copy.impersonating : ''">
+          <lfx-ui-button
+            variant="tertiary"
+            icon="fa-light fa-ellipsis"
+            iconOnly
+            [disabled]="impersonating()"
+            [ariaLabel]="'Actions for ' + row.entry.organization"
+            [menu]="rowMenu"
+            menuAlign="end"
+            [attr.data-testid]="'account-work-history-menu-' + row.entry.id" />
+        </span>
         <ng-template #rowMenu>
           <lfx-ui-menu ariaLabel="Work experience actions">
             <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="onEdit(row.entry)" [attr.data-testid]="'account-work-history-edit-' + row.entry.id">
