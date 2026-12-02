@@ -2258,6 +2258,8 @@ describe('MeetingService registrant write payloads', () => {
   });
 
   it('forwards attendance under its own name on create and update', async () => {
+    // No body back, so the returned registrant is the fallback built from the payload.
+    proxyRequest.mockResolvedValue(null);
     const created = await service.addMeetingRegistrant(req, {
       meeting_id: 'meeting-1',
       email: 'a@example.com',
