@@ -29,6 +29,27 @@ function isTrimmableTrailingWord(word: string): boolean {
   return KEYWORD_HISTORY_GENERIC_WORDS.has(lower) && !KEYWORD_HISTORY_SERIES_NOUNS.has(lower);
 }
 
+/**
+ * The text with every parenthetical ("(co-located)") replaced by a space, in one linear pass: a regular expression
+ * such as `/\([^)]*\)/g` rescans from each `(` and turns quadratic on a long run of unclosed `(` (CodeQL
+ * js/polynomial-redos). An unclosed `(` drops the rest of the text, as the series is always the part before it.
+ */
+function withoutParentheticals(text: string): string {
+  let out = '';
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '(') {
+      if (depth === 0) out += ' ';
+      depth += 1;
+    } else if (ch === ')' && depth > 0) {
+      depth -= 1;
+    } else if (depth === 0) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 /** A warehouse measure as a finite number; a null, string or garbage value counts as 0 rather than throwing. */
 function measure(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value);
@@ -49,7 +70,7 @@ function measure(value: unknown): number {
  */
 export function keywordHistorySeriesName(eventName: unknown, city?: unknown): string | null {
   if (typeof eventName !== 'string') return null;
-  let name = eventName.replace(/\([^)]*\)/g, ' ');
+  let name = withoutParentheticals(eventName);
   name = name.split(/\s+(?:\+|&|\||-|–|—|co-located with|at)\s+|:\s+/i)[0] ?? '';
   name = name.replace(/\b(?:19|20)\d{2}\b/g, ' ').replace(/\b\d+(?:st|nd|rd|th)\b/gi, ' ');
   for (const region of KEYWORD_HISTORY_REGION_WORDS) {
@@ -95,27 +116,42 @@ export function keywordHistoryCampaignNamePattern(series: string): string {
   return `%${series.replace(/[!%_]/g, (ch) => `!${ch}`)}%`;
 }
 
+/** An edition year in a keyword ("kubecon 2026"), which the keyword prompt rewrites to the brief's year. */
+const KEYWORD_EDITION_YEAR = /\b(?:19|20)\d{2}\b/g;
+
 /**
  * Totals per keyword, merged across case and spacing ("KubeCon 2025" and "kubecon  2025" are one keyword to a
- * searcher). Click-through rate is computed here, after merging, so it is the rate of the merged keyword rather
- * than an average of rates.
+ * searcher) and across edition years ("kubecon 2025" and "kubecon 2026"): the prompt rewrites any year to the
+ * brief's, so two editions of one keyword become the same keyword, and judging them apart could list it as both
+ * proven and a low performer. The merged keyword is shown as its most-shown variant. Click-through rate is computed
+ * here, after merging, so it is the rate of the merged keyword rather than an average of rates.
  */
 function aggregateKeywordHistory(rows: readonly KeywordHistoryRow[]): KeywordHistoryEntry[] {
-  const totals = new Map<string, { clicks: number; impressions: number; spend: number }>();
+  const totals = new Map<string, { term: string; termImpressions: number; clicks: number; impressions: number; spend: number }>();
+  const variantImpressions = new Map<string, number>();
   for (const row of rows) {
     const term = typeof row.KEYWORD_TEXT === 'string' ? row.KEYWORD_TEXT.trim().replace(/\s+/g, ' ').toLowerCase() : '';
     if (term === '') continue;
-    const total = totals.get(term) ?? { clicks: 0, impressions: 0, spend: 0 };
+    const key = term.replace(KEYWORD_EDITION_YEAR, '{year}');
+    const total = totals.get(key) ?? { term, termImpressions: -1, clicks: 0, impressions: 0, spend: 0 };
     total.clicks += measure(row.CLICKS);
     total.impressions += measure(row.IMPRESSIONS);
     total.spend += measure(row.SPEND);
-    totals.set(term, total);
+    const shown = (variantImpressions.get(term) ?? 0) + measure(row.IMPRESSIONS);
+    variantImpressions.set(term, shown);
+    if (shown > total.termImpressions || (shown === total.termImpressions && term < total.term)) {
+      total.term = term;
+      total.termImpressions = shown;
+    }
+    totals.set(key, total);
   }
-  return [...totals].map(([term, total]) => ({
+  return [...totals.values()].map(({ term, clicks, impressions, spend }) => ({
     term,
-    ...total,
+    clicks,
+    impressions,
+    spend,
     // Derived here because dbt models no series-grain scope (shared-and-sql-checklist §10 carve-out).
-    ctr: total.impressions > 0 ? Math.round((total.clicks / total.impressions) * 10000) / 100 : 0,
+    ctr: impressions > 0 ? Math.round((clicks / impressions) * 10000) / 100 : 0,
   }));
 }
 

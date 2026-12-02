@@ -3158,6 +3158,28 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(keywordPrompt).toContain('- "gitops event"');
     });
 
+    it.each([
+      ['an education brief', { programType: 'education' as const }, 'cncf', event.name],
+      ['a brief without Google', { platforms: ['meta-ads' as const] }, 'cncf', event.name],
+      ['an empty foundation (the read is always scoped to one)', {}, '', event.name],
+      ['an event name that gives no series', {}, 'cncf', 'Summit 2027'],
+    ])('does not read keyword history for %s (#6559)', async (_label, overrides, foundationSlug, name) => {
+      getKeywordHistoryForSeries.mockClear();
+      const service = stub({ ...event, name, keywords }, {});
+
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'], ...overrides },
+          new AbortController().signal,
+          foundationSlug
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(getKeywordHistoryForSeries).not.toHaveBeenCalled();
+      expect(userPrompts.some((p) => p.includes('KEYWORD HISTORY'))).toBe(false);
+    });
+
     it('keeps the keyword prompt without history when the read answers nothing (#6559)', async () => {
       const service = stub({ ...event, keywords }, {});
 

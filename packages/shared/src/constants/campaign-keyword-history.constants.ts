@@ -14,7 +14,7 @@ export const KEYWORD_HISTORY_LOOKBACK_YEARS = 3;
  */
 export const KEYWORD_HISTORY_DEADLINE_MS = 4000;
 
-/** The most keyword rows the warehouse returns, largest impression count first. */
+/** The most keyword rows the warehouse returns per pool: the most-clicked, and the most-shown (at most twice this in all). */
 export const KEYWORD_HISTORY_MAX_ROWS = 500;
 
 /** Below this many impressions a keyword has not run long enough to say whether it worked. */

@@ -29,7 +29,10 @@ import {
   getYearForRange,
   isHealthMetricsRange,
   KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS,
   KEYWORD_HISTORY_MAX_ROWS,
+  KEYWORD_HISTORY_MIN_CLICKS,
+  KEYWORD_HISTORY_MIN_IMPRESSIONS,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -8449,8 +8452,10 @@ export class ProjectService {
    *
    * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
    * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
-   * and computes click-through rate. Largest impression count first, so both the proven keywords and the
-   * low performers survive the row cap.
+   * and computes click-through rate. Rows are grouped case-blind and kept only when they can qualify for either
+   * list (the floors are the ranking helpers' own constants), so variants and noise do not use up the cap. Two bounded pools survive the row cap: the most-clicked keywords, which the
+   * proven ranking orders by clicks, and the most-shown ones, which the low-performer ranking needs. One cap by
+   * impressions alone could drop a keyword with many clicks on fewer impressions.
    *
    * Best effort: a missed deadline or any other error is logged and answers `[]`, so the brief generates its
    * keywords without history rather than failing. The deadline is `expectTimeout`, so a slow statement does not
@@ -8460,7 +8465,7 @@ export class ProjectService {
     try {
       const query = `
       SELECT
-        KEYWORD_TEXT,
+        LOWER(TRIM(KEYWORD_TEXT)) AS KEYWORD_TEXT,
         SUM(CLICKS) AS CLICKS,
         SUM(IMPRESSIONS) AS IMPRESSIONS,
         SUM(SPEND) AS SPEND
@@ -8470,14 +8475,23 @@ export class ProjectService {
         AND DATE_DAY >= TO_DATE(?)
         AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
         AND FOUNDATION_SLUG = ?
-      GROUP BY KEYWORD_TEXT
-      ORDER BY IMPRESSIONS DESC
-      LIMIT ${KEYWORD_HISTORY_MAX_ROWS}
+      GROUP BY LOWER(TRIM(KEYWORD_TEXT))
+      HAVING SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_MIN_IMPRESSIONS}
+        AND (SUM(CLICKS) >= ${KEYWORD_HISTORY_MIN_CLICKS} OR SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS})
+      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, KEYWORD_TEXT) <= ${KEYWORD_HISTORY_MAX_ROWS}
+        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, KEYWORD_TEXT) <= ${KEYWORD_HISTORY_MAX_ROWS}
       `;
       const result = await this.snowflakeService.execute<KeywordHistoryRow>(
         query,
         [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), foundationSlug],
-        { timeout: KEYWORD_HISTORY_DEADLINE_MS, expectTimeout: true }
+        // Never run against live Snowflake before merge (see the PR): a wrong table or column name is answered as
+        // "no history" without booking a failure on the pod-wide circuit breaker other features share.
+        {
+          timeout: KEYWORD_HISTORY_DEADLINE_MS,
+          expectTimeout: true,
+          expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE',
+          expectInvalidIdentifier: ['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'SPEND', 'RECORD_TYPE', 'CHANNEL', 'DATE_DAY', 'CAMPAIGN_NAME', 'FOUNDATION_SLUG'],
+        }
       );
       logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {
         foundation_slug: foundationSlug,

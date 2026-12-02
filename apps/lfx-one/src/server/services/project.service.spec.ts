@@ -1361,11 +1361,21 @@ describe('ProjectService — paid ads compatibility', () => {
       const [sql, binds, options] = execute.mock.calls[0];
       expect(sql).toContain("CAMPAIGN_NAME ILIKE ? ESCAPE '!'");
       expect(sql).toContain("CHANNEL = 'google_ads'");
-      expect(sql).toContain('LIMIT 500');
+      // Two pools, so a keyword with many clicks on fewer impressions is not cut by an impressions-only cap.
+      expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, KEYWORD_TEXT) <= 500');
+      expect(sql).toContain('OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, KEYWORD_TEXT) <= 500');
+      expect(sql).not.toContain('LIMIT');
+      // Case-blind grouping, and only rows that can qualify for either list use up the cap.
+      expect(sql).toContain('GROUP BY LOWER(TRIM(KEYWORD_TEXT))');
+      expect(sql).toContain('HAVING SUM(IMPRESSIONS) >= 100');
+      expect(sql).toContain('AND (SUM(CLICKS) >= 5 OR SUM(IMPRESSIONS) >= 1000)');
       expect(sql).toContain('AND FOUNDATION_SLUG = ?');
       expect((sql as string).match(/\?/g)).toHaveLength(3);
       expect(binds).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), '%AI!_dev%', foundationSlug]);
-      expect(options).toEqual({ timeout: 4000, expectTimeout: true });
+      expect(options).toMatchObject({ timeout: 4000, expectTimeout: true, expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE' });
+      expect((options as { expectInvalidIdentifier: string[] }).expectInvalidIdentifier).toEqual(
+        expect.arrayContaining(['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'FOUNDATION_SLUG'])
+      );
     }
   );
 
