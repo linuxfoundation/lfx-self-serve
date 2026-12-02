@@ -38,6 +38,7 @@ import {
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
+import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 
@@ -607,6 +608,7 @@ GOOGLE SEARCH (RSA):
 
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
+- Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18").
 - descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT)
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
@@ -751,7 +753,7 @@ function getLinkedInStrategySystemPrompt(programType?: CampaignProgramType): str
  * button rather than an `<a href>`. Under the shared anchor-only rule the model was told to return
  * null for exactly those pages, and the brief lost its primary call to action.
  */
-const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url and sponsorship_url: copy the URL exactly as it appears in
+const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url, sponsorship_url, speakers_url, attend_url and pricing_url: copy the URL exactly as it appears in
 an href attribute in the HTML above. Never construct, complete, guess or "correct" a URL, and never
 derive one from the site's URL pattern. If the page does not link to it, use null.
 For registration_url: give the page's primary registration or enrollment destination, copied exactly
@@ -774,7 +776,10 @@ const EVENT_EXTRACTION_PROMPT = `Extract structured event details from this HTML
   "agenda_url": "URL of the agenda/schedule/program page",
   "cfp_url": "URL of the call-for-proposals or speaker-submission page",
   "venue_url": "URL of the venue/travel/hotel page",
-  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page"
+  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page",
+  "speakers_url": "URL of the speakers or keynotes page",
+  "attend_url": "URL of the why-attend or attendee-information page",
+  "pricing_url": "URL of the registration fees or pricing page"
 }
 
 ${LINK_EXTRACTION_RULE}
@@ -2099,8 +2104,11 @@ export class CampaignProxyService {
     // regenerated them would discard the operator's edits the same way.
     if (!isEmailLike && !isRefinement && selectedPlatforms.includes('google-ads')) {
       // Deterministic and free — no model call, so no try/catch and no status line of its own.
-      // An empty result is the honest answer for a page that carries none of the four links.
-      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType);
+      // An empty result is the honest answer for a page that carries none of these links.
+      // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
+      // registration page.
+      const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
+      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl);
       if (sitelinks.length > 0) {
         yield { type: 'sitelinks', data: sitelinks };
       }
@@ -3078,12 +3086,32 @@ const SITELINK_SOURCES_EVENTS: readonly { key: string; text: string }[] = [
   { key: 'cfp_url', text: 'Submit a Talk' },
   { key: 'venue_url', text: 'Venue & Travel' },
   { key: 'sponsorship_url', text: 'Become a Sponsor' },
+  // Three more pages an event site usually links (#6512), so a page can give the six sitelinks
+  // Google wants for a good ad strength rather than four. Each is verified against the page like
+  // the rest, so one the page does not link is simply left out.
+  { key: 'speakers_url', text: 'Featured Speakers' },
+  { key: 'attend_url', text: 'Why Attend' },
+  { key: 'pricing_url', text: 'Registration Fees' },
 ];
 
 const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
   { key: 'agenda_url', text: 'Course Outline' },
   { key: 'venue_url', text: 'Training Details' },
 ];
+
+/**
+ * One page's key for comparing two sitelink destinations (#6512): the URL without its fragment or a
+ * trailing slash, host lowercased. `''` for anything that does not parse.
+ */
+function sitelinkDestinationKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Build sitelinks from the scraped page's own verified links.
@@ -3108,7 +3136,7 @@ const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
  * is behind a link this code has not read. An operator who wants them has the editor.
  *
  * Over-cap entries are dropped silently, matching the Implementation tab's own editor: it refuses
- * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Four candidates against a cap
+ * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Seven candidates against a cap
  * of twenty means the slice is inert today; it is here so the cap is enforced by the code that
  * produces the list rather than by the table's current length.
  *
@@ -3121,12 +3149,16 @@ function buildSitelinksFromPage(
   eventDetails: Record<string, unknown> | null,
   pageLinks: Map<string, string>,
   pageBaseUrl: string,
-  programType?: CampaignProgramType
+  programType?: CampaignProgramType,
+  registrationUrl = ''
 ): CampaignSitelink[] {
   if (!eventDetails) return [];
   const sources = programType === 'education' ? SITELINK_SOURCES_EDUCATION : SITELINK_SOURCES_EVENTS;
   const sitelinks: CampaignSitelink[] = [];
   const seen = new Set<string>();
+  // The ad's own destination, which is why `registration_url` is not a source: a key that resolves to
+  // the same page, as `pricing_url` often does, is dropped too (#6512).
+  const registration = sitelinkDestinationKey(registrationUrl);
   for (const source of sources) {
     const finalUrl = verifyPageLink(eventDetails[source.key], pageLinks, pageBaseUrl);
     if (!finalUrl) continue;
@@ -3151,6 +3183,7 @@ function buildSitelinksFromPage(
     // than upstream: two rows they must read twice to tell apart, one of them mislabelled.
     if (seen.has(finalUrl)) continue;
     seen.add(finalUrl);
+    if (registration !== '' && sitelinkDestinationKey(finalUrl) === registration) continue;
     // The same byte cap the other four places enforce, applied here because this is the one path
     // into the editor that bypasses the editor. `addGoogleSitelink` refuses an over-long URL the
     // operator types, the controller refuses the create, and the brief-restore path drops a stored
@@ -3547,36 +3580,12 @@ RULES:
 - Job functions should target ${isEducation ? 'career-changers, practitioners seeking certification, and hiring managers who value certified professionals' : 'decision-makers and practitioners'}`;
 }
 
-const REGION_MAP: Record<string, string> = {
-  US: 'NA',
-  CA: 'NA',
-  MX: 'NA',
-  GB: 'EMEA',
-  DE: 'EMEA',
-  FR: 'EMEA',
-  NL: 'EMEA',
-  SE: 'EMEA',
-  CH: 'EMEA',
-  ES: 'EMEA',
-  IT: 'EMEA',
-  AT: 'EMEA',
-  BE: 'EMEA',
-  IL: 'EMEA',
-  IN: 'India',
-  JP: 'Japan',
-  KR: 'APAC',
-  SG: 'APAC',
-  AU: 'APAC',
-  CN: 'APAC',
-  BR: 'LATAM',
-};
-
 function sanitizeDelimiter(value: string): string {
   return value.replace(/\|/g, '-');
 }
 
 function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
-  const region = REGION_MAP[body.countryCode.toUpperCase()] || 'Global';
+  const region = campaignNameRegion(body.countryCode);
   const adFormat = campaignType === 'Search' ? 'Search' : 'DG Display';
   const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';

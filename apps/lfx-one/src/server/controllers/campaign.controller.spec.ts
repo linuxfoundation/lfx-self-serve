@@ -1229,6 +1229,19 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  it.each([
+    ['search', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'],
+    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU'],
+  ])('sends the convention campaign name on a %s create (#6508)', async (channel, expected) => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    const body = googleBody({ campaignTypes: [channel], eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+    await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(expected);
+  });
+
   /**
    * SUPERSEDED by LFXV2-3257, which is why this now asserts the opposite of what it once did.
    *

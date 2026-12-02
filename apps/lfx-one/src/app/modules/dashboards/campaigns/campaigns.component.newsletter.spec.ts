@@ -55,6 +55,7 @@ describe('CampaignsComponent — newsletter issue', () => {
     newsletterAudienceDescribeError: Signal<string | null>;
     newsletterAudienceState: Signal<string>;
     newsletterAudiencePrecedent: Signal<string>;
+    programTypeOptions: { id: string; label: string }[];
     onEmailProceedFromPlanning(brief: CampaignBriefOutput): void;
     selectorForm: { controls: { deliveryType: { setValue(v: CampaignDeliveryType): void } } };
   }
@@ -201,6 +202,14 @@ describe('CampaignsComponent — newsletter issue', () => {
       internals().emailCopy.set(copy({ cta: 'Read More', ctaUrl: 'https://acme.example/elsewhere' }));
       fixture.detectChanges();
       expect(internals().emailCtaDestination()).toBe('');
+    });
+  });
+
+  describe('program picker', () => {
+    // Newsletter is a standing entry of the first selector, after Events and Education, with no
+    // feature flag in front of it: no flag is served in this test, and it is still offered.
+    it('offers Newsletter Campaigns after the program types', STATE_ONLY, () => {
+      expect(internals().programTypeOptions.map((option) => option.label)).toEqual(['Events Campaigns', 'Education Campaigns', 'Newsletter Campaigns']);
     });
   });
 

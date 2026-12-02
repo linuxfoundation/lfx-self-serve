@@ -16,6 +16,7 @@ import type {
   CommitteeMember,
   ManualGuestDialogResult,
   MeetingCommittee,
+  MeetingGuestAttendance,
   MeetingRegistrantWithState,
   MeetingSelfGuest,
 } from '@lfx-one/shared/interfaces';
@@ -354,29 +355,21 @@ export class ComposerGuestsComponent {
    * `uid`/`tempId` identity the remove handler uses, so a keyless row can't flip another keyless row.
    */
   protected onToggleHost(guest: MeetingRegistrantWithState): void {
-    const key = guest.uid || guest.tempId || null;
     const host = !guest.host;
-
-    this.formService.updateGuests((current) =>
-      current.map((candidate) => {
-        const isTarget = key === null ? candidate === guest : (candidate.uid || candidate.tempId) === key;
-
-        if (!isTarget) {
-          return candidate;
-        }
-
-        return { ...candidate, host, state: candidate.state === 'new' ? 'new' : 'modified' };
-      })
-    );
-
-    // Undo restores the list as it was before the removals, so it would take this host change back with it.
-    // `guestListSignature` leaves `host` out, so the batch would still look current.
-    this.removalBatch.set(null);
+    this.patchGuest(guest, { host });
 
     void this.liveAnnouncer.announce(
       `${this.guestLabel(guest)} ${host ? 'is now a meeting host' : 'is no longer a meeting host'}. Save the meeting to apply.`,
       'polite'
     );
+  }
+
+  /** Sets a guest's attendance in place, saved the same way as a host change. */
+  protected onSetAttendance(guest: MeetingRegistrantWithState, value: string | null): void {
+    const attendance: MeetingGuestAttendance = value === 'optional' ? 'optional' : 'required';
+    if ((guest.attendance ?? 'required') !== attendance) {
+      this.patchGuest(guest, { attendance });
+    }
   }
 
   protected onRemoveGuest(guest: MeetingRegistrantWithState): void {
@@ -645,5 +638,18 @@ export class ComposerGuestsComponent {
       },
       { injector: this.injector }
     );
+  }
+
+  /** Edits one guest by uid/tempId and drops Undo, which would otherwise revert the edit. */
+  private patchGuest(guest: MeetingRegistrantWithState, patch: Partial<MeetingRegistrantWithState>): void {
+    const key = guest.uid || guest.tempId || null;
+
+    this.formService.updateGuests((current) =>
+      current.map((candidate) => {
+        const isTarget = key === null ? candidate === guest : (candidate.uid || candidate.tempId) === key;
+        return isTarget ? { ...candidate, ...patch, state: candidate.state === 'new' ? 'new' : 'modified' } : candidate;
+      })
+    );
+    this.removalBatch.set(null);
   }
 }

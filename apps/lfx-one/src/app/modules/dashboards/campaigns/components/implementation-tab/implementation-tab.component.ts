@@ -150,7 +150,6 @@ import {
   GOOGLE_ASSET_PLAN_SLOT_CONTROLS,
   GOOGLE_CAMPAIGN_CHANNEL_LABELS,
   GOOGLE_CAMPAIGN_CHANNELS_REQUIRING_FLAG,
-  GOOGLE_CAMPAIGN_NAME_TOKENS,
   GOOGLE_CHANNELS_WITH_AD_EXTENSIONS,
   GOOGLE_CHANNELS_WITH_CALLOUTS_AND_SNIPPETS,
   GOOGLE_CHANNELS_WITH_AD_SCHEDULES,
@@ -752,6 +751,7 @@ import {
   twitterStartDateTooSoon,
   twitterTweetTextError,
   googleChannelBudgetSplit,
+  googleCampaignConventionName,
 } from '@lfx-one/shared/utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
@@ -5733,7 +5733,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayMaxAdGroups = GOOGLE_DISPLAY_MAX_AD_GROUPS;
   protected readonly googleCreativeEmptyWarning: Signal<string | null> = this.initGoogleCreativeEmptyWarning();
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
-  protected readonly campaignName: Signal<string> = this.initCampaignName();
+  /** The Google campaign name of each ticked type, as campaign-service will be sent it (#6508). */
+  protected readonly campaignNames: Signal<string[]> = this.initCampaignNames();
 
   // === Form Array Accessors ===
   protected get headlinesArray(): FormArray {
@@ -12207,35 +12208,22 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  private initCampaignName(): Signal<string> {
-    // A `computed` over the form stream, not a `map` inside it, because the name depends on the
-    // CAPABILITY as well as the form. A signal read inside that `map` is not a reactive
-    // dependency — `toSignal` re-emits only when `valueChanges` fires — so gating the preview on
-    // `demandGenAvailable()` there froze it at whatever the capability was at mount: a tab that
-    // mounts before the capability resolves would preview Search for ever while submit sent
-    // `demand-gen`. Reading it in the outer `computed` makes it a real dependency, so the name
-    // recomputes when either the form or the capability changes.
+  private initCampaignNames(): Signal<string[]> {
+    // A `computed` over the form stream, not a `map` inside it, because the names depend on the
+    // CAPABILITY as well as the form: `selectedGoogleChannels()` is capability-gated, and a signal read
+    // inside a `map` is not a reactive dependency, so the preview would freeze at mount.
     const formValue = toSignal(this.campaignForm.valueChanges.pipe(startWith(this.campaignForm.getRawValue())), {
       initialValue: this.campaignForm.getRawValue(),
     });
     return computed(() => {
       const form = formValue();
-      const name = form.eventName;
-      const region = form.countryCode || 'NA';
-      const startDate = form.startDate || '';
-      // The SAME derivation the request builder and `canSubmit` use, rather than a second read of
-      // the checkboxes — so the previewed name cannot name a channel the create will not ask for.
-      // It is capability-gated inside, which is what this preview needs: the form can carry a
-      // hidden `true` for a channel whose control is withheld (a draft restored before the
-      // capability answer arrived), and reading it raw would preview a campaign nobody creates.
-      // Calling it HERE, inside the computed, is also what keeps both capability signals real
-      // dependencies — the bug this preview carried before was exactly a capability frozen at
-      // mount because it was read outside.
+      if (!form.eventName) return [];
+      // The SAME derivation the request builder uses, so the preview names only the types a create
+      // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
-      let channel = 'Search';
-      if (channels.length > 1) channel = 'Multi';
-      else if (channels.length === 1) channel = GOOGLE_CAMPAIGN_NAME_TOKENS[channels[0]];
-      return name ? `Events | ${name} | ${region} | Conversions | Prospecting | ${channel} | Linux Foundation | BoFU | ${startDate}` : '';
+      return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
+        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel })
+      );
     });
   }
 

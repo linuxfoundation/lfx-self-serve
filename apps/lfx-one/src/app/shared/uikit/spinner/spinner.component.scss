@@ -6,9 +6,14 @@
   transform-origin: 50% calc(var(--size) / 2);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+.spinner-bar {
+  animation: spinner-fade 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .spinner-bar {
-    animation: spinner-fade 1.2s linear infinite;
+    animation: none;
   }
 }
 

@@ -23,6 +23,7 @@
         inputId="account-work-experience-company"
         [describedBy]="resolveError() ? 'account-work-experience-company-error' : undefined"
         [invalid]="resolveError()"
+        [baseZIndex]="suggestionsZIndex"
         dataTestId="account-work-experience-company"
         (onOrganizationResolved)="onOrganizationResolved($event)" />
       @if (resolveError()) {

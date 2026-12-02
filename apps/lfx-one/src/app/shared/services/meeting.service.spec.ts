@@ -165,6 +165,18 @@ describe('MeetingService registrant payload mapping', () => {
     });
   });
 
+  describe('attendance', () => {
+    it('sends optional on create and leaves a required guest without the field', () => {
+      expect(service.stripMetadata(MEETING_UID, registrant({ attendance: 'optional' }))).toHaveProperty('attendance', 'optional');
+      expect(service.stripMetadata(MEETING_UID, registrant())).not.toHaveProperty('attendance');
+    });
+
+    it('sends a set value on update and omits it when never set, so the stored value stays', () => {
+      expect(service.getChangedFields(registrant({ state: 'modified', attendance: 'required' }))).toHaveProperty('attendance', 'required');
+      expect(service.getChangedFields(registrant({ state: 'modified' }))).not.toHaveProperty('attendance');
+    });
+  });
+
   describe('getChangedFields', () => {
     // The mirror image of `stripMetadata`: an update body says `null` to erase a stored value, so
     // these fields must be present-and-null instead of omitted. Pinning both halves keeps the
