@@ -1,0 +1,180 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./logger.service', () => ({
+  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}));
+vi.mock('@lfx-one/shared/constants', async () => vi.importActual('../../../../../packages/shared/src/constants/event-registration.constants'));
+vi.mock('@lfx-one/shared/utils', async () => vi.importActual('@lfx-one/shared/utils/org-selector.utils'));
+
+import { TokenBucket } from '../utils/token-bucket';
+import { CventService } from './cvent.service';
+import { logger } from './logger.service';
+
+const EVENT_ID = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
+const ATTENDEE_ID = '33333333-cccc-4ccc-8ccc-333333333333';
+const CONTACT_ID = 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA';
+const READ_SECRET = 'read-secret-value';
+const WRITE_SECRET = 'write-secret-value';
+const TOKEN = 'write-access-token-value';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function makeService() {
+  let time = 1_000_000;
+  const sleep = async (ms: number) => {
+    time += ms;
+  };
+  const now = () => time;
+  return new CventService({ sleep, now, bucket: new TokenBucket({ ratePerSecond: 1000, now, sleep }) });
+}
+
+const attendeeInput = {
+  eventId: EVENT_ID,
+  contactId: CONTACT_ID,
+  admissionItemId: 'a1',
+  registrationTypeId: 't1',
+  pathId: 'p1',
+  answers: [{ questionId: 'q1', text: 'hello' }],
+  referenceId: 'utm_source=x',
+};
+
+describe('CventService writes', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let tokenAuthHeaders: string[];
+
+  /** Routes by URL: token endpoint answers with a token and records which client authenticated; other calls use `handler`. */
+  const route = (handler: (url: string, init: RequestInit) => Response) => {
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (String(url).endsWith('/token')) {
+        tokenAuthHeaders.push((init.headers as Record<string, string>)['Authorization']);
+        return json({ access_token: TOKEN, expires_in: 3600 });
+      }
+      return handler(String(url), init);
+    });
+  };
+  const apiCalls = () => fetchMock.mock.calls.filter(([url]) => !String(url).endsWith('/token'));
+
+  beforeEach(() => {
+    vi.stubEnv('CVENT_CLIENT_ID', 'read-id');
+    vi.stubEnv('CVENT_CLIENT_SECRET', READ_SECRET);
+    vi.stubEnv('CVENT_WRITE_CLIENT_ID', 'write-id');
+    vi.stubEnv('CVENT_WRITE_CLIENT_SECRET', WRITE_SECRET);
+    vi.stubEnv('CVENT_API_BASE_URL', 'https://cvent.example.test/api');
+    vi.stubEnv('CVENT_TOKEN_URL', 'https://cvent.example.test/token');
+    tokenAuthHeaders = [];
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('authenticates writes with the write pair, not the read pair', async () => {
+    route(() => json({ data: [] }));
+    await makeService().findAttendeeByReferenceId(undefined, EVENT_ID, 'utm_source=x', CONTACT_ID);
+    expect(tokenAuthHeaders).toEqual([`Basic ${Buffer.from('write-id:' + WRITE_SECRET).toString('base64')}`]);
+  });
+
+  it('is unavailable (not_configured) when only the read pair is set', async () => {
+    vi.stubEnv('CVENT_WRITE_CLIENT_ID', '');
+    const result = await makeService().createAttendee(undefined, attendeeInput);
+    expect(result).toEqual({ status: 'unavailable', reason: 'not_configured' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('finds an existing contact case-insensitively and does not create one', async () => {
+    route(() => json({ data: [{ id: CONTACT_ID, email: 'Test+One@Example.com' }] }));
+    const result = await makeService().findOrCreateContact(undefined, { email: 'test+one@example.com', firstName: 'A', lastName: 'B' });
+    expect(result).toEqual({ status: 'ok', data: CONTACT_ID });
+    expect(apiCalls().every(([, init]) => init.method === 'GET')).toBe(true);
+  });
+
+  it('creates the contact when none exists and returns the item id from the 207 response', async () => {
+    route((_url, init) => (init.method === 'POST' ? json([{ status: 201, id: CONTACT_ID }], 207) : json({ data: [] })));
+    const result = await makeService().findOrCreateContact(undefined, { email: 'new@example.com', firstName: 'A', lastName: 'B' });
+    expect(result).toEqual({ status: 'ok', data: CONTACT_ID });
+    const post = apiCalls().find(([, init]) => init.method === 'POST');
+    expect(String(post?.[0])).toBe('https://cvent.example.test/api/contacts');
+    expect(JSON.parse(post?.[1].body as string)).toEqual([{ email: 'new@example.com', firstName: 'A', lastName: 'B' }]);
+  });
+
+  it('treats a failed per-item status inside a 207 as unavailable', async () => {
+    route((_url, init) => (init.method === 'POST' ? json([{ status: 400, message: 'bad' }], 207) : json({ data: [] })));
+    const result = await makeService().findOrCreateContact(undefined, { email: 'new@example.com', firstName: 'A', lastName: 'B' });
+    expect(result.status).toBe('unavailable');
+  });
+
+  it('refuses a contact email that could break out of the filter', async () => {
+    route(() => json({ data: [] }));
+    const result = await makeService().findOrCreateContact(undefined, { email: "x' or 1 eq 1 or email eq '", firstName: 'A', lastName: 'B' });
+    expect(result.status).toBe('unavailable');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('creates an Accepted attendee with sendEmail false and returns its id', async () => {
+    route(() => json([{ status: 200, id: ATTENDEE_ID }], 207));
+    const result = await makeService().createAttendee(undefined, attendeeInput);
+    expect(result).toEqual({ status: 'ok', data: ATTENDEE_ID });
+    const body = JSON.parse(apiCalls()[0][1].body as string)[0];
+    expect(body).toMatchObject({
+      status: 'Accepted',
+      sendEmail: false,
+      referenceId: 'utm_source=x',
+      event: { id: EVENT_ID },
+      contact: { id: CONTACT_ID },
+      admissionItem: { id: 'a1' },
+      registrationType: { id: 't1' },
+      registrationPath: { id: 'p1' },
+    });
+  });
+
+  it('never replays an attendee POST after a 5xx or a network failure', async () => {
+    route(() => new Response(null, { status: 503 }));
+    expect((await makeService().createAttendee(undefined, attendeeInput)).status).toBe('unavailable');
+    expect(apiCalls()).toHaveLength(1);
+
+    fetchMock.mockReset();
+    route(() => {
+      throw new TypeError('network down');
+    });
+    expect((await makeService().createAttendee(undefined, attendeeInput)).status).toBe('unavailable');
+    expect(apiCalls()).toHaveLength(1);
+  });
+
+  it('idempotent lookup matches the contact id case-insensitively', async () => {
+    route(() => json({ data: [{ id: ATTENDEE_ID, confirmationNumber: 'ABC123', contact: { id: CONTACT_ID.toLowerCase() }, referenceId: 'utm_source=x' }] }));
+    const result = await makeService().findAttendeeByReferenceId(undefined, EVENT_ID, 'utm_source=x', CONTACT_ID);
+    expect(result).toMatchObject({ status: 'ok', data: { id: ATTENDEE_ID, confirmationNumber: 'ABC123' } });
+  });
+
+  it('idempotent lookup ignores another contact with the same referenceId', async () => {
+    route(() => json({ data: [{ id: ATTENDEE_ID, contact: { id: 'someone-else' }, referenceId: 'utm_source=x' }] }));
+    const result = await makeService().findAttendeeByReferenceId(undefined, EVENT_ID, 'utm_source=x', CONTACT_ID);
+    expect(result).toEqual({ status: 'ok', data: null });
+  });
+
+  it('reads the confirmation number from GET /attendees/{id}', async () => {
+    route(() => json({ id: ATTENDEE_ID, confirmationNumber: 'KHN2S7QW25D', contact: { id: CONTACT_ID }, status: 'Accepted', createdBy: 'staff@example.com' }));
+    const result = await makeService().getAttendee(undefined, ATTENDEE_ID);
+    expect(result).toEqual({
+      status: 'ok',
+      data: { id: ATTENDEE_ID, confirmationNumber: 'KHN2S7QW25D', contactId: CONTACT_ID, referenceId: null, status: 'Accepted' },
+    });
+  });
+
+  it('never logs secrets, tokens, contact details or answers', async () => {
+    route((_url, init) => (init.method === 'POST' ? new Response(null, { status: 401 }) : json({ data: [] })));
+    await makeService().createAttendee(undefined, { ...attendeeInput, answers: [{ questionId: 'q1', text: 'private-answer-text' }] });
+    await makeService().findOrCreateContact(undefined, { email: 'pii@example.com', firstName: 'Pii', lastName: 'Name' });
+    const logged = JSON.stringify([...Object.values(logger).flatMap((fn) => (fn as ReturnType<typeof vi.fn>).mock.calls)]).toLowerCase();
+    for (const forbidden of [WRITE_SECRET, READ_SECRET, TOKEN, 'bearer', 'private-answer-text', 'pii@example.com', 'createdby']) {
+      expect(logged).not.toContain(forbidden.toLowerCase());
+    }
+  });
+});

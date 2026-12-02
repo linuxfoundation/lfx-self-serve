@@ -49,3 +49,13 @@ export const CVENT_REQUEST_TIMEOUT_MS = 10_000;
 
 /** Safety bound on pages followed for one list read. */
 export const CVENT_MAX_PAGES = 10;
+
+/** Cvent `referenceId` limit (#6533): compact UTM + ref string. */
+export const CVENT_REFERENCE_ID_MAX_LENGTH = 100;
+
+/** Query keys carried from the registration deep link into referenceId: all `utm_*`, `ref`, and common ad click ids. */
+export const REGISTRATION_TRACKING_KEYS = ['ref', 'gclid', 'fbclid', 'msclkid', 'dclid', 'twclid', 'li_fat_id', 'ttclid', 'wbraid', 'gbraid'] as const;
+export const REGISTRATION_TRACKING_UTM_PREFIX = 'utm_';
+
+/** The registration type offered by the thin end-to-end flow. */
+export const REGISTRATION_TICKET_CODE = 'Attendee';

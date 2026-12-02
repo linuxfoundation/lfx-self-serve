@@ -1,0 +1,75 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="mx-auto w-full max-w-xl px-4 py-6" data-testid="event-register">
+  @switch (state()) {
+    @case ('loading') {
+      <p data-testid="event-register-loading">Loading registration...</p>
+    }
+    @case ('unavailable') {
+      <p data-testid="event-register-unavailable">{{ errorMessage() }}</p>
+    }
+    @case ('done') {
+      <div class="flex flex-col items-center gap-4 text-center" data-testid="event-register-confirmation">
+        <h1 class="text-xl font-semibold">You are registered</h1>
+        <p>
+          Confirmation number:
+          <strong data-testid="event-register-confirmation-number">{{ result()?.confirmationNumber }}</strong>
+        </p>
+        <lfx-qr-code class="w-48" [value]="result()?.confirmationNumber ?? ''" label="Registration confirmation QR code" />
+      </div>
+    }
+    @default {
+      <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()" data-testid="event-register-form">
+        <h1 class="text-xl font-semibold">{{ setup()?.eventName }}</h1>
+        <p data-testid="event-register-ticket">Ticket: {{ setup()?.ticketName }}</p>
+
+        <label class="flex flex-col gap-1">
+          First name
+          <input class="rounded border px-3 py-2" name="firstName" required [value]="firstName()" (input)="firstName.set($any($event.target).value)" />
+        </label>
+        <label class="flex flex-col gap-1">
+          Last name
+          <input class="rounded border px-3 py-2" name="lastName" required [value]="lastName()" (input)="lastName.set($any($event.target).value)" />
+        </label>
+        <label class="flex flex-col gap-1">
+          Email
+          <input class="rounded border bg-gray-100 px-3 py-2" name="email" type="email" readonly [value]="email()" />
+        </label>
+
+        @for (question of setup()?.questions; track question.id) {
+          <label class="flex flex-col gap-1">
+            {{ question.text }}
+            @if (question.required) {
+              <span aria-hidden="true"> *</span>
+            }
+            @if (question.choices.length > 0) {
+              <select class="rounded border px-3 py-2" [required]="question.required" (change)="setAnswer(question.id, $any($event.target).value, true)">
+                <option value="">Select...</option>
+                @for (choice of question.choices; track choice.id ?? choice.text) {
+                  @if (choice.id) {
+                    <option [value]="choice.id">{{ choice.text }}</option>
+                  }
+                }
+              </select>
+            } @else {
+              <input class="rounded border px-3 py-2" [required]="question.required" (input)="setAnswer(question.id, $any($event.target).value, false)" />
+            }
+          </label>
+        }
+
+        @if (errorMessage()) {
+          <p role="alert" class="text-red-600" data-testid="event-register-error">{{ errorMessage() }}</p>
+        }
+
+        <button
+          type="submit"
+          class="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+          [disabled]="state() === 'submitting'"
+          data-testid="event-register-submit">
+          {{ state() === 'submitting' ? 'Registering...' : 'Register' }}
+        </button>
+      </form>
+    }
+  }
+</section>

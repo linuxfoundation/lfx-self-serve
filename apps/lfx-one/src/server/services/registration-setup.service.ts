@@ -248,7 +248,7 @@ function sameId(a: string, b: string): boolean {
 }
 
 /** The one active default fee of the product; none, or more than one, is ambiguous and the price stays unknown. */
-function pickFee(feeItems: CventFeeItem[], productId: string): CventFeeItem | null {
+export function pickFee(feeItems: CventFeeItem[], productId: string): CventFeeItem | null {
   const candidates = feeItems.filter((fee) => sameId(fee.productId, productId) && fee.active && fee.isDefault);
   return candidates.length === 1 ? candidates[0] : null;
 }

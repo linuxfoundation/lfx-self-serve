@@ -17,6 +17,8 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   CventAdmissionItem,
+  CventAttendee,
+  CventAttendeeCreate,
   CventEvent,
   CventFeeItem,
   CventQuestion,
@@ -56,9 +58,19 @@ export interface CventReadOptions {
 
 const OPERATION = 'cvent_read';
 
+type CventCredentialProfile = 'read' | 'write';
+
+interface CventRequestOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  /** Which OAuth2 client to use. Defaults to the read pair; only write methods pass `write`. */
+  profile?: CventCredentialProfile;
+}
+
 /**
- * Read-only client for the Cvent REST API (epic #6524, #6527). There is deliberately no write method: this
- * class only issues GET requests to Cvent, plus the OAuth2 client-credentials token request.
+ * Client for the Cvent REST API (epic #6524, #6527, #6529). Reads use the read-only pair and are cached. The few write
+ * methods (contact and attendee create, #6529) use the separate write pair (`CVENT_WRITE_CLIENT_ID/SECRET`) and are never
+ * cached or replayed after a possibly-processed POST; every other call is a GET.
  *
  * Every read returns data or the reason it is unavailable and never throws, so callers cannot leak an
  * upstream failure into a user-facing error. Logs carry only the operation, path template, status and reason:
@@ -66,13 +78,13 @@ const OPERATION = 'cvent_read';
  *
  * Config comes from the environment and is resolved lazily, after `process.loadEnvFile` has run: `CVENT_CLIENT_ID` and
  * `CVENT_CLIENT_SECRET` (the read-only pair; required), plus optional `CVENT_API_BASE_URL` and `CVENT_TOKEN_URL`, which
- * default to the values confirmed by live reads (#6525). The write pair is deliberately not read here.
+ * default to the values confirmed by live reads (#6525). The write pair is read only by the write methods.
  */
 export class CventService {
-  private cachedToken: CachedToken | null = null;
+  private readonly cachedTokens: Record<CventCredentialProfile, CachedToken | null> = { read: null, write: null };
   private readonly cache = new Map<string, CachedRead>();
-  private unauthorizedLogged = false;
-  private notConfiguredLogged = false;
+  private readonly unauthorizedLogged: Record<CventCredentialProfile, boolean> = { read: false, write: false };
+  private readonly notConfiguredLogged: Record<CventCredentialProfile, boolean> = { read: false, write: false };
 
   private readonly bucket: TokenBucket;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -82,27 +94,6 @@ export class CventService {
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     this.bucket = deps.bucket ?? new TokenBucket({ ratePerSecond: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
-  }
-
-  private get clientId(): string {
-    return process.env['CVENT_CLIENT_ID'] || '';
-  }
-
-  private get clientSecret(): string {
-    return process.env['CVENT_CLIENT_SECRET'] || '';
-  }
-
-  /** Both URLs must be https: client credentials and bearer tokens never travel over cleartext. An overridden http URL reads as empty. */
-  private get apiBaseUrl(): string {
-    return httpsOrEmpty((process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
-  }
-
-  private get tokenUrl(): string {
-    return httpsOrEmpty(process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL);
-  }
-
-  private get isConfigured(): boolean {
-    return Boolean(this.clientId && this.clientSecret && this.apiBaseUrl && this.tokenUrl);
   }
 
   /** GET /events/{id}: name, code, dates, status. Capacity and open-for-registration live on registration types, not the event. */
@@ -182,12 +173,150 @@ export class CventService {
     });
   }
 
+  // ---- Writes (#6529). Write pair only; never cached; a POST is never replayed after a network failure or 5xx. ----
+
+  /**
+   * Finds the contact by email, or creates it. Cvent returns ids in a different letter case than sent, so any id comparison
+   * is case-insensitive. Returns the contact id.
+   */
+  public async findOrCreateContact(
+    req: Request | undefined,
+    contact: { email: string; firstName: string; lastName: string }
+  ): Promise<CventReadResult<string>> {
+    const found = await this.findContactByEmail(req, contact.email);
+    if (found.status === 'unavailable' || found.data) {
+      return found.status === 'unavailable' ? found : { status: 'ok', data: found.data as string };
+    }
+
+    const created = await this.request(req, '/contacts', {
+      method: 'POST',
+      profile: 'write',
+      body: [{ email: contact.email, firstName: contact.firstName, lastName: contact.lastName }],
+    });
+    if (created.status === 'unavailable') {
+      // The POST may have been processed before it failed: look again before giving up.
+      const again = await this.findContactByEmail(req, contact.email);
+      return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : created;
+    }
+    const id = firstItemId(created.data);
+    return id ? { status: 'ok', data: id } : unavailable('bad_response');
+  }
+
+  /** POST /attendees (array, 207). Returns the attendee id, or unavailable when the per-item status is not a success. */
+  public async createAttendee(req: Request | undefined, attendee: CventAttendeeCreate): Promise<CventReadResult<string>> {
+    const result = await this.request(req, '/attendees', {
+      method: 'POST',
+      profile: 'write',
+      body: [
+        {
+          event: { id: attendee.eventId },
+          contact: { id: attendee.contactId },
+          status: 'Accepted',
+          admissionItem: { id: attendee.admissionItemId },
+          registrationType: { id: attendee.registrationTypeId },
+          registrationPath: { id: attendee.pathId },
+          answers: attendee.answers.map(toCventAnswer),
+          sendEmail: false,
+          referenceId: attendee.referenceId,
+        },
+      ],
+    });
+    if (result.status === 'unavailable') {
+      return result;
+    }
+    const id = firstItemId(result.data);
+    return id ? { status: 'ok', data: id } : unavailable('bad_response');
+  }
+
+  /** GET /attendees/{id}: confirmation number, contact id, referenceId. Answers can lag a few seconds and are not read. */
+  public async getAttendee(req: Request | undefined, attendeeId: string): Promise<CventReadResult<CventAttendee>> {
+    if (!CVENT_ID_PATTERN.test(attendeeId)) {
+      return unavailable('not_found');
+    }
+    const result = await this.request(req, `/attendees/${encodeURIComponent(attendeeId)}`, { profile: 'write' });
+    if (result.status === 'unavailable') {
+      return result;
+    }
+    return isRecord(result.data) ? this.mapOrBad({ status: 'ok', data: result.data }, mapAttendee) : unavailable('bad_response');
+  }
+
+  /**
+   * GET /attendees?filter=event.id eq '{id}' and referenceId eq '{ref}': the idempotency lookup. Returns the attendee for this
+   * contact (case-insensitive id compare) or null. Never cached.
+   */
+  public async findAttendeeByReferenceId(
+    req: Request | undefined,
+    eventId: string,
+    referenceId: string,
+    contactId: string
+  ): Promise<CventReadResult<CventAttendee | null>> {
+    if (!CVENT_ID_PATTERN.test(eventId) || !isSafeFilterValue(referenceId)) {
+      return unavailable('bad_response');
+    }
+    const filter = `event.id eq '${eventId}' and referenceId eq '${referenceId}'`;
+    const result = await this.request(req, `/attendees?filter=${encodeURIComponent(filter)}`, { profile: 'write' });
+    if (result.status === 'unavailable') {
+      return result;
+    }
+    const body = result.data;
+    if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
+      return unavailable('bad_response');
+    }
+    for (const item of body['data'] as RawRecord[]) {
+      const mapped = mapAttendee(item);
+      if (mapped && mapped.contactId?.toLowerCase() === contactId.toLowerCase()) {
+        return { status: 'ok', data: mapped };
+      }
+    }
+    return { status: 'ok', data: null };
+  }
+
   /** Drops cached reads (for tests and the on-demand refresh path). */
   public clearCache(): void {
     this.cache.clear();
   }
 
   // ---- internals ----
+
+  /** GET /contacts?filter=email eq '{email}' (write pair: the read app has no contacts scope). Null data means no such contact. */
+  private async findContactByEmail(req: Request | undefined, email: string): Promise<CventReadResult<string | null>> {
+    if (!isSafeFilterValue(email)) {
+      return unavailable('bad_response');
+    }
+    const result = await this.request(req, `/contacts?filter=${encodeURIComponent(`email eq '${email}'`)}`, { profile: 'write' });
+    if (result.status === 'unavailable') {
+      return result;
+    }
+    const body = result.data;
+    if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
+      return unavailable('bad_response');
+    }
+    const wanted = email.toLowerCase();
+    const match = (body['data'] as RawRecord[]).find((item) => typeof item['email'] === 'string' && item['email'].toLowerCase() === wanted);
+    return { status: 'ok', data: match ? str(match['id']) : null };
+  }
+
+  /** Read pair (`CVENT_CLIENT_*`) or write pair (`CVENT_WRITE_CLIENT_*`, #6529). The write pair is only ever used by write methods. */
+  private clientId(profile: CventCredentialProfile): string {
+    return (profile === 'write' ? process.env['CVENT_WRITE_CLIENT_ID'] : process.env['CVENT_CLIENT_ID']) || '';
+  }
+
+  private clientSecret(profile: CventCredentialProfile): string {
+    return (profile === 'write' ? process.env['CVENT_WRITE_CLIENT_SECRET'] : process.env['CVENT_CLIENT_SECRET']) || '';
+  }
+
+  /** Both URLs must be https: client credentials and bearer tokens never travel over cleartext. An overridden http URL reads as empty. */
+  private get apiBaseUrl(): string {
+    return httpsOrEmpty((process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
+  }
+
+  private get tokenUrl(): string {
+    return httpsOrEmpty(process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL);
+  }
+
+  private isConfigured(profile: CventCredentialProfile): boolean {
+    return Boolean(this.clientId(profile) && this.clientSecret(profile) && this.apiBaseUrl && this.tokenUrl);
+  }
 
   private segment(id: string): string {
     if (!CVENT_ID_PATTERN.test(id)) {
@@ -268,11 +397,15 @@ export class CventService {
   }
 
   /** One GET with throttling, token handling and the retry rules from #6527. */
-  private async request(req: Request | undefined, path: string): Promise<CventReadResult<unknown>> {
-    if (!this.isConfigured) {
-      if (!this.notConfiguredLogged) {
-        this.notConfiguredLogged = true;
-        logger.warning(req, OPERATION, 'Cvent credentials or URLs are not configured; reads are unavailable');
+  private async request(req: Request | undefined, path: string, options: CventRequestOptions = {}): Promise<CventReadResult<unknown>> {
+    const profile = options.profile ?? 'read';
+    const method = options.method ?? 'GET';
+    // A POST that may have been processed is never replayed on a network failure or 5xx: callers look up by referenceId first.
+    const retryServerErrors = method === 'GET';
+    if (!this.isConfigured(profile)) {
+      if (!this.notConfiguredLogged[profile]) {
+        this.notConfiguredLogged[profile] = true;
+        logger.warning(req, OPERATION, 'Cvent credentials or URLs are not configured; Cvent calls are unavailable', { profile });
       }
       return unavailable('not_configured');
     }
@@ -281,7 +414,7 @@ export class CventService {
     let serverErrorRetries = 0;
 
     for (;;) {
-      const token = await this.getToken(req);
+      const token = await this.getToken(req, profile);
       if (token.status === 'unavailable') {
         return token;
       }
@@ -291,12 +424,17 @@ export class CventService {
       let response: Response;
       try {
         response = await fetch(`${this.apiBaseUrl}${path}`, {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${token.data}`, Accept: 'application/json' },
+          method,
+          headers: {
+            Authorization: `Bearer ${token.data}`,
+            Accept: 'application/json',
+            ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          },
+          body: options.body === undefined ? undefined : JSON.stringify(options.body),
           signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
         });
       } catch {
-        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+        if (retryServerErrors && serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
           await this.sleep(retryDelay(serverErrorRetries++));
           continue;
         }
@@ -318,8 +456,8 @@ export class CventService {
 
       if (status === 401 || status === 403) {
         // The token may have been revoked; drop it so the next read fetches a fresh one. Logged once per process.
-        this.cachedToken = null;
-        this.logUnauthorizedOnce(req, status, path);
+        this.cachedTokens[profile] = null;
+        this.logUnauthorizedOnce(req, status, path, profile);
         return unavailable('unauthorized');
       }
       if (status === 404) {
@@ -335,7 +473,7 @@ export class CventService {
         return unavailable('rate_limited');
       }
       if (status >= 500) {
-        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+        if (retryServerErrors && serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
           await this.sleep(retryDelay(serverErrorRetries++));
           continue;
         }
@@ -348,28 +486,29 @@ export class CventService {
     }
   }
 
-  private logUnauthorizedOnce(req: Request | undefined, status: number, path: string): void {
-    if (this.unauthorizedLogged) {
+  private logUnauthorizedOnce(req: Request | undefined, status: number, path: string, profile: CventCredentialProfile): void {
+    if (this.unauthorizedLogged[profile]) {
       return;
     }
-    this.unauthorizedLogged = true;
-    logger.warning(req, OPERATION, 'Cvent rejected the credentials; reads are unavailable', { status, path: pathTemplate(path) });
+    this.unauthorizedLogged[profile] = true;
+    logger.warning(req, OPERATION, 'Cvent rejected the credentials; Cvent calls are unavailable', { status, path: pathTemplate(path), profile });
   }
 
   /** OAuth2 client credentials, cached until shortly before expiry; concurrent callers share one token request. */
-  private async getToken(req: Request | undefined): Promise<CventReadResult<string>> {
-    if (this.cachedToken && this.cachedToken.expiresAt > this.now()) {
-      return { status: 'ok', data: this.cachedToken.token };
+  private async getToken(req: Request | undefined, profile: CventCredentialProfile): Promise<CventReadResult<string>> {
+    const cached = this.cachedTokens[profile];
+    if (cached && cached.expiresAt > this.now()) {
+      return { status: 'ok', data: cached.token };
     }
     try {
-      return await singleFlight('cvent:token', () => this.fetchToken(req));
+      return await singleFlight(profile === 'write' ? 'cvent:token:write' : 'cvent:token', () => this.fetchToken(req, profile));
     } catch {
       return unavailable('network');
     }
   }
 
-  private async fetchToken(req: Request | undefined): Promise<CventReadResult<string>> {
-    const basic = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64');
+  private async fetchToken(req: Request | undefined, profile: CventCredentialProfile): Promise<CventReadResult<string>> {
+    const basic = Buffer.from(`${this.clientId(profile)}:${this.clientSecret(profile)}`).toString('base64');
     let response: Response;
     try {
       response = await fetch(this.tokenUrl, {
@@ -387,7 +526,7 @@ export class CventService {
       const status = response.status;
       await discard(response);
       if (status === 401 || status === 403) {
-        this.logUnauthorizedOnce(req, status, '/token');
+        this.logUnauthorizedOnce(req, status, '/token', profile);
         return unavailable('unauthorized');
       }
       logger.warning(req, 'cvent_token', 'Cvent token request returned an error status', { status });
@@ -406,7 +545,7 @@ export class CventService {
 
     const expiresIn = typeof body['expires_in'] === 'number' && body['expires_in'] > 0 ? body['expires_in'] : 300;
     const lifetimeMs = Math.max(0, expiresIn * 1000 - CVENT_TOKEN_EXPIRY_BUFFER_MS);
-    this.cachedToken = { token: body['access_token'], expiresAt: this.now() + lifetimeMs };
+    this.cachedTokens[profile] = { token: body['access_token'], expiresAt: this.now() + lifetimeMs };
     return { status: 'ok', data: body['access_token'] };
   }
 
@@ -481,6 +620,52 @@ async function discard(response: Response): Promise<void> {
   } catch {
     // Nothing to release.
   }
+}
+
+/** Values interpolated into a Cvent filter: no quotes or control characters, so a value can never break out of the literal. */
+function isSafeFilterValue(value: string): boolean {
+  return value.length > 0 && value.length <= 320 && ![...value].some((char) => char === "'" || char === '"' || char === '\\' || char.charCodeAt(0) < 0x20);
+}
+
+/** Id of the first item of a 207 write response; null when the item failed (any status outside 2xx) or has no id. */
+function firstItemId(body: unknown): string | null {
+  let items: unknown[] | null = null;
+  if (Array.isArray(body)) {
+    items = body;
+  } else if (isRecord(body) && Array.isArray(body['data'])) {
+    items = body['data'];
+  }
+  const first = items?.[0];
+  if (!isRecord(first)) {
+    return null;
+  }
+  const status = first['status'];
+  if (typeof status === 'number' && (status < 200 || status >= 300)) {
+    return null;
+  }
+  return str(first['id']);
+}
+
+/** One answer in the shape Cvent takes on POST /attendees. Isolated here: confirm against the test event in the manual run. */
+function toCventAnswer(answer: CventAttendeeCreate['answers'][number]): RawRecord {
+  return answer.choiceIds?.length
+    ? { question: { id: answer.questionId }, answer: { choice: answer.choiceIds.map((id) => ({ id })) } }
+    : { question: { id: answer.questionId }, answer: { text: [answer.text ?? ''] } };
+}
+
+function mapAttendee(raw: RawRecord): CventAttendee | null {
+  const id = str(raw['id']);
+  if (!id) {
+    return null;
+  }
+  const contact = raw['contact'];
+  return {
+    id,
+    confirmationNumber: str(raw['confirmationNumber']),
+    contactId: isRecord(contact) ? str(contact['id']) : null,
+    referenceId: str(raw['referenceId']),
+    status: str(raw['status']),
+  };
 }
 
 // ---- Response mapping ----

@@ -987,6 +987,14 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
+        // Native event registration (#6529). A dedicated route, not under the `events` mount: that mount's lens and project
+        // redirect guards must not rewrite the deep link, which carries utm_* and click ids that reach Cvent's referenceId.
+        path: 'events/:slug/register',
+        title: 'Event Registration',
+        canActivate: [authGuard],
+        loadComponent: () => import('./modules/events/event-register/event-register.component').then((m) => m.EventRegisterComponent),
+      },
+      {
         path: 'events',
         title: 'Events',
         canActivate: [openprofileMeLensGuard, myEventsRequestLensGuard, lensRedirectGuard, projectQueryParamGuard],
