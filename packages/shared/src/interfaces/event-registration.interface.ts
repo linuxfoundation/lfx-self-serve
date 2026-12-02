@@ -161,3 +161,62 @@ export type RegistrationSetupResult =
   | { status: 'ready'; setup: RegistrationSetup }
   | { status: 'disabled'; reason: RegistrationSetupDisabledReason }
   | { status: 'unavailable'; reason: RegistrationSetupUnavailableReason };
+
+// ---- Registration write side (#6529) ----
+
+/** One answer to send to Cvent: choice ids for choice questions, text otherwise. */
+export interface CventAttendeeAnswer {
+  questionId: string;
+  choiceIds?: string[];
+  text?: string;
+}
+
+export interface CventAttendeeCreate {
+  eventId: string;
+  contactId: string;
+  admissionItemId: string;
+  registrationTypeId: string;
+  pathId: string;
+  answers: CventAttendeeAnswer[];
+  /** Compact UTM + ref string, at most CVENT_REFERENCE_ID_MAX_LENGTH characters. */
+  referenceId: string;
+}
+
+/** A Cvent attendee, reduced to what registration needs. */
+export interface CventAttendee {
+  id: string;
+  confirmationNumber: string | null;
+  contactId: string | null;
+  referenceId: string | null;
+  status: string | null;
+}
+
+/** Marketing attribution carried from the deep link into Cvent's referenceId. Only allow-listed keys are kept. */
+export type RegistrationTracking = Record<string, string>;
+
+export interface RegistrationAnswerInput {
+  questionId: string;
+  /** Choice id(s) for choice questions. */
+  choiceIds?: string[];
+  text?: string;
+}
+
+/** POST /api/events/:slug/register body. The email comes from the session, never from here; optional name edits override the session's names. */
+export interface RegistrationSubmitRequest {
+  firstName?: string;
+  lastName?: string;
+  answers: RegistrationAnswerInput[];
+  tracking?: RegistrationTracking;
+}
+
+export interface RegistrationSubmitResponse {
+  confirmationNumber: string;
+  attendeeId: string;
+}
+
+/** What the page shows before submit: ready tickets and questions, no secrets, no Cvent ids beyond question and choice ids. */
+export interface RegistrationPageSetup {
+  eventName: string;
+  ticketName: string;
+  questions: Array<Pick<RegistrationQuestion, 'id' | 'text' | 'type' | 'choices' | 'required' | 'profileField' | 'sensitive'>>;
+}

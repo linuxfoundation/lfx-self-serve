@@ -9,12 +9,14 @@ import { AuthenticationError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
 import { getValidatedIsoDateQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
+import { EventRegistrationService } from '../services/event-registration.service';
 import { logger } from '../services/logger.service';
 import { CertificateService } from '../services/certificate.service';
 import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
+  SHARE_KIT_SLUG_PATTERN,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
@@ -28,6 +30,7 @@ import {
   GetEventsOptions,
   GetUpcomingCountriesResponse,
   OrgSearchResponse,
+  RegistrationSubmitRequest,
   TravelFundApplication,
   TravelFundRequestsResponse,
   VisaRequestApplication,
@@ -44,6 +47,7 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
+  private readonly eventRegistrationService = new EventRegistrationService();
 
   /**
    * GET /api/events
@@ -486,6 +490,62 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/:slug/register/setup
+   * Form setup for native registration (#6529). 404 unless `event-registration` and the slug's config entry are both on.
+   */
+  public async getRegistrationSetup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_registration_page_setup', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_registration_page_setup' });
+      }
+      const slug = this.registrationSlug(req, 'get_registration_page_setup');
+      const setup = await this.eventRegistrationService.getPageSetup(req, slug);
+      logger.success(req, 'get_registration_page_setup', startTime, { slug });
+      res.json(setup);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/events/:slug/register
+   * Native $0 registration (#6529). The registrant's email comes from the session only; the body carries answers, optional
+   * name edits and tracking. Never logs the body.
+   */
+  public async registerForEvent(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'register_for_event', {});
+
+    try {
+      const email = getEffectiveEmail(req);
+      if (!email) {
+        throw new AuthenticationError('User authentication required', { operation: 'register_for_event' });
+      }
+      const slug = this.registrationSlug(req, 'register_for_event');
+
+      const body = (req.body ?? {}) as Partial<RegistrationSubmitRequest>;
+      const claims = req.oidc?.user ?? {};
+      const [fallbackFirst, ...fallbackRest] = String(claims['name'] ?? '')
+        .trim()
+        .split(/\s+/);
+      const firstName = (typeof body.firstName === 'string' && body.firstName.trim()) || String(claims['given_name'] ?? '') || fallbackFirst || '';
+      const lastName = (typeof body.lastName === 'string' && body.lastName.trim()) || String(claims['family_name'] ?? '') || fallbackRest.join(' ');
+
+      const result = await this.eventRegistrationService.register(
+        req,
+        slug,
+        { email, firstName, lastName },
+        { answers: body.answers ?? [], tracking: body.tracking && typeof body.tracking === 'object' ? body.tracking : undefined }
+      );
+      logger.success(req, 'register_for_event', startTime, { slug });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/events/travel-fund-applications
    * Submit a travel fund application
    */
@@ -582,5 +642,13 @@ export class EventsController {
     } catch (error) {
       next(error);
     }
+  }
+
+  private registrationSlug(req: Request, operation: string): string {
+    const slug = req.params['slug'];
+    if (!slug || !SHARE_KIT_SLUG_PATTERN.test(slug)) {
+      throw ServiceValidationError.forField('slug', 'slug is invalid', { operation });
+    }
+    return slug;
   }
 }

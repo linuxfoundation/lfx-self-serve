@@ -4,6 +4,8 @@
 import { Router } from 'express';
 
 import { EventsController } from '../controllers/events.controller';
+import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { eventRegistrationRateLimiter } from '../middleware/rate-limit.middleware';
 
 const router = Router();
 const eventsController = new EventsController();
@@ -20,4 +22,6 @@ router.post('/travel-fund-applications', (req, res, next) => eventsController.su
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
+router.get('/:slug/register/setup', (req, res, next) => eventsController.getRegistrationSetup(req, res, next));
+router.post('/:slug/register', blockDuringImpersonation, eventRegistrationRateLimiter, (req, res, next) => eventsController.registerForEvent(req, res, next));
 export default router;
