@@ -12,6 +12,7 @@ describe('hubSpotUtmTokenFromInput', () => {
     ['  KubeCon_EU_2027 ', 'KubeCon_EU_2027'],
     ['https://events.example.com/register?utm_source=google&utm_campaign=kubecon-eu-2027&utm_medium=cpc', 'kubecon-eu-2027'],
     ['utm_campaign=kubecon%2Deu%2D2027', 'kubecon-eu-2027'],
+    ['utm_campaign=kubecon-eu-2027&utm_source=google', 'kubecon-eu-2027'],
   ])('reads %j as %j', (raw, token) => {
     expect(hubSpotUtmTokenFromInput(raw)).toEqual({ token, error: null });
   });
@@ -25,6 +26,8 @@ describe('hubSpotUtmTokenFromInput', () => {
     ['https://events.example.com/?utm_campaign=kubecon eu', 'A HubSpot UTM token has no spaces.'],
     ['https://events.example.com/register', 'That link has no utm_campaign. Paste the token itself.'],
     ['kubecon\u200beu', 'That token holds a hidden character. Type it again rather than pasting it.'],
+    ['kubecon\u0085eu', 'That token holds a hidden character. Type it again rather than pasting it.'],
+    ['kubecon\u2066eu', 'That token holds a hidden character. Type it again rather than pasting it.'],
     ['kubecon|eu', 'A HubSpot UTM token cannot contain "|".'],
     ['x'.repeat(HUBSPOT_UTM_TOKEN_MAX_LENGTH + 1), `A HubSpot UTM token is at most ${HUBSPOT_UTM_TOKEN_MAX_LENGTH} characters.`],
     ['https://events.example.com/?utm_campaign=%E0%A4%A', 'That link has a utm_campaign value that cannot be read. Paste the token itself.'],

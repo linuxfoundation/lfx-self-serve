@@ -581,9 +581,17 @@ export class PlanningTabComponent implements OnInit {
   protected readonly copyBuffer = signal('');
   protected readonly structuredCopy = signal<Record<string, unknown> | null>(null);
   protected readonly hsUtm = signal<string | null>(null);
-  /** The token the operator is typing because the lookup missed it (#6552), and why it was refused. */
-  protected readonly hsManualToken = signal('');
+  /**
+   * The token the operator is typing because the lookup missed it (#6552), as a FormGroup for the
+   * `lfx-input-text` wrapper (frontend-checklist 14.1), and why it was refused.
+   */
+  protected readonly hsManualForm = this.fb.group({ token: [''] });
   protected readonly hsManualError = signal<string | null>(null);
+  /**
+   * Whether the operator chose the current token, by picking a match or typing it (#6552). While set,
+   * the token generation's own HubSpot answer does not replace it; a new lookup or a reset clears it.
+   */
+  private hsUtmChosenByOperator = false;
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -1511,7 +1519,8 @@ export class PlanningTabComponent implements OnInit {
     this.copyBuffer.set('');
     this.structuredCopy.set(null);
     this.hsUtm.set(null);
-    this.hsManualToken.set('');
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = false;
     this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
@@ -1765,6 +1774,7 @@ export class PlanningTabComponent implements OnInit {
   }
 
   protected selectHsMatch(hsUtm: string, name: string): void {
+    this.hsUtmChosenByOperator = true;
     this.hsUtm.set(hsUtm);
     this.hsStatus.set(`Selected: ${name}`);
   }
@@ -1774,13 +1784,14 @@ export class PlanningTabComponent implements OnInit {
    * `hubSpotUtmTokenFromInput`; a refused token keeps the field as typed and shows why.
    */
   protected useManualHsToken(): void {
-    const { token, error } = hubSpotUtmTokenFromInput(this.hsManualToken());
+    const { token, error } = hubSpotUtmTokenFromInput(this.hsManualForm.controls.token.value ?? '');
     if (token === null) {
       this.hsManualError.set(error);
       return;
     }
     this.hsManualError.set(null);
-    this.hsManualToken.set('');
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = true;
     this.hsUtm.set(token);
     this.hsStatus.set(`Using the token you entered: ${token}`);
   }
@@ -3402,7 +3413,8 @@ export class PlanningTabComponent implements OnInit {
     // The lookup is what RESOLVES the unknown, so the unconfirmed state clears when one starts.
     this.hsUnconfirmed.set(false);
     this.hsUtm.set(null);
-    this.hsManualToken.set('');
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = false;
     this.hsManualError.set(null);
 
     const capturedEvent = eventName;
@@ -3641,6 +3653,9 @@ export class PlanningTabComponent implements OnInit {
         break;
       }
       case 'hubspot_utm': {
+        // A token the operator chose (a picked match or a typed one, #6552) is not replaced by the
+        // generation's own HubSpot answer, which is the same lookup that missed or offered choices.
+        if (this.hsUtmChosenByOperator) break;
         const utmData = event.data as { hsUtm?: string } | string;
         this.hsUtm.set(typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null));
         break;

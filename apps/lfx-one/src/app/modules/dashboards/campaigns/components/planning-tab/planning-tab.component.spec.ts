@@ -5040,7 +5040,7 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
   it('takes a typed token after a missed lookup, and refuses one with a space', () => {
     runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: true, inconclusive: true });
     const el = fixture.nativeElement as HTMLElement;
-    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"]') as HTMLInputElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"] input') as HTMLInputElement;
     const use = el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement;
 
     input.value = 'kubecon eu';
@@ -5057,6 +5057,26 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
     expect((el.querySelector('[data-testid="planning-hubspot-utm-value"]') as HTMLInputElement).value).toBe('kubecon-eu-2027');
     expect(el.querySelector('[data-testid="planning-hubspot-manual"]')).toBeNull();
+  });
+
+  /**
+   * A token the operator typed is not replaced when the brief generation reports its own HubSpot
+   * answer (#6552): that answer comes from the lookup that missed, so Proceed would save it instead.
+   */
+  it('keeps a typed token when the generation reports a different one', () => {
+    runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: false, inconclusive: false });
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"] input') as HTMLInputElement;
+    input.value = 'kubecon-eu-2027';
+    input.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { handleSSEEvent(e: { type: string; data: unknown }): void }).handleSSEEvent({
+      type: 'hubspot_utm',
+      data: { hsUtm: 'someone-elses-token' },
+    });
+    expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
   });
 });
 

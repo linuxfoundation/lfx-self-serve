@@ -17,7 +17,7 @@ import { HubSpotUtmTokenInput } from '../interfaces/campaign.interface';
  */
 export function hubSpotUtmTokenFromInput(raw: string): HubSpotUtmTokenInput {
   let token = raw.trim();
-  const fromLink = /[?&]utm_campaign=([^&#]*)/i.exec(token) ?? /^utm_campaign=([^&#]*)$/i.exec(token);
+  const fromLink = /[?&]utm_campaign=([^&#]*)/i.exec(token) ?? /^utm_campaign=([^&#]*)/i.exec(token);
   if (fromLink) {
     try {
       token = decodeURIComponent(fromLink[1].replace(/\+/g, ' ')).trim();
@@ -30,9 +30,9 @@ export function hubSpotUtmTokenFromInput(raw: string): HubSpotUtmTokenInput {
   }
   if (token === '') return { token: null, error: 'Enter the HubSpot UTM token.' };
   if (/\s/.test(token)) return { token: null, error: 'A HubSpot UTM token has no spaces.' };
-  // Control characters, and the invisible ones (zero-width, direction marks) a paste can carry.
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060\ufeff]/.test(token)) {
+  // Control characters (Unicode Cc, C1 included) and format characters (Cf: zero-width, direction
+  // marks and isolates, the byte-order mark), the invisible ones a paste can carry.
+  if (/[\p{Cc}\p{Cf}]/u.test(token)) {
     return { token: null, error: 'That token holds a hidden character. Type it again rather than pasting it.' };
   }
   if (token.includes('|')) return { token: null, error: 'A HubSpot UTM token cannot contain "|".' };
