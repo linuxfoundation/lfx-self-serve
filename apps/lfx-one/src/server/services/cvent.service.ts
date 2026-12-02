@@ -19,6 +19,7 @@ import {
   CventAdmissionItem,
   CventEvent,
   CventFeeItem,
+  CventFeeItems,
   CventQuestion,
   CventQuestionChoice,
   CventReadResult,
@@ -28,7 +29,7 @@ import {
 import { Request } from 'express';
 
 import { singleFlight } from '../utils/single-flight';
-import { TokenBucket } from '../utils/token-bucket';
+import { SlidingWindowRateLimiter } from '../utils/rate-limiter';
 import { logger } from './logger.service';
 
 type RawRecord = Record<string, unknown>;
@@ -44,7 +45,7 @@ interface CachedRead {
 }
 
 export interface CventServiceDeps {
-  bucket?: TokenBucket;
+  limiter?: SlidingWindowRateLimiter;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -74,14 +75,14 @@ export class CventService {
   private unauthorizedLogged = false;
   private notConfiguredLogged = false;
 
-  private readonly bucket: TokenBucket;
+  private readonly limiter: SlidingWindowRateLimiter;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
 
   public constructor(deps: CventServiceDeps = {}) {
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    this.bucket = deps.bucket ?? new TokenBucket({ ratePerSecond: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
+    this.limiter = deps.limiter ?? new SlidingWindowRateLimiter({ limit: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
   }
 
   private get clientId(): string {
@@ -129,11 +130,31 @@ export class CventService {
     });
   }
 
-  /** GET /events/{id}/fee-items: the price (amount, currency) of each product, here the admission item. */
-  public getFeeItems(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventFeeItem[]>> {
+  /**
+   * GET /events/{id}/fee-items: the price (amount, currency) of each product, here the admission item. One fee row that cannot be
+   * mapped does not fail the read: it is skipped, counted in the log (no values), and, when it names its product, reported in
+   * `unreadable` so that product's price stays unknown.
+   */
+  public getFeeItems(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventFeeItems>> {
     return this.cached(req, 'fee-items', eventId, options, async () => {
-      const items = await this.getList(req, `/events/${this.segment(eventId)}/fee-items`);
-      return this.mapListOrBad(items, mapFeeItem);
+      const rows = await this.getList(req, `/events/${this.segment(eventId)}/fee-items`);
+      if (rows.status === 'unavailable') {
+        return rows;
+      }
+      const items: CventFeeItem[] = [];
+      const unreadable: CventFeeItems['unreadable'] = [];
+      for (const row of rows.data) {
+        const item = mapFeeItem(row);
+        if (item) {
+          items.push(item);
+        } else {
+          unreadable.push({ productId: feeRowProductId(row) });
+        }
+      }
+      if (unreadable.length > 0) {
+        logger.warning(req, OPERATION, 'Skipped unreadable fee items', { resource: 'fee-items', skipped: unreadable.length, kept: items.length });
+      }
+      return { status: 'ok', data: { items, unreadable } };
     });
   }
 
@@ -154,7 +175,7 @@ export class CventService {
         bases.push(base);
       }
 
-      // One choices read per question, issued together: the token bucket keeps the outbound rate within budget.
+      // One choices read per question, issued together: the rate limiter keeps the outbound rate within budget.
       const choiceReads = await Promise.all(bases.map((base) => this.getList(req, `/event-questions/${this.segment(base.id)}/choices`)));
 
       const questions: CventQuestion[] = [];
@@ -286,7 +307,7 @@ export class CventService {
         return token;
       }
 
-      await this.bucket.take();
+      await this.limiter.take();
 
       let response: Response;
       try {
@@ -368,32 +389,66 @@ export class CventService {
     }
   }
 
+  /**
+   * One token request, with the same bounded retries as a read: 429 backs off (Retry-After, capped), 5xx and network failures
+   * retry, 401/403 log once and stop. Concurrent callers share this one flight through `singleFlight`.
+   */
   private async fetchToken(req: Request | undefined): Promise<CventReadResult<string>> {
     const basic = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64');
-    let response: Response;
-    try {
-      response = await fetch(this.tokenUrl, {
-        method: 'POST',
-        headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
-        signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
-      });
-    } catch {
-      logger.warning(req, 'cvent_token', 'Cvent token request failed', { reason: 'network' });
-      return unavailable('network');
-    }
+    let rateLimitRetries = 0;
+    let serverErrorRetries = 0;
 
-    if (!response.ok) {
+    for (;;) {
+      let response: Response;
+      try {
+        response = await fetch(this.tokenUrl, {
+          method: 'POST',
+          headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
+          signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
+        });
+      } catch {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+          await this.sleep(retryDelay(serverErrorRetries++));
+          continue;
+        }
+        logger.warning(req, 'cvent_token', 'Cvent token request failed after retries', { reason: 'network' });
+        return unavailable('network');
+      }
+
+      if (response.ok) {
+        return this.readToken(response);
+      }
+
       const status = response.status;
       await discard(response);
       if (status === 401 || status === 403) {
         this.logUnauthorizedOnce(req, status, '/token');
         return unavailable('unauthorized');
       }
-      logger.warning(req, 'cvent_token', 'Cvent token request returned an error status', { status });
-      return unavailable(status >= 500 ? 'server_error' : 'bad_response');
+      if (status === 429) {
+        if (rateLimitRetries < CVENT_RATE_LIMIT_MAX_RETRIES) {
+          await this.sleep(parseRetryAfter(response.headers.get('retry-after')) ?? retryDelay(rateLimitRetries));
+          rateLimitRetries++;
+          continue;
+        }
+        logger.warning(req, 'cvent_token', 'Cvent token rate limit retries exhausted', { status });
+        return unavailable('rate_limited');
+      }
+      if (status >= 500) {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+          await this.sleep(retryDelay(serverErrorRetries++));
+          continue;
+        }
+        logger.warning(req, 'cvent_token', 'Cvent token server error retries exhausted', { status });
+        return unavailable('server_error');
+      }
+      logger.warning(req, 'cvent_token', 'Cvent token request returned an unexpected status', { status });
+      return unavailable('bad_response');
     }
+  }
 
+  private async readToken(response: Response): Promise<CventReadResult<string>> {
     let body: unknown;
     try {
       body = await response.json();
@@ -522,7 +577,13 @@ function mapAdmissionItem(raw: RawRecord): CventAdmissionItem | null {
   return id && name ? { id, name } : null;
 }
 
-/** An amount that is not a non-negative number is a bad response: a price must never default to free. */
+/** The product a fee row names, or null when it names none. */
+function feeRowProductId(raw: RawRecord): string | null {
+  const product = raw['product'];
+  return isRecord(product) ? str(product['id']) : null;
+}
+
+/** A row without a readable amount is unmappable: a price must never default to free. */
 function mapFeeItem(raw: RawRecord): CventFeeItem | null {
   const id = str(raw['id']);
   const name = str(raw['name']);

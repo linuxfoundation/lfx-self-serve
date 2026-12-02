@@ -38,6 +38,20 @@ describe('validateRegistrationTemplate', () => {
     expect(result.problems.join('\n')).toContain('duplicates "dietary"');
   });
 
+  it('rejects a key with surrounding whitespace instead of trimming it into a duplicate', () => {
+    const raw = valid();
+    (raw.questions as Record<string, unknown>)[' dietary '] = { profileField: null, required: true, reuse: 'never' };
+    const result = validateRegistrationTemplate(raw);
+    expect(result.ok).toBe(false);
+    expect(result.problems.join('\n')).toContain('leading or trailing whitespace');
+  });
+
+  it.each([[' dietary'], ['dietary '], ['\tcoc']])('rejects the key %j with surrounding whitespace', (key) => {
+    const raw = valid();
+    (raw.questions as Record<string, unknown>)[key] = { profileField: null, required: false, reuse: 'never' };
+    expect(validateRegistrationTemplate(raw).ok).toBe(false);
+  });
+
   it('requires the unmapped default', () => {
     const raw: Record<string, unknown> = valid();
     delete raw['unmapped'];
@@ -80,6 +94,12 @@ describe('parseEventRegistrationConfigEntry', () => {
     const entry = parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id });
     expect(entry?.registrationTypes).toEqual([]);
     expect(entry?.questions).toEqual({});
+  });
+
+  it('rejects a question map whose key has surrounding whitespace', () => {
+    expect(
+      parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id, questions: { ' d6a53bac-1f07-4fe2-b902-834952bd2670 ': 'dietary' } })
+    ).toBeNull();
   });
 
   it('ignores memberCodes (parked) without failing', () => {

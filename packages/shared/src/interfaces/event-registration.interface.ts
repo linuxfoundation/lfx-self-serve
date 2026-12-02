@@ -41,6 +41,15 @@ export interface CventFeeItem {
   isDefault: boolean;
 }
 
+/**
+ * The fee read: the rows that mapped, plus the product of every row that did not (null when the row names none). A product
+ * with an unreadable row has an unknown price, because the lost row may be the one that applies.
+ */
+export interface CventFeeItems {
+  items: CventFeeItem[];
+  unreadable: { productId: string | null }[];
+}
+
 export interface CventQuestionChoice {
   /** Absent on the "Other" choice. */
   id: string | null;

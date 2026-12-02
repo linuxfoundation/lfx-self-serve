@@ -9,6 +9,7 @@ import { CVENT_DEFAULT_REGISTRATION_TYPE_ID, EVENT_REGISTRATION_CONFIG_FLAG, EVE
 import {
   CventAdmissionItem,
   CventFeeItem,
+  CventFeeItems,
   CventQuestion,
   CventRegistrationType,
   EventRegistrationConfigEntry,
@@ -178,7 +179,7 @@ export class RegistrationSetupService {
     entry: EventRegistrationConfigEntry,
     types: CventRegistrationType[],
     admissionItems: CventAdmissionItem[],
-    feeItems: CventFeeItem[]
+    feeItems: CventFeeItems
   ): RegistrationTicket[] {
     // Cvent links no admission item to a registration type, so only a lone item is unambiguous.
     const admissionItem = admissionItems.length === 1 ? admissionItems[0] : null;
@@ -256,8 +257,15 @@ function sameId(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-/** The one active default fee of the product; none, or more than one, is ambiguous and the price stays unknown. */
-function pickFee(feeItems: CventFeeItem[], productId: string): CventFeeItem | null {
-  const candidates = feeItems.filter((fee) => sameId(fee.productId, productId) && fee.active && fee.isDefault);
-  return candidates.length === 1 ? candidates[0] : null;
+/**
+ * The product's price, or null when it cannot be known. Cvent does not say which registration type or date tier an extra fee
+ * applies to, so the price is known only when the product has exactly one active fee and it is the default one. A second active
+ * fee (default or not), no active fee, or an unreadable fee row that names the product all leave the price unknown.
+ */
+function pickFee(feeItems: CventFeeItems, productId: string): CventFeeItem | null {
+  if (feeItems.unreadable.some((row) => row.productId !== null && sameId(row.productId, productId))) {
+    return null;
+  }
+  const active = feeItems.items.filter((fee) => sameId(fee.productId, productId) && fee.active);
+  return active.length === 1 && active[0].isDefault ? active[0] : null;
 }

@@ -11,6 +11,16 @@ import { EventRegistrationConfigEntry, RegistrationTemplate, RegistrationTemplat
 
 const reuse = z.enum(REGISTRATION_QUESTION_REUSE_MODES);
 
+/**
+ * A record key: non-empty and exactly as typed. Keys are never trimmed (a trimming key schema would collapse `"dietary"` and
+ * `" dietary "` into one entry and silently overwrite a rule before any duplicate check runs), so surrounding whitespace is
+ * rejected. Used where only a yes/no answer is needed (the flag parser); the template reports the offending key by name.
+ */
+const recordKey = z
+  .string()
+  .min(1)
+  .refine((key) => key === key.trim(), 'must not have leading or trailing whitespace');
+
 const questionRule = z
   .object({
     profileField: z.string().trim().min(1).nullable(),
@@ -40,11 +50,17 @@ function findDuplicateKeys(keys: string[]): string[] {
 
 export const registrationTemplateSchema = z
   .object({
-    questions: z.record(z.string().trim().min(1), questionRule),
+    questions: z.record(z.string().min(1), questionRule),
     unmapped: unmappedRule,
   })
   .strict()
   .superRefine((template, ctx) => {
+    // Keys are kept exactly as typed (see `recordKey`), so whitespace is reported here with the key named.
+    for (const key of Object.keys(template.questions)) {
+      if (key !== key.trim()) {
+        ctx.addIssue({ code: 'custom', message: `question key ${JSON.stringify(key)} must not have leading or trailing whitespace`, path: ['questions'] });
+      }
+    }
     for (const message of findDuplicateKeys(Object.keys(template.questions))) {
       ctx.addIssue({ code: 'custom', message: `question key ${message}`, path: ['questions'] });
     }
@@ -65,7 +81,7 @@ const eventRegistrationConfigEntrySchema = z.object({
   testersOnly: z.boolean().optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
-  questions: z.record(z.string().trim().min(1), z.string().trim().min(1)).default({}),
+  questions: z.record(recordKey, z.string().trim().min(1)).default({}),
 });
 
 /** Parses one event's entry from the `event-registration-config` flag. A malformed entry returns null instead of being partly honoured. */

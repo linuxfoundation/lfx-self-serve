@@ -39,6 +39,8 @@ const Q_GHOST = '11111111-1111-1111-1111-111111111111';
 
 const req = {} as Request;
 const ok = <T>(data: T): CventReadResult<T> => ({ status: 'ok', data });
+interface Fee { id: string; name: string; amount: number; currency: string; productId: string; active: boolean; isDefault: boolean }
+const fees = (items: Fee[], unreadable: { productId: string | null }[] = []) => ok({ items, unreadable });
 
 const template: RegistrationTemplate = {
   questions: {
@@ -71,7 +73,7 @@ function makeService(options: {
       { id: 'speaker-id', name: 'Speaker', code: 'Speaker', pathId: null, openForRegistration: true },
     ]),
     getAdmissionItems: ok([{ id: ITEM, name: 'Event Registration' }]),
-    getFeeItems: ok([{ id: 'f1', name: 'LFX test fee', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: true }]),
+    getFeeItems: fees([{ id: 'f1', name: 'LFX test fee', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: true }]),
     getQuestions: ok([
       { id: Q_DIET, code: 'Dietary Needs Information', text: 'Dietary Restrictions', type: 'SingleChoice', choices: [{ id: 'c1', text: 'Vegan' }] },
       { id: Q_ZIP, code: null, text: 'Zip Code', type: 'OpenEndedTextOneLine', choices: [] },
@@ -181,7 +183,7 @@ describe('RegistrationSetupService.getSetup', () => {
 
     it('reads a $100 price from fee-items and marks it not free', async () => {
       const { service } = makeService({
-        cvent: { getFeeItems: ok([{ id: 'f1', name: 'LFX test fee', amount: 100, currency: 'USD', productId: ITEM, active: true, isDefault: true }]) },
+        cvent: { getFeeItems: fees([{ id: 'f1', name: 'LFX test fee', amount: 100, currency: 'USD', productId: ITEM, active: true, isDefault: true }]) },
       });
       const result = await service.getSetup(req, SLUG);
       expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: 100, isFree: false });
@@ -237,19 +239,18 @@ describe('RegistrationSetupService.getSetup', () => {
     });
 
     it('never defaults a missing price to free: no matching fee item leaves the price null', async () => {
-      const { service } = makeService({ cvent: { getFeeItems: ok([]) } });
+      const { service } = makeService({ cvent: { getFeeItems: fees([]) } });
       const result = await service.getSetup(req, SLUG);
       expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: null, currency: null, isFree: false });
     });
 
-    it('matches the fee item to the admission item case-insensitively and ignores inactive or non-default fees', async () => {
-      const upper = ITEM.toUpperCase();
+    it('matches the fee item to the admission item case-insensitively and ignores inactive fees', async () => {
       const { service } = makeService({
         cvent: {
-          getFeeItems: ok([
-            { id: 'f0', name: 'Old', amount: 5, currency: 'USD', productId: ITEM, active: false, isDefault: true },
-            { id: 'f1', name: 'Tier', amount: 7, currency: 'USD', productId: ITEM, active: true, isDefault: false },
-            { id: 'f2', name: 'Default', amount: 25, currency: 'USD', productId: upper, active: true, isDefault: true },
+          getFeeItems: fees([
+            { id: 'f0', name: 'Old', amount: 5, currency: 'USD', productId: ITEM, active: false, isDefault: false },
+            { id: 'f2', name: 'Default', amount: 25, currency: 'USD', productId: ITEM.toUpperCase(), active: true, isDefault: true },
+            { id: 'f3', name: 'Other product', amount: 99, currency: 'USD', productId: 'other-item', active: true, isDefault: true },
           ]),
         },
       });
@@ -257,10 +258,23 @@ describe('RegistrationSetupService.getSetup', () => {
       expect(result.status === 'ready' && result.setup.tickets[0].price).toBe(25);
     });
 
+    it('leaves the price unknown when a $0 default fee has an active $100 non-default fee beside it', async () => {
+      const { service } = makeService({
+        cvent: {
+          getFeeItems: fees([
+            { id: 'f1', name: 'Default', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: true },
+            { id: 'f2', name: 'Late fee', amount: 100, currency: 'USD', productId: ITEM, active: true, isDefault: false },
+          ]),
+        },
+      });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: null, currency: null, isFree: false });
+    });
+
     it('leaves the price unknown when more than one default fee applies', async () => {
       const { service } = makeService({
         cvent: {
-          getFeeItems: ok([
+          getFeeItems: fees([
             { id: 'f1', name: 'A', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: true },
             { id: 'f2', name: 'B', amount: 50, currency: 'USD', productId: ITEM, active: true, isDefault: true },
           ]),
@@ -268,6 +282,39 @@ describe('RegistrationSetupService.getSetup', () => {
       });
       const result = await service.getSetup(req, SLUG);
       expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: null, isFree: false });
+    });
+
+    it('leaves the price unknown when the only active fee is not the default one', async () => {
+      const { service } = makeService({
+        cvent: { getFeeItems: fees([{ id: 'f1', name: 'Tier', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: false }]) },
+      });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: null, isFree: false });
+    });
+
+    it("leaves the price unknown when an unreadable fee row names the ticket's product, in either letter case", async () => {
+      for (const productId of [ITEM, ITEM.toUpperCase()]) {
+        const { service } = makeService({
+          cvent: {
+            getFeeItems: fees([{ id: 'f1', name: 'Default', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: true }], [{ productId }]),
+          },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: null, isFree: false });
+      }
+    });
+
+    it('keeps the price when the unreadable fee rows belong to other products or name none', async () => {
+      const { service } = makeService({
+        cvent: {
+          getFeeItems: fees(
+            [{ id: 'f1', name: 'Default', amount: 0, currency: 'USD', productId: ITEM, active: true, isDefault: true }],
+            [{ productId: 'session-product' }, { productId: null }]
+          ),
+        },
+      });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.tickets[0]).toMatchObject({ price: 0, isFree: true });
     });
 
     it('does not guess an admission item when the event has several', async () => {

@@ -12,7 +12,7 @@ vi.mock('@lfx-one/shared/utils', async () => vi.importActual('@lfx-one/shared/ut
 
 import { logger } from './logger.service';
 import { CventService } from './cvent.service';
-import { TokenBucket } from '../utils/token-bucket';
+import { SlidingWindowRateLimiter } from '../utils/rate-limiter';
 
 const EVENT_ID = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
 const Q1 = '11111111-aaaa-4aaa-8aaa-111111111111';
@@ -36,7 +36,7 @@ function setup() {
   const advance = (ms: number) => {
     time += ms;
   };
-  const service = new CventService({ sleep, now, bucket: new TokenBucket({ ratePerSecond: 1000, now, sleep }) });
+  const service = new CventService({ sleep, now, limiter: new SlidingWindowRateLimiter({ limit: 1000, now, sleep }) });
   return { service, sleeps, advance };
 }
 
@@ -130,16 +130,50 @@ describe('CventService', () => {
     );
     expect(await service.getFeeItems(undefined, EVENT_ID)).toEqual({
       status: 'ok',
-      data: [{ id: 'f1', name: 'Fee', amount: 100, currency: 'USD', productId: 'a1', active: true, isDefault: true }],
+      data: { items: [{ id: 'f1', name: 'Fee', amount: 100, currency: 'USD', productId: 'a1', active: true, isDefault: true }], unreadable: [] },
     });
     expect(String(apiCalls()[0][0])).toBe(`https://cvent.example.test/api/events/${EVENT_ID}/fee-items`);
   });
 
-  it('treats a fee item without a readable amount as a bad response, never as free', async () => {
+  it('skips a fee row it cannot map, keeps the rest, and reports the row by product without logging values', async () => {
     const { service } = setup();
     fetchMock.mockResolvedValueOnce(tokenResponse());
-    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 'f1', name: 'Fee', product: { id: 'a1' } }] }));
-    expect(await service.getFeeItems(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'bad_response' });
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: 'f1', name: 'Fee', amount: 100, currency: 'USD', product: { id: 'a1' }, active: true, default: true },
+          { id: 'f2', name: 'Broken amount', amount: 'free', product: { id: 'a1' } },
+          { id: 'f3', name: 'No product', amount: 5 },
+          { name: 'No id', amount: 5, product: { id: 'a2' } },
+        ],
+      })
+    );
+    const result = await service.getFeeItems(undefined, EVENT_ID);
+    expect(result).toEqual({
+      status: 'ok',
+      data: {
+        items: [{ id: 'f1', name: 'Fee', amount: 100, currency: 'USD', productId: 'a1', active: true, isDefault: true }],
+        unreadable: [{ productId: 'a1' }, { productId: null }, { productId: 'a2' }],
+      },
+    });
+    const logged = vi.mocked(logger.warning).mock.calls.find((call) => call[2] === 'Skipped unreadable fee items');
+    expect(logged?.[3]).toEqual({ resource: 'fee-items', skipped: 3, kept: 1 });
+    expect(JSON.stringify(logged)).not.toContain('Broken amount');
+  });
+
+  it('never reads a negative or missing amount as free: those rows are unreadable', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: 'f1', name: 'Fee', product: { id: 'a1' } },
+          { id: 'f2', name: 'Neg', amount: -1, product: { id: 'a1' } },
+        ],
+      })
+    );
+    const result = await service.getFeeItems(undefined, EVENT_ID);
+    expect(result).toEqual({ status: 'ok', data: { items: [], unreadable: [{ productId: 'a1' }, { productId: 'a1' }] } });
   });
 
   it('reads the event', async () => {
@@ -252,6 +286,69 @@ describe('CventService', () => {
       const { service } = setup();
       expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'not_configured' });
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('token request failures', () => {
+    const rejected = (status: number, headers: Record<string, string> = {}) => empty(status, headers);
+
+    it('backs off a token-endpoint 429 using Retry-After, then succeeds', async () => {
+      const { service, sleeps } = setup();
+      fetchMock.mockResolvedValueOnce(rejected(429, { 'retry-after': '2' }));
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'ok', data: [] });
+      expect(sleeps).toContain(2000);
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(2);
+    });
+
+    it('reports rate_limited once token-endpoint 429 retries are exhausted', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValue(rejected(429));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'rate_limited' });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(apiCalls()).toHaveLength(0);
+    });
+
+    it('retries a token-endpoint 503, then succeeds', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(rejected(503));
+      fetchMock.mockResolvedValueOnce(rejected(502));
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'ok', data: [] });
+    });
+
+    it('reports server_error once token-endpoint 5xx retries are exhausted', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValue(rejected(503));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'server_error' });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it('retries a token-endpoint network failure, then reports network', async () => {
+      const { service } = setup();
+      fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'network' });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([401, 403])('does not retry a token-endpoint %i and logs it once', async (status) => {
+      const { service } = setup();
+      fetchMock.mockResolvedValue(rejected(status));
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'unauthorized' });
+      expect(await service.getAdmissionItems(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'unauthorized' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(logger.warning)).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps one flight: concurrent reads share the retried token request', async () => {
+      const { service } = setup();
+      fetchMock.mockResolvedValueOnce(rejected(503));
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('/token') ? tokenResponse() : json({ data: [] })));
+      await Promise.all([service.getRegistrationTypes(undefined, EVENT_ID), service.getAdmissionItems(undefined, EVENT_ID)]);
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/token'))).toHaveLength(2);
     });
   });
 
