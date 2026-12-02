@@ -539,6 +539,40 @@
                 </button>
               }
 
+              <!--
+                The lookup can miss a campaign that exists (#6552), and an inconclusive search
+                withholds Create, so the operator can type the token HubSpot shows for it. Offered
+                once a lookup has finished and nothing is chosen.
+              -->
+              @if (!hsUtm() && !hsSearching() && !hsCreating()) {
+                <div class="flex flex-col gap-1" data-testid="planning-hubspot-manual">
+                  <label [for]="manualUtmFieldId()" class="text-xs text-gray-500">Know the token? Enter it yourself, or paste a link that carries it.</label>
+                  <div class="flex items-center gap-2">
+                    <input
+                      [id]="manualUtmFieldId()"
+                      type="text"
+                      [value]="hsManualToken()"
+                      (input)="hsManualToken.set($any($event.target).value)"
+                      (keydown.enter)="$event.preventDefault(); useManualHsToken()"
+                      [attr.aria-invalid]="hsManualError() ? 'true' : null"
+                      [attr.aria-describedby]="hsManualError() ? manualUtmFieldId() + '-error' : null"
+                      placeholder="kubecon-eu-2027"
+                      class="w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      data-testid="planning-hubspot-manual-input" />
+                    <button
+                      type="button"
+                      (click)="useManualHsToken()"
+                      class="whitespace-nowrap rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:border-gray-400"
+                      data-testid="planning-hubspot-manual-use-btn">
+                      Use this token
+                    </button>
+                  </div>
+                  @if (hsManualError()) {
+                    <p [id]="manualUtmFieldId() + '-error'" class="text-xs text-red-600" data-testid="planning-hubspot-manual-error">{{ hsManualError() }}</p>
+                  }
+                </div>
+              }
+
               @if (hsHasAlternatives()) {
                 <div class="flex flex-col gap-1" data-testid="planning-hubspot-matches">
                   <p class="text-xs text-gray-500">

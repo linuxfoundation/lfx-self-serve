@@ -8047,3 +8047,6 @@ const DISPLAY_DEMOGRAPHIC_KEY_TUPLE = [
 export const GOOGLE_DISPLAY_DEMOGRAPHIC_KEYS: [Exclude<keyof GoogleDisplayDemographics, (typeof DISPLAY_DEMOGRAPHIC_KEY_TUPLE)[number]>] extends [never]
   ? typeof DISPLAY_DEMOGRAPHIC_KEY_TUPLE
   : never = DISPLAY_DEMOGRAPHIC_KEY_TUPLE;
+
+/** The longest HubSpot UTM token the planning tab accepts when typed by hand (#6552). */
+export const HUBSPOT_UTM_TOKEN_MAX_LENGTH = 256;

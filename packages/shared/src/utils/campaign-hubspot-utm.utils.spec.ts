@@ -1,0 +1,31 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { HUBSPOT_UTM_TOKEN_MAX_LENGTH } from '../constants/campaign.constants';
+import { hubSpotUtmTokenFromInput } from './campaign-hubspot-utm.utils';
+
+describe('hubSpotUtmTokenFromInput', () => {
+  it.each([
+    ['kubecon-eu-2027', 'kubecon-eu-2027'],
+    ['  KubeCon_EU_2027 ', 'KubeCon_EU_2027'],
+    ['https://events.example.com/register?utm_source=google&utm_campaign=kubecon-eu-2027&utm_medium=cpc', 'kubecon-eu-2027'],
+    ['utm_campaign=kubecon%2Deu%2D2027', 'kubecon-eu-2027'],
+  ])('reads %j as %j', (raw, token) => {
+    expect(hubSpotUtmTokenFromInput(raw)).toEqual({ token, error: null });
+  });
+
+  it.each([
+    ['', 'Enter the HubSpot UTM token.'],
+    ['   ', 'Enter the HubSpot UTM token.'],
+    ['https://events.example.com/?utm_campaign=&utm_source=google', 'Enter the HubSpot UTM token.'],
+    ['kubecon eu 2027', 'A HubSpot UTM token has no spaces.'],
+    ['https://events.example.com/?utm_campaign=kubecon+eu', 'A HubSpot UTM token has no spaces.'],
+    ['kubecon|eu', 'A HubSpot UTM token cannot contain "|".'],
+    ['x'.repeat(HUBSPOT_UTM_TOKEN_MAX_LENGTH + 1), `A HubSpot UTM token is at most ${HUBSPOT_UTM_TOKEN_MAX_LENGTH} characters.`],
+    ['https://events.example.com/?utm_campaign=%E0%A4%A', 'That link has a utm_campaign value that cannot be read. Paste the token itself.'],
+  ])('refuses %j', (raw, error) => {
+    expect(hubSpotUtmTokenFromInput(raw)).toEqual({ token: null, error });
+  });
+});

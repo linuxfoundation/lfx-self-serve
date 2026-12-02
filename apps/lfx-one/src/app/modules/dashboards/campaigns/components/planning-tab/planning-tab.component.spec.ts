@@ -5032,6 +5032,32 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     expect(instance()['hsUtm']()).toBe('kubecon-na-2026');
     expect(instance()['hsNotFound']()).toBe(false);
   });
+
+  /**
+   * A lookup that misses (#6552) offers the token as typed. A refused entry shows why and sets no
+   * token; an accepted one becomes the brief's token, shown where a looked-up token is.
+   */
+  it('takes a typed token after a missed lookup, and refuses one with a space', () => {
+    runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: true, inconclusive: true });
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"]') as HTMLInputElement;
+    const use = el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement;
+
+    input.value = 'kubecon eu';
+    input.dispatchEvent(new Event('input'));
+    use.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="planning-hubspot-manual-error"]')?.textContent).toContain('no spaces');
+    expect(instance()['hsUtm']()).toBeNull();
+
+    input.value = ' kubecon-eu-2027 ';
+    input.dispatchEvent(new Event('input'));
+    use.click();
+    fixture.detectChanges();
+    expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
+    expect((el.querySelector('[data-testid="planning-hubspot-utm-value"]') as HTMLInputElement).value).toBe('kubecon-eu-2027');
+    expect(el.querySelector('[data-testid="planning-hubspot-manual"]')).toBeNull();
+  });
 });
 
 /**

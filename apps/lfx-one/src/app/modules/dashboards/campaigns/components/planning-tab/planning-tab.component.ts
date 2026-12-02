@@ -49,6 +49,7 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  hubSpotUtmTokenFromInput,
   normaliseForMatch,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -276,6 +277,7 @@ export class PlanningTabComponent implements OnInit {
    * Derived from `deliveryType` because that is what actually distinguishes the two instances.
    */
   protected readonly utmFieldId = computed(() => `planning-hubspot-utm-value-${this.deliveryType()}`);
+  protected readonly manualUtmFieldId = computed(() => `planning-hubspot-manual-utm-${this.deliveryType()}`);
 
   /**
    * Whether Refine can change anything. An X-only brief has nothing generated: the generator writes
@@ -579,6 +581,9 @@ export class PlanningTabComponent implements OnInit {
   protected readonly copyBuffer = signal('');
   protected readonly structuredCopy = signal<Record<string, unknown> | null>(null);
   protected readonly hsUtm = signal<string | null>(null);
+  /** The token the operator is typing because the lookup missed it (#6552), and why it was refused. */
+  protected readonly hsManualToken = signal('');
+  protected readonly hsManualError = signal<string | null>(null);
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -1760,6 +1765,22 @@ export class PlanningTabComponent implements OnInit {
   protected selectHsMatch(hsUtm: string, name: string): void {
     this.hsUtm.set(hsUtm);
     this.hsStatus.set(`Selected: ${name}`);
+  }
+
+  /**
+   * Use the token the operator typed (#6552), for a campaign the lookup did not find. The rule is
+   * `hubSpotUtmTokenFromInput`; a refused token keeps the field as typed and shows why.
+   */
+  protected useManualHsToken(): void {
+    const { token, error } = hubSpotUtmTokenFromInput(this.hsManualToken());
+    if (token === null) {
+      this.hsManualError.set(error);
+      return;
+    }
+    this.hsManualError.set(null);
+    this.hsManualToken.set('');
+    this.hsUtm.set(token);
+    this.hsStatus.set(`Using the token you entered: ${token}`);
   }
 
   /**
@@ -3379,6 +3400,8 @@ export class PlanningTabComponent implements OnInit {
     // The lookup is what RESOLVES the unknown, so the unconfirmed state clears when one starts.
     this.hsUnconfirmed.set(false);
     this.hsUtm.set(null);
+    this.hsManualToken.set('');
+    this.hsManualError.set(null);
 
     const capturedEvent = eventName;
     const capturedFoundation = this.activeFoundationSlug();
