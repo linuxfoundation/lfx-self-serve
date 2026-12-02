@@ -24,7 +24,8 @@
 
     <!-- cdkScrollable lets the open selects follow the list's scrolling; the padding keeps the cards' rings in view. -->
     <div class="-mx-[4px] flex min-h-0 flex-1 flex-col gap-[12px] overflow-y-auto px-[4px] py-[2px]" cdkScrollable data-testid="account-affiliation-list">
-      @for (org of companyOrgs(); track org.organization) {
+      @let companies = companyOrgs();
+      @for (org of companies; track org.organization) {
         <div class="flex-none overflow-hidden rounded-ui-md bg-ui-background-100 edge" [attr.data-testid]="'account-affiliation-org-' + org.organization">
           <!-- The whole row turns the company on or off; the switch is its keyboard control. -->
           <div
@@ -58,6 +59,7 @@
 
               @for (period of org.periods; track period.id; let n = $index) {
                 @let years = availableYearsMap().get(period.id) ?? yearOptions;
+                <!-- company-copy-ignore: org.organization is the data field, not copy. -->
                 @let label = org.organization + ' period ' + (n + 1);
                 <!-- Rows wrap on narrow screens, where the dash between Start and End is hidden. Each is a group named for its company and period. -->
                 <div
