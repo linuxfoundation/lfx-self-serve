@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, model, signal, Signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, model, Signal, WritableSignal } from '@angular/core';
 import {
   GOOGLE_ADS_INCOME_RANGE_LABELS,
   GOOGLE_ADS_INCOME_RANGES,
@@ -59,31 +59,32 @@ export class CampaignGoogleDemographicsPanelComponent {
   protected readonly anyShown: Signal<boolean> = computed(
     () => this.showIncomeExclusions() || this.showParentalExclusions() || this.showObserved() || this.showTargeting()
   );
+  /** Whether the panel holds any choice (#6545). Rule in `googleMoreDemographicsSet`. */
+  protected readonly anyChoiceSet: Signal<boolean> = computed(() =>
+    googleMoreDemographicsSet({
+      observed: this.observedDemographics(),
+      incomes: this.excludedIncomeRanges(),
+      parental: this.excludedParentalStatuses(),
+      display: this.displayDemographics(),
+    })
+  );
   /**
    * Whether the panel's choices are shown (#6545, Google Ads review I9): collapsed by default, since the reviewer would
-   * "never recommend targeting with any of these things" on an event campaign, and open while a choice is set or the
-   * operator has it open. Rule in `googleOptionalSectionOpen`; the `<details>` toggle keeps `expanded` in step.
+   * "never recommend targeting with any of these things" on an event campaign. It opens when a choice appears (a
+   * restored draft) and otherwise keeps whatever the operator last chose; the `<details>` toggle writes the operator's
+   * choice back, so the binding and the page never disagree. Rule in `googleOptionalSectionOpen`.
    */
-  protected readonly optionsOpen: Signal<boolean> = computed(() =>
-    googleOptionalSectionOpen(
-      googleMoreDemographicsSet({
-        observed: this.observedDemographics(),
-        incomes: this.excludedIncomeRanges(),
-        parental: this.excludedParentalStatuses(),
-        display: this.displayDemographics(),
-      }),
-      this.expanded()
-    )
-  );
+  protected readonly optionsOpen: WritableSignal<boolean> = linkedSignal<boolean, boolean>({
+    source: this.anyChoiceSet,
+    computation: (set, previous) => googleOptionalSectionOpen(set, previous?.value ?? false),
+  });
   protected readonly describedBy: Signal<string> = computed(() =>
     this.error() === null ? 'google-ad-group-demographics-hint' : 'google-ad-group-demographics-hint google-ad-group-demographics-error'
   );
 
-  private readonly expanded = signal(false);
-
   /** Keep the open state as the browser reports it, whether the operator or the binding opened the section. */
   protected onOptionsToggle(event: Event): void {
-    this.expanded.set((event.target as HTMLDetailsElement).open);
+    this.optionsOpen.set((event.target as HTMLDetailsElement).open);
   }
 
   protected onIncome(value: string, checked: boolean): void {

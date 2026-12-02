@@ -229,13 +229,13 @@ export function googleDisplayDemographicsCarried(raw: unknown): boolean {
 }
 
 /**
- * Whether the Implement tab's collapsed "More demographics" or ad schedule section is open (#6545): while it holds a
- * value (a restored draft), so nothing the create would send is hidden, or while the operator has it open
- * (`expanded`), so emptying it does not shut it on them. The reviewer advised against both sections for most event
- * campaigns, so they start collapsed rather than being removed.
+ * Whether the Implement tab's collapsed "More demographics" or ad schedule section is open (#6545), given whether it
+ * holds a value and whether it was open before: it opens when a value appears (a restored draft), so nothing the create
+ * would send starts hidden, and otherwise stays as the operator left it, so emptying it does not shut it on them. The
+ * reviewer advised against both sections for most event campaigns, so they start collapsed rather than being removed.
  */
-export function googleOptionalSectionOpen(holdsValue: boolean, expanded: boolean): boolean {
-  return holdsValue || expanded;
+export function googleOptionalSectionOpen(holdsValue: boolean, wasOpen: boolean): boolean {
+  return holdsValue || wasOpen;
 }
 
 /**

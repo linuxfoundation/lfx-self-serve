@@ -55,13 +55,23 @@ describe('CampaignGoogleDemographicsPanelComponent', () => {
     fixture.componentInstance.displayDemographics.subscribe((value) => targeting.push(value));
   });
 
-  // #6545: the options start collapsed with nothing chosen, and a restored choice opens them.
-  it('collapses the options until a choice is set', () => {
+  // #6545: the options start collapsed, a restored choice opens them, and the operator's collapse holds until the next one.
+  it('collapses the options until a choice appears, and keeps the operator collapsing them', () => {
+    const options = () => query<HTMLDetailsElement>('implementation-google-ad-group-demographics-options') as HTMLDetailsElement;
     render({});
-    expect(query<HTMLDetailsElement>('implementation-google-ad-group-demographics-options')?.open).toBe(false);
+    expect(options().open).toBe(false);
 
     render({ parents: ['PARENT'] });
-    expect(query<HTMLDetailsElement>('implementation-google-ad-group-demographics-options')?.open).toBe(true);
+    expect(options().open).toBe(true);
+
+    options().open = false;
+    options().dispatchEvent(new Event('toggle'));
+    fixture.detectChanges();
+    expect(options().open).toBe(false);
+
+    render({});
+    render({ incomes: ['INCOME_RANGE_0_50'] });
+    expect(options().open).toBe(true);
   });
 
   it('renders only the sections it is told to', () => {
