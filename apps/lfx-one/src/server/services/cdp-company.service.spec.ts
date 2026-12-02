@@ -217,10 +217,7 @@ describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
   it('refuses everyone with SECTION_OFF_BY_DESIGN and reads no section data, flag off', async () => {
     vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
 
-    const results = [
-      await service.getSection(req, STAFF, CDP_ID, 'meetings'),
-      await service.getSection(req, NON_STAFF, CDP_ID, 'groups'),
-    ];
+    const results = [await service.getSection(req, STAFF, CDP_ID, 'meetings'), await service.getSection(req, NON_STAFF, CDP_ID, 'groups')];
 
     for (const result of results) {
       expect(result).toEqual({ ok: false, status: 403, code: 'SECTION_OFF_BY_DESIGN', outcome: 'off_by_design' });
