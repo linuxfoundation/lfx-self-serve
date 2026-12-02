@@ -20,7 +20,7 @@ export function hubSpotUtmTokenFromInput(raw: string): HubSpotUtmTokenInput {
   const fromLink = /[?&]utm_campaign=([^&#]*)/i.exec(token) ?? /^utm_campaign=([^&#]*)/i.exec(token);
   if (fromLink) {
     try {
-      token = decodeURIComponent(fromLink[1].replace(/\+/g, ' ')).trim();
+      token = decodeURIComponent(fromLink[1].replace(/\+/g, ' '));
     } catch {
       return { token: null, error: 'That link has a utm_campaign value that cannot be read. Paste the token itself.' };
     }

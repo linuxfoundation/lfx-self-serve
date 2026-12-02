@@ -24,6 +24,8 @@ describe('hubSpotUtmTokenFromInput', () => {
     ['kubecon eu 2027', 'A HubSpot UTM token has no spaces.'],
     ['https://events.example.com/?utm_campaign=kubecon+eu', 'A HubSpot UTM token has no spaces.'],
     ['https://events.example.com/?utm_campaign=kubecon eu', 'A HubSpot UTM token has no spaces.'],
+    ['https://events.example.com/?utm_campaign=%20kubecon-eu-2027', 'A HubSpot UTM token has no spaces.'],
+    ['https://events.example.com/?utm_campaign=kubecon-eu-2027%09', 'A HubSpot UTM token has no spaces.'],
     ['https://events.example.com/register', 'That link has no utm_campaign. Paste the token itself.'],
     ['kubecon\u200beu', 'That token holds a hidden character. Type it again rather than pasting it.'],
     ['kubecon\u0085eu', 'That token holds a hidden character. Type it again rather than pasting it.'],
