@@ -5,7 +5,5 @@
 <div class="flex flex-col gap-[20px] max-[860px]:gap-[32px]" data-testid="account-work-history-page">
   <!-- A change to the work history reloads the affiliations; adding from Project Involvement opens the Work history dialog. -->
   <lfx-account-work-history #workHistory (workExperienceChanged)="affiliations.refreshWorkExperience()" />
-  <lfx-account-card [heading]="copy.involvementTitle" [subtitle]="copy.involvementSubtitle" testId="account-project-involvement">
-    <lfx-profile-affiliations #affiliations [hideHeader]="true" [compact]="true" (addWorkExperience)="workHistory.onAdd()" />
-  </lfx-account-card>
+  <lfx-account-project-involvement #affiliations (addWorkExperience)="workHistory.onAdd()" />
 </div>

@@ -535,6 +535,20 @@ export const ACCOUNT_WORK_HISTORY_COPY = {
   deleteConfirm: 'Delete experience',
   involvementTitle: 'Project Involvement',
   involvementSubtitle: 'Your affiliation for each project you’re involved in, whether through code, events, training, or other activity.',
+  noContributionsTitle: 'No project contributions found',
+  noContributionsText: 'We couldn’t find any project contributions linked to your profile yet.',
+  noSetupTitle: 'No project affiliations yet',
+  noSetupText: 'Connect your identities and add work experience to see your project affiliations.',
+  verifyIdentities: 'Verify identities',
+  addAffiliation: 'No project specific affiliation set — add one',
+  editAffiliation: 'Edit Affiliation',
+  source: 'Source',
+  verifyRoleTitle: 'Verify your role',
+  verifyRoleHeading: 'Verify maintainer role',
+  verifyRoleTextBefore: 'Our system detected that you may be a maintainer on',
+  verifyRoleTextAfter: '. Can you confirm your role?',
+  verifyRoleYes: 'Yes, I’m a maintainer',
+  verifyRoleNo: 'No, I’m a contributor',
 } as const;
 
 /** Copy for the Account & Settings Identities page and its dialogs (#6074). */

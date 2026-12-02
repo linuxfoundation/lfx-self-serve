@@ -1,14 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, input, output } from '@angular/core';
+import { Component, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ProfileAffiliationsComponent } from '../../profile/affiliations/profile-affiliations.component';
 import { AccountWorkHistoryPageComponent } from './account-work-history-page.component';
 import { AccountWorkHistoryComponent } from './account-work-history.component';
+import { AccountProjectInvolvementComponent } from './project-involvement/account-project-involvement.component';
 
 @Component({ selector: 'lfx-account-work-history', template: '' })
 class StubWorkHistoryComponent {
@@ -16,10 +16,8 @@ class StubWorkHistoryComponent {
   public readonly onAdd = vi.fn();
 }
 
-@Component({ selector: 'lfx-profile-affiliations', template: '' })
+@Component({ selector: 'lfx-account-project-involvement', template: '' })
 class StubAffiliationsComponent {
-  public readonly hideHeader = input(false);
-  public readonly compact = input(false);
   public readonly addWorkExperience = output<void>();
   public readonly refreshWorkExperience = vi.fn();
 }
@@ -27,7 +25,7 @@ class StubAffiliationsComponent {
 describe('AccountWorkHistoryPageComponent', () => {
   async function render() {
     TestBed.overrideComponent(AccountWorkHistoryPageComponent, {
-      remove: { imports: [AccountWorkHistoryComponent, ProfileAffiliationsComponent] },
+      remove: { imports: [AccountWorkHistoryComponent, AccountProjectInvolvementComponent] },
       add: { imports: [StubWorkHistoryComponent, StubAffiliationsComponent] },
     });
     const fixture = TestBed.createComponent(AccountWorkHistoryPageComponent);

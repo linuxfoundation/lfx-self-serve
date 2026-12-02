@@ -125,16 +125,7 @@ export class ProfileAffiliationsComponent {
   }
 
   public openMaintainerConfirmation(project: ProjectGroup): void {
-    const dialogRef = this.dialogService.open(MaintainerConfirmationDialogComponent, {
-      header: 'Verify your role',
-      width: '380px',
-      modal: true,
-      closable: true,
-      dismissableMask: false,
-      data: { projectName: project.projectName },
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1)).subscribe((result: MaintainerConfirmationResult | null) => {
+    this.confirmMaintainerRole(project.projectName).subscribe((result) => {
       if (result) {
         this.handleRoleChange(project.id, result === 'maintainer' ? 'Maintainer' : 'Contributor');
       }
@@ -212,18 +203,20 @@ export class ProfileAffiliationsComponent {
     });
   }
 
-  private mergeTimelineResult(updatedProjects: TimelineProjectData[]): void {
-    const groups = [...this.projectGroups()];
-    for (const updated of updatedProjects) {
-      const idx = groups.findIndex((g) => g.projectName === updated.projectName);
-      if (idx === -1) continue;
-
-      groups[idx] = { ...groups[idx], segments: updated.segments };
-    }
-    this.projectGroups.set(groups);
+  /** Asks whether the user maintains `projectName`; emits their answer, or null when dismissed. Account & Settings asks in its own dialog. */
+  protected confirmMaintainerRole(projectName: string): Observable<MaintainerConfirmationResult | null> {
+    const dialogRef = this.dialogService.open(MaintainerConfirmationDialogComponent, {
+      header: 'Verify your role',
+      width: '380px',
+      modal: true,
+      closable: true,
+      dismissableMask: false,
+      data: { projectName },
+    }) as DynamicDialogRef;
+    return dialogRef.onClose.pipe(take(1));
   }
 
-  private handleRoleChange(projectId: string, newRole: 'Maintainer' | 'Contributor'): void {
+  protected handleRoleChange(projectId: string, newRole: 'Maintainer' | 'Contributor'): void {
     const updated = this.projectGroups().map((group) => {
       if (group.id !== projectId) {
         return group;
@@ -239,6 +232,17 @@ export class ProfileAffiliationsComponent {
       };
     });
     this.projectGroups.set(updated);
+  }
+
+  private mergeTimelineResult(updatedProjects: TimelineProjectData[]): void {
+    const groups = [...this.projectGroups()];
+    for (const updated of updatedProjects) {
+      const idx = groups.findIndex((g) => g.projectName === updated.projectName);
+      if (idx === -1) continue;
+
+      groups[idx] = { ...groups[idx], segments: updated.segments };
+    }
+    this.projectGroups.set(groups);
   }
 
   private persistAffiliationChanges(updatedProjects: TimelineProjectData[]): void {
@@ -483,6 +487,7 @@ export class ProfileAffiliationsComponent {
           sourceLabel: aff.verified ? ('Confirmed by user' as const) : ('Derived from work experience' as const),
           sourceType: aff.verified ? ('user-confirmed' as const) : ('inferred' as const),
           needsConfirmation: !aff.verified && role === 'Maintainer' && roleSource === 'cdp-detected',
+          roleSourceUrl: firstRole?.repoFileUrl || undefined,
         }));
 
         const enabledOrgIds = new Set(projectAffiliations.map((aff) => aff.organizationId));
