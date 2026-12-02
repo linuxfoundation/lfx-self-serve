@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { withCache, execute } = vi.hoisted(() => ({ withCache: vi.fn(), execute: vi.fn() }));
 
@@ -157,5 +157,74 @@ describe('CdpCompanyService small groups (1 contributor) are shown to LF staff o
 
     expect(accept(current)).toBe(true);
     expect(accept(oldShape)).toBe(false);
+  });
+});
+
+describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
+  const service = new CdpCompanyService();
+  const searchable = {
+    kind: 'profile',
+    profile: {
+      name: 'Acme',
+      logoUrl: null,
+      topProjectSlug: null,
+      topProjectName: null,
+      lastActiveMonth: '2026-11',
+      isSearchable: true,
+      isSmallGroup: false,
+      hasActivity730d: true,
+      contributors730d: 12,
+      activities730d: 900,
+    },
+  };
+  const rowsByKey: Record<string, unknown> = {
+    [`${CDP_ID}:profile`]: searchable,
+    [`${CDP_ID}:meetings`]: [{ PROJECT_NAME: 'Proj', MEETING_TYPE: 'TSC', ATTENDANCE: 12 }],
+    [`${CDP_ID}:groups`]: [{ COMMITTEE_NAME: 'TSC', PROJECT_NAME: 'Proj', ACTIVE_SEATS: 5 }],
+  };
+  const sectionReads = () => withCache.mock.calls.map((call) => call[0]).filter((key) => key !== `${CDP_ID}:profile`);
+
+  beforeEach(() => {
+    withCache.mockReset();
+    withCache.mockImplementation(async (key: string) => rowsByKey[key]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('refuses a caller who is not LF staff with SECTION_NO_ACCESS and reads no section data, flag on', async () => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'true');
+
+    const meetings = await service.getSection(req, NON_STAFF, CDP_ID, 'meetings');
+    const groups = await service.getSection(req, NON_STAFF, CDP_ID, 'groups');
+
+    expect(meetings).toEqual({ ok: false, status: 403, code: 'SECTION_NO_ACCESS', outcome: 'no_access' });
+    expect(groups).toEqual({ ok: false, status: 403, code: 'SECTION_NO_ACCESS', outcome: 'no_access' });
+    expect(sectionReads()).toEqual([]);
+  });
+
+  it('serves the rows to LF staff, flag on', async () => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'true');
+
+    const meetings = await service.getSection(req, STAFF, CDP_ID, 'meetings');
+    const groups = await service.getSection(req, STAFF, CDP_ID, 'groups');
+
+    expect(meetings).toMatchObject({ ok: true, value: { rows: [{ projectName: 'Proj', meetingType: 'TSC', attendance: 12 }] } });
+    expect(groups).toMatchObject({ ok: true, value: { rows: [{ committeeName: 'TSC', projectName: 'Proj', activeSeats: 5 }] } });
+  });
+
+  it('refuses everyone with SECTION_OFF_BY_DESIGN and reads no section data, flag off', async () => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
+
+    const results = [
+      await service.getSection(req, STAFF, CDP_ID, 'meetings'),
+      await service.getSection(req, NON_STAFF, CDP_ID, 'groups'),
+    ];
+
+    for (const result of results) {
+      expect(result).toEqual({ ok: false, status: 403, code: 'SECTION_OFF_BY_DESIGN', outcome: 'off_by_design' });
+    }
+    expect(sectionReads()).toEqual([]);
   });
 });

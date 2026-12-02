@@ -48,7 +48,7 @@ On **Events** and **Training & Certification**, a number that would describe few
 
 On a company with one of the two activity messages, the sidebar lists no pages: the message is all the page shows.
 
-A company whose recent activity comes from a single contributor is opened in full, listed in the switcher and linked from **Participating companies** for LF staff only; for anyone else it shows the **Not enough activity** message. Its **Events** and **Training & Certification** pages still hide any number that would describe fewer than 5 people.
+A company whose recent activity comes from a single contributor is opened in full, listed in the switcher and linked from **Participating companies** for LF staff only; for anyone else it shows the **Not enough activity** message. Its pages keep the same floors: fewer than 5 people on **Events** and **Training & Certification**, fewer than 4 on **Meetings** and **Groups**.
 
 An old address of a company that was merged into another opens the company it was merged into. An address of a company that now has a company account opens that company's Company lens home, if you can open it.
 
