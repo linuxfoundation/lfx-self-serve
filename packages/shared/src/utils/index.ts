@@ -227,6 +227,7 @@ export * from './campaign-google-search-ads.utils';
 export * from './campaign-google-slot-groups.utils';
 export * from './campaign-google-name.utils';
 export * from './campaign-google-geo-labels.utils';
+export * from './campaign-google-geo-target-type.utils';
 export * from './campaign-ad-copy.utils';
 export * from './campaign-google-creative.utils';
 export * from './campaign-google-demand-gen-video.utils';

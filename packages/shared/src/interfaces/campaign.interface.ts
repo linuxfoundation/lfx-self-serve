@@ -20,6 +20,7 @@ import type {
   GOOGLE_ADS_AUDIENCE_READ_TYPES,
   GOOGLE_ADS_DEMAND_GEN_DEVICES,
   GOOGLE_ADS_GENDERS,
+  GOOGLE_ADS_GEO_TARGET_TYPES,
   GOOGLE_ADS_INCOME_RANGES,
   GOOGLE_ADS_OBSERVED_DEMOGRAPHICS,
   GOOGLE_ADS_PARENTAL_STATUSES,
@@ -1969,6 +1970,12 @@ export interface CampaignImplementationDraft {
    * was PICKED from the location search (#6554). Display only, as {@link googlePostalGeoLabels} is.
    */
   googleExcludedGeoLabels?: Record<string, string>;
+  /**
+   * Who the Google locations reach, as the operator picked it (#6557). Held while the deployment does not
+   * send it (`CampaignListResult.googleGeoTargetTypeEnabled`), as the lists above are; absent restores
+   * the default, `presence`.
+   */
+  googleGeoTargetType?: GoogleAdsGeoTargetType;
   /**
    * The first Search ad's display paths and the second and third ads, as the operator left them.
    * Held and restored on the same rule as {@link googleAdSchedules}, so they are kept, not sent,
@@ -6259,6 +6266,9 @@ export type GoogleAdsAgeRange = keyof typeof GOOGLE_ADS_AGE_RANGE_MAP;
  */
 export type GoogleAdsGender = (typeof GOOGLE_ADS_GENDERS)[number];
 
+/** Who a Google campaign's targeted locations reach. Derived from {@link GOOGLE_ADS_GEO_TARGET_TYPES}. */
+export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number];
+
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
 
@@ -6646,6 +6656,14 @@ export interface CampaignCreateRequest {
    * says. The two are compared by RESOLVED id, so `US` in one list and `2840` in the other clash.
    */
   excludedGeoTargets?: string[];
+  /**
+   * Who the targeted locations reach (`googleAdsConfig.geoTargetType`, campaign-service #700): one of
+   * {@link GOOGLE_ADS_GEO_TARGET_TYPES}. Omitted means `presence`, so the Implement tab sends only
+   * `presence-or-interest`. Accepted on every Google channel. Only while
+   * `CampaignListResult.googleGeoTargetTypeEnabled`: the create route refuses it otherwise, never dropping
+   * it, and refuses any other value by name (`googleGeoTargetTypeRefusal`).
+   */
+  geoTargetType?: GoogleAdsGeoTargetType;
   /**
    * Websites a Display campaign must never appear on, as bare domains (`example.com`), attached
    * upstream as campaign-level negative placement criteria (campaign-service v1.0.31,
@@ -9641,6 +9659,13 @@ export interface CampaignListResult {
    * `REDDIT_SUBCOUNTRY_GEO_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
    */
   redditSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether a Google create may carry `geoTargetType` (#6557): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service accepts
+   * the field (linuxfoundation/lfx-v2-campaign-service#700). The Implement tab offers the choice
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleGeoTargetTypeEnabled?: boolean;
   /**
    * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
    * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows

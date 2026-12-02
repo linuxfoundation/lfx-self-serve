@@ -689,6 +689,19 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH:
     value:
 
+  # Google location targeting mode (I8 part 2, #6557, linuxfoundation/lfx-v2-campaign-service#700): offers
+  # "Presence" (people in or regularly in the targeted locations, the default) or "Presence or interest" (also
+  # people searching for or interested in them) on the Implement tab, sent as `googleAdsConfig.geoTargetType`
+  # on every Google channel.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_SEARCH: REQUIRES a campaign-service release with #700 DEPLOYED (none yet after v1.0.46; older
+  # releases refuse the field) and the create pipeline on. Off (the default), the tab offers no choice and the
+  # create route refuses `geoTargetType` with a 400, never dropping it. A field only, so turning it back off
+  # strands nothing. Order: deploy that campaign-service release, confirm it, THEN set this. Same accepted values as
+  # the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE:
+    value:
+
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator
   # picks a PNG/JPEG (up to 10 MB), it is stored by campaign-service against the brief, and the
   # create sends its id as `redditConfig.imageAssetId` instead of a pasted `imageUrl`. The pasted

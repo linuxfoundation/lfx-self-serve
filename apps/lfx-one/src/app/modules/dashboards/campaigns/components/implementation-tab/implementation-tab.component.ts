@@ -115,6 +115,7 @@ import {
   GOOGLE_ADS_MAX_GEO_TARGETS,
   GOOGLE_ADS_MAX_LANGUAGES,
   GOOGLE_DEFAULT_LANGUAGES,
+  GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE,
   GOOGLE_ADS_MAX_PERFORMANCE_MAX_SEARCH_THEMES,
   GOOGLE_ADS_MAX_PRICE_EXTENSIONS,
   GOOGLE_ADS_MAX_PRICE_OFFERINGS,
@@ -346,6 +347,7 @@ import type {
   GoogleAdsConversionActionOption,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
+  GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
   GoogleAdsParentalStatus,
@@ -514,6 +516,9 @@ import {
   googleExcludedGeoListRefusal,
   googleExcludedPlacementsRefusal,
   googleGeoLabelsFor,
+  googleGeoTargetTypeField,
+  googleGeoTargetTypeHeldMessage,
+  isGoogleAdsGeoTargetType,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
   googlePerformanceMaxSearchThemesRefusal,
@@ -795,6 +800,7 @@ import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
+import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
 import { CampaignGoogleTargetingPanelComponent } from '../campaign-google-targeting-panel/campaign-google-targeting-panel.component';
 import { CreativeLibraryUploadComponent } from '../creative-library-upload/creative-library-upload.component';
@@ -894,6 +900,7 @@ let linkedInVariantKeySequence = 0;
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
+    CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleSearchAdsPanelComponent,
     CampaignGoogleTargetingPanelComponent,
     CreativeLibraryUploadComponent,
@@ -1636,6 +1643,13 @@ export class ImplementationTabComponent implements OnInit {
    * road with a Google channel selected). A picked id is sent exactly as a typed one is.
    */
   protected readonly googleGeoSearchAvailable = computed<boolean>(() => this.googleGeoSearchEnabled() === true && this.googlePostalGeoAvailable());
+
+  /**
+   * Whether this deployment sends Google's location targeting mode (`CampaignListResult.googleGeoTargetTypeEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, #6557). `null` (unanswered) and `false` offer no
+   * choice and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleGeoTargetTypeEnabled = input<boolean | null>(null);
 
   /**
    * Where the create-capability read stands — what tells "still checking" from "the check failed"
@@ -2985,6 +2999,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleExcludedGeoTargets = signal<string[]>([]);
   /** Google's name for each excluded place picked from the location search, by id (#6554). Display only. */
   protected readonly googleExcludedGeoLabels = signal<Record<string, string>>({});
+  /**
+   * Who the Google locations reach, picked in `lfx-campaign-google-geo-target-type` (#6557). Starts at
+   * `presence`, campaign-service's default, which the request leaves out, so leaving it alone changes nothing.
+   */
+  protected readonly googleGeoTargetType = signal<GoogleAdsGeoTargetType>(GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE);
   /**
    * The ad-group demographics, edited in `lfx-campaign-google-demographics-panel`: income and
    * parental-status exclusions, Search's observed dimensions and Display's positive targeting.
@@ -4912,6 +4931,8 @@ export class ImplementationTabComponent implements OnInit {
     // Postal-code or radius targets the request cannot carry yet. Withholding them would not shrink
     // the campaign but WIDEN it to the event country, so Create waits — see the block's own doc.
     if (googleSelected && this.googleLocationsCapabilityBlock() !== null) return 'Google Ads: resolve the location targeting notice.';
+    // A held "Presence or interest" the request cannot carry (#6557): leaving it out would narrow the campaign.
+    if (googleSelected && this.googleGeoTargetTypeHeldWarning() !== '') return 'Google Ads: resolve the "Presence or interest" notice.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
@@ -5421,6 +5442,24 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleDemographicExclusionsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_EXCLUSIONS));
   protected readonly googleExcludedGeoTargetsAvailable = computed(() => this.googleBiddingChannel() !== null);
+  /**
+   * Whether the location targeting mode is offered and sent: an explicit yes from the capability, on the
+   * campaign-service road with a Google channel selected (`googleBiddingChannel`). No channel fence, since
+   * campaign-service takes the field on every Google channel.
+   */
+  protected readonly googleGeoTargetTypeAvailable = computed(() => this.googleGeoTargetTypeEnabled() === true && this.googleBiddingChannel() !== null);
+  /**
+   * Why a held "Presence or interest" cannot be sent, or `''` (`googleGeoTargetTypeHeldMessage`). The control
+   * is hidden then, so this notice is how the operator learns of it; Create waits on it, since leaving the
+   * choice out would create a presence-only campaign. One string feeds the notice and the live region.
+   * Quiet until a Google channel is selected (`resolveGoogleChannel`), as `googleLocationsCapabilityBlock` is:
+   * with no channel there is nothing to create yet, and the choice may still send once one is ticked.
+   */
+  protected readonly googleGeoTargetTypeHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === null
+      ? ''
+      : (googleGeoTargetTypeHeldMessage(this.googleGeoTargetType(), this.googleGeoTargetTypeEnabled(), this.googleGeoTargetTypeAvailable()) ?? '')
+  );
   /** The shared age-range refusal, else the gender one — the BFF's order — or `null`; `canSubmit` blocks on it. */
   protected readonly googleDemographicExclusionsError: Signal<string | null> = this.initGoogleDemographicExclusionsError();
   /** Whether each ad-group demographic section shows and is sent: each fenced by the shared channel list the BFF refuses on. */
@@ -7652,6 +7691,11 @@ export class ImplementationTabComponent implements OnInit {
 
   protected onGoogleExcludedGeoLabelsChange(labels: Record<string, string>): void {
     this.googleExcludedGeoLabels.set(labels);
+    this.emitDraft();
+  }
+
+  protected onGoogleGeoTargetTypeChange(type: GoogleAdsGeoTargetType): void {
+    this.googleGeoTargetType.set(type);
     this.emitDraft();
   }
 
@@ -10745,6 +10789,10 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleExcludedGeoTargets !== undefined) {
       this.googleExcludedGeoTargets.set([...draft.googleExcludedGeoTargets]);
     }
+    // Only a value campaign-service accepts: a stored draft is not trusted to hold one.
+    if (isGoogleAdsGeoTargetType(draft.googleGeoTargetType)) {
+      this.googleGeoTargetType.set(draft.googleGeoTargetType);
+    }
     if (draft.googleExcludedIncomeRanges !== undefined) {
       this.googleExcludedIncomeRanges.set(googleDemographicValuesAsOffered('incomeRanges', draft.googleExcludedIncomeRanges) as GoogleAdsIncomeRange[]);
     }
@@ -11358,6 +11406,7 @@ export class ImplementationTabComponent implements OnInit {
       googleExcludedGeoTargets: [...this.googleExcludedGeoTargets()],
       // Only the labels of places still excluded, so the draft never carries one for an id it does not hold.
       googleExcludedGeoLabels: googleGeoLabelsFor(this.googleExcludedGeoTargets(), this.googleExcludedGeoLabels()),
+      googleGeoTargetType: this.googleGeoTargetType(),
       googleExcludedIncomeRanges: [...this.googleExcludedIncomeRanges()],
       googleExcludedParentalStatuses: [...this.googleExcludedParentalStatuses()],
       googleObservedDemographics: [...this.googleObservedDemographics()],
@@ -11934,6 +11983,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleExcludedGenders.set([]);
     this.googleExcludedGeoTargets.set([]);
     this.googleExcludedGeoLabels.set({});
+    this.googleGeoTargetType.set(GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE);
     this.googleExcludedIncomeRanges.set([]);
     this.googleExcludedParentalStatuses.set([]);
     this.googleObservedDemographics.set([]);
@@ -14333,8 +14383,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Ad schedules, device adjustments, demographic exclusions and excluded locations as the request
-   * carries them: each gated by the SAME computed its panel section renders on, omitted when empty
+   * Ad schedules, device adjustments, demographic exclusions, excluded locations and the location targeting
+   * mode as the request carries them: each gated by the SAME computed its panel section renders on, omitted when empty
    * (Google's default), entries copied.
    */
   private googleTargetingPayload(): Partial<CampaignCreateRequest> {
@@ -14352,6 +14402,8 @@ export class ImplementationTabComponent implements OnInit {
     Object.assign(payload, this.googleAdGroupDemographicsPayload());
     const excluded = this.googleExcludedGeoTargets();
     if (this.googleExcludedGeoTargetsAvailable() && excluded.length > 0) payload.excludedGeoTargets = [...excluded];
+    // Who the locations reach (#6557), only while the deployment sends it; `presence`, the default, is left out.
+    if (this.googleGeoTargetTypeAvailable()) Object.assign(payload, googleGeoTargetTypeField(this.googleGeoTargetType()));
     // Display placement exclusions (#462), one per non-blank line, trimmed; repeats are left for upstream to fold.
     const placements = this.googlePlacementLines(this.campaignForm.controls.googleExcludedPlacements.value);
     if (this.googleExcludedPlacementsAvailable() && placements.length > 0) payload.excludedPlacements = placements;

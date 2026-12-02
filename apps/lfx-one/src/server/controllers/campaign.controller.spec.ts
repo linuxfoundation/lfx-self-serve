@@ -4234,6 +4234,50 @@ describe('CampaignController.createCampaign cutover', () => {
   });
 
   /**
+   * Who the locations reach (#6557): forwarded on both Google builders, `presence` left to the default,
+   * and refused by name, never dropped. The rules are table rows in `campaign-google-geo-target-type.utils.spec.ts`.
+   */
+  it.each([
+    ['search', 'presence-or-interest', 'presence-or-interest'],
+    ['demand-gen', 'presence-or-interest', 'presence-or-interest'],
+    ['search', 'presence', undefined],
+  ])('on %s, geoTargetType %s reaches googleAdsConfig as %s (undefined: omitted, the default)', async (channel, geoTargetType, sent) => {
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-00000000006a', error: null });
+    await controller.createCampaign(buildReq(googleBody({ campaignTypes: [channel], geoTargetType }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['geoTargetType']).toBe(sent);
+  });
+
+  it.each([
+    ['an unknown value', true, 'must be "presence"'],
+    ['any value while the flag is off', false, 'not enabled on this deployment'],
+  ])('refuses %s by name, creating nothing', async (_label, enabled, message) => {
+    isServerFeatureEnabled.mockImplementation((flag) => enabled || flag !== ServerFeatureFlag.CampaignServiceGoogleGeoTargetType);
+    const geoTargetType = enabled ? 'interest' : 'presence-or-interest';
+    await controller.createCampaign(buildReq(googleBody({ geoTargetType }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = refusalFrom();
+    expect(error.field).toBe('geoTargetType');
+    expect(error.message).toContain(message);
+  });
+
+  // No `platforms` is a Google create to the legacy creator, which would drop the field, so it is refused there too.
+  it('refuses it on a create that names no platform while the cutover is dark', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    await controller.createCampaign(
+      buildReq(googleBody({ platforms: undefined, geoTargetType: 'presence-or-interest' }), { project: 'tlf', brief_id: 'b-1' }),
+      res,
+      next
+    );
+
+    expect(legacyCreate).not.toHaveBeenCalled();
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusalFrom().field).toBe('geoTargetType');
+  });
+
+  /**
    * The EXCLUDED location list, one test per branch of upstream's `resolveGeoList` as
    * `validateGeoPlan` calls it for the exclusion half (`internal/platform/googleads/geo.go`), plus
    * the both-lists clash it checks straight after, plus the accept-cases that keep the guard from

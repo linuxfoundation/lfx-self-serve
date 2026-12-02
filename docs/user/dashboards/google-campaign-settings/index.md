@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, negative keywords, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, and set the brief's registration URL.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, negative keywords, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, and set the brief's registration URL.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -12,6 +12,7 @@ tags:
     devices,
     bid adjustment,
     demographics,
+    location targeting,
     excluded locations,
     placement exclusions,
     display path,
@@ -91,6 +92,14 @@ If you set an adjustment under Manual CPC and then switch to another strategy, t
 ## Demographic exclusions
 
 Tick an age range (18 to 24, 25 to 34, 35 to 44, 45 to 54, 55 to 64, 65 or more) or a gender (Male, Female) to stop the campaign serving to it. **Unknown**, in both lists, is the people Google could not classify. With nothing ticked, the campaign serves to everyone. Unknown is often most of the audience, so if you tick it here or in **More demographics** a warning names the list and says it can cost most of the campaign's reach. The exclusion is still sent if you keep it.
+
+## Who to reach in your locations
+
+Once this option is turned on for your deployment, **Who to reach in these locations** appears at the bottom of **Google Geo Targets**. It applies to every campaign type.
+
+- **Presence** (the default) shows the ads to people in, or regularly in, the places you target.
+- **Presence or interest** also shows them to people searching for, or interested in, those places, such as someone planning a trip to the event city.
+- If a saved draft holds **Presence or interest** but it cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Use Presence** to create the campaign for people in its locations only.
 
 ## Excluded locations
 

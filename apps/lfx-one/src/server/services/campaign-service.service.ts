@@ -711,6 +711,16 @@ export function canSearchGoogleGeoTargets(): boolean {
 }
 
 /**
+ * Whether a Google create may carry `geoTargetType` (#6557). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#700 (not yet released after v1.0.46): an older one refuses the field, and the legacy
+ * creator ignores it.
+ */
+export function canSetGoogleGeoTargetType(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleGeoTargetType);
+}
+
+/**
  * Whether a Reddit create may reference an uploaded image by `imageAssetId` (decision D3).
  *
  * Needs the campaign-service create path to serve the create AND the Reddit-assets flag, which
@@ -1463,6 +1473,7 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1574,6 +1585,7 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),
