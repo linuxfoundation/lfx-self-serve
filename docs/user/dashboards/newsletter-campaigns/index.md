@@ -23,7 +23,7 @@ In **Which newsletter issue?**:
 
 1. Choose the **Brand**. The list shows the brands that have sent a newsletter from the HubSpot portal, most recent first. The first load can take up to a minute.
 2. Enter the **Issue**, for example the month or issue number.
-3. Under **Previous newsletters**, tick the issues to learn from. The first one you tick is also the template the new issue is cloned from. If no sent newsletter is found for the brand, check the brand spelling.
+3. Under **Previous newsletters**, check which issues to learn from. The most recent issues start ticked; untick any you don't want. The first ticked issue in the list is marked **Template**: the new issue is cloned from it and reuses its recipients. If no sent newsletter is found for the brand, check the brand spelling.
 4. Write your **Notes for this issue**: the items, dates and links it should carry. Only the links in your notes appear in the issue. Notes over the character limit are refused, not cut.
 5. Optionally, under **Offers and news from the brand's site**, enter up to three pages to check (pre-filled from the links in the last issue) and choose **Find offers & news**. Add any suggestion you want to your notes.
 6. Choose **Generate Brief**.
@@ -34,8 +34,8 @@ If a brief was already saved for the same brand and issue, it is offered under *
 
 On the **Implement** tab:
 
-- **Send audience** reuses the previous issue's recipients. Reading them can take up to a minute. **Who this issue goes to** describes those lists in plain words.
-- Choose **Generate email content** to write the issue from your notes. Review the preview and edit it if needed.
-- Choose **Stage Email Draft**. Staging clones the previous issue and replaces its content with what you see, one block per item. The previous issue's header, footer, social links, fonts and colours are kept; its images and buttons are not carried over.
+- **Send audience** reuses the template issue's recipients when all its lists can still be used. Reading them can take up to a minute. Otherwise it shows suggested recipients: review both the **Send to** and **Exclude** lists, then choose **Use these recipients**. **Who this issue goes to** describes the attached lists in plain words.
+- The issue is written from your notes automatically when **Implement** opens. Wait for the draft, then review the preview and edit it if needed. If writing fails, choose **Generate email content** to try again; choose **Regenerate** only to rewrite an existing draft.
+- Choose **Stage Email Draft**. Staging clones the template issue and replaces its content with what you see, one block per item. The previous issue's header, footer, social links, fonts and colours are kept; its images and buttons are not carried over.
 
 Check the draft in HubSpot before sending. LFX stages the draft; it never sends it.
