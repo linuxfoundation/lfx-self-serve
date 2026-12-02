@@ -4520,6 +4520,9 @@ describe('AudienceBuilderTabComponent', () => {
       tab.onEventPicked(other);
       fixture.detectChanges();
       expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick"]')).not.toBeNull();
+      // The picker shows the confirmed event while the pick is held, so the banner names the one it would switch to.
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick"]')?.textContent).toContain('Other Summit');
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick-confirm"]')?.textContent?.trim()).toBe('Start over with Other Summit');
       expect(tab.eventUrlControl.value, 'the pick replaced the event before the start-over was confirmed').toBe('https://events.example.org/synthetic-summit');
 
       click('campaigns-audience-start-over-pick-cancel');
@@ -4530,6 +4533,31 @@ describe('AudienceBuilderTabComponent', () => {
       click('campaigns-audience-start-over-pick-confirm');
       expect(tab.eventUrlControl.value).toBe('https://events.example.org/other-summit/');
       expect(host().querySelector('[data-testid="campaigns-audience-identity"]'), "the first event's lists stayed beside the new event").toBeNull();
+    });
+
+    it('does not change the event while the selection is locked after a compose was attempted', async () => {
+      await discover();
+      const tab = fixture.componentInstance as unknown as {
+        onEventPicked(event: CampaignUpcomingEvent): void;
+        composeAttempted: { set(value: boolean): void };
+        eventUrlControl: { value: string };
+        pickedEvent(): CampaignUpcomingEvent | null;
+      };
+      tab.composeAttempted.set(true);
+
+      tab.onEventPicked({
+        id: '33',
+        name: 'Locked Summit',
+        url: 'https://events.example.org/locked-summit/',
+        startDate: '2026-12-07',
+        endDate: '',
+        virtual: false,
+      });
+      fixture.detectChanges();
+
+      expect(tab.eventUrlControl.value).toBe('https://events.example.org/synthetic-summit');
+      expect(tab.pickedEvent()).toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick"]')).toBeNull();
     });
 
     it('does not look up or add opt-in lists for a visitors-only draft', async () => {
