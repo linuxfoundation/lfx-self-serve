@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { CVENT_DEFAULT_REGISTRATION_TYPE_ID, EVENT_REGISTRATION_CONFIG_FLAG, EVENT_REGISTRATION_FLAG, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import {
@@ -24,16 +25,24 @@ import { Request } from 'express';
 import { CventService } from './cvent.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
-import { resolveShareKitContentDir } from './share-kit.service';
 
 const REGISTRATION_TEMPLATE_FILE = 'registration-template.json';
+
+/**
+ * Resolves `apps/lfx-one/content/registration`. Both runtime layouts put this file three levels below `apps/lfx-one/` (dev:
+ * `src/server/services/`, bundle: `dist/lfx-one/server/`), the same climb the share kit loader uses; the Docker runtime stage
+ * copies `apps/lfx-one/content`.
+ */
+export function resolveRegistrationContentDir(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'content', 'registration');
+}
 const OPERATION = 'get_registration_setup';
 
 /**
  * Reads and validates the LF-wide registration template once. Returns null (after logging the problems) when the file is
  * missing, is not JSON or fails validation, so an invalid template makes setup `unavailable` instead of crashing the server.
  */
-export function loadRegistrationTemplate(contentDir: string = resolveShareKitContentDir()): RegistrationTemplate | null {
+export function loadRegistrationTemplate(contentDir: string = resolveRegistrationContentDir()): RegistrationTemplate | null {
   const file = join(contentDir, REGISTRATION_TEMPLATE_FILE);
   if (!existsSync(file)) {
     logger.warning(undefined, 'load_registration_template', 'Registration template not found; native registration is unavailable', { file });

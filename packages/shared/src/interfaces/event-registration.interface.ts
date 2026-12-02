@@ -82,7 +82,7 @@ export interface RegistrationTemplateUnmapped {
   reuse: RegistrationQuestionReuse;
 }
 
-/** `apps/lfx-one/content/events/registration-template.json`: one LF-wide file, keyed by LFX question key. */
+/** `apps/lfx-one/content/registration/registration-template.json`: one LF-wide file, keyed by LFX question key. */
 export interface RegistrationTemplate {
   questions: Record<string, RegistrationTemplateQuestion>;
   unmapped: RegistrationTemplateUnmapped;
