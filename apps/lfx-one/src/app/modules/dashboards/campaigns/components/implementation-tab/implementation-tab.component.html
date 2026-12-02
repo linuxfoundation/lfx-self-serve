@@ -1349,16 +1349,31 @@
           @switch (googleUserListPicker().status) {
             @case ('loaded') {
               @if (googleUserListPickerOptions().length > 0 && !googleAudienceSegmentsFull()) {
+                <!-- The type filter (#6558), only while the lists hold more than one kind. It narrows the rows below and nothing else. -->
+                @if (googleUserListTypeOptions().length > 0) {
+                  <div class="mb-3">
+                    <lfx-ui-select
+                      label="List type"
+                      size="small"
+                      [value]="googleUserListTypeInEffect()"
+                      (valueChange)="onGoogleUserListTypeFilterChange($event)"
+                      data-testid="implementation-google-user-list-type-filter">
+                      @for (option of googleUserListTypeOptions(); track option.value) {
+                        <lfx-ui-option [value]="option.value" [label]="option.label" />
+                      }
+                    </lfx-ui-select>
+                  </div>
+                }
                 <div class="mb-3">
                   <lfx-ui-combobox
                     #googleUserListCombobox
                     label="Pick a user list"
                     placeholder="Search this account's user lists"
-                    emptyText="No user list matches"
+                    [emptyText]="googleUserListPickerEmptyText()"
                     size="small"
                     (valueChange)="onGoogleUserListPicked($event)"
                     data-testid="implementation-google-user-list-picker">
-                    @for (list of googleUserListPickerOptions(); track list.resourceName) {
+                    @for (list of googleUserListOptionsOfType(); track list.resourceName) {
                       <lfx-ui-option [value]="list.resourceName" [label]="list.label" />
                     }
                   </lfx-ui-combobox>
