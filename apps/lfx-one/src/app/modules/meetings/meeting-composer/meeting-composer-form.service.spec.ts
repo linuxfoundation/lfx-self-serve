@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
-import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS } from '@lfx-one/shared/constants';
+import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS, YOUTUBE_MAX_MEETING_TITLE_LENGTH } from '@lfx-one/shared/constants';
 import { CancelOnCommitteeRemoval, CommitteeMemberRole, CommitteeMemberVotingStatus, MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import type {
   Committee,
@@ -3206,5 +3206,31 @@ describe('MeetingComposerFormService — hydration does not emit valueChanges (G
 
     expect(service.form().get('recurrence')?.get('monthly_week')?.value).toBe(1);
     expect(service.form().get('recurrence')?.get('monthly_week_day')?.value).toBe(2);
+  });
+
+  it('resyncs the YouTube title-length validator on hydration even though the patch suppresses valueChanges', () => {
+    const overLongTitle = 'A'.repeat(YOUTUBE_MAX_MEETING_TITLE_LENGTH + 1);
+    const { service, emitMeeting } = mountEditing({
+      title: overLongTitle,
+      youtube_upload_enabled: true,
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('title')?.hasError('maxlength')).toBe(true);
+  });
+
+  it('does not apply the YouTube title-length validator when hydrating with the feature off', () => {
+    const overLongTitle = 'A'.repeat(YOUTUBE_MAX_MEETING_TITLE_LENGTH + 1);
+    const { service, emitMeeting } = mountEditing({
+      title: overLongTitle,
+      youtube_upload_enabled: false,
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('title')?.hasError('maxlength')).toBe(false);
   });
 });
