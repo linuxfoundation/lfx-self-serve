@@ -737,7 +737,7 @@ describe('MentorshipAdminController', () => {
       ['dropped_out without a note', { status: 'dropped_out' }],
       ['removed with a blank note', { status: 'removed', note: '   ' }],
       ['admin_withdrawn with a note that is not a string', { status: 'admin_withdrawn', note: 42 }],
-      ['a note over the reviewer note limit', { status: 'dropped_out', note: 'x'.repeat(2001) }],
+      ['a note over the status note limit', { status: 'dropped_out', note: 'x'.repeat(501) }],
       ['no body', undefined],
     ])('updateApplicationStatus rejects %s with a 400 and no upstream call', async (_label, body) => {
       const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus');

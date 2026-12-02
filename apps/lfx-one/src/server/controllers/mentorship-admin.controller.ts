@@ -9,6 +9,7 @@ import {
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MIN_SEARCH_LENGTH,
   MENTORSHIP_ADMIN_MENTOR_INVITE_EMAIL_MAX_LENGTH,
   MENTORSHIP_ADMIN_NOTE_REQUIRED_STATUSES,
+  MENTORSHIP_ADMIN_STATUS_NOTE_MAX,
   MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH,
   MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS,
   MENTORSHIP_ADMIN_MENTEE_TABS,
@@ -708,7 +709,8 @@ export class MentorshipAdminController {
    * `status` must be one the admin can set. An accept may carry an `attendanceType`; without one (Undo graduation, or
    * Undo on a mentorship ended without graduating), upstream keeps the one the application was accepted with, and
    * refuses an application that never had one. A `note`, the reason for ending a mentorship without graduating, is
-   * trimmed and held to the reviewer note's length; it is required for the statuses only that ending sets. Upstream
+   * trimmed and held to `MENTORSHIP_ADMIN_STATUS_NOTE_MAX`, since upstream appends it to the reviewer note; it is
+   * required for the statuses only that ending sets. Upstream
    * also requires it to decline an accepted mentee, which this route can't tell from declining a pending one.
    */
   private parseStatusUpdate(body: unknown, operation: string): MentorshipAdminApplicationStatusUpdate {
@@ -719,6 +721,9 @@ export class MentorshipAdminController {
     }
     const status = raw['status'] as MentorshipAdminApplicationStatusUpdate['status'];
     const note = raw['note'] === undefined ? '' : parseMentorshipApplicationNote(raw, operation);
+    if (note.length > MENTORSHIP_ADMIN_STATUS_NOTE_MAX) {
+      throw ServiceValidationError.forField('note', `note must be at most ${MENTORSHIP_ADMIN_STATUS_NOTE_MAX} characters`, { operation });
+    }
     if (!note && MENTORSHIP_ADMIN_NOTE_REQUIRED_STATUSES.includes(status)) {
       throw ServiceValidationError.forField('note', `note is required to set status ${status}`, { operation });
     }

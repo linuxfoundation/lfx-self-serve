@@ -10,13 +10,15 @@ import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
   MENTORSHIP_ADMIN_END_MENTORSHIP_CAN_APPLY_AGAIN,
   MENTORSHIP_ADMIN_END_MENTORSHIP_CANNOT_APPLY_AGAIN,
+  MENTORSHIP_ADMIN_END_MENTORSHIP_EMAILS_MENTEE,
+  MENTORSHIP_ADMIN_END_MENTORSHIP_NO_EMAIL,
   MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_HINT,
   MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_LABEL,
   MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_REQUIRED_MESSAGE,
   MENTORSHIP_ADMIN_END_MENTORSHIP_REASON_LABEL,
   MENTORSHIP_ADMIN_END_MENTORSHIP_REASON_REQUIRED_MESSAGE,
   MENTORSHIP_ADMIN_END_MENTORSHIP_REASONS,
-  MENTORSHIP_MENTEE_NOTE_MAX,
+  MENTORSHIP_ADMIN_STATUS_NOTE_MAX,
   MENTORSHIP_MENTEE_STATUS_LABELS,
 } from '@lfx-one/shared/constants';
 import { MentorshipEndMentorshipDecision, MentorshipEndMentorshipDialogData, MentorshipEndMentorshipStatus } from '@lfx-one/shared/interfaces';
@@ -43,11 +45,12 @@ export class EndMentorshipDialogComponent {
   protected readonly noteLabel = MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_LABEL;
   protected readonly noteHint = MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_HINT;
   protected readonly noteRequiredMessage = MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_REQUIRED_MESSAGE;
-  protected readonly noteMax = MENTORSHIP_MENTEE_NOTE_MAX;
+  protected readonly noteMax = MENTORSHIP_ADMIN_STATUS_NOTE_MAX;
   protected readonly reasons = MENTORSHIP_ADMIN_END_MENTORSHIP_REASONS.map((option) => ({
     ...option,
     statusLabel: MENTORSHIP_MENTEE_STATUS_LABELS[option.status],
     applyAgainLabel: option.canApplyAgain ? MENTORSHIP_ADMIN_END_MENTORSHIP_CAN_APPLY_AGAIN : MENTORSHIP_ADMIN_END_MENTORSHIP_CANNOT_APPLY_AGAIN,
+    emailLabel: option.emailsMentee ? MENTORSHIP_ADMIN_END_MENTORSHIP_EMAILS_MENTEE : MENTORSHIP_ADMIN_END_MENTORSHIP_NO_EMAIL,
   }));
 
   protected readonly form = new FormGroup({
@@ -55,7 +58,7 @@ export class EndMentorshipDialogComponent {
     // A note of only whitespace is no reason, so the pattern asks for one non-blank character.
     note: new FormControl('', {
       nonNullable: true,
-      validators: [Validators.required, Validators.pattern(/\S/), Validators.maxLength(MENTORSHIP_MENTEE_NOTE_MAX)],
+      validators: [Validators.required, Validators.pattern(/\S/), Validators.maxLength(MENTORSHIP_ADMIN_STATUS_NOTE_MAX)],
     }),
   });
 

@@ -188,7 +188,8 @@ export const MENTORSHIP_ADMIN_MENTEE_STATUS_FILTER_TO_UPSTREAM: Readonly<Record<
 
 /**
  * Upstream application statuses an admin may withdraw on the mentee's behalf; upstream's withdraw-for-mentee takes only
- * `pending`. An accepted mentee's mentorship ends without graduating instead, as `admin_withdrawn` among others.
+ * `pending`. An accepted mentee's mentorship ends without graduating instead, as `admin_withdrawn` among others. `hold`
+ * is a legacy status upstream no longer stores, so its entry is never reached.
  */
 export const MENTORSHIP_ADMIN_WITHDRAWABLE_STATUSES: readonly MentorshipUpstreamApplicationStatus[] = ['pending', 'hold'];
 

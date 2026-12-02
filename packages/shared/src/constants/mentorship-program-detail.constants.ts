@@ -16,8 +16,12 @@ export const MENTORSHIP_ALL_CLOSED_TERMS_OPTION_LABEL = 'All closed terms';
 export const MENTORSHIP_ADD_NOTE_LABEL = 'Add note';
 export const MENTORSHIP_NOTE_DIALOG_HEADER = 'Reviewer note';
 
-/** Character cap on the reviewer note, mirrored by the dialog's counter. */
-export const MENTORSHIP_MENTEE_NOTE_MAX = 2000;
+/**
+ * Character cap on the reviewer note, mirrored by the dialog's counter. Upstream has none, and appends an entry to the
+ * note each time a mentorship ends without graduating, so the cap leaves room for those entries: a note grown past it
+ * could no longer be edited here.
+ */
+export const MENTORSHIP_MENTEE_NOTE_MAX = 5000;
 
 export const MENTORSHIP_MENTEE_NOTE_PLACEHOLDER = 'Add context for the other reviewers — screening outcome, strengths, concerns.';
 

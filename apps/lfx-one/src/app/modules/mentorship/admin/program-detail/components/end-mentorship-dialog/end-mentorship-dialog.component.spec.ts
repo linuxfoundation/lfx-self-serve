@@ -35,12 +35,16 @@ describe('EndMentorshipDialogComponent', () => {
 
   beforeEach(() => build());
 
-  it('names the mentee and offers the four reasons, each with its status and whether the mentee can apply again', () => {
+  it('names the mentee and offers the four reasons, each with its status, whether the mentee can apply again, and whether they are emailed', () => {
     expect(text('mentorship-admin-end-mentorship-dialog')).toContain('Alex Rivera');
-    expect(text('mentorship-admin-end-mentorship-reason-dropped_out')).toBe("The mentee left or stopped responding Dropped out · Can't apply again");
-    expect(text('mentorship-admin-end-mentorship-reason-removed')).toBe("We asked the mentee to stop due to poor performance Removed · Can't apply again");
-    expect(text('mentorship-admin-end-mentorship-reason-admin_withdrawn')).toBe("A reason outside the mentee's control Withdrawn by admin · Can apply again");
-    expect(text('mentorship-admin-end-mentorship-reason-declined')).toBe('The mentee was accepted by mistake Declined · Can apply again');
+    expect(text('mentorship-admin-end-mentorship-reason-dropped_out')).toBe("The mentee left or stopped responding Dropped out · Can't apply again · No email");
+    expect(text('mentorship-admin-end-mentorship-reason-removed')).toBe(
+      "We asked the mentee to stop due to poor performance Removed · Can't apply again · No email"
+    );
+    expect(text('mentorship-admin-end-mentorship-reason-admin_withdrawn')).toBe(
+      "A reason outside the mentee's control Withdrawn by admin · Can apply again · Mentee is emailed"
+    );
+    expect(text('mentorship-admin-end-mentorship-reason-declined')).toBe('The mentee was accepted by mistake Declined · Can apply again · Mentee is emailed');
   });
 
   it('asks for no health or family details, since mentors can read the note', () => {
@@ -63,6 +67,16 @@ describe('EndMentorshipDialogComponent', () => {
 
     expect(close).not.toHaveBeenCalled();
     expect(text('mentorship-admin-end-mentorship-note-error')).toBe('Add a note to continue.');
+  });
+
+  it('caps the note at 500 characters, since upstream appends it to the reviewer note', () => {
+    const form = fixture.componentInstance['form'];
+    form.controls.status.setValue('dropped_out');
+    form.controls.note.setValue('x'.repeat(501));
+    confirm();
+
+    expect(close).not.toHaveBeenCalled();
+    expect(form.controls.note.hasError('maxlength')).toBe(true);
   });
 
   it('closes with the chosen status and the trimmed note', () => {

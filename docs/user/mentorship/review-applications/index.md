@@ -82,7 +82,7 @@ When an accepted mentee will not finish the term, pick **End without graduating*
 | A reason outside the mentee's control               | **Withdrawn by admin** | Yes             | The usual withdrawn email |
 | The mentee was accepted by mistake                  | **Declined**           | Yes             | The usual decline email   |
 
-A **Private note** with the reason is required for every answer. It is added to the end of the application's reviewer note with the date, the status and your name, and never replaces what is there. The program's mentors can read that note, so don't include health or family details.
+A **Private note** with the reason, up to 500 characters, is required for every answer. It is added to the end of the application's reviewer note with the date, the status and your name, and never replaces what is there. The program's mentors can read that note, so don't include health or family details.
 
 No email is sent for **Dropped out** or **Removed**: contact the mentee yourself if you need to. These statuses are not public: the mentee leaves the program's page and the mentee directory. A mentee marked **Dropped out** or **Removed** cannot apply to another mentorship, as with a graduate. A mentee who is **Withdrawn by admin** or **Declined** can apply again in another term.
 

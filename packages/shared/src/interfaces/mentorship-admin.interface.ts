@@ -255,11 +255,15 @@ export interface MentorshipAdminApplicationStatusUpdate {
 /** A status that ends an accepted mentee's mentorship without graduating them: the answer of the End without graduating dialog. */
 export type MentorshipEndMentorshipStatus = (typeof MENTORSHIP_END_MENTORSHIP_STATUSES)[number];
 
-/** One answer to "Why did the mentee not graduate?": the reason, the status it sets, and whether the mentee can apply again. */
+/**
+ * One answer to "Why did the mentee not graduate?": the reason, the status it sets, whether the mentee can apply again,
+ * and whether upstream emails them.
+ */
 export interface MentorshipEndMentorshipReason {
   status: MentorshipEndMentorshipStatus;
   reason: string;
   canApplyAgain: boolean;
+  emailsMentee: boolean;
 }
 
 /** Data of the End without graduating dialog: the accepted mentee whose mentorship ends. */
