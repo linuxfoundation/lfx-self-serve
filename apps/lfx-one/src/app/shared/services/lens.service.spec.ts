@@ -403,4 +403,27 @@ describe('LensService — menu lens preview', () => {
       expect(lens.activeLens()).toBe('foundation');
     });
   });
+
+  describe('a create-picker pick that opens the meeting composer in place', () => {
+    it('restores the lens the page was on when the composer closes', () => {
+      const { lens, cookies } = setup('me');
+
+      lens.setContextLens('project');
+      expect(lens.activeLens()).toBe('project');
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('me');
+      expect(cookies.set).toHaveBeenLastCalledWith(LENS_COOKIE_KEY, 'me', expect.anything());
+    });
+
+    it('keeps the picked lens once the pick navigated', () => {
+      const { lens, events } = setup('me');
+
+      lens.setContextLens('project');
+      events.next(new NavigationEnd(1, '/project/votes/create', '/project/votes/create'));
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('project');
+    });
+  });
 });
