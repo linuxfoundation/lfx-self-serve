@@ -49,6 +49,7 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  googleBriefTargeting,
   hubSpotUtmTokenFromInput,
   normaliseForMatch,
 } from '@lfx-one/shared/utils';
@@ -72,6 +73,8 @@ import {
   take,
 } from 'rxjs';
 
+import { CampaignBriefTargetingComponent } from '../campaign-brief-targeting/campaign-brief-targeting.component';
+
 import type {
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
@@ -94,6 +97,7 @@ import type {
   CampaignSavedBriefOffer,
   CampaignSitelink,
   CampaignSSEEventType,
+  GoogleBriefTargeting,
   HubSpotUtmLookupResult,
   LinkedInBriefCopy,
   LinkedInCreativeVariant,
@@ -154,6 +158,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     UiCheckboxComponent,
     NgClass,
     CampaignEventPickerComponent,
+    CampaignBriefTargetingComponent,
   ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
@@ -1091,6 +1096,12 @@ export class PlanningTabComponent implements OnInit {
     const nested = copy['platforms'] as Record<string, unknown> | undefined;
     return (copy['linkedin_sponsored'] as Record<string, unknown>) ?? (nested?.['linkedin_sponsored'] as Record<string, unknown>) ?? null;
   });
+  /**
+   * The review step's Google targeting block (#6560): locations, audience and assets note read from the Google Search
+   * copy by `googleBriefTargeting`, which owns the rules. Read from `structuredCopy`, so a restored brief shows what it
+   * saved; `null` (no Google copy, or one that says nothing about targeting) hides the block.
+   */
+  protected readonly googleTargeting = computed<GoogleBriefTargeting | null>(() => googleBriefTargeting(this.getSearchCopy()));
 
   // === Private State ===
   private briefSubscription: Subscription | null = null;

@@ -3089,6 +3089,41 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(copy['google_search'].descriptions).toEqual([words(10)]);
     });
 
+    it('asks for the Google audience and assets note and bounds what comes back (#6560)', async () => {
+      const service = stub(event, {
+        google_search: {
+          headlines: ['Register today'],
+          descriptions: ['Join us.'],
+          recommended_geos: ['ES', 'FR'],
+          recommended_audience: {
+            approach: ' BOTH ',
+            segments: [' Customer list: past attendees ', 'customer list: past attendees', ''],
+            rationale: 'Remarketing first.',
+          },
+          assets_note: `  Images and a logo for Demand Gen. ${words(60)}`,
+        },
+      });
+
+      const events = await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+
+      const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE SEARCH (RSA)')) ?? '';
+      expect(copyPrompt).toContain('- recommended_audience (in "google_search")');
+      expect(copyPrompt).toContain('approach: one of "prospecting", "target_lists", "both"');
+      expect(copyPrompt).toContain('When the Campaign Goal is conversions or lead generation, lean "target_lists" or "both"');
+      expect(copyPrompt).toContain('- assets_note (in "google_search"): ≤ 200 characters');
+
+      const search = (events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>)['google_search'];
+      expect(search['recommended_geos']).toEqual(['ES', 'FR']);
+      expect(search['recommended_audience']).toEqual({ approach: 'both', segments: ['Customer list: past attendees'], rationale: 'Remarketing first.' });
+      expect((search['assets_note'] as string).startsWith('Images and a logo for Demand Gen.')).toBe(true);
+      expect((search['assets_note'] as string).length).toBeLessThanOrEqual(200);
+    });
+
     it('tells the keyword generator not to target other events and drops the terms it writes anyway (#5383)', async () => {
       const service = stub({ ...event, keywords }, {});
 

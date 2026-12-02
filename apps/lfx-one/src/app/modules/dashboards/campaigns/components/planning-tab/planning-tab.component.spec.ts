@@ -2103,6 +2103,30 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-refine-brief-btn"]')).not.toBeNull();
   });
 
+  // Wiring only (#6560): the rules live in campaign-brief-targeting.utils.spec.ts and the block's rows in its own spec.
+  it('shows the Google targeting block for a brief whose Google copy has targeting, and hides it otherwise', async () => {
+    await build('paid-marketing');
+    const priv = fixture.componentInstance as unknown as { step: { set(v: string): void }; structuredCopy: { set(v: Record<string, unknown> | null): void } };
+    const block = (): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-brief-targeting"]');
+    priv.step.set('review');
+    priv.structuredCopy.set({
+      google_search: {
+        headlines: ['Register now'],
+        recommended_geos: ['ES'],
+        recommended_audience: { approach: 'prospecting', segments: ['In-market: Cloud'] },
+      },
+    });
+    fixture.detectChanges();
+
+    expect(block()?.textContent).toContain('Spain');
+    expect(block()?.textContent).toContain('In-market: Cloud');
+
+    priv.structuredCopy.set({ google_search: { headlines: ['Register now'] } });
+    fixture.detectChanges();
+
+    expect(block()).toBeNull();
+  });
+
   /**
    * Edit and Copy All are as wrong for email as Refine was, and guarding only Refine left the two
    * worse ones behind: Edit opens an EMPTY editor whose Save Edits writes empty
