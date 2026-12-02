@@ -7869,6 +7869,25 @@ export const GOOGLE_USER_LIST_TYPE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The groups the audience segment picker's type filter narrows by (#6558), in the order it offers them.
+ * One account mixes customer lists, visitor remarketing and combined lists in one long list, and operators
+ * look for one kind at a time. `types` are the Google UserListType values in the group; a type in no group
+ * falls under `other`, so a type Google adds later is still listed.
+ */
+export const GOOGLE_USER_LIST_TYPE_GROUPS = [
+  { id: 'crm', label: 'Customer lists (CRM, HubSpot)', types: ['CRM_BASED'] },
+  { id: 'rule', label: 'Website and app visitors', types: ['RULE_BASED', 'BASIC'] },
+  { id: 'combined', label: 'Combined lists', types: ['LOGICAL'] },
+  { id: 'other', label: 'Other', types: [] },
+] as const satisfies readonly { id: string; label: string; types: readonly string[] }[];
+
+/** The type filter's value that narrows nothing, and its label. */
+export const GOOGLE_USER_LIST_TYPE_FILTER_ALL = { value: 'all', label: 'All types' } as const;
+
+/** The picker's empty text while the type filter narrows the list, so an empty result reads as the filter's doing. */
+export const GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE = 'No user list of this type matches';
+
+/**
  * The numeric bounds campaign-service applies to the three money/ratio fields, in whole units of
  * the ad ACCOUNT's currency (no FX anywhere in this path) except `targetRoas`, which is a RATIO:
  * 4 means four units of conversion value per unit spent, not 400%.

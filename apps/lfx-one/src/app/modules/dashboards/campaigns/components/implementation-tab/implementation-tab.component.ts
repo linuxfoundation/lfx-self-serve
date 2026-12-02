@@ -197,7 +197,9 @@ import {
   GOOGLE_USER_LIST_PICKER_EMPTY,
   GOOGLE_USER_LIST_PICKER_LOADING,
   GOOGLE_USER_LIST_PICKER_REASONS,
+  GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE,
   GOOGLE_USER_LIST_PICKER_TRUNCATED,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
   GOOGLE_AUDIENCE_PICKER_EMPTY,
   GOOGLE_AUDIENCE_PICKER_LOADING,
   GOOGLE_AUDIENCE_PICKER_REASONS,
@@ -391,6 +393,8 @@ import type {
   GoogleTypedImageProbe,
   GoogleUserListPickerOption,
   GoogleUserListPickerState,
+  GoogleUserListTypeFilter,
+  GoogleUserListTypeFilterOption,
   GoogleAudiencePickerState,
   LinkedInAccount,
   LinkedInCreateAccountOption,
@@ -528,6 +532,9 @@ import {
   googleSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
+  googleUserListsOfType,
+  googleUserListTypeFilterInEffect,
+  googleUserListTypeFilterOptions,
   googleUpperCodeList,
   googleUserListLabel,
   isHttpUrl,
@@ -3048,6 +3055,12 @@ export class ImplementationTabComponent implements OnInit {
    * `addGoogleAudienceSegment`, where upstream's judgement of each entry is mirrored.
    */
   protected readonly googleAudienceSegments = signal<string[]>([]);
+  /**
+   * The audience segment picker's type filter as chosen (#6558). A view choice only: it is not drafted or
+   * sent, and it narrows the rows offered, never `googleAudienceSegments`. `googleUserListTypeInEffect` is
+   * the value that applies.
+   */
+  protected readonly googleUserListTypeFilter = signal<GoogleUserListTypeFilter>(GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
   protected readonly googleMaxAudienceSegments = GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS;
   /**
    * The segment box's live text, so the shape warning describes what is in the box rather than
@@ -5510,6 +5523,18 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleUserListPickerOptions: Signal<GoogleUserListPickerOption[]> = computed(() =>
     googleUnpickedUserLists(this.googleUserListPicker().lists, this.googleAudienceSegments())
   );
+  /** The type filter's rows for the loaded lists (#6558); empty, and the filter hidden, while they hold one kind. */
+  protected readonly googleUserListTypeOptions: Signal<GoogleUserListTypeFilterOption[]> = computed(() =>
+    googleUserListTypeFilterOptions(this.googleUserListPicker().lists)
+  );
+  /** The type filter value that applies: the chosen one while still offered, else all, so a stale choice never empties the picker. */
+  protected readonly googleUserListTypeInEffect: Signal<GoogleUserListTypeFilter> = computed(() =>
+    googleUserListTypeFilterInEffect(this.googleUserListTypeFilter(), this.googleUserListTypeOptions())
+  );
+  /** The unpicked lists of the filter's type: the rows the combobox shows. */
+  protected readonly googleUserListOptionsOfType: Signal<GoogleUserListPickerOption[]> = computed(() =>
+    googleUserListsOfType(this.googleUserListPickerOptions(), this.googleUserListTypeInEffect())
+  );
   /**
    * Every listed or added audience segment's name by resource name (#5493), so a chip shows the list's name
    * rather than its resource name, after a restore too. A segment with no known name shows its resource name.
@@ -5536,6 +5561,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
+  protected readonly userListPickerNoMatchOfType = GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE;
+  protected readonly userListTypeFilterAll = GOOGLE_USER_LIST_TYPE_FILTER_ALL.value;
   protected readonly googleTakesCpcBid: Signal<boolean> = this.initGoogleTakesCpcBid();
   private readonly googleStrategyNeedsTarget: Signal<boolean> = this.initGoogleStrategyNeedsTarget();
   protected readonly googleTakesConversionActions: Signal<boolean> = this.initGoogleTakesConversionActions();
@@ -7719,6 +7746,14 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
     this.emitDraft();
+  }
+  /**
+   * The type filter's select (#6558). Only an offered value is taken, so the select can never set a group the
+   * lists do not hold; the picked segments are left as they are.
+   */
+  protected onGoogleUserListTypeFilterChange(value: string | null): void {
+    const option = this.googleUserListTypeOptions().find((candidate) => candidate.value === value);
+    this.googleUserListTypeFilter.set(option?.value ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
   }
   /**
    * A list picked from the audience segment picker: its resource name is added exactly as typing it

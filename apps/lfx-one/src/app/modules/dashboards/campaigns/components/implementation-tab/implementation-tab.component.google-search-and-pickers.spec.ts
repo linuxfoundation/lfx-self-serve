@@ -15,6 +15,8 @@ import type {
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
@@ -640,6 +642,31 @@ describe('ImplementationTabComponent google user list picker', () => {
     fixture.detectChanges();
     pick(LIST_B);
     expect(c['googleAudienceSegments']()).toEqual([LIST_B]);
+  });
+
+  it('narrows the combobox to the type picked in the filter, keeping the picked segments (#6558)', async () => {
+    const LIST_C = 'customers/8666746580/userLists/333';
+    const member = { resourceName: LIST_C, id: '333', name: 'Synced members', type: 'CRM_BASED', eligibleForSearch: true };
+    await setup(() => of({ ...LISTS, userLists: [...LISTS.userLists, member] }));
+    const c = seedSearch();
+    c['onGoogleUserListPicked'](LIST_A);
+    fixture.detectChanges();
+    // The combobox's own option list, the rows it offers whether or not its panel is open.
+    const offered = (): string[] =>
+      (
+        fixture.debugElement.query(By.css('[data-testid="implementation-google-user-list-picker"]')).componentInstance as unknown as {
+          optionComponents(): readonly UiOptionComponent[];
+        }
+      )
+        .optionComponents()
+        .map((option) => option.value());
+    expect(offered()).toEqual([LIST_B, LIST_C]);
+
+    const filter = fixture.debugElement.query(By.css('[data-testid="implementation-google-user-list-type-filter"]')).componentInstance as UiSelectComponent;
+    filter.value.set('crm');
+    fixture.detectChanges();
+    expect(offered()).toEqual([LIST_C]);
+    expect(c['googleAudienceSegments']()).toEqual([LIST_A]);
   });
 
   describe('focus when a pick hides the picker', () => {

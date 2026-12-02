@@ -29,6 +29,8 @@ import type {
   GOOGLE_BIDDING_STRATEGIES,
   GOOGLE_CAMPAIGN_CHANNELS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
+  GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
@@ -5079,6 +5081,18 @@ export interface GoogleAdsUserListOption {
 
 /** One user list as the picker lists it: the list, and the label it is shown with, built once when the list is read. */
 export interface GoogleUserListPickerOption extends GoogleAdsUserListOption {
+  label: string;
+}
+
+/** One of the audience segment picker's type filter groups (#6558): an `id` of `GOOGLE_USER_LIST_TYPE_GROUPS`. */
+export type GoogleUserListTypeGroup = (typeof GOOGLE_USER_LIST_TYPE_GROUPS)[number]['id'];
+
+/** The type filter's value: one group, or `all`. A view choice only: it is never drafted or sent. */
+export type GoogleUserListTypeFilter = GoogleUserListTypeGroup | (typeof GOOGLE_USER_LIST_TYPE_FILTER_ALL)['value'];
+
+/** One row of the type filter's select. */
+export interface GoogleUserListTypeFilterOption {
+  value: GoogleUserListTypeFilter;
   label: string;
 }
 
