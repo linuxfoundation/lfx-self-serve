@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { REGISTRATION_QUESTION_REUSE_MODES } from '../constants/event-registration.constants';
+import { RateLimiter } from './rate-limiter.interface';
 
 // ---- Cvent read side (#6527). Field names follow the live responses recorded in #6525. ----
 
@@ -70,6 +71,54 @@ export type CventUnavailableReason = 'not_configured' | 'unauthorized' | 'not_fo
 
 /** A Cvent read never throws: it returns data or the reason it is unavailable. */
 export type CventReadResult<T> = { status: 'ok'; data: T } | { status: 'unavailable'; reason: CventUnavailableReason };
+
+/** A parsed JSON object from Cvent, before it is mapped to a typed shape. */
+export type CventRawRecord = Record<string, unknown>;
+
+/** Per-call options for a Cvent read. */
+export interface CventReadOptions {
+  /** Skip the 10-minute cache and read from Cvent again. */
+  refresh?: boolean;
+}
+
+/** The cached OAuth2 access token. */
+export interface CventCachedToken {
+  token: string;
+  /** Epoch milliseconds, already reduced by the renewal buffer. */
+  expiresAt: number;
+}
+
+/** One cached Cvent read. */
+export interface CventCachedRead {
+  /** Epoch milliseconds. */
+  expiresAt: number;
+  value: unknown;
+}
+
+/** What `CventService` needs from its environment; every part is replaceable in tests. */
+export interface CventServiceDeps {
+  limiter?: RateLimiter;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * The Cvent reads registration setup uses, declared structurally (method syntax, `req` opaque) so this package imports nothing from
+ * the app and `CventService` satisfies it as it is.
+ */
+export interface CventReader {
+  getEvent(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventEvent>>;
+  getRegistrationTypes(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventRegistrationType[]>>;
+  getAdmissionItems(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventAdmissionItem[]>>;
+  getFeeItems(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventFeeItems>>;
+  getQuestions(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventQuestion[]>>;
+}
+
+/** The two flag reads registration setup uses, declared structurally; `LaunchDarklyServerService` satisfies it as it is. */
+export interface RegistrationFlagReader {
+  isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
+  getJsonFlag<T>(req: unknown, flagKey: string, defaultValue: T): Promise<T>;
+}
 
 // ---- Question template (#6526) ----
 
@@ -159,6 +208,14 @@ export interface RegistrationSetup {
   event: CventEvent;
   tickets: RegistrationTicket[];
   questions: RegistrationQuestion[];
+}
+
+/** What `RegistrationSetupService` needs from its environment; every part is replaceable in tests. */
+export interface RegistrationSetupDeps {
+  cvent?: CventReader;
+  flags?: RegistrationFlagReader;
+  /** `null` means the template is invalid or missing. Omit to load it from the content folder. */
+  template?: RegistrationTemplate | null;
 }
 
 export type RegistrationSetupDisabledReason = 'feature_off' | 'not_configured' | 'event_off';

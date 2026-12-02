@@ -1,16 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-export interface SlidingWindowRateLimiterOptions {
-  /** The most requests allowed in any window. */
-  limit: number;
-  /** Window length in milliseconds (default 1000). */
-  windowMs?: number;
-  /** Clock in milliseconds (for tests). */
-  now?: () => number;
-  /** Waits for the given milliseconds (for tests). */
-  sleep?: (ms: number) => Promise<void>;
-}
+import { RateLimiter, SlidingWindowRateLimiterOptions } from '@lfx-one/shared/interfaces';
 
 /**
  * Client-side throttle for an upstream with a per-second request budget. No window of `windowMs` ever holds more than
@@ -18,7 +9,7 @@ export interface SlidingWindowRateLimiterOptions {
  * refill inside the same second exceeds the budget). `take()` resolves once the caller may send one request; waiters are
  * served in arrival order. Process-local: each pod keeps its own window.
  */
-export class SlidingWindowRateLimiter {
+export class SlidingWindowRateLimiter implements RateLimiter {
   /** Send times of the most recent requests, oldest first; never longer than `limit`. */
   private readonly sent: number[] = [];
   private queue: Promise<void> = Promise.resolve();

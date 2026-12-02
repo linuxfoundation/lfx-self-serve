@@ -8,6 +8,7 @@ import {
   CVENT_MAX_PAGES,
   CVENT_MAX_REQUESTS_PER_SECOND,
   CVENT_MAX_RETRY_DELAY_MS,
+  CVENT_READ_OPERATION,
   CVENT_RATE_LIMIT_MAX_RETRIES,
   CVENT_RETRY_BASE_DELAY_MS,
   CVENT_READ_CACHE_TTL_MS,
@@ -17,45 +18,26 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   CventAdmissionItem,
+  CventCachedRead,
+  CventCachedToken,
   CventEvent,
   CventFeeItem,
   CventFeeItems,
   CventQuestion,
   CventQuestionChoice,
+  CventRawRecord,
+  CventReadOptions,
   CventReadResult,
   CventRegistrationType,
+  CventServiceDeps,
   CventUnavailableReason,
+  RateLimiter,
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { singleFlight } from '../utils/single-flight';
 import { SlidingWindowRateLimiter } from '../utils/rate-limiter';
 import { logger } from './logger.service';
-
-type RawRecord = Record<string, unknown>;
-
-interface CachedToken {
-  token: string;
-  expiresAt: number;
-}
-
-interface CachedRead {
-  expiresAt: number;
-  value: unknown;
-}
-
-export interface CventServiceDeps {
-  limiter?: SlidingWindowRateLimiter;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-}
-
-export interface CventReadOptions {
-  /** Skip the 10-minute cache and read from Cvent again. */
-  refresh?: boolean;
-}
-
-const OPERATION = 'cvent_read';
 
 /**
  * Read-only client for the Cvent REST API (epic #6524, #6527). There is deliberately no write method: this
@@ -70,12 +52,12 @@ const OPERATION = 'cvent_read';
  * default to the values confirmed by live reads (#6525). The write pair is deliberately not read here.
  */
 export class CventService {
-  private cachedToken: CachedToken | null = null;
-  private readonly cache = new Map<string, CachedRead>();
+  private cachedToken: CventCachedToken | null = null;
+  private readonly cache = new Map<string, CventCachedRead>();
   private unauthorizedLogged = false;
   private notConfiguredLogged = false;
 
-  private readonly limiter: SlidingWindowRateLimiter;
+  private readonly limiter: RateLimiter;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
 
@@ -152,7 +134,7 @@ export class CventService {
         }
       }
       if (unreadable.length > 0) {
-        logger.warning(req, OPERATION, 'Skipped unreadable fee items', { resource: 'fee-items', skipped: unreadable.length, kept: items.length });
+        logger.warning(req, CVENT_READ_OPERATION, 'Skipped unreadable fee items', { resource: 'fee-items', skipped: unreadable.length, kept: items.length });
       }
       return { status: 'ok', data: { items, unreadable } };
     });
@@ -241,14 +223,17 @@ export class CventService {
       return result;
     } catch (error) {
       if (!(error instanceof InvalidCventIdError)) {
-        logger.warning(req, OPERATION, 'Unexpected Cvent read failure', { reason: 'network', error_type: error instanceof Error ? error.name : 'unknown' });
+        logger.warning(req, CVENT_READ_OPERATION, 'Unexpected Cvent read failure', {
+          reason: 'network',
+          error_type: error instanceof Error ? error.name : 'unknown',
+        });
         return unavailable('network');
       }
       return unavailable('not_found');
     }
   }
 
-  private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<RawRecord>> {
+  private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<CventRawRecord>> {
     const result = await this.request(req, path);
     if (result.status === 'unavailable') {
       return result;
@@ -257,8 +242,8 @@ export class CventService {
   }
 
   /** Reads every page of a list response (`data` array, `paging.nextToken`), bounded by CVENT_MAX_PAGES. */
-  private async getList(req: Request | undefined, path: string, query: Record<string, string> = {}): Promise<CventReadResult<RawRecord[]>> {
-    const items: RawRecord[] = [];
+  private async getList(req: Request | undefined, path: string, query: Record<string, string> = {}): Promise<CventReadResult<CventRawRecord[]>> {
+    const items: CventRawRecord[] = [];
     let token: string | undefined;
 
     for (let page = 0; page < CVENT_MAX_PAGES; page++) {
@@ -274,7 +259,7 @@ export class CventService {
       if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
         return unavailable('bad_response');
       }
-      items.push(...(body['data'] as RawRecord[]));
+      items.push(...(body['data'] as CventRawRecord[]));
 
       const paging = body['paging'];
       const next = isRecord(paging) && typeof paging['nextToken'] === 'string' && paging['nextToken'] ? paging['nextToken'] : undefined;
@@ -284,7 +269,10 @@ export class CventService {
       token = next;
     }
 
-    logger.warning(req, OPERATION, 'Cvent list exceeded the page bound; reporting unavailable', { path: pathTemplate(path), pages: CVENT_MAX_PAGES });
+    logger.warning(req, CVENT_READ_OPERATION, 'Cvent list exceeded the page bound; reporting unavailable', {
+      path: pathTemplate(path),
+      pages: CVENT_MAX_PAGES,
+    });
     return unavailable('bad_response');
   }
 
@@ -293,7 +281,7 @@ export class CventService {
     if (!this.isConfigured) {
       if (!this.notConfiguredLogged) {
         this.notConfiguredLogged = true;
-        logger.warning(req, OPERATION, 'Cvent credentials or URLs are not configured; reads are unavailable');
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent credentials or URLs are not configured; reads are unavailable');
       }
       return unavailable('not_configured');
     }
@@ -321,7 +309,7 @@ export class CventService {
           await this.sleep(retryDelay(serverErrorRetries++));
           continue;
         }
-        logger.warning(req, OPERATION, 'Cvent request failed after retries', { path: pathTemplate(path), reason: 'network' });
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent request failed after retries', { path: pathTemplate(path), reason: 'network' });
         return unavailable('network');
       }
 
@@ -329,7 +317,7 @@ export class CventService {
         try {
           return { status: 'ok', data: await response.json() };
         } catch {
-          logger.warning(req, OPERATION, 'Cvent returned a body that is not JSON', { path: pathTemplate(path) });
+          logger.warning(req, CVENT_READ_OPERATION, 'Cvent returned a body that is not JSON', { path: pathTemplate(path) });
           return unavailable('bad_response');
         }
       }
@@ -352,7 +340,7 @@ export class CventService {
           rateLimitRetries++;
           continue;
         }
-        logger.warning(req, OPERATION, 'Cvent rate limit retries exhausted', { path: pathTemplate(path), status });
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent rate limit retries exhausted', { path: pathTemplate(path), status });
         return unavailable('rate_limited');
       }
       if (status >= 500) {
@@ -360,11 +348,11 @@ export class CventService {
           await this.sleep(retryDelay(serverErrorRetries++));
           continue;
         }
-        logger.warning(req, OPERATION, 'Cvent server error retries exhausted', { path: pathTemplate(path), status });
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent server error retries exhausted', { path: pathTemplate(path), status });
         return unavailable('server_error');
       }
 
-      logger.warning(req, OPERATION, 'Cvent returned an unexpected status', { path: pathTemplate(path), status });
+      logger.warning(req, CVENT_READ_OPERATION, 'Cvent returned an unexpected status', { path: pathTemplate(path), status });
       return unavailable('bad_response');
     }
   }
@@ -374,7 +362,7 @@ export class CventService {
       return;
     }
     this.unauthorizedLogged = true;
-    logger.warning(req, OPERATION, 'Cvent rejected the credentials; reads are unavailable', { status, path: pathTemplate(path) });
+    logger.warning(req, CVENT_READ_OPERATION, 'Cvent rejected the credentials; reads are unavailable', { status, path: pathTemplate(path) });
   }
 
   /** OAuth2 client credentials, cached until shortly before expiry; concurrent callers share one token request. */
@@ -465,7 +453,7 @@ export class CventService {
     return { status: 'ok', data: body['access_token'] };
   }
 
-  private mapOrBad<T>(raw: CventReadResult<RawRecord>, map: (value: RawRecord) => T | null): CventReadResult<T> {
+  private mapOrBad<T>(raw: CventReadResult<CventRawRecord>, map: (value: CventRawRecord) => T | null): CventReadResult<T> {
     if (raw.status === 'unavailable') {
       return raw;
     }
@@ -473,7 +461,7 @@ export class CventService {
     return mapped ? { status: 'ok', data: mapped } : unavailable('bad_response');
   }
 
-  private mapListOrBad<T>(raw: CventReadResult<RawRecord[]>, map: (value: RawRecord) => T | null): CventReadResult<T[]> {
+  private mapListOrBad<T>(raw: CventReadResult<CventRawRecord[]>, map: (value: CventRawRecord) => T | null): CventReadResult<T[]> {
     if (raw.status === 'unavailable') {
       return raw;
     }
@@ -495,7 +483,7 @@ function unavailable(reason: CventUnavailableReason): { status: 'unavailable'; r
   return { status: 'unavailable', reason };
 }
 
-function isRecord(value: unknown): value is RawRecord {
+function isRecord(value: unknown): value is CventRawRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -546,7 +534,7 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-function mapEvent(raw: RawRecord): CventEvent | null {
+function mapEvent(raw: CventRawRecord): CventEvent | null {
   const id = str(raw['id']);
   const name = str(raw['title']);
   if (!id || !name) {
@@ -556,7 +544,7 @@ function mapEvent(raw: RawRecord): CventEvent | null {
 }
 
 /** The default type has an empty code and name, so only `id` is required; callers skip the all-zero id. */
-function mapRegistrationType(raw: RawRecord): CventRegistrationType | null {
+function mapRegistrationType(raw: CventRawRecord): CventRegistrationType | null {
   const id = str(raw['id']);
   if (!id) {
     return null;
@@ -571,20 +559,20 @@ function mapRegistrationType(raw: RawRecord): CventRegistrationType | null {
   };
 }
 
-function mapAdmissionItem(raw: RawRecord): CventAdmissionItem | null {
+function mapAdmissionItem(raw: CventRawRecord): CventAdmissionItem | null {
   const id = str(raw['id']);
   const name = str(raw['name']);
   return id && name ? { id, name } : null;
 }
 
 /** The product a fee row names, or null when it names none. */
-function feeRowProductId(raw: RawRecord): string | null {
+function feeRowProductId(raw: CventRawRecord): string | null {
   const product = raw['product'];
   return isRecord(product) ? str(product['id']) : null;
 }
 
 /** A row without a readable amount is unmappable: a price must never default to free. */
-function mapFeeItem(raw: RawRecord): CventFeeItem | null {
+function mapFeeItem(raw: CventRawRecord): CventFeeItem | null {
   const id = str(raw['id']);
   const name = str(raw['name']);
   const amount = raw['amount'];
@@ -604,7 +592,7 @@ function mapFeeItem(raw: RawRecord): CventFeeItem | null {
   };
 }
 
-function mapQuestion(raw: RawRecord): CventQuestion | null {
+function mapQuestion(raw: CventRawRecord): CventQuestion | null {
   const id = str(raw['id']);
   const text = str(raw['text']);
   const type = str(raw['type']);
@@ -615,7 +603,7 @@ function mapQuestion(raw: RawRecord): CventQuestion | null {
 }
 
 /** The "Other" choice has no id. */
-function mapChoice(raw: RawRecord): CventQuestionChoice | null {
+function mapChoice(raw: CventRawRecord): CventQuestionChoice | null {
   const text = str(raw['text']);
   return text ? { id: str(raw['id']), text } : null;
 }

@@ -39,7 +39,15 @@ const Q_GHOST = '11111111-1111-1111-1111-111111111111';
 
 const req = {} as Request;
 const ok = <T>(data: T): CventReadResult<T> => ({ status: 'ok', data });
-interface Fee { id: string; name: string; amount: number; currency: string; productId: string; active: boolean; isDefault: boolean }
+interface Fee {
+  id: string;
+  name: string;
+  amount: number;
+  currency: string;
+  productId: string;
+  active: boolean;
+  isDefault: boolean;
+}
 const fees = (items: Fee[], unreadable: { productId: string | null }[] = []) => ok({ items, unreadable });
 
 const template: RegistrationTemplate = {

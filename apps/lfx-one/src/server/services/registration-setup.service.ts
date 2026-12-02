@@ -5,16 +5,26 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CVENT_DEFAULT_REGISTRATION_TYPE_ID, EVENT_REGISTRATION_CONFIG_FLAG, EVENT_REGISTRATION_FLAG, SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import {
+  CVENT_DEFAULT_REGISTRATION_TYPE_ID,
+  EVENT_REGISTRATION_CONFIG_FLAG,
+  EVENT_REGISTRATION_FLAG,
+  REGISTRATION_SETUP_OPERATION,
+  REGISTRATION_TEMPLATE_FILE,
+  SHARE_KIT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
 import {
   CventAdmissionItem,
   CventFeeItem,
   CventFeeItems,
   CventQuestion,
+  CventReader,
   CventRegistrationType,
   EventRegistrationConfigEntry,
   EventRegistrationConfigFlag,
+  RegistrationFlagReader,
   RegistrationQuestion,
+  RegistrationSetupDeps,
   RegistrationSetupResult,
   RegistrationTemplate,
   RegistrationTemplateQuestion,
@@ -27,8 +37,6 @@ import { CventService } from './cvent.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 
-const REGISTRATION_TEMPLATE_FILE = 'registration-template.json';
-
 /**
  * Resolves `apps/lfx-one/content/registration`. Both runtime layouts put this file three levels below `apps/lfx-one/` (dev:
  * `src/server/services/`, bundle: `dist/lfx-one/server/`), the same climb the share kit loader uses; the Docker runtime stage
@@ -37,7 +45,6 @@ const REGISTRATION_TEMPLATE_FILE = 'registration-template.json';
 export function resolveRegistrationContentDir(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'content', 'registration');
 }
-const OPERATION = 'get_registration_setup';
 
 /**
  * Reads and validates the LF-wide registration template once. Returns null (after logging the problems) when the file is
@@ -69,13 +76,6 @@ export function loadRegistrationTemplate(contentDir: string = resolveRegistratio
   return result.template;
 }
 
-export interface RegistrationSetupDeps {
-  cvent?: CventService;
-  flags?: LaunchDarklyServerService;
-  /** `null` means the template is invalid or missing. Omit to load it from the content folder. */
-  template?: RegistrationTemplate | null;
-}
-
 /**
  * Registration setup for one event (#6526): the two LaunchDarkly flags, Cvent reads by Cvent event id, and the LF-wide question
  * template, merged. There is no per-event file. Native = `event-registration` on AND the slug present and enabled in
@@ -86,8 +86,8 @@ export interface RegistrationSetupDeps {
  * be read stays null and the ticket is not free).
  */
 export class RegistrationSetupService {
-  private readonly cvent: CventService;
-  private readonly flags: LaunchDarklyServerService;
+  private readonly cvent: CventReader;
+  private readonly flags: RegistrationFlagReader;
   private readonly template: RegistrationTemplate | null;
   private readonly templateQuestions: Map<string, RegistrationTemplateQuestion>;
 
@@ -102,7 +102,7 @@ export class RegistrationSetupService {
     try {
       return await this.resolve(req, slug);
     } catch (error) {
-      logger.warning(req, OPERATION, 'Registration setup failed unexpectedly; reporting unavailable', {
+      logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Registration setup failed unexpectedly; reporting unavailable', {
         error_type: error instanceof Error ? error.name : 'unknown',
       });
       return { status: 'unavailable', reason: 'network' };
@@ -124,7 +124,7 @@ export class RegistrationSetupService {
     }
     const entry = parseEventRegistrationConfigEntry(config[slug]);
     if (!entry) {
-      logger.warning(req, OPERATION, 'Config entry for the event is malformed; native registration is unavailable', { slug });
+      logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Config entry for the event is malformed; native registration is unavailable', { slug });
       return { status: 'unavailable', reason: 'config_invalid' };
     }
     if (!entry.enabled) {
@@ -136,7 +136,7 @@ export class RegistrationSetupService {
     }
     if (!entry.cventEventId) {
       // The warehouse carries no Cvent event id, so every native event's config must name it.
-      logger.warning(req, OPERATION, 'Config entry has no cventEventId; native registration is unavailable', { slug });
+      logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Config entry has no cventEventId; native registration is unavailable', { slug });
       return { status: 'unavailable', reason: 'event_id_unresolved' };
     }
 
@@ -192,11 +192,14 @@ export class RegistrationSetupService {
       const needle = wanted.trim().toLowerCase();
       const type = offerable.find((candidate) => candidate.code.toLowerCase() === needle || candidate.name.toLowerCase() === needle);
       if (!type) {
-        logger.warning(req, OPERATION, 'Configured registration type not found on the Cvent event', { slug, registration_type: wanted });
+        logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Configured registration type not found on the Cvent event', { slug, registration_type: wanted });
         continue;
       }
       if (!type.pathId || !type.openForRegistration) {
-        logger.warning(req, OPERATION, 'Configured registration type has no registration path or is closed; not offered', { slug, registration_type: wanted });
+        logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Configured registration type has no registration path or is closed; not offered', {
+          slug,
+          registration_type: wanted,
+        });
         continue;
       }
       const key = type.id.toLowerCase();
@@ -234,7 +237,10 @@ export class RegistrationSetupService {
       const mappedKey = keyByQuestionId.get(question.id.toLowerCase());
       const rule = mappedKey ? this.templateQuestions.get(mappedKey.toLowerCase()) : undefined;
       if (mappedKey && !rule) {
-        logger.warning(req, OPERATION, 'Question map names a template key that does not exist; using the unmapped default', { slug, template_key: mappedKey });
+        logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Question map names a template key that does not exist; using the unmapped default', {
+          slug,
+          template_key: mappedKey,
+        });
       }
 
       return {

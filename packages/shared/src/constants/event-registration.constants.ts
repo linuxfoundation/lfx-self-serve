@@ -10,6 +10,13 @@ export const EVENT_REGISTRATION_FLAG = 'event-registration';
  */
 export const EVENT_REGISTRATION_CONFIG_FLAG = 'event-registration-config';
 
+/** Logger operation names for the Cvent read client and for registration setup. */
+export const CVENT_READ_OPERATION = 'cvent_read';
+export const REGISTRATION_SETUP_OPERATION = 'get_registration_setup';
+
+/** File name of the LF-wide registration template inside `apps/lfx-one/content/registration`. */
+export const REGISTRATION_TEMPLATE_FILE = 'registration-template.json';
+
 /** How an answer to a question may be reused. `profile` fills from the LFX profile, `event-only` is remembered for this event, `never` is asked every time. */
 export const REGISTRATION_QUESTION_REUSE_MODES = ['profile', 'event-only', 'never'] as const;
 
