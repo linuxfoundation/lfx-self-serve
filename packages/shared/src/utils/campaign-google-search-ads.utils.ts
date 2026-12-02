@@ -9,11 +9,12 @@ import {
   GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS,
   GOOGLE_ADS_MAX_SEARCH_HEADLINES,
   GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS,
+  GOOGLE_CAMPAIGN_CHANNEL_LABELS,
   googleAdsEchoed,
   googleAdsTrimSpace,
   VALID_CAMPAIGN_NEGATIVE_KEYWORD_MATCH_TYPES,
 } from '../constants/campaign.constants';
-import type { CampaignNegativeKeywordInput, CampaignNegativeKeywordMatchType, CampaignSearchAd } from '../interfaces/campaign.interface';
+import type { CampaignNegativeKeywordInput, CampaignNegativeKeywordMatchType, CampaignSearchAd, GoogleCampaignChannel } from '../interfaces/campaign.interface';
 import { parseNegativeKeywordInput } from './campaign.utils';
 
 /**
@@ -227,4 +228,18 @@ function isNegativeKeywordShape(keyword: unknown): boolean {
   if (!keyword || typeof keyword !== 'object') return false;
   const { text, matchType } = keyword as Record<string, unknown>;
   return typeof text === 'string' && typeof matchType === 'string';
+}
+
+/**
+ * The ad types the Implement tab's shared Headlines and Descriptions are the copy of (#6541), as their headings name
+ * them: "Search", "Demand Gen", or "Search and Demand Gen". Search always reads them. Demand Gen reads them only on the
+ * legacy create path; when campaign-service creates (`campaignServiceCreates`), Demand Gen takes its copy from its
+ * own Creative section. `''` when no ticked type reads them, so the heading falls back to the bare field name.
+ */
+export function googleSharedAdCopyLabel(channels: readonly GoogleCampaignChannel[], campaignServiceCreates: boolean): string {
+  const readers: GoogleCampaignChannel[] = campaignServiceCreates ? ['search'] : ['search', 'demand-gen'];
+  return readers
+    .filter((channel) => channels.includes(channel))
+    .map((channel) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel])
+    .join(' and ');
 }

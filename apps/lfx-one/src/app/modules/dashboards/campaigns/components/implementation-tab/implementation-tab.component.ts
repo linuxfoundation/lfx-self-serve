@@ -520,6 +520,7 @@ import {
   googleScheduleAdjustmentStrategiesOn,
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
+  googleSharedAdCopyLabel,
   googleSeededFlight,
   googleStrategyTakesScheduleAdjustments,
   googleSuggestedNegativeKeywordsText,
@@ -3596,6 +3597,12 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
+  /**
+   * The ad types the shared Headlines and Descriptions are the copy of, for their headings (#6541): Search, plus Demand
+   * Gen on the legacy create path. `googleCreativeAvailable` is the campaign-service path. Rule in
+   * `googleSharedAdCopyLabel`.
+   */
+  protected readonly googleSharedAdCopyLabel = computed(() => googleSharedAdCopyLabel(this.selectedGoogleChannels(), this.googleCreativeAvailable()));
   /** A Google result row's type by its slot variant (`default` is Search), so two Google rows read apart. */
   protected readonly googleVariantLabels: Partial<Record<string, string>> = { default: 'Search', ...GOOGLE_CAMPAIGN_CHANNEL_LABELS };
 

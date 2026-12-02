@@ -94,6 +94,20 @@ describe('ImplementationTabComponent google search-copy gate', () => {
    * `selectedPlatforms`, a signal input — dropping Google in the parent makes the copy stop being
    * required without either checkbox emitting, which the `valueChanges` pair this replaced missed.
    */
+  // #6541: the headings name the ad the shared copy is for, Demand Gen included only on the legacy create path.
+  it('names the ad type in the headlines and descriptions headings', () => {
+    seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
+    fixture.detectChanges();
+    const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement).textContent?.trim();
+    expect(heading('implementation-headlines-heading')).toBe('Search and Demand Gen ad headlines');
+
+    fixture.componentRef.setInput('googleCreativeEnabled', true);
+    fixture.detectChanges();
+    expect(heading('implementation-headlines-heading')).toBe('Search ad headlines');
+    expect(heading('implementation-descriptions-heading')).toBe('Search ad descriptions');
+  });
+
   it('revalidates the copy arrays when google leaves the selected platforms', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true });
     c['campaignForm'].controls.headlines.at(0).setValue('');

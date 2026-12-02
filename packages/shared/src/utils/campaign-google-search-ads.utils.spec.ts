@@ -10,6 +10,7 @@ import {
   googleCreateNegativeKeywordsRefusal,
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
+  googleSharedAdCopyLabel,
   googleSuggestedNegativeKeywordsText,
 } from './campaign-google-search-ads.utils';
 
@@ -180,5 +181,22 @@ describe('googleSuggestedNegativeKeywordsText', () => {
     expect(googleSuggestedNegativeKeywordsText(['x'.repeat(80)])).toBe('x'.repeat(80));
     expect(googleSuggestedNegativeKeywordsText(undefined)).toBe('');
     expect(googleSuggestedNegativeKeywordsText('jobs')).toBe('');
+  });
+});
+
+describe('googleSharedAdCopyLabel', () => {
+  it('names Search alone when campaign-service creates, since Demand Gen has its own copy there', () => {
+    expect(googleSharedAdCopyLabel(['search'], true)).toBe('Search');
+    expect(googleSharedAdCopyLabel(['demand-gen', 'search', 'display'], true)).toBe('Search');
+  });
+
+  it('names Demand Gen too on the legacy create path, Search first', () => {
+    expect(googleSharedAdCopyLabel(['demand-gen', 'search'], false)).toBe('Search and Demand Gen');
+    expect(googleSharedAdCopyLabel(['demand-gen'], false)).toBe('Demand Gen');
+  });
+
+  it('is empty when no ticked type reads the shared copy', () => {
+    expect(googleSharedAdCopyLabel(['demand-gen'], true)).toBe('');
+    expect(googleSharedAdCopyLabel([], false)).toBe('');
   });
 });
