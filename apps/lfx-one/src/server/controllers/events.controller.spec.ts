@@ -10,6 +10,8 @@ import { ServiceValidationError } from '../errors';
 const {
   getEffectiveEmail,
   getTravelFundEvents,
+  getOpenTravelFundEvent,
+  submitTravelFundApplication,
   getMyEvents,
   getEvents,
   getVisaRequests,
@@ -22,6 +24,8 @@ const {
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
   getTravelFundEvents: vi.fn(),
+  getOpenTravelFundEvent: vi.fn(),
+  submitTravelFundApplication: vi.fn(),
   getMyEvents: vi.fn(),
   getEvents: vi.fn(),
   getVisaRequests: vi.fn(),
@@ -34,12 +38,19 @@ const {
 }));
 
 // validation.helper imports `@lfx-one/shared/utils`, whose barrel pulls Angular; see validation.helper.spec.ts.
-// The real pagination parsing is what runs here.
-vi.mock('@lfx-one/shared/utils', () => ({}));
+// The real pagination parsing is what runs here; the date parser comes from its Angular-free module.
+vi.mock('@lfx-one/shared/utils', async () => {
+  const { parseIsoDateAsUtcMidnight } = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/date-time.utils')>(
+    '../../../../../packages/shared/src/utils/date-time.utils'
+  );
+  return { parseIsoDateAsUtcMidnight };
+});
 vi.mock('../services/events.service', () => ({
   EventsService: class {
     public getMyEvents = getMyEvents;
     public getTravelFundEvents = getTravelFundEvents;
+    public getOpenTravelFundEvent = getOpenTravelFundEvent;
+    public submitTravelFundApplication = submitTravelFundApplication;
     public getEvents = getEvents;
     public getVisaRequests = getVisaRequests;
     public getTravelFundRequests = getTravelFundRequests;
@@ -143,6 +154,81 @@ describe('EventsController.getTravelFundEvents', () => {
 
     expect(getTravelFundEvents.mock.calls[0][1]).toMatchObject({ eventId: 'evt-1', searchQuery: 'summit', country: 'China' });
     expect(res.json).toHaveBeenCalledWith({ data: [], total: 0 });
+  });
+});
+
+describe('EventsController.submitTravelFundApplication', () => {
+  const controller = new EventsController();
+  const communityEvent = {
+    name: 'Example Meetup',
+    country: 'Example Country',
+    address: '1 Example Street',
+    city: 'Example City',
+    state: 'Example State',
+    zip: '00000',
+    startDate: '2027-03-01',
+    endDate: '2027-03-02',
+  };
+
+  function buildSubmitReq(body: Record<string, unknown>): Request {
+    return {
+      params: {},
+      query: {},
+      path: '/test',
+      body: { eventId: 'platform-1', aboutMe: {}, termsAccepted: true, expenses: {}, ...body },
+    } as unknown as Request;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    submitTravelFundApplication.mockResolvedValue({ success: true, message: 'ok' });
+  });
+
+  it('rejects an event that is not open for travel funding', async () => {
+    getOpenTravelFundEvent.mockResolvedValue(null);
+    const next = vi.fn();
+
+    await controller.submitTravelFundApplication(buildSubmitReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+    expect(submitTravelFundApplication).not.toHaveBeenCalled();
+  });
+
+  it('submits with the resolved Salesforce event', async () => {
+    const resolved = { salesforceEventId: 'sf-1', isCommunityEvent: false };
+    getOpenTravelFundEvent.mockResolvedValue(resolved);
+    const next = vi.fn();
+
+    await controller.submitTravelFundApplication(buildSubmitReq({}), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getOpenTravelFundEvent.mock.calls[0][1]).toBe('platform-1');
+    expect(submitTravelFundApplication.mock.calls[0][2]).toEqual(resolved);
+  });
+
+  it.each([
+    ['missing details', undefined],
+    ['a blank field', { ...communityEvent, city: ' ' }],
+    ['an impossible date', { ...communityEvent, startDate: '2027-02-31' }],
+    ['an end before the start', { ...communityEvent, endDate: '2027-02-28' }],
+  ])('rejects a community event application with %s', async (_label, community) => {
+    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
+    const next = vi.fn();
+
+    await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent: community }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+    expect(submitTravelFundApplication).not.toHaveBeenCalled();
+  });
+
+  it('accepts a complete community event application', async () => {
+    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
+    const next = vi.fn();
+
+    await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent }), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(submitTravelFundApplication).toHaveBeenCalledTimes(1);
   });
 });
 

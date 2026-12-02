@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
 import { ButtonComponent } from '@components/button/button.component';
-import { MyEvent, TravelFundAboutMe, TravelFundApplication, TravelFundExpenses, TravelFundStep } from '@lfx-one/shared/interfaces';
+import { MyEvent, TravelFundAboutMe, TravelFundApplication, TravelFundCommunityEvent, TravelFundExpenses, TravelFundStep } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { finalize } from 'rxjs';
@@ -15,6 +15,7 @@ import { EventSelectionComponent } from '../event-selection/event-selection.comp
 import { StepIndicatorComponent } from '../step-indicator/step-indicator.component';
 import { TravelFundTermsComponent } from '../travel-fund-terms/travel-fund-terms.component';
 import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
+import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import { TRAVEL_FUND_STEP_ORDER } from '@lfx-one/shared/constants/events.constants';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
@@ -28,6 +29,7 @@ import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.u
     StepIndicatorComponent,
     TravelFundTermsComponent,
     AboutMeFormComponent,
+    CommunityEventFormComponent,
     TravelExpensesFormComponent,
   ],
   templateUrl: './travel-fund-application-dialog.component.html',
@@ -48,6 +50,10 @@ export class TravelFundApplicationDialogComponent {
   protected aboutMeFormValid = signal(false);
   protected expensesFormValid = signal(true);
   protected aboutMeData = signal<TravelFundAboutMe | null>(null);
+  /** The community event needs the applicant's own event details, collected above About Me (as in openprofile). */
+  protected readonly isCommunityEvent = computed(() => !!this.selectedEvent()?.isCommunityEvent);
+  protected communityEventFormValid = signal(false);
+  protected communityEventData = signal<TravelFundCommunityEvent | null>(null);
   protected expensesData = signal<TravelFundExpenses | null>(null);
   protected submitting = signal(false);
   protected submitted = signal(false);
@@ -57,7 +63,7 @@ export class TravelFundApplicationDialogComponent {
 
   protected readonly isNextDisabled = computed(() => {
     if (this.step() === 'select-event') return !this.selectedEvent();
-    if (this.step() === 'about-me') return !this.aboutMeFormValid();
+    if (this.step() === 'about-me') return !this.aboutMeFormValid() || (this.isCommunityEvent() && !this.communityEventFormValid());
     return false;
   });
 
@@ -102,13 +108,17 @@ export class TravelFundApplicationDialogComponent {
     const aboutMe = this.aboutMeData();
     const userId = this.userService.apiGatewayUserId();
 
-    if (!event || !aboutMe || !userId) return;
+    const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
+
+    if (!event || !aboutMe || !userId || (this.isCommunityEvent() && !communityEvent)) return;
 
     this.submitting.set(true);
 
+    const eventName = communityEvent?.name || event.name;
     const payload: TravelFundApplication = {
       eventId: event.id,
-      eventName: event.name,
+      eventName,
+      ...(communityEvent ? { communityEvent } : {}),
       termsAccepted: this.termsAccepted(),
       userId,
       aboutMe,
@@ -129,7 +139,7 @@ export class TravelFundApplicationDialogComponent {
       .subscribe({
         next: (response) => {
           if (response.success) {
-            this.submittedEventName.set(event.name);
+            this.submittedEventName.set(eventName);
             this.submitted.set(true);
           } else {
             this.messageService.add({

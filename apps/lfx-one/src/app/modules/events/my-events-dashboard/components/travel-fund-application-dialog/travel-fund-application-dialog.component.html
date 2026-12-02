@@ -28,6 +28,12 @@
       } @else if (step() === 'terms') {
         <lfx-travel-fund-terms />
       } @else if (step() === 'about-me') {
+        @if (isCommunityEvent()) {
+          <lfx-community-event-form
+            class="mb-6 block"
+            (formValidityChange)="communityEventFormValid.set($event)"
+            (formChange)="communityEventData.set($event)" />
+        }
         <lfx-about-me-form (formValidityChange)="aboutMeFormValid.set($event)" (formChange)="aboutMeData.set($event)" />
       } @else if (step() === 'expenses') {
         <lfx-travel-expenses-form (formValidityChange)="expensesFormValid.set($event)" (formChange)="expensesData.set($event)" />

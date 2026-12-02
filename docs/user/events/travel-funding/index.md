@@ -20,7 +20,7 @@ The Travel Fund helps open-source developers and community members attend Linux 
 4. Select **New Funding Application**.
 5. **Choose an Event** — select the event you want to attend, then continue. The list shows events that offer travel funding and are still accepting applications. You do not need to be registered for the event. A standing community option, for events outside the Linux Foundation calendar, appears last with no dates and stays in the list whatever time filter you pick.
 6. Review the **Terms and Conditions** and continue to accept them.
-7. Complete the **About Me** step with your applicant details.
+7. Complete the **About Me** step with your applicant details. If you chose the community option, this step first asks for that event's name, location, and start and end dates. The event must start after today.
 8. Complete the **Expenses** step with your estimated costs.
 9. Submit your application.
 

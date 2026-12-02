@@ -18,7 +18,7 @@ const snowflakeMocks = vi.hoisted(() => ({
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('@lfx-one/shared/constants', async () => {
   // Use the real travel fund and request tables so the SQL assertions can't drift from the source of truth.
-  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENT_ID_SQL, TRAVEL_FUND_EVENTS_TABLE } = await vi.importActual<
+  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE } = await vi.importActual<
     typeof import('../../../../../packages/shared/src/constants/events.constants')
   >('../../../../../packages/shared/src/constants/events.constants');
 
@@ -29,7 +29,6 @@ vi.mock('@lfx-one/shared/constants', async () => {
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
-    TRAVEL_FUND_EVENT_ID_SQL,
     TRAVEL_FUND_EVENTS_TABLE,
     VALID_EVENT_SORT_FIELDS: new Set(['EVENT_NAME', 'PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_CITY']),
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
@@ -454,11 +453,21 @@ describe('EventsService.getTravelFundEvents', () => {
     expect(sql).not.toContain('IS_TRAVEL_FUND_ACCEPTED');
   });
 
-  it('returns the platform event ID when matched, else the Salesforce event ID', async () => {
+  it('uses the Salesforce event ID, which the user-service validates, and carries the platform ID', async () => {
     const [sql] = await callFor();
 
-    expect(sql).toContain('COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS EVENT_ID');
+    expect(sql).toContain('SALESFORCE_EVENT_ID AS EVENT_ID');
+    expect(sql).toContain('PLATFORM_EVENT_ID,');
     expect(sql).toContain('NULL AS EVENT_SOURCE');
+  });
+
+  it('maps the platform event ID for deep-link matching', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'sf-1', PLATFORM_EVENT_ID: 'platform-1' })] });
+
+    const result = await service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });
+    expect(result.data[0]).not.toHaveProperty('isCommunityEvent');
   });
 
   it('lists the community event after all dated events', async () => {
@@ -477,14 +486,13 @@ describe('EventsService.getTravelFundEvents', () => {
 
   it('maps the undated community event with no date', async () => {
     snowflakeMocks.execute.mockResolvedValue({
-      rows: [
-        buildRow({ EVENT_ID: 'sf-community', SALESFORCE_EVENT_ID: 'sf-community', IS_COMMUNITY_EVENT: true, EVENT_START_DATE: null, EVENT_END_DATE: null }),
-      ],
+      rows: [buildRow({ EVENT_ID: 'sf-community', PLATFORM_EVENT_ID: null, IS_COMMUNITY_EVENT: true, EVENT_START_DATE: null, EVENT_END_DATE: null })],
     });
 
     const result = await service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never);
 
-    expect(result.data[0]).toMatchObject({ id: 'sf-community', salesforceEventId: 'sf-community', startDate: null, date: '' });
+    expect(result.data[0]).toMatchObject({ id: 'sf-community', isCommunityEvent: true, startDate: null, date: '' });
+    expect(result.data[0]).not.toHaveProperty('platformEventId');
   });
 
   it('maps rows to events with the travel fund deadline and no registration', async () => {
@@ -692,7 +700,7 @@ describe('EventsService.isEligibleForEventRequest', () => {
   });
 
   it('checks the event, not the user, for travel funding and requires an open deadline', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ ELIGIBLE: 1 }] });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'evt-1', IS_COMMUNITY_EVENT: false }] });
 
     await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'travel-fund')).resolves.toBe(true);
 
@@ -709,6 +717,23 @@ describe('EventsService.isEligibleForEventRequest', () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
     await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'visa')).resolves.toBe(false);
+  });
+
+  it('resolves a platform or Salesforce event ID to the open Salesforce event', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-1', IS_COMMUNITY_EVENT: true }] });
+
+    await expect(service.getOpenTravelFundEvent({} as never, 'platform-1')).resolves.toEqual({ salesforceEventId: 'sf-1', isCommunityEvent: true });
+
+    const [sql, binds] = lastCall();
+    expect(sql).toContain('SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT');
+    expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(binds).toEqual(['platform-1', 'platform-1']);
+  });
+
+  it('returns null when no open travel fund event matches', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await expect(service.getOpenTravelFundEvent({} as never, 'evt-1')).resolves.toBeNull();
   });
 
   it('propagates Snowflake errors instead of reporting ineligible', async () => {
@@ -839,5 +864,92 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
     expect(body['birthDate']).toBe('1990-05-09T23:00:00.000Z');
     expect(body).not.toHaveProperty('passportExpiryDate');
     expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'submit_visa_request_application', expect.any(String), { field: 'birthDate' });
+  });
+});
+
+describe('EventsService.submitTravelFundApplication', () => {
+  let service: InstanceType<typeof EventsService>;
+  const fetchMock = vi.fn();
+  const communityEvent = {
+    name: 'Example Meetup',
+    country: 'Example Country',
+    address: '1 Example Street',
+    city: 'Example City',
+    state: 'Example State',
+    zip: '00000',
+    startDate: '2027-03-01',
+    endDate: '2027-03-02',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('API_GW_AUDIENCE', 'https://api-gw.example/');
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+    service = new EventsService();
+    (service as unknown as { userService: unknown }).userService = {
+      getApiGatewayProfile: vi.fn().mockResolvedValue({ ID: SALESFORCE_ID }),
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function submit(travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean }, extra: Record<string, unknown> = {}) {
+    await service
+      .submitTravelFundApplication(
+        { apiGatewayToken: 'token' } as never,
+        {
+          eventId: 'platform-1',
+          eventName: 'Example Community Summit',
+          termsAccepted: true,
+          userId: '',
+          aboutMe: {
+            firstName: 'Ada',
+            lastName: 'Example',
+            email: USER_EMAIL,
+            citizenshipCountry: 'Example Country',
+            organizationID: 'org-1',
+            travelFromCountry: 'Example Country',
+            accommodationNumberOfNights: 2,
+            openSourceInvolvement: 'Maintainer of an example project',
+          },
+          expenses: { estimatedTotal: 100 },
+          ...extra,
+        } as never,
+        travelFundEvent
+      )
+      .catch(() => undefined);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    return JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
+  }
+
+  it('submits the resolved Salesforce event ID, not the client ID', async () => {
+    const body = await submit({ salesforceEventId: 'sf-1', isCommunityEvent: false }, { communityEvent });
+
+    expect(body['eventID']).toBe('sf-1');
+    expect(body).not.toHaveProperty('isCommunityEvent');
+    expect(body).not.toHaveProperty('communityEventName');
+  });
+
+  it('sends the community event fields as openprofile does', async () => {
+    const body = await submit({ salesforceEventId: 'sf-community', isCommunityEvent: true }, { communityEvent });
+
+    expect(body).toMatchObject({
+      eventID: 'sf-community',
+      isCommunityEvent: true,
+      communityEventName: 'Example Meetup',
+      communityEventLocationName: '',
+      communityEventLocationAddress: '1 Example Street',
+      communityEventLocationCity: 'Example City',
+      communityEventLocationState: 'Example State',
+      communityEventLocationZip: '00000',
+      communityEventLocationCountry: 'Example Country',
+      communityEventStartDate: '2027-03-01T00:00:00Z',
+      communityEventEndDate: '2027-03-02T00:00:00Z',
+      communityEventJustificationForFunding: 'Maintainer of an example project',
+    });
   });
 });

@@ -50,8 +50,10 @@ export interface MyEvent {
   isRegistered: boolean;
   /** ISO 8601 absolute timestamp (with offset) for the cutoff after which travel fund applications are no longer accepted; null when not set */
   travelFundEnd: string | null;
-  /** Salesforce event ID, set on travel fund picker events only; lets a deep link match by either ID */
-  salesforceEventId?: string;
+  /** Travel fund picker only: the matched platform event ID, so a deep link can use either ID (`id` is the Salesforce event ID) */
+  platformEventId?: string;
+  /** Travel fund picker only: the standing community event, which needs the applicant's own event details */
+  isCommunityEvent?: boolean;
 }
 
 /**
@@ -60,8 +62,8 @@ export interface MyEvent {
  */
 export interface MyEventRow {
   EVENT_ID: string;
-  /** Travel fund picker read only */
-  SALESFORCE_EVENT_ID?: string | null;
+  /** Travel fund picker read only; EVENT_ID is the Salesforce event ID there */
+  PLATFORM_EVENT_ID?: string | null;
   /** Travel fund picker read only: the undated, always-open community event */
   IS_COMMUNITY_EVENT?: boolean;
   EVENT_NAME: string;
@@ -639,14 +641,34 @@ export interface TravelFundExpenses {
   estimatedTotal: number;
 }
 
+/** The event outside the LF calendar a community travel fund application is for. Dates are YYYY-MM-DD. */
+export interface TravelFundCommunityEvent {
+  name: string;
+  country: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface TravelFundApplication {
   eventId: string;
   eventName: string;
+  /** Required when the selected event is the community event */
+  communityEvent?: TravelFundCommunityEvent;
   termsAccepted: boolean;
   /** Salesforce user record ID — client-provided in the request shape; the server should ignore it and derive/validate the effective user from the session */
   userId: string;
   aboutMe: TravelFundAboutMe;
   expenses: TravelFundExpenses;
+}
+
+/** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */
+export interface OpenTravelFundEvent {
+  salesforceEventId: string;
+  isCommunityEvent: boolean;
 }
 
 export interface TravelFundApplicationResponse {
