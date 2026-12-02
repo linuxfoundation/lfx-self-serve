@@ -183,6 +183,7 @@ Search campaigns can watch how existing Google Ads audiences perform, such as yo
 The lists apply to the whole campaign, including any ad group added later, for example from **Optimize**. They only observe: Google reports on them without narrowing who sees the ads.
 
 - **Pick a user list** lists the account's user lists. Type part of a name to narrow the list, then choose one to add it. Each entry shows the list's type, such as **Customer list** or **Website visitors**, and says when Google reports that it is not eligible for Search.
+- When the account holds more than one kind of list, a **List type** filter above the picker narrows it to **Customer lists (CRM, HubSpot)**, **Website and app visitors**, **Combined lists** or **Other**. It starts on **All types**, only changes what the picker shows, and keeps the lists you have already added.
 - A list you have added is not offered again. You can still type a list's full name, such as `customers/<id>/userLists/<id>`, into the box below the picker, for a list the picker does not show.
 - If the list cannot be shown, a note in the section says why: it is not available here, or it could not be read for this project's Google Ads account. Type the list names instead.
 - If the account has more user lists than the picker shows, a note says so. Type the name of any list that is not listed.
