@@ -228,6 +228,29 @@ export function googleDisplayDemographicsCarried(raw: unknown): boolean {
   return DISPLAY_TARGETING_LISTS.some(({ key }) => Array.isArray(obj[key]) && (obj[key] as unknown[]).length > 0);
 }
 
+/**
+ * Whether the Implement tab's collapsed "More demographics" or ad schedule section is open (#6545): while it holds a
+ * value (a restored draft), so nothing the create would send is hidden, or while the operator has it open
+ * (`expanded`), so emptying it does not shut it on them. The reviewer advised against both sections for most event
+ * campaigns, so they start collapsed rather than being removed.
+ */
+export function googleOptionalSectionOpen(holdsValue: boolean, expanded: boolean): boolean {
+  return holdsValue || expanded;
+}
+
+/**
+ * Whether the "More demographics" panel holds any choice (#6545): an observed dimension, an income or parental-status
+ * exclusion, or Display targeting ({@link googleDisplayDemographicsCarried}).
+ */
+export function googleMoreDemographicsSet(lists: {
+  observed: readonly string[];
+  incomes: readonly string[];
+  parental: readonly string[];
+  display: unknown;
+}): boolean {
+  return lists.observed.length > 0 || lists.incomes.length > 0 || lists.parental.length > 0 || googleDisplayDemographicsCarried(lists.display);
+}
+
 /** The spellings the tab's demographic checkboxes offer and write, per list, keyed as {@link DISPLAY_TARGETING_SPECS}. */
 const OFFERED_DEMOGRAPHIC_SPELLINGS: Record<(typeof GOOGLE_DISPLAY_DEMOGRAPHIC_KEYS)[number], readonly string[]> = {
   ageRanges: GOOGLE_ADS_AGE_RANGES,

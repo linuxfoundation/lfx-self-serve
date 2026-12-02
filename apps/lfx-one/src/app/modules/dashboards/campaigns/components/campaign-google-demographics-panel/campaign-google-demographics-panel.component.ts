@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, model, Signal } from '@angular/core';
+import { Component, computed, input, model, signal, Signal } from '@angular/core';
 import {
   GOOGLE_ADS_INCOME_RANGE_LABELS,
   GOOGLE_ADS_INCOME_RANGES,
@@ -17,6 +17,7 @@ import type {
   GoogleDisplayDemographics,
   GoogleExclusionOptionView,
 } from '@lfx-one/shared/interfaces';
+import { googleMoreDemographicsSet, googleOptionalSectionOpen } from '@lfx-one/shared/utils';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 
 import { CampaignGoogleDemographicTargetingComponent } from '../campaign-google-demographic-targeting/campaign-google-demographic-targeting.component';
@@ -58,9 +59,32 @@ export class CampaignGoogleDemographicsPanelComponent {
   protected readonly anyShown: Signal<boolean> = computed(
     () => this.showIncomeExclusions() || this.showParentalExclusions() || this.showObserved() || this.showTargeting()
   );
+  /**
+   * Whether the panel's choices are shown (#6545, Google Ads review I9): collapsed by default, since the reviewer would
+   * "never recommend targeting with any of these things" on an event campaign, and open while a choice is set or the
+   * operator has it open. Rule in `googleOptionalSectionOpen`; the `<details>` toggle keeps `expanded` in step.
+   */
+  protected readonly optionsOpen: Signal<boolean> = computed(() =>
+    googleOptionalSectionOpen(
+      googleMoreDemographicsSet({
+        observed: this.observedDemographics(),
+        incomes: this.excludedIncomeRanges(),
+        parental: this.excludedParentalStatuses(),
+        display: this.displayDemographics(),
+      }),
+      this.expanded()
+    )
+  );
   protected readonly describedBy: Signal<string> = computed(() =>
     this.error() === null ? 'google-ad-group-demographics-hint' : 'google-ad-group-demographics-hint google-ad-group-demographics-error'
   );
+
+  private readonly expanded = signal(false);
+
+  /** Keep the open state as the browser reports it, whether the operator or the binding opened the section. */
+  protected onOptionsToggle(event: Event): void {
+    this.expanded.set((event.target as HTMLDetailsElement).open);
+  }
 
   protected onIncome(value: string, checked: boolean): void {
     this.excludedIncomeRanges.update((list) => this.toggled(list, value as GoogleAdsIncomeRange, checked));
