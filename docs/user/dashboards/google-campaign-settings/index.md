@@ -37,6 +37,8 @@ tags:
     audience signals,
     implement,
     registration url,
+    hubspot,
+    utm,
   ]
 last_updated: 2026-12-02
 intercom_collection: Dashboards
@@ -251,7 +253,7 @@ Typing an address into **Registration URL** on the **Implement** tab does not ch
 
 ## HubSpot UTM token
 
-Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. The **Plan** tab looks the token up in HubSpot from the event name. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered.
+Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered.
 
 ## Copy, dates and budget filled in from the brief
 

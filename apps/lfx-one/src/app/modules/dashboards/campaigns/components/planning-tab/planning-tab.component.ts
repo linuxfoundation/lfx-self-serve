@@ -1511,6 +1511,8 @@ export class PlanningTabComponent implements OnInit {
     this.copyBuffer.set('');
     this.structuredCopy.set(null);
     this.hsUtm.set(null);
+    this.hsManualToken.set('');
+    this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);

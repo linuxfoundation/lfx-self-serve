@@ -542,7 +542,9 @@
               <!--
                 The lookup can miss a campaign that exists (#6552), and an inconclusive search
                 withholds Create, so the operator can type the token HubSpot shows for it. Offered
-                once a lookup has finished and nothing is chosen.
+                whenever the section shows with no token chosen and nothing in flight: after a
+                miss, a tokenless match, an unconfirmed create, or a failed lookup or create, since
+                a typed token is a way out of each.
               -->
               @if (!hsUtm() && !hsSearching() && !hsCreating()) {
                 <div class="flex flex-col gap-1" data-testid="planning-hubspot-manual">
