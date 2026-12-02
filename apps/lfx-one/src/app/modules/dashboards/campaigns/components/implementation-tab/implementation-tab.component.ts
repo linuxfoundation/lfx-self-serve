@@ -3600,9 +3600,13 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * The ad types the shared Headlines and Descriptions are the copy of, for their headings (#6541): Search, plus Demand
    * Gen on the legacy create path. `googleCreativeAvailable` is the campaign-service path. Rule in
-   * `googleSharedAdCopyLabel`.
+   * `googleSharedAdCopyLabel`. Reads `campaignFormRevision` because `selectedGoogleChannels` reads the form, which is
+   * not a signal, so a ticked or unticked type re-labels the headings.
    */
-  protected readonly googleSharedAdCopyLabel = computed(() => googleSharedAdCopyLabel(this.selectedGoogleChannels(), this.googleCreativeAvailable()));
+  protected readonly googleSharedAdCopyLabel = computed(() => {
+    void this.campaignFormRevision();
+    return googleSharedAdCopyLabel(this.selectedGoogleChannels(), this.googleCreativeAvailable());
+  });
   /** A Google result row's type by its slot variant (`default` is Search), so two Google rows read apart. */
   protected readonly googleVariantLabels: Partial<Record<string, string>> = { default: 'Search', ...GOOGLE_CAMPAIGN_CHANNEL_LABELS };
 
