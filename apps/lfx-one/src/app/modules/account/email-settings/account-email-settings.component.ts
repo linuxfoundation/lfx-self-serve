@@ -18,6 +18,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { take } from 'rxjs';
 
+import { AccountMenuDirective, AccountMenuItemDirective } from '../account-menu.directive';
 import { AccountSettingsComponent } from '../../settings/account-settings/account-settings.component';
 import { AccountAddEmailDialogComponent } from './add-email-dialog/account-add-email-dialog.component';
 import { AccountDeleteEmailDialogComponent } from './delete-email-dialog/account-delete-email-dialog.component';
@@ -37,6 +38,8 @@ import { AccountDeleteEmailDialogComponent } from './delete-email-dialog/account
     UiButtonComponent,
     UiMenuComponent,
     UiMenuItemComponent,
+    AccountMenuDirective,
+    AccountMenuItemDirective,
     UiNoteComponent,
     UiSkeletonComponent,
   ],
