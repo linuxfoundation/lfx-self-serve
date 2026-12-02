@@ -58,6 +58,8 @@ When you create a Google Ads campaign from the **Campaigns** page in the Foundat
 
 ## Ad schedule
 
+Most event campaigns leave the ad schedule blank and serve all day, so its windows sit behind **Set times (optional; most campaigns leave this blank and serve all day)**. Select it to add windows. It opens by itself when the campaign already has a window, for example from a saved draft.
+
 Add a window for each day and time range the campaign should run. Each window has a day, a **From** time, a **To** time and an optional **Bid adjustment (%)**.
 
 - Times are in quarter hours, in the Google Ads account's time zone. **From** runs from 00:00 to 23:45 and **To** from 01:00 to 24:00. Choose **24:00** as the **To** time to run until midnight.
@@ -102,7 +104,7 @@ The campaign does not serve in the places listed here.
 
 ## More demographics
 
-The **More demographics** section applies to every ad group in the campaign. With nothing ticked, the campaign serves to everyone. **Unknown** is the people Google could not classify.
+The **More demographics** section applies to every ad group in the campaign. Targeting or excluding these narrows a campaign's reach and is rarely recommended for event campaigns, so its options sit behind **Show options**. They open by themselves when something is already ticked, for example from a saved draft. With nothing ticked, the campaign serves to everyone. **Unknown** is the people Google could not classify.
 
 - **Observe** (Search only): tick **Age**, **Gender** or **Household income** to see how each group performs and adjust bids for it in Google Ads, without narrowing who sees the ads. You cannot observe a dimension whose every value you excluded.
 - **Target only** (Display only): tick values under **Age**, **Gender**, **Household income** or **Parental status** to show the ads only to those people. A group with nothing ticked reaches all of it. A value cannot be both targeted and excluded.
