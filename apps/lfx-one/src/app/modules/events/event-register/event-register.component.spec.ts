@@ -83,7 +83,7 @@ describe('EventRegisterComponent', () => {
     const { fixture, http } = create();
     http
       .expectOne('/api/events/test-one-page-form-2027/register/setup')
-      .flush({ message: 'Registration for this event is not available here.' }, { status: 404, statusText: 'Not Found' });
+      .flush({ error: 'Registration for this event is not available here.', code: 'NOT_NATIVE', path: '/x' }, { status: 404, statusText: 'Not Found' });
     await fixture.whenStable();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="event-register-unavailable"]')?.textContent).toContain('not available here');

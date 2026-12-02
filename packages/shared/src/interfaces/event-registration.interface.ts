@@ -201,8 +201,10 @@ export interface RegistrationAnswerInput {
   text?: string;
 }
 
-/** POST /api/events/:slug/register body. Email and identity come from the session, never from here. */
+/** POST /api/events/:slug/register body. The email comes from the session, never from here; optional name edits override the session's names. */
 export interface RegistrationSubmitRequest {
+  firstName?: string;
+  lastName?: string;
   answers: RegistrationAnswerInput[];
   tracking?: RegistrationTracking;
 }

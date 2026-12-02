@@ -77,7 +77,7 @@ describe('CventService writes', () => {
 
   it('authenticates writes with the write pair, not the read pair', async () => {
     route(() => json({ data: [] }));
-    await makeService().findAttendeeByReferenceId(undefined, EVENT_ID, 'utm_source=x', CONTACT_ID);
+    await makeService().findAttendeeForContact(undefined, EVENT_ID, CONTACT_ID);
     expect(tokenAuthHeaders).toEqual([`Basic ${Buffer.from('write-id:' + WRITE_SECRET).toString('base64')}`]);
   });
 
@@ -149,14 +149,36 @@ describe('CventService writes', () => {
 
   it('idempotent lookup matches the contact id case-insensitively', async () => {
     route(() => json({ data: [{ id: ATTENDEE_ID, confirmationNumber: 'ABC123', contact: { id: CONTACT_ID.toLowerCase() }, referenceId: 'utm_source=x' }] }));
-    const result = await makeService().findAttendeeByReferenceId(undefined, EVENT_ID, 'utm_source=x', CONTACT_ID);
+    const result = await makeService().findAttendeeForContact(undefined, EVENT_ID, CONTACT_ID);
     expect(result).toMatchObject({ status: 'ok', data: { id: ATTENDEE_ID, confirmationNumber: 'ABC123' } });
   });
 
-  it('idempotent lookup ignores another contact with the same referenceId', async () => {
+  it('idempotent lookup ignores another contact on the event', async () => {
     route(() => json({ data: [{ id: ATTENDEE_ID, contact: { id: 'someone-else' }, referenceId: 'utm_source=x' }] }));
-    const result = await makeService().findAttendeeByReferenceId(undefined, EVENT_ID, 'utm_source=x', CONTACT_ID);
+    const result = await makeService().findAttendeeForContact(undefined, EVENT_ID, CONTACT_ID);
     expect(result).toEqual({ status: 'ok', data: null });
+  });
+
+  it('idempotent lookup finds the contact on a later page and whatever the referenceId', async () => {
+    let page = 0;
+    route(() =>
+      page++ === 0
+        ? json({ data: [{ id: 'x1', contact: { id: 'someone-else' } }], paging: { nextToken: 'next' } })
+        : json({ data: [{ id: ATTENDEE_ID, contact: { id: CONTACT_ID }, referenceId: 'utm_source=other-campaign' }] })
+    );
+    const result = await makeService().findAttendeeForContact(undefined, EVENT_ID, CONTACT_ID);
+    expect(result).toMatchObject({ status: 'ok', data: { id: ATTENDEE_ID } });
+    expect(apiCalls()).toHaveLength(2);
+  });
+
+  it('looks the contact up again when a 2xx create carries no readable id', async () => {
+    let lookups = 0;
+    route((_url, init) => {
+      if (init.method === 'POST') return json({}, 201);
+      return lookups++ === 0 ? json({ data: [] }) : json({ data: [{ id: CONTACT_ID, email: 'new@example.com' }] });
+    });
+    const result = await makeService().findOrCreateContact(undefined, { email: 'new@example.com', firstName: 'A', lastName: 'B' });
+    expect(result).toEqual({ status: 'ok', data: CONTACT_ID });
   });
 
   it('reads the confirmation number from GET /attendees/{id}', async () => {

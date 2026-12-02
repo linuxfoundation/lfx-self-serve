@@ -3,6 +3,8 @@
 
 import {
   CVENT_REFERENCE_ID_MAX_LENGTH,
+  REGISTRATION_MAX_NAME_LENGTH,
+  REGISTRATION_MAX_TEXT_ANSWER_LENGTH,
   REGISTRATION_TICKET_CODE,
   REGISTRATION_TRACKING_KEYS,
   REGISTRATION_TRACKING_UTM_PREFIX,
@@ -25,8 +27,6 @@ import { logger } from './logger.service';
 import { pickFee, RegistrationSetupService } from './registration-setup.service';
 
 const OPERATION = 'event_registration';
-const MAX_TEXT_ANSWER_LENGTH = 2000;
-const MAX_NAME_LENGTH = 100;
 
 /** Client-visible registration failure. `code` is stable for the page; `clientMessage` is the copy it may show. */
 export class EventRegistrationError extends BaseApiError {
@@ -92,8 +92,8 @@ export class EventRegistrationService {
     await this.assertStillFree(req, setup, ticket);
 
     const answers = validateAnswers(setup.questions, input.answers ?? []);
-    const firstName = who.firstName.trim().slice(0, MAX_NAME_LENGTH);
-    const lastName = who.lastName.trim().slice(0, MAX_NAME_LENGTH);
+    const firstName = who.firstName.trim().slice(0, REGISTRATION_MAX_NAME_LENGTH);
+    const lastName = who.lastName.trim().slice(0, REGISTRATION_MAX_NAME_LENGTH);
     if (!firstName || !lastName) {
       throw new EventRegistrationError(400, 'VALIDATION_ERROR', 'First and last name are required.');
     }
@@ -102,13 +102,14 @@ export class EventRegistrationService {
 
     const contact = await this.cvent.findOrCreateContact(req, { email: who.email, firstName, lastName });
     if (contact.status === 'unavailable') {
-      throw finishing(req, 'contact', contact.reason);
+      throw couldNotRegister(req, 'contact', contact.reason);
     }
 
-    // Idempotency (#6533): a previous attempt for this contact and referenceId is returned, never duplicated.
-    const existing = await this.cvent.findAttendeeByReferenceId(req, setup.cventEventId, referenceId, contact.data);
+    // Idempotency (#6533): an attendee already registered for this event and contact is returned, never duplicated. referenceId
+    // is attribution only (it changes with the campaign link), so it is not part of the lookup.
+    const existing = await this.cvent.findAttendeeForContact(req, setup.cventEventId, contact.data);
     if (existing.status === 'unavailable') {
-      throw finishing(req, 'lookup', existing.reason);
+      throw couldNotRegister(req, 'lookup', existing.reason);
     }
 
     let attendeeId = existing.data?.id;
@@ -126,7 +127,7 @@ export class EventRegistrationService {
       });
       if (created.status === 'unavailable') {
         // The POST may have landed before it failed: one more look by referenceId before reporting failure.
-        const again = await this.cvent.findAttendeeByReferenceId(req, setup.cventEventId, referenceId, contact.data);
+        const again = await this.cvent.findAttendeeForContact(req, setup.cventEventId, contact.data);
         if (again.status === 'ok' && again.data) {
           attendeeId = again.data.id;
           confirmationNumber = again.data.confirmationNumber;
@@ -170,7 +171,7 @@ export class EventRegistrationService {
   private async assertStillFree(req: Request, setup: RegistrationSetup, ticket: RegistrationTicket): Promise<void> {
     const fees = await this.cvent.getFeeItems(req, setup.cventEventId, { refresh: true });
     if (fees.status === 'unavailable') {
-      throw finishing(req, 'fee_check', fees.reason);
+      throw couldNotRegister(req, 'fee_check', fees.reason);
     }
     const fee = ticket.admissionItemId ? pickFee(fees.data, ticket.admissionItemId) : null;
     if (!fee || fee.amount !== 0) {
@@ -183,6 +184,13 @@ function feeChanged(): EventRegistrationError {
   return new EventRegistrationError(409, 'FEE_NOT_FREE', 'Please finish on the event site.');
 }
 
+/** Failure before anything was written: nothing is in progress, so the copy says to try again. */
+function couldNotRegister(req: Request, step: string, reason: string): EventRegistrationError {
+  logger.warning(req, OPERATION, 'Cvent step failed before any write; registration not completed', { step, reason });
+  return new EventRegistrationError(502, 'CVENT_FAILURE', "We couldn't complete your registration. Please try again in a moment.");
+}
+
+/** Failure after the attendee POST may have landed: the registration may exist, so the copy says it is being finished. */
 function finishing(req: Request, step: string, reason: string): EventRegistrationError {
   logger.warning(req, OPERATION, 'Cvent step failed; registration not completed', { step, reason });
   return new EventRegistrationError(502, 'CVENT_FAILURE', "We're finishing your registration. Please try again in a moment.");
@@ -203,7 +211,7 @@ export function validateAnswers(questions: RegistrationQuestion[], inputs: Regis
     }
     const text = typeof input.text === 'string' ? input.text.trim() : '';
     const choiceIds = Array.isArray(input.choiceIds) ? input.choiceIds.filter((id): id is string => typeof id === 'string') : [];
-    if (text.length > MAX_TEXT_ANSWER_LENGTH) {
+    if (text.length > REGISTRATION_MAX_TEXT_ANSWER_LENGTH) {
       throw new EventRegistrationError(400, 'VALIDATION_ERROR', 'An answer is too long.');
     }
     if (choiceIds.length > 0) {

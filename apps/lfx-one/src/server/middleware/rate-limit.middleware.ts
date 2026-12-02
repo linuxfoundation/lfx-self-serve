@@ -14,6 +14,8 @@ import {
   NEWSLETTER_INVITE_RATE_LIMIT_WINDOW_MS,
   NEWSLETTER_TEST_SEND_RATE_LIMIT_MAX,
   NEWSLETTER_TEST_SEND_RATE_LIMIT_WINDOW_MS,
+  REGISTRATION_SUBMIT_RATE_LIMIT_MAX,
+  REGISTRATION_SUBMIT_RATE_LIMIT_WINDOW_MS,
   SELF_RESEND_INVITE_RATE_LIMIT_MAX,
   SELF_RESEND_INVITE_RATE_LIMIT_WINDOW_MS,
   VOTE_LINK_RATE_LIMIT_MAX,
@@ -211,6 +213,16 @@ export const newsletterTestSendRateLimiter = rateLimit({
  * Per-pod MemoryStore like the limiters above, so the effective ceiling is `limit × pods`. A failed
  * request does not spend budget, so a user whose resend errored can retry.
  */
+export const eventRegistrationRateLimiter = rateLimit({
+  windowMs: REGISTRATION_SUBMIT_RATE_LIMIT_WINDOW_MS,
+  max: REGISTRATION_SUBMIT_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many registration attempts. Please try again in a minute.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
 export const selfResendInviteRateLimiter = rateLimit({
   windowMs: SELF_RESEND_INVITE_RATE_LIMIT_WINDOW_MS,
   max: SELF_RESEND_INVITE_RATE_LIMIT_MAX,

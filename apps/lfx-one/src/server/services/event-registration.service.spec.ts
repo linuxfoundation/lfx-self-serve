@@ -60,7 +60,7 @@ function build(opts: { setup?: unknown; fees?: unknown; existing?: unknown; crea
   const cvent = {
     getFeeItems: vi.fn().mockResolvedValue(opts.fees ?? fee(0)),
     findOrCreateContact: vi.fn().mockResolvedValue({ status: 'ok', data: 'contact-1' }),
-    findAttendeeByReferenceId: vi.fn().mockResolvedValue(opts.existing ?? { status: 'ok', data: null }),
+    findAttendeeForContact: vi.fn().mockResolvedValue(opts.existing ?? { status: 'ok', data: null }),
     createAttendee: vi.fn().mockResolvedValue(opts.created ?? { status: 'ok', data: 'att-1' }),
     getAttendee: vi
       .fn()
@@ -114,7 +114,7 @@ describe('EventRegistrationService.register', () => {
 
   it('recovers when the create POST failed after Cvent processed it', async () => {
     const { service, cvent } = build({ created: { status: 'unavailable', reason: 'network' } });
-    cvent.findAttendeeByReferenceId.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
+    cvent.findAttendeeForContact.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
       status: 'ok',
       data: { id: 'att-2', confirmationNumber: 'CONF2', contactId: 'contact-1', referenceId: 'lfx', status: 'Accepted' },
     });

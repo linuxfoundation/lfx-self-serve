@@ -94,7 +94,8 @@ export class EventRegisterComponent {
 
   private messageFor(error: unknown): string {
     const body = error instanceof HttpErrorResponse ? error.error : null;
-    const message = body && typeof body === 'object' && typeof body.message === 'string' ? body.message : null;
+    // The BFF error envelope is `{ error, code, path }`: `error` is the client-safe copy.
+    const message = body && typeof body === 'object' && typeof body.error === 'string' ? body.error : null;
     return message ?? 'Something went wrong. Please try again.';
   }
 }

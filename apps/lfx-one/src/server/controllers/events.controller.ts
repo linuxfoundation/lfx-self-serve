@@ -524,7 +524,7 @@ export class EventsController {
       }
       const slug = this.registrationSlug(req, 'register_for_event');
 
-      const body = (req.body ?? {}) as Partial<RegistrationSubmitRequest> & { firstName?: unknown; lastName?: unknown };
+      const body = (req.body ?? {}) as Partial<RegistrationSubmitRequest>;
       const claims = req.oidc?.user ?? {};
       const [fallbackFirst, ...fallbackRest] = String(claims['name'] ?? '')
         .trim()

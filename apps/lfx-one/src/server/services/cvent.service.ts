@@ -199,7 +199,12 @@ export class CventService {
       return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : created;
     }
     const id = firstItemId(created.data);
-    return id ? { status: 'ok', data: id } : unavailable('bad_response');
+    if (id) {
+      return { status: 'ok', data: id };
+    }
+    // A 2xx without a readable id: the contact may exist now, so look again before reporting a failure.
+    const again = await this.findContactByEmail(req, contact.email);
+    return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : unavailable('bad_response');
   }
 
   /** POST /attendees (array, 207). Returns the attendee id, or unavailable when the per-item status is not a success. */
@@ -241,28 +246,19 @@ export class CventService {
   }
 
   /**
-   * GET /attendees?filter=event.id eq '{id}' and referenceId eq '{ref}': the idempotency lookup. Returns the attendee for this
-   * contact (case-insensitive id compare) or null. Never cached.
+   * The idempotency lookup (#6533): the attendee already registered for this event and contact, whatever its referenceId (which only
+   * carries attribution and changes with the campaign link). Every page is read and the contact id is compared case-insensitively
+   * here, so a filter that Cvent ignores still cannot match the wrong person. Never cached.
    */
-  public async findAttendeeByReferenceId(
-    req: Request | undefined,
-    eventId: string,
-    referenceId: string,
-    contactId: string
-  ): Promise<CventReadResult<CventAttendee | null>> {
-    if (!CVENT_ID_PATTERN.test(eventId) || !isSafeFilterValue(referenceId)) {
+  public async findAttendeeForContact(req: Request | undefined, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee | null>> {
+    if (!CVENT_ID_PATTERN.test(eventId) || !CVENT_ID_PATTERN.test(contactId)) {
       return unavailable('bad_response');
     }
-    const filter = `event.id eq '${eventId}' and referenceId eq '${referenceId}'`;
-    const result = await this.request(req, `/attendees?filter=${encodeURIComponent(filter)}`, { profile: 'write' });
-    if (result.status === 'unavailable') {
-      return result;
+    const items = await this.getList(req, '/attendees', { filter: `event.id eq '${eventId}' and contact.id eq '${contactId}'` }, 'write');
+    if (items.status === 'unavailable') {
+      return items;
     }
-    const body = result.data;
-    if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
-      return unavailable('bad_response');
-    }
-    for (const item of body['data'] as RawRecord[]) {
+    for (const item of items.data) {
       const mapped = mapAttendee(item);
       if (mapped && mapped.contactId?.toLowerCase() === contactId.toLowerCase()) {
         return { status: 'ok', data: mapped };
@@ -365,7 +361,12 @@ export class CventService {
   }
 
   /** Reads every page of a list response (`data` array, `paging.nextToken`), bounded by CVENT_MAX_PAGES. */
-  private async getList(req: Request | undefined, path: string, query: Record<string, string> = {}): Promise<CventReadResult<RawRecord[]>> {
+  private async getList(
+    req: Request | undefined,
+    path: string,
+    query: Record<string, string> = {},
+    profile: CventCredentialProfile = 'read'
+  ): Promise<CventReadResult<RawRecord[]>> {
     const items: RawRecord[] = [];
     let token: string | undefined;
 
@@ -373,7 +374,7 @@ export class CventService {
       // encodeURIComponent (%20 for spaces), the encoding the live runs used; URLSearchParams would send '+'.
       const pairs = Object.entries(token ? { ...query, token } : query);
       const suffix = pairs.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
-      const result = await this.request(req, suffix ? `${path}?${suffix}` : path);
+      const result = await this.request(req, suffix ? `${path}?${suffix}` : path, { profile });
       if (result.status === 'unavailable') {
         return result;
       }
@@ -396,7 +397,7 @@ export class CventService {
     return unavailable('bad_response');
   }
 
-  /** One GET with throttling, token handling and the retry rules from #6527. */
+  /** One Cvent call (a GET, or a POST that is never replayed) with throttling, per-profile token handling and the #6527 retry rules for GETs. */
   private async request(req: Request | undefined, path: string, options: CventRequestOptions = {}): Promise<CventReadResult<unknown>> {
     const profile = options.profile ?? 'read';
     const method = options.method ?? 'GET';
@@ -455,7 +456,7 @@ export class CventService {
       await discard(response);
 
       if (status === 401 || status === 403) {
-        // The token may have been revoked; drop it so the next read fetches a fresh one. Logged once per process.
+        // The token may have been revoked; drop it so the next call fetches a fresh one. Logged once per process.
         this.cachedTokens[profile] = null;
         this.logUnauthorizedOnce(req, status, path, profile);
         return unavailable('unauthorized');
