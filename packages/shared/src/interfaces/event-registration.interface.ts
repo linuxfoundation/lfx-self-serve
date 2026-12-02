@@ -1,0 +1,163 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { REGISTRATION_QUESTION_REUSE_MODES } from '../constants/event-registration.constants';
+
+// ---- Cvent read side (#6527). Field names follow the live responses recorded in #6525. ----
+
+/** A Cvent event, reduced to what registration setup needs. */
+export interface CventEvent {
+  id: string;
+  name: string;
+  code: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  status: string | null;
+}
+
+/** A Cvent registration type. `pathId` is `registrationPath.id`, absent on most types; a type without one cannot register. */
+export interface CventRegistrationType {
+  id: string;
+  name: string;
+  code: string;
+  pathId: string | null;
+  openForRegistration: boolean;
+}
+
+/** A Cvent admission item. Cvent links no registration type to it. */
+export interface CventAdmissionItem {
+  id: string;
+  name: string;
+}
+
+/** A Cvent fee item: the price of one product (an admission item). */
+export interface CventFeeItem {
+  id: string;
+  name: string;
+  amount: number;
+  currency: string;
+  productId: string;
+  active: boolean;
+  isDefault: boolean;
+}
+
+export interface CventQuestionChoice {
+  /** Absent on the "Other" choice. */
+  id: string | null;
+  text: string;
+}
+
+/** A Cvent event question. `code` is optional and unreliable (#6525), so LFX maps by `id`; there is no required flag. */
+export interface CventQuestion {
+  id: string;
+  code: string | null;
+  text: string;
+  type: string;
+  choices: CventQuestionChoice[];
+}
+
+/** Why a Cvent read produced no data. None of these reasons carries a secret, token or contact detail. */
+export type CventUnavailableReason = 'not_configured' | 'unauthorized' | 'not_found' | 'rate_limited' | 'server_error' | 'network' | 'bad_response';
+
+/** A Cvent read never throws: it returns data or the reason it is unavailable. */
+export type CventReadResult<T> = { status: 'ok'; data: T } | { status: 'unavailable'; reason: CventUnavailableReason };
+
+// ---- Question template (#6526) ----
+
+export type RegistrationQuestionReuse = (typeof REGISTRATION_QUESTION_REUSE_MODES)[number];
+
+/** Template rule for one LFX question key. */
+export interface RegistrationTemplateQuestion {
+  /** LFX profile field that pre-fills the answer, or null. */
+  profileField: string | null;
+  required: boolean;
+  reuse: RegistrationQuestionReuse;
+  /** Sensitive answers (for example accessibility needs) are never pre-filled into logs or analytics. */
+  sensitive?: boolean;
+}
+
+/** Rule for a question the event's question map does not cover. */
+export interface RegistrationTemplateUnmapped {
+  required: boolean;
+  reuse: RegistrationQuestionReuse;
+}
+
+/** `apps/lfx-one/content/events/registration-template.json`: one LF-wide file, keyed by LFX question key. */
+export interface RegistrationTemplate {
+  questions: Record<string, RegistrationTemplateQuestion>;
+  unmapped: RegistrationTemplateUnmapped;
+}
+
+export interface RegistrationTemplateValidationResult {
+  ok: boolean;
+  template?: RegistrationTemplate;
+  problems: string[];
+}
+
+// ---- Per-event settings: the `event-registration-config` flag (#6526) ----
+
+/** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
+export interface EventRegistrationConfigEntry {
+  enabled: boolean;
+  /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
+  testersOnly?: boolean;
+  /** Required for every native event: the warehouse carries no Cvent event id. */
+  cventEventId?: string;
+  /** Registration types offered natively, matched case-insensitively on Cvent `code` or `name`. */
+  registrationTypes: string[];
+  /** Cvent question id -> template question key. */
+  questions: Record<string, string>;
+}
+
+/** The flag value: entries keyed by event slug. */
+export type EventRegistrationConfigFlag = Record<string, EventRegistrationConfigEntry>;
+
+// ---- Registration setup (#6526) ----
+
+export interface RegistrationTicket {
+  registrationTypeId: string;
+  registrationTypeCode: string;
+  registrationTypeName: string;
+  pathId: string;
+  /** The event's only admission item; null when the event has none or several (Cvent links none to a type, so LFX does not guess). */
+  admissionItemId: string | null;
+  admissionItemName: string | null;
+  /** Price from the admission item's default active fee item; null when it cannot be read. Never defaults to free. */
+  price: number | null;
+  currency: string | null;
+  /** True only when the price is exactly 0: Phase 1 completes natively only for these (D4). */
+  isFree: boolean;
+}
+
+export interface RegistrationQuestion {
+  /** Cvent question id. */
+  id: string;
+  code: string | null;
+  text: string;
+  type: string;
+  choices: CventQuestionChoice[];
+  /** Template question key, or null when the event's question map does not cover this question. */
+  key: string | null;
+  required: boolean;
+  reuse: RegistrationQuestionReuse;
+  profileField: string | null;
+  sensitive: boolean;
+}
+
+export interface RegistrationSetup {
+  eventSlug: string;
+  cventEventId: string;
+  event: CventEvent;
+  tickets: RegistrationTicket[];
+  questions: RegistrationQuestion[];
+}
+
+export type RegistrationSetupDisabledReason = 'feature_off' | 'not_configured' | 'event_off';
+
+export type RegistrationSetupUnavailableReason = 'template_invalid' | 'config_invalid' | 'event_id_unresolved' | 'no_tickets' | CventUnavailableReason;
+
+/** `getSetup` never throws: it returns a setup, `disabled` (a switch is off) or `unavailable` with a reason. */
+export type RegistrationSetupResult =
+  | { status: 'ready'; setup: RegistrationSetup }
+  | { status: 'disabled'; reason: RegistrationSetupDisabledReason }
+  | { status: 'unavailable'; reason: RegistrationSetupUnavailableReason };
