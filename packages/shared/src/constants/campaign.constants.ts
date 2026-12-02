@@ -6168,6 +6168,9 @@ export const AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH = 200;
 
 /** The BFF's refusal for a `currentRegistrantsEvent` that is not a string or is too long. */
 export const AUDIENCE_REGISTRANTS_EVENT_MESSAGE = `currentRegistrantsEvent must be a string of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters when provided`;
+/** At most this many further editions (`currentRegistrantsEvents`) per request, the upstream cap. */
+export const AUDIENCE_REGISTRANTS_EVENTS_MAX = 20;
+export const AUDIENCE_REGISTRANTS_EVENTS_MESSAGE = `currentRegistrantsEvents must be an array of at most ${AUDIENCE_REGISTRANTS_EVENTS_MAX} edition names of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters each`;
 
 /**
  * The name prefix of the project's standing standard suppression list, which every email in the

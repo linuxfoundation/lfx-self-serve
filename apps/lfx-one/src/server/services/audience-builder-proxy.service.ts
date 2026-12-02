@@ -933,6 +933,7 @@ export class AudienceBuilderProxyService {
       ...(request.eventName ? { event_name: request.eventName } : {}),
       ...(request.eventDates?.length ? { event_dates: request.eventDates } : {}),
       ...(request.currentRegistrantsEvent ? { current_registrants_event: request.currentRegistrantsEvent } : {}),
+      ...(request.currentRegistrantsEvents?.length ? { current_registrants_events: request.currentRegistrantsEvents } : {}),
       // Forwarded only when set. Sending `brief_id: ''` is NOT the same request: upstream reads a
       // present-but-empty id as an attach that then fails its own brief lookup, turning the
       // exploratory compose the builder is designed for into a 404 — after refusing to create
@@ -1146,6 +1147,7 @@ export class AudienceBuilderProxyService {
       ...(request.includeListIds?.length ? { include_list_ids: request.includeListIds } : { master_list_id: request.masterListId }),
       ...(request.suppressionListIds?.length ? { suppression_list_ids: request.suppressionListIds } : {}),
       ...(request.currentRegistrantsEvent ? { current_registrants_event: request.currentRegistrantsEvent } : {}),
+      ...(request.currentRegistrantsEvents?.length ? { current_registrants_events: request.currentRegistrantsEvents } : {}),
       ...(request.inclusionSummary ? { inclusion_summary: request.inclusionSummary } : {}),
     };
     const wire = await this.post<WireAttachExistingResult>(req, projectSlug, 'attach-existing', { attach });

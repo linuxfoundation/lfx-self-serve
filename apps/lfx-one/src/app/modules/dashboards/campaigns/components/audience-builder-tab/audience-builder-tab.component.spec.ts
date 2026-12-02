@@ -386,6 +386,31 @@ describe('AudienceBuilderTabComponent', () => {
     });
   });
 
+  describe('picked event and manual suppression', () => {
+    it('prefills the master list name from the picked event and suppresses its registrants edition', async () => {
+      await render();
+      const tab = fixture.componentInstance as unknown as {
+        onEventPicked(event: CampaignUpcomingEvent): void;
+        masterNameControl: { value: string };
+        registrantsEdition(): string;
+      };
+
+      tab.onEventPicked({
+        id: '31',
+        name: 'PyTorch Day Japan',
+        url: 'https://events.example.org/pytorch-day-japan/',
+        startDate: '2026-12-07',
+        endDate: '2026-12-09',
+        virtual: false,
+      });
+      fixture.detectChanges();
+
+      expect(tab.registrantsEdition()).toBe('PyTorch Day Japan 2026');
+      expect(tab.masterNameControl.value).toBe('26Q4 - PyTorch Day Japan 2026');
+      expect(tab.masterNameControl.value).not.toContain('Master');
+    });
+  });
+
   describe('capabilities', () => {
     it('does not request capabilities until the tab is first shown', async () => {
       // The panel is always mounted so its selection state survives a tab switch. That is only
@@ -1915,6 +1940,8 @@ describe('AudienceBuilderTabComponent', () => {
         brandShort: 'SYN',
         eventName: 'Synthetic Summit 2026',
         eventDates: ['2026-03-02', '2026-03-04'],
+        // Prefilled from the event: the quarter and the edition name, not an "Audience Master" label.
+        name: '26Q1 - Synthetic Summit 2026',
       });
       expect(host().querySelector('[data-testid="campaigns-audience-compose-result"]')).not.toBeNull();
     });
@@ -2216,6 +2243,29 @@ describe('AudienceBuilderTabComponent', () => {
 
       expect(host().querySelector('[data-testid="campaigns-audience-compose-error"]')?.textContent).toContain('Not authorized for this portal.');
       expect(host().querySelector('[data-testid="campaigns-audience-compose-partial"]')).toBeNull();
+    });
+
+    it('suppresses a list found by search from the Exclusions step', async () => {
+      searchAudienceLists.mockReturnValue(
+        of([{ listId: '777', name: 'PyTorch Day Japan 2026 - Registrants', size: 12, hubspotUrl: 'https://app.hubspot.com/x/777' }])
+      );
+      await renderWithDiscovery();
+      const tab = fixture.componentInstance as unknown as {
+        onExcludeSearch(query: string): void;
+        onExcludeSearchResult(list: { listId: string; name: string }): void;
+        excludeSearchResults(): { listId: string }[];
+        excludeIds(): string[];
+      };
+
+      tab.onExcludeSearch('registrants');
+      fixture.detectChanges();
+      expect(tab.excludeSearchResults().map((r) => r.listId)).toEqual(['777']);
+
+      tab.onExcludeSearchResult({ listId: '777', name: 'PyTorch Day Japan 2026 - Registrants' });
+      fixture.detectChanges();
+
+      expect(tab.excludeIds()).toContain('777');
+      expect(host().querySelector('[data-testid="campaigns-audience-manual-exclusions"]')?.textContent).toContain('PyTorch Day Japan 2026 - Registrants');
     });
   });
 

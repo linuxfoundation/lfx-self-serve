@@ -346,10 +346,41 @@ export class AudienceBuilderTabComponent {
     }
     return campaignUpcomingEventDates({ startDate: dates[0], endDate: dates[dates.length - 1] }) || dates.join(' – ');
   });
-  /** Optional master list name; blank keeps the derived one. */
+  /** The master list name, prefilled from the event once it is known; the operator can edit it. */
   protected readonly masterNameControl = new FormControl('', { nonNullable: true });
   /** "Or use an existing list" — the same typeahead as step 5, available in every mode. */
   protected readonly existingSearchControl = new FormControl('', { nonNullable: true });
+  /**
+   * Further editions whose current registrants the send suppresses, one per line: a co-located
+   * event (OSS Japan beside ELC Asia) registers under its own edition name, and one list cannot
+   * select both.
+   */
+  protected readonly extraEditionsControl = new FormControl('', { nonNullable: true });
+  private readonly extraEditionsText = toSignal(this.extraEditionsControl.valueChanges, { initialValue: '' });
+  /** The further editions sent as `currentRegistrantsEvents`: trimmed, with a year, not the main edition, no repeats. */
+  protected readonly extraRegistrantsEvents = computed(() => {
+    const main = this.registrantsEvent();
+    const seen = new Set<string>();
+    return this.extraEditionsText()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && line !== main && AUDIENCE_EDITION_YEAR_PATTERN.test(line) && line.length <= AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH)
+      .filter((line) => !seen.has(line) && seen.add(line) !== undefined);
+  });
+  /** Lines typed under further editions that carry no year, so they would select nobody. */
+  protected readonly extraEditionsWithoutYear = computed(() =>
+    this.extraEditionsText()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !AUDIENCE_EDITION_YEAR_PATTERN.test(line))
+  );
+  /** The Exclusions step's own list search: any HubSpot list can be suppressed by hand. */
+  protected readonly excludeSearchControl = new FormControl('', { nonNullable: true });
+  protected readonly excludeSearching = signal(false);
+  protected readonly excludeSearchResults = signal<readonly AudienceListSearchResult[]>([]);
+  private excludeSearchSeq = 0;
+  /** Whether the draft waiting on a start-over confirmation is the visitors-only one. */
+  private pendingVisitorsOnly = false;
   protected readonly modeOptions = AUDIENCE_BUILD_MODES;
 
   // === Constants ===
@@ -402,7 +433,8 @@ export class AudienceBuilderTabComponent {
    * one, and QA cannot run that check on a name without it. Discovery first, then an event plan.
    */
   protected readonly qaEventName = computed(() => {
-    const event = this.identity() ?? this.plannedEvent();
+    const briefName = this.briefEventName().trim();
+    const event = this.identity() ?? this.plannedEvent() ?? (briefName ? { eventName: briefName, brandShort: '', eventDates: [] } : null);
     if (!event) {
       return '';
     }
@@ -419,6 +451,15 @@ export class AudienceBuilderTabComponent {
   protected readonly registrantsEdition = computed(() => {
     const name = this.qaEventName();
     return AUDIENCE_EDITION_YEAR_PATTERN.test(name) && name.length <= AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH ? name : '';
+  });
+  /** `<YYQN> - <event with year>` for the master list name field, or '' while no event is known. */
+  protected readonly derivedMasterName = computed(() => {
+    const name = this.qaEventName();
+    if (name === '') {
+      return '';
+    }
+    const event = this.identity() ?? this.plannedEvent();
+    return [audienceQuarterCode([...(event?.eventDates ?? []), this.briefEventDates()]), name].filter((part) => part !== '').join(' - ');
   });
   /**
    * The edition the loaded suppression rows were requested for. The registrants row describes this
@@ -1047,11 +1088,18 @@ export class AudienceBuilderTabComponent {
     const standingId = this.standardList()?.listId;
     const sent = this.sentExcludeIds();
     const count = this.standardApplied() ? sent.filter((id) => !standard.has(id) && id !== standingId).length + 1 : sent.length;
-    return count + (this.registrantsEvent() === '' ? 0 : 1);
+    return count + (this.registrantsEvent() === '' ? 0 : 1) + this.extraRegistrantsEvents().length;
   });
 
   /** Every selected id, so a child can grey out an Add button for a list already in either set. */
   protected readonly selectedIds = computed<ReadonlySet<string>>(() => new Set([...this.inclusion().keys(), ...this.suppression().values()]));
+
+  /** Ids suppressed by hand and ids in the send list, for the Exclusions search's buttons. */
+  protected readonly manuallyExcludedIds = computed<ReadonlySet<string>>(() => new Set(this.exclusion().keys()));
+  protected readonly includedIds = computed<ReadonlySet<string>>(() => new Set(this.inclusion().keys()));
+
+  /** Lists suppressed by hand (searched or chosen elsewhere), shown as removable chips in Exclusions. */
+  protected readonly manualExclusions = computed(() => [...this.exclusion()].map(([listId, name]) => ({ listId, name })));
 
   protected readonly inclusionEntries = computed(() => [...this.inclusion()].map(([listId, name]) => ({ listId, name })));
 
@@ -1891,6 +1939,26 @@ export class AudienceBuilderTabComponent {
     // Feeds `eventUrlValue` from typing; silent resets go through `resetEventUrl`.
     this.eventUrlControl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.eventUrlValue.set(value));
 
+    // The Exclusions search follows the selection lock like every other control of the step.
+    toObservable(this.selectionLocked)
+      .pipe(distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe((locked) => {
+        for (const control of [this.excludeSearchControl, this.extraEditionsControl]) {
+          if (locked) {
+            control.disable({ emitEvent: false });
+          } else {
+            control.enable({ emitEvent: false });
+          }
+        }
+      });
+    // Prefill the master name, but never overwrite what the operator typed.
+    toObservable(this.derivedMasterName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((name) => {
+        if (!this.masterNameControl.dirty) {
+          this.masterNameControl.setValue(name);
+        }
+      });
     // The edition gains its year only once the brief's dates arrive; rows loaded before then lack
     // the current-registrants row, so they are reloaded for the edition attach will now send.
     toObservable(this.registrantsEdition)
@@ -1956,6 +2024,15 @@ export class AudienceBuilderTabComponent {
           this.describeTick.update((tick) => tick + 1);
         }
       });
+
+    this.excludeSearchControl.valueChanges
+      .pipe(
+        map((value) => value.trim()),
+        debounceTime(AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((query) => this.onExcludeSearch(query));
 
     this.existingSearchControl.valueChanges
       .pipe(
@@ -2142,6 +2219,9 @@ export class AudienceBuilderTabComponent {
   /** An event was picked from the list: its page becomes the event page, as if it had been typed. */
   protected onEventPicked(event: CampaignUpcomingEvent): void {
     this.pickedEvent.set(event);
+    // The picked event is the event the audience is for, so its current registrants can be
+    // suppressed without first drafting from the event page.
+    this.onEventPlanned({ eventName: event.name, brandShort: '', eventDates: [event.startDate, event.endDate].filter((d): d is string => !!d) });
     this.eventUrlControl.setValue(event.url);
     this.eventUrlControl.markAsDirty();
     this.eventSettled.set(true);
@@ -2490,7 +2570,7 @@ export class AudienceBuilderTabComponent {
    * country are an explicit choice, never the default. It is drafted into the custom
    * builder, so the same review, property checks, preview and confirmation apply.
    */
-  protected onGenerateEventPlan(confirmed = false): void {
+  protected onGenerateEventPlan(confirmed = false, visitorsOnly = this.pendingVisitorsOnly): void {
     const url = this.eventUrlControl.value.trim();
     if (url === '' || this.degraded() || this.selectionLocked() || this.customCreating()) return;
     // Lists discovered for ANOTHER event page must not be mixed with this one: discovery's event
@@ -2502,10 +2582,12 @@ export class AudienceBuilderTabComponent {
     const otherDraft = this.draftedEventUrl() !== '' && url !== this.draftedEventUrl() && this.hasHandWork();
     const otherEvent = otherDiscovery || otherDraft;
     if (otherEvent && !confirmed) {
+      this.pendingVisitorsOnly = visitorsOnly;
       this.pendingStartOver.set('draft');
       return;
     }
     this.pendingStartOver.set(null);
+    this.pendingVisitorsOnly = false;
     if (otherEvent) {
       // The preset below resets the builder itself; bumping its reset key as well would clear the
       // preset it is about to apply.
@@ -2528,9 +2610,10 @@ export class AudienceBuilderTabComponent {
     this.customPreset.set({
       version: ++this.customPresetVersion,
       eventUrl: url,
-      request:
-        "Event audience, not limited to any location: this event's own past registrants (its earlier editions only, never other events in the same place), " +
-        "education enrollees limited to the brand's own courses, and visitors of the event page.",
+      request: visitorsOnly
+        ? 'Visitors of the event page only. No past registrants, no education enrollees, no location limit. Anyone who registered for this edition is suppressed separately.'
+        : "Event audience, not limited to any location: this event's own past registrants (its earlier editions only, never other events in the same place), " +
+          "education enrollees limited to the brand's own courses, and visitors of the event page.",
     });
   }
 
@@ -2564,6 +2647,7 @@ export class AudienceBuilderTabComponent {
   }
 
   protected onCancelStartOver(): void {
+    this.pendingVisitorsOnly = false;
     this.pendingStartOver.set(null);
   }
 
@@ -2897,6 +2981,42 @@ export class AudienceBuilderTabComponent {
       });
   }
 
+  /** The Exclusions typeahead: finds an existing list (a registrants or suppression list) to keep off the send. */
+  protected onExcludeSearch(query: string): void {
+    const seq = ++this.excludeSearchSeq;
+    if (query.length === 0) {
+      this.excludeSearchResults.set([]);
+      this.excludeSearching.set(false);
+      return;
+    }
+    this.excludeSearching.set(true);
+    const run = this.runGeneration;
+    this.campaignService
+      .searchAudienceLists(this.projectSlug(), query)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (results) => {
+          if (run !== this.runGeneration || seq !== this.excludeSearchSeq) return;
+          this.excludeSearchResults.set(results);
+          this.excludeSearching.set(false);
+        },
+        error: () => {
+          if (run !== this.runGeneration || seq !== this.excludeSearchSeq) return;
+          this.excludeSearchResults.set([]);
+          this.excludeSearching.set(false);
+        },
+      });
+  }
+
+  /** Suppresses a searched list and clears the search so the next one starts fresh. */
+  protected onExcludeSearchResult(list: AudienceListSearchResult): void {
+    if (this.exclusion().has(list.listId)) {
+      return;
+    }
+    this.onExcludeList({ listId: list.listId, name: list.name });
+    this.excludeSearchControl.setValue('');
+  }
+
   // === Protected Methods: preview & compose ===
   protected onPreviewCount(): void {
     const listIds = [...this.inclusion().keys()];
@@ -2950,7 +3070,7 @@ export class AudienceBuilderTabComponent {
       return;
     }
 
-    const event = this.identity();
+    const event = this.identity() ?? this.plannedEvent();
     // The options stay open with the result: the disclosure would otherwise hide what was composed.
     this.composeOpen.set(true);
     this.composing.set(true);
@@ -2981,6 +3101,7 @@ export class AudienceBuilderTabComponent {
         listIds: [...this.inclusion().keys()],
         excludeListIds: sentExclusions,
         currentRegistrantsEvent: this.registrantsEvent() || undefined,
+        currentRegistrantsEvents: this.extraRegistrantsEvents().length ? this.extraRegistrantsEvents() : undefined,
         eventUrl: this.eventUrlControl.value.trim() || undefined,
         brandShort: event?.brandShort,
         eventName: event?.eventName,
@@ -4134,6 +4255,9 @@ export class AudienceBuilderTabComponent {
     this.suppressionCountResult.set(null);
     this.suppressionCounting.set(false);
     this.suppressionCountError.set(null);
+    this.excludeSearchSeq += 1;
+    this.excludeSearchResults.set([]);
+    this.excludeSearching.set(false);
     this.existingSearchSeq += 1;
     this.existingSearchResults.set([]);
     this.existingSearching.set(false);
@@ -4374,6 +4498,18 @@ export class AudienceBuilderTabComponent {
       this.invalidatePreview();
     }
   }
+}
+
+/** `26Q4` for the first ISO date found in `dates`, or '' when none carries a month. */
+function audienceQuarterCode(dates: readonly string[]): string {
+  for (const date of dates) {
+    const match = /(\d{4})-(\d{2})/.exec(date);
+    const month = match ? Number(match[2]) : 0;
+    if (match && month >= 1 && month <= 12) {
+      return `${match[1].slice(2)}Q${Math.ceil(month / 3)}`;
+    }
+  }
+  return '';
 }
 
 /** Appends the year of the event's first date to a name that has none ("… Japan" → "… Japan 2026"). */

@@ -11291,6 +11291,8 @@ export interface AudienceComposeMasterRequest {
   excludeListIds?: string[];
   /** Edition (event name with year) whose current registrants the master also excludes. */
   currentRegistrantsEvent?: string;
+  /** Further editions (e.g. a co-located event) whose current registrants the master also excludes, one list each. */
+  currentRegistrantsEvents?: string[];
   /**
    * Attach the composed master to this brief, as its built send audience.
    *
@@ -11449,6 +11451,8 @@ export interface AudienceAttachExistingRequestBase {
    * `<edition> - Current Registrants` list campaign-service finds or creates by name.
    */
   currentRegistrantsEvent?: string;
+  /** Further editions (e.g. a co-located event) whose current registrants the send also suppresses, one list each. */
+  currentRegistrantsEvents?: string[];
   /** Human-readable note recorded on the audience row; upstream derives one when omitted. */
   inclusionSummary?: string;
 }
