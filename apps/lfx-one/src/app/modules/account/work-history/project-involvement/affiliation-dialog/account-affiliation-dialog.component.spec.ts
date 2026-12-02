@@ -75,6 +75,9 @@ describe('AccountAffiliationDialogComponent', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('Mar');
     expect(rows[0].textContent).toContain('2022');
+    // A screen reader hears which company and period the row's Present checkbox belongs to.
+    expect(rows[0].getAttribute('role')).toBe('group');
+    expect(rows[0].getAttribute('aria-label')).toBe('Acme Motors period 1');
     // Years are limited to the job's.
     const periodId = rows[0].getAttribute('data-testid')?.replace('account-affiliation-period-', '') ?? '';
     expect(

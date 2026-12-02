@@ -59,10 +59,12 @@
               @for (period of org.periods; track period.id; let n = $index) {
                 @let years = availableYearsMap().get(period.id) ?? yearOptions;
                 @let label = org.organization + ' period ' + (n + 1);
-                <!-- Rows wrap on narrow screens, where the dash between Start and End is hidden. -->
+                <!-- Rows wrap on narrow screens, where the dash between Start and End is hidden. Each is a group named for its company and period. -->
                 <div
                   class="flex flex-row flex-wrap items-center gap-[8px] rounded-ui-sm px-[8px] py-[4px]"
                   [class.bg-ui-warning-50]="overlappingPeriodIds().has(period.id)"
+                  role="group"
+                  [attr.aria-label]="label"
                   [attr.data-testid]="'account-affiliation-period-' + period.id">
                   <span class="flex flex-row items-center gap-[8px]">
                     <span class="whitespace-nowrap text-[12px] font-medium leading-[16px] text-ui-neutral-500">{{ copy.periodStart }}</span>
