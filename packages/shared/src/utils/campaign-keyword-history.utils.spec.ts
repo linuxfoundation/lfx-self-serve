@@ -48,11 +48,13 @@ describe('keywordHistorySeriesName', () => {
     expect(keywordHistorySeriesName(name)).toBeNull();
   });
 
-  it('drops parentheticals in one pass, an unclosed one included, even on a long run of "("', () => {
+  it('stays linear on long runs of "(", tabs and separators, and drops an unclosed parenthetical', () => {
     expect(keywordHistorySeriesName('ArgoCon (co-located) Europe 2027')).toBe('ArgoCon');
     expect(keywordHistorySeriesName('ArgoCon Europe (with KubeCon')).toBe('ArgoCon');
     const started = Date.now();
     expect(keywordHistorySeriesName(`ArgoCon ${'('.repeat(100_000)}`)).toBe('ArgoCon');
+    expect(keywordHistorySeriesName(`ArgoCon${'\t'.repeat(100_000)}x`)).toBe('ArgoCon');
+    expect(keywordHistorySeriesName(`ArgoCon ${'-'.repeat(100_000)}x`)).toBe('ArgoCon');
     expect(Date.now() - started).toBeLessThan(500);
   });
 
@@ -94,6 +96,16 @@ describe('rankKeywordHistory', () => {
   it('merges edition years into one keyword shown as its most-shown variant, so it lands in one list only', () => {
     const rows = [row({ KEYWORD_TEXT: 'kubecon 2026', CLICKS: 60, IMPRESSIONS: 1000 }), row({ KEYWORD_TEXT: 'kubecon 2025', CLICKS: 0, IMPRESSIONS: 4000 })];
     expect(rankKeywordHistory(rows)).toEqual([entry({ term: 'kubecon 2025', clicks: 60, impressions: 5000, spend: 0, ctr: 1.2 })]);
+    expect(keywordHistoryLowPerformers(rows)).toEqual([]);
+  });
+
+  it('judges a keyword on every edition together, so editions under the floors alone still count', () => {
+    const rows = [
+      row({ KEYWORD_TEXT: 'kubecon 2024', CLICKS: 4, IMPRESSIONS: 600 }),
+      row({ KEYWORD_TEXT: 'kubecon 2025', CLICKS: 4, IMPRESSIONS: 600 }),
+      row({ KEYWORD_TEXT: 'kubecon 2026', CLICKS: 0, IMPRESSIONS: 2000 }),
+    ];
+    expect(rankKeywordHistory(rows)).toEqual([entry({ term: 'kubecon 2026', clicks: 8, impressions: 3200, ctr: 0.25 })]);
     expect(keywordHistoryLowPerformers(rows)).toEqual([]);
   });
 

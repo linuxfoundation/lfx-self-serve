@@ -29,6 +29,7 @@ import {
   getYearForRange,
   isHealthMetricsRange,
   KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_EDITION_YEAR_PATTERN,
   KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS,
   KEYWORD_HISTORY_MAX_ROWS,
   KEYWORD_HISTORY_MIN_CLICKS,
@@ -8452,8 +8453,10 @@ export class ProjectService {
    *
    * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
    * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
-   * and computes click-through rate. Rows are grouped case-blind and kept only when they can qualify for either
-   * list (the floors are the ranking helpers' own constants), so variants and noise do not use up the cap. Two bounded pools survive the row cap: the most-clicked keywords, which the
+   * and computes click-through rate. Rows are grouped on the helpers' own keyword key (case, spacing and edition
+   * year ignored, {@link KEYWORD_HISTORY_EDITION_YEAR_PATTERN}) BEFORE the floors and caps, so "kubecon 2024" and
+   * "kubecon 2025" count toward one keyword rather than each falling under a floor alone; each key is returned as
+   * its most-shown daily variant. Only keys that can qualify for either list are kept (the helpers' own floors). Two bounded pools survive the row cap: the most-clicked keywords, which the
    * proven ranking orders by clicks, and the most-shown ones, which the low-performer ranking needs. One cap by
    * impressions alone could drop a keyword with many clicks on fewer impressions.
    *
@@ -8464,22 +8467,30 @@ export class ProjectService {
   public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
     try {
       const query = `
+      WITH VARIANTS AS (
+        SELECT
+          LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT,
+          CLICKS,
+          IMPRESSIONS,
+          SPEND
+        FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
+        WHERE RECORD_TYPE = 'keyword'
+          AND CHANNEL = 'google_ads'
+          AND DATE_DAY >= TO_DATE(?)
+          AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
+          AND FOUNDATION_SLUG = ?
+      )
       SELECT
-        LOWER(TRIM(KEYWORD_TEXT)) AS KEYWORD_TEXT,
+        MAX_BY(VARIANT, IMPRESSIONS) AS KEYWORD_TEXT,
         SUM(CLICKS) AS CLICKS,
         SUM(IMPRESSIONS) AS IMPRESSIONS,
         SUM(SPEND) AS SPEND
-      FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
-      WHERE RECORD_TYPE = 'keyword'
-        AND CHANNEL = 'google_ads'
-        AND DATE_DAY >= TO_DATE(?)
-        AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
-        AND FOUNDATION_SLUG = ?
-      GROUP BY LOWER(TRIM(KEYWORD_TEXT))
+      FROM VARIANTS
+      GROUP BY REGEXP_REPLACE(VARIANT, '${KEYWORD_HISTORY_EDITION_YEAR_PATTERN}', '{year}')
       HAVING SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_MIN_IMPRESSIONS}
         AND (SUM(CLICKS) >= ${KEYWORD_HISTORY_MIN_CLICKS} OR SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS})
-      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, KEYWORD_TEXT) <= ${KEYWORD_HISTORY_MAX_ROWS}
-        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, KEYWORD_TEXT) <= ${KEYWORD_HISTORY_MAX_ROWS}
+      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
       `;
       const result = await this.snowflakeService.execute<KeywordHistoryRow>(
         query,

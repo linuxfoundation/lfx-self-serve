@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  KEYWORD_HISTORY_EDITION_YEAR_PATTERN,
+  KEYWORD_HISTORY_EVENT_NAME_MAX_LENGTH,
   KEYWORD_HISTORY_GENERIC_WORDS,
   KEYWORD_HISTORY_LOOKBACK_YEARS,
   KEYWORD_HISTORY_LOW_PERFORMER_MAX_CTR,
@@ -50,6 +52,18 @@ function withoutParentheticals(text: string): string {
   return out;
 }
 
+/** Separators a series name never starts or ends with. */
+const KEYWORD_HISTORY_EDGE_SEPARATORS = new Set([' ', '+', '&', '|', ':', ',', '.', '-', '–', '—']);
+
+/** The text without leading or trailing separators, by index rather than an end-anchored regex (which rescans). */
+function withoutEdgeSeparators(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && KEYWORD_HISTORY_EDGE_SEPARATORS.has(text[start])) start += 1;
+  while (end > start && KEYWORD_HISTORY_EDGE_SEPARATORS.has(text[end - 1])) end -= 1;
+  return text.slice(start, end);
+}
+
 /** A warehouse measure as a finite number; a null, string or garbage value counts as 0 rather than throwing. */
 function measure(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value);
@@ -70,8 +84,10 @@ function measure(value: unknown): number {
  */
 export function keywordHistorySeriesName(eventName: unknown, city?: unknown): string | null {
   if (typeof eventName !== 'string') return null;
-  let name = withoutParentheticals(eventName);
-  name = name.split(/\s+(?:\+|&|\||-|–|—|co-located with|at)\s+|:\s+/i)[0] ?? '';
+  // Whitespace collapsed first, in one linear pass, so the separator split matches single spaces: `\s+` on both
+  // sides of an alternation backtracks quadratically on a long run of tabs (CodeQL js/polynomial-redos).
+  let name = withoutParentheticals(eventName.slice(0, KEYWORD_HISTORY_EVENT_NAME_MAX_LENGTH)).replace(/\s+/g, ' ');
+  name = name.split(/ (?:\+|&|\||-|–|—|co-located with|at) |: /i)[0] ?? '';
   name = name.replace(/\b(?:19|20)\d{2}\b/g, ' ').replace(/\b\d+(?:st|nd|rd|th)\b/gi, ' ');
   for (const region of KEYWORD_HISTORY_REGION_WORDS) {
     name = name.replace(new RegExp(`\\b${escapeRegExp(region)}\\b`, 'gi'), ' ');
@@ -80,10 +96,7 @@ export function keywordHistorySeriesName(eventName: unknown, city?: unknown): st
   if (cityName !== '') {
     name = name.replace(new RegExp(`\\b${escapeRegExp(cityName)}\\b`, 'gi'), ' ');
   }
-  name = name
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s+&|:,.\-–—]+|[\s+&|:,.\-–—]+$/g, '')
-    .trim();
+  name = withoutEdgeSeparators(name.replace(/\s+/g, ' '));
 
   const words = name.split(' ');
   if (words.every((word) => KEYWORD_HISTORY_GENERIC_WORDS.has(word.toLowerCase()))) return null;
@@ -116,8 +129,8 @@ export function keywordHistoryCampaignNamePattern(series: string): string {
   return `%${series.replace(/[!%_]/g, (ch) => `!${ch}`)}%`;
 }
 
-/** An edition year in a keyword ("kubecon 2026"), which the keyword prompt rewrites to the brief's year. */
-const KEYWORD_EDITION_YEAR = /\b(?:19|20)\d{2}\b/g;
+/** {@link KEYWORD_HISTORY_EDITION_YEAR_PATTERN}, the pattern the warehouse read groups on too. */
+const KEYWORD_EDITION_YEAR = new RegExp(KEYWORD_HISTORY_EDITION_YEAR_PATTERN, 'g');
 
 /**
  * Totals per keyword, merged across case and spacing ("KubeCon 2025" and "kubecon  2025" are one keyword to a

@@ -1362,11 +1362,14 @@ describe('ProjectService — paid ads compatibility', () => {
       expect(sql).toContain("CAMPAIGN_NAME ILIKE ? ESCAPE '!'");
       expect(sql).toContain("CHANNEL = 'google_ads'");
       // Two pools, so a keyword with many clicks on fewer impressions is not cut by an impressions-only cap.
-      expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, KEYWORD_TEXT) <= 500');
-      expect(sql).toContain('OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, KEYWORD_TEXT) <= 500');
+      expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= 500');
+      expect(sql).toContain('OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= 500');
       expect(sql).not.toContain('LIMIT');
       // Case-blind grouping, and only rows that can qualify for either list use up the cap.
-      expect(sql).toContain('GROUP BY LOWER(TRIM(KEYWORD_TEXT))');
+      // Grouped on the helpers' own key (case, spacing, edition year) before the floors, not per raw variant.
+      expect(sql).toContain("LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT");
+      expect(sql).toContain("GROUP BY REGEXP_REPLACE(VARIANT, '(19|20)[0-9]{2}', '{year}')");
+      expect(sql.indexOf('GROUP BY')).toBeLessThan(sql.indexOf('HAVING'));
       expect(sql).toContain('HAVING SUM(IMPRESSIONS) >= 100');
       expect(sql).toContain('AND (SUM(CLICKS) >= 5 OR SUM(IMPRESSIONS) >= 1000)');
       expect(sql).toContain('AND FOUNDATION_SLUG = ?');

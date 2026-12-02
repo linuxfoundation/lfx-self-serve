@@ -14,6 +14,16 @@ export const KEYWORD_HISTORY_LOOKBACK_YEARS = 3;
  */
 export const KEYWORD_HISTORY_DEADLINE_MS = 4000;
 
+/** The most of an event name the series is read from; a series is a few words at its start. */
+export const KEYWORD_HISTORY_EVENT_NAME_MAX_LENGTH = 300;
+
+/**
+ * An edition year in a keyword ("kubecon 2026"), which the keyword prompt rewrites to the brief's year, so two editions
+ * of one keyword are one keyword. Written in the syntax Snowflake's REGEXP_REPLACE and JavaScript's RegExp share, so the
+ * warehouse read and the ranking helpers merge exactly the same variants.
+ */
+export const KEYWORD_HISTORY_EDITION_YEAR_PATTERN = '(19|20)[0-9]{2}';
+
 /** The most keyword rows the warehouse returns per pool: the most-clicked, and the most-shown (at most twice this in all). */
 export const KEYWORD_HISTORY_MAX_ROWS = 500;
 
