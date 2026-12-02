@@ -103,6 +103,8 @@ describe('AccountProjectInvolvementComponent', () => {
     expect(query('account-project-segment-zeta-a')?.textContent).toContain('Acme Motors');
     expect(query('account-project-segment-zeta-a')?.textContent).toContain('Mar 2021 – Present');
     expect(query('account-project-add-affiliation-alpha')?.textContent).toContain(ACCOUNT_WORK_HISTORY_COPY.addAffiliation);
+    // The role lives on each company period, so a project with none offers to add one instead of a role.
+    expect(query('account-project-role-alpha')).toBeNull();
   });
 
   it('asks to confirm a detected maintainer role, offers Contributor on a maintainer role, and plainly shows a contributor', async () => {

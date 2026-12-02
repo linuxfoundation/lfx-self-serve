@@ -549,6 +549,18 @@ export const ACCOUNT_WORK_HISTORY_COPY = {
   verifyRoleTextAfter: '. Can you confirm your role?',
   verifyRoleYes: 'Yes, I’m a maintainer',
   verifyRoleNo: 'No, I’m a contributor',
+  present: 'Present',
+  actionsFor: 'Actions for',
+  workActions: 'Work experience actions',
+  projectActions: 'Project actions',
+  roleMenu: 'Role',
+  contributor: 'Contributor',
+  monthPlaceholder: 'Month',
+  yearPlaceholder: 'Year',
+  startMonth: 'Start date month',
+  startYear: 'Start date year',
+  endMonth: 'End date month',
+  endYear: 'End date year',
 } as const;
 
 /** Copy for the Account & Settings Identities page and its dialogs (#6074). */

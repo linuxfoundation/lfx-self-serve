@@ -59,6 +59,7 @@
                 </span>
                 <span class="flex min-h-[28px] min-w-0 flex-row flex-wrap items-center gap-x-[6px] gap-y-[2px]">
                   <span class="text-[13px] font-semibold leading-[18px] text-ui-neutral-900 [overflow-wrap:anywhere]">{{ group.projectName }}</span>
+                  <!-- The role is stored on each company period, so a project with none shows the add-one action below instead. -->
                   @if (group.segments[0]; as segment) {
                     @if (impersonating()) {
                       <!-- Read-only while impersonating: no confirm or role change. -->
@@ -87,11 +88,11 @@
                         {{ segment.role }}<i class="fa-light fa-chevron-down ml-[2px] text-[8px]" aria-hidden="true"></i>
                       </lfx-ui-badge>
                       <ng-template #roleMenu>
-                        <lfx-ui-menu ariaLabel="Role">
+                        <lfx-ui-menu [ariaLabel]="copy.roleMenu">
                           <lfx-ui-menu-item
                             (triggered)="handleRoleChange(group.id, 'Contributor')"
                             [attr.data-testid]="'account-project-role-contributor-' + group.id">
-                            Contributor
+                            {{ copy.contributor }}
                           </lfx-ui-menu-item>
                         </lfx-ui-menu>
                       </ng-template>
@@ -121,13 +122,13 @@
                   icon="fa-light fa-ellipsis"
                   iconOnly
                   [disabled]="impersonating()"
-                  [ariaLabel]="'Actions for ' + group.projectName"
+                  [ariaLabel]="copy.actionsFor + ' ' + group.projectName"
                   [menu]="projectMenu"
                   menuAlign="end"
                   [attr.data-testid]="'account-project-menu-' + group.id" />
               </span>
               <ng-template #projectMenu>
-                <lfx-ui-menu ariaLabel="Project actions">
+                <lfx-ui-menu [ariaLabel]="copy.projectActions">
                   <lfx-ui-menu-item
                     icon="fa-light fa-pen"
                     (triggered)="openSingleProjectTimeline(group)"
@@ -174,7 +175,7 @@
                     </span>
                     <span class="flex min-w-0 flex-col">
                       <span class="truncate font-medium" [title]="segment.organization">{{ segment.organization }}</span>
-                      <span class="text-[11px] leading-[14px] text-ui-neutral-500">{{ segment.startDate }} – {{ segment.endDate || 'Present' }}</span>
+                      <span class="text-[11px] leading-[14px] text-ui-neutral-500">{{ segment.startDate }} – {{ segment.endDate || copy.present }}</span>
                     </span>
                   </li>
                 }
