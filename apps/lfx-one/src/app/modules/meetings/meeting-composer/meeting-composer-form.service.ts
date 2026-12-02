@@ -90,7 +90,6 @@ import { MessageService } from 'primeng/api';
 import {
   catchError,
   concat,
-  distinctUntilChanged,
   EMPTY,
   finalize,
   forkJoin,
@@ -100,7 +99,6 @@ import {
   mergeMap,
   Observable,
   of,
-  startWith,
   Subject,
   Subscription,
   switchMap,
@@ -1370,16 +1368,23 @@ export class MeetingComposerFormService {
 
     this.formSubscriptions.add(form.valueChanges.subscribe(() => this.revision.update((value) => value + 1)));
     this.formSubscriptions.add(form.statusChanges.subscribe(() => this.revision.update((value) => value + 1)));
+
+    // A real edit to committees (not hydration's silent `{ emitEvent: false }` patch) permanently
+    // invalidates the resolved selection once it diverges from what was last reconciled, even if the
+    // organizer edits their way back to that exact value afterward — reverting the filter is not the
+    // same as never having changed it, and only a fresh `setResolvedCommitteeUids` call (a real roster
+    // round trip) may clear the invalidation. Comparing against the live `resolvedCommitteeSelectionKey`
+    // signal here, rather than caching our own last-seen baseline, avoids going stale the moment
+    // hydration patches the control without emitting.
     const committeesControl = form.get('committees');
     if (committeesControl) {
       this.formSubscriptions.add(
-        committeesControl.valueChanges
-          .pipe(
-            startWith(committeesControl.value),
-            map((committees) => getMeetingCommitteeSelectionKey(committees)),
-            distinctUntilChanged()
-          )
-          .subscribe(() => this.resolvedCommitteeSelectionKey.set(null))
+        committeesControl.valueChanges.subscribe((committees) => {
+          const resolvedKey = this.resolvedCommitteeSelectionKey();
+          if (resolvedKey !== null && resolvedKey !== getMeetingCommitteeSelectionKey(committees)) {
+            this.resolvedCommitteeSelectionKey.set(null);
+          }
+        })
       );
     }
 
