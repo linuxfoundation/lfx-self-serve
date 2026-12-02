@@ -20,6 +20,15 @@ export const CVENT_DEFAULT_REGISTRATION_TYPE_ID = '00000000-0000-0000-0000-00000
 export const CVENT_DEFAULT_API_BASE_URL = 'https://api-platform.cvent.com/ea';
 export const CVENT_DEFAULT_TOKEN_URL = 'https://api-platform.cvent.com/ea/oauth2/token';
 
+/** Cvent ids (events, questions, registration types, ...) are UUIDs; anything else never reaches a URL or a filter. */
+export const CVENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Renew the OAuth2 token this long before Cvent says it expires. */
+export const CVENT_TOKEN_EXPIRY_BUFFER_MS = 60_000;
+
+/** First retry delay after a 429 or 5xx; doubles per attempt up to CVENT_MAX_RETRY_DELAY_MS. */
+export const CVENT_RETRY_BASE_DELAY_MS = 250;
+
 /** How long Cvent reads for one event are reused before they are fetched again. */
 export const CVENT_READ_CACHE_TTL_MS = 10 * 60 * 1000;
 

@@ -3,14 +3,17 @@
 
 import {
   CVENT_DEFAULT_API_BASE_URL,
+  CVENT_ID_PATTERN,
   CVENT_DEFAULT_TOKEN_URL,
   CVENT_MAX_PAGES,
   CVENT_MAX_REQUESTS_PER_SECOND,
   CVENT_MAX_RETRY_DELAY_MS,
   CVENT_RATE_LIMIT_MAX_RETRIES,
+  CVENT_RETRY_BASE_DELAY_MS,
   CVENT_READ_CACHE_TTL_MS,
   CVENT_REQUEST_TIMEOUT_MS,
   CVENT_SERVER_ERROR_MAX_RETRIES,
+  CVENT_TOKEN_EXPIRY_BUFFER_MS,
 } from '@lfx-one/shared/constants';
 import {
   CventAdmissionItem,
@@ -51,14 +54,6 @@ export interface CventReadOptions {
   refresh?: boolean;
 }
 
-/** Cvent ids are UUIDs; anything else never reaches a URL path. */
-const CVENT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-
-/** Renew the token this long before Cvent says it expires. */
-const TOKEN_EXPIRY_BUFFER_MS = 60_000;
-
-const RETRY_BASE_DELAY_MS = 250;
-
 const OPERATION = 'cvent_read';
 
 /**
@@ -97,16 +92,17 @@ export class CventService {
     return process.env['CVENT_CLIENT_SECRET'] || '';
   }
 
+  /** Both URLs must be https: client credentials and bearer tokens never travel over cleartext. An overridden http URL reads as empty. */
   private get apiBaseUrl(): string {
-    return (process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+    return httpsOrEmpty((process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
   }
 
   private get tokenUrl(): string {
-    return process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL;
+    return httpsOrEmpty(process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL);
   }
 
   private get isConfigured(): boolean {
-    return Boolean(this.clientId && this.clientSecret);
+    return Boolean(this.clientId && this.clientSecret && this.apiBaseUrl && this.tokenUrl);
   }
 
   /** GET /events/{id}: name, code, dates, status. Capacity and open-for-registration live on registration types, not the event. */
@@ -149,13 +145,21 @@ export class CventService {
         return items;
       }
 
-      const questions: CventQuestion[] = [];
+      const bases: CventQuestion[] = [];
       for (const item of items.data) {
         const base = mapQuestion(item);
         if (!base) {
           return unavailable('bad_response');
         }
-        const choices = await this.getList(req, `/event-questions/${this.segment(base.id)}/choices`);
+        bases.push(base);
+      }
+
+      // One choices read per question, issued together: the token bucket keeps the outbound rate within budget.
+      const choiceReads = await Promise.all(bases.map((base) => this.getList(req, `/event-questions/${this.segment(base.id)}/choices`)));
+
+      const questions: CventQuestion[] = [];
+      for (const [index, base] of bases.entries()) {
+        const choices = choiceReads[index];
         if (choices.status === 'unavailable') {
           // A question type without choices may answer 404; that is "no choices", not a failed read.
           if (choices.reason === 'not_found') {
@@ -401,7 +405,7 @@ export class CventService {
     }
 
     const expiresIn = typeof body['expires_in'] === 'number' && body['expires_in'] > 0 ? body['expires_in'] : 300;
-    const lifetimeMs = Math.max(0, expiresIn * 1000 - TOKEN_EXPIRY_BUFFER_MS);
+    const lifetimeMs = Math.max(0, expiresIn * 1000 - CVENT_TOKEN_EXPIRY_BUFFER_MS);
     this.cachedToken = { token: body['access_token'], expiresAt: this.now() + lifetimeMs };
     return { status: 'ok', data: body['access_token'] };
   }
@@ -440,13 +444,22 @@ function isRecord(value: unknown): value is RawRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Path without ids or query values, for logs. */
+/** Path with ids replaced by `{id}` and no query, for logs. Only UUID segments are replaced, so the resource name stays visible. */
 function pathTemplate(path: string): string {
-  return path.split('?')[0].replace(/\/[A-Za-z0-9-]{8,}(?=\/|$)/g, '/{id}');
+  return path.split('?')[0].replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/{id}');
+}
+
+/** The URL when it is https, otherwise an empty string (treated as not configured). */
+function httpsOrEmpty(url: string): string {
+  try {
+    return new URL(url).protocol === 'https:' ? url : '';
+  } catch {
+    return '';
+  }
 }
 
 function retryDelay(attempt: number): number {
-  return Math.min(CVENT_MAX_RETRY_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** attempt);
+  return Math.min(CVENT_MAX_RETRY_DELAY_MS, CVENT_RETRY_BASE_DELAY_MS * 2 ** attempt);
 }
 
 /** `Retry-After` as seconds, capped to the retry budget. HTTP-date values are ignored in favour of the backoff. */

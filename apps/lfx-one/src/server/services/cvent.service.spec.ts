@@ -15,6 +15,8 @@ import { CventService } from './cvent.service';
 import { TokenBucket } from '../utils/token-bucket';
 
 const EVENT_ID = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
+const Q1 = '11111111-aaaa-4aaa-8aaa-111111111111';
+const Q2 = '22222222-bbbb-4bbb-8bbb-222222222222';
 const SECRET = 'test-client-secret-value';
 const TOKEN = 'test-access-token-value';
 
@@ -160,8 +162,8 @@ describe('CventService', () => {
     fetchMock.mockResolvedValueOnce(
       json({
         data: [
-          { id: 'q1', text: 'Dietary Restrictions', code: 'Dietary Needs Information', type: 'SingleChoice' },
-          { id: 'q2', text: 'Zip Code', type: 'OpenEndedTextOneLine' },
+          { id: Q1, text: 'Dietary Restrictions', code: 'Dietary Needs Information', type: 'SingleChoice' },
+          { id: Q2, text: 'Zip Code', type: 'OpenEndedTextOneLine' },
         ],
       })
     );
@@ -178,7 +180,7 @@ describe('CventService', () => {
       status: 'ok',
       data: [
         {
-          id: 'q1',
+          id: Q1,
           code: 'Dietary Needs Information',
           text: 'Dietary Restrictions',
           type: 'SingleChoice',
@@ -187,19 +189,37 @@ describe('CventService', () => {
             { id: null, text: 'Other' },
           ],
         },
-        { id: 'q2', code: null, text: 'Zip Code', type: 'OpenEndedTextOneLine', choices: [] },
+        { id: Q2, code: null, text: 'Zip Code', type: 'OpenEndedTextOneLine', choices: [] },
       ],
     });
     expect(String(apiCalls()[0][0])).toBe(`https://cvent.example.test/api/event-questions?filter=event.id%20eq%20'${EVENT_ID}'`);
   });
 
+  it('issues the choices reads together and keeps the answers with their questions', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: Q1, text: 'A', type: 'SingleChoice' },
+          { id: Q2, text: 'B', type: 'SingleChoice' },
+        ],
+      })
+    );
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).includes(Q1) ? json({ data: [{ id: 'c1', text: 'one' }] }) : json({ data: [{ id: 'c2', text: 'two' }] })
+    );
+    const result = await service.getQuestions(undefined, EVENT_ID);
+    expect(result.status === 'ok' && result.data.map((q) => q.choices[0].text)).toEqual(['one', 'two']);
+  });
+
   it('treats a 404 on choices as a question without choices', async () => {
     const { service } = setup();
     fetchMock.mockResolvedValueOnce(tokenResponse());
-    fetchMock.mockResolvedValueOnce(json({ data: [{ id: 'q1', text: 'Note', type: 'Text' }] }));
+    fetchMock.mockResolvedValueOnce(json({ data: [{ id: Q1, text: 'Note', type: 'Text' }] }));
     fetchMock.mockResolvedValueOnce(empty(404));
     const result = await service.getQuestions(undefined, EVENT_ID);
-    expect(result).toEqual({ status: 'ok', data: [{ id: 'q1', code: null, text: 'Note', type: 'Text', choices: [] }] });
+    expect(result).toEqual({ status: 'ok', data: [{ id: Q1, code: null, text: 'Note', type: 'Text', choices: [] }] });
   });
 
   it('follows paging.nextToken', async () => {
@@ -221,6 +241,18 @@ describe('CventService', () => {
     await service.getRegistrationTypes(undefined, EVENT_ID);
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://api-platform.cvent.com/ea/oauth2/token');
     expect(String(fetchMock.mock.calls[1][0])).toContain('https://api-platform.cvent.com/ea/events/');
+  });
+
+  describe('configuration', () => {
+    it.each([
+      ['CVENT_API_BASE_URL', 'http://cvent.example.test/api'],
+      ['CVENT_TOKEN_URL', 'http://cvent.example.test/token'],
+    ])('treats a non-https %s as not configured and sends nothing', async (name, value) => {
+      vi.stubEnv(name, value);
+      const { service } = setup();
+      expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'unavailable', reason: 'not_configured' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('token', () => {
@@ -372,6 +404,16 @@ describe('CventService', () => {
       fetchMock.mockResolvedValue(json({ data: [] }));
       expect(await service.getRegistrationTypes(undefined, EVENT_ID)).toEqual({ status: 'ok', data: [] });
     });
+  });
+
+  it('logs the resource name with the id replaced, so a failed read can be told apart', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValue(empty(503));
+    await service.getRegistrationTypes(undefined, EVENT_ID);
+    await service.getFeeItems(undefined, EVENT_ID);
+    const paths = vi.mocked(logger.warning).mock.calls.map((call) => (call[3] as { path?: string } | undefined)?.path);
+    expect(paths).toEqual(['/events/{id}/registration-types', '/events/{id}/fee-items']);
   });
 
   it('never logs the token, the client secret or the Authorization header', async () => {
