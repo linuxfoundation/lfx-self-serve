@@ -5452,9 +5452,13 @@ export class ImplementationTabComponent implements OnInit {
    * Why a held "Presence or interest" cannot be sent, or `''` (`googleGeoTargetTypeHeldMessage`). The control
    * is hidden then, so this notice is how the operator learns of it; Create waits on it, since leaving the
    * choice out would create a presence-only campaign. One string feeds the notice and the live region.
+   * Quiet until a Google channel is selected (`resolveGoogleChannel`), as `googleLocationsCapabilityBlock` is:
+   * with no channel there is nothing to create yet, and the choice may still send once one is ticked.
    */
-  protected readonly googleGeoTargetTypeHeldWarning = computed(
-    () => googleGeoTargetTypeHeldMessage(this.googleGeoTargetType(), this.googleGeoTargetTypeEnabled(), this.googleGeoTargetTypeAvailable()) ?? ''
+  protected readonly googleGeoTargetTypeHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === null
+      ? ''
+      : (googleGeoTargetTypeHeldMessage(this.googleGeoTargetType(), this.googleGeoTargetTypeEnabled(), this.googleGeoTargetTypeAvailable()) ?? '')
   );
   /** The shared age-range refusal, else the gender one — the BFF's order — or `null`; `canSubmit` blocks on it. */
   protected readonly googleDemographicExclusionsError: Signal<string | null> = this.initGoogleDemographicExclusionsError();

@@ -13,6 +13,21 @@ vi.mock('./logger.service', () => ({ logger }));
 vi.mock('./linkedin-ads.service', () => ({ executeLinkedInCampaignCreation: vi.fn(), resolveGeoTargets: vi.fn() }));
 vi.mock('./meta-ads.service', () => ({ executeMetaCampaignCreation: vi.fn(), updateMetaCampaignStatus: vi.fn() }));
 vi.mock('./reddit-ads.service', () => ({ executeRedditCampaignCreation: vi.fn(), updateRedditCampaignStatus: vi.fn() }));
+// The Google Ads client only: `enums` stay real so the legacy creators' payloads carry the SDK's values.
+const { gadsCampaignsCreate } = vi.hoisted(() => ({ gadsCampaignsCreate: vi.fn() }));
+vi.mock('google-ads-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('google-ads-api')>();
+  const customer = {
+    campaignBudgets: { create: vi.fn(async () => ({ results: [{ resource_name: 'customers/1/campaignBudgets/2' }] })) },
+    campaigns: { create: gadsCampaignsCreate },
+  };
+  class GoogleAdsApi {
+    public Customer(): typeof customer {
+      return customer;
+    }
+  }
+  return { ...actual, GoogleAdsApi };
+});
 vi.mock('../helpers/url-validation', () => ({
   validateScrapeUrl: vi.fn(async (u: string) => u),
   // The scrape is not what these tests are about; return empty markup so the stream moves
@@ -34,6 +49,7 @@ import {
   META_CHAR_LIMITS,
 } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
+import { enums } from 'google-ads-api';
 
 import { fetchSafeUrl } from '../helpers/url-validation';
 import {
@@ -3386,5 +3402,25 @@ describe('CampaignProxyService newsletter suggestions', () => {
     expect(result).toEqual({ items: [], failedUrls: [PAGE] });
     expect(logger.warning).toHaveBeenCalledTimes(1);
     expect(logger.warning.mock.calls[0][3]).toMatchObject({ url: PAGE, err: expect.any(Error) });
+  });
+});
+
+describe('CampaignProxyService legacy Google creators', () => {
+  const env = ['GADS_CLIENT_ID', 'GADS_CLIENT_SECRET', 'GADS_DEVELOPER_TOKEN', 'GADS_CUSTOMER_ID', 'GADS_REFRESH_TOKEN'];
+  beforeEach(() => env.forEach((k) => vi.stubEnv(k, 'test')));
+  afterEach(() => vi.unstubAllEnvs());
+
+  // #6557: Google's own default is presence-or-interest, so a legacy create that set nothing reached people
+  // outside its locations while the Implement tab's "Use Presence" promised otherwise.
+  it.each([
+    ['search', 'createSearchCampaign'],
+    ['demand-gen', 'createDemandGenCampaign'],
+  ])('pins presence-only location targeting on a %s campaign, as campaign-service does', async (type, method) => {
+    gadsCampaignsCreate.mockRejectedValueOnce(new Error('stop after the campaign payload'));
+    const body = { eventName: 'Open Source Summit', startDate: '2027-01-01', endDate: '2027-01-31', budgetUsd: 50, campaignTypes: [type], geoTargets: ['US'] };
+    const service = new CampaignProxyService() as unknown as Record<string, (b: unknown) => Promise<unknown>>;
+
+    await expect(service[method](body)).rejects.toThrow('stop after the campaign payload');
+    expect(gadsCampaignsCreate.mock.calls.at(-1)?.[0][0].geo_target_type_setting).toEqual({ positive_geo_target_type: enums.PositiveGeoTargetType.PRESENCE });
   });
 });

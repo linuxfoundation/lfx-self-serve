@@ -641,7 +641,8 @@ describe('ImplementationTabComponent google location targeting mode', () => {
   it('holds Create on a restored Presence or interest it cannot send, until the operator uses Presence', () => {
     const c = seedChannel(fixture, { includeSearch: true });
     restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
-    // The base draft ticks no campaign type, so tick Search again for Google's create checks to apply.
+    // The base draft ticks no campaign type: with no Google channel there is nothing to hold yet.
+    expect(c['googleGeoTargetTypeHeldWarning']()).toBe('');
     c['campaignForm'].patchValue({ includeSearch: true });
     fixture.detectChanges();
     const notice = () => fixture.nativeElement.querySelector('[data-testid="implementation-google-geo-target-type-held"]');

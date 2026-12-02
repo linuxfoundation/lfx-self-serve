@@ -2651,6 +2651,9 @@ export class CampaignProxyService {
           target_search_network: true,
           target_content_network: false,
         },
+        // Presence only, as campaign-service pins it (LFXV2-3283): Google's own default is presence-or-interest,
+        // which would reach people outside the targeted locations (#6557).
+        geo_target_type_setting: { positive_geo_target_type: enums.PositiveGeoTargetType.PRESENCE },
         contains_eu_political_advertising: enums.EuPoliticalAdvertisingStatus.DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING,
       },
     ]);
@@ -2763,6 +2766,9 @@ export class CampaignProxyService {
         start_date_time: `${body.startDate} 00:00:00`,
         end_date_time: `${body.endDate} 23:59:59`,
         target_spend: {},
+        // Presence only, as campaign-service pins it (LFXV2-3283): Google's own default is presence-or-interest,
+        // which would reach people outside the targeted locations (#6557).
+        geo_target_type_setting: { positive_geo_target_type: enums.PositiveGeoTargetType.PRESENCE },
         contains_eu_political_advertising: enums.EuPoliticalAdvertisingStatus.DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING,
       },
     ]);
