@@ -17,7 +17,6 @@ import { lfxColors } from './colors.constants';
 export const DEFAULT_ORG_PROJECTS_WORKSPACE_ID: OrgProjectsWorkspaceId = 'all-activities';
 export const DEFAULT_ORG_PROJECTS_WORKSPACE_NAME = 'All Projects with Activities';
 export const ORG_PROJECTS_ALL_FOUNDATIONS_FILTER = 'all';
-/** Roll-up only: the query param narrowing the Projects read to one of the family's companies, by account id. */
 export const ORG_PROJECTS_COMPANY_QUERY_PARAM = 'company';
 
 // Every company starts with only the default workspace; users add/rename/delete their own on top.

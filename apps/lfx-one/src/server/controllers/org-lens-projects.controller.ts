@@ -218,10 +218,6 @@ export class OrgLensProjectsController {
     }
   }
 
-  /**
-   * A family roll-up's projects: each company's own top projects, never a saved workspace, so `slugs` is refused rather
-   * than ignored. The all employee view never reaches here, since the roll-up gate serves no company read that way.
-   */
   private async getFamilyProjects(req: Request, res: Response, next: NextFunction, rollUpKey: string): Promise<void> {
     const operation = 'get_org_lens_projects';
     try {
@@ -254,7 +250,6 @@ export class OrgLensProjectsController {
     }
   }
 
-  /** A repeated or empty Company filter is a 400, never a silent widening to the whole family. */
   private async familyScope(req: Request, rollUpKey: string, operation: string): Promise<OrgLensProjectsFamilyScope> {
     const rollUp = await resolveOrgLensRollUp(req, rollUpKey, operation);
     const company = getStrictStringQueryParam(req, ORG_PROJECTS_COMPANY_QUERY_PARAM, operation);

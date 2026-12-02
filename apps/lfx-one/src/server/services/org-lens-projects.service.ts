@@ -74,7 +74,10 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCompactCache } from './valkey.service';
 
-const PROJECT_ROW_COLUMNS_SQL = `
+
+export class OrgLensProjectsService {
+  private static readonly memberServiceWriteHeaders = { 'X-Sync': 'true' };
+  private static readonly projectRowColumnsSql = `
   ACCOUNT_ID,
   PROJECT_ID,
   PROJECT_SLUG,
@@ -102,9 +105,6 @@ const PROJECT_ROW_COLUMNS_SQL = `
   HEALTH_SECURITY_V2,
   HEALTH_DEVELOPMENT_V2,
   DESCRIPTION`;
-
-export class OrgLensProjectsService {
-  private static readonly memberServiceWriteHeaders = { 'X-Sync': 'true' };
   private readonly snowflakeService = SnowflakeService.getInstance();
   private readonly microserviceProxy = new MicroserviceProxyService();
 
@@ -154,7 +154,6 @@ export class OrgLensProjectsService {
     );
   }
 
-  /** The controller checks that `company` is in the roll-up. */
   public familyScope(rollUp: OrgLensRollUpScope, company?: string): OrgLensProjectsFamilyScope {
     const organizations = [...rollUp.members].sort((a, b) => a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId));
     return {
@@ -165,12 +164,6 @@ export class OrgLensProjectsService {
     };
   }
 
-  /**
-   * A family roll-up's projects: each company's own top projects by rank, on its own rows with that company's figures,
-   * as its single-company page lists them. Rows are never merged, so a project two companies are involved in is two
-   * rows; health is the project's own and reads the same on both. Each company's contributors follow its own served
-   * organization scope, as on Code Contributions. Participants are not read: a roll-up does not show them.
-   */
   public async getFamilyProjects(
     req: Request,
     scope: OrgLensProjectsFamilyScope,
@@ -184,7 +177,6 @@ export class OrgLensProjectsService {
     const insightsAccounts = groups.find((group) => group.scope === 'insights')?.accounts ?? [];
     const organizationOf = new Map(scope.members.map((member) => [member.accountId, rowOrganization(member)]));
 
-    // Like `getProjects`: set by the fetcher, read by `storable` right after it resolves, never sent or stored.
     let incomplete = false;
     const response = await withOrgCompactCache(
       scope.rollUpKey,
@@ -640,7 +632,7 @@ export class OrgLensProjectsService {
     const limit = slugs?.length ? '' : `LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}`;
     return `
       SELECT
-        ${PROJECT_ROW_COLUMNS_SQL}
+        ${OrgLensProjectsService.projectRowColumnsSql}
       FROM ${this.projectsTable()}
       WHERE ACCOUNT_ID = ?
         ${slugFilter}
@@ -649,11 +641,10 @@ export class OrgLensProjectsService {
     `;
   }
 
-  /** Each company's own top projects, ranked exactly as `buildProjectsQuery` ranks one company's. */
   private buildFamilyProjectsQuery(accountCount: number): string {
     return `
       SELECT
-        ${PROJECT_ROW_COLUMNS_SQL}
+        ${OrgLensProjectsService.projectRowColumnsSql}
       FROM ${this.projectsTable()}
       WHERE ACCOUNT_ID IN (${Array(accountCount).fill('?').join(', ')})
       QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC) <= ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
@@ -661,7 +652,6 @@ export class OrgLensProjectsService {
     `;
   }
 
-  /** Rows in the family scope's company order (alphabetical), each company's in rank order; flags as `fetchProjects` sets them. */
   private async fetchFamilyProjects(
     accounts: readonly string[],
     insightsAccounts: ReadonlySet<string>,
@@ -700,10 +690,6 @@ export class OrgLensProjectsService {
     };
   }
 
-  /**
-   * Contributors on each company's listed projects, under that company's served organization scope: an `insights`
-   * company keeps rows flagged `IS_INSIGHTS_SCOPE`. Under `exclude` a CDP team member is left out, as in `fetchPeopleRows`.
-   */
   private async fetchFamilyContributorRows(
     slugsByAccount: ReadonlyMap<string, readonly string[]>,
     insightsAccounts: ReadonlySet<string>,
@@ -730,7 +716,6 @@ export class OrgLensProjectsService {
     return result.rows;
   }
 
-  /** {@link fetchMaintainerRows} for each company's listed projects; `null` when the roles table is missing. */
   private fetchFamilyMaintainerRows(slugsByAccount: ReadonlyMap<string, readonly string[]>): Promise<OrgFamilyProjectMaintainerRoleRow[] | null> {
     const overlap = orgMaintainerRoleOverlap(ORG_PROJECTS_MAINTAINER_ROLES_RANGE, 'r');
     const lowercased = new Map([...slugsByAccount].map(([accountId, slugs]) => [accountId, slugs.map((slug) => slug.toLowerCase())]));
@@ -1508,11 +1493,6 @@ function isCompactProjectsCache(value: unknown): boolean {
   );
 }
 
-/**
- * The family form of the projects cache: the single-company encoding plus each row's account id. Company names are
- * rebuilt from `organizationOf`, the roll-up gate's answer for this request, so a renamed company never reads stale.
- * An entry naming an account outside that set misses; the key's account-set signature already keeps that from happening.
- */
 function familyProjectsCodec(
   organizationOf: ReadonlyMap<string, OrgLensRowOrganization>
 ): CacheCodec<OrgLensProjectsResponse, CompactOrgLensFamilyProjectsCache> {
@@ -1542,7 +1522,6 @@ function familyProjectsCodec(
   };
 }
 
-/** One `(account = ? AND project IN (...))` clause per company, OR-ed, so each company reads only its own listed projects. */
 function familyProjectPairs(
   slugsByAccount: ReadonlyMap<string, readonly string[]>,
   accountColumn: string,

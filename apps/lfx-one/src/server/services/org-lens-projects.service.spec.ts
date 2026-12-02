@@ -11,8 +11,7 @@ const { execute, proxyRequest, cacheValues, resolveOrgScope } = vi.hoisted(() =>
 }));
 
 // The organization scope (lfx-self-serve-ops#1219) resolves to `all` (an account without an Insights organization)
-// unless a test says otherwise, so the scope row read never touches the cache the projects tests inspect. The family
-// roll-up helpers stay real: the family read groups its companies by their scope rows.
+// unless a test says otherwise, so the scope row read never touches the cache the projects tests inspect.
 vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../helpers/org-scope.helper')>()),
   resolveOrgScope,

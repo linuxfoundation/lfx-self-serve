@@ -244,6 +244,7 @@ describe('OrgLensProjectsController — a family roll-up key (lfx-self-serve#539
     await controller.getProjects(rollUpReq({ orgScope: 'every' }), buildRes(), next);
 
     expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect((next.mock.calls[0][0] as Error).message).toContain('orgScope');
     expect(getFamilyProjects).not.toHaveBeenCalled();
   });
 

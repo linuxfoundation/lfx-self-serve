@@ -34,14 +34,12 @@ interface SqlDatabase {
   close(): void;
 }
 
-// node:sqlite needs Node >= 22.13; this app's Node typings predate the module, hence the local shape.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => SqlDatabase };
 
 const ACME = '0014100000AcmeAAAA';
 const LABS = '0014100000LabsAAAA';
 const ROLL_UP_KEY = 'family-0014100000AcmeAAAA';
 
-/** The Snowflake statements this service builds, in SQLite: no schema, `QUALIFY` as a subquery, Snowflake's date functions as SQLite's. */
 function toSqlite(sql: string): string {
   return sql
     .replaceAll('ANALYTICS.PLATINUM_LFX_ONE.', '')
@@ -53,13 +51,10 @@ function toSqlite(sql: string): string {
     .replaceAll('CURRENT_DATE()', "date('now')");
 }
 
-/** Snowflake answers booleans as booleans. */
 function toSnowflakeRow(row: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, key === 'HAS_INSIGHTS_ORG' ? value === 1 : value]));
 }
 
-// Columns as the platinum models publish them. ACME has an Insights organization and LABS has none. Both companies are
-// involved in project `shared`; person m1 contributes to it under both. ACME has more projects than the page lists.
 const SCHEMA = `
   CREATE TABLE ORG_LENS_PROJECTS (
     ACCOUNT_ID TEXT, PROJECT_ID TEXT, PROJECT_SLUG TEXT, PROJECT_NAME TEXT, PROJECT_LOGO_URL TEXT,
@@ -89,7 +84,6 @@ interface ProjectFixture {
 
 const PROJECTS: ProjectFixture[] = [
   { account: ACME, slug: 'shared', rank: 1, technical: 'leading' },
-  // Ranks 2-52: two more than the page lists, so the cut at the top 50 is exercised.
   ...Array.from({ length: 51 }, (_, index) => ({ account: ACME, slug: `acme-${String(index + 2).padStart(2, '0')}`, rank: index + 2, technical: 'silent' })),
   { account: LABS, slug: 'labs-only', rank: 1, technical: 'contributing' },
   { account: LABS, slug: 'shared', rank: 2, technical: 'participating' },
@@ -126,7 +120,6 @@ function seed(): void {
       ...[row.account, `id-${row.slug}`, row.slug, `Project ${row.slug}`, null],
       ...['f1', 'foundation-one', 'Foundation One', null],
       ...[row.technical, 'non-lf', 10, 8, 25, 20, 30, 'up', '[1,2,3]'],
-      // Health is the project's own: the same on every company's row.
       ...['2026-11-30T00:00:00.000Z', 'healthy', 3, 100, 80, 30, 30, 20],
       ...[null, row.rank]
     );
@@ -138,7 +131,6 @@ function seed(): void {
   }
   const role = database.prepare('INSERT INTO ORG_MAINTAINER_ROLES VALUES (?, ?, ?, ?, ?, ?)');
   role.run(ACME, 'shared', 'm5', 'Person m5', '2025-01-01', null);
-  // Ended long before the page's 2-year window, so it is not listed.
   role.run(LABS, 'shared', 'm6', 'Person m6', '2015-01-01', '2016-01-01');
   role.run(LABS, 'labs-only', 'm7', 'Person m7', '2025-06-01', null);
   database.prepare('INSERT INTO ORG_LENS_ACCOUNT_CONTEXT VALUES (?, ?, ?, ?, ?)').run(ACME, 'cdev-acme', 'Acme Insights', 3, 1);
@@ -190,7 +182,6 @@ describe('Projects family roll-up reads run against SQLite (lfx-self-serve#5396)
       ['Acme', 'leading', 'healthy', 80],
       ['Acme Labs', 'participating', 'healthy', 80],
     ]);
-    // m1 contributes under both companies and counts on both rows; the team member m9 is left out by default.
     expect(shared.map((project) => ids(project.contributors))).toEqual([
       ['m1', 'm2'],
       ['m1', 'm4'],

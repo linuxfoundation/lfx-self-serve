@@ -130,7 +130,6 @@ export interface OrgLensProject {
    * as the primary discriminator in new code — prefer `metricsState` / `orgMetricsUnavailable`.
    */
   noActivityYet?: boolean;
-  /** Roll-up only: the company this row's figures belong to. A project several companies are involved in has one row per company. */
   organization?: OrgLensRowOrganization;
 }
 
@@ -183,13 +182,10 @@ export interface OrgLensProjectsResponse {
    * (lfx-self-serve-ops#1246): the contributors then include CDP team members. Never cached, like the flag above.
    */
   teamMembersUnavailable?: true;
-  /** Roll-up only: every organization of the family the caller can read, alphabetical; the Company filter's options. */
   organizations?: OrgLensRowOrganization[];
-  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
   rollUp?: OrgLensRollUpCoverage;
 }
 
-/** `members` are the organizations a family read lists projects for; `organizations` are all those of the family the caller can read. */
 export interface OrgLensProjectsFamilyScope {
   readonly rollUpKey: string;
   readonly members: readonly OrgRollUpSetOrg[];
@@ -343,7 +339,6 @@ export interface OrgLensProjectPersonRow {
   PARTICIPANT_AVATAR_URL: string | null;
 }
 
-/** A family read's person row: the single-company row plus the company it was read for. */
 export interface OrgLensFamilyProjectPersonRow extends OrgLensProjectPersonRow {
   ACCOUNT_ID: string;
 }

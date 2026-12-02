@@ -55,11 +55,6 @@ export interface CompactOrgLensProjectsCache {
   participants: number[][];
 }
 
-/**
- * Cached form of a family roll-up's `OrgLensProjectsResponse`: the single-company form, plus the
- * account id each project row belongs to, aligned to `projects.projects.r`. Company names are not
- * stored; they come from the roll-up gate's organizations on every read.
- */
 export interface CompactOrgLensFamilyProjectsCache {
   projects: CompactOrgLensProjectsCache;
   accountIds: string[];

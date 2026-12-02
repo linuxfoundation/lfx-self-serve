@@ -50,7 +50,6 @@ export interface OrgProjectMaintainerRoleRow {
   MAINTAINER_AVATAR_URL: string | null;
 }
 
-/** A family read's Projects page maintainer row: the single-company row plus the company whose role it is. */
 export interface OrgFamilyProjectMaintainerRoleRow extends OrgProjectMaintainerRoleRow {
   ACCOUNT_ID: string;
 }
