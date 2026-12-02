@@ -246,7 +246,7 @@ export interface AffiliationSegment {
   sourceLabel: AffiliationSourceLabel;
   sourceType: AffiliationSourceType;
   needsConfirmation: boolean;
-  /** The repository file a `repo-file` role was read from, for its Source link. */
+  /** The repository file a `repo-file` role was read from, for its Source link: only an http(s) address. */
   roleSourceUrl?: string;
 }
 

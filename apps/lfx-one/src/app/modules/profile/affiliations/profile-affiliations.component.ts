@@ -203,7 +203,7 @@ export class ProfileAffiliationsComponent {
     });
   }
 
-  /** Asks whether the user maintains `projectName`; emits their answer, or null when dismissed. Account & Settings asks in its own dialog. */
+  /** Asks whether the user maintains `projectName`; emits their answer, or nothing when dismissed. Account & Settings asks in its own dialog. */
   protected confirmMaintainerRole(projectName: string): Observable<MaintainerConfirmationResult | null> {
     const dialogRef = this.dialogService.open(MaintainerConfirmationDialogComponent, {
       header: 'Verify your role',
@@ -487,7 +487,8 @@ export class ProfileAffiliationsComponent {
           sourceLabel: aff.verified ? ('Confirmed by user' as const) : ('Derived from work experience' as const),
           sourceType: aff.verified ? ('user-confirmed' as const) : ('inferred' as const),
           needsConfirmation: !aff.verified && role === 'Maintainer' && roleSource === 'cdp-detected',
-          roleSourceUrl: firstRole?.repoFileUrl || undefined,
+          // Only an http(s) address reaches a Source link's href.
+          roleSourceUrl: /^https?:\/\//i.test(firstRole?.repoFileUrl?.trim() ?? '') ? firstRole?.repoFileUrl?.trim() : undefined,
         }));
 
         const enabledOrgIds = new Set(projectAffiliations.map((aff) => aff.organizationId));

@@ -101,7 +101,7 @@
                       </lfx-ui-badge>
                     }
                     <!-- Shown on hover or focus for a maintainer role read from a repository file. -->
-                    @if (sourceUrl(segment); as url) {
+                    @if (segment.role === 'Maintainer' && segment.roleSource === 'repo-file' && segment.roleSourceUrl; as url) {
                       <a
                         class="inline-flex h-[18px] items-center gap-[4px] rounded-[6px] px-[4px] text-[11px] font-medium text-ui-neutral-600 opacity-0 transition-opacity duration-ui-fast ease-ui-standard hover:text-ui-neutral-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus group-hover:opacity-100 motion-reduce:transition-none"
                         [href]="url"
@@ -156,7 +156,7 @@
               </span>
             } @else {
               <ul class="m-0 flex list-none flex-col p-0 shadow-[inset_0_1px_0] shadow-ui-neutral-alpha-200">
-                @for (segment of group.segments; track segment.id; let first = $first) {
+                @for (segment of group.segments; track segment.id || $index; let first = $first) {
                   <li
                     class="flex min-w-0 flex-row items-center gap-[8px] pt-[6px] text-[12px] leading-[16px] text-ui-neutral-900"
                     [class.mt-[6px]]="!first"

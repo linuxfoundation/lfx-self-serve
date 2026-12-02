@@ -6,7 +6,7 @@ import { Component, DestroyRef, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { AccountCardComponent } from '@components/account-card/account-card.component';
 import { ACCOUNT_IDENTITIES_PATH, ACCOUNT_WORK_HISTORY_COPY } from '@lfx-one/shared/constants';
-import { AffiliationSegment, MaintainerConfirmationResult } from '@lfx-one/shared/interfaces';
+import { MaintainerConfirmationResult } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -53,12 +53,6 @@ export class AccountProjectInvolvementComponent extends ProfileAffiliationsCompo
 
   public override navigateToIdentities(): void {
     void this.accountRouter.navigateByUrl(ACCOUNT_IDENTITIES_PATH);
-  }
-
-  /** The link for a role read from a repository file: only an http(s) address, so nothing else reaches an `href`. */
-  protected sourceUrl(segment: AffiliationSegment): string | null {
-    const url = segment.roleSourceUrl?.trim();
-    return segment.role === 'Maintainer' && segment.roleSource === 'repo-file' && url && /^https?:\/\//i.test(url) ? url : null;
   }
 
   protected override confirmMaintainerRole(projectName: string): Observable<MaintainerConfirmationResult | null> {

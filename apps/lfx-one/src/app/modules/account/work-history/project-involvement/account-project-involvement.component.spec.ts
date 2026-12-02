@@ -12,9 +12,11 @@ import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AffiliationTimelineDialogComponent } from '../../../profile/components/affiliation-timeline-dialog/affiliation-timeline-dialog.component';
 import { AccountProjectInvolvementComponent } from './account-project-involvement.component';
 import { AccountVerifyRoleDialogComponent } from './verify-role-dialog/account-verify-role-dialog.component';
 
@@ -50,6 +52,9 @@ const PROJECTS = [
     roles: [{ id: 'kube-r', role: 'Maintainer', startDate: '', endDate: '', repoUrl: '', repoFileUrl: 'https://github.example/kube/OWNERS' }],
   }),
   project('alpha', 'Alpha', 'Contributor', { affiliations: [] }),
+  project('vlan', 'Vlan', 'Maintainer', {
+    roles: [{ id: 'vlan-r', role: 'Maintainer', startDate: '', endDate: '', repoUrl: '', repoFileUrl: 'javascript:alert(1)' }],
+  }),
 ];
 
 describe('AccountProjectInvolvementComponent', () => {
@@ -94,7 +99,7 @@ describe('AccountProjectInvolvementComponent', () => {
     const names = Array.from(host.querySelectorAll('[data-testid^="account-project-card-"]')).map((card) =>
       card.querySelector('.font-semibold')?.textContent?.trim()
     );
-    expect(names).toEqual(['Alpha', 'Envoy', 'Kubernetes', 'Zeta']);
+    expect(names).toEqual(['Alpha', 'Envoy', 'Kubernetes', 'Vlan', 'Zeta']);
     expect(query('account-project-segment-zeta-a')?.textContent).toContain('Acme Motors');
     expect(query('account-project-segment-zeta-a')?.textContent).toContain('Mar 2021 – Present');
     expect(query('account-project-add-affiliation-alpha')?.textContent).toContain(ACCOUNT_WORK_HISTORY_COPY.addAffiliation);
@@ -115,6 +120,38 @@ describe('AccountProjectInvolvementComponent', () => {
 
     expect(query('account-project-source-kube')?.getAttribute('href')).toBe('https://github.example/kube/OWNERS');
     expect(query('account-project-source-envoy')).toBeNull();
+    // Anything but an http(s) address never becomes a link.
+    expect(query('account-project-source-vlan')).toBeNull();
+  });
+
+  it('switches a maintainer role to Contributor from its badge menu', async () => {
+    setup();
+    const { fixture, query } = await render();
+    document.body.appendChild(fixture.nativeElement);
+
+    query('account-project-role-menu-kube')?.click();
+    fixture.detectChanges();
+    (document.querySelector('[data-testid="account-project-role-contributor-kube"]') as HTMLElement).click();
+    fixture.detectChanges();
+
+    expect(query('account-project-role-menu-kube')).toBeNull();
+    expect(query('account-project-role-kube')?.textContent?.trim()).toBe('Contributor');
+    expect(query('account-project-source-kube')).toBeNull();
+    (fixture.nativeElement as HTMLElement).remove();
+  });
+
+  it('opens Edit Affiliation in today’s affiliation dialog', async () => {
+    setup();
+    const { fixture, query } = await render();
+    document.body.appendChild(fixture.nativeElement);
+    const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue({ onClose: of(null) } as never);
+
+    query('account-project-menu-zeta')?.querySelector('button')?.click();
+    fixture.detectChanges();
+    (document.querySelector('[data-testid="account-project-edit-zeta"]') as HTMLElement).click();
+
+    expect(open).toHaveBeenCalledWith(AffiliationTimelineDialogComponent, expect.objectContaining({ header: 'Edit project affiliation(s)' }));
+    (fixture.nativeElement as HTMLElement).remove();
   });
 
   it('confirms a detected role in its own dialog and shows the answer', async () => {
