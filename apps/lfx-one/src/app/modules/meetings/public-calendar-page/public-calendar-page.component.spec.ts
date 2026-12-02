@@ -18,6 +18,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingProjectLogoComponent } from '../meetings-redesign/components/meeting-project-logo/meeting-project-logo.component';
 import { MeetingsCalendarGridComponent } from '../meetings-redesign/components/meetings-calendar-grid/meetings-calendar-grid.component';
 import { PublicCalendarPageComponent } from './public-calendar-page.component';
 
@@ -106,6 +107,7 @@ describe('PublicCalendarPageComponent', () => {
     TestBed.overrideComponent(PublicCalendarPageComponent, {
       set: {
         imports: [
+          MeetingProjectLogoComponent,
           MeetingsCalendarGridComponent,
           UiButtonComponent,
           UiEmptyStateComponent,
@@ -133,10 +135,26 @@ describe('PublicCalendarPageComponent', () => {
   it('names the project and shows its public meetings coloured by type, with the time zone', async () => {
     const fixture = await render();
 
-    expect(byTestId(fixture, 'public-calendar-title')?.textContent?.trim()).toBe('Synthetic Project');
+    expect(byTestId(fixture, 'public-calendar-project-name')?.textContent?.trim()).toBe('Synthetic Project');
+    expect(byTestId(fixture, 'public-calendar-title')?.textContent?.trim()).toBe('Public Calendar');
     expect(chips(fixture).map((label) => label.split(',')[0])).toEqual(expect.arrayContaining(['Meeting a', 'Meeting b']));
     expect(byTestId(fixture, 'public-calendar-zone')?.textContent).toMatch(/^Times in \S+/);
     expect(byTestId(fixture, 'public-calendar-grid-view')).toBeTruthy();
+  });
+
+  it('shows the project logo in both headers, and the project placeholder when there is none', async () => {
+    const logo = 'https://logos.example/synthetic.svg';
+    feed = () => of({ meetings: [], total: 0, project: { uid: 'p', name: 'Synthetic Project', logo_url: logo } });
+    const fixture = await render();
+    const images = Array.from<HTMLImageElement>(fixture.nativeElement.querySelectorAll('[data-testid="meetings-home-project-logo-image"]'));
+    expect(images.map((image) => image.getAttribute('src'))).toEqual([logo, logo]);
+    expect(byTestId(fixture, 'public-calendar-logo')?.querySelector('img')).toBeTruthy();
+
+    TestBed.resetTestingModule();
+    feed = () => of({ meetings: [], total: 0, project: { uid: 'p', name: 'Synthetic Project', logo_url: null } });
+    const fallback = await render();
+    expect(fallback.nativeElement.querySelectorAll('[data-testid="meetings-home-project-logo-placeholder"]')).toHaveLength(2);
+    expect(byTestId(fallback, 'public-calendar-logo')?.querySelector('img')).toBeNull();
   });
 
   it('lists only groups with public meetings and filters the calendar by ?committee=', async () => {
