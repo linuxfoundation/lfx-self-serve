@@ -65,8 +65,8 @@ export class CdpCompanyService {
   private readonly microserviceProxy = new MicroserviceProxyService();
   private readonly projectService = new ProjectService();
 
-  /** `GET /api/companies/:cdpId`: the page, a redirect, or `NOT_FOUND`. */
-  public async getPage(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanyResponse>> {
+  /** `GET /api/companies/:cdpId`: the page, a redirect, or `NOT_FOUND`. A small group's counts are shown to LF staff only. */
+  public async getPage(req: Request, audience: CdpAudienceAnswer, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanyResponse>> {
     let entry: CdpCompanyProfileCacheEntry;
     try {
       entry = await this.resolve(req, cdpId);
@@ -82,7 +82,7 @@ export class CdpCompanyService {
     }
 
     const { profile } = entry;
-    const state = pageState(profile);
+    const state = pageState(profile, audience.lfStaff);
     const topProjectName = state === 'ok' ? await this.readableTopProjectName(req, profile) : undefined;
     const page: CdpCompanyPage = {
       state,
@@ -116,7 +116,7 @@ export class CdpCompanyService {
     } catch (error) {
       return this.couldNotLoad(req, 'get_cdp_company_section', error);
     }
-    if (entry.kind !== 'profile' || pageState(entry.profile) !== 'ok') {
+    if (entry.kind !== 'profile' || pageState(entry.profile, audience.lfStaff) !== 'ok') {
       return notFound();
     }
 
@@ -138,16 +138,19 @@ export class CdpCompanyService {
 
   /**
    * Which of the given CDP ids are addressable CDP companies: one bound read of
-   * `CDP_COMPANY_PROFILE`, at most one page of ids. The caller checks the CDP audience first; errors propagate.
+   * `CDP_COMPANY_PROFILE`, at most one page of ids. A small group (1 contributor) is answered for LF staff only: its
+   * counts are shown to nobody else, so a link to it would be a dead end. The caller checks the CDP audience first;
+   * errors propagate.
    */
-  public async filterAddressableCdpIds(cdpIds: readonly string[]): Promise<string[]> {
+  public async filterAddressableCdpIds(cdpIds: readonly string[], lfStaff: boolean): Promise<string[]> {
     if (cdpIds.length === 0) return [];
     const table = this.table('CDP_COMPANY_PROFILE');
     const placeholders = cdpIds.map(() => '?').join(', ');
     const result = await this.snowflakeService.execute<CdpCompanyAddressableRow>(
-      `SELECT cdp_id FROM ${table} WHERE is_addressable AND cdp_id IN (${placeholders})`,
-      [...cdpIds],
-      { expectMissingObject: 'CDP_COMPANY_PROFILE' }
+      `SELECT cdp_id FROM ${table} WHERE is_addressable AND (NOT is_small_group OR ?) AND cdp_id IN (${placeholders})`,
+      [lfStaff, ...cdpIds],
+      // A build that has not yet added IS_SMALL_GROUP must not count toward the shared circuit breaker; the read still fails closed.
+      { expectMissingObject: 'CDP_COMPANY_PROFILE', expectInvalidIdentifier: 'IS_SMALL_GROUP' }
     );
     const addressable = new Set(result.rows.map((row) => row.CDP_ID?.trim().toLowerCase()).filter((id): id is string => !!id));
     return cdpIds.filter((id) => addressable.has(id));
@@ -343,9 +346,11 @@ export class CdpCompanyService {
       async () => {
         const [row] = await this.readTable<CdpCompanyProfileRow>(
           'CDP_COMPANY_PROFILE',
-          'name, logo_url, top_project_slug, top_project_name, last_active_month, is_searchable, is_addressable, has_activity_730d, contributors_730d, activities_730d',
+          'name, logo_url, top_project_slug, top_project_name, last_active_month, is_searchable, is_small_group, is_addressable, has_activity_730d, contributors_730d, activities_730d',
           cdpId,
-          'LIMIT 1'
+          'LIMIT 1',
+          'cdp_id',
+          'IS_SMALL_GROUP'
         );
         if (row && row.IS_ADDRESSABLE === true) {
           return { kind: 'profile', profile: toCachedProfile(row) };
@@ -413,11 +418,25 @@ export class CdpCompanyService {
     );
   }
 
-  /** One bound read of a served CDP table: only the contract's columns, keyed by the CDP id. */
-  private async readTable<T>(table: string, columns: string, cdpId: string, tail: string, keyColumn = 'cdp_id'): Promise<T[]> {
+  /**
+   * One bound read of a served CDP table: only the contract's columns, keyed by the CDP id. `expectInvalidIdentifier`
+   * names a column the warehouse build may not have yet: its absence fails the read without counting toward the
+   * shared Snowflake circuit breaker.
+   */
+  private async readTable<T>(
+    table: string,
+    columns: string,
+    cdpId: string,
+    tail: string,
+    keyColumn = 'cdp_id',
+    expectInvalidIdentifier?: string
+  ): Promise<T[]> {
     const sql = `SELECT ${columns} FROM ${this.table(table)} WHERE ${keyColumn} = ? ${tail}`;
     const binds: Bind[] = [cdpId];
-    const result = await this.snowflakeService.execute<T>(sql, binds, { expectMissingObject: table });
+    const result = await this.snowflakeService.execute<T>(sql, binds, {
+      expectMissingObject: table,
+      ...(expectInvalidIdentifier ? { expectInvalidIdentifier } : {}),
+    });
     return result.rows;
   }
 
@@ -436,12 +455,13 @@ export class CdpCompanyService {
 }
 
 /**
- * `ok` for a searchable company; otherwise the low-activity variant the warehouse decides: counted activity in the
- * last 730 days below the search rule is "not enough activity", none is "no activity". Never derived
- * from the last active month.
+ * `ok` for a searchable company, and for a small group (1 contributor) when the caller is LF staff: its counts are
+ * public activity (DR-007 of the CDP companies spec, lfx-self-serve#2092) but are shown to staff only. Otherwise the low-activity variant the warehouse decides:
+ * counted activity in the last 730 days below the search rule is "not enough activity", none is "no activity".
+ * Never derived from the last active month.
  */
-function pageState(profile: CdpCompanyCachedProfile): CdpCompanyPageState {
-  if (profile.isSearchable) return 'ok';
+function pageState(profile: CdpCompanyCachedProfile, lfStaff: boolean): CdpCompanyPageState {
+  if (profile.isSearchable || (profile.isSmallGroup && lfStaff)) return 'ok';
   return profile.hasActivity730d ? 'not-enough-activity' : 'no-activity';
 }
 
@@ -461,6 +481,9 @@ function isStaffSection(section: CdpSectionKey): boolean {
 
 function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
   const isSearchable = row.IS_SEARCHABLE === true;
+  const isSmallGroup = row.IS_SMALL_GROUP === true;
+  // The counts are served for a searchable company and a small group; `pageState` decides per caller who is shown them.
+  const hasCounts = isSearchable || isSmallGroup;
   return {
     name: row.NAME?.trim() ?? '',
     logoUrl: row.LOGO_URL || null,
@@ -468,10 +491,10 @@ function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
     topProjectName: row.TOP_PROJECT_NAME?.trim() || null,
     lastActiveMonth: toIsoDate(row.LAST_ACTIVE_MONTH)?.slice(0, 7) ?? null,
     isSearchable,
+    isSmallGroup,
     hasActivity730d: row.HAS_ACTIVITY_730D === true,
-    // Counts exist only for searchable companies, and are never served for any other.
-    contributors730d: isSearchable && row.CONTRIBUTORS_730D != null ? Number(row.CONTRIBUTORS_730D) : null,
-    activities730d: isSearchable && row.ACTIVITIES_730D != null ? Number(row.ACTIVITIES_730D) : null,
+    contributors730d: hasCounts && row.CONTRIBUTORS_730D != null ? Number(row.CONTRIBUTORS_730D) : null,
+    activities730d: hasCounts && row.ACTIVITIES_730D != null ? Number(row.ACTIVITIES_730D) : null,
   };
 }
 
@@ -497,7 +520,8 @@ function isProfileCacheEntry(value: unknown): boolean {
   }
   if (entry.kind === 'profile') {
     const profile = (entry as Extract<CdpCompanyProfileCacheEntry, { kind: 'profile' }>).profile;
-    return !!profile && typeof profile.name === 'string' && typeof profile.isSearchable === 'boolean';
+    // An entry cached before `isSmallGroup` existed is a miss, so a small group is never read as "not enough activity" from an old shape.
+    return !!profile && typeof profile.name === 'string' && typeof profile.isSearchable === 'boolean' && typeof profile.isSmallGroup === 'boolean';
   }
   return false;
 }

@@ -114,7 +114,7 @@ export class ProjectParticipatingOrgsService {
    * - non-member account ids: one batched `b2b_org` read of the Company Lens index with the caller's own token — the
    *   read `/company/{segment}` resolves through — so an access grant on an account with no indexed company never links;
    * - CDP ids: only after the strict CDP audience check passes (never while impersonating), from one bound read of the
-   *   addressable CDP companies. Outside the audience the answer is `[]` with the same shape.
+   *   addressable CDP companies (a small group, 1 contributor, for LF staff only). Outside the audience the answer is `[]` with the same shape.
    */
   public async getOrgLensLinks(req: Request, query: ProjectParticipatingOrgsLinksQuery): Promise<ProjectParticipatingOrgsOrgLensLinksResponse> {
     const [members, nonMembers, cdpCompanyIds] = await Promise.all([
@@ -219,13 +219,13 @@ export class ProjectParticipatingOrgsService {
     return accountIds.filter((id) => indexed.has(id));
   }
 
-  /** The given CDP ids that are addressable CDP companies, for a caller in the CDP audience only; `[]` otherwise or on failure. */
+  /** The given CDP ids that are addressable CDP companies (a small group for LF staff only), for a caller in the CDP audience only; `[]` otherwise or on failure. */
   private async getAddressableCdpIds(req: Request, cdpIds: string[]): Promise<string[]> {
     if (cdpIds.length === 0) return [];
     try {
       const audience = await resolveCdpAudience(req);
       if (audience.status !== 'in') return [];
-      return await this.cdpCompanyService.filterAddressableCdpIds(cdpIds);
+      return await this.cdpCompanyService.filterAddressableCdpIds(cdpIds, audience.lfStaff);
     } catch (error) {
       logger.warning(req, 'get_project_participating_orgs_org_lens_links', 'CDP company read failed; CDP links disabled for this page', {
         cdp_count: cdpIds.length,
