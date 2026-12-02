@@ -29,6 +29,15 @@ export class AccountAffiliationDialogComponent extends AffiliationTimelineDialog
   protected readonly saveDisabled: Signal<boolean> = computed(
     () => this.hasNoWorkExperience() || this.hasOverlap() || this.hasValidationErrors() || this.hasIncompletePeriods()
   );
+  /** Companies whose periods are all complete, so another can be added. */
+  protected readonly completeOrgs: Signal<Set<string>> = computed(
+    () =>
+      new Set(
+        this.organizations()
+          .filter((org) => this.areAllPeriodsComplete(org.organization))
+          .map((org) => org.organization)
+      )
+  );
 
   /** Saves only when nothing is wrong, whatever reached the button. */
   public override save(): void {

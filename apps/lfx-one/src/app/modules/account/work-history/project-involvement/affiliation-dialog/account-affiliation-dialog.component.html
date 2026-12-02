@@ -171,7 +171,7 @@
                 variant="tertiary-accent"
                 size="tiny"
                 icon="fa-light fa-plus"
-                [disabled]="!areAllPeriodsComplete(org.organization)"
+                [disabled]="!completeOrgs().has(org.organization)"
                 (click)="addPeriod(org.organization)"
                 [attr.data-testid]="'account-affiliation-add-period-' + org.organization">
                 {{ copy.addPeriod }}

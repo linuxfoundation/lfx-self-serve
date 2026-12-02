@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { Component, DestroyRef, inject } from '@angular/core';
 import { Router } from '@angular/router';
@@ -21,7 +22,6 @@ import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { DialogRef } from '@angular/cdk/dialog';
 import { DialogService, DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { map, Observable, take } from 'rxjs';
 

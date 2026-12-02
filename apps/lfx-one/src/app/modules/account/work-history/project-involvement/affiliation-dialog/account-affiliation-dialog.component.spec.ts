@@ -117,6 +117,15 @@ describe('AccountAffiliationDialogComponent', () => {
     expect(query('account-affiliation-cancel')).toBeNull();
   });
 
+  it('says the work history is pending verification, with no footer, when no company can be affiliated yet', async () => {
+    configure([], [job('w3', 'Independent', 'Jan 2021')]);
+    const { query } = await render();
+
+    expect(query('account-affiliation-pending')?.textContent).toContain(ACCOUNT_WORK_HISTORY_COPY.affiliationPending);
+    expect(query('account-affiliation-no-work')).toBeNull();
+    expect(query('account-affiliation-save')).toBeNull();
+  });
+
   it('does not close while a period is incomplete', () => {
     const close = configure([]);
     const dialog = TestBed.createComponent(StateDialogComponent).componentInstance;

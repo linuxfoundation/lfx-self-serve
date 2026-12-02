@@ -192,6 +192,45 @@ describe('AccountProjectInvolvementComponent', () => {
     (fixture.nativeElement as HTMLElement).remove();
   });
 
+  it('keeps a role switched to Contributor over the one CDP reports when saving', async () => {
+    const { closed } = setup();
+    const { fixture, query } = await render();
+    document.body.appendChild(fixture.nativeElement);
+
+    query('account-project-role-menu-kube')?.click();
+    fixture.detectChanges();
+    (document.querySelector('[data-testid="account-project-role-contributor-kube"]') as HTMLElement).click();
+    fixture.detectChanges();
+    query('account-project-menu-kube')?.querySelector('button')?.click();
+    fixture.detectChanges();
+    (document.querySelector('[data-testid="account-project-edit-kube"]') as HTMLElement).click();
+    closed.next({
+      projects: [
+        {
+          projectName: 'Kubernetes',
+          segments: [
+            {
+              id: 'period-3',
+              role: 'Contributor',
+              roleSource: 'user-confirmed',
+              organization: 'Acme Motors',
+              startDate: 'Jan 2022',
+              sourceLabel: 'Confirmed by user',
+              sourceType: 'user-confirmed',
+              needsConfirmation: false,
+            },
+          ],
+        },
+      ],
+    } satisfies AffiliationTimelineResult);
+    fixture.detectChanges();
+
+    expect(query('account-project-role-menu-kube')).toBeNull();
+    expect(query('account-project-role-kube')?.textContent?.trim()).toBe('Contributor');
+    expect(query('account-project-source-kube')).toBeNull();
+    (fixture.nativeElement as HTMLElement).remove();
+  });
+
   it('gives a project with no affiliation the role CDP reports once one is added', async () => {
     const { open, closed } = setup([project('alpha', 'Alpha', 'Maintainer', { affiliations: [] })]);
     const { fixture, query } = await render();
