@@ -413,7 +413,18 @@ describe('LensService — menu lens preview', () => {
 
       lens.clearContextLens();
       expect(lens.activeLens()).toBe('me');
-      expect(cookies.set).toHaveBeenLastCalledWith(LENS_COOKIE_KEY, 'me', expect.anything());
+      expect(cookies.set).toHaveBeenCalledWith(LENS_COOKIE_KEY, 'me', expect.anything());
+    });
+
+    it('restores the remembered nav lens a foundation pick replaced', () => {
+      const { lens } = setup('me', { hasBoardRole: true });
+
+      lens.setContextLens('foundation');
+      expect(lens.lastNavLens()).toBe('foundation');
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('me');
+      expect(lens.lastNavLens()).toBe('project');
     });
 
     it('keeps the picked lens once the pick navigated', () => {

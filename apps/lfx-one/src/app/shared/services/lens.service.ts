@@ -47,8 +47,8 @@ export class LensService {
    * clearing it through the normal UI.
    */
   private readonly contextLensOverride: WritableSignal<Lens | null> = signal(null);
-  // Lens active before `setContextLens()`, put back by `clearContextLens()` when the flow ends in place.
-  private contextLensPrevious: Lens | null = null;
+  // Lenses active before `setContextLens()`, put back by `clearContextLens()` when the flow ends in place.
+  private contextLensPrevious: { lens: Lens; navLens: NavLens } | null = null;
 
   /** Last foundation/project lens viewed — lets the merged 'Projects' entry (hybrid personas) return to a foundation. */
   private readonly navLensSelection: WritableSignal<NavLens>;
@@ -214,6 +214,7 @@ export class LensService {
     }
     // A deliberate, persona-gated switch supersedes any pending create-flow override.
     this.contextLensOverride.set(null);
+    this.contextLensPrevious = null;
     this.applyLensSelection(lens);
     return true;
   }
@@ -245,7 +246,7 @@ export class LensService {
    * `lens` for the rest of the session.
    */
   public setContextLens(lens: Lens): void {
-    this.contextLensPrevious = this.activeLens();
+    this.contextLensPrevious = { lens: this.activeLens(), navLens: this.navLensSelection() };
     this.contextLensOverride.set(lens);
     this.applyLensSelection(lens);
     this.router.events
@@ -281,7 +282,12 @@ export class LensService {
     this.contextLensOverride.set(null);
     this.contextLensPrevious = null;
     // The page underneath never left its lens, so the sidebar goes back to it.
-    if (previous) this.applyLensSelection(previous);
+    if (!previous) return;
+    this.applyLensSelection(previous.lens);
+    if (this.navLensSelection() !== previous.navLens) {
+      this.navLensSelection.set(previous.navLens);
+      this.persistNavLensToCookie(previous.navLens);
+    }
   }
 
   /**
