@@ -8751,6 +8751,12 @@ export interface HubSpotUtmLookupResult {
   inconclusive: boolean;
 }
 
+/** A HubSpot UTM token the operator typed (#6552): the token to use, or why it cannot be used. */
+export interface HubSpotUtmTokenInput {
+  token: string | null;
+  error: string | null;
+}
+
 export interface HubSpotUtmCreateResult {
   created: boolean;
   hs_utm: string | null;

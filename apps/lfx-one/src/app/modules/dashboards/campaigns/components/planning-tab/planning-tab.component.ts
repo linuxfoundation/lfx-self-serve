@@ -49,6 +49,7 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  hubSpotUtmTokenFromInput,
   normaliseForMatch,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -276,6 +277,7 @@ export class PlanningTabComponent implements OnInit {
    * Derived from `deliveryType` because that is what actually distinguishes the two instances.
    */
   protected readonly utmFieldId = computed(() => `planning-hubspot-utm-value-${this.deliveryType()}`);
+  protected readonly manualUtmFieldId = computed(() => `planning-hubspot-manual-utm-${this.deliveryType()}`);
 
   /**
    * Whether Refine can change anything. An X-only brief has nothing generated: the generator writes
@@ -579,6 +581,17 @@ export class PlanningTabComponent implements OnInit {
   protected readonly copyBuffer = signal('');
   protected readonly structuredCopy = signal<Record<string, unknown> | null>(null);
   protected readonly hsUtm = signal<string | null>(null);
+  /**
+   * The token the operator is typing because the lookup missed it (#6552), as a FormGroup for the
+   * `lfx-input-text` wrapper (frontend-checklist 14.1), and why it was refused.
+   */
+  protected readonly hsManualForm = this.fb.group({ token: [''] });
+  protected readonly hsManualError = signal<string | null>(null);
+  /**
+   * Whether the operator chose the current token, by picking a match or typing it (#6552). While set,
+   * the token generation's own HubSpot answer does not replace it; a new lookup or a reset clears it.
+   */
+  private hsUtmChosenByOperator = false;
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -1462,10 +1475,13 @@ export class PlanningTabComponent implements OnInit {
         // stage change touches, and nothing re-runs the lookup afterwards (`lastLookedUpEvent` is
         // unchanged, so it early-returns). Losing it silently drops attribution from every brief
         // generated after a stage switch. Carried across rather than reordering `reset()`, whose
-        // other callers -- Cancel and New Brief -- do want it cleared.
+        // other callers -- Cancel and New Brief -- do want it cleared. Whether the operator chose the
+        // token (#6552) travels with it, or the next generation's `hubspot_utm` would replace it.
         const hsUtm = this.hsUtm();
+        const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
         this.reset();
         this.hsUtm.set(hsUtm);
+        this.hsUtmChosenByOperator = hsUtmChosenByOperator;
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
@@ -1506,6 +1522,9 @@ export class PlanningTabComponent implements OnInit {
     this.copyBuffer.set('');
     this.structuredCopy.set(null);
     this.hsUtm.set(null);
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = false;
+    this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
@@ -1758,8 +1777,26 @@ export class PlanningTabComponent implements OnInit {
   }
 
   protected selectHsMatch(hsUtm: string, name: string): void {
+    this.hsUtmChosenByOperator = true;
     this.hsUtm.set(hsUtm);
     this.hsStatus.set(`Selected: ${name}`);
+  }
+
+  /**
+   * Use the token the operator typed (#6552), for a campaign the lookup did not find. The rule is
+   * `hubSpotUtmTokenFromInput`; a refused token keeps the field as typed and shows why.
+   */
+  protected useManualHsToken(): void {
+    const { token, error } = hubSpotUtmTokenFromInput(this.hsManualForm.controls.token.value ?? '');
+    if (token === null) {
+      this.hsManualError.set(error);
+      return;
+    }
+    this.hsManualError.set(null);
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = true;
+    this.hsUtm.set(token);
+    this.hsStatus.set(`Using the token you entered: ${token}`);
   }
 
   /**
@@ -3379,6 +3416,9 @@ export class PlanningTabComponent implements OnInit {
     // The lookup is what RESOLVES the unknown, so the unconfirmed state clears when one starts.
     this.hsUnconfirmed.set(false);
     this.hsUtm.set(null);
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = false;
+    this.hsManualError.set(null);
 
     const capturedEvent = eventName;
     const capturedFoundation = this.activeFoundationSlug();
@@ -3616,6 +3656,9 @@ export class PlanningTabComponent implements OnInit {
         break;
       }
       case 'hubspot_utm': {
+        // A token the operator chose (a picked match or a typed one, #6552) is not replaced by the
+        // generation's own HubSpot answer, which is the same lookup that missed or offered choices.
+        if (this.hsUtmChosenByOperator) break;
         const utmData = event.data as { hsUtm?: string } | string;
         this.hsUtm.set(typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null));
         break;
