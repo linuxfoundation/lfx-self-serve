@@ -5,13 +5,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   googleAdGroupDemographicExclusionsRefusal,
-  googleDisplayDemographicsCarried,
   googleDemandGenDemographicsLeftOut,
   googleDemandGenDemographicsMalformed,
   googleDemandGenDemographicsRefusal,
   googleDemographicValuesAsOffered,
+  googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
+  googleMoreDemographicsSet,
   googleObservedDemographicsRefusal,
+  googleOptionalSectionOpen,
+  googleUnknownDemographicExclusionWarning,
 } from './campaign-google-demographics.utils';
 
 // One test per branch of campaign-service v1.0.35's `validateAdGroupDemographicExclusions`,
@@ -78,6 +81,29 @@ describe('googleAdGroupDemographicExclusionsRefusal', () => {
 
   it('refuses an unknown parental status on the vocabulary', () => {
     expect(googleAdGroupDemographicExclusionsRefusal(undefined, ['PARENTS'], 'display')?.message).toContain('PARENT, NOT_A_PARENT, UNDETERMINED');
+  });
+});
+
+describe('googleOptionalSectionOpen', () => {
+  it('opens when a value appears, and otherwise keeps the open state it had', () => {
+    expect(googleOptionalSectionOpen(false, false)).toBe(false);
+    expect(googleOptionalSectionOpen(true, false)).toBe(true);
+    expect(googleOptionalSectionOpen(false, true)).toBe(true);
+  });
+});
+
+describe('googleMoreDemographicsSet', () => {
+  const none = { observed: [], incomes: [], parental: [], display: {} };
+
+  it('is false with nothing chosen', () => {
+    expect(googleMoreDemographicsSet(none)).toBe(false);
+  });
+
+  it('is true for any one choice, Display targeting included', () => {
+    expect(googleMoreDemographicsSet({ ...none, observed: ['AGE_RANGE'] })).toBe(true);
+    expect(googleMoreDemographicsSet({ ...none, incomes: ['INCOME_RANGE_0_50'] })).toBe(true);
+    expect(googleMoreDemographicsSet({ ...none, parental: ['PARENT'] })).toBe(true);
+    expect(googleMoreDemographicsSet({ ...none, display: { ageRanges: ['18-24'] } })).toBe(true);
   });
 });
 
@@ -455,5 +481,23 @@ describe('googleDemandGenDemographicsMalformed', () => {
     ['empty segment lists', { audienceSegments: [], customAudiences: null }],
   ])('is false for %s', (_label, raw) => {
     expect(googleDemandGenDemographicsMalformed(raw)).toBe(false);
+  });
+});
+
+describe('googleUnknownDemographicExclusionWarning', () => {
+  it('says nothing while no shown list excludes Unknown', () => {
+    expect(googleUnknownDemographicExclusionWarning([])).toBeNull();
+    expect(googleUnknownDemographicExclusionWarning([{ label: 'age', values: ['18-24', 'AGE_RANGE_65_UP'] }])).toBeNull();
+    // A restored draft can carry a non-string entry; the warning skips it rather than throwing.
+    expect(googleUnknownDemographicExclusionWarning([{ label: 'gender', values: [7, null, 'FEMALE'] }])).toBeNull();
+  });
+
+  it('names every list that excludes Unknown, in either spelling', () => {
+    const warning = googleUnknownDemographicExclusionWarning([
+      { label: 'age', values: ['18-24', 'AGE_RANGE_UNDETERMINED'] },
+      { label: 'gender', values: ['FEMALE'] },
+      { label: 'household income', values: [' undetermined '] },
+    ]);
+    expect(warning).toContain('Excluding Unknown (age, household income) removes everyone Google Ads could not classify');
   });
 });

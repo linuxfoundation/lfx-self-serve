@@ -881,6 +881,64 @@ describe('CampaignProxyService Google extensions', () => {
     ]);
   });
 
+  it('emits up to seven sitelinks when the page links every source (#6512)', async () => {
+    const links = {
+      agenda_url: AGENDA_URL,
+      cfp_url: CFP_URL,
+      venue_url: 'https://events.example.com/venue',
+      sponsorship_url: 'https://events.example.com/sponsor',
+      speakers_url: 'https://events.example.com/speakers',
+      attend_url: 'https://events.example.com/why-attend',
+      pricing_url: 'https://events.example.com/register/fees',
+    };
+    const html = `<html><body>${Object.values(links)
+      .map((href) => `<a href="${href}">link</a>`)
+      .join('')}</body></html>`;
+    stubStream({ payload: JSON.stringify({ ...JSON.parse(payload), ...links }), html });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual([
+      'View the Agenda',
+      'Submit a Talk',
+      'Venue & Travel',
+      'Become a Sponsor',
+      'Featured Speakers',
+      'Why Attend',
+      'Registration Fees',
+    ]);
+  });
+
+  it('drops a sitelink that is the ad’s own registration page, and one the page does not link (#6512)', async () => {
+    const registration = 'https://events.example.com/register/';
+    const links = { agenda_url: AGENDA_URL, cfp_url: CFP_URL, pricing_url: 'https://events.example.com/register#fees' };
+    const html = `<html><body><a href="${AGENDA_URL}">a</a><a href="${CFP_URL}">c</a><a href="${registration}">r</a><a href="${links.pricing_url}">f</a></body></html>`;
+    const answer = { ...JSON.parse(payload), ...links, registration_url: registration, speakers_url: 'https://events.example.com/not-on-the-page' };
+    stubStream({ payload: JSON.stringify(answer), html });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual(['View the Agenda', 'Submit a Talk']);
+  });
+
   /**
    * The other half of that table, and the reason it was split.
    *
@@ -3034,6 +3092,42 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ]);
     });
 
+    it('keeps a conversions brief to High-intent keywords, drops negatives that name a year, and asks for 5-6 callouts (#6447)', async () => {
+      const high = ['argocon', 'argocon 2027', 'argocon europe', 'gitops conference', 'gitops summit barcelona'].map((term) => ({
+        term,
+        match_type: 'Exact',
+        intent_level: 'High',
+        notes: '',
+      }));
+      const service = stub(
+        {
+          ...event,
+          keywords: [...high, { term: 'platform engineering', match_type: 'Phrase', intent_level: 'Medium', notes: '' }],
+          negativeKeywords: ['argocon 2026', '2027', 'free argocon'],
+        },
+        {}
+      );
+
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'], campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(high.map((k) => k.term));
+      expect(events.find((e) => e.type === 'negativeKeywords')?.data).toEqual(['free argocon']);
+      expect(userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.'))).toContain(
+        'This is a CONVERSIONS campaign'
+      );
+      const negativesPrompt = userPrompts.find((p) => p.includes('negative keywords for a paid search campaign')) ?? '';
+      expect(negativesPrompt).toContain("Never exclude a year or a past edition's name");
+      expect(negativesPrompt).toContain('(for example "argocon europe 2026")');
+      expect(negativesPrompt).not.toContain('tutorials');
+      expect(userPrompts.some((p) => p.startsWith('Generate 5-6 Google Ads callout extensions'))).toBe(true);
+    });
+
     it('applies the same rule and filter on refine', async () => {
       const service = stub({ keywords }, {});
 
@@ -3057,6 +3151,73 @@ describe('CampaignProxyService generated copy and keywords', () => {
         'argocon 2027',
         'gitops conference barcelona',
       ]);
+    });
+
+    it('keeps a conversions refine to High-intent keywords too (#6447)', async () => {
+      const high = ['argocon', 'argocon europe', 'gitops conference', 'gitops summit', 'argocon barcelona'].map((term) => ({
+        term,
+        match_type: 'Exact',
+        intent_level: 'High',
+        notes: '',
+      }));
+      const service = stub({ keywords: [...high, { term: 'platform engineering', match_type: 'Phrase', intent_level: 'Medium', notes: '' }] }, {});
+
+      const events = await drain(
+        service.streamRefinedBrief(
+          req,
+          {
+            currentCopy: {},
+            currentKeywords: [],
+            feedback: 'more technical',
+            platforms: ['google-ads'],
+            campaignGoal: 'conversions',
+            eventDetails: { name: event.name, dates: event.dates, city: event.city } as never,
+          },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(userPrompts.find((p) => p.startsWith('Regenerate keywords'))).toContain('This is a CONVERSIONS campaign');
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(high.map((k) => k.term));
+    });
+
+    it('leaves an education brief on its default conversions goal with every keyword, on generate and refine (#6447)', async () => {
+      const mixed = [
+        { term: 'cka certification', match_type: 'Exact', intent_level: 'High', notes: '' },
+        { term: 'kubernetes training', match_type: 'Phrase', intent_level: 'Medium', notes: '' },
+      ];
+      const service = stub(
+        {
+          name: 'CKA',
+          keywords: [
+            ...Array(5)
+              .fill(mixed[0])
+              .map((k, i) => ({ ...k, term: `${k.term} ${i}` })),
+            mixed[1],
+          ],
+        },
+        {}
+      );
+      const terms = (events: { type: string; data: unknown }[]) => (events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term);
+
+      const generated = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education', campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const refined = await drain(
+        service.streamRefinedBrief(
+          req,
+          { currentCopy: {}, currentKeywords: [], feedback: 'more', platforms: ['google-ads'], programType: 'education', campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(terms(generated)).toContain('kubernetes training');
+      expect(terms(refined)).toContain('kubernetes training');
+      expect(userPrompts.find((p) => p.startsWith('Regenerate keywords'))).not.toContain('This is a CONVERSIONS campaign');
     });
 
     it('leaves an education refine prompt and its keywords without the event rule and filter', async () => {

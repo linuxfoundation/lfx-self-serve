@@ -828,6 +828,7 @@ export const ORG_LENS_EMPLOYEE_VIEW_REVIEWED_SHAPES: readonly OrgLensEmployeeVie
   { key: 'org-lens-project-detail.interface.ts:initials', coveredBy: 'project-detail.technical.maintainers' },
   { key: 'org-lens-project-detail.interface.ts:person', coveredBy: 'project-detail.technical.maintainers' },
   { key: 'org-lens-projects.interface.ts:avatarUrl', coveredBy: 'projects.table.person-avatar' },
+  { key: 'org-lens-projects.interface.ts:OrgLensFamilyProjectPersonRow', coveredBy: 'projects.table.person-name' },
   { key: 'org-lens-projects.interface.ts:OrgLensProjectPerson', coveredBy: 'projects.table.person-name' },
   { key: 'org-lens-projects.interface.ts:OrgLensProjectPersonRow', coveredBy: 'projects.table.person-name' },
   { key: 'org-lens.interface.ts:membershipTierDisplayName', coveredBy: 'overview.foundations.role-badges' },

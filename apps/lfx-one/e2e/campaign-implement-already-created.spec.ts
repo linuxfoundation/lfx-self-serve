@@ -46,7 +46,6 @@ const savedBrief: CampaignBriefLoadResult = {
     keywords: [],
     hsUtm: null,
     totalBudget: null,
-    driveFolderUrl: '',
     campaignGoal: 'conversions',
     programType: 'events',
     deliveryType: 'paid-marketing',

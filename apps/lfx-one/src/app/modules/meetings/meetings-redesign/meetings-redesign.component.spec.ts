@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Location } from '@angular/common';
@@ -405,9 +405,10 @@ describe('MeetingsRedesignComponent', () => {
     await typeSearch(fixture, '');
     const search = query(fixture, 'meetings-redesign-search');
     expect(search?.parentElement).toBe(tools);
-    // 280px that may shrink above 640px; a full row at 640px and below, where Filters also takes a full row.
-    expect(search?.className).toContain('max-w-full basis-full min-[641px]:w-[280px] min-[641px]:min-w-0 min-[641px]:basis-auto');
-    expect(query(fixture, 'meetings-home-filters-button')?.closest('lfx-meetings-filters')?.className).toContain('w-full min-[641px]:w-auto');
+    // 280px that may shrink above 640px; at 640px and below search fills the line and Filters ends it.
+    expect(tools?.className).toContain('flex-nowrap items-center gap-[8px] pb-[12px] min-[641px]:w-auto min-[641px]:flex-wrap');
+    expect(search?.className).toContain('!min-w-0 max-w-full flex-1 min-[641px]:w-[280px] min-[641px]:flex-initial');
+    expect(query(fixture, 'meetings-home-filters-button')?.closest('lfx-meetings-filters')?.className).toContain('ml-auto flex-none min-[641px]:ml-0');
   });
 
   it('puts search and Filters inside the tabs, on their rule', async () => {
@@ -1016,6 +1017,22 @@ describe('MeetingsRedesignComponent', () => {
       expect(document.activeElement).toBe(searchInput(fixture));
     });
 
+    it('holds the opening animation at its start until the field is painted', async () => {
+      const fixture = await attached();
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+      await openSearch(fixture);
+
+      expect(query(fixture, 'meetings-redesign-search')?.classList).toContain('is-held');
+      // Two frames: the one that paints the field, then the one after it.
+      frames.splice(0).forEach((frame) => frame(0));
+      frames.splice(0).forEach((frame) => frame(0));
+      await fixture.whenStable();
+      expect(query(fixture, 'meetings-redesign-search')?.classList).not.toContain('is-held');
+      expect(query(fixture, 'meetings-redesign-search')?.classList).toContain('is-opening');
+      raf.mockRestore();
+    });
+
     it('sends the text to the store and stays open on blur while it has text', async () => {
       const fixture = await attached();
       await typeSearch(fixture, 'board');
@@ -1243,10 +1260,12 @@ describe('MeetingsRedesignComponent', () => {
   describe('project lens', () => {
     let projectUpcoming$: Subject<Meeting[]>;
     let canWriteMeetings: ReturnType<typeof signal<boolean>>;
+    let accessFor: ReturnType<typeof signal<string>>;
 
     beforeEach(() => {
       projectUpcoming$ = new Subject<Meeting[]>();
       canWriteMeetings = signal(true);
+      accessFor = signal('project-1');
       routeData = { lens: 'project' };
       TestBed.overrideProvider(ProjectContextService, {
         useValue: {
@@ -1254,6 +1273,7 @@ describe('MeetingsRedesignComponent', () => {
           activeContextUid: signal('project-1'),
           isFoundationContext: signal(false),
           canWriteMeetings,
+          meetingWriteAccess: computed(() => ({ contextUid: accessFor(), canWrite: canWriteMeetings() })),
         },
       });
       TestBed.overrideProvider(MeetingService, {
@@ -1291,6 +1311,17 @@ describe('MeetingsRedesignComponent', () => {
       canWriteMeetings.set(false);
       fixture.detectChanges();
       expect(query(fixture, 'meetings-home-create')).toBeNull();
+    });
+
+    it('hides Create Meeting while the access shown is still for the previous project', async () => {
+      accessFor.set('project-0');
+      const fixture = render();
+      await fixture.whenStable();
+      expect(query(fixture, 'meetings-home-create')).toBeNull();
+
+      accessFor.set('project-1');
+      fixture.detectChanges();
+      expect(query(fixture, 'meetings-home-create')).not.toBeNull();
     });
 
     it('collapses the search into a button and sends its text to the server search for past meetings', async () => {
@@ -1456,7 +1487,13 @@ describe('MeetingsRedesignComponent', () => {
       pastPage$ = new Subject();
       routeData = { lens: 'project' };
       TestBed.overrideProvider(ProjectContextService, {
-        useValue: { activeContext: signal(null), activeContextUid: signal('project-1'), isFoundationContext: signal(false), canWriteMeetings: signal(true) },
+        useValue: {
+          activeContext: signal(null),
+          activeContextUid: signal('project-1'),
+          isFoundationContext: signal(false),
+          canWriteMeetings: signal(true),
+          meetingWriteAccess: signal({ contextUid: 'project-1', canWrite: true }),
+        },
       });
       TestBed.overrideProvider(MeetingService, {
         useValue: {

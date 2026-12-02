@@ -3,6 +3,7 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { Component, PLATFORM_ID, signal } from '@angular/core';
+import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute } from '@angular/router';
@@ -16,6 +17,8 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccountSettingsComponent } from '../../settings/account-settings/account-settings.component';
+import { AccountAddEmailDialogComponent } from './add-email-dialog/account-add-email-dialog.component';
 import { AccountEmailSettingsComponent } from './account-email-settings.component';
 import { AccountDeleteEmailDialogComponent } from './delete-email-dialog/account-delete-email-dialog.component';
 
@@ -32,8 +35,10 @@ const EMAILS: EmailManagementData = {
 class StateEmailSettingsComponent extends AccountEmailSettingsComponent {}
 
 describe('AccountEmailSettingsComponent', () => {
-  function setup(invite: string | null = 'ada@invites.example', emails: EmailManagementData | null = EMAILS, inviteFails = false) {
+  function setup(invite: string | null = 'ada@invites.example', emails: EmailManagementData | null = EMAILS, inviteFails = false, impersonating = false) {
     const closed = new Subject<boolean | undefined>();
+    const verifyAndLinkEmail = vi.fn(() => new Subject());
+    const sendEmailVerificationCode = vi.fn(() => new Subject());
     const close = vi.fn();
     const open = vi.fn(() => ({ closed, close }));
     TestBed.configureTestingModule({
@@ -47,8 +52,10 @@ describe('AccountEmailSettingsComponent', () => {
         {
           provide: UserService,
           useValue: {
-            impersonating: signal(false),
+            impersonating: signal(impersonating),
             getUserEmails: vi.fn(() => of(emails)),
+            verifyAndLinkEmail,
+            sendEmailVerificationCode,
             getMeetingInviteEmail: vi.fn(() => (inviteFails ? throwError(() => new Error('down')) : of({ email_id: invite ? 'e-1' : null, email: invite }))),
           },
         },
@@ -58,7 +65,7 @@ describe('AccountEmailSettingsComponent', () => {
         { provide: UiModalService, useValue: { open } },
       ],
     });
-    return { open, closed, close };
+    return { open, closed, close, verifyAndLinkEmail, sendEmailVerificationCode };
   }
 
   it('offers each address what it allows, with the design’s reasons Delete is off', async () => {
@@ -132,7 +139,69 @@ describe('AccountEmailSettingsComponent', () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
-  it('lists each address with its badges, the primary’s hint and the add form', async () => {
+  it('opens the add flow in a dialog only Cancel closes, from its first step, and once at a time', async () => {
+    const { open } = setup();
+    const fixture = TestBed.createComponent(StateEmailSettingsComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.otpStep.set(true);
+    page.pendingEmail.set('old@ada.example');
+
+    page['openAddEmail']();
+    page['openAddEmail']();
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(AccountAddEmailDialogComponent, expect.objectContaining({ closeOnBackdropClick: false, closeOnEscape: false }), {
+      providers: [{ provide: AccountSettingsComponent, useValue: page }],
+    });
+    expect(page.otpStep()).toBe(false);
+    expect(page.pendingEmail()).toBe('');
+  });
+
+  it('opens no add dialog while impersonating, and sends no code then', async () => {
+    const { open, sendEmailVerificationCode } = setup('ada@invites.example', EMAILS, false, true);
+    const fixture = TestBed.createComponent(StateEmailSettingsComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.addEmailForm.controls.email.setValue('new@ada.example');
+
+    page['openAddEmail']();
+    page.sendVerificationCode();
+
+    expect(open).not.toHaveBeenCalled();
+    expect(sendEmailVerificationCode).not.toHaveBeenCalled();
+  });
+
+  it('sends one verify for a held Enter, ignoring the rest while it runs', async () => {
+    const { verifyAndLinkEmail } = setup();
+    const fixture = TestBed.createComponent(StateEmailSettingsComponent);
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.pendingEmail.set('new@ada.example');
+    page.otpForm.controls.otp.setValue('123456');
+
+    page.verifyAndLink();
+    page.verifyAndLink();
+
+    expect(verifyAndLinkEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the add dialog once the address is linked, and with the page', async () => {
+    const { close, closed } = setup();
+    const fixture = TestBed.createComponent(StateEmailSettingsComponent);
+    await fixture.whenStable();
+
+    fixture.componentInstance['openAddEmail']();
+    fixture.componentInstance['onEmailAdded']();
+    expect(close).toHaveBeenCalledTimes(1);
+    closed.next(undefined);
+
+    fixture.componentInstance['openAddEmail']();
+    fixture.destroy();
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists each address with its badges, the primary’s hint and Add email address', async () => {
     setup();
     const fixture = TestBed.createComponent(AccountEmailSettingsComponent);
     await fixture.whenStable();
@@ -144,7 +213,8 @@ describe('AccountEmailSettingsComponent', () => {
     expect(row('ada@lovelace.example').textContent).toContain(ACCOUNT_EMAIL_SETTINGS_COPY.primaryHint);
     expect(row('ada@invites.example').querySelector('[data-testid="account-email-settings-meeting-invites"]')).not.toBeNull();
     expect(row('ada@work.example').querySelector('[data-testid="account-email-settings-verified"]')?.textContent).toContain('Verified');
-    expect(host.querySelector('[data-testid="account-email-settings-add-form"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="account-email-settings-add"]')?.textContent).toContain(ACCOUNT_EMAIL_SETTINGS_COPY.addButton);
+    expect(host.querySelector('[data-testid="account-email-settings-add-form"]')).toBeNull();
   });
 
   it('says when there are no addresses to list', async () => {
@@ -155,19 +225,6 @@ describe('AccountEmailSettingsComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="account-email-settings-none"]')?.textContent).toContain(
       'No email addresses found.'
     );
-  });
-
-  it('moves the “No code yet?” hint into a note with a Contact support button', async () => {
-    setup();
-    const fixture = TestBed.createComponent(AccountEmailSettingsComponent);
-    await fixture.whenStable();
-    fixture.componentInstance.pendingEmail.set('new@ada.example');
-    fixture.componentInstance.otpStep.set(true);
-    await fixture.whenStable();
-    const host = fixture.nativeElement as HTMLElement;
-
-    expect(host.querySelector('[data-testid="account-email-settings-code-hint"]')?.textContent).toContain(fixture.componentInstance.codeNotReceivedTitle);
-    expect(host.querySelector('[data-testid="account-email-settings-code-support"]')?.textContent).toContain('Contact support');
   });
 });
 
@@ -191,5 +248,102 @@ describe('AccountDeleteEmailDialogComponent', () => {
     expect(text?.id).toBe('delete-email-subtitle');
     (host.querySelector('[data-testid="account-delete-email-confirm"] button') as HTMLButtonElement).click();
     expect(close).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('AccountAddEmailDialogComponent', () => {
+  function render(codeStep: boolean) {
+    const close = vi.fn();
+    const page = {
+      otpStep: signal(codeStep),
+      pendingEmail: signal(codeStep ? 'new@ada.example' : ''),
+      sendingCode: signal(false),
+      verifyingOtp: signal(false),
+      resendCooldown: signal(0),
+      showResendSupport: signal(false),
+      linkedConflict: signal(false),
+      impersonating: signal(false),
+      linkedSupportMessage: signal(''),
+      verificationInstructions: 'Enter it to confirm you own this address.',
+      codeNotReceivedTitle: 'No code yet?',
+      codeNotReceivedHint: 'Check the email address above and your spam or junk folder.',
+      addEmailForm: new FormGroup({ email: new FormControl('', [Validators.required, Validators.email]) }),
+      otpForm: new FormGroup({ otp: new FormControl('', [Validators.required, Validators.pattern(/^\d{6}$/)]) }),
+      sendVerificationCode: vi.fn(),
+      verifyAndLink: vi.fn(),
+      changeEmail: vi.fn(),
+      cancelOtpStep: vi.fn(),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideNoopAnimations(),
+        { provide: DialogRef, useValue: { close, id: 'add-email' } },
+        { provide: AccountSettingsComponent, useValue: page },
+        { provide: MessageService, useValue: { add: vi.fn(), messageObserver: of(), clearObserver: of() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AccountAddEmailDialogComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    const button = (testId: string) => host.querySelector(`[data-testid="${testId}"] button`) as HTMLButtonElement;
+    return { fixture, host, page, close, button };
+  }
+
+  it('asks for the address, sends the code once it is valid, and only Cancel closes it, clearing the form', async () => {
+    const { fixture, host, page, close, button } = render(false);
+    await fixture.whenStable();
+
+    expect(host.textContent).toContain(ACCOUNT_EMAIL_SETTINGS_COPY.addTitle);
+    expect(host.textContent).toContain(ACCOUNT_EMAIL_SETTINGS_COPY.addHint);
+    expect(host.querySelector('[data-testid="ui-modal-close"]')).toBeNull();
+    expect(button('account-add-email-send').disabled).toBe(true);
+
+    page.addEmailForm.controls.email.setValue('new@ada.example');
+    fixture.detectChanges();
+    button('account-add-email-send').click();
+    expect(page.sendVerificationCode).toHaveBeenCalled();
+
+    button('account-add-email-cancel').click();
+    expect(page.cancelOtpStep).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('puts focus back in the email field after Use a different email', async () => {
+    const { fixture, host, page } = render(true);
+    document.body.appendChild(host);
+    await fixture.whenStable();
+
+    page.otpStep.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(host.querySelector('[data-testid="account-add-email-input"] input'));
+    host.remove();
+  });
+
+  it('asks for the code in six boxes, with resend, a different email, the “No code yet?” note and Verify', async () => {
+    const { fixture, host, page, button } = render(true);
+    await fixture.whenStable();
+
+    expect(host.textContent).toContain(ACCOUNT_EMAIL_SETTINGS_COPY.verifyTitle);
+    expect(host.querySelector('[data-testid="account-add-email-code-instructions"] strong')?.textContent).toBe('new@ada.example');
+    expect(host.querySelectorAll('[data-testid^="account-add-email-code-"][aria-label^="Digit"]')).toHaveLength(6);
+    expect(button('account-add-email-resend').textContent).toContain('Resend code');
+    expect(host.querySelector('[data-testid="account-add-email-code-hint"]')?.textContent).toContain('No code yet?');
+    expect(button('account-add-email-code-support').textContent).toContain('Contact support');
+
+    button('account-add-email-change').click();
+    expect(page.changeEmail).toHaveBeenCalled();
+
+    page.verifyingOtp.set(true);
+    fixture.detectChanges();
+    expect(button('account-add-email-cancel').disabled).toBe(true);
+    page.verifyingOtp.set(false);
+    fixture.detectChanges();
+
+    expect(button('account-add-email-verify').disabled).toBe(true);
+    page.otpForm.controls.otp.setValue('123456');
+    fixture.detectChanges();
+    button('account-add-email-verify').click();
+    expect(page.verifyAndLink).toHaveBeenCalled();
   });
 });

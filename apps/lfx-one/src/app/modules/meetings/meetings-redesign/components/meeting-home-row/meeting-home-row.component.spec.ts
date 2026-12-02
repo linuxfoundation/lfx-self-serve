@@ -576,19 +576,19 @@ describe('MeetingHomeRowComponent', () => {
     describe('a date still in its join buffer', () => {
       const ended = (): string => new Date(Date.now() - 70 * 60_000).toISOString();
 
-      it('keeps the grey band with RSVP, Join and the upcoming link and menu', async () => {
+      it('keeps the grey band with Join, no RSVP, and the upcoming link and menu', async () => {
         const row = buildRow(buildMeeting({ is_invite_responses_enabled: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
         const fixture = await render(row, 'past');
 
         expect(query(fixture, 'meetings-home-row-date-month')?.className).toContain('bg-gray-200');
-        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
         expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
         expect(query(fixture, 'meetings-home-row-artifacts')).toBeNull();
         expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toContain('password=secret');
         expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.view()).toBe('upcoming');
       });
 
-      it("shows the past row's Recording and AI Summary beside RSVP and Join", async () => {
+      it("shows the past row's Recording and AI Summary beside Join", async () => {
         const record = buildMeeting({
           meeting_and_occurrence_id: '123-1',
           has_recording: true,
@@ -605,7 +605,7 @@ describe('MeetingHomeRowComponent', () => {
 
         expect(query(fixture, 'meetings-home-row-recording')).toBeTruthy();
         expect(query(fixture, 'meetings-home-row-summary')).toBeTruthy();
-        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
         expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
       });
 

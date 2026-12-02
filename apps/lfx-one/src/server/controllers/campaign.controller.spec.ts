@@ -78,6 +78,7 @@ const {
   legacyKeywordActions,
   svcGetAudience,
   svcSearchHsCampaigns,
+  svcRelatedHsCampaigns,
   svcCreateHsCampaign,
   svcCreateSendWorkflow,
   legacyLookupUtm,
@@ -121,6 +122,7 @@ const {
   legacyKeywordActions: vi.fn(),
   svcGetAudience: vi.fn(),
   svcSearchHsCampaigns: vi.fn(),
+  svcRelatedHsCampaigns: vi.fn((): { id: string; name: string; utm?: string }[] => []),
   svcCreateHsCampaign: vi.fn(),
   svcCreateSendWorkflow: vi.fn(),
   legacyLookupUtm: vi.fn(),
@@ -167,6 +169,12 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public createHubSpotCampaign = svcCreateHsCampaign;
       public createSendWorkflow = svcCreateSendWorkflow;
       public getLinkedInAdsCreateAccount = svcGetLinkedInCreateAccount;
+      // The lookup's own entry point: the event search's answer, with the related campaigns the
+      // broad search adds (covered in campaign-service.service.spec.ts) from `svcRelatedHsCampaigns`.
+      public searchHubSpotCampaignsForEvent = async (...args: unknown[]) => ({
+        payload: await svcSearchHsCampaigns(...args),
+        related: svcRelatedHsCampaigns(),
+      });
     },
   };
 });
@@ -1219,6 +1227,19 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ selectedAdAccountId: '100000002' })).toBeNull();
       expect(refusal()).toBe(upstream);
     });
+  });
+
+  it.each([
+    ['search', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'],
+    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU'],
+  ])('sends the convention campaign name on a %s create (#6508)', async (channel, expected) => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    const body = googleBody({ campaignTypes: [channel], eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+    await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(expected);
   });
 
   /**
@@ -12786,6 +12807,20 @@ describe('CampaignController HubSpot UTM', () => {
       // doubling the upstream cost and keeping the legacy path live.
       expect(legacyLookupUtm).not.toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it('adds the related campaigns to the choices without changing the answer (#6505)', async () => {
+      isServerFeatureEnabled.mockImplementation(onlyUtm);
+      svcSearchHsCampaigns.mockResolvedValueOnce({ campaigns: [], capped: false });
+      svcRelatedHsCampaigns.mockReturnValueOnce([{ id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }]);
+
+      await controller.lookupHubSpotUtm(utmReq({ project: 'tlf', event_name: 'Kubecon Cloudnativecon Europe' }), res, next);
+
+      const body = vi.mocked(res.json).mock.calls[0][0] as { found: boolean; inconclusive: boolean; all_matches: { name: string }[] };
+      expect(body.all_matches.map((m) => m.name)).toEqual(['KubeCon-EU-2027']);
+      // A complete, empty event search still offers Create.
+      expect(body.found).toBe(false);
+      expect(body.inconclusive).toBe(false);
     });
 
     it('forwards the client capability flag to the mapper, and withholds without it', async () => {

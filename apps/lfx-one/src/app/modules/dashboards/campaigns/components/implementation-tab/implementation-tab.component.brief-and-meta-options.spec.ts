@@ -624,7 +624,6 @@ describe('ImplementationTabComponent meta audience targeting', () => {
       metaCopy: { variants: [{ primaryText: 'Primary', headline: 'Headline', description: '' }], recommendedGeos: ['US'] },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
   const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
   const query = (f: ComponentFixture<ImplementationTabComponent>, testId: string): HTMLElement | null =>
@@ -807,7 +806,6 @@ describe('ImplementationTabComponent meta ad options', () => {
       metaCopy: { variants: [{ primaryText: 'Primary', headline: 'Headline', description: '' }], recommendedGeos: ['US'] },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
   const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
   const query = (f: ComponentFixture<ImplementationTabComponent>, testId: string): HTMLElement | null =>

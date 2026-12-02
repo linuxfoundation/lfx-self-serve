@@ -59,7 +59,6 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   /**

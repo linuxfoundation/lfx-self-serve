@@ -152,8 +152,16 @@ describe('ComposerGroupPickerComponent', () => {
     click('composer-group-voting');
     await render();
     expect(el('composer-menu')?.textContent).toContain('Only members with the selected voting statuses are invited.');
-    click('composer-group-voting-Voting Rep');
+    const statuses = Array.from(el('composer-menu')?.querySelectorAll('[data-testid^="composer-group-voting-"]') ?? []);
+    expect(statuses.map((status) => status.getAttribute('data-testid'))).toEqual([
+      'composer-group-voting-all',
+      'composer-group-voting-Voting Rep',
+      'composer-group-voting-Alternate Voting Rep',
+      'composer-group-voting-Observer',
+      'composer-group-voting-Emeritus',
+    ]);
     click('composer-group-voting-Observer');
+    click('composer-group-voting-Voting Rep');
     await render();
     expect(el('composer-menu')).not.toBeNull();
     expect(el('composer-group-voting')?.textContent).toContain('Voting status: Voting Rep, Observer');
@@ -162,6 +170,7 @@ describe('ComposerGroupPickerComponent', () => {
     ['Alternate Voting Rep', 'Emeritus'].forEach((status) => click(`composer-group-voting-${status}`));
     await render();
     expect(fixture.componentInstance['votingStatusesControl'].value).toHaveLength(4);
+    expect(el('composer-group-voting')?.textContent).toContain('Voting status: Voting Rep, Alternate Voting Rep, Observer, Emeritus');
     expect(el('composer-group-voting-all')?.getAttribute('aria-selected')).toBe('false');
 
     click('composer-group-voting-all');

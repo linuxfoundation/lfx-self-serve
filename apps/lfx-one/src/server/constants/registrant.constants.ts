@@ -155,6 +155,7 @@ const UPSTREAM_PASSTHROUGH_REGISTRANT_KEY_MAP = {
   first_name: true,
   last_name: true,
   host: true,
+  attendance: true,
   job_title: true,
   username: true,
   user_id: true,

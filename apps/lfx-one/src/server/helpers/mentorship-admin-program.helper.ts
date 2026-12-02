@@ -168,6 +168,8 @@ export const mapMentorshipAdminMentorRow = (row: MentorshipUpstreamMemberManagem
       profileCreated: row.profile_created,
       // An invitation sent by email to someone with no LF account yet: no user, so the name is the email.
       ...(row.pending_account ? { accountPending: true } : {}),
+      // Invite again sends the LFID: a user id is never forwarded, and an account's email is self-editable.
+      ...(!row.pending_account && row.username?.trim() ? { lfid: row.username.trim() } : {}),
     },
     unknownStatus: status === undefined,
   };

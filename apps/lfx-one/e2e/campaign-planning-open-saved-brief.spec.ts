@@ -48,7 +48,6 @@ const savedBrief: CampaignBriefLoadResult = {
     keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
     hsUtm: null,
     totalBudget: null,
-    driveFolderUrl: '',
     campaignGoal: 'conversions',
     programType: 'events',
     deliveryType: 'paid-marketing',

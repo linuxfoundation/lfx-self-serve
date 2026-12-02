@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Signal } from '@angular/core';
+import type { Observable } from 'rxjs';
+
 import type {
   ACCOUNT_MONITOR_CONFLICT_REASONS,
   CAMPAIGN_BIDDING_PLATFORMS,
@@ -26,6 +29,8 @@ import type {
   GOOGLE_BIDDING_STRATEGIES,
   GOOGLE_CAMPAIGN_CHANNELS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
+  GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
@@ -120,6 +125,31 @@ export type CampaignStatus = 'draft' | 'paused' | 'enabled' | 'removed' | 'limit
 export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video' | 'display' | 'sponsored' | 'social';
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
+
+/** One ticked Google channel's share of the daily budget when several are created together. */
+export interface GoogleChannelBudgetShare {
+  channel: GoogleCampaignChannel;
+  /** Whole percent of the daily budget, 1–99 when there are two or more channels. */
+  pct: number;
+  /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
+  budgetUsd: number;
+}
+
+/** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
+export interface GoogleChannelCreateOutcome {
+  outcome: CampaignJobOutcome;
+  /** How the outcome's errors are prefixed, e.g. "Display campaign". */
+  label: string;
+  /** False only when the create was refused before any job started. */
+  started: boolean;
+}
+
+/** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
+export interface GoogleChannelBudgetSplit {
+  shares: GoogleChannelBudgetShare[];
+  /** Null when every share is usable; otherwise one sentence naming what to fix. */
+  error: string | null;
+}
 
 /**
  * How a Google campaign bids, named in the Google Ads UI's own vocabulary.
@@ -963,7 +993,6 @@ export interface CampaignBriefOutput {
   negativeKeywords?: string[];
   hsUtm: string | null;
   totalBudget: number | null;
-  driveFolderUrl: string;
   campaignGoal: CampaignGoal | null;
   programType?: CampaignProgramType;
   /**
@@ -1340,6 +1369,11 @@ export interface CampaignImplementationDraft {
    */
   budgetUsd: number;
   searchBudgetPct: number;
+  /**
+   * Each ticked Google type's share of the daily budget, as typed (whole percent; blank takes the even share).
+   * Optional: drafts saved before multi-type creates have none.
+   */
+  googleChannelBudgetPcts?: Partial<Record<GoogleCampaignChannel, string>>;
   startDate: string;
   endDate: string;
   includeSearch: boolean;
@@ -1922,6 +1956,11 @@ export interface CampaignImplementationDraft {
    */
   googleExcludedGeoTargets?: string[];
   /**
+   * Display labels for {@link googleExcludedGeoTargets}, by id — Google's name, recorded when a place
+   * was PICKED from the location search (#6554). Display only, as {@link googlePostalGeoLabels} is.
+   */
+  googleExcludedGeoLabels?: Record<string, string>;
+  /**
    * The first Search ad's display paths and the second and third ads, as the operator left them.
    * Held and restored on the same rule as {@link googleAdSchedules}, so they are kept, not sent,
    * while a channel other than Search is selected.
@@ -2024,6 +2063,12 @@ export interface CampaignImplementationDraft {
   googleTargetRoas?: string;
   googleCpcBid?: string;
   googleConversionActions?: string;
+  /**
+   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522) when the account's list
+   * loads: true until the pick is tried or the operator edits the box. Saved so that leaving Implement while the list
+   * loads does not read the untouched empty box as the operator's answer. Absent on drafts saved before #6522.
+   */
+  googleEventConversionSeedPending?: boolean;
   /**
    * The Display placement exclusions box verbatim, one domain per line, unsplit and untrimmed, kept
    * whichever channel is picked. Absent leaves the form alone.
@@ -2815,7 +2860,6 @@ export interface LinkedInCampaignCreateRequest {
   targetingProfile: LinkedInTargetingProfile;
   variants: LinkedInCreativeVariant[];
   project?: string;
-  driveFolderUrl?: string;
   /** The legacy creator's ad account, from `linkedin.json`. Never forwarded on the campaign-service road. */
   adAccountId?: string;
   /**
@@ -4940,9 +4984,16 @@ export interface GoogleAdsGeoTargetSearchResult {
   truncated: boolean;
 }
 
+/** One excluded-location chip (#6554): the entry the request carries, and the text the chip shows. */
+export interface GoogleGeoChipView {
+  id: string;
+  label: string;
+}
+
 /**
- * One row of the Implement tab's location picker: a suggestion plus `disabled`, set when its id is
- * already a postal-code target, so the row is listed but cannot be picked twice.
+ * One row of a Google location picker on the Implement tab: a suggestion plus `disabled`, set when
+ * the row cannot be picked again — in the targeted-locations picker because its id is already a
+ * postal-code target, in the excluded-locations picker because it is already excluded.
  */
 export interface GoogleAdsGeoTargetOption extends GoogleAdsGeoTargetSuggestion {
   disabled: boolean;
@@ -4958,6 +5009,18 @@ export interface GoogleAdsGeoTargetSearchState {
   truncated: boolean;
   failed: boolean;
   pending: boolean;
+}
+
+/** Inputs for `createGoogleGeoSearchState`, the debounced search both Google location pickers share (#6554). */
+export interface GoogleGeoSearchOptions {
+  /** The picker's latest query text, already trimmed and cut to upstream's length. */
+  query: Signal<string>;
+  /** The active project; blank means no search. */
+  projectSlug: Signal<string>;
+  /** Whether the picker is offered at all. */
+  available: Signal<boolean>;
+  /** Runs one search for the project and query. */
+  search: (projectSlug: string, query: string) => Observable<GoogleAdsGeoTargetSearchResult>;
 }
 
 /**
@@ -5018,6 +5081,18 @@ export interface GoogleAdsUserListOption {
 
 /** One user list as the picker lists it: the list, and the label it is shown with, built once when the list is read. */
 export interface GoogleUserListPickerOption extends GoogleAdsUserListOption {
+  label: string;
+}
+
+/** One of the audience segment picker's type filter groups (#6558): an `id` of `GOOGLE_USER_LIST_TYPE_GROUPS`. */
+export type GoogleUserListTypeGroup = (typeof GOOGLE_USER_LIST_TYPE_GROUPS)[number]['id'];
+
+/** The type filter's value: one group, or `all`. A view choice only: it is never drafted or sent. */
+export type GoogleUserListTypeFilter = GoogleUserListTypeGroup | (typeof GOOGLE_USER_LIST_TYPE_FILTER_ALL)['value'];
+
+/** One row of the type filter's select. */
+export interface GoogleUserListTypeFilterOption {
+  value: GoogleUserListTypeFilter;
   label: string;
 }
 
@@ -5113,6 +5188,8 @@ export interface CampaignBriefRefineRequest {
   /** See `CampaignBriefRequest.deliveryType`. Refine re-runs the same generators. */
   deliveryType?: CampaignDeliveryType;
   programType?: CampaignProgramType;
+  /** The brief's goal, so a refine keeps a conversions brief to High-intent keywords as generation does (#6447). */
+  campaignGoal?: CampaignGoal;
 }
 
 // ---------------------------------------------------------------------------
@@ -6347,6 +6424,13 @@ export interface GoogleDemographicFieldRefusal {
   message: string;
 }
 
+/** One demographic exclusion list the Implement tab shows, named as its Unknown warning names it (#6542). */
+export interface GoogleExcludedDemographicList {
+  label: string;
+  /** As the list holds them: a restored draft can carry a non-string entry, which the warning skips. */
+  values: readonly unknown[];
+}
+
 /** The exclusion lists a targeted or observed demographic is compared with, as the request carries them. */
 export interface GoogleDemographicExclusionLists {
   ageRanges?: unknown;
@@ -6805,7 +6889,6 @@ export interface CampaignCreateRequest {
   cpcBid?: number;
   conversionActions?: string[];
   project?: string;
-  driveFolderUrl?: string;
   /**
    * Widened to `CampaignAnyPlatform` — this is the ONE request where the email channel is a legal
    * platform, because it is the only one that dispatches. The planning/refine requests keep the
@@ -8596,6 +8679,16 @@ export interface CampaignServiceHubSpotCampaigns {
    * shared by everyone on the portal.
    */
   capped: boolean;
+}
+
+/**
+ * The UTM lookup's HubSpot searches (#6505): the event's own search, whose answer decides what was
+ * found and whether Create is offered, and the campaigns a broad search found that name the event,
+ * offered as extra choices only.
+ */
+export interface CampaignServiceHubSpotEventSearch {
+  payload: CampaignServiceHubSpotCampaigns;
+  related: CampaignServiceHubSpotCampaign[];
 }
 
 export interface HubSpotUtmLookupResult {

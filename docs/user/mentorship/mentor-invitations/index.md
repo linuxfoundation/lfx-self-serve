@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentor, invitation, accept, decline, email]
 last_generated: 2026-10-26
-last_updated: 2026-11-25
+last_updated: 2026-12-01
 intercom_collection: Mentorship
 ---
 
@@ -32,7 +32,7 @@ You can also answer from **Mentor Profile → Edit Mentor Profile**, where the i
 ## After completing
 
 - **Accept** shows **Invitation accepted** and names the program you now mentor. Select **Go to My Programs** to see the program on your **My Programs** tab.
-- **Decline** shows **Invitation declined** and lets the program admins know.
+- **Decline** shows **Invitation declined** and lets the program admins know. Declined by mistake? Ask a Program Admin to invite you again.
 
 ## Troubleshooting
 

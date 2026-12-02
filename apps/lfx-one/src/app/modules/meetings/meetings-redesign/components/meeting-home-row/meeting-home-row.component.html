@@ -187,7 +187,10 @@
           @if (row().pastRow; as pastRow) {
             <lfx-meeting-home-artifacts [row]="pastRow" />
           }
-          <lfx-meeting-rsvp-controls [row]="row()" />
+          <!-- A live date in the past list keeps Join but takes no RSVP. -->
+          @if (!live()) {
+            <lfx-meeting-rsvp-controls [row]="row()" />
+          }
         </div>
         @if (joinable()) {
           <lfx-ui-button

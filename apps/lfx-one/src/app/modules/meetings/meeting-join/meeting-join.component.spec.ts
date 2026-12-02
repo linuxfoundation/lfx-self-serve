@@ -37,7 +37,7 @@ import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils'
 import { installMatchMediaShim } from '@shared/testing/header-test-providers';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialog } from 'primeng/confirmdialog';
@@ -167,7 +167,9 @@ describe('MeetingJoinComponent', () => {
             },
           },
         },
-        { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: vi.fn(() => null) } },
+        // `navigated`/`events` keep the real WriterGrantsService (header -> LensService) waiting, as it does on this
+        // deferred route in production (#6418), instead of throwing on a partial Router.
+        { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: vi.fn(() => null), navigated: false, events: NEVER } },
         {
           provide: MeetingService,
           useValue: {

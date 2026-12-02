@@ -106,6 +106,10 @@ describe('MeetingDetailsBodyComponent', () => {
 
     expect(find('meeting-details-title')?.textContent?.trim()).toBe('Synthetic sync');
     expect(find('meeting-details-title')?.tagName).toBe('H1');
+    // In two columns the side card sticks 24px under the page's top bar.
+    expect(find('meeting-details-side')?.classList).toContain('@[720px]:sticky');
+    expect(find('meeting-details-side')?.classList).toContain('@[720px]:top-[calc(var(--md-head)+var(--md-side-gap,20px))]');
+    expect(find('meeting-details-body')?.parentElement?.classList).toContain('[--md-side-gap:24px]');
     // Above the columns, so the side card starts level with the badges.
     expect(find('meeting-details-title-block')?.contains(find('meeting-details-title'))).toBe(false);
     expect(fixture.debugElement.query(By.css('[data-testid="meeting-details-copy-link"]')).componentInstance.variant()).toBe('tertiary');

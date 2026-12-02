@@ -101,7 +101,6 @@ function briefWithSlug(slug: string): CampaignBriefOutput {
     keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
     hsUtm: 'kubecon-eu-2026',
     totalBudget: 5000,
-    driveFolderUrl: 'https://drive.google.com/drive/folders/abc',
     campaignGoal: 'conversions',
     programType: 'events',
     selectedPlatforms: ['google-ads'],
@@ -625,7 +624,7 @@ describe('CampaignServiceClient.saveBrief', () => {
     expect(body.brief).toMatchObject({ program_type: 'events', event_slug: 'kubecon-eu-2026', platforms: ['google-ads'] });
   });
 
-  // `BriefInput` has no first-class field for the goal, budget, UTM or Drive folder. Dropping
+  // `BriefInput` has no first-class field for the goal, budget or UTM. Dropping
   // them would make a reloaded brief quietly less complete than the one the user approved.
   it('round-trips the planning fields that BriefInput has no named home for', async () => {
     proxyRequestWithResponse
@@ -639,7 +638,6 @@ describe('CampaignServiceClient.saveBrief', () => {
       campaignGoal: 'conversions',
       totalBudget: 5000,
       hsUtm: 'kubecon-eu-2026',
-      driveFolderUrl: 'https://drive.google.com/drive/folders/abc',
     });
   });
 
@@ -1577,10 +1575,13 @@ describe('fromBriefResponse', () => {
       campaignGoal: null,
       totalBudget: null,
       hsUtm: null,
-      // '' not null: `driveFolderUrl` is a non-nullable string on `CampaignBriefOutput`, and the
-      // Implementation tab binds it straight into an input.
-      driveFolderUrl: '',
     });
+  });
+
+  // The Drive folder field was removed: nothing read it, and a brief saved before that still
+  // carries one in `targeting` (see `storedBrief`). Restoring must not hand it back.
+  it('does not restore the removed Drive folder from an older brief', () => {
+    expect(fromBriefResponse(storedBrief())).not.toHaveProperty('driveFolderUrl');
   });
 
   // `Infinity` and `NaN` are `typeof 'number'` and survive a bare typeof check. A budget of
@@ -6372,6 +6373,36 @@ describe('CampaignServiceClient google ads insight reads', () => {
   const audienceResult = { window: 'last_30_days', buckets: [], bucket_count: 0 };
 
   describe('HubSpot UTM transport', () => {
+    it('adds the campaigns a broad search finds that name the event, as related campaigns (#6505)', async () => {
+      const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' };
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) =>
+        query.q === 'Kubecon'
+          ? {
+              campaigns: [europe2028, { id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }, { id: '3', name: 'KubeCon-NA-2026', utm: 'na-2026' }],
+              capped: true,
+            }
+          : { campaigns: [europe2028], capped: false }
+      );
+
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      // The event search's answer comes back as it was; the broad search only adds related campaigns.
+      expect(payload).toEqual({ campaigns: [europe2028], capped: false });
+      expect(related.map((c) => c.name)).toEqual(['KubeCon-EU-2027']);
+    });
+
+    it('returns the event search answer and no related campaigns when the broad search fails', async () => {
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) => {
+        if (query.q === 'Kubecon') throw new Error('campaign-service unavailable');
+        return { campaigns: [{ id: '1', name: 'Kubecon Cloudnativecon Europe 2028' }], capped: false };
+      });
+
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      expect(payload.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
+      expect(related).toEqual([]);
+    });
+
     // These two are the ONE place in this service where argument POSITION carries meaning that
     // typechecking cannot: `q` must be the fifth argument (query) and `{ name }` the sixth
     // (body). A swap compiles cleanly, and the controller specs mock this layer -- so a POST

@@ -120,7 +120,8 @@ export class UiChoiceboxComponent {
     return computed(() => {
       // Exact px, not rem: 14px root. 12px gap and 12px/16px padding are library spacing-3 and spacing-4.
       const align = this.controlAtEnd() ? 'items-center' : 'items-start';
-      const base = `relative flex ${align} gap-[12px] rounded-ui-md px-[16px] py-[12px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none`;
+      // Full height, so tiles sharing a row match the tallest, as the library's grid items do.
+      const base = `relative flex h-full ${align} gap-[12px] rounded-ui-md px-[16px] py-[12px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none`;
       const ring = this.isChecked() ? 'ring-ui-accent-500' : 'ring-ui-neutral-alpha-300';
       if (this.isDisabled()) return `${base} ${ring} cursor-not-allowed bg-ui-neutral-50`;
       if (this.isChecked()) return `${base} ${ring} cursor-pointer bg-ui-accent-50`;

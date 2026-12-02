@@ -4,9 +4,18 @@
 import {
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
   GOOGLE_ADS_MAX_CAMPAIGN_AUDIENCE_SEGMENT_ENTRIES,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
+  GOOGLE_USER_LIST_TYPE_GROUPS,
   GOOGLE_USER_LIST_TYPE_LABELS,
 } from '../constants/campaign.constants';
-import type { GoogleAdsUserListOption, GoogleCampaignAudienceSegmentFault, GoogleCampaignAudienceSegmentsRefusal } from '../interfaces/campaign.interface';
+import type {
+  GoogleAdsUserListOption,
+  GoogleCampaignAudienceSegmentFault,
+  GoogleCampaignAudienceSegmentsRefusal,
+  GoogleUserListTypeFilter,
+  GoogleUserListTypeFilterOption,
+  GoogleUserListTypeGroup,
+} from '../interfaces/campaign.interface';
 
 /**
  * The Implement tab's audience segment picker (#5244) over the `googleAudienceSegments` list, which
@@ -34,6 +43,46 @@ function sentenceCase(value: string): string {
 export function googleUnpickedUserLists<T extends GoogleAdsUserListOption>(lists: readonly T[], picked: readonly string[]): T[] {
   const taken = new Set(picked);
   return lists.filter((list) => !taken.has(list.resourceName));
+}
+
+/**
+ * The type filter group a raw Google UserListType falls in (#6558). CRM-based lists include the ones synced
+ * from HubSpot, which is why they share a group. A type no group names is `other`, so it is never hidden
+ * behind a group the filter does not offer.
+ */
+export function googleUserListTypeGroup(type: string): GoogleUserListTypeGroup {
+  const group = GOOGLE_USER_LIST_TYPE_GROUPS.find((candidate) => (candidate.types as readonly string[]).includes(type));
+  return group?.id ?? 'other';
+}
+
+/**
+ * The type filter's rows for the loaded lists: "All types", then each group at least one list falls in, in
+ * `GOOGLE_USER_LIST_TYPE_GROUPS` order. Empty when the lists fall in fewer than two groups, as narrowing
+ * them would change nothing, which is how the tab knows to hide the filter.
+ */
+export function googleUserListTypeFilterOptions(lists: readonly GoogleAdsUserListOption[]): GoogleUserListTypeFilterOption[] {
+  const present = new Set(lists.map((list) => googleUserListTypeGroup(list.type)));
+  const groups = GOOGLE_USER_LIST_TYPE_GROUPS.filter((group) => present.has(group.id));
+  if (groups.length < 2) return [];
+  return [{ ...GOOGLE_USER_LIST_TYPE_FILTER_ALL }, ...groups.map((group) => ({ value: group.id, label: group.label }))];
+}
+
+/**
+ * The filter value that applies: the chosen one while the filter still offers it, else "all". A new list
+ * (another project, or one that no longer holds the chosen group) can drop the chosen group and hide the
+ * filter, and a stale choice must not then empty the picker with no way to change it.
+ */
+export function googleUserListTypeFilterInEffect(
+  chosen: GoogleUserListTypeFilter,
+  options: readonly GoogleUserListTypeFilterOption[]
+): GoogleUserListTypeFilter {
+  return options.some((option) => option.value === chosen) ? chosen : GOOGLE_USER_LIST_TYPE_FILTER_ALL.value;
+}
+
+/** The lists in the filter's group, in list order; every list for "all". */
+export function googleUserListsOfType<T extends GoogleAdsUserListOption>(lists: readonly T[], filter: GoogleUserListTypeFilter): T[] {
+  if (filter === GOOGLE_USER_LIST_TYPE_FILTER_ALL.value) return [...lists];
+  return lists.filter((list) => googleUserListTypeGroup(list.type) === filter);
 }
 
 /** The largest positive int64, the bound Go's `strconv.ParseInt(s, 10, 64)` parses up to. */

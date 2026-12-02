@@ -52,6 +52,7 @@ import { encodePathSegment } from '../helpers/url-validation';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import {
   emailLinkDestinations,
@@ -118,6 +119,7 @@ import type {
   CampaignServiceCreativeAssetPlan,
   CampaignServiceHubSpotCampaign,
   CampaignServiceHubSpotCampaigns,
+  CampaignServiceHubSpotEventSearch,
   CampaignServiceHubSpotEmailMonitor,
   CampaignServiceKeywordActionInput,
   CampaignServiceKeywordActions,
@@ -3699,6 +3701,31 @@ export class CampaignServiceClient {
   }
 
   /**
+   * The event's own HubSpot campaign search, and the campaigns a broad search finds that name the
+   * event word by word (#6505). HubSpot needs every query word in the name, so "Kubecon Cloudnativecon
+   * Europe" never returns `KubeCon-EU-2027`, the way LF names its campaigns.
+   *
+   * The two run together. The event search's answer is returned as it came and still decides what
+   * was found, whether the search was complete and whether Create is offered; the related campaigns
+   * are only extra choices (`withRelatedMatches`). The event search's failure is this call's, while a
+   * failed broad search leaves no related campaigns.
+   */
+  public async searchHubSpotCampaignsForEvent(req: Request, projectSlug: string, eventName: string): Promise<CampaignServiceHubSpotEventSearch> {
+    const term = hubspotEventSearchTerm(eventName);
+    const broadSearch =
+      term === null
+        ? Promise.resolve(null)
+        : this.searchHubSpotCampaigns(req, projectSlug, term).catch((error: unknown) => {
+            logger.warning(req, 'hubspot_utm_lookup', 'Broad HubSpot campaign search failed; no related campaigns are offered', { err: error });
+            return null;
+          });
+    const payload = await this.searchHubSpotCampaigns(req, projectSlug, eventName);
+    const broad = await broadSearch;
+    if (!Array.isArray(payload?.campaigns) || !Array.isArray(broad?.campaigns)) return { payload, related: [] };
+    return { payload, related: relatedEventCampaigns(payload.campaigns, broad.campaigns, eventName) };
+  }
+
+  /**
    * Build ONE HubSpot workflow that sends an already-staged series.
    *
    * Upstream does every check that matters -- each brief staged, none on the paid surface, no
@@ -5388,8 +5415,9 @@ function countryNameFor(countryCode: string | undefined): string {
  * round-trip: everything the Implementation tab reads off `CampaignBriefOutput` must survive a
  * save and a reload.
  *
- * `targeting` carries the campaign-level planning fields — goal, budget, the HubSpot UTM and the
- * Drive folder. `BriefInput` has no first-class home for them, and dropping them would make a
+ * `targeting` carries the campaign-level planning fields — goal, budget and the HubSpot UTM.
+ * Briefs saved before the Drive folder field was removed may still hold `driveFolderUrl` here;
+ * nothing reads it. `BriefInput` has no first-class home for them, and dropping them would make a
  * reloaded brief quietly less complete than the one the user approved. They are grouped under
  * `targeting` because it is the only opaque slot whose meaning ("how this campaign is aimed and
  * paid for") they fit; if the design later grows real fields for them, this is the one function
@@ -5448,7 +5476,6 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       campaignGoal: brief.campaignGoal,
       totalBudget: brief.totalBudget,
       hsUtm: brief.hsUtm,
-      driveFolderUrl: brief.driveFolderUrl,
     },
   };
 }
@@ -5600,7 +5627,6 @@ export function fromBriefResponse(found: CampaignServiceBrief): CampaignBriefOut
     campaignGoal: CAMPAIGN_GOALS.some((o) => o.id === targeting['campaignGoal']) ? (targeting['campaignGoal'] as CampaignGoal) : null,
     totalBudget: typeof targeting['totalBudget'] === 'number' && Number.isFinite(targeting['totalBudget']) ? targeting['totalBudget'] : null,
     hsUtm: typeof targeting['hsUtm'] === 'string' ? targeting['hsUtm'] : null,
-    driveFolderUrl: typeof targeting['driveFolderUrl'] === 'string' ? targeting['driveFolderUrl'] : '',
     // Read from the COLUMN, not from `targeting`. An earlier revision stored it in that free-form
     // blob to avoid a migration, which kept it invisible to the storage key — so one event could
     // hold only one brief. Validated against the union rather than cast, for the reason
@@ -5766,7 +5792,7 @@ const STRUCTURED_VARIANT_BLOCKS: readonly (readonly [string, readonly string[]])
  * touch. The others are cast straight into typed signals the template iterates.
  */
 const STRUCTURED_STRING_LISTS: readonly (readonly [string, readonly string[]])[] = [
-  ['google_search', ['headlines', 'descriptions']],
+  ['google_search', ['headlines', 'descriptions', 'recommended_geos']],
   ['meta_ads', ['recommended_geos']],
   ['reddit_promoted', ['recommended_subreddits', 'recommended_interests', 'recommended_keywords', 'recommended_geos']],
 ];

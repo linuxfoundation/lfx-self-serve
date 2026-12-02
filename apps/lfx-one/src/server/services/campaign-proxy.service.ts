@@ -37,6 +37,8 @@ import {
 } from '@lfx-one/shared/utils/campaign.utils';
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
+import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
+import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 
@@ -602,9 +604,11 @@ GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
 - Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT). At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
+- recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the 10-15 highest-intent countries for attendees: the host country, its neighbours and the region's largest tech markets. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
 
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
+- Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18").
 - descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT)
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
@@ -749,7 +753,7 @@ function getLinkedInStrategySystemPrompt(programType?: CampaignProgramType): str
  * button rather than an `<a href>`. Under the shared anchor-only rule the model was told to return
  * null for exactly those pages, and the brief lost its primary call to action.
  */
-const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url and sponsorship_url: copy the URL exactly as it appears in
+const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url, sponsorship_url, speakers_url, attend_url and pricing_url: copy the URL exactly as it appears in
 an href attribute in the HTML above. Never construct, complete, guess or "correct" a URL, and never
 derive one from the site's URL pattern. If the page does not link to it, use null.
 For registration_url: give the page's primary registration or enrollment destination, copied exactly
@@ -772,7 +776,10 @@ const EVENT_EXTRACTION_PROMPT = `Extract structured event details from this HTML
   "agenda_url": "URL of the agenda/schedule/program page",
   "cfp_url": "URL of the call-for-proposals or speaker-submission page",
   "venue_url": "URL of the venue/travel/hotel page",
-  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page"
+  "sponsorship_url": "URL of the sponsorship or become-a-sponsor page",
+  "speakers_url": "URL of the speakers or keynotes page",
+  "attend_url": "URL of the why-attend or attendee-information page",
+  "pricing_url": "URL of the registration fees or pricing page"
 }
 
 ${LINK_EXTRACTION_RULE}
@@ -2037,9 +2044,12 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
+        const filtered = filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), isEducation);
         yield {
           type: 'keywords',
-          data: filterGeneratedKeywords(keywords, eventYearFromDates(eventDetails?.['dates']), body.programType === 'education'),
+          // An event conversions brief keeps its High-intent keywords only (#6447), unless too few would remain.
+          // Education is exempt: its prompt asks for topic and training terms, which the event intent scale would drop.
+          data: isEducation ? filtered : keywordsForCampaignGoal(filtered, body.campaignGoal),
         };
       } catch (error) {
         logger.warning(req, 'campaign_brief_keywords', 'Keyword generation failed', { err: error });
@@ -2061,7 +2071,9 @@ export class CampaignProxyService {
       try {
         const negativePrompt = buildNegativeKeywordsPrompt(body, eventDetails);
         const negativeText = stripJsonFences(await aiChat(NEGATIVE_KEYWORD_SYSTEM_PROMPT, negativePrompt, signal));
-        const negativeKeywords = shapeNegativeKeywords(JSON.parse(negativeText));
+        // An event's negatives never name a year (#6447): people search last year's edition by name for this one.
+        const shaped = shapeNegativeKeywords(JSON.parse(negativeText));
+        const negativeKeywords = body.programType === 'education' ? shaped : negativeKeywordsWithoutYears(shaped);
         // Guarded for the reason the callout yield is: an empty array is a value the client
         // assigns, so a response that shaped away to nothing would clear a list already held.
         if (negativeKeywords.length > 0) {
@@ -2092,8 +2104,11 @@ export class CampaignProxyService {
     // regenerated them would discard the operator's edits the same way.
     if (!isEmailLike && !isRefinement && selectedPlatforms.includes('google-ads')) {
       // Deterministic and free — no model call, so no try/catch and no status line of its own.
-      // An empty result is the honest answer for a page that carries none of the four links.
-      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType);
+      // An empty result is the honest answer for a page that carries none of these links.
+      // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
+      // registration page.
+      const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
+      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl);
       if (sitelinks.length > 0) {
         yield { type: 'sitelinks', data: sitelinks };
       }
@@ -2233,9 +2248,13 @@ export class CampaignProxyService {
           intentLevel: k['intent_level'] || k['intentLevel'] || 'Medium',
           notes: k['notes'] || '',
         }));
+        const isEducation = body.programType === 'education';
+        const filtered = filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), isEducation);
         yield {
           type: 'keywords',
-          data: filterGeneratedKeywords(keywords, eventYearFromDates(body.eventDetails?.dates), body.programType === 'education'),
+          // The same goal rule as the generate path (#6447), education exempt there too, so a refine cannot bring
+          // Medium intent back to an event brief.
+          data: isEducation ? filtered : keywordsForCampaignGoal(filtered, body.campaignGoal),
         };
       } catch (error) {
         if (signal.aborted) return;
@@ -3067,12 +3086,32 @@ const SITELINK_SOURCES_EVENTS: readonly { key: string; text: string }[] = [
   { key: 'cfp_url', text: 'Submit a Talk' },
   { key: 'venue_url', text: 'Venue & Travel' },
   { key: 'sponsorship_url', text: 'Become a Sponsor' },
+  // Three more pages an event site usually links (#6512), so a page can give the six sitelinks
+  // Google wants for a good ad strength rather than four. Each is verified against the page like
+  // the rest, so one the page does not link is simply left out.
+  { key: 'speakers_url', text: 'Featured Speakers' },
+  { key: 'attend_url', text: 'Why Attend' },
+  { key: 'pricing_url', text: 'Registration Fees' },
 ];
 
 const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
   { key: 'agenda_url', text: 'Course Outline' },
   { key: 'venue_url', text: 'Training Details' },
 ];
+
+/**
+ * One page's key for comparing two sitelink destinations (#6512): the URL without its fragment or a
+ * trailing slash, host lowercased. `''` for anything that does not parse.
+ */
+function sitelinkDestinationKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Build sitelinks from the scraped page's own verified links.
@@ -3097,7 +3136,7 @@ const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
  * is behind a link this code has not read. An operator who wants them has the editor.
  *
  * Over-cap entries are dropped silently, matching the Implementation tab's own editor: it refuses
- * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Four candidates against a cap
+ * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Seven candidates against a cap
  * of twenty means the slice is inert today; it is here so the cap is enforced by the code that
  * produces the list rather than by the table's current length.
  *
@@ -3110,12 +3149,16 @@ function buildSitelinksFromPage(
   eventDetails: Record<string, unknown> | null,
   pageLinks: Map<string, string>,
   pageBaseUrl: string,
-  programType?: CampaignProgramType
+  programType?: CampaignProgramType,
+  registrationUrl = ''
 ): CampaignSitelink[] {
   if (!eventDetails) return [];
   const sources = programType === 'education' ? SITELINK_SOURCES_EDUCATION : SITELINK_SOURCES_EVENTS;
   const sitelinks: CampaignSitelink[] = [];
   const seen = new Set<string>();
+  // The ad's own destination, which is why `registration_url` is not a source: a key that resolves to
+  // the same page, as `pricing_url` often does, is dropped too (#6512).
+  const registration = sitelinkDestinationKey(registrationUrl);
   for (const source of sources) {
     const finalUrl = verifyPageLink(eventDetails[source.key], pageLinks, pageBaseUrl);
     if (!finalUrl) continue;
@@ -3140,6 +3183,7 @@ function buildSitelinksFromPage(
     // than upstream: two rows they must read twice to tell apart, one of them mislabelled.
     if (seen.has(finalUrl)) continue;
     seen.add(finalUrl);
+    if (registration !== '' && sitelinkDestinationKey(finalUrl) === registration) continue;
     // The same byte cap the other four places enforce, applied here because this is the one path
     // into the editor that bypasses the editor. `addGoogleSitelink` refuses an over-long URL the
     // operator types, the controller refuses the create, and the brief-restore path drops a stored
@@ -3184,8 +3228,9 @@ function shapeCallouts(parsed: unknown): string[] {
     // one place in the system that invents wording nobody wrote: a 28-rune answer would seed the
     // editor as a phrase cut mid-word and ship that way if the operator did not catch it. Bounding
     // is defensible on the restore path, where the alternative is losing an entry the operator
-    // typed; the generator has no such excuse, and the prompt asks for 8-12 candidates already
-    // under the cap, so losing the odd over-runner costs nothing.
+    // typed; the generator has no such excuse. The prompt asks for 5-6 candidates under the cap, so
+    // a dropped over-runner leaves the operator a shorter list to top up, which still beats a
+    // phrase cut mid-word.
     if ([...text].length > GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES) continue;
     const key = googleAdsToLower(text);
     if (seen.has(key)) continue;
@@ -3210,7 +3255,7 @@ function buildCalloutPrompt(body: CampaignBriefRequest, eventDetails: Record<str
     ? `COURSE: ${subject}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`
     : `EVENT: ${subject}\nDates: ${e['dates'] || ''}\nLocation: ${e['city'] || ''}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`;
 
-  return `Generate 8-12 Google Ads callout extensions for this ${isEducation ? 'training/certification program' : 'event'}.
+  return `Generate 5-6 Google Ads callout extensions for this ${isEducation ? 'training/certification program' : 'event'}.
 
 ${detailBlock}${extraBlock}
 
@@ -3225,7 +3270,8 @@ CRITICAL RULES:
 - No superlatives you cannot back ("Best", "#1", "World's Largest").
 - No calls to action ("Register Now", "Sign Up Today") — those belong in the ad copy, not a callout.
 - No phone numbers, URLs, or special characters beyond & and -.
-- Each callout must say something DIFFERENT from the others.`;
+- Each callout must say something DIFFERENT from the others.
+- Make each one as high intent as possible (a concrete reason to ${isEducation ? 'enrol' : 'attend'}) or as informational as possible (what ${isEducation ? 'the learner gets' : 'happens there'}). No filler.`;
 }
 
 /**
@@ -3258,6 +3304,20 @@ function shapeNegativeKeywords(parsed: unknown): string[] {
   return keywords.slice(0, MAX_NEGATIVE_KEYWORDS_PER_REQUEST);
 }
 
+/** `(for example "<event> <year before>")` for the negatives prompt, or nothing when the event's dates name no year. */
+function previousEditionExample(eventDetails: Record<string, unknown>): string {
+  const year = eventYearFromDates(eventDetails['dates']);
+  // Without the year the name may already carry ("ArgoCon Europe 2027"), so the example reads as last year's edition.
+  const name =
+    typeof eventDetails['name'] === 'string'
+      ? eventDetails['name']
+          .replace(/\b20\d{2}\b/gu, '')
+          .replace(/\s+/gu, ' ')
+          .trim()
+      : '';
+  return year && name ? ` (for example "${name.toLowerCase()} ${Number(year) - 1}")` : '';
+}
+
 function buildNegativeKeywordsPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
   const e = eventDetails || {};
   const isEducation = body.programType === 'education';
@@ -3281,10 +3341,8 @@ A negative keyword stops the ad showing for searches that contain it. Pick the t
 Negative keyword categories to cover:
 1. Free/cheap intent: searches looking for something at no cost.
 2. Jobs and careers: people searching for employment, not ${isEducation ? 'training' : 'a ticket'}.
-3. Research and study: definitions, tutorials, "what is", academic papers.
-4. Wrong format: ${isEducation ? 'conferences, meetups and events, when this is a course' : 'courses, certifications and exams, when this is an event'}.
-5. Past editions and wrong years, where the details above name a year.
-6. Adjacent but irrelevant topics the themes above make likely.
+3. Wrong format: ${isEducation ? 'conferences, meetups and events, when this is a course' : 'courses, certifications and exams, when this is an event'}.
+4. Adjacent but irrelevant topics the themes above make likely.
 
 Return a JSON array of plain strings. No objects, no keys.
 
@@ -3292,7 +3350,14 @@ CRITICAL RULES:
 - Each negative keyword must be ${MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH} characters or fewer.
 - Use only letters, digits, spaces and the characters & ' - . Never two of those punctuation characters next to each other.
 - Lower case. No quotation marks, no brackets, no match-type syntax.
-- Never exclude a term the campaign needs: nothing from the event or course name, its themes, or its audience above.
+- Never exclude a term the campaign needs: nothing from the event or course name, its themes, or its audience above.${
+    isEducation
+      ? ''
+      : `
+- Never exclude a year or a past edition's name: people search last year's edition by name when they look for this year's event${previousEditionExample(e)}.
+- Never exclude learning phrasing about this event's own topics ("learn", "tutorial", "guide", "course" with a theme above): people who learn a topic are the ones who attend its conference.`
+  }
+- Prefer phrases of two or more words. Never a single word that is one of the themes or technologies above.
 - Each negative keyword must be DIFFERENT from the others, not a case variant or a repeat.`;
 }
 
@@ -3396,7 +3461,12 @@ Return a JSON array where each object has EXACTLY these keys:
 
 CRITICAL RULES:
 - The event year is ${eventYear}. NEVER use any other year in keywords.
-- Prefer HIGH INTENT — keywords that indicate someone actively searching for this event.
+- Prefer HIGH INTENT — keywords that indicate someone actively searching for this event.${
+    body.campaignGoal === 'conversions'
+      ? `
+- This is a CONVERSIONS campaign: return only "High" intent keywords (the event's own name, and its topics with "conference", "summit" or "event"). No "Medium" or "Low" keywords.`
+      : ''
+  }
 - Avoid generic broad terms that waste budget (e.g. "conference" alone).
 ${KEYWORD_EVENT_TARGETING_RULES}`;
 }
@@ -3457,7 +3527,11 @@ Return a JSON array where each object has EXACTLY these keys:
 - "intent_level": "High" (${intentLabel}), "Medium" (related topic), "Low" (broad)
 - "notes": any flag (e.g. "added per user feedback")
 
-Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
+Prefer HIGH INTENT keywords. Incorporate the user's feedback to improve the keyword list.${
+    body.campaignGoal === 'conversions' && !isEducation
+      ? '\nThis is a CONVERSIONS campaign: return only "High" intent keywords. No "Medium" or "Low" keywords.'
+      : ''
+  }${isEducation ? '' : `\n\n${KEYWORD_EVENT_TARGETING_RULES}`}`;
 }
 
 function buildLinkedInStrategyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
@@ -3506,36 +3580,12 @@ RULES:
 - Job functions should target ${isEducation ? 'career-changers, practitioners seeking certification, and hiring managers who value certified professionals' : 'decision-makers and practitioners'}`;
 }
 
-const REGION_MAP: Record<string, string> = {
-  US: 'NA',
-  CA: 'NA',
-  MX: 'NA',
-  GB: 'EMEA',
-  DE: 'EMEA',
-  FR: 'EMEA',
-  NL: 'EMEA',
-  SE: 'EMEA',
-  CH: 'EMEA',
-  ES: 'EMEA',
-  IT: 'EMEA',
-  AT: 'EMEA',
-  BE: 'EMEA',
-  IL: 'EMEA',
-  IN: 'India',
-  JP: 'Japan',
-  KR: 'APAC',
-  SG: 'APAC',
-  AU: 'APAC',
-  CN: 'APAC',
-  BR: 'LATAM',
-};
-
 function sanitizeDelimiter(value: string): string {
   return value.replace(/\|/g, '-');
 }
 
 function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
-  const region = REGION_MAP[body.countryCode.toUpperCase()] || 'Global';
+  const region = campaignNameRegion(body.countryCode);
   const adFormat = campaignType === 'Search' ? 'Search' : 'DG Display';
   const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';

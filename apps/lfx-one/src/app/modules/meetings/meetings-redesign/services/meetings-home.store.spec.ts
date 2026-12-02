@@ -1330,10 +1330,48 @@ describe('MeetingsHomeStore', () => {
       }
     });
 
+    it('carries a pushed-off record that starts with the new tail of page 1', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        const first = pastPage('a', MEETINGS_HOME_PAGE_SIZE - 1).meetings;
+        const twin = buildPastMeeting('twin', new Date((first.at(-1) as PastMeeting).scheduled_start_time));
+        pastPages[0].next({ meetings: [...first, twin], pageToken: 'cursor-1' });
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        pastPages.at(-1)?.next({ meetings: [buildPastMeeting('new', inDays(-0.5)), ...first], pageToken: 'cursor-1' });
+        TestBed.tick();
+
+        expect(store.pastRows().map((row) => row.meeting.id)).toContain('twin');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it.each([
-      ['the last record, with one pulled up from page 2', (page: PastMeeting[]): PastMeeting[] => [...page.slice(0, -1), buildPastMeeting('b0', inDays(-40))]],
-      ['every record', (): PastMeeting[] => []],
-    ])('drops %s removed upstream from page 1 on an in-place poll', (_, refresh) => {
+      [
+        'the last record, with one pulled up from page 2',
+        (page: PastMeeting[]): PastMeeting[] => [...page.slice(0, -1), buildPastMeeting('b0', inDays(-40))],
+        `a${MEETINGS_HOME_PAGE_SIZE - 1}`,
+        'cursor-1',
+      ],
+      ['every record', (): PastMeeting[] => [], `a${MEETINGS_HOME_PAGE_SIZE - 1}`, undefined],
+      [
+        'a middle record while a new one arrives',
+        (page: PastMeeting[]): PastMeeting[] => [buildPastMeeting('new', inDays(-0.5)), ...page.filter((meeting) => meeting.id !== 'a3')],
+        'a3',
+        'cursor-1',
+      ],
+      [
+        'the tail while a new one arrives, when the feed has no next page',
+        (page: PastMeeting[]): PastMeeting[] => [buildPastMeeting('new', inDays(-0.5)), ...page.slice(0, -1)],
+        `a${MEETINGS_HOME_PAGE_SIZE - 1}`,
+        undefined,
+      ],
+    ])('drops %s removed upstream from page 1 on an in-place poll', (_, refresh, removed, pageToken) => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
       try {
         const store = createPaged();
@@ -1348,11 +1386,11 @@ describe('MeetingsHomeStore', () => {
         vi.advanceTimersByTime(90_000);
         TestBed.tick();
         const refreshed = refresh(pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings);
-        pastPages.at(-1)?.next({ meetings: refreshed, pageToken: refreshed.length ? 'cursor-1' : undefined });
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken });
         TestBed.tick();
 
         const ids = store.pastRows().map((row) => row.meeting.id);
-        expect(ids).not.toContain(`a${MEETINGS_HOME_PAGE_SIZE - 1}`);
+        expect(ids).not.toContain(removed);
         expect(new Set(ids).size).toBe(ids.length);
       } finally {
         vi.useRealTimers();

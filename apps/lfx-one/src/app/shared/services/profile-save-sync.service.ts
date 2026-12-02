@@ -21,8 +21,9 @@ export class ProfileSaveSyncService {
   public apply(metadata: Partial<UserMetadata>, savedUser: CombinedProfile['user'] | null | undefined): void {
     this.syncMentorshipProfiles(metadata, savedUser);
     this.syncSharedUserName(metadata, savedUser);
-    // The home sidebar and header read the shared avatar, not a page's own profile, so a fresh upload shows there at once.
-    if (metadata.picture) this.userService.uploadedAvatarUrl.set(metadata.picture);
+    // The home sidebar and header read the shared avatar, not a page's own profile, so a fresh upload, or a removed photo (an
+    // empty picture), shows there at once.
+    if (metadata.picture !== undefined) this.userService.uploadedAvatarUrl.set(metadata.picture);
   }
 
   /**
