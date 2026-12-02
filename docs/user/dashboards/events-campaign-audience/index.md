@@ -7,8 +7,6 @@ tags: [campaigns, events, audience, hubspot, suppression, registrants, exclusion
 last_updated: 2026-12-02
 ---
 
-# Events campaign event and audience
-
 An events campaign starts from one event. You pick it once, on the **Plan** tab, and the **Audience** tab builds the email audience for that same event.
 
 ## Pick the event on the Plan tab
