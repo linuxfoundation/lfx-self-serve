@@ -10,18 +10,23 @@ import {
   KEYWORD_HISTORY_MAX_PROVEN,
   KEYWORD_HISTORY_MIN_CLICKS,
   KEYWORD_HISTORY_MIN_IMPRESSIONS,
+  KEYWORD_HISTORY_PROMPT_TERM_MAX_LENGTH,
   KEYWORD_HISTORY_REGION_WORDS,
   KEYWORD_HISTORY_SERIES_MAX_LENGTH,
   KEYWORD_HISTORY_SERIES_MIN_LENGTH,
+  KEYWORD_HISTORY_SERIES_NOUNS,
 } from '../constants/campaign-keyword-history.constants';
 import type { KeywordHistoryEntry, KeywordHistoryRow } from '../interfaces/campaign-keyword-history.interface';
-
-/** The longest keyword quoted back to the model; Google Ads keywords are at most 80 characters. */
-const PROMPT_TERM_MAX_LENGTH = 80;
 
 /** Escapes a literal for use inside a regular expression. */
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** A generic word that is not an event noun, so it can be trimmed from the end of a series name. */
+function isTrimmableTrailingWord(word: string): boolean {
+  const lower = word.toLowerCase();
+  return KEYWORD_HISTORY_GENERIC_WORDS.has(lower) && !KEYWORD_HISTORY_SERIES_NOUNS.has(lower);
 }
 
 /** A warehouse measure as a finite number; a null, string or garbage value counts as 0 rather than throwing. */
@@ -36,7 +41,8 @@ function measure(value: unknown): number {
  * the edition in different shapes over the years ("KubeCon NA 2024", "Events | KubeCon + CloudNativeCon Europe 2027
  * | EMEA | …"), so only the part every edition shares is kept: the name before a `+`, `&`, `|`, `-` or `:`
  * separator or a "co-located with", with any parenthetical, year, ordinal, region word and the event's own city
- * removed.
+ * removed. Generic words are trimmed from the start ("The 10th Annual Open Source Summit" is "Open Source Summit")
+ * and from the end, except the event nouns a series ends in ({@link KEYWORD_HISTORY_SERIES_NOUNS}: "Summit", "Days").
  *
  * `null` when what is left is shorter than {@link KEYWORD_HISTORY_SERIES_MIN_LENGTH} or is only generic words
  * ("Summit", "Events"), because such a name matches unrelated campaigns and its history would mislead the model.
@@ -58,20 +64,17 @@ export function keywordHistorySeriesName(eventName: unknown, city?: unknown): st
     .replace(/^[\s+&|:,.\-–—]+|[\s+&|:,.\-–—]+$/g, '')
     .trim();
 
+  const words = name.split(' ');
+  if (words.every((word) => KEYWORD_HISTORY_GENERIC_WORDS.has(word.toLowerCase()))) return null;
+  while (KEYWORD_HISTORY_GENERIC_WORDS.has((words[0] ?? '').toLowerCase())) words.shift();
+  while (isTrimmableTrailingWord(words[words.length - 1] ?? '')) words.pop();
+  name = words.join(' ');
+
   if (name.length > KEYWORD_HISTORY_SERIES_MAX_LENGTH) {
     const cut = name.slice(0, KEYWORD_HISTORY_SERIES_MAX_LENGTH + 1);
     name = cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : KEYWORD_HISTORY_SERIES_MAX_LENGTH).trim();
   }
-  if (name.length < KEYWORD_HISTORY_SERIES_MIN_LENGTH) return null;
-  if (
-    name
-      .toLowerCase()
-      .split(' ')
-      .every((word) => KEYWORD_HISTORY_GENERIC_WORDS.has(word))
-  ) {
-    return null;
-  }
-  return name;
+  return name.length < KEYWORD_HISTORY_SERIES_MIN_LENGTH ? null : name;
 }
 
 /**
@@ -111,19 +114,27 @@ function aggregateKeywordHistory(rows: readonly KeywordHistoryRow[]): KeywordHis
   return [...totals].map(([term, total]) => ({
     term,
     ...total,
+    // Derived here because dbt models no series-grain scope (shared-and-sql-checklist §10 carve-out).
     ctr: total.impressions > 0 ? Math.round((total.clicks / total.impressions) * 10000) / 100 : 0,
   }));
+}
+
+/** Shown often enough to judge, with a click-through rate below the low-performer ceiling (computed unrounded). */
+function isLowPerformer(entry: KeywordHistoryEntry): boolean {
+  return entry.impressions >= KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS && (entry.clicks / entry.impressions) * 100 < KEYWORD_HISTORY_LOW_PERFORMER_MAX_CTR;
 }
 
 /**
  * The keywords that performed in earlier campaigns of the series (#6559): at least
  * {@link KEYWORD_HISTORY_MIN_IMPRESSIONS} impressions, so a keyword that barely ran is not called proven, and at
- * least {@link KEYWORD_HISTORY_MIN_CLICKS} clicks. Most clicks first, then highest click-through rate, then
+ * least {@link KEYWORD_HISTORY_MIN_CLICKS} clicks. A keyword that is also a low performer (see
+ * {@link keywordHistoryLowPerformers}) is left out, so the prompt never asks the model to keep and avoid the same
+ * term. Most clicks first, then highest click-through rate, then
  * alphabetical so the prompt is stable; at most `limit`.
  */
 export function rankKeywordHistory(rows: readonly KeywordHistoryRow[], limit: number = KEYWORD_HISTORY_MAX_PROVEN): KeywordHistoryEntry[] {
   return aggregateKeywordHistory(rows)
-    .filter((entry) => entry.impressions >= KEYWORD_HISTORY_MIN_IMPRESSIONS && entry.clicks >= KEYWORD_HISTORY_MIN_CLICKS)
+    .filter((entry) => entry.impressions >= KEYWORD_HISTORY_MIN_IMPRESSIONS && entry.clicks >= KEYWORD_HISTORY_MIN_CLICKS && !isLowPerformer(entry))
     .sort((a, b) => b.clicks - a.clicks || b.ctr - a.ctr || a.term.localeCompare(b.term))
     .slice(0, Math.max(0, limit));
 }
@@ -135,10 +146,7 @@ export function rankKeywordHistory(rows: readonly KeywordHistoryRow[], limit: nu
  */
 export function keywordHistoryLowPerformers(rows: readonly KeywordHistoryRow[], limit: number = KEYWORD_HISTORY_MAX_LOW_PERFORMERS): KeywordHistoryEntry[] {
   return aggregateKeywordHistory(rows)
-    .filter(
-      (entry) =>
-        entry.impressions >= KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS && (entry.clicks / entry.impressions) * 100 < KEYWORD_HISTORY_LOW_PERFORMER_MAX_CTR
-    )
+    .filter(isLowPerformer)
     .sort((a, b) => b.impressions - a.impressions || a.term.localeCompare(b.term))
     .slice(0, Math.max(0, limit));
 }
@@ -149,7 +157,7 @@ function promptTerm(term: string): string {
     .replace(/["\r\n\t]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, PROMPT_TERM_MAX_LENGTH);
+    .slice(0, KEYWORD_HISTORY_PROMPT_TERM_MAX_LENGTH);
 }
 
 /**

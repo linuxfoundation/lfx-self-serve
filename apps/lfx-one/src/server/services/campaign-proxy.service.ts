@@ -38,13 +38,13 @@ import {
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
+import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
   keywordHistorySeriesName,
   rankKeywordHistory,
 } from '@lfx-one/shared/utils/campaign-keyword-history.utils';
-import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
 
 import { isConfidentMatch, scoreCampaignName } from './campaign-utm-mapper';
 

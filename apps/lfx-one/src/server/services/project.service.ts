@@ -8443,6 +8443,10 @@ export class ProjectService {
    * CloudNativeCon Europe 2027 | …" and the older "KubeCon NA 2024"), over the last
    * KEYWORD_HISTORY_LOOKBACK_YEARS years, within the brief's foundation.
    *
+   * Always scoped to the literal `FOUNDATION_SLUG`, never through `buildFoundationFilter`: its umbrella case drops the
+   * filter for `tlf`, which would let a campaign manager on `tlf` read every foundation's keyword history. A `tlf`
+   * brief therefore sees only campaigns attributed to `tlf` itself.
+   *
    * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
    * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
    * and computes click-through rate. Largest impression count first, so both the proven keywords and the
@@ -8454,7 +8458,6 @@ export class ProjectService {
    */
   public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
     try {
-      const { filterAnd: foundationFilter, params: foundationParams } = buildFoundationFilter(foundationSlug);
       const query = `
       SELECT
         KEYWORD_TEXT,
@@ -8466,14 +8469,14 @@ export class ProjectService {
         AND CHANNEL = 'google_ads'
         AND DATE_DAY >= TO_DATE(?)
         AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
-        ${foundationFilter}
+        AND FOUNDATION_SLUG = ?
       GROUP BY KEYWORD_TEXT
       ORDER BY IMPRESSIONS DESC
       LIMIT ${KEYWORD_HISTORY_MAX_ROWS}
       `;
       const result = await this.snowflakeService.execute<KeywordHistoryRow>(
         query,
-        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), ...foundationParams],
+        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), foundationSlug],
         { timeout: KEYWORD_HISTORY_DEADLINE_MS, expectTimeout: true }
       );
       logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {

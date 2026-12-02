@@ -35,6 +35,9 @@ export const KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS = 1000;
 /** A low performer's click-through rate is below this percentage. */
 export const KEYWORD_HISTORY_LOW_PERFORMER_MAX_CTR = 0.1;
 
+/** The longest keyword quoted back to the model; Google Ads keywords are at most 80 characters. */
+export const KEYWORD_HISTORY_PROMPT_TERM_MAX_LENGTH = 80;
+
 /** The shortest series name that is searched for: anything shorter matches unrelated campaign names. */
 export const KEYWORD_HISTORY_SERIES_MIN_LENGTH = 4;
 
@@ -89,4 +92,21 @@ export const KEYWORD_HISTORY_GENERIC_WORDS: ReadonlySet<string> = new Set([
   'workshop',
   'live',
   'edition',
+]);
+
+/**
+ * The generic words that END a real series name ("Open Source Summit", "Kubernetes Community Days"), so they are
+ * never trimmed from the end of one; the other generic words ("The", "Annual") are trimmed from either end.
+ */
+export const KEYWORD_HISTORY_SERIES_NOUNS: ReadonlySet<string> = new Set([
+  'conference',
+  'summit',
+  'event',
+  'events',
+  'day',
+  'days',
+  'forum',
+  'meetup',
+  'webinar',
+  'workshop',
 ]);

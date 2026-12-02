@@ -32,7 +32,8 @@ describe('keywordHistorySeriesName', () => {
     ['Kubernetes Community Days Berlin 2027', 'Berlin', 'Kubernetes Community Days'],
     ['OpenSSF Community Day India', undefined, 'OpenSSF Community Day'],
     ['Linux Security Summit: Japan 2026', undefined, 'Linux Security Summit'],
-    ['The 10th Annual Open Source Summit China', undefined, 'The Annual Open Source Summit'],
+    ['The 10th Annual Open Source Summit China', undefined, 'Open Source Summit'],
+    ['Global KubeCon Live 2027', undefined, 'KubeCon'],
   ])('%s (city %s) is %s', (name, city, expected) => {
     expect(keywordHistorySeriesName(name, city)).toBe(expected);
   });
@@ -89,6 +90,14 @@ describe('rankKeywordHistory', () => {
     ['null measures', row({ CLICKS: null, IMPRESSIONS: null, SPEND: null })],
   ])('drops a keyword %s', (_label, input) => {
     expect(rankKeywordHistory([input])).toEqual([]);
+  });
+
+  it.each([
+    ['20 clicks on 50,000 impressions (0.04% CTR)', row({ KEYWORD_TEXT: 'cloud', CLICKS: 20, IMPRESSIONS: 50000 }), [], ['cloud']],
+    ['50 clicks on 50,000 impressions (0.1% CTR)', row({ KEYWORD_TEXT: 'cloud', CLICKS: 50, IMPRESSIONS: 50000 }), ['cloud'], []],
+  ])('puts %s in exactly one list', (_label, input, proven, low) => {
+    expect(rankKeywordHistory([input]).map((e) => e.term)).toEqual(proven);
+    expect(keywordHistoryLowPerformers([input]).map((e) => e.term)).toEqual(low);
   });
 
   it('orders by clicks, then rate, then term, and caps at the limit', () => {

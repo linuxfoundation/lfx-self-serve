@@ -91,7 +91,11 @@ const {
   svcGetLinkedInCreateAccount,
   legacySuggestNewsletterItems,
   isShuttingDown,
+  legacyStreamBrief,
 } = vi.hoisted(() => ({
+  legacyStreamBrief: vi.fn(async function* () {
+    yield { type: 'done', data: null };
+  }),
   svcGetLinkedInCreateAccount: vi.fn(),
   legacySuggestNewsletterItems: vi.fn(),
   isShuttingDown: vi.fn(() => false),
@@ -191,6 +195,7 @@ vi.mock('../services/campaign-proxy.service', () => ({
     public lookupHubSpotUtm = legacyLookupUtm;
     public createHubSpotUtm = legacyCreateUtm;
     public suggestNewsletterItems = legacySuggestNewsletterItems;
+    public streamBrief = legacyStreamBrief;
   },
 }));
 vi.mock('../services/campaign-metrics.service', () => ({
@@ -14656,6 +14661,26 @@ describe('CampaignController survey surface', () => {
     const error = vi.mocked(next).mock.calls[0][0];
     expect(error).toBeInstanceOf(ServiceValidationError);
     expect(fieldOf(error)).toBe('url');
+  });
+
+  // Wiring only (#6559): the foundation the brief's keyword history is scoped to is the `?project=` the middleware
+  // authorized, untrimmed, and nothing when it is absent or repeated.
+  it.each([
+    ['?project=cncf', { project: 'cncf' }, 'cncf'],
+    ['no project', {}, ''],
+    ['?project=a&project=b', { project: ['a', 'b'] }, ''],
+  ])('passes the foundation from %s to the brief stream', async (_label, query, expected) => {
+    const req = {
+      body: { deliveryType: 'newsletter', newsletterBrand: 'OpenSSF', newsletterIssue: 'November 2026', sourceText: 'News' },
+      query,
+      path: '/api/campaigns/brief/generate',
+    } as unknown as Request;
+    const sse = { setHeader: vi.fn(), flushHeaders: vi.fn(), on: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+
+    await controller.generateBrief(req, sse, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(legacyStreamBrief).toHaveBeenCalledWith(req, expect.anything(), expect.anything(), expected);
   });
 
   describe('createSendWorkflow', () => {

@@ -726,7 +726,8 @@ export class CampaignController {
 
     try {
       // The project `requireCampaignManager` authorized the caller on; it scopes the brief's keyword history (#6559).
-      const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+      // Untrimmed: exactly the value the middleware authorized.
+      const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'] : '';
       for await (const event of this.proxyService.streamBrief(req, body, abortController.signal, projectSlug)) {
         if (clientDisconnected) return;
         sendEvent(event.type, event.data);

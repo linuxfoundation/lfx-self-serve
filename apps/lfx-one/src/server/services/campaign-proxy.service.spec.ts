@@ -3171,11 +3171,8 @@ describe('CampaignProxyService generated copy and keywords', () => {
       );
 
       const keywordPrompt = userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.')) ?? '';
-      expect(
-        keywordPrompt.endsWith(
-          'never pair an open source project\'s name with "conference", "summit" or "con" unless this event is about that project.\n- Never write competitor or comparison terms: no "alternative", "vs", "versus", "competitor" or "instead of".'
-        )
-      ).toBe(true);
+      expect(keywordPrompt).toContain('Never target another event.');
+      expect(keywordPrompt).not.toContain('KEYWORD HISTORY');
       expect(events.some((e) => e.type === 'keywords')).toBe(true);
     });
 
