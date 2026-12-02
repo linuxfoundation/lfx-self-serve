@@ -1794,11 +1794,12 @@ export class CampaignController {
         return;
       }
 
-      // Google's location targeting mode (#6557), only for a create that selects Google: refused, never dropped,
-      // while this deployment cannot send it (dropping it would quietly narrow the campaign to `presence`), and
-      // anything but campaign-service's two spellings refused by name, as its preflight refuses it. The rules are
-      // table rows in `campaign-google-geo-target-type.utils.spec.ts`.
-      if (platforms.includes('google-ads')) {
+      // Google's location targeting mode (#6557), for a create that selects Google or names no platform
+      // (`googleImplied`, which the legacy creator reads as a Google create): refused, never dropped, while this
+      // deployment cannot send it (dropping it would quietly narrow the campaign to `presence`), and anything but
+      // campaign-service's two spellings refused by name, as its preflight refuses it. The rules are table rows in
+      // `campaign-google-geo-target-type.utils.spec.ts`.
+      if (googleImplied) {
         const geoTargetTypeRefused = googleGeoTargetTypeRefusal(body?.geoTargetType, canSetGoogleGeoTargetType());
         if (geoTargetTypeRefused !== null) {
           next(ServiceValidationError.forField('geoTargetType', geoTargetTypeRefused, { operation: 'campaign_create', service: 'campaign_controller' }));

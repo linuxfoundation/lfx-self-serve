@@ -637,4 +637,21 @@ describe('ImplementationTabComponent google location targeting mode', () => {
     restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'interest' });
     expect(c['googleGeoTargetType']()).toBe('presence');
   });
+
+  it('holds Create on a restored Presence or interest it cannot send, until the operator uses Presence', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
+    // The base draft ticks no campaign type, so tick Search again for Google's create checks to apply.
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
+    const notice = () => fixture.nativeElement.querySelector('[data-testid="implementation-google-geo-target-type-held"]');
+
+    expect(notice()?.textContent).toContain('Could not confirm');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the "Presence or interest" notice.');
+
+    fixture.debugElement.query((el) => el.attributes['data-testid'] === 'implementation-google-geo-target-type-use-presence').triggerEventHandler('onClick');
+    fixture.detectChanges();
+    expect(notice()).toBeNull();
+    expect(c['createBlockedReason']() ?? '').not.toContain('Presence or interest');
+  });
 });

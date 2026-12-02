@@ -32,3 +32,19 @@ export function googleGeoTargetTypeRefusal(value: unknown, enabled: boolean): st
 export function googleGeoTargetTypeField(value: unknown): { geoTargetType?: GoogleAdsGeoTargetType } {
   return value === 'presence-or-interest' ? { geoTargetType: value } : {};
 }
+
+/**
+ * Why a held "Presence or interest" cannot be sent, or `null` (#6557): the operator picked it (or a draft
+ * restored it) but the request cannot carry it right now (`sendable` false: the capability is off,
+ * unanswered, or the campaign is not on the campaign-service road). Leaving it out would quietly create
+ * a presence-only campaign, so the Implement tab shows this and holds Google's create until the
+ * capability is confirmed or the operator switches to Presence. `enabled` is the capability as read:
+ * `false` is a firm no, `null` an answer still missing.
+ */
+export function googleGeoTargetTypeHeldMessage(type: unknown, enabled: boolean | null, sendable: boolean): string | null {
+  if (type !== 'presence-or-interest' || sendable) return null;
+  if (enabled === false) {
+    return 'Presence or interest location targeting is not available on this deployment, so this campaign can only reach people in its locations. Use Presence to create it.';
+  }
+  return 'Could not confirm that Presence or interest location targeting can be sent. Create waits for it; use Presence to create a campaign that reaches only people in its locations.';
+}

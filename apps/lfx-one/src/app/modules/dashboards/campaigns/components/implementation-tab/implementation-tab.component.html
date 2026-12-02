@@ -270,6 +270,10 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-locations-capability-live">
   {{ googleLocationsCapabilityMessage() }}
 </div>
+<!-- A held "Presence or interest" the request cannot carry (#6557), announced on the same terms; see the visible notice. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-geo-target-type-held-live">
+  {{ googleGeoTargetTypeHeldWarning() }}
+</div>
 
 <!-- Nothing renders in the 'off' state — see briefPersistence. -->
 @switch (briefPersistence().status) {
@@ -1138,6 +1142,26 @@
                 data-testid="implementation-google-locations-capability-remove" />
             </div>
           }
+        </div>
+      }
+
+      <!--
+        "Presence or interest" held while the request cannot carry it (#6557): the control is hidden then,
+        and leaving the choice out would create a presence-only campaign, so Create waits until the
+        capability is confirmed or the operator switches to Presence.
+      -->
+      @if (showGoogleSection() && googleGeoTargetTypeHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-geo-target-type-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Use Presence"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleGeoTargetTypeChange('presence')"
+            data-testid="implementation-google-geo-target-type-use-presence" />
         </div>
       }
 

@@ -99,6 +99,7 @@ Once this option is turned on for your deployment, **Who to reach in these locat
 
 - **Presence** (the default) shows the ads to people in, or regularly in, the places you target.
 - **Presence or interest** also shows them to people searching for, or interested in, those places, such as someone planning a trip to the event city.
+- If a saved draft holds **Presence or interest** but it cannot be sent, for example because the option has been turned off, a notice says so and **Create Campaign** waits. Select **Use Presence** to create the campaign for people in its locations only.
 
 ## Excluded locations
 

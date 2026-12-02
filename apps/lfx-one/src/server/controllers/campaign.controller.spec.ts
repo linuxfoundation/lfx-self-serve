@@ -4263,6 +4263,20 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(error.message).toContain(message);
   });
 
+  // No `platforms` is a Google create to the legacy creator, which would drop the field, so it is refused there too.
+  it('refuses it on a create that names no platform while the cutover is dark', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    await controller.createCampaign(
+      buildReq(googleBody({ platforms: undefined, geoTargetType: 'presence-or-interest' }), { project: 'tlf', brief_id: 'b-1' }),
+      res,
+      next
+    );
+
+    expect(legacyCreate).not.toHaveBeenCalled();
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusalFrom().field).toBe('geoTargetType');
+  });
+
   /**
    * The EXCLUDED location list, one test per branch of upstream's `resolveGeoList` as
    * `validateGeoPlan` calls it for the exclusion half (`internal/platform/googleads/geo.go`), plus

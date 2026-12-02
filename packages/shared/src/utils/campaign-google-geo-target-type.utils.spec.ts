@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleGeoTargetTypeField, googleGeoTargetTypeRefusal, isGoogleAdsGeoTargetType } from './campaign-google-geo-target-type.utils';
+import {
+  googleGeoTargetTypeField,
+  googleGeoTargetTypeHeldMessage,
+  googleGeoTargetTypeRefusal,
+  isGoogleAdsGeoTargetType,
+} from './campaign-google-geo-target-type.utils';
 
 describe('googleGeoTargetTypeRefusal', () => {
   it.each([
@@ -45,5 +50,20 @@ describe('isGoogleAdsGeoTargetType', () => {
     [undefined, false],
   ])('%s is %s', (value, expected) => {
     expect(isGoogleAdsGeoTargetType(value)).toBe(expected);
+  });
+});
+
+describe('googleGeoTargetTypeHeldMessage', () => {
+  it.each([
+    ['presence, whatever the capability', 'presence', false, false, null],
+    ['presence-or-interest that can be sent', 'presence-or-interest', true, true, null],
+    ['presence-or-interest while the flag is off', 'presence-or-interest', false, false, 'not available on this deployment'],
+    ['presence-or-interest before the capability is read', 'presence-or-interest', null, false, 'Could not confirm'],
+    ['presence-or-interest off the campaign-service road', 'presence-or-interest', true, false, 'Could not confirm'],
+    ['nothing held', undefined, false, false, null],
+  ])('%s', (_label, type, enabled, sendable, expected) => {
+    const message = googleGeoTargetTypeHeldMessage(type, enabled, sendable);
+    if (expected === null) expect(message).toBeNull();
+    else expect(message).toContain(expected);
   });
 });
