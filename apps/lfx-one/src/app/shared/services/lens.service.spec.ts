@@ -436,5 +436,26 @@ describe('LensService — menu lens preview', () => {
       lens.clearContextLens();
       expect(lens.activeLens()).toBe('project');
     });
+
+    it('still restores the page lens after a navigation that failed', () => {
+      const { lens, events } = setup('me');
+
+      lens.setContextLens('project');
+      events.next(new NavigationCancel(1, '/project/meetings', 'declined', NavigationCancellationCode.GuardRejected));
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('me');
+    });
+
+    it('keeps the picked lens when a navigation lands after a failed one', () => {
+      const { lens, events } = setup('me');
+
+      lens.setContextLens('project');
+      events.next(new NavigationCancel(1, '/project/meetings', 'declined', NavigationCancellationCode.GuardRejected));
+      events.next(new NavigationEnd(2, '/project/votes/create', '/project/votes/create'));
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('project');
+    });
   });
 });

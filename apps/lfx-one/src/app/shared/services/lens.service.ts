@@ -246,7 +246,8 @@ export class LensService {
    * `lens` for the rest of the session.
    */
   public setContextLens(lens: Lens): void {
-    this.contextLensPrevious = { lens: this.activeLens(), navLens: this.navLensSelection() };
+    const previous = { lens: this.activeLens(), navLens: this.navLensSelection() };
+    this.contextLensPrevious = previous;
     this.contextLensOverride.set(lens);
     this.applyLensSelection(lens);
     this.router.events
@@ -257,9 +258,15 @@ export class LensService {
         ),
         take(1)
       )
+      .subscribe(() => this.contextLensOverride.set(null));
+    // Only a navigation that lands moves the page off its lens; a failed one leaves it to restore.
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        take(1)
+      )
       .subscribe(() => {
-        this.contextLensOverride.set(null);
-        this.contextLensPrevious = null;
+        if (this.contextLensPrevious === previous) this.contextLensPrevious = null;
       });
   }
 
