@@ -88,8 +88,8 @@ export class VoteBallotFormComponent {
   protected readonly preservesRecordedChoices: Signal<boolean> = computed(() => !!this.prefill()?.already_voted && this.ballot().pseudo_anonymity === false);
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.ballot().allow_abstain);
   /**
-   * Majority rules note above the first question (#6484). The link payload omits the rules until the voting service
-   * sends them, so an absent pair hides the note rather than claiming the vote has no quorum or threshold.
+   * Majority rules note above the first question (#6484). A stored rule or the #6550 complete-state marker enables it;
+   * without either, omitted fields remain unknown rather than implying no quorum or threshold.
    */
   protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() => toMajorityBallotRules(this.ballot(), true));
   protected readonly commentPrompts: Signal<PollCommentPrompt[]> = computed(() => this.ballot().poll_comment_prompts ?? []);

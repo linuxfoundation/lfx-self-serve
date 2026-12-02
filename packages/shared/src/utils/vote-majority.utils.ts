@@ -33,17 +33,19 @@ export function resolveMajorityRuleValue(choice: VoteMajorityRuleChoice | undefi
 /**
  * Rules a voter-facing Majority ballot explains (#6484)
  * @param source - A `Vote` or a `VoteLinkBallot`; a missing source reads as not Majority
- * @param requireStoredRule - Also return `null` when neither rule is set. The link ballot uses it: there an absent rule
- * means the voting service has not sent it yet, not that the vote has none
+ * @param requireStoredRule - Suppress unknown link rules unless a stored rule is present or the producer confirms
+ * complete rule state with `majority_rules_available: true` (#6550), including a known no-rules ballot
  * @returns The quorum and winning threshold of a Majority ballot, otherwise `null` (plurality and ranked ballots get no note)
  */
 export function toMajorityBallotRules(
-  source: Partial<Pick<VoteLinkBallot, 'poll_type' | 'quorum_percentage' | 'winning_threshold_percentage'>> | null | undefined,
+  source: Partial<Pick<VoteLinkBallot, 'poll_type' | 'quorum_percentage' | 'winning_threshold_percentage' | 'majority_rules_available'>> | null | undefined,
   requireStoredRule = false
 ): VoteMajorityRules | null {
   if (source?.poll_type !== PollType.MAJORITY) return null;
   const rules = toMajorityRules(source);
-  if (requireStoredRule && rules.quorumPercentage === null && rules.winningThresholdPercentage === null) return null;
+  if (requireStoredRule && source.majority_rules_available !== true && rules.quorumPercentage === null && rules.winningThresholdPercentage === null) {
+    return null;
+  }
   return rules;
 }
 

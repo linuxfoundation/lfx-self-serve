@@ -41,7 +41,10 @@ describe('resolveMajorityRuleValue (#6303)', () => {
   });
 });
 
-type BallotRulesSource = Partial<Pick<VoteLinkBallot, 'poll_type' | 'quorum_percentage' | 'winning_threshold_percentage'>> | null | undefined;
+type BallotRulesSource =
+  | Partial<Pick<VoteLinkBallot, 'poll_type' | 'quorum_percentage' | 'winning_threshold_percentage' | 'majority_rules_available'>>
+  | null
+  | undefined;
 
 describe('toMajorityBallotRules (#6484)', () => {
   const rules = (quorumPercentage: number | null, winningThresholdPercentage: number | null): VoteMajorityRules => ({
@@ -59,6 +62,16 @@ describe('toMajorityBallotRules (#6484)', () => {
     ],
     ['majority with neither rule', { poll_type: PollType.MAJORITY }, false, rules(null, null)],
     ['majority with neither rule, stored rule required', { poll_type: PollType.MAJORITY }, true, null],
+    ['known no-rules Majority link', { poll_type: PollType.MAJORITY, majority_rules_available: true }, true, rules(null, null)],
+    ['unsupported no-rules Majority link', { poll_type: PollType.MAJORITY, majority_rules_available: false }, true, null],
+    [
+      'known Majority link preserves stored rules',
+      { poll_type: PollType.MAJORITY, majority_rules_available: true, quorum_percentage: 50, winning_threshold_percentage: 60 },
+      true,
+      rules(50, 60),
+    ],
+    ['generic with capability marker', { poll_type: PollType.GENERIC, majority_rules_available: true }, true, null],
+    ['missing poll_type with capability marker', { majority_rules_available: true }, true, null],
     ['majority with only a quorum, stored rule required', { poll_type: PollType.MAJORITY, quorum_percentage: 25 }, true, rules(25, null)],
     ['majority with only a threshold, stored rule required', { poll_type: PollType.MAJORITY, winning_threshold_percentage: 75 }, true, rules(null, 75)],
     ['generic', { poll_type: PollType.GENERIC, quorum_percentage: 50, winning_threshold_percentage: 60 }, false, null],

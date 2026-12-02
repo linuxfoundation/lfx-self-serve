@@ -687,6 +687,8 @@ export interface VoteLinkBallot {
   quorum_percentage?: number;
   /** Majority votes only (#6484): share of the votes cast for an option the leading option needs. Absent when not set, or until the voting service sends it on this payload. */
   winning_threshold_percentage?: number;
+  /** #6550 contract: true confirms complete Majority rule state; omitted percentages then mean no rule. Absent/false does not establish support. */
+  majority_rules_available?: boolean;
   pseudo_anonymity?: boolean;
   poll_questions: PollQuestion[];
   poll_comment_prompts?: PollCommentPrompt[];

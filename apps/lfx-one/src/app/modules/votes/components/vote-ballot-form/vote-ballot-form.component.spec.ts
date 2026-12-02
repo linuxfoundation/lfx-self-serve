@@ -672,15 +672,27 @@ describe('VoteBallotFormComponent (#4363)', () => {
       expect(note!.compareDocumentPosition(byId('vote-link-question-q1')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it('renders no note while the payload carries no rule fields', async () => {
-      await render(baseBallot({ poll_type: 'majority' }));
+    it.each([true, false])('renders known no-rules defaults with abstaining %s', async (allowAbstain) => {
+      await render(baseBallot({ poll_type: 'majority', majority_rules_available: true, allow_abstain: allowAbstain }));
+
+      const expected = ['No minimum turnout: the vote counts however many eligible voters take part.', 'The option with the most votes wins.'];
+      if (allowAbstain) expected.push('Abstaining counts toward turnout but not toward any option.');
+
+      expect(noteLines()).toEqual(expected);
+      const note = byId('vote-link-majority-rules');
+      expect(note?.textContent).toContain('How this vote is decided');
+      expect(note!.compareDocumentPosition(byId('vote-link-question-q1')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it.each([undefined, false])('renders no note for unknown no-rule fields with capability %s', async (available) => {
+      await render(baseBallot({ poll_type: 'majority', majority_rules_available: available }));
 
       expect(byId('vote-link-question-q1')).not.toBeNull();
       expect(byId('vote-link-majority-rules')).toBeNull();
     });
 
     it.each(['generic', 'condorcet_irv'])('renders no note on a %s ballot with rule fields', async (pollType) => {
-      await render(baseBallot({ poll_type: pollType, quorum_percentage: 50, winning_threshold_percentage: 60 }));
+      await render(baseBallot({ poll_type: pollType, majority_rules_available: true, quorum_percentage: 50, winning_threshold_percentage: 60 }));
 
       expect(byId('vote-link-question-q1')).not.toBeNull();
       expect(byId('vote-link-majority-rules')).toBeNull();
