@@ -147,6 +147,10 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-targeting-withheld-live">
   {{ googleTargetingWithheldMessage() }}
 </div>
+<!-- Excluding Unknown in a shown demographic list (#6542), announced on the same terms. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-unknown-exclusion-warning-live">
+  {{ googleUnknownExclusionWarning() }}
+</div>
 <!-- Search partners, display paths, further ads and negatives held off Search, announced likewise. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-search-ads-withheld-live">
   {{ googleSearchAdsWithheldMessage() }}

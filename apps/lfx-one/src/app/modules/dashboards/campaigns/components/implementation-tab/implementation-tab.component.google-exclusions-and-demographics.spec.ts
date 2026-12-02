@@ -114,6 +114,7 @@ describe('ImplementationTabComponent google exclusions', () => {
   it('warns while a shown exclusion list holds Unknown', () => {
     const c = seedExclusions({ includeSearch: true });
     expect(query('implementation-google-unknown-exclusion-warning')?.textContent).toContain('Excluding Unknown (gender)');
+    expect(query('implementation-google-unknown-exclusion-warning-live')?.textContent).toContain('Excluding Unknown (gender)');
 
     c['onGoogleExcludedGendersChange'](['FEMALE']);
     fixture.detectChanges();
