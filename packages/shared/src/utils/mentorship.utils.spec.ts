@@ -2513,7 +2513,7 @@ describe('mentorshipMenteeDisplayStatus', () => {
   });
 
   it('returns null for statuses that belong in Past Applications', () => {
-    for (const upstreamStatus of ['declined', 'withdrawn', 'hold'] as const) {
+    for (const upstreamStatus of ['declined', 'withdrawn', 'hold', 'dropped_out', 'removed', 'admin_withdrawn'] as const) {
       expect(mentorshipMenteeDisplayStatus(menteeApplication({ upstreamStatus }))).toBeNull();
     }
   });
@@ -2663,6 +2663,21 @@ describe('buildMentorshipMenteeOverview', () => {
     ]);
     expect(overview.pendingCount).toBe(2);
     expect(overview.openTaskCount).toBe(2);
+  });
+
+  it('shows a mentorship ended without graduating in Past Applications by its real status', () => {
+    const overview = buildMentorshipMenteeOverview([
+      menteeApplication({ id: 'dropped', upstreamStatus: 'dropped_out', createdOn: '2026-03-01T00:00:00Z' }),
+      menteeApplication({ id: 'removed', upstreamStatus: 'removed', createdOn: '2026-02-01T00:00:00Z' }),
+      menteeApplication({ id: 'admin', upstreamStatus: 'admin_withdrawn', createdOn: '2026-01-01T00:00:00Z' }),
+    ]);
+    expect(overview.cards).toEqual([]);
+    expect(overview.past.map((row) => [row.id, row.outcome, row.outcomeLabel, row.outcomeBadgeClass])).toEqual([
+      ['dropped', 'dropped-out', 'Dropped out', 'bg-red-100 text-red-600'],
+      ['removed', 'removed', 'Removed', 'bg-red-100 text-red-600'],
+      ['admin', 'admin-withdrawn', 'Withdrawn by admin', 'bg-gray-100 text-gray-600'],
+    ]);
+    expect(overview.pendingCount).toBe(0);
   });
 
   it('stays in the applicant phase when every application is in the past', () => {
