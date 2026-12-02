@@ -113,7 +113,7 @@ describe('CdpCompanyService small groups (1 contributor) are shown to LF staff o
     await service.filterAddressableCdpIds([CDP_ID], true);
 
     expect(execute.mock.calls.map((call) => call[1][0])).toEqual([false, true]);
-    expect(execute.mock.calls[0][0]).toContain('(NOT is_small_group OR ?)');
+    expect(execute.mock.calls[0][0]).toContain('(is_searchable OR NOT has_activity_730d OR (? AND is_small_group))');
     // A build without the new column fails the read without counting toward the shared circuit breaker.
     expect(execute.mock.calls[0][2]).toMatchObject({ expectInvalidIdentifier: 'IS_SMALL_GROUP' });
   });

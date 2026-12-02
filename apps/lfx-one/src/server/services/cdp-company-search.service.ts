@@ -12,6 +12,7 @@ import type { CdpCompanyItem, CdpCompanySearchCacheEntry, CdpCompanySearchRespon
 import type { Request } from 'express';
 
 import { toIsoTimestamp } from '../helpers/date-format.helper';
+import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { escapeSqlLikePattern } from '../helpers/validation.helper';
 import { logger } from './logger.service';
@@ -52,6 +53,7 @@ export class CdpCompanySearchService {
       let reason = 'error';
       if (isDeadlineMiss(error)) reason = 'deadline';
       else if (SnowflakeService.isMissingObjectError(error, SEARCH_TABLE)) reason = 'missing_table';
+      else if (isInvalidIdentifierError(error, 'IS_STAFF_ONLY')) reason = 'missing_column';
       logger.warning(req, 'search_cdp_companies', 'CDP search unavailable', { reason, term_length: normalized.length, err: error });
       return { items: [], unavailable: true };
     }

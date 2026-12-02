@@ -617,10 +617,7 @@ test.describe('CDP companies — reduced page', () => {
     if (!lowActivityId) skip('Set E2E_CDP_LOW_ACTIVITY_ID to an addressable CDP id with no counted activity in the last 2 years');
 
     const lowPage = await realPage(page, lowActivityId);
-    expect(
-      ['no-activity', 'not-enough-activity'],
-      'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full'
-    ).toContain(lowPage.state);
+    expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
     for (const key of ['dashboard', 'projects', 'profile', 'events', 'training'] as const) {
       const section = await page.request.get(`/api/companies/${lowActivityId}/sections/${key}`, { failOnStatusCode: false });
       expect(section.status(), `${key} of a low-activity company`).toBe(404);

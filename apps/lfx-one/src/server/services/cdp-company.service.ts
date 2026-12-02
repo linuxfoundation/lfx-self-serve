@@ -138,16 +138,17 @@ export class CdpCompanyService {
 
   /**
    * Which of the given CDP ids are addressable CDP companies: one bound read of
-   * `CDP_COMPANY_PROFILE`, at most one page of ids. A small group (1 contributor) is answered for LF staff only: its
-   * counts are shown to nobody else, so a link to it would be a dead end. The caller checks the CDP audience first;
-   * errors propagate.
+   * `CDP_COMPANY_PROFILE`, at most one page of ids. A company with a single contributor in 730 days opens in full for
+   * LF staff only, and only while the warehouse publishes it as a small group; for every other caller, and for anyone
+   * while it is unpublished, a link to it would be a dead end, so it is not answered. A company with no activity in
+   * 730 days keeps its link (its page explains the message). The caller checks the CDP audience first; errors propagate.
    */
   public async filterAddressableCdpIds(cdpIds: readonly string[], lfStaff: boolean): Promise<string[]> {
     if (cdpIds.length === 0) return [];
     const table = this.table('CDP_COMPANY_PROFILE');
     const placeholders = cdpIds.map(() => '?').join(', ');
     const result = await this.snowflakeService.execute<CdpCompanyAddressableRow>(
-      `SELECT cdp_id FROM ${table} WHERE is_addressable AND (NOT is_small_group OR ?) AND cdp_id IN (${placeholders})`,
+      `SELECT cdp_id FROM ${table} WHERE is_addressable AND (is_searchable OR NOT has_activity_730d OR (? AND is_small_group)) AND cdp_id IN (${placeholders})`,
       [lfStaff, ...cdpIds],
       // A build that has not yet added IS_SMALL_GROUP must not count toward the shared circuit breaker; the read still fails closed.
       { expectMissingObject: 'CDP_COMPANY_PROFILE', expectInvalidIdentifier: 'IS_SMALL_GROUP' }
@@ -349,14 +350,15 @@ export class CdpCompanyService {
           'name, logo_url, top_project_slug, top_project_name, last_active_month, is_searchable, is_small_group, is_addressable, has_activity_730d, contributors_730d, activities_730d',
           cdpId,
           'LIMIT 1',
-          'cdp_id',
-          'IS_SMALL_GROUP'
+          { expectInvalidIdentifier: 'IS_SMALL_GROUP' }
         );
         if (row && row.IS_ADDRESSABLE === true) {
           return { kind: 'profile', profile: toCachedProfile(row) };
         }
 
-        const redirects = await this.readTable<CdpCompanyRedirectRow>('CDP_COMPANY_REDIRECTS', 'target_kind, target_id', cdpId, 'LIMIT 2', 'old_cdp_id');
+        const redirects = await this.readTable<CdpCompanyRedirectRow>('CDP_COMPANY_REDIRECTS', 'target_kind, target_id', cdpId, 'LIMIT 2', {
+          keyColumn: 'old_cdp_id',
+        });
         const [redirect] = redirects;
         const kind = redirect?.TARGET_KIND?.trim().toLowerCase();
         const targetId = redirect?.TARGET_ID?.trim();
@@ -419,18 +421,18 @@ export class CdpCompanyService {
   }
 
   /**
-   * One bound read of a served CDP table: only the contract's columns, keyed by the CDP id. `expectInvalidIdentifier`
-   * names a column the warehouse build may not have yet: its absence fails the read without counting toward the
-   * shared Snowflake circuit breaker.
+   * One bound read of a served CDP table: only the contract's columns, keyed by the CDP id (`keyColumn` overrides the
+   * key). `expectInvalidIdentifier` names a column the warehouse build may not have yet: its absence fails the read
+   * without counting toward the shared Snowflake circuit breaker.
    */
   private async readTable<T>(
     table: string,
     columns: string,
     cdpId: string,
     tail: string,
-    keyColumn = 'cdp_id',
-    expectInvalidIdentifier?: string
+    options: { keyColumn?: string; expectInvalidIdentifier?: string } = {}
   ): Promise<T[]> {
+    const { keyColumn = 'cdp_id', expectInvalidIdentifier } = options;
     const sql = `SELECT ${columns} FROM ${this.table(table)} WHERE ${keyColumn} = ? ${tail}`;
     const binds: Bind[] = [cdpId];
     const result = await this.snowflakeService.execute<T>(sql, binds, {

@@ -79,6 +79,8 @@ describe('CdpCompanySearchService keeps the small-group audience apart, cache hi
 
     expect(execute).toHaveBeenCalledTimes(2);
     expect(execute.mock.calls.map((call) => call[1][2])).toEqual([true, false]);
+    // The warehouse audience filter is in the SQL itself, not only in the binds: dropping it would serve small groups to everyone.
+    expect(execute.mock.calls[0][0]).toContain('AND (? OR NOT is_staff_only)');
     // A build without the new column answers unavailable without counting toward the shared circuit breaker.
     expect(execute.mock.calls[0][2]).toMatchObject({ expectInvalidIdentifier: 'IS_STAFF_ONLY' });
   });
