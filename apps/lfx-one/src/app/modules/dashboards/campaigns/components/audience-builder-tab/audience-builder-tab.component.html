@@ -65,8 +65,8 @@
       @if (pendingStartOver() === 'pick') {
         <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-start-over-pick">
           <p class="text-xs text-gray-800">
-            The lists selected below are for a different event. Picking this one starts over: the discovered or drafted lists, your selection and the
-            suppression ticks are cleared, so one event drives the audience, the registrants suppression and QA.
+            The lists selected below are for a different event. Picking {{ pendingPick()?.name }} starts over: the discovered or drafted lists, your selection
+            and the suppression ticks are cleared, so one event drives the audience, the registrants suppression and QA.
           </p>
           <div class="flex flex-wrap gap-2">
             <button
@@ -74,7 +74,7 @@
               (click)="onConfirmStartOver()"
               class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
               data-testid="campaigns-audience-start-over-pick-confirm">
-              Start over with this event
+              Start over with {{ pendingPick()?.name }}
             </button>
             <button
               type="button"

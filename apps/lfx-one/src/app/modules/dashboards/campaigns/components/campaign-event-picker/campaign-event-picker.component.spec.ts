@@ -107,6 +107,20 @@ describe('CampaignEventPickerComponent', () => {
     expect(picked, 'choosing the same event again after a cancel emitted nothing').toHaveBeenCalledTimes(2);
   });
 
+  it('keeps showing a pick the parent accepted', async () => {
+    await render({ selectedUrl: JAPAN.url });
+    const combobox = fixture.debugElement.query(By.directive(UiComboboxComponent)).componentInstance as UiComboboxComponent;
+    picked.mockImplementation((event: CampaignUpcomingEvent) => fixture.componentRef.setInput('selectedUrl', event.url));
+
+    combobox.value.set(BUILD_DAY.url);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(combobox.value()).toBe(BUILD_DAY.url);
+    expect(picked).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the page in use as the picked event, however the address is written, and does not report it as a new pick', async () => {
     await render({ selectedUrl: 'http://www.events.example.org/Synthetic-Summit-Japan?utm_source=x' });
 

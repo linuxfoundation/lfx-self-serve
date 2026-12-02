@@ -416,7 +416,7 @@ export class AudienceBuilderTabComponent {
   /** Whether the draft waiting on a start-over confirmation is the visitors-only one. */
   private pendingVisitorsOnly = false;
   /** The picked event waiting on a start-over confirmation. */
-  private pendingPick: CampaignUpcomingEvent | null = null;
+  protected readonly pendingPick = signal<CampaignUpcomingEvent | null>(null);
   protected readonly modeOptions = AUDIENCE_BUILD_MODES;
 
   // === Constants ===
@@ -2281,8 +2281,9 @@ export class AudienceBuilderTabComponent {
   protected onEventPicked(event: CampaignUpcomingEvent, confirmed = false): void {
     // Not while a write or a custom create is on the wire: the reset below would discard its outcome
     // and release the duplicate-prevention latch mid-write, as `onDiscover` refuses for the same reason.
-    // Nor while the selection is locked, as the picker and every other event change are.
-    if (this.degraded() || this.selectionLocked() || this.composing() || this.composeOnWire() || this.attachInFlight() || this.customCreating()) {
+    // Nor while the selection is locked (degraded, or a compose attempted), as the picker and every
+    // other event change are.
+    if (this.selectionLocked() || this.composing() || this.composeOnWire() || this.attachInFlight() || this.customCreating()) {
       return;
     }
     // A draft still being planned is work for the old event too: its criteria sit in the builder
@@ -2296,11 +2297,11 @@ export class AudienceBuilderTabComponent {
         this.draftedEventUrl() !== '' ||
         this.eventDraftActive());
     if (otherEvent && !confirmed) {
-      this.pendingPick = event;
+      this.pendingPick.set(event);
       this.pendingStartOver.set('pick');
       return;
     }
-    this.pendingPick = null;
+    this.pendingPick.set(null);
     this.pendingStartOver.set(null);
     if (otherEvent) {
       this.resetRunState();
@@ -2740,9 +2741,9 @@ export class AudienceBuilderTabComponent {
     // The visitors-only choice belongs to the draft that asked; a confirmed Discover must not
     // leave it armed for the next Draft from event page.
     const visitorsOnly = this.pendingVisitorsOnly;
-    const picked = this.pendingPick;
+    const picked = this.pendingPick();
     this.pendingVisitorsOnly = false;
-    this.pendingPick = null;
+    this.pendingPick.set(null);
     this.pendingStartOver.set(null);
     if (action === 'discover') {
       this.onDiscover(true);
@@ -2755,7 +2756,7 @@ export class AudienceBuilderTabComponent {
 
   protected onCancelStartOver(): void {
     this.pendingVisitorsOnly = false;
-    this.pendingPick = null;
+    this.pendingPick.set(null);
     this.pendingStartOver.set(null);
   }
 
@@ -4413,7 +4414,7 @@ export class AudienceBuilderTabComponent {
     }
     this.pendingStartOver.set(null);
     this.pendingVisitorsOnly = false;
-    this.pendingPick = null;
+    this.pendingPick.set(null);
     // Further editions name the previous event's co-located editions: kept, they would go out as
     // `currentRegistrantsEvents` on the next event's compose or attach.
     this.extraEditionsControl.setValue('');
