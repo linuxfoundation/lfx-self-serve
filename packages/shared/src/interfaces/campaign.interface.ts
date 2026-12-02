@@ -11758,7 +11758,7 @@ export interface AudienceStandingExpansion {
 }
 
 /** An action that starts the Audience tab over and so waits for the operator to confirm it. */
-export type AudienceStartOverAction = 'discover' | 'draft';
+export type AudienceStartOverAction = 'discover' | 'draft' | 'pick';
 
 /** The suppression grid's standard-entry toggle: tick or untick these standard row keys together. */
 export interface AudienceStandardSuppressionToggle {

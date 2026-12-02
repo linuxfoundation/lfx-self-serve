@@ -12,6 +12,7 @@ import {
   AUDIENCE_ATTACH_MAX_LIST_IDS,
   AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH,
   AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS,
+  AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH,
   AUDIENCE_UNION_EXACT_CAP,
 } from '@lfx-one/shared/constants';
 import type {
@@ -2951,6 +2952,53 @@ describe('AudienceBuilderTabComponent', () => {
       expect(request.currentRegistrantsEvent).toBe('Synthetic Summit 2026');
     });
 
+    it('holds attach while a further edition is too long to send, instead of dropping it', async () => {
+      await renderWithPastSend('brief-1');
+      click('audience-card-grid-toggle-101');
+      const tab = fixture.componentInstance as unknown as { extraEditionsControl: { setValue(value: string): void }; canAttach(): boolean };
+      tab.extraEditionsControl.setValue(`${'x'.repeat(AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH)} 2026`);
+      fixture.detectChanges();
+
+      expect(host().querySelector('[data-testid="campaigns-audience-extra-editions-too-long"]')).not.toBeNull();
+      expect(tab.canAttach()).toBe(false);
+    });
+
+    it('reads an attach with a further edition as current, and as changed once the editions change', async () => {
+      await renderWithPastSend('brief-1');
+      click('audience-card-grid-toggle-101');
+      attachExistingAudience.mockReturnValue(
+        of({ master: { listId: '101', name: 'Registrants', hubspotUrl: 'u' }, suppressionListIds: ['201', '9002'], audience: ATTACHED_AUDIENCE })
+      );
+      const tab = fixture.componentInstance as unknown as {
+        extraEditionsControl: { setValue(value: string): void };
+        selectionAttached(): boolean;
+      };
+      tab.extraEditionsControl.setValue('Co-located Conf 2026');
+      fixture.detectChanges();
+      useSelectionDirectly();
+
+      expect(tab.selectionAttached(), "the further edition's list read as a change").toBe(true);
+      tab.extraEditionsControl.setValue('Another Conf 2026');
+      fixture.detectChanges();
+      expect(tab.selectionAttached(), 'a different further edition still read as attached').toBe(false);
+    });
+
+    it('suppresses the further editions typed under Exclusions on attach, as compose does', async () => {
+      await renderWithPastSend('brief-1');
+      click('audience-card-grid-toggle-101');
+      attachExistingAudience.mockReturnValue(
+        of({ master: { listId: '101', name: 'Registrants', hubspotUrl: 'u' }, suppressionListIds: ['201'], audience: ATTACHED_AUDIENCE })
+      );
+      const tab = fixture.componentInstance as unknown as { extraEditionsControl: { setValue(value: string): void } };
+      tab.extraEditionsControl.setValue('Co-located Conf 2026');
+      fixture.detectChanges();
+
+      useSelectionDirectly();
+
+      const request = attachExistingAudience.mock.calls.at(-1)?.[1];
+      expect(request.currentRegistrantsEvents, 'attach dropped the co-located edition').toEqual(['Co-located Conf 2026']);
+    });
+
     it('keeps writes serialized across a brief switch away and back while an attach is outstanding', async () => {
       // The brief-switch reset cleared the SPINNER, which was also the write guard. A -> B -> A then
       // let a second attach for A start, and an out-of-order reply let the older one overwrite the
@@ -4334,6 +4382,74 @@ describe('AudienceBuilderTabComponent', () => {
       const qa = fixture.debugElement.query(By.css('lfx-audience-qa-panel')).componentInstance as { eventName: () => string };
       expect(qa.eventName()).toBe('');
       expect(host().querySelector('[data-testid="campaigns-audience-identity"]')).toBeNull();
+    });
+
+    it('does not keep a visitors-only choice armed after a confirmed Discover replaced its draft', async () => {
+      await discover();
+      typeEventUrl('https://events.example.org/other-event');
+      click('campaigns-audience-event-generate-visitors');
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-draft"]')).not.toBeNull();
+
+      click('campaigns-audience-discover');
+      click('campaigns-audience-start-over-confirm');
+      completeDiscovery();
+      click('campaigns-audience-event-generate');
+
+      expect(builder().preset()?.request, 'the full draft went out visitors-only').not.toContain('Visitors of the event page only');
+    });
+
+    it("clears the previous event's further editions when the run starts over", async () => {
+      await discover();
+      const tab = fixture.componentInstance as unknown as {
+        extraEditionsControl: { value: string; setValue(value: string): void };
+        extraRegistrantsEvents(): readonly string[];
+      };
+      tab.extraEditionsControl.setValue('Co-located Conf 2026');
+      typeEventUrl('https://events.example.org/other-event');
+      click('campaigns-audience-discover');
+      click('campaigns-audience-start-over-confirm');
+
+      expect(tab.extraEditionsControl.value).toBe('');
+      expect(tab.extraRegistrantsEvents()).toEqual([]);
+    });
+
+    it('asks before a different picked event replaces work built for another event, and keeps it on cancel', async () => {
+      await discover();
+      const tab = fixture.componentInstance as unknown as {
+        onEventPicked(event: CampaignUpcomingEvent): void;
+        eventUrlControl: { value: string };
+      };
+      const other: CampaignUpcomingEvent = {
+        id: '32',
+        name: 'Other Summit',
+        url: 'https://events.example.org/other-summit/',
+        startDate: '2026-12-07',
+        endDate: '2026-12-09',
+        virtual: false,
+      };
+
+      tab.onEventPicked(other);
+      fixture.detectChanges();
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick"]')).not.toBeNull();
+      expect(tab.eventUrlControl.value, 'the pick replaced the event before the start-over was confirmed').toBe('https://events.example.org/synthetic-summit');
+
+      click('campaigns-audience-start-over-pick-cancel');
+      expect(host().querySelector('[data-testid="campaigns-audience-identity"]'), 'cancel wiped the discovered work').not.toBeNull();
+
+      tab.onEventPicked(other);
+      fixture.detectChanges();
+      click('campaigns-audience-start-over-pick-confirm');
+      expect(tab.eventUrlControl.value).toBe('https://events.example.org/other-summit/');
+      expect(host().querySelector('[data-testid="campaigns-audience-identity"]'), "the first event's lists stayed beside the new event").toBeNull();
+    });
+
+    it('does not look up or add opt-in lists for a visitors-only draft', async () => {
+      await render();
+      typeEventUrl('https://events.example.org/synthetic-summit');
+      click('campaigns-audience-event-generate-visitors');
+
+      expect(builder().preset()?.request).toContain('Visitors of the event page only');
+      expect(discoverAudience, 'the opt-in lookup ran for a visitors-only draft').not.toHaveBeenCalled();
     });
 
     it('drafts directly from the event page it discovered', async () => {

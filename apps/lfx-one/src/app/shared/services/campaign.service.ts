@@ -184,6 +184,7 @@ import {
   take,
   takeUntil,
   takeWhile,
+  tap,
   throwError,
   timer,
 } from 'rxjs';
@@ -1374,6 +1375,13 @@ export class CampaignService {
         this.upcomingEventsRead = null;
         console.error('Failed to load the upcoming events:', error);
         return throwError(() => error);
+      }),
+      // The picker treats an empty listing as unavailable and offers Try again, so neither an empty
+      // answer nor a stale copy is kept: the retry, or the next caller, must reach the server.
+      tap((result) => {
+        if (result.events.length === 0 || result.stale) {
+          this.upcomingEventsRead = null;
+        }
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );

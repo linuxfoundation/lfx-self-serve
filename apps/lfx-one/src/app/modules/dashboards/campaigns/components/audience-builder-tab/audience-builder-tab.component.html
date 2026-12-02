@@ -62,6 +62,30 @@
           [disabled]="degraded() || selectionLocked()"
           (picked)="onEventPicked($event)" />
       }
+      @if (pendingStartOver() === 'pick') {
+        <div class="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3" role="alert" data-testid="campaigns-audience-start-over-pick">
+          <p class="text-xs text-gray-800">
+            The lists selected below are for a different event. Picking this one starts over: the discovered or drafted lists, your selection and the
+            suppression ticks are cleared, so one event drives the audience, the registrants suppression and QA.
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              (click)="onConfirmStartOver()"
+              class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+              data-testid="campaigns-audience-start-over-pick-confirm">
+              Start over with this event
+            </button>
+            <button
+              type="button"
+              (click)="onCancelStartOver()"
+              class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              data-testid="campaigns-audience-start-over-pick-cancel">
+              Cancel
+            </button>
+          </div>
+        </div>
+      }
       <!-- Always in the DOM so the control keeps its value; hidden while the summary stands in for it. -->
       <div class="flex flex-col gap-1" [class.hidden]="showEventSummary()">
         <label for="audience-event-url" class="text-xs font-medium text-gray-700">Or paste the event page</label>
@@ -629,7 +653,8 @@
           <span class="text-xs text-gray-500">Searching...</span>
         } @else if (excludeSearchResults().length > 0) {
           <div class="flex flex-col gap-1">
-            @for (list of excludeSearchResults(); track list.listId) {
+            @for (row of excludeSearchRows(); track row.list.listId) {
+              @let list = row.list;
               <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-100 bg-gray-50 p-2">
                 <div class="flex min-w-0 flex-col gap-0.5">
                   <span class="text-xs font-medium break-words text-gray-900">{{ list.name }}</span>
@@ -638,10 +663,10 @@
                 <button
                   type="button"
                   (click)="onExcludeSearchResult(list)"
-                  [disabled]="selectionLocked() || manuallyExcludedIds().has(list.listId) || includedIds().has(list.listId)"
+                  [disabled]="selectionLocked() || row.taken"
                   class="rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                   [attr.data-testid]="'campaigns-audience-exclude-' + list.listId">
-                  {{ manuallyExcludedIds().has(list.listId) ? 'Suppressed' : includedIds().has(list.listId) ? 'In send list' : 'Suppress' }}
+                  {{ row.label }}
                 </button>
               </div>
             }
@@ -656,6 +681,17 @@
             class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
             data-testid="campaigns-audience-extra-editions"></textarea>
         </label>
+        @if (extraEditionsTooLong().length > 0) {
+          <p class="text-xs text-red-700" data-testid="campaigns-audience-extra-editions-too-long">
+            Too long to suppress (at most {{ maxEditionLength }} characters): {{ extraEditionsTooLong().join('; ') }}. Shorten it to the edition name before
+            composing or attaching.
+          </p>
+        }
+        @if (extraEditionsOverLimit()) {
+          <p class="text-xs text-red-700" data-testid="campaigns-audience-extra-editions-over-limit">
+            At most {{ maxExtraEditions }} further editions can be suppressed in one send. Remove some before composing or attaching.
+          </p>
+        }
         @if (extraEditionsWithoutYear().length > 0) {
           <p class="text-xs text-amber-700" data-testid="campaigns-audience-extra-editions-no-year">
             Ignored, no year: {{ extraEditionsWithoutYear().join('; ') }}. Registrations record the edition with its year.
