@@ -29,7 +29,7 @@ import {
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '../enums/poll.enum';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
 import { maxCodePointsValidator } from '../validators/max-code-points.validator';
 import { combineDateTime, formatTo12HourInTimezone, getUserTimezone, parseTime12Hour, toZonedDateCarrier, wallTimeExistsInTimezone } from './date-time.utils';
 import { normalizePollStatus, sortCommentResponsesByRecency } from './poll.utils';
@@ -825,6 +825,82 @@ export function compareVotesByRecency(a: Vote, b: Vote): number {
   // (committee-activity's compareEventsDesc precedent).
   if (a.uid === b.uid) return 0;
   return a.uid < b.uid ? -1 : 1;
+}
+
+/**
+ * Whether a value is a recognized votes list sort key (#6568)
+ * @param value - Any value, typically a raw `sort` query param
+ * @returns True when the value is one of the {@link VoteSort} values
+ */
+export function isVoteSort(value: unknown): value is VoteSort {
+  return typeof value === 'string' && (Object.values(VoteSort) as string[]).includes(value);
+}
+
+/**
+ * User-selected votes list ordering (#6568) — the single comparator behind the BFF's paged `getVotes` and the
+ * votes table's client-side lists, so both always agree.
+ * @description Closing sorts read `end_time`, the deadline the Due column shows, never `early_end_time`.
+ * `CLOSING_SOONEST`: active votes with a deadline, soonest first (an overdue but still-active vote leads), then ended
+ * votes, most recently closed first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
+ * both, drafts, unrecognized statuses and votes with no parseable `end_time` come last, newest created first, so a
+ * vote is never placed by a deadline it doesn't show. `CREATED_NEWEST`/`CREATED_OLDEST` order by `creation_time`.
+ * A missing or unparseable `creation_time` always sorts last. There is no `now` dependency, so the order is stable
+ * across offset pages; remaining ties break on `uid` by codepoint, as in {@link compareVotesByRecency}.
+ * @param a - First vote
+ * @param b - Second vote
+ * @param sort - Selected sort
+ * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
+ */
+export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort): number {
+  const result = compareVotesBySortKey(a, b, sort);
+  if (result !== 0) return result;
+  // Codepoint, not localeCompare: see compareVotesByRecency.
+  if (a.uid === b.uid) return 0;
+  return a.uid < b.uid ? -1 : 1;
+}
+
+/** {@link compareVotesBySort} without its uid tiebreak. */
+function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort): number {
+  if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
+  if (sort === VoteSort.CREATED_OLDEST) return compareVotesByCreationTime(a, b, false);
+
+  const bucketA = voteClosingSortBucket(a, sort);
+  const bucketB = voteClosingSortBucket(b, sort);
+  if (bucketA !== bucketB) return bucketA - bucketB;
+  // Bucket 2 (drafts, unrecognized statuses, no deadline) has no end_time to compare.
+  if (bucketA === 2) return compareVotesByCreationTime(a, b, true);
+
+  // Both deadlines parse: the bucket check above excludes a missing or invalid end_time.
+  const endA = parseVoteSortTime(a.end_time) as number;
+  const endB = parseVoteSortTime(b.end_time) as number;
+  // Only Closing soonest's active bucket ascends; ended votes and every Closing latest bucket descend.
+  return sort === VoteSort.CLOSING_SOONEST && bucketA === 0 ? endA - endB : endB - endA;
+}
+
+/** Closing-sort bucket: 0 for active (or, under Closing latest, active and ended) votes with a deadline, 1 for ended ones under Closing soonest, 2 for everything else. */
+function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
+  if (parseVoteSortTime(vote.end_time) === null) return 2;
+  const status = normalizePollStatus(vote.status);
+  if (status === PollStatus.ACTIVE) return 0;
+  if (status === PollStatus.ENDED) return sort === VoteSort.CLOSING_SOONEST ? 1 : 0;
+  return 2;
+}
+
+/** `creation_time` order with a missing or unparseable value last in either direction. */
+function compareVotesByCreationTime(a: Vote, b: Vote, newestFirst: boolean): number {
+  const createdA = parseVoteSortTime(a.creation_time);
+  const createdB = parseVoteSortTime(b.creation_time);
+  if (createdA === createdB) return 0;
+  if (createdA === null) return 1;
+  if (createdB === null) return -1;
+  return newestFirst ? createdB - createdA : createdA - createdB;
+}
+
+/** Epoch ms of an RFC3339 timestamp, or null when it is missing or unparseable. */
+function parseVoteSortTime(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
 }
 
 /**
