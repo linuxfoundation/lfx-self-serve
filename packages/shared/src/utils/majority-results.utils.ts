@@ -105,17 +105,23 @@ export function buildMajorityQuestionOutcomes(results: VoteResultsResponse | nul
 /**
  * Re-marks plurality question views with the Majority verdict (#6392), so a Winner or Tied tag only appears when the option
  * met the rules. `isLeading` is kept for the live highlight.
+ * @description Also rebases every option's percentage onto the votes cast for an option (abstentions excluded), the same
+ * base and rounding as the outcome's `leaderShare`, so a bar always matches its verdict, and attaches the winning threshold
+ * as `thresholdPercent` for the bar marker (#6485). Applies to open and closed votes alike.
  * @param questions - Views from `buildVoteResultsQuestions`
  * @param outcomes - Outcomes from {@link buildMajorityQuestionOutcomes}
  */
 export function applyMajorityOutcomeToQuestions(questions: VoteResultsQuestion[], outcomes: VoteMajorityQuestionOutcome[]): VoteResultsQuestion[] {
   const byId = new Map(outcomes.map((outcome) => [outcome.questionId, outcome]));
   return questions.map((question) => {
-    const result = byId.get(question.questionId)?.result ?? 'none';
+    const outcome = byId.get(question.questionId);
+    const result = outcome?.result ?? 'none';
     return {
       ...question,
+      thresholdPercent: outcome?.threshold ?? null,
       options: question.options.map((option) => ({
         ...option,
+        percentage: question.totalVotes > 0 ? Math.round((option.voteCount / question.totalVotes) * 100) : 0,
         isWinner: result === 'winner' && option.isLeading,
         isTied: result === 'tie' && option.isLeading,
       })),
@@ -146,8 +152,8 @@ function noWinnerReason(outcome: VoteMajorityQuestionOutcome): string {
 }
 
 /**
- * The verdict sentence for a closed Majority question (#6392). It names its base, because the result bars show percentages
- * of all responses while the threshold counts only the votes cast for an option.
+ * The verdict sentence for a closed Majority question (#6392). It names its base, the votes cast for an option, which is
+ * also the base of the option's bar, so the share matches the bar (#6485).
  * @param outcome - An outcome from {@link buildMajorityQuestionOutcomes}
  * @returns e.g. "A won with 4 votes (67% of votes cast for an option), meeting the 50% threshold."
  */

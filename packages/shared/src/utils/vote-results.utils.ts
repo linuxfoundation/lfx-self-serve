@@ -63,7 +63,9 @@ export function isRankedPollType(pollType: PollType | string | null | undefined)
  * Computes participation stats for the vote detail page from the results API payload
  * @description Upstream (itx-service-voting) counts abstentions in `num_votes_cast` but excludes them from
  * per-choice tallies, so `abstainedVoters` is a subset of `totalResponses`; `abstainedRate` is their share of all
- * responses cast — the same `num_votes_cast` base upstream uses for per-choice percentages, so the two always agree.
+ * responses cast — the same `num_votes_cast` base upstream uses for per-choice percentages, so on a plurality vote the two
+ * always agree. A Majority vote rebases option percentages onto the votes cast for an option (applyMajorityOutcomeToQuestions)
+ * and shows abstentions as a count only (#6485).
  * Participation uses the same completion-aware rounding as the table: incomplete counts cap at 99%, complete/excess counts at 100%.
  * @param results - VoteResultsResponse from the results API, or null when not yet loaded
  * @returns VoteParticipationStats for the participation card and abstain row

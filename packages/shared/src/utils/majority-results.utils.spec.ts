@@ -13,7 +13,7 @@ import {
   majorityNoWinnerLabel,
   toMajorityRules,
 } from './majority-results.utils';
-import { buildVoteResultsQuestions } from './vote-results.utils';
+import { buildVoteResultsQuestions, buildVoteResultsSummary } from './vote-results.utils';
 
 /** Results for one question; `counts` maps option text to votes, and the voters who abstained are counted in `cast` only. */
 function results(counts: Record<string, number>, cast: number, recipients: number, abstained = 0): VoteResultsResponse {
@@ -174,6 +174,45 @@ describe('applyMajorityOutcomeToQuestions (#6392)', () => {
     const tie = results({ A: 3, B: 3 }, 6, 6);
     const tied = applyMajorityOutcomeToQuestions(buildVoteResultsQuestions(tie, true), buildMajorityQuestionOutcomes(tie, rules(null, 50), true));
     expect(tied[0].options.map((o) => o.isTied)).toEqual([true, true]);
+  });
+
+  // #6485: bars use the threshold's base (votes cast for an option), so a bar always matches its verdict share.
+  const apply = (payload: VoteResultsResponse, majorityRules: VoteMajorityRules, isClosed: boolean) =>
+    applyMajorityOutcomeToQuestions(buildVoteResultsQuestions(payload, isClosed), buildMajorityQuestionOutcomes(payload, majorityRules, isClosed));
+
+  it('rebases option percentages onto the votes cast for an option, leaving abstentions out (#6485)', () => {
+    const payload = results({ A: 2, B: 1 }, 4, 4, 1);
+    expect(buildVoteResultsQuestions(payload, true)[0].options.map((o) => o.percentage)).toEqual([50, 25]);
+    expect(apply(payload, rules(null, 50), true)[0].options.map((o) => o.percentage)).toEqual([67, 33]);
+  });
+
+  it.each([
+    ['open', false],
+    ['closed', true],
+  ] as const)('keeps the leader bar equal to the verdict share on an %s vote (#6485)', (_label, isClosed) => {
+    const payload = results({ A: 4, B: 2, C: 1 }, 9, 10, 2);
+    const outcome = buildMajorityQuestionOutcomes(payload, rules(50, 50), isClosed)[0];
+    const leader = apply(payload, rules(50, 50), isClosed)[0].options.find((o) => o.isLeading);
+    expect(leader?.percentage).toBe(outcome.leaderShare);
+    expect(leader?.percentage).toBe(57);
+  });
+
+  it.each([
+    ['a set threshold', rules(null, 50), 50],
+    ['no threshold', rules(null, null), null],
+  ] as const)('attaches the threshold for the bar marker with %s (#6485)', (_label, majorityRules, expected) => {
+    expect(apply(results({ A: 2, B: 1 }, 3, 3), majorityRules, true)[0].thresholdPercent).toBe(expected);
+  });
+
+  it('gives every option 0% when no votes were cast for an option (#6485)', () => {
+    const judged = apply(results({ A: 0, B: 0 }, 3, 3, 3), rules(null, 50), true);
+    expect(judged[0].options.map((o) => o.percentage)).toEqual([0, 0]);
+    expect(judged[0].thresholdPercent).toBe(50);
+  });
+
+  it('feeds the rebased share into the Overview summary line (#6485)', () => {
+    const judged = apply(results({ A: 2, B: 1 }, 4, 5, 1), rules(null, 50), false);
+    expect(buildVoteResultsSummary(judged, [], true, false)[0].text).toBe('A leads with 67%');
   });
 });
 

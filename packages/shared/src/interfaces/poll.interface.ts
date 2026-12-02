@@ -1139,7 +1139,7 @@ export interface VoteResultsOption {
   text: string;
   /** Number of votes received */
   voteCount: number;
-  /** Percentage of total votes (0-100) */
+  /** Share of all responses cast (0-100); on a Majority vote, share of the votes cast for an option, set by applyMajorityOutcomeToQuestions (#6485) */
   percentage: number;
   /** Whether this option is the winner (highest votes, no tie) - only for closed votes */
   isWinner: boolean;
@@ -1162,6 +1162,8 @@ export interface VoteResultsQuestion {
   options: VoteResultsOption[];
   /** Total votes cast for this question */
   totalVotes: number;
+  /** Majority winning threshold for the bar marker (#6485); null or absent when none */
+  thresholdPercent?: number | null;
 }
 
 /**
