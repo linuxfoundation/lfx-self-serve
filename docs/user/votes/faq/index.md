@@ -4,7 +4,7 @@ description: Frequently asked questions about creating, voting on, and managing 
 audience: [all]
 product_area: Votes
 tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel]
-last_updated: 2026-11-23
+last_updated: 2026-12-02
 intercom_collection: Votes
 ---
 
@@ -34,7 +34,7 @@ Links with an empty destination, malformed web links, and links to private or lo
 
 ## What does Abstain do?
 
-If the creator turned on **Allow Abstain**, voters can select **Abstain from this vote** instead of choosing options. An abstention is recorded as a non-vote and replaces any choices you made. Abstentions are shown separately in the [results](../vote-results/), and any comments you wrote are still submitted.
+If the creator turned on **Allow Abstain**, voters can select **Abstain from this vote** instead of choosing options. An abstention is recorded as a non-vote and replaces any choices you made. Abstentions are shown separately in the [results](../vote-results/), and any comments you wrote are still submitted. On a Majority vote, abstentions are shown as a count only and are left out of the option percentages and the winning threshold.
 
 ## What are comment questions?
 
