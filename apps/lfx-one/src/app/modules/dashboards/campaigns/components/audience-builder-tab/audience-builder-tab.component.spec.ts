@@ -2952,6 +2952,95 @@ describe('AudienceBuilderTabComponent', () => {
       expect(request.currentRegistrantsEvent).toBe('Synthetic Summit 2026');
     });
 
+    it('reads an attach that created the registrants list beside a further edition as current before the reload answers', async () => {
+      const rows = [
+        {
+          key: 'lf_events_gdpr',
+          label: 'LF Events GDPR',
+          listId: '201',
+          name: 'LF Events - GDPR Suppression',
+          size: 5000,
+          category: 'standard',
+          hubspotUrl: 'https://app.hubspot.com/contacts/1/objectLists/201',
+        },
+        {
+          key: 'current_registrants',
+          label: 'Current registrants - Synthetic Summit 2026',
+          listId: '',
+          name: 'Synthetic Summit 2026 - Current Registrants',
+          category: 'current_registrants',
+          hubspotUrl: '',
+          willCreate: true,
+        },
+      ];
+      getAudienceSuppressionLists.mockReturnValueOnce(of(rows)).mockReturnValue(NEVER);
+      await renderWithPastSend('brief-1');
+      click('audience-card-grid-toggle-101');
+      attachExistingAudience.mockReturnValue(
+        of({ master: { listId: '101', name: 'Registrants', hubspotUrl: 'u' }, suppressionListIds: ['201', '9001', '9002'], audience: ATTACHED_AUDIENCE })
+      );
+      const tab = fixture.componentInstance as unknown as { extraEditionsControl: { setValue(value: string): void }; selectionAttached(): boolean };
+      tab.extraEditionsControl.setValue('Co-located Conf 2026');
+      fixture.detectChanges();
+      useSelectionDirectly();
+
+      expect(tab.selectionAttached(), 'the created registrants list read as a change while its row had no id').toBe(true);
+    });
+
+    it('says a further edition may create a list, asks first, and marks the suppression count partial', async () => {
+      await renderWithPastSend('brief-1');
+      click('audience-card-grid-toggle-101');
+      const tab = fixture.componentInstance as unknown as {
+        extraEditionsControl: { setValue(value: string): void };
+        writeCreates(): readonly string[];
+        suppressionCountOmitsExtraEditions(): boolean;
+      };
+      tab.extraEditionsControl.setValue('Co-located Conf 2026');
+      fixture.detectChanges();
+
+      expect(tab.writeCreates().join(' ')).toContain('Co-located Conf 2026 - Current Registrants');
+      expect(tab.suppressionCountOmitsExtraEditions()).toBe(true);
+      click('campaigns-audience-use-direct');
+      expect(host().querySelector('[data-testid="campaigns-audience-use-direct-confirming"]'), 'the attach did not ask before creating').not.toBeNull();
+    });
+
+    it("accepts a list added under Suppress another list as the send's suppression", async () => {
+      await renderWithPastSend('brief-1');
+      const tab = fixture.componentInstance as unknown as {
+        suppression: { set(value: Map<string, string>): void };
+        onExcludeList(list: { listId: string; name: string }): void;
+        suppressionMissing(): boolean;
+      };
+      tab.suppression.set(new Map());
+      expect(tab.suppressionMissing()).toBe(true);
+
+      tab.onExcludeList({ listId: '555', name: 'Hand-picked suppression' });
+
+      expect(tab.suppressionMissing(), 'a searched suppression did not satisfy the gate').toBe(false);
+    });
+
+    it('does not let a pick reset the run while an attach is on the wire', async () => {
+      await renderWithPastSend('brief-1');
+      click('audience-card-grid-toggle-101');
+      attachExistingAudience.mockReturnValue(NEVER);
+      useSelectionDirectly();
+      const tab = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void; eventUrlControl: { value: string } };
+      const before = tab.eventUrlControl.value;
+
+      tab.onEventPicked({
+        id: '32',
+        name: 'Other Summit',
+        url: 'https://events.example.org/other-summit/',
+        startDate: '2026-12-07',
+        endDate: '',
+        virtual: false,
+      });
+      fixture.detectChanges();
+
+      expect(tab.eventUrlControl.value).toBe(before);
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick"]')).toBeNull();
+    });
+
     it('holds attach while a further edition is too long to send, instead of dropping it', async () => {
       await renderWithPastSend('brief-1');
       click('audience-card-grid-toggle-101');
@@ -4450,6 +4539,50 @@ describe('AudienceBuilderTabComponent', () => {
 
       expect(builder().preset()?.request).toContain('Visitors of the event page only');
       expect(discoverAudience, 'the opt-in lookup ran for a visitors-only draft').not.toHaveBeenCalled();
+    });
+
+    it('asks before a different picked event replaces a draft whose list does not exist yet', async () => {
+      await render();
+      typeEventUrl('https://events.example.org/synthetic-summit');
+      click('campaigns-audience-event-generate');
+      expect(builder().preset()).not.toBeNull();
+      const tab = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+
+      tab.onEventPicked({
+        id: '32',
+        name: 'Other Summit',
+        url: 'https://events.example.org/other-summit/',
+        startDate: '2026-12-07',
+        endDate: '',
+        virtual: false,
+      });
+      fixture.detectChanges();
+
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-pick"]'), "the pick kept event A's planned draft beside event B").not.toBeNull();
+    });
+
+    it('drafts the full audience when the full button follows an unconfirmed visitors-only request', async () => {
+      await discover();
+      typeEventUrl('https://events.example.org/other-event');
+      click('campaigns-audience-event-generate-visitors');
+      click('campaigns-audience-event-generate');
+      click('campaigns-audience-start-over-confirm');
+
+      expect(builder().preset()?.request, 'the latest button choice was overridden by the earlier one').not.toContain('Visitors of the event page only');
+    });
+
+    it('replaces an earlier draft list of the page when switching to visitors only', async () => {
+      await render();
+      typeEventUrl('https://events.example.org/synthetic-summit');
+      click('campaigns-audience-event-generate');
+      builder().created.emit({ listId: '7777', name: 'Full draft', hubspotUrl: 'https://app.hubspot.com/x/7777' });
+      fixture.detectChanges();
+      expect(host().querySelector('[data-testid="campaigns-audience-remove-7777"]')).not.toBeNull();
+
+      click('campaigns-audience-event-generate-visitors');
+      fixture.detectChanges();
+
+      expect(host().querySelector('[data-testid="campaigns-audience-remove-7777"]'), "the full draft's list stayed in a visitors-only send").toBeNull();
     });
 
     it('drafts directly from the event page it discovered', async () => {

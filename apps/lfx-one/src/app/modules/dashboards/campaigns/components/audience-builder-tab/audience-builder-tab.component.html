@@ -759,6 +759,11 @@
             @if (!count.exact && count.reason) {
               <span class="text-gray-500">— {{ count.reason }}</span>
             }
+            @if (suppressionCountOmitsExtraEditions()) {
+              <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-omits-extra-editions"
+                >— not counting the further editions' current-registrants lists, which are resolved when you attach or compose</span
+              >
+            }
             @if (suppressionCountOmitsRegistrants()) {
               <span class="text-gray-500" data-testid="campaigns-audience-suppression-count-omits-registrants"
                 >— not counting the current-registrants list, which is created when you attach or compose</span

@@ -386,7 +386,7 @@ export class AudienceBuilderTabComponent {
    * created for them (the returned ids that were neither sent nor the standing list). They have no
    * grid row, so `selectionAttached` compares them by edition, not by id.
    */
-  private readonly writtenExtraEditions = signal<{ key: string; ids: ReadonlySet<string> } | null>(null);
+  private readonly writtenExtraEditions = signal<{ key: string; ids: ReadonlySet<string>; heldRegistrants: boolean } | null>(null);
   /** Lines typed under further editions that carry no year, so they would select nobody. */
   protected readonly extraEditionsWithoutYear = computed(() =>
     this.extraEditionsText()
@@ -1111,31 +1111,6 @@ export class AudienceBuilderTabComponent {
   /** The further editions as compared with the recorded write: sorted, so order is not a change. */
   private readonly extraEditionsKey = computed(() => JSON.stringify([...this.extraRegistrantsEvents()].sort()));
 
-  /** Whether the further editions typed now are the ones the recorded write sent. */
-  private extraEditionsMatch(): boolean {
-    return (this.writtenExtraEditions()?.key ?? '[]') === this.extraEditionsKey();
-  }
-
-  /**
-   * A recorded write's exclusions without the lists it resolved for further editions, which no grid
-   * row carries. An id the selection itself excludes (the registrants row included) is kept.
-   */
-  private withoutExtraEditionIds(ids: Iterable<string>, requested: ReadonlySet<string>): string[] {
-    const written = this.writtenExtraEditions();
-    const registrantsId = this.registrantsRow()?.listId ?? '';
-    return [...ids].filter((id) => written === null || !written.ids.has(id) || id === registrantsId || requested.has(id));
-  }
-
-  /** Records which further editions a successful write sent, and the ids upstream returned for them. */
-  private recordExtraEditions(sentEditions: readonly string[], returned: readonly string[] | undefined, sent: readonly string[], standingId: string | undefined): void {
-    if (sentEditions.length === 0) {
-      this.writtenExtraEditions.set(null);
-      return;
-    }
-    const ids = new Set((returned ?? []).filter((id) => !sent.includes(id) && id !== standingId));
-    this.writtenExtraEditions.set({ key: JSON.stringify([...sentEditions].sort()), ids });
-  }
-
   /** Step 4's "Use for this email" note: whether its attach creates anything in HubSpot. */
   protected readonly reuseAttachNote = computed(() => {
     if (this.writeCreates().length > 0) {
@@ -1181,11 +1156,12 @@ export class AudienceBuilderTabComponent {
    * attached. Sending with no suppression at all is the compliance failure that step exists to
    * prevent, so it is a hard gate rather than the amber hint it used to be.
    */
-  protected readonly suppressionMissing = computed(() => {
-    // The registrants list goes up as an edition, not as a suppression id, so it does not count.
-    const registrantsId = this.registrantsSentId();
-    return [...this.suppressionListIds()].every((id) => id === registrantsId);
-  });
+  protected readonly suppressionMissing = computed(
+    () =>
+      // The ids actually sent: ticked rows and lists added under "Suppress another list". The registrants
+      // list goes up as an edition, not as a suppression id, so it does not count (`sentExcludeIds`).
+      this.sentExcludeIds().length === 0
+  );
 
   /**
    * Why `suppressionMissing` holds, in the operator's terms; '' when it does not.
@@ -1214,6 +1190,8 @@ export class AudienceBuilderTabComponent {
    * has no id until an attach or compose creates it. The count is labelled so.
    */
   protected readonly suppressionCountOmitsRegistrants = computed(() => this.registrantsToCreate() !== '');
+  /** The further editions' registrants lists are resolved by name on the write, so the count leaves them out. */
+  protected readonly suppressionCountOmitsExtraEditions = computed(() => this.extraRegistrantsEvents().length > 0);
 
   /** The suppression count, only while it still describes the ticked exclusions. */
   protected readonly suppressionCount = computed(() => {
@@ -2301,9 +2279,21 @@ export class AudienceBuilderTabComponent {
    * confirmed: kept, its lists would go out under the new event's registrants suppression and QA.
    */
   protected onEventPicked(event: CampaignUpcomingEvent, confirmed = false): void {
+    // Not while a write or a custom create is on the wire: the reset below would discard its outcome
+    // and release the duplicate-prevention latch mid-write, as `onDiscover` refuses for the same reason.
+    if (this.composing() || this.composeOnWire() || this.attachInFlight() || this.customCreating()) {
+      return;
+    }
+    // A draft still being planned is work for the old event too: its criteria sit in the builder
+    // before any list exists.
     const otherEvent =
       event.url !== this.eventUrlControl.value.trim() &&
-      (this.hasDiscovered() || this.discovering() || this.inclusion().size > 0 || this.exclusion().size > 0 || this.customCreating());
+      (this.hasDiscovered() ||
+        this.discovering() ||
+        this.inclusion().size > 0 ||
+        this.exclusion().size > 0 ||
+        this.draftedEventUrl() !== '' ||
+        this.eventDraftActive());
     if (otherEvent && !confirmed) {
       this.pendingPick = event;
       this.pendingStartOver.set('pick');
@@ -2666,7 +2656,7 @@ export class AudienceBuilderTabComponent {
    * country are an explicit choice, never the default. It is drafted into the custom
    * builder, so the same review, property checks, preview and confirmation apply.
    */
-  protected onGenerateEventPlan(confirmed = false, visitorsOnly = this.pendingVisitorsOnly): void {
+  protected onGenerateEventPlan(confirmed = false, visitorsOnly = false): void {
     const url = this.eventUrlControl.value.trim();
     if (url === '' || this.degraded() || this.selectionLocked() || this.customCreating()) return;
     // Lists discovered for ANOTHER event page must not be mixed with this one: discovery's event
@@ -2696,7 +2686,15 @@ export class AudienceBuilderTabComponent {
     // as the draft's list, and its opt-ins stay owned by it: dropped here, removing that list later
     // would leave the opt-ins alone in Include (a send to only the portfolio-wide newsletter list).
     const keptList = this.draftListId();
-    const keepDraft = !otherEvent && keptList !== null && this.inclusion().has(keptList);
+    // A visitors-only draft replaces an earlier draft of the page rather than joining it: kept, that
+    // list's registrants and enrollees would still be in the send.
+    if (visitorsOnly && keptList !== null && this.inclusion().has(keptList)) {
+      const next = new Map(this.inclusion());
+      next.delete(keptList);
+      this.inclusion.set(next);
+      this.invalidatePreview();
+    }
+    const keepDraft = !otherEvent && !visitorsOnly && keptList !== null && this.inclusion().has(keptList);
     const carried = keepDraft ? this.optIns().added : [];
     if (!keepDraft) {
       this.draftListId.set(null);
@@ -3250,7 +3248,7 @@ export class AudienceBuilderTabComponent {
           if (registrantsCreated) {
             this.adoptCreatedRegistrantsId(result.suppressionListIds, sentExclusions, result.suppression?.listId);
           }
-          this.recordExtraEditions(sentExtraEditions, result.suppressionListIds, sentExclusions, result.suppression?.listId);
+          this.recordExtraEditions(sentExtraEditions, result.suppressionListIds, sentExclusions, result.suppression?.listId, registrantsCreated);
           this.composeResult.set(result);
           // This compose recorded after any earlier attach; see `attachedListId`.
           this.lastWriteWasAttach.set(false);
@@ -3775,6 +3773,46 @@ export class AudienceBuilderTabComponent {
     this.suppression.set(next);
   }
 
+  /** Whether the further editions typed now are the ones the recorded write sent. */
+  private extraEditionsMatch(): boolean {
+    return (this.writtenExtraEditions()?.key ?? '[]') === this.extraEditionsKey();
+  }
+
+  /**
+   * A recorded write's exclusions without the lists it resolved for further editions, which no grid
+   * row carries. An id the selection itself excludes (the registrants row included) is kept.
+   */
+  private withoutExtraEditionIds(ids: Iterable<string>, requested: ReadonlySet<string>): string[] {
+    const written = this.writtenExtraEditions();
+    const registrantsId = this.registrantsRow()?.listId ?? '';
+    const kept = [...ids].filter((id) => written === null || !written.ids.has(id) || id === registrantsId || requested.has(id));
+    // The same write created the main registrants list too, and its row has no id yet (the reload
+    // that fills it is pending or failed): that list is the edition the selection still names.
+    const pendingRegistrants = [...requested].find((id) => id.startsWith('registrants:'));
+    if (written?.heldRegistrants && registrantsId === '' && pendingRegistrants !== undefined) {
+      kept.push(pendingRegistrants);
+    }
+    return kept;
+  }
+
+  /** Records which further editions a successful write sent, and the ids upstream returned for them. */
+  private recordExtraEditions(
+    sentEditions: readonly string[],
+    returned: readonly string[] | undefined,
+    sent: readonly string[],
+    standingId: string | undefined,
+    registrantsCreated: boolean
+  ): void {
+    if (sentEditions.length === 0) {
+      this.writtenExtraEditions.set(null);
+      return;
+    }
+    const ids = new Set((returned ?? []).filter((id) => !sent.includes(id) && id !== standingId));
+    // One list per further edition; one more is the main registrants list this write created.
+    const heldRegistrants = registrantsCreated && ids.size > sentEditions.length;
+    this.writtenExtraEditions.set({ key: JSON.stringify([...sentEditions].sort()), ids, heldRegistrants });
+  }
+
   /**
    * Takes the id of a current-registrants list a write just created from the write's own response,
    * so the selection matches the recorded audience without waiting on the reload -- a failed reload
@@ -3879,6 +3917,14 @@ export class AudienceBuilderTabComponent {
     const edition = this.registrantsToCreate();
     if (edition !== '') {
       created.push(`"${this.registrantsRow()?.name || `${edition} - Current Registrants`}"`);
+    }
+    // Each further edition's registrants list is found or created by name on the write; this panel
+    // cannot see which exist, so it says it may create them and asks first.
+    const extras = this.extraRegistrantsEvents();
+    if (extras.length === 1) {
+      created.push(`"${extras[0]} - Current Registrants" if it does not exist yet`);
+    } else if (extras.length > 1) {
+      created.push(`a current-registrants list for each of the ${extras.length} further editions that has none yet`);
     }
     return created;
   }
@@ -4034,7 +4080,7 @@ export class AudienceBuilderTabComponent {
           if (registrantsCreated) {
             this.adoptCreatedRegistrantsId(result.suppressionListIds, sentExclusions, result.standardSuppression?.listId);
           }
-          this.recordExtraEditions(extraRegistrants, result.suppressionListIds, sentExclusions, result.standardSuppression?.listId);
+          this.recordExtraEditions(extraRegistrants, result.suppressionListIds, sentExclusions, result.standardSuppression?.listId, registrantsCreated);
           this.attachResult.set(result);
           // The result renders in the summary at the top of the panel, but the button that started
           // the attach can be far below it (a master list chosen at the bottom of the page). Without
