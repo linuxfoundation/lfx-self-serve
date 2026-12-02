@@ -341,6 +341,8 @@ import type {
   CreativeAssetUploadStatus,
   CreativeSlotAssignment,
   GoogleAdsAgeRange,
+  GoogleAdsConversionActionOption,
+  GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
@@ -688,7 +690,10 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  googleBriefBiddingSeed,
   googleBriefGeoSeed,
+  googleEventConversionActionSeed,
+  googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
   metaCreateRefusal,
   metaDraftFields,
@@ -5766,6 +5771,13 @@ export class ImplementationTabComponent implements OnInit {
   private seeding = false;
 
   /**
+   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522). Set by
+   * `populateFromBrief`, restored from the draft (`googleEventConversionSeedPendingFromDraft`), saved with it, and
+   * cleared by an operator edit of the box and by the one attempt the loaded list allows.
+   */
+  private readonly googleEventConversionSeedPending = signal(false);
+
+  /**
    * The last value of `searchCopyApplies` the revalidation effect acted on.
    *
    * A plain field for the same reason `seeding` is one: nothing renders from it. It exists because
@@ -5825,6 +5837,27 @@ export class ImplementationTabComponent implements OnInit {
       // (they have no editor), but the hazard is a property of the TRACKING, not of which fields
       // happen to be listed — so this stays regardless of what `emitDraft` reads next.
       untracked(() => this.emitDraft());
+    });
+
+    // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
+    // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
+    // the form and a signal.
+    toObservable(
+      computed(() => {
+        const picker = this.googleConversionActionPicker();
+        return picker.status === 'loaded' && this.googleEventConversionSeedPending() ? picker.actions : null;
+      })
+    )
+      .pipe(
+        filter((actions): actions is GoogleConversionActionPickerOption[] => actions !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((actions) => this.seedGoogleEventConversionAction(actions));
+
+    // An operator edit of the conversion-action box, typed or picked, is their answer, so the seed stands down. The
+    // rebuild's own writes run with `seeding` set, and the seed clears the flag before it writes.
+    this.campaignForm.controls.googleConversionActions.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (!this.seeding) this.googleEventConversionSeedPending.set(false);
     });
 
     // A same-event refine restores a pending X upload while `persistBrief` has the brief id
@@ -10682,6 +10715,9 @@ export class ImplementationTabComponent implements OnInit {
     // not others only as the section grows — and a blanket patch of `undefined` would clear a
     // seeded value rather than leave it.
     this.restoreGoogleBidding(draft);
+    // Whether the Events - Purchase seed (#6522) still waits, as the draft saved it.
+    const seedPending = googleEventConversionSeedPendingFromDraft(draft);
+    if (seedPending !== null) this.googleEventConversionSeedPending.set(seedPending);
     // The search themes box (#5262), on the same present-only, string-only rule as the bidding text.
     if (typeof draft.googlePerformanceMaxSearchThemes === 'string') {
       this.campaignForm.controls.googlePerformanceMaxSearchThemes.setValue(draft.googlePerformanceMaxSearchThemes, { emitEvent: false });
@@ -11249,6 +11285,7 @@ export class ImplementationTabComponent implements OnInit {
       googleTargetRoas: form.googleTargetRoas,
       googleCpcBid: form.googleCpcBid,
       googleConversionActions: form.googleConversionActions,
+      googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
       googlePerformanceMaxSearchThemes: form.googlePerformanceMaxSearchThemes,
@@ -11593,6 +11630,11 @@ export class ImplementationTabComponent implements OnInit {
     // The brief's Google countries (#6451), from the same Search block the copy comes from (either brief shape), only
     // codes the country picker offers. None leaves the event-country fallback.
     this.googleGeoTargets.set(googleBriefGeoSeed(this.generatedCopy(brief, ['google_search'])?.['recommended_geos']));
+
+    // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
+    // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.
+    this.campaignForm.patchValue({ googleBiddingStrategy: googleBriefBiddingSeed(brief.programType) });
+    this.googleEventConversionSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -16174,6 +16216,18 @@ export class ImplementationTabComponent implements OnInit {
       if (typeof value !== 'string') continue;
       this.campaignForm.controls[field].setValue(value, { emitEvent: false });
     }
+  }
+
+  /**
+   * Pick the account's Events - Purchase action for an events brief (#6522), once, and only into an empty box: an id
+   * the operator already typed or picked stays as it is. Nothing is picked when the account has no such action.
+   */
+  private seedGoogleEventConversionAction(actions: readonly GoogleAdsConversionActionOption[]): void {
+    this.googleEventConversionSeedPending.set(false);
+    const control = this.campaignForm.controls.googleConversionActions;
+    if ((control.value ?? '').trim() !== '') return;
+    const id = googleEventConversionActionSeed(this.briefData()?.programType, actions);
+    if (id !== null) control.setValue(id);
   }
 
   /**
