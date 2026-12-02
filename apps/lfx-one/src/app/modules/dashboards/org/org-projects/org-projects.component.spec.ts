@@ -11,6 +11,7 @@ import {
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
   ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
   ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
+  ORG_LENS_ROLL_UP_PAGES,
   ORG_LENS_URL_ROOT,
   ORG_PROJECTS_CONTRIBUTORS_TOOLTIP,
   ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP,
@@ -934,6 +935,10 @@ describe('OrgProjectsComponent — family roll-up', () => {
         },
       ],
     }).compileComponents();
+  });
+
+  it('is offered in a family roll-up', () => {
+    expect(ORG_LENS_ROLL_UP_PAGES['projects']).toBe(true);
   });
 
   it('reads the family once, with no saved workspaces and no project list', async () => {
