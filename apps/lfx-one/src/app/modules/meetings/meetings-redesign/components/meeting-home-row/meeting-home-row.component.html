@@ -187,7 +187,6 @@
           @if (row().pastRow; as pastRow) {
             <lfx-meeting-home-artifacts [row]="pastRow" />
           }
-          <!-- A live date in the past list keeps Join but takes no RSVP. -->
           @if (canRegister()) {
             <!-- Wrapped in a span so the cell lays it out as it does the RSVP controls. -->
             <span class="inline-flex flex-none" data-testid="meetings-home-row-register-cell">
@@ -202,6 +201,7 @@
               >
             </span>
           } @else if (!live()) {
+            <!-- A live date in the past list keeps Join but takes no RSVP. -->
             <lfx-meeting-rsvp-controls [row]="row()" />
           }
         </div>
