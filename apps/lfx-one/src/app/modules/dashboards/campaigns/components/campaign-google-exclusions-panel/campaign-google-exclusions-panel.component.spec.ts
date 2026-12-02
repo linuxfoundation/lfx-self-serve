@@ -3,8 +3,10 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS } from '@lfx-one/shared/constants';
-import type { GoogleAdsAgeRange, GoogleAdsGender } from '@lfx-one/shared/interfaces';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { GoogleAdsAgeRange, GoogleAdsGender, GoogleAdsGeoTargetOption } from '@lfx-one/shared/interfaces';
+import { CampaignService } from '@services/campaign.service';
+import { EMPTY } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CampaignGoogleExclusionsPanelComponent } from './campaign-google-exclusions-panel.component';
 
@@ -71,7 +73,10 @@ describe('CampaignGoogleExclusionsPanelComponent', () => {
   }
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [CampaignGoogleExclusionsPanelComponent] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [CampaignGoogleExclusionsPanelComponent],
+      providers: [{ provide: CampaignService, useValue: { searchGoogleAdsGeoTargets: vi.fn(() => EMPTY) } }],
+    }).compileComponents();
     fixture = TestBed.createComponent(CampaignGoogleExclusionsPanelComponent);
     document.body.appendChild(fixture.nativeElement);
     ageRanges = [];
@@ -186,5 +191,40 @@ describe('CampaignGoogleExclusionsPanelComponent', () => {
     render({ showExcludedGeos: false });
     expect(query('implementation-google-demographics')).not.toBeNull();
     expect(query('implementation-google-excluded-geos')).toBeNull();
+  });
+
+  /**
+   * With the location search offered (#6554) it replaces the typed id box. A picked place joins the
+   * list by id and its name labels the chip; removing the chip drops the label with it.
+   */
+  it('excludes a place picked from the search by id, labelled with its name', () => {
+    const labels: Record<string, string>[] = [];
+    fixture.componentInstance.excludedGeoLabels.subscribe((l) => labels.push(l));
+    fixture.componentRef.setInput('geoSearchAvailable', true);
+    fixture.componentRef.setInput('projectSlug', 'foundation-a');
+    render({ geos: ['IN'] });
+    expect(query('implementation-google-excluded-geo-search')).not.toBeNull();
+    expect(query('implementation-google-excluded-geo-id')).toBeNull();
+
+    const austin: GoogleAdsGeoTargetOption = {
+      id: '1023191',
+      name: 'Austin',
+      canonicalName: 'Austin,Texas,United States',
+      targetType: 'City',
+      countryCode: 'US',
+      status: 'ENABLED',
+      disabled: false,
+    };
+    (fixture.componentInstance as unknown as { onGeoSearchSelect(e: { value: GoogleAdsGeoTargetOption }): void }).onGeoSearchSelect({ value: austin });
+    fixture.detectChanges();
+
+    expect(geos.at(-1)).toEqual(['IN', '1023191']);
+    expect(labels.at(-1)).toEqual({ '1023191': 'Austin,Texas,United States' });
+    expect(query('implementation-google-excluded-geo-chip-1023191')?.textContent).toContain('Austin,Texas,United States');
+    expect(query('implementation-google-excluded-geo-chip-IN')?.textContent).toContain('IN');
+
+    (fixture.componentInstance as unknown as { removeExcludedGeo(id: string): void }).removeExcludedGeo('1023191');
+    expect(geos.at(-1)).toEqual(['IN']);
+    expect(labels.at(-1)).toEqual({});
   });
 });

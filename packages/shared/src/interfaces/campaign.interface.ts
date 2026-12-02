@@ -1951,6 +1951,11 @@ export interface CampaignImplementationDraft {
    */
   googleExcludedGeoTargets?: string[];
   /**
+   * Display labels for {@link googleExcludedGeoTargets}, by id — Google's name, recorded when a place
+   * was PICKED from the location search (#6554). Display only, as {@link googlePostalGeoLabels} is.
+   */
+  googleExcludedGeoLabels?: Record<string, string>;
+  /**
    * The first Search ad's display paths and the second and third ads, as the operator left them.
    * Held and restored on the same rule as {@link googleAdSchedules}, so they are kept, not sent,
    * while a channel other than Search is selected.
@@ -4978,6 +4983,12 @@ export interface GoogleAdsGeoTargetSearchResult {
  * One row of the Implement tab's location picker: a suggestion plus `disabled`, set when its id is
  * already a postal-code target, so the row is listed but cannot be picked twice.
  */
+/** One excluded-location chip (#6554): the entry the request carries, and the text the chip shows. */
+export interface GoogleGeoChipView {
+  id: string;
+  label: string;
+}
+
 export interface GoogleAdsGeoTargetOption extends GoogleAdsGeoTargetSuggestion {
   disabled: boolean;
 }

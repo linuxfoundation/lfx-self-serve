@@ -1249,6 +1249,10 @@
           (excludedGendersChange)="onGoogleExcludedGendersChange($event)"
           [excludedGeoTargets]="googleExcludedGeoTargets()"
           (excludedGeoTargetsChange)="onGoogleExcludedGeoTargetsChange($event)"
+          [excludedGeoLabels]="googleExcludedGeoLabels()"
+          (excludedGeoLabelsChange)="onGoogleExcludedGeoLabelsChange($event)"
+          [geoSearchAvailable]="googleGeoSearchEnabled() === true"
+          [projectSlug]="activeFoundationSlug()"
           [demographicsError]="googleDemographicExclusionsError()"
           [excludedGeosError]="googleExcludedGeoTargetsError()" />
       }
