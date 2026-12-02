@@ -1088,6 +1088,14 @@
               }
             </div>
           }
+
+          <!-- Who these locations reach (#6557): only while this deployment sends it
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE), on every Google channel. -->
+          @if (googleGeoTargetTypeAvailable()) {
+            <div class="mt-4 border-t border-gray-100 pt-4">
+              <lfx-campaign-google-geo-target-type [value]="googleGeoTargetType()" (valueChange)="onGoogleGeoTargetTypeChange($event)" />
+            </div>
+          }
         </div>
       }
 

@@ -2500,6 +2500,25 @@ export const GOOGLE_ADS_MAX_GEO_TARGETS = 500;
 export const GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS = 500;
 
 /**
+ * Who a Google campaign's targeted locations reach (`googleAdsConfig.geoTargetType`, I8 part 2, #6557;
+ * linuxfoundation/lfx-v2-campaign-service#700, released in v1.0.47). `presence` is people in or
+ * regularly in the locations; `presence-or-interest` also reaches people searching for or interested
+ * in them. campaign-service accepts exactly these two spellings, on every Google channel, and refuses
+ * any other value before anything is created. Omitted means `presence`, Google's narrower choice and
+ * the only one this path sent before the option existed.
+ */
+export const GOOGLE_ADS_GEO_TARGET_TYPES = ['presence', 'presence-or-interest'] as const;
+
+/** The default {@link GOOGLE_ADS_GEO_TARGET_TYPES} value: what campaign-service applies when the field is omitted. */
+export const GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE = 'presence';
+
+/** What the Implementation tab calls each {@link GOOGLE_ADS_GEO_TARGET_TYPES} value. */
+export const GOOGLE_ADS_GEO_TARGET_TYPE_LABELS = {
+  presence: 'Presence',
+  'presence-or-interest': 'Presence or interest',
+} as const;
+
+/**
  * A Google Ads geo target entry that is a raw geo target constant id rather than a country code.
  *
  * The exact geo twin of {@link GOOGLE_ADS_LANGUAGE_ID_PATTERN}, and `resolveGeoEntry` splits its two

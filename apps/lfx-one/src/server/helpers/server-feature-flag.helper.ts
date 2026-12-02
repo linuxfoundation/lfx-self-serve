@@ -292,6 +292,22 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleGeoSearch = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH',
 
   /**
+   * Google location targeting mode (I8 part 2, #6557, linuxfoundation/lfx-v2-campaign-service#700): accept
+   * `geoTargetType`, sent as `googleAdsConfig.geoTargetType` — `presence` (people in or regularly in the
+   * targeted locations, the default) or `presence-or-interest` (also people searching for or interested in
+   * them), on every Google channel.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoSearch`: it says the DEPLOYED campaign-service is
+   * v1.0.47 or later, the first release with the field. An older one refuses it, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the
+   * legacy creator ignores it. Off (the default), the Implement tab offers no choice and the create route
+   * refuses the field with a 400, never dropping it, since dropping it would quietly narrow the campaign to
+   * `presence`. A request field only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *

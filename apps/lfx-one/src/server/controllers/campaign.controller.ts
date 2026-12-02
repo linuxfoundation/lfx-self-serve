@@ -48,6 +48,7 @@ import {
   googleExcludedGeoListRefusal,
   googleUpperCodeList,
 } from '@lfx-one/shared/utils/campaign-google-criteria.utils';
+import { googleGeoTargetTypeField, googleGeoTargetTypeRefusal } from '@lfx-one/shared/utils/campaign-google-geo-target-type.utils';
 import {
   googleAdGroupDemographicExclusionsRefusal,
   googleDemandGenDemographicsMalformed,
@@ -489,6 +490,7 @@ import {
   canSetLinkedInVideoAds,
   canSetLinkedInTargetCost,
   canSearchGoogleGeoTargets,
+  canSetGoogleGeoTargetType,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -1790,6 +1792,18 @@ export class CampaignController {
           })
         );
         return;
+      }
+
+      // Google's location targeting mode (#6557), only for a create that selects Google: refused, never dropped,
+      // while this deployment cannot send it (dropping it would quietly narrow the campaign to `presence`), and
+      // anything but campaign-service's two spellings refused by name, as its preflight refuses it. The rules are
+      // table rows in `campaign-google-geo-target-type.utils.spec.ts`.
+      if (platforms.includes('google-ads')) {
+        const geoTargetTypeRefused = googleGeoTargetTypeRefusal(body?.geoTargetType, canSetGoogleGeoTargetType());
+        if (geoTargetTypeRefused !== null) {
+          next(ServiceValidationError.forField('geoTargetType', geoTargetTypeRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
       }
 
       // Google Ads resolves every country code against a CURATED map before its first mutate and
@@ -8413,6 +8427,7 @@ export class CampaignController {
         // halves of the same location plan are gated differently because `validateGeoPlan` gates
         // them differently. Both normalized only; `createCampaign` names every refusal first.
         ...this.googleExcludedGeoTargets(body),
+        ...this.googleGeoTargetType(body),
         ...this.googleProximityTargets(body, selectedChannels[0]),
         ...this.googleAdSchedules(body, selectedChannels[0]),
         // The two halves of Performance Max's split, gated separately because upstream fences them
@@ -8519,6 +8534,7 @@ export class CampaignController {
       // were written for, so the proximity gate inside the helper can only pass here. The call is
       // still made through the same helper so the two branches cannot normalize differently.
       ...this.googleExcludedGeoTargets(body),
+      ...this.googleGeoTargetType(body),
       ...this.googleProximityTargets(body, 'search'),
       ...this.googleAdSchedules(body, 'search'),
       // Search takes both halves of the criteria set — it is the channel upstream's own header calls
@@ -10037,6 +10053,18 @@ export class CampaignController {
   private googleExcludedGeoTargets(body: CampaignCreateRequest): Record<string, unknown> {
     const clean = googleUpperCodeList(body?.excludedGeoTargets);
     return clean.length > 0 ? { excludedGeoTargets: clean } : {};
+  }
+
+  /**
+   * Who the targeted locations reach (#6557), spread-ready: `{ geoTargetType: 'presence-or-interest' }`, or
+   * `{}`. NOT channel-gated: campaign-service accepts it on every Google channel. `presence` is omitted, since
+   * campaign-service applies it when the field is absent.
+   *
+   * NORMALIZES ONLY. `createCampaign` refuses an unknown value, and any value while the flag is off, before
+   * this config is dispatched.
+   */
+  private googleGeoTargetType(body: CampaignCreateRequest): Record<string, unknown> {
+    return googleGeoTargetTypeField(body?.geoTargetType);
   }
 
   /**

@@ -591,3 +591,50 @@ describe('ImplementationTabComponent google postal-code and radius targets', () 
     });
   });
 });
+
+/**
+ * Who the locations reach (#6557). The values and what each sends are table rows in
+ * `campaign-google-geo-target-type.utils.spec.ts`, and the radios are tested in the child's own spec; these
+ * test the wiring, driven through the child's binding so a handler that never emits fails here.
+ */
+describe('ImplementationTabComponent google location targeting mode', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const control = () => fixture.nativeElement.querySelector('lfx-campaign-google-geo-target-type');
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers the choice only while the deployment sends it, and a pick reaches the draft and the request', () => {
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(control()).toBeNull();
+
+    fixture.componentRef.setInput('googleGeoTargetTypeEnabled', true);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('geoTargetType');
+    fixture.debugElement.query((el) => el.name === 'lfx-campaign-google-geo-target-type').triggerEventHandler('valueChange', 'presence-or-interest');
+    expect(emitted?.googleGeoTargetType).toBe('presence-or-interest');
+    expect(c['googleTargetingPayload']()).toMatchObject({ geoTargetType: 'presence-or-interest' });
+
+    fixture.componentRef.setInput('googleGeoTargetTypeEnabled', false);
+    fixture.detectChanges();
+    expect(control()).toBeNull();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('geoTargetType');
+  });
+
+  it('restores a saved mode, ignores one campaign-service would refuse, and resets to presence', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
+    expect(c['googleGeoTargetType']()).toBe('presence-or-interest');
+
+    c['resetGoogleFields']();
+    expect(c['googleGeoTargetType']()).toBe('presence');
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'interest' });
+    expect(c['googleGeoTargetType']()).toBe('presence');
+  });
+});
