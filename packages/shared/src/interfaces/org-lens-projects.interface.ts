@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { OrgLensRowOrganization } from './org-memberships.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
+
 /** Influence band per the markup-mu methodology (Boysel et al.). Declared strongest → weakest. */
 export type InfluenceBand = 'leading' | 'contributing' | 'participating' | 'silent' | 'non-lf';
 
@@ -127,6 +130,8 @@ export interface OrgLensProject {
    * as the primary discriminator in new code — prefer `metricsState` / `orgMetricsUnavailable`.
    */
   noActivityYet?: boolean;
+  /** Roll-up only: the company this row's figures belong to. A project several companies are involved in has one row per company. */
+  organization?: OrgLensRowOrganization;
 }
 
 /** The three fixed Health Score v2 categories, in display order. */
@@ -178,6 +183,18 @@ export interface OrgLensProjectsResponse {
    * (lfx-self-serve-ops#1246): the contributors then include CDP team members. Never cached, like the flag above.
    */
   teamMembersUnavailable?: true;
+  /** Roll-up only: every organization of the family the caller can read, alphabetical; the Company filter's options. */
+  organizations?: OrgLensRowOrganization[];
+  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+/** `members` are the organizations a family read lists projects for; `organizations` are all those of the family the caller can read. */
+export interface OrgLensProjectsFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
 }
 
 export interface OrgLensProjectSearchResult {
@@ -324,6 +341,11 @@ export interface OrgLensProjectPersonRow {
   INVOLVEMENT_ROLE: 'maintainer' | 'contributor' | 'participant';
   PARTICIPANT_NAME: string | null;
   PARTICIPANT_AVATAR_URL: string | null;
+}
+
+/** A family read's person row: the single-company row plus the company it was read for. */
+export interface OrgLensFamilyProjectPersonRow extends OrgLensProjectPersonRow {
+  ACCOUNT_ID: string;
 }
 
 export interface OrgProjectsWorkspaceResource {
