@@ -3212,6 +3212,7 @@ export class MeetingService {
       updated_at: '',
       type: registrantData.committee_uid ? 'committee' : 'direct',
       ...(registrantData.committee_uid === undefined ? {} : { committee_uid: registrantData.committee_uid }),
+      ...(registrantData.attendance === undefined ? {} : { attendance: registrantData.attendance }),
     };
   }
 }

@@ -2258,8 +2258,17 @@ describe('MeetingService registrant write payloads', () => {
   });
 
   it('forwards attendance under its own name on create and update', async () => {
-    await service.addMeetingRegistrant(req, { meeting_id: 'meeting-1', email: 'a@example.com', first_name: 'A', last_name: 'B', attendance: 'optional' });
+    // No body back, so the returned registrant is the fallback built from the payload.
+    proxyRequest.mockResolvedValue(null);
+    const created = await service.addMeetingRegistrant(req, {
+      meeting_id: 'meeting-1',
+      email: 'a@example.com',
+      first_name: 'A',
+      last_name: 'B',
+      attendance: 'optional',
+    });
     expect(bodyOf()).toHaveProperty('attendance', 'optional');
+    expect(created.attendance).toBe('optional');
 
     proxyRequest.mockClear();
     await service.updateMeetingRegistrant(req, 'meeting-1', 'reg-1', {
