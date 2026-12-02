@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_MAX_SEEDED_GEO_TARGETS } from '../constants/campaign.constants';
+import {
+  GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_EVENT_BIDDING_STRATEGY,
+  GOOGLE_EVENT_CONVERSION_ACTION_NAME,
+  GOOGLE_MAX_SEEDED_GEO_TARGETS,
+} from '../constants/campaign.constants';
+import type { GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
 
 /**
  * The Google countries a brief seeds the Implement tab with (#6451), from its Google Search copy's
@@ -21,4 +27,29 @@ export function googleBriefGeoSeed(recommendedGeos: unknown): string[] {
     if (seen.size === GOOGLE_MAX_SEEDED_GEO_TARGETS) break;
   }
   return [...seen];
+}
+
+/**
+ * The Google bidding strategy a brief seeds the Implement tab with (#6522): {@link GOOGLE_EVENT_BIDDING_STRATEGY} for an
+ * events brief, and `''` (the channel default) otherwise. Only an explicit `'events'` counts: education briefs, and a
+ * brief whose program is unknown, keep today's channel default.
+ */
+export function googleBriefBiddingSeed(programType: unknown): string {
+  return programType === 'events' ? GOOGLE_EVENT_BIDDING_STRATEGY : '';
+}
+
+/**
+ * The conversion action an events brief picks once the account's list has loaded (#6522): the id of the first action
+ * named {@link GOOGLE_EVENT_CONVERSION_ACTION_NAME}, or `null` when the brief isn't an events brief or the account has
+ * no such action. The name is compared trimmed, case-insensitively, with runs of spaces collapsed and en or em dashes
+ * read as hyphens, so a hand-typed name in Google Ads still matches.
+ */
+export function googleEventConversionActionSeed(programType: unknown, actions: readonly GoogleAdsConversionActionOption[]): string | null {
+  if (programType !== 'events') return null;
+  const wanted = conversionActionNameKey(GOOGLE_EVENT_CONVERSION_ACTION_NAME);
+  return actions.find((action) => conversionActionNameKey(action.name) === wanted)?.id ?? null;
+}
+
+function conversionActionNameKey(name: string): string {
+  return name.replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
 }

@@ -21,6 +21,7 @@ import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   SEED_KEYWORD,
   configureGoogleTab,
+  GOOGLE_BASE_DRAFT,
   restoreGoogleDraft,
   seedChannel,
   stubCreativeLibraryUpload,
@@ -494,6 +495,44 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(query('implementation-google-conversion-actions-withheld')?.textContent).toContain(held);
     expect(query('implementation-google-conversion-actions-withheld-live')?.textContent).toContain(held);
     expect(c['googleBiddingPayload']()).not.toHaveProperty('conversionActions');
+  });
+
+  // #6522: an events brief bids with Maximize Conversions and picks the account's Events - Purchase action once the
+  // list loads; a draft that saved the box keeps what it saved.
+  const WITH_PURCHASE: GoogleAdsConversionActionsResult = {
+    ...ACTIONS,
+    actions: [
+      ...ACTIONS.actions,
+      { id: '333', resourceName: 'customers/1234567890/conversionActions/333', name: 'Events - Purchase', category: 'PURCHASE', primaryForGoal: true },
+    ],
+  };
+
+  function mountEventsBrief(c: Record<string, any>, draft: Record<string, unknown>): void {
+    fixture.componentRef.setInput('googleConversionActionsEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, includeSearch: true, ...draft } as unknown as CampaignImplementationDraft);
+    fixture.componentRef.setInput('briefData', { ...fixture.componentInstance.briefData(), programType: 'events' } as CampaignBriefOutput);
+    fixture.detectChanges();
+    expect(c['campaignForm'].controls.includeSearch.value).toBe(true);
+  }
+
+  it('seeds an events brief with Maximize Conversions and the Events - Purchase action', async () => {
+    await setup(() => of(WITH_PURCHASE));
+    const c = seedChannel(fixture, {});
+    mountEventsBrief(c, {});
+
+    expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('maximize-conversions');
+    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('333');
+    expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
+  });
+
+  it('keeps a saved draft over the events seed, an empty conversion box included', async () => {
+    await setup(() => of(WITH_PURCHASE));
+    const c = seedChannel(fixture, {});
+    mountEventsBrief(c, { googleBiddingStrategy: 'target-cpa', googleConversionActions: '' });
+
+    expect(read).toHaveBeenCalled();
+    expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('target-cpa');
+    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('');
   });
 });
 

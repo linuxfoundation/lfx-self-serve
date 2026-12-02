@@ -7640,6 +7640,20 @@ export const GOOGLE_BIDDING_DEFAULT_BY_CHANNEL = {
 } as const satisfies Record<(typeof GOOGLE_CAMPAIGN_CHANNELS)[number], (typeof GOOGLE_BIDDING_STRATEGIES)[number]>;
 
 /**
+ * The strategy an events brief seeds the Google bidding picker with (#6522): Maximize Conversions,
+ * what the paid team bids event campaigns with "across the board". Every channel accepts it
+ * (`GOOGLE_BIDDING_STRATEGIES_BY_CHANNEL`), so one seed fits whichever types are ticked.
+ */
+export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (typeof GOOGLE_BIDDING_STRATEGIES)[number];
+
+/**
+ * The LF Google Ads account's custom conversion action for event ticket purchases, by name (#6522). An
+ * events brief picks it once the account's list loads. Matched by name because its id belongs to the
+ * account, not to this code.
+ */
+export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
+
+/**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.
  *
  * Upstream REFUSES a target on a strategy that cannot carry it rather than dropping it, so these

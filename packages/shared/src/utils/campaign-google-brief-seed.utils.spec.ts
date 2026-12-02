@@ -3,8 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_MAX_SEEDED_GEO_TARGETS } from '../constants/campaign.constants';
-import { googleBriefGeoSeed } from './campaign-google-brief-seed.utils';
+import {
+  GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_EVENT_BIDDING_STRATEGY,
+  GOOGLE_EVENT_CONVERSION_ACTION_NAME,
+  GOOGLE_MAX_SEEDED_GEO_TARGETS,
+} from '../constants/campaign.constants';
+import type { GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
+import { googleBriefBiddingSeed, googleBriefGeoSeed, googleEventConversionActionSeed } from './campaign-google-brief-seed.utils';
 
 describe('googleBriefGeoSeed', () => {
   it('keeps the recommendation in order, upper-cased and without repeats', () => {
@@ -31,5 +37,33 @@ describe('googleBriefGeoSeed', () => {
 
   it('never matches an inherited key', () => {
     expect(googleBriefGeoSeed(['constructor', 'toString', '__proto__'])).toEqual([]);
+  });
+});
+
+describe('googleBriefBiddingSeed', () => {
+  it('seeds Maximize Conversions for an events brief only', () => {
+    expect(googleBriefBiddingSeed('events')).toBe(GOOGLE_EVENT_BIDDING_STRATEGY);
+    expect(googleBriefBiddingSeed('education')).toBe('');
+    expect(googleBriefBiddingSeed(undefined)).toBe('');
+  });
+});
+
+describe('googleEventConversionActionSeed', () => {
+  const action = (id: string, name: string): GoogleAdsConversionActionOption => ({
+    id,
+    resourceName: `customers/1234567890/conversionActions/${id}`,
+    name,
+    category: 'PURCHASE',
+    primaryForGoal: false,
+  });
+
+  it('picks the first action named Events - Purchase, however its spacing, case or dash is typed', () => {
+    const actions = [action('1', 'Event Registrations'), action('2', ' events  –  PURCHASE '), action('3', GOOGLE_EVENT_CONVERSION_ACTION_NAME)];
+    expect(googleEventConversionActionSeed('events', actions)).toBe('2');
+  });
+
+  it('picks nothing for a brief that is not an events brief, or an account without the action', () => {
+    expect(googleEventConversionActionSeed('education', [action('3', GOOGLE_EVENT_CONVERSION_ACTION_NAME)])).toBeNull();
+    expect(googleEventConversionActionSeed('events', [action('1', 'Events - Purchase (old)')])).toBeNull();
   });
 });
