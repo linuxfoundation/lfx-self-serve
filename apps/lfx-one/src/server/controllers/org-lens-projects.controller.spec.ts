@@ -248,6 +248,16 @@ describe('OrgLensProjectsController — a family roll-up key (lfx-self-serve#539
     expect(getFamilyProjects).not.toHaveBeenCalled();
   });
 
+  it('rejects an unknown team members pick with a 400 before the family read', async () => {
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({ teamMembers: 'every' }), buildRes(), next);
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect((next.mock.calls[0][0] as Error).message).toContain('teamMembers');
+    expect(getFamilyProjects).not.toHaveBeenCalled();
+  });
+
   it('keeps refusing a roll-up key on project search and on the workspaces read', async () => {
     const next = vi.fn();
 

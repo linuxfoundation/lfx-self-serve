@@ -126,7 +126,12 @@ function seed(): void {
   }
   const person = database.prepare('INSERT INTO ORG_LENS_PROJECT_PEOPLE VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   for (const row of PEOPLE) {
-    const flag = (value: boolean | null): number | null => (value === null ? null : value ? 1 : 0);
+    const flag = (value: boolean | null): number | null => {
+      if (value === null) {
+        return null;
+      }
+      return value ? 1 : 0;
+    };
     person.run(row.account, row.slug, row.id, row.role, `Person ${row.id}`, null, flag(row.insights), flag(row.team));
   }
   const role = database.prepare('INSERT INTO ORG_MAINTAINER_ROLES VALUES (?, ?, ?, ?, ?, ?)');

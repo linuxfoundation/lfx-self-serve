@@ -879,8 +879,22 @@ describe('OrgLensProjectsService.getFamilyProjects (lfx-self-serve#5396)', () =>
       if (sql.includes('ORG_LENS_PROJECT_PEOPLE')) {
         return {
           rows: [
-            { ACCOUNT_ID, PROJECT_SLUG: 'k8s', PARTICIPANT_ID: 'p-1', INVOLVEMENT_ROLE: 'contributor', PARTICIPANT_NAME: 'Person One', PARTICIPANT_AVATAR_URL: null },
-            { ACCOUNT_ID: LABS, PROJECT_SLUG: 'k8s', PARTICIPANT_ID: 'p-1', INVOLVEMENT_ROLE: 'contributor', PARTICIPANT_NAME: 'Person One', PARTICIPANT_AVATAR_URL: null },
+            {
+              ACCOUNT_ID,
+              PROJECT_SLUG: 'k8s',
+              PARTICIPANT_ID: 'p-1',
+              INVOLVEMENT_ROLE: 'contributor',
+              PARTICIPANT_NAME: 'Person One',
+              PARTICIPANT_AVATAR_URL: null,
+            },
+            {
+              ACCOUNT_ID: LABS,
+              PROJECT_SLUG: 'k8s',
+              PARTICIPANT_ID: 'p-1',
+              INVOLVEMENT_ROLE: 'contributor',
+              PARTICIPANT_NAME: 'Person One',
+              PARTICIPANT_AVATAR_URL: null,
+            },
           ],
         };
       }
@@ -920,12 +934,16 @@ describe('OrgLensProjectsService.getFamilyProjects (lfx-self-serve#5396)', () =>
 
     const [projectsSql, projectsBinds] = callFor('ORG_LENS_PROJECTS');
     expect(String(projectsSql)).toContain('WHERE ACCOUNT_ID IN (?, ?)');
-    expect(String(projectsSql)).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC) <= 50');
+    expect(String(projectsSql)).toContain(
+      'QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC) <= 50'
+    );
     expect(projectsBinds).toEqual([ACCOUNT_ID, LABS]);
 
     const [peopleSql, peopleBinds] = callFor('ORG_LENS_PROJECT_PEOPLE', 'ORG_MAINTAINER_ROLES');
     expect(String(peopleSql)).toContain("WHERE INVOLVEMENT_ROLE = 'contributor'");
-    expect(String(peopleSql)).toContain('(ACCOUNT_ID = ? AND PROJECT_SLUG IN (?) AND COALESCE(IS_INSIGHTS_SCOPE, FALSE)) OR (ACCOUNT_ID = ? AND PROJECT_SLUG IN (?))');
+    expect(String(peopleSql)).toContain(
+      '(ACCOUNT_ID = ? AND PROJECT_SLUG IN (?) AND COALESCE(IS_INSIGHTS_SCOPE, FALSE)) OR (ACCOUNT_ID = ? AND PROJECT_SLUG IN (?))'
+    );
     expect(peopleBinds).toEqual([ACCOUNT_ID, 'k8s', LABS, 'k8s']);
 
     const [, maintainerBinds] = callFor('ORG_MAINTAINER_ROLES');
@@ -943,6 +961,20 @@ describe('OrgLensProjectsService.getFamilyProjects (lfx-self-serve#5396)', () =>
       miss.projects.map((project) => ({ ...project, organization: undefined }))
     );
     expect(hit.projects.map((project) => project.organization?.name)).toEqual(['Acme', 'Acme Research']);
+  });
+
+  it('serves a hit in the current company order when a rename moves a company ahead of another', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const reads = execute.mock.calls.length;
+    const renamed = family({ [LABS]: 'Aardvark Labs' });
+
+    const hit = await service.getFamilyProjects(req, renamed, '', 'all', 'exclude');
+    expect(execute.mock.calls.length).toBe(reads);
+    cacheValues.clear();
+    const miss = await service.getFamilyProjects(req, renamed, '', 'all', 'exclude');
+
+    expect(hit.projects.map((project) => project.organization?.name)).toEqual(['Aardvark Labs', 'Acme']);
+    expect(hit.projects).toEqual(miss.projects);
   });
 
   it('keys the entry on the served companies, so the Company filter never reads the whole family entry', async () => {
