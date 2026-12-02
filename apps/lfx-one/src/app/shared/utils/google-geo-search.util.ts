@@ -4,19 +4,8 @@
 import { computed, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { GOOGLE_ADS_GEO_SEARCH_DEBOUNCE_MS } from '@lfx-one/shared/constants';
-import { GoogleAdsGeoTargetSearchResult, GoogleAdsGeoTargetSearchState } from '@lfx-one/shared/interfaces';
-import { catchError, map, Observable, of, startWith, switchMap, timer } from 'rxjs';
-
-/** Inputs for createGoogleGeoSearchState. */
-export interface GoogleGeoSearchOptions {
-  /** The picker's latest query text, already trimmed and cut to upstream's length. */
-  query: Signal<string>;
-  /** The active project; blank means no search. */
-  projectSlug: Signal<string>;
-  /** Whether the picker is offered at all. */
-  available: Signal<boolean>;
-  search: (projectSlug: string, query: string) => Observable<GoogleAdsGeoTargetSearchResult>;
-}
+import { GoogleAdsGeoTargetSearchState, GoogleGeoSearchOptions } from '@lfx-one/shared/interfaces';
+import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
 
 /**
  * A Google location picker's search, debounced off its query and answered as a state rather than a

@@ -67,33 +67,34 @@ import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/auto
   templateUrl: './campaign-google-exclusions-panel.component.html',
 })
 export class CampaignGoogleExclusionsPanelComponent {
+  private readonly campaignService = inject(CampaignService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
   public readonly showDemographics = input.required<boolean>();
   public readonly showExcludedGeos = input.required<boolean>();
   public readonly demographicsError = input<string | null>(null);
   public readonly excludedGeosError = input<string | null>(null);
-
-  public readonly excludedAgeRanges = model.required<GoogleAdsAgeRange[]>();
-  public readonly excludedGenders = model.required<GoogleAdsGender[]>();
-  public readonly excludedGeoTargets = model.required<string[]>();
   /** Whether the location search is offered in place of the typed geo target id box (#6554). */
   public readonly geoSearchAvailable = input(false);
   /** The active project the search runs under; blank means no search. */
   public readonly projectSlug = input('');
+
+  /** The location search's box. */
+  protected readonly geoSearchForm = new FormGroup({ location: new FormControl<GoogleAdsGeoTargetOption | string | null>(null) });
+
+  public readonly excludedAgeRanges = model.required<GoogleAdsAgeRange[]>();
+  public readonly excludedGenders = model.required<GoogleAdsGender[]>();
+  public readonly excludedGeoTargets = model.required<string[]>();
   /** Google's name for each excluded place picked from the search, by id. Display only; the request carries the ids. */
   public readonly excludedGeoLabels = model<Record<string, string>>({});
 
-  private readonly campaignService = inject(CampaignService);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  /** The location search's box. */
-  protected readonly geoSearchForm = new FormGroup({ location: new FormControl<GoogleAdsGeoTargetOption | string | null>(null) });
   /** The search's latest query, with no equality check, as the targeted-locations picker's (a repeat must still answer PrimeNG). */
   protected readonly geoSearchQuery = signal('', { equal: () => false });
-  private readonly geoSearchState: Signal<GoogleAdsGeoTargetSearchState> = createGoogleGeoSearchState({
-    query: this.geoSearchQuery,
-    projectSlug: this.projectSlug,
-    available: this.geoSearchAvailable,
-    search: (projectSlug, query) => this.campaignService.searchGoogleAdsGeoTargets(projectSlug, query, { limit: GOOGLE_ADS_GEO_SEARCH_PICKER_LIMIT }),
-  });
+  /** The geo target id typed but not yet added. */
+  protected readonly geoIdDraft = signal('');
+  private readonly geoIdInput = viewChild('geoIdInput', { read: ElementRef<HTMLElement> });
+
+  private readonly geoSearchState: Signal<GoogleAdsGeoTargetSearchState> = this.initGeoSearchState();
   /** The search's rows, a place already excluded marked `disabled`. */
   protected readonly geoSearchOptions: Signal<GoogleAdsGeoTargetOption[]> = computed(() => {
     const excluded = new Set(this.excludedGeoTargets());
@@ -111,15 +112,12 @@ export class CampaignGoogleExclusionsPanelComponent {
   protected readonly geoChips: Signal<GoogleGeoChipView[]> = computed(() => googleGeoChips(this.excludedGeoTargets(), this.excludedGeoLabels()));
   protected readonly excludedGeosFull = computed(() => this.excludedGeoTargets().length >= this.maxExcludedGeos);
 
-  /** The geo target id typed but not yet added. */
-  protected readonly geoIdDraft = signal('');
-  private readonly geoIdInput = viewChild('geoIdInput', { read: ElementRef<HTMLElement> });
   /**
    * The chip group's `fallbackFocus`: removing the LAST excluded location unmounts the group, so focus
-   * goes to the geo target id box, which stays, rather than falling to the page body.
+   * goes to the control that adds the next place — the geo target id box, or the location search when
+   * it replaces that box (#6554) — rather than falling to the page body.
    */
   protected readonly geoIdFocus: UiFocusable = {
-    // The search box when it replaces the id box (#6554); either way, the control that adds the next place.
     focus: () =>
       (this.geoIdInput()?.nativeElement.querySelector('input') ?? this.host.nativeElement.querySelector<HTMLElement>('#google-excluded-geo-search'))?.focus(),
   };
@@ -212,5 +210,14 @@ export class CampaignGoogleExclusionsPanelComponent {
   private toggled<T extends string>(list: T[], value: T, checked: boolean): T[] {
     const others = list.filter((entry) => entry !== value);
     return checked ? [...others, value] : others;
+  }
+
+  private initGeoSearchState(): Signal<GoogleAdsGeoTargetSearchState> {
+    return createGoogleGeoSearchState({
+      query: this.geoSearchQuery,
+      projectSlug: this.projectSlug,
+      available: this.geoSearchAvailable,
+      search: (projectSlug, query) => this.campaignService.searchGoogleAdsGeoTargets(projectSlug, query, { limit: GOOGLE_ADS_GEO_SEARCH_PICKER_LIMIT }),
+    });
   }
 }
