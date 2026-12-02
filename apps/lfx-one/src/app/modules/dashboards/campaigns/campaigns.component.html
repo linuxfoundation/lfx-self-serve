@@ -402,7 +402,7 @@
           [projectSlug]="activeFoundationSlug()"
           [active]="selectedEmailTab() === 'audience'"
           [briefId]="emailBriefId()"
-          [initialEventUrl]="emailBriefOutput()?.eventDetails?.registrationUrl ?? ''"
+          [initialEventUrl]="emailBriefOutput()?.eventDetails?.eventPageUrl || emailBriefOutput()?.eventDetails?.registrationUrl || ''"
           [briefEventName]="emailBriefOutput()?.eventDetails?.name ?? ''"
           [briefEventDates]="emailBriefOutput()?.eventDetails?.dates ?? ''"
           [newsletterBrand]="isNewsletter() ? (emailBriefOutput()?.eventDetails?.newsletterBrand ?? '') : ''"

@@ -27,6 +27,7 @@ const proxyMethods = {
   getLastSent: vi.fn(),
   getBrandNewsletters: vi.fn(),
   getNewsletterBrands: vi.fn(),
+  getUpcomingEvents: vi.fn(),
   getExistingMasterLists: vi.fn(),
   previewCount: vi.fn(),
   describeLists: vi.fn(),
@@ -409,6 +410,34 @@ describe('getLastSent', () => {
     await controller.getLastSent(buildReq({}, { eventName: 'KubeCon NA', limit }), buildRes(), next);
 
     expect(proxyMethods.getLastSent).toHaveBeenCalledWith(expect.anything(), 'tlf', 'KubeCon NA', '', 3);
+  });
+});
+
+describe('getUpcomingEvents', () => {
+  it('requires a project', async () => {
+    await controller.getUpcomingEvents(buildReq({}, { project: undefined }), buildRes(), next);
+
+    expect(proxyMethods.getUpcomingEvents).not.toHaveBeenCalled();
+  });
+
+  it('passes the project through and returns the listing', async () => {
+    const listing = { events: [{ id: '31', name: 'Synthetic Summit', url: 'https://events.example.org/synthetic-summit/', virtual: false }], stale: false };
+    proxyMethods.getUpcomingEvents.mockResolvedValue(listing);
+    const res = buildRes();
+
+    await controller.getUpcomingEvents(buildReq({}, {}), res, next);
+
+    expect(proxyMethods.getUpcomingEvents).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    expect(res.json).toHaveBeenCalledWith(listing);
+  });
+
+  it('hands an upstream failure to the error handler', async () => {
+    const failure = new Error('upstream 503');
+    proxyMethods.getUpcomingEvents.mockRejectedValue(failure);
+
+    await controller.getUpcomingEvents(buildReq({}, {}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(failure);
   });
 });
 

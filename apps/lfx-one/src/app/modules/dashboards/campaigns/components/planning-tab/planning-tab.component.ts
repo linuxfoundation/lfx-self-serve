@@ -25,6 +25,8 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
+
+import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 import {
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
@@ -77,6 +79,8 @@ import type {
   CampaignBriefLoadResult,
   CampaignBriefLookupHit,
   CampaignBriefOutput,
+  CampaignEventEntryMode,
+  CampaignUpcomingEvent,
   CampaignBriefRefineRequest,
   CampaignDeliveryType,
   CampaignSendStage,
@@ -140,7 +144,16 @@ type PlanningStep = 'input' | 'generating' | 'review';
 
 @Component({
   selector: 'lfx-planning-tab',
-  imports: [ReactiveFormsModule, ButtonComponent, InputTextComponent, SelectComponent, TextareaComponent, UiCheckboxComponent, NgClass],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    InputTextComponent,
+    SelectComponent,
+    TextareaComponent,
+    UiCheckboxComponent,
+    NgClass,
+    CampaignEventPickerComponent,
+  ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
 })
@@ -310,6 +323,19 @@ export class PlanningTabComponent implements OnInit {
   );
 
   /**
+   * How the event page is given on an events campaign: picked from the upcoming events (the
+   * default) or typed. Typing stays available for an event that is not listed: a past edition, a
+   * community event, a page that is not live yet.
+   */
+  protected readonly eventEntry = signal<CampaignEventEntryMode>('pick');
+  /** The upcoming events could not be offered (the list failed to load or is empty), so only the URL field is shown. */
+  protected readonly eventListUnavailable = signal(false);
+  /** Whether this planner offers the event picker at all: an events campaign, not a survey or a newsletter. */
+  protected readonly offersEventPicker = computed(() => this.programTypeConfig().id === 'events' && !this.isSurvey() && !this.isNewsletter());
+  protected readonly showEventPicker = computed(() => this.offersEventPicker() && !this.eventListUnavailable() && this.eventEntry() === 'pick');
+  /** The project the picker's request is made under. */
+  protected readonly eventPickerProject = computed(() => this.projectContextService.activeContext()?.slug ?? '');
+  /**
    * The URL card's wording. On survey the field is not a page to scrape but the link the call to
    * action opens, so the event copy would describe work this surface does not do.
    *
@@ -380,8 +406,16 @@ export class PlanningTabComponent implements OnInit {
     valueProp: [''],
     totalBudget: [''],
   });
+  /** The url control as a signal, for the event picker: the template must not read the control's value directly under zoneless change detection. */
+  protected readonly eventUrlValue = toSignal(this.briefForm.controls.url.valueChanges, { initialValue: this.briefForm.controls.url.value });
+  /** Whether the url control holds anything, so the picker can show the page it stands for. */
+  protected readonly hasEventUrl = computed(() => this.eventUrlValue().trim() !== '');
+
   /** The pages the suggestions panel reads, as typed. Its own form: it is not part of the brief. */
   protected readonly suggestionsForm = this.fb.nonNullable.group({ sources: [''] });
+
+  /** Set once the user picks an entry mode themselves; see `onEventUnmatched`. */
+  private eventEntryChosen = false;
 
   // === WritableSignals ===
   protected readonly step = signal<PlanningStep>('input');
@@ -1482,6 +1516,13 @@ export class PlanningTabComponent implements OnInit {
     // Brief with the old event's copy (LFX-Campaigns-Email-QA-Report B5). The url stays -- see the
     // restore-offer note below for why blanking it would strand that offer.
     this.briefForm.patchValue({ targetAudience: '', valueProp: '' });
+    // How the event is entered starts over with the brief. Left as they were, one failed read of
+    // the events list hid the picker for as long as the planner stayed mounted, and a switch to
+    // the URL field made for one brief carried into the next. The url stays, so a page that is
+    // not a listed event still lands in the URL field once the list has loaded.
+    this.eventListUnavailable.set(false);
+    this.eventEntry.set('pick');
+    this.eventEntryChosen = false;
     // The restore offer is deliberately NOT cleared here, unlike everything above it.
     //
     // Cancel and New Brief discard the GENERATED brief. They say nothing about the STORED one,
@@ -1613,6 +1654,44 @@ export class PlanningTabComponent implements OnInit {
       next.add(emailId);
     }
     this.excludedReferenceIds.set(next);
+  }
+
+  /** An event was picked from the list: its page becomes the URL, exactly as if it had been pasted. */
+  protected onEventPicked(event: CampaignUpcomingEvent): void {
+    const url = this.briefForm.controls.url;
+    url.setValue(event.url);
+    url.markAsDirty();
+    url.markAsTouched();
+    this.onUrlInput();
+  }
+
+  protected onEventListUnavailable(): void {
+    this.eventListUnavailable.set(true);
+  }
+
+  /**
+   * The page already in the form is not one of the listed events (a restored brief, a deep link,
+   * a pasted community page): show it in the URL field rather than behind an empty picker. Only
+   * until the user chooses a mode themselves, so "Choose from upcoming events" is not undone.
+   */
+  protected onEventUnmatched(): void {
+    if (!this.eventEntryChosen) {
+      this.eventEntry.set('url');
+    }
+  }
+
+  protected setEventEntry(mode: CampaignEventEntryMode): void {
+    this.eventEntryChosen = true;
+    this.eventEntry.set(mode);
+  }
+
+  /**
+   * Offer the upcoming events again after the list could not be loaded. Showing the picker again
+   * makes it read the list afresh (a failed read is not kept), and it reports back if that fails too.
+   */
+  protected retryEventList(): void {
+    this.eventListUnavailable.set(false);
+    this.setEventEntry('pick');
   }
 
   protected onUrlInput(): void {
@@ -2078,7 +2157,11 @@ export class PlanningTabComponent implements OnInit {
     //
     // Empty instead. `countryNameFor` maps an unknown code to '' rather than a raw code, so the
     // builder receives no country filter rather than the wrong one.
-    const details: CampaignEventDetails = this.eventDetails() ?? coerceCampaignEventDetails({ name: fallbackName, registrationUrl: url, slug: fallbackSlug });
+    const scraped: CampaignEventDetails = this.eventDetails() ?? coerceCampaignEventDetails({ name: fallbackName, registrationUrl: url, slug: fallbackSlug });
+    // The event page itself, kept beside the scraped registration link: the Audience tab drafts
+    // from this page and finds its visitors, and the registration link is often another site or
+    // empty. Events only: a survey's URL is the link being promoted, and a newsletter has none.
+    const details: CampaignEventDetails = this.offersEventPicker() && isHttpUrl(url) ? { ...scraped, eventPageUrl: url } : scraped;
     const budgetRaw2 = this.briefForm.controls.totalBudget.value;
     const budgetStr = typeof budgetRaw2 === 'string' ? budgetRaw2.trim() : String(budgetRaw2 ?? '');
     const built: CampaignBriefOutput = {
@@ -3636,4 +3719,14 @@ function normalizeEventDetails(data: unknown): CampaignEventDetails {
   // stopped carrying `heroImageUrl` and `sponsors`. This wrapper stays so the reasoning above sits
   // next to the SSE call sites that depend on it.
   return coerceCampaignEventDetails(data);
+}
+
+/** Whether value is an absolute http(s) address. */
+function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
