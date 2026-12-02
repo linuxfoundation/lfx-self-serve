@@ -441,7 +441,7 @@ describe('EventsService.getTravelFundEvents', () => {
     const [sql, binds] = await callFor();
 
     expect(sql).not.toContain('USER_EMAIL');
-    expect(sql).toContain('(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())');
+    expect(sql).toContain("(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)");
     expect(binds).not.toContain(USER_EMAIL);
   });
 
@@ -556,7 +556,7 @@ describe('EventsService filter options use the same past-event predicate', () =>
 
     expect(lastSql()).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
     expect(lastSql()).not.toContain('EVENT_REGISTRATIONS');
-    expect(lastSql()).toContain('(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())');
+    expect(lastSql()).toContain("(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)");
     expect(lastSql()).toContain("AND NULLIF(TRIM(EVENT_COUNTRY), '') IS NOT NULL");
   });
 });
@@ -701,7 +701,7 @@ describe('EventsService.isEligibleForEventRequest', () => {
     expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
     expect(sql).not.toContain('EVENT_REGISTRATIONS');
     expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
-    expect(sql).toContain('(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())');
+    expect(sql).toContain("(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)");
     expect(binds).toEqual(['evt-1', 'evt-1']);
   });
 

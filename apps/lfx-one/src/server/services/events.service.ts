@@ -1164,10 +1164,10 @@ export class EventsService {
 
   /**
    * Open-event guard shared by the picker, its country filter and the submit check; valid only against TRAVEL_FUND_EVENTS_TABLE.
-   * The table already applies the status and deadline rule but refreshes hourly, so a deadline passed since then is rechecked here.
+   * The table refreshes hourly, so a deadline passed since then is rechecked here. TRAVEL_FUND_END_TS is NTZ in UTC, as in the dbt rule.
    */
   private travelFundOpenEventSql(): string {
-    return '(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())';
+    return "(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)";
   }
 
   /** Matches a travel fund event by platform or Salesforce event ID, so deep links work with either. Bind the ID twice. */
