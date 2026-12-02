@@ -5566,8 +5566,8 @@ export const CAMPAIGN_NEWSLETTER_TYPES: readonly CampaignNewsletterTypeOption[] 
 export const DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID = 'newsletter-issue';
 
 /**
- * The Newsletter entry of the campaigns page's first selector. Offered only while
- * CAMPAIGNS_NEWSLETTER_ENABLED_FLAG is on; choosing it switches the send surface to newsletter.
+ * The Newsletter entry of the campaigns page's first selector, after the program types; choosing
+ * it switches the send surface to newsletter.
  */
 export const CAMPAIGN_NEWSLETTER_PROGRAM_OPTION: CampaignProgramPickerOption = { id: 'newsletter', label: 'Newsletter Campaigns' };
 
