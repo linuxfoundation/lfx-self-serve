@@ -2032,8 +2032,11 @@ describe('PlanningTabComponent delivery-type mode', () => {
     const priv = fixture.componentInstance as unknown as {
       hsUtm: { set(v: string | null): void; (): string | null };
       step: { set(v: string): void; (): string };
+      hsUtmChosenByOperator: boolean;
+      handleSSEEvent(e: { type: string; data: unknown }): void;
     };
     priv.hsUtm.set('kubecon-eu-2026-utm');
+    priv.hsUtmChosenByOperator = true;
     priv.step.set('review');
 
     fixture.componentRef.setInput('emailStage', 'Final Countdown');
@@ -2041,6 +2044,9 @@ describe('PlanningTabComponent delivery-type mode', () => {
 
     expect(priv.step(), 'the draft should still be discarded').toBe('input');
     expect(priv.hsUtm(), 'the stage-change reset cleared the HubSpot utm').toBe('kubecon-eu-2026-utm');
+    // The operator's choice survives too (#6552): the next generation's own answer does not replace it.
+    priv.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: 'someone-elses-token' } });
+    expect(priv.hsUtm(), 'a generation replaced the token the operator chose').toBe('kubecon-eu-2026-utm');
   });
 
   it('looks a saved brief up in email mode, scoped to the email surface', async () => {

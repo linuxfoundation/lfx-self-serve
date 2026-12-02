@@ -1475,10 +1475,13 @@ export class PlanningTabComponent implements OnInit {
         // stage change touches, and nothing re-runs the lookup afterwards (`lastLookedUpEvent` is
         // unchanged, so it early-returns). Losing it silently drops attribution from every brief
         // generated after a stage switch. Carried across rather than reordering `reset()`, whose
-        // other callers -- Cancel and New Brief -- do want it cleared.
+        // other callers -- Cancel and New Brief -- do want it cleared. Whether the operator chose the
+        // token (#6552) travels with it, or the next generation's `hubspot_utm` would replace it.
         const hsUtm = this.hsUtm();
+        const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
         this.reset();
         this.hsUtm.set(hsUtm);
+        this.hsUtmChosenByOperator = hsUtmChosenByOperator;
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
