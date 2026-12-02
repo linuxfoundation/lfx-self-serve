@@ -37,7 +37,7 @@ const attendeeInput = {
   admissionItemId: 'a1',
   registrationTypeId: 't1',
   pathId: 'p1',
-  answers: [{ questionId: 'q1', text: 'hello' }],
+  answers: [{ questionId: 'q1', values: ['hello'] }],
   referenceId: 'utm_source=x',
 };
 
@@ -202,9 +202,50 @@ describe('CventService writes', () => {
     });
   });
 
+  it('logs the failed 207 item status and a truncated message, masking emails and submitted values', async () => {
+    route(() => json([{ status: 400, message: `Invalid value private-answer-text for question; contact pii@example.com ${'x'.repeat(400)}` }], 207));
+    const result = await makeService().createAttendee(undefined, { ...attendeeInput, answers: [{ questionId: 'q1', values: ['private-answer-text'] }] });
+    expect(result).toEqual({ status: 'unavailable', reason: 'bad_response' });
+    const call = (logger.warning as ReturnType<typeof vi.fn>).mock.calls.find(([, , message]) => message === 'Cvent write item failed');
+    expect(call?.[3]).toMatchObject({ path: '/attendees', item_status: 400 });
+    expect(call?.[3].item_message.length).toBeLessThanOrEqual(200);
+    expect(call?.[3].item_message).toContain('[value]');
+    expect(call?.[3].item_message).not.toContain('private-answer-text');
+    expect(call?.[3].item_message).not.toContain('pii@example.com');
+  });
+
+  describe('contact selection when several contacts share the email', () => {
+    const two = [
+      { id: 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA', email: 'same@example.com', sourceId: 'someone-else', lastModified: '2026-11-10T00:00:00Z' },
+      { id: 'BBBBBBBB-2222-4222-8222-BBBBBBBBBBBB', email: 'same@example.com', sourceId: 'LFID-User', lastModified: '2023-01-01T00:00:00Z' },
+    ];
+    const who = { email: 'same@example.com', firstName: 'A', lastName: 'B' };
+    const rule = () => (logger.info as ReturnType<typeof vi.fn>).mock.calls.find(([, , message]) => message === 'Cvent contact selected')?.[3];
+
+    it('prefers the contact whose sourceId equals the LFID username (case-insensitive) and logs the rule', async () => {
+      route(() => json({ data: two }));
+      const result = await makeService().findOrCreateContact(undefined, { ...who, username: 'lfid-user' });
+      expect(result).toEqual({ status: 'ok', data: 'BBBBBBBB-2222-4222-8222-BBBBBBBBBBBB' });
+      expect(rule()).toEqual({ candidates: 2, rule: 'source_id' });
+    });
+
+    it('falls back to the most recently modified contact and logs the rule', async () => {
+      route(() => json({ data: two }));
+      const result = await makeService().findOrCreateContact(undefined, { ...who, username: 'nobody' });
+      expect(result).toEqual({ status: 'ok', data: 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' });
+      expect(rule()).toEqual({ candidates: 2, rule: 'most_recent' });
+    });
+
+    it('logs single for one match', async () => {
+      route(() => json({ data: [two[0]] }));
+      await makeService().findOrCreateContact(undefined, who);
+      expect(rule()).toEqual({ candidates: 1, rule: 'single' });
+    });
+  });
+
   it('never logs secrets, tokens, contact details or answers', async () => {
     route((_url, init) => (init.method === 'POST' ? new Response(null, { status: 401 }) : json({ data: [] })));
-    await makeService().createAttendee(undefined, { ...attendeeInput, answers: [{ questionId: 'q1', text: 'private-answer-text' }] });
+    await makeService().createAttendee(undefined, { ...attendeeInput, answers: [{ questionId: 'q1', values: ['private-answer-text'] }] });
     await makeService().findOrCreateContact(undefined, { email: 'pii@example.com', firstName: 'Pii', lastName: 'Name' });
     const logged = JSON.stringify([...Object.values(logger).flatMap((fn) => (fn as ReturnType<typeof vi.fn>).mock.calls)]).toLowerCase();
     for (const forbidden of [WRITE_SECRET, READ_SECRET, TOKEN, 'bearer', 'private-answer-text', 'pii@example.com', 'createdby']) {

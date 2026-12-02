@@ -167,10 +167,8 @@ export type RegistrationSetupResult =
 /** One answer to send to Cvent: choice ids for choice questions, text otherwise. */
 export interface CventAttendeeAnswer {
   questionId: string;
-  /** Choice id(s) for choice questions; sent as `value`. */
-  choiceIds?: string[];
-  /** Text for every other question type; sent as `value: [text]`. */
-  text?: string;
+  /** Sent as Cvent's `value`: `[text]` for a text question, the chosen choice text(s) for a choice question (Cvent matches choices by text). */
+  values: string[];
 }
 
 export interface CventAttendeeCreate {
@@ -192,6 +190,9 @@ export interface CventAttendee {
   referenceId: string | null;
   status: string | null;
 }
+
+/** How `findOrCreateContact` chose between the Cvent contacts for one email (logged on every pick). */
+export type CventContactPickRule = 'single' | 'source_id' | 'most_recent';
 
 /** Marketing attribution carried from the deep link into Cvent's referenceId. Only allow-listed keys are kept. */
 export type RegistrationTracking = Record<string, string>;
@@ -238,6 +239,8 @@ export interface RegistrantIdentity {
   email: string;
   firstName: string;
   lastName: string;
+  /** LFID username, used to pick between several Cvent contacts that share the email (the one whose sourceId matches). */
+  username?: string | null;
 }
 
 export interface RegisterInput {

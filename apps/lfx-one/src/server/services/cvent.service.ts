@@ -19,6 +19,7 @@ import {
   CventAdmissionItem,
   CventAttendee,
   CventAttendeeCreate,
+  CventContactPickRule,
   CventCredentialProfile,
   CventEvent,
   CventFeeItem,
@@ -27,6 +28,7 @@ import {
   CventReadOptions,
   CventReadResult,
   CventRequestOptions,
+  RegistrantIdentity,
   CventRegistrationType,
   CventUnavailableReason,
 } from '@lfx-one/shared/interfaces';
@@ -168,11 +170,8 @@ export class CventService {
    * Finds the contact by email, or creates it. Cvent returns ids in a different letter case than sent, so any id comparison
    * is case-insensitive. Returns the contact id.
    */
-  public async findOrCreateContact(
-    req: Request | undefined,
-    contact: { email: string; firstName: string; lastName: string }
-  ): Promise<CventReadResult<string>> {
-    const found = await this.findContactByEmail(req, contact.email);
+  public async findOrCreateContact(req: Request | undefined, contact: RegistrantIdentity): Promise<CventReadResult<string>> {
+    const found = await this.findContactByEmail(req, contact.email, contact.username);
     if (found.status === 'unavailable' || found.data) {
       return found.status === 'unavailable' ? found : { status: 'ok', data: found.data as string };
     }
@@ -184,15 +183,16 @@ export class CventService {
     });
     if (created.status === 'unavailable') {
       // The POST may have been processed before it failed: look again before giving up.
-      const again = await this.findContactByEmail(req, contact.email);
+      const again = await this.findContactByEmail(req, contact.email, contact.username);
       return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : created;
     }
     const id = firstItemId(created.data);
     if (id) {
       return { status: 'ok', data: id };
     }
+    this.logItemFailure(req, '/contacts', created.data, [contact.firstName, contact.lastName]);
     // A 2xx without a readable id: the contact may exist now, so look again before reporting a failure.
-    const again = await this.findContactByEmail(req, contact.email);
+    const again = await this.findContactByEmail(req, contact.email, contact.username);
     return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : unavailable('bad_response');
   }
 
@@ -219,7 +219,16 @@ export class CventService {
       return result;
     }
     const id = firstItemId(result.data);
-    return id ? { status: 'ok', data: id } : unavailable('bad_response');
+    if (id) {
+      return { status: 'ok', data: id };
+    }
+    this.logItemFailure(
+      req,
+      '/attendees',
+      result.data,
+      attendee.answers.flatMap((answer) => answer.values)
+    );
+    return unavailable('bad_response');
   }
 
   /** GET /attendees/{id}: confirmation number, contact id, referenceId. Answers can lag a few seconds and are not read. */
@@ -264,7 +273,7 @@ export class CventService {
   // ---- internals ----
 
   /** GET /contacts?filter=email eq '{email}' (write pair: the read app has no contacts scope). Null data means no such contact. */
-  private async findContactByEmail(req: Request | undefined, email: string): Promise<CventReadResult<string | null>> {
+  private async findContactByEmail(req: Request | undefined, email: string, username?: string | null): Promise<CventReadResult<string | null>> {
     if (hasControlCharacter(email)) {
       return unavailable('bad_response');
     }
@@ -277,8 +286,33 @@ export class CventService {
       return unavailable('bad_response');
     }
     const wanted = email.toLowerCase();
-    const match = (body['data'] as RawRecord[]).find((item) => typeof item['email'] === 'string' && item['email'].toLowerCase() === wanted);
-    return { status: 'ok', data: match ? str(match['id']) : null };
+    const candidates = (body['data'] as RawRecord[]).filter(
+      (item) => typeof item['email'] === 'string' && item['email'].toLowerCase() === wanted && str(item['id'])
+    );
+    const pick = pickContact(candidates, username);
+    if (!pick) {
+      return { status: 'ok', data: null };
+    }
+    logger.info(req, OPERATION, 'Cvent contact selected', { candidates: candidates.length, rule: pick.rule });
+    return { status: 'ok', data: pick.id };
+  }
+
+  /**
+   * Logs why a write item failed: the item status and a truncated message, never the body. Emails and any submitted value
+   * (`redact`: names, answer texts) are masked, so the line carries no PII and no answers. A write that fails without a
+   * recorded reason is not acceptable (#6529).
+   */
+  private logItemFailure(req: Request | undefined, path: string, body: unknown, redact: string[]): void {
+    const first = Array.isArray(body) ? body[0] : null;
+    const item = isRecord(first) ? first : null;
+    const status = item && typeof item['status'] === 'number' ? item['status'] : null;
+    const message = item && typeof item['message'] === 'string' ? sanitizeMessage(item['message'], redact) : null;
+    logger.warning(req, OPERATION, 'Cvent write item failed', {
+      path: pathTemplate(path),
+      item_status: status,
+      item_message: message,
+      item_shape: item ? Object.keys(item).join(',') : 'not_an_array_item',
+    });
   }
 
   /** Read pair (`CVENT_CLIENT_*`) or write pair (`CVENT_WRITE_CLIENT_*`, #6529). The write pair is only ever used by write methods. */
@@ -626,6 +660,38 @@ function firstItemId(body: unknown): string | null {
   return isRecord(data) ? str(data['id']) : null;
 }
 
+/** Masks emails and every submitted value in an upstream message, then truncates it, so a logged message cannot carry PII or answers. */
+function sanitizeMessage(message: string, redact: string[]): string {
+  let out = message.replace(/[^\s@]+@[^\s@]+/g, '[email]');
+  for (const value of redact) {
+    if (value.trim().length >= 3) {
+      out = out.split(value).join('[value]');
+    }
+  }
+  return out.replace(/\s+/g, ' ').slice(0, 200);
+}
+
+/**
+ * Chooses between the Cvent contacts that share an email: the one whose `sourceId` equals the registrant's LFID username, else the
+ * most recently modified; `single` when there is only one. Returns the rule so the caller can log it.
+ */
+function pickContact(candidates: RawRecord[], username?: string | null): { id: string; rule: CventContactPickRule } | null {
+  if (candidates.length === 0) {
+    return null;
+  }
+  if (candidates.length === 1) {
+    return { id: str(candidates[0]['id']) as string, rule: 'single' };
+  }
+  const wanted = username?.trim().toLowerCase();
+  const bySource = wanted ? candidates.find((c) => typeof c['sourceId'] === 'string' && c['sourceId'].toLowerCase() === wanted) : undefined;
+  if (bySource) {
+    return { id: str(bySource['id']) as string, rule: 'source_id' };
+  }
+  const time = (c: RawRecord): number => (typeof c['lastModified'] === 'string' ? Date.parse(c['lastModified']) || 0 : 0);
+  const newest = [...candidates].sort((a, b) => time(b) - time(a))[0];
+  return { id: str(newest['id']) as string, rule: 'most_recent' };
+}
+
 /** Quotes a value for an OData filter literal: single quotes are doubled, so an apostrophe in an email cannot end the literal. */
 function odataQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
@@ -636,9 +702,9 @@ function hasControlCharacter(value: string): boolean {
   return [...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
 }
 
-/** One answer as proven live (#6525, dev-cvent-validate-6525.mjs): `{ question: { id }, value: [string] }`. Choice answers send the choice ids as `value`; that variant is not proven yet and is covered by the manual run. */
+/** One answer as proven live for text (#6525, dev-cvent-validate-6525.mjs): `{ question: { id }, value: [string] }`. Choice answers send the choice text(s) in `value`, which Cvent's docs describe as strings matching a choice; that variant is not proven live yet. */
 function toCventAnswer(answer: CventAttendeeCreate['answers'][number]): RawRecord {
-  return { question: { id: answer.questionId }, value: answer.choiceIds?.length ? answer.choiceIds : [answer.text ?? ''] };
+  return { question: { id: answer.questionId }, value: answer.values };
 }
 
 function mapAttendee(raw: RawRecord): CventAttendee | null {

@@ -216,13 +216,13 @@ export function validateAnswers(questions: RegistrationQuestion[], inputs: Regis
       if (text) {
         throw invalidAnswers();
       }
-      const validIds = new Map(question.choices.flatMap((c) => (c.id ? [[c.id.toLowerCase(), c.id] as const] : [])));
+      const validIds = new Map(question.choices.flatMap((c) => (c.id ? [[c.id.toLowerCase(), c.text] as const] : [])));
       const chosen = [...new Set((rawChoices ?? []).map((id) => id.toLowerCase()))];
       if (chosen.some((id) => !validIds.has(id)) || (!MULTI_TYPE.test(question.type) && chosen.length > 1)) {
         throw invalidAnswers();
       }
       if (chosen.length > 0) {
-        out.set(question.id.toLowerCase(), { questionId: question.id, choiceIds: chosen.map((id) => validIds.get(id) as string) });
+        out.set(question.id.toLowerCase(), { questionId: question.id, values: chosen.map((id) => validIds.get(id) as string) });
       }
       continue;
     }
@@ -231,7 +231,7 @@ export function validateAnswers(questions: RegistrationQuestion[], inputs: Regis
       throw invalidAnswers();
     }
     if (text) {
-      out.set(question.id.toLowerCase(), { questionId: question.id, text });
+      out.set(question.id.toLowerCase(), { questionId: question.id, values: [text] });
     }
   }
 

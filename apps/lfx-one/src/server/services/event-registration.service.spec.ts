@@ -180,14 +180,14 @@ describe('validateAnswers', () => {
   it('allows one choice for SingleChoice and rejects two', () => {
     expect(validateAnswers(choice('SingleChoice'), [text, { questionId: Q_CHOICE, choiceIds: ['C1'] }])[1]).toEqual({
       questionId: Q_CHOICE,
-      choiceIds: ['c1'],
+      values: ['M'],
     });
     bad(choice('SingleChoice'), [{ questionId: Q_CHOICE, choiceIds: ['c1', 'c2'] }]);
   });
   it('allows several distinct choices for MultiChoice and de-duplicates', () => {
     expect(validateAnswers(choice('MultiChoice'), [text, { questionId: Q_CHOICE, choiceIds: ['c1', 'C1', 'c2'] }])[1]).toEqual({
       questionId: Q_CHOICE,
-      choiceIds: ['c1', 'c2'],
+      values: ['M', 'L'],
     });
   });
   it('rejects choice ids on a text question and over-long text', () => {

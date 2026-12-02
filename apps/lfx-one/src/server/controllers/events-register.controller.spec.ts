@@ -21,7 +21,7 @@ vi.mock('../services/visa-letter.service', () => ({ VisaLetterService: class {} 
 vi.mock('../services/persona-detection.service', () => ({ PersonaDetectionService: class {} }));
 vi.mock('../services/user.service', () => ({ UserService: class {} }));
 vi.mock('../helpers/event-registrant.helper', () => ({ resolveEventRegistrant: vi.fn() }));
-vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail: () => emailStub, getEffectiveName: () => null }));
+vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail: () => emailStub, getEffectiveName: () => null, getEffectiveUsername: () => 'lfid-user' }));
 vi.mock('../services/logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
 }));
@@ -43,7 +43,7 @@ describe('EventsController.registerForEvent', () => {
     const next = vi.fn();
     await new EventsController().registerForEvent(makeReq({ email: 'attacker@example.com', answers: [] }), res, next);
     expect(next).not.toHaveBeenCalled();
-    expect(registerMock.mock.calls[0][2]).toEqual({ email: 'session@example.com', firstName: 'Sess', lastName: 'Ion' });
+    expect(registerMock.mock.calls[0][2]).toEqual({ email: 'session@example.com', firstName: 'Sess', lastName: 'Ion', username: 'lfid-user' });
     expect(res.json).toHaveBeenCalledWith({ confirmationNumber: 'C1', attendeeId: 'a1' });
   });
 

@@ -39,7 +39,7 @@ import {
 import { EventsService } from '../services/events.service';
 import { PersonaDetectionService } from '../services/persona-detection.service';
 import { UserService } from '../services/user.service';
-import { getEffectiveEmail, getEffectiveName } from '../utils/auth-helper';
+import { getEffectiveEmail, getEffectiveName, getEffectiveUsername } from '../utils/auth-helper';
 
 export class EventsController {
   private readonly eventsService = new EventsService();
@@ -535,7 +535,7 @@ export class EventsController {
       const result = await this.eventRegistrationService.register(
         req,
         slug,
-        { email, firstName, lastName },
+        { email, firstName, lastName, username: getEffectiveUsername(req) },
         { answers: body.answers ?? [], tracking: body.tracking && typeof body.tracking === 'object' ? body.tracking : undefined }
       );
       logger.success(req, 'register_for_event', startTime, { slug });
