@@ -3509,12 +3509,15 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest): string {
   if (hasReddit) keyInstructions.push('"reddit_promoted"');
   if (hasMeta) keyInstructions.push('"meta_ads"');
   const keyList = keyInstructions.join(', ');
+  // The goal, as generation's copy prompt carries it: the system prompt picks the Google audience approach from it
+  // (#6560), so a refine without it would fall back to prospecting on a conversions brief.
+  const goalLine = body.campaignGoal ? `Campaign Goal: ${body.campaignGoal}\n` : '';
 
   return `I have existing ad copy that needs refinement based on user feedback.
 
 CURRENT AD COPY:
 ${JSON.stringify(body.currentCopy, null, 2)}
-${eventBlock}
+${eventBlock}${goalLine}
 USER FEEDBACK:
 ${body.feedback}
 

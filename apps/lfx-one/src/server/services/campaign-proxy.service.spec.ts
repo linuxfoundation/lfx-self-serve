@@ -3124,6 +3124,21 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((search['assets_note'] as string).length).toBeLessThanOrEqual(200);
     });
 
+    it('gives the refine copy prompt the campaign goal the audience approach depends on (#6560)', async () => {
+      const service = stub({}, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
+
+      await drain(
+        service.streamRefinedBrief(
+          req,
+          { currentCopy: {}, currentKeywords: [], feedback: 'more technical', platforms: ['google-ads'], campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const refinePrompt = userPrompts.find((p) => p.startsWith('I have existing ad copy that needs refinement')) ?? '';
+      expect(refinePrompt).toContain('Campaign Goal: conversions');
+    });
+
     it('tells the keyword generator not to target other events and drops the terms it writes anyway (#5383)', async () => {
       const service = stub({ ...event, keywords }, {});
 
