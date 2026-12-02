@@ -140,6 +140,9 @@ test.describe('Admin program detail — header and tabs', () => {
       'Declined',
       'Withdrawn',
       'Graduated',
+      'Dropped out',
+      'Removed',
+      'Withdrawn by admin',
     ]);
     expect(await selectOptions(page, 'mentorship-current-mentees-term')).toEqual(['All open terms', ADMIN_OPEN_TERM_NAME]);
   });

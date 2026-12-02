@@ -687,9 +687,17 @@ export const MENTORSHIP_CURRENT_MENTEE_STATUSES: readonly MentorshipMenteeStatus
 /**
  * Statuses the "Other Active Applications" column lists. Graduating counts: it says
  * the person saw a program through, which is worth showing an admin reviewing them.
- * Only the two rejections — declined and withdrawn — are left out.
+ * So does a mentorship ended without graduating: Dropped out and Removed also mean the
+ * mentee cannot apply again. Only the two rejections — declined and withdrawn — are left out.
  */
-export const MENTORSHIP_ACTIVE_APPLICATION_STATUSES: readonly MentorshipMenteeStatus[] = ['pending', 'accepted', 'graduated'];
+export const MENTORSHIP_ACTIVE_APPLICATION_STATUSES: readonly MentorshipMenteeStatus[] = [
+  'pending',
+  'accepted',
+  'graduated',
+  'dropped_out',
+  'removed',
+  'admin_withdrawn',
+];
 
 /**
  * Row actions on the admin Current Mentees tab. Source of the

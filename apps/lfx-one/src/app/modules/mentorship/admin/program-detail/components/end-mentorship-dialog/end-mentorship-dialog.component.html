@@ -1,7 +1,10 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col gap-4" data-testid="mentorship-admin-end-mentorship-dialog">
+<!-- data-dd-privacy="mask": the mentee's name and the private note (why the mentorship ended) stay out of Session Replay,
+     even when the dialog is cancelled. data-dd-action-name on the buttons: RUM names click actions from element text
+     regardless of the mask. -->
+<div class="flex flex-col gap-4" data-dd-privacy="mask" data-testid="mentorship-admin-end-mentorship-dialog">
   <p class="text-sm text-gray-600">
     End the mentorship of <span class="font-semibold text-gray-900">{{ data.personName }}</span> without graduating them.
   </p>
@@ -50,7 +53,20 @@
   </div>
 
   <div class="flex items-center justify-end gap-2">
-    <lfx-button label="Cancel" severity="secondary" size="small" [text]="true" (onClick)="onCancel()" data-testid="mentorship-admin-end-mentorship-cancel" />
-    <lfx-button label="End mentorship" severity="danger" size="small" (onClick)="onConfirm()" data-testid="mentorship-admin-end-mentorship-confirm" />
+    <lfx-button
+      label="Cancel"
+      severity="secondary"
+      size="small"
+      [text]="true"
+      (onClick)="onCancel()"
+      data-dd-action-name="End mentorship cancel"
+      data-testid="mentorship-admin-end-mentorship-cancel" />
+    <lfx-button
+      label="End mentorship"
+      severity="danger"
+      size="small"
+      (onClick)="onConfirm()"
+      data-dd-action-name="End mentorship confirm"
+      data-testid="mentorship-admin-end-mentorship-confirm" />
   </div>
 </div>

@@ -244,6 +244,9 @@ describe('CurrentMenteesTabComponent', () => {
               { programId: 'mp_thanos_summer26', programName: 'Thanos', status: 'graduated' },
               { programId: 'mp_declined', programName: 'Declined Program', status: 'declined' },
               { programId: 'mp_withdrawn', programName: 'Withdrawn Program', status: 'withdrawn' },
+              { programId: 'mp_dropped', programName: 'Dropped Program', status: 'dropped_out' },
+              { programId: 'mp_removed', programName: 'Removed Program', status: 'removed' },
+              { programId: 'mp_admin_withdrawn', programName: 'Ended Program', status: 'admin_withdrawn' },
             ],
           }),
         ],
@@ -256,7 +259,7 @@ describe('CurrentMenteesTabComponent', () => {
     const shown = Array.from(element().querySelectorAll('[data-testid^="mentorship-current-mentee-other-application-"]')).map((link) =>
       (link.textContent ?? '').trim()
     );
-    expect(shown).toEqual(['Apicurio Registry', 'Thanos']);
+    expect(shown).toEqual(['Apicurio Registry', 'Thanos', 'Dropped Program', 'Removed Program', 'Ended Program']);
   });
 
   it('explains the Applied / Tasks Completed split above the table', () => {

@@ -754,7 +754,8 @@ export class CurrentMenteesTabComponent {
       statusBadgeClass: MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES[displayStatus],
       createdLabel: formatIsoDateLabel(person.createdOn),
       updatedLabel: formatIsoDateLabel(person.updatedOn),
-      // The column is headed "Other Active Applications", so declined and withdrawn ones drop out.
+      // The column is headed "Other Active Applications", so declined and withdrawn ones drop out; see
+      // MENTORSHIP_ACTIVE_APPLICATION_STATUSES for why ended mentorships stay.
       otherApplications: (person.otherApplications ?? [])
         .filter((application) => MENTORSHIP_ACTIVE_APPLICATION_STATUSES.includes(application.status))
         .map((application) => ({
