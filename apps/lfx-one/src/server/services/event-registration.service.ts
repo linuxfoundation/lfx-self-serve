@@ -11,6 +11,11 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   CventAttendeeAnswer,
+  EventRegistrationCventClient,
+  EventRegistrationDeps,
+  EventRegistrationSetupProvider,
+  RegisterInput,
+  RegistrantIdentity,
   RegistrationAnswerInput,
   RegistrationPageSetup,
   RegistrationQuestion,
@@ -35,34 +40,19 @@ export class EventRegistrationError extends BaseApiError {
   }
 }
 
-export interface EventRegistrationDeps {
-  cvent?: CventService;
-  setup?: RegistrationSetupService;
-}
-
-export interface RegistrantIdentity {
-  email: string;
-  firstName: string;
-  lastName: string;
-}
-
-export interface RegisterInput {
-  answers: RegistrationAnswerInput[];
-  tracking?: RegistrationTracking;
-}
-
 /**
  * Native $0 registration (epic #6524, #6529; decisions D4-D7). The only event that can be written to is one that
  * `getSetup` reports `ready`, i.e. `event-registration` on AND its slug enabled in `event-registration-config`.
  * Nothing in here logs answers, names, emails, tokens or Cvent staff fields.
  */
 export class EventRegistrationService {
-  private readonly cvent: CventService;
-  private readonly setup: RegistrationSetupService;
+  private readonly cvent: EventRegistrationCventClient;
+  private readonly setup: EventRegistrationSetupProvider;
 
   public constructor(deps: EventRegistrationDeps = {}) {
-    this.cvent = deps.cvent ?? new CventService();
-    this.setup = deps.setup ?? new RegistrationSetupService({ cvent: this.cvent });
+    const cvent = new CventService();
+    this.cvent = deps.cvent ?? cvent;
+    this.setup = deps.setup ?? new RegistrationSetupService({ cvent });
   }
 
   /** What the page needs to render the form; 404 unless native registration is ready for this slug. */
@@ -196,34 +186,53 @@ function finishing(req: Request, step: string, reason: string): EventRegistratio
   return new EventRegistrationError(502, 'CVENT_FAILURE', "We're finishing your registration. Please try again in a moment.");
 }
 
-/** D7: LFX validates required answers, rejects unknown questions and choices, and bounds free text. */
+const CHOICE_TYPE = /choice/i;
+const MULTI_TYPE = /multi/i;
+
+/**
+ * D7: LFX validates required answers against the event's questions. A choice question (SingleChoice / MultiChoice) takes only
+ * choice ids that belong to it, de-duplicated, one for a single-choice question; every other question takes text only.
+ * Unknown questions, a wrong answer kind and over-long text are rejected.
+ */
 export function validateAnswers(questions: RegistrationQuestion[], inputs: RegistrationAnswerInput[]): CventAttendeeAnswer[] {
   if (!Array.isArray(inputs)) {
-    throw new EventRegistrationError(400, 'VALIDATION_ERROR', 'Answers are invalid.');
+    throw invalidAnswers();
   }
   const byId = new Map(questions.map((q) => [q.id.toLowerCase(), q]));
   const out = new Map<string, CventAttendeeAnswer>();
 
   for (const input of inputs) {
     const question = typeof input?.questionId === 'string' ? byId.get(input.questionId.toLowerCase()) : undefined;
-    if (!question) {
-      throw new EventRegistrationError(400, 'VALIDATION_ERROR', 'Answers are invalid.');
+    if (!question || out.has(question.id.toLowerCase())) {
+      throw invalidAnswers();
     }
     const text = typeof input.text === 'string' ? input.text.trim() : '';
-    const choiceIds = Array.isArray(input.choiceIds) ? input.choiceIds.filter((id): id is string => typeof id === 'string') : [];
-    if (text.length > REGISTRATION_MAX_TEXT_ANSWER_LENGTH) {
-      throw new EventRegistrationError(400, 'VALIDATION_ERROR', 'An answer is too long.');
+    const rawChoices = input.choiceIds;
+    if (rawChoices !== undefined && (!Array.isArray(rawChoices) || rawChoices.some((id) => typeof id !== 'string'))) {
+      throw invalidAnswers();
     }
-    if (choiceIds.length > 0) {
-      const valid = new Set(question.choices.map((c) => c.id?.toLowerCase()).filter(Boolean));
-      if (!choiceIds.every((id) => valid.has(id.toLowerCase()))) {
-        throw new EventRegistrationError(400, 'VALIDATION_ERROR', 'Answers are invalid.');
+
+    if (CHOICE_TYPE.test(question.type)) {
+      if (text) {
+        throw invalidAnswers();
       }
-    }
-    if (!text && choiceIds.length === 0) {
+      const validIds = new Map(question.choices.flatMap((c) => (c.id ? [[c.id.toLowerCase(), c.id] as const] : [])));
+      const chosen = [...new Set((rawChoices ?? []).map((id) => id.toLowerCase()))];
+      if (chosen.some((id) => !validIds.has(id)) || (!MULTI_TYPE.test(question.type) && chosen.length > 1)) {
+        throw invalidAnswers();
+      }
+      if (chosen.length > 0) {
+        out.set(question.id.toLowerCase(), { questionId: question.id, choiceIds: chosen.map((id) => validIds.get(id) as string) });
+      }
       continue;
     }
-    out.set(question.id.toLowerCase(), { questionId: question.id, ...(choiceIds.length ? { choiceIds } : { text }) });
+
+    if ((rawChoices?.length ?? 0) > 0 || text.length > REGISTRATION_MAX_TEXT_ANSWER_LENGTH) {
+      throw invalidAnswers();
+    }
+    if (text) {
+      out.set(question.id.toLowerCase(), { questionId: question.id, text });
+    }
   }
 
   for (const question of questions) {
@@ -234,7 +243,11 @@ export function validateAnswers(questions: RegistrationQuestion[], inputs: Regis
   return [...out.values()];
 }
 
-/** Compact `key=value&key=value` of allow-listed tracking keys, at most CVENT_REFERENCE_ID_MAX_LENGTH characters; `lfx` when none. */
+function invalidAnswers(): EventRegistrationError {
+  return new EventRegistrationError(400, 'VALIDATION_ERROR', 'Answers are invalid.');
+}
+
+/** Compact `key=value|key=value` (the separator proven live, #6525) of allow-listed tracking keys, at most CVENT_REFERENCE_ID_MAX_LENGTH characters; `lfx` when none. */
 export function buildReferenceId(tracking: RegistrationTracking | undefined): string {
   const pairs: string[] = [];
   const entries = Object.entries(tracking ?? {}).filter(
@@ -250,11 +263,11 @@ export function buildReferenceId(tracking: RegistrationTracking | undefined): st
     if (!value) {
       continue;
     }
-    const next = [...pairs, `${key}=${value}`].join('&');
+    const next = [...pairs, `${key}=${value}`].join('|');
     if (next.length > CVENT_REFERENCE_ID_MAX_LENGTH) {
       continue;
     }
     pairs.push(`${key}=${value}`);
   }
-  return pairs.length ? pairs.join('&') : 'lfx';
+  return pairs.length ? pairs.join('|') : 'lfx';
 }

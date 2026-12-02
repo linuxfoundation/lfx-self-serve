@@ -134,29 +134,71 @@ describe('EventRegistrationService.register', () => {
 });
 
 describe('validateAnswers', () => {
-  const qs = questions as unknown as Parameters<typeof validateAnswers>[0];
-  it('rejects unknown questions and unknown choices', () => {
-    expect(() => validateAnswers(qs, [{ questionId: 'nope', text: 'x' }])).toThrow(EventRegistrationError);
-    expect(() =>
-      validateAnswers(qs, [
-        { questionId: Q_REQUIRED, text: 'x' },
-        { questionId: Q_CHOICE, choiceIds: ['zzz'] },
-      ])
-    ).toThrow(EventRegistrationError);
+  const choice = (type: string) =>
+    [
+      {
+        id: Q_REQUIRED,
+        code: null,
+        text: 'Why?',
+        type: 'OpenEndedTextOneLine',
+        choices: [],
+        key: null,
+        required: true,
+        reuse: 'event-only',
+        profileField: null,
+        sensitive: false,
+      },
+      {
+        id: Q_CHOICE,
+        code: null,
+        text: 'Size?',
+        type,
+        choices: [
+          { id: 'c1', text: 'M' },
+          { id: 'c2', text: 'L' },
+          { id: null, text: 'Other' },
+        ],
+        key: null,
+        required: false,
+        reuse: 'never',
+        profileField: null,
+        sensitive: false,
+      },
+    ] as unknown as Parameters<typeof validateAnswers>[0];
+  const text = { questionId: Q_REQUIRED, text: 'x' };
+  const bad = (qs: ReturnType<typeof choice>, extra: Parameters<typeof validateAnswers>[1]) =>
+    expect(() => validateAnswers(qs, [text, ...extra])).toThrow(EventRegistrationError);
+
+  it('rejects unknown and duplicate questions', () => {
+    bad(choice('SingleChoice'), [{ questionId: 'nope', text: 'x' }]);
+    bad(choice('SingleChoice'), [{ questionId: Q_REQUIRED, text: 'again' }]);
   });
-  it('matches question and choice ids case-insensitively', () => {
-    expect(
-      validateAnswers(qs, [
-        { questionId: Q_REQUIRED.toUpperCase(), text: 'x' },
-        { questionId: Q_CHOICE, choiceIds: ['C1'] },
-      ])
-    ).toHaveLength(2);
+  it("rejects choice ids that are not the question's choices, and text on a choice question", () => {
+    bad(choice('SingleChoice'), [{ questionId: Q_CHOICE, choiceIds: ['zzz'] }]);
+    bad(choice('SingleChoice'), [{ questionId: Q_CHOICE, text: 'M' }]);
+  });
+  it('allows one choice for SingleChoice and rejects two', () => {
+    expect(validateAnswers(choice('SingleChoice'), [text, { questionId: Q_CHOICE, choiceIds: ['C1'] }])[1]).toEqual({
+      questionId: Q_CHOICE,
+      choiceIds: ['c1'],
+    });
+    bad(choice('SingleChoice'), [{ questionId: Q_CHOICE, choiceIds: ['c1', 'c2'] }]);
+  });
+  it('allows several distinct choices for MultiChoice and de-duplicates', () => {
+    expect(validateAnswers(choice('MultiChoice'), [text, { questionId: Q_CHOICE, choiceIds: ['c1', 'C1', 'c2'] }])[1]).toEqual({
+      questionId: Q_CHOICE,
+      choiceIds: ['c1', 'c2'],
+    });
+  });
+  it('rejects choice ids on a text question and over-long text', () => {
+    expect(() => validateAnswers(choice('SingleChoice'), [{ questionId: Q_REQUIRED, choiceIds: ['c1'] }])).toThrow(EventRegistrationError);
+    expect(() => validateAnswers(choice('SingleChoice'), [{ questionId: Q_REQUIRED, text: 'x'.repeat(2001) }])).toThrow(EventRegistrationError);
   });
 });
 
 describe('buildReferenceId', () => {
   it('keeps utm_*, ref and click ids; drops everything else', () => {
-    expect(buildReferenceId({ utm_source: 'x', ref: 'friend', gclid: 'g1', email: 'a@b.c', foo: 'bar' })).toBe('gclid=g1&ref=friend&utm_source=x');
+    expect(buildReferenceId({ utm_source: 'x', ref: 'friend', gclid: 'g1', email: 'a@b.c', foo: 'bar' })).toBe('gclid=g1|ref=friend|utm_source=x');
   });
   it('never exceeds 100 characters and strips quotes', () => {
     const id = buildReferenceId({ utm_source: 'a'.repeat(80), utm_medium: 'b'.repeat(80), utm_campaign: "it's" });

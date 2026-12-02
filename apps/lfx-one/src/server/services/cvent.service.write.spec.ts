@@ -96,7 +96,7 @@ describe('CventService writes', () => {
   });
 
   it('creates the contact when none exists and returns the item id from the 207 response', async () => {
-    route((_url, init) => (init.method === 'POST' ? json([{ status: 201, id: CONTACT_ID }], 207) : json({ data: [] })));
+    route((_url, init) => (init.method === 'POST' ? json([{ status: 201, data: { id: CONTACT_ID } }], 207) : json({ data: [] })));
     const result = await makeService().findOrCreateContact(undefined, { email: 'new@example.com', firstName: 'A', lastName: 'B' });
     expect(result).toEqual({ status: 'ok', data: CONTACT_ID });
     const post = apiCalls().find(([, init]) => init.method === 'POST');
@@ -110,15 +110,26 @@ describe('CventService writes', () => {
     expect(result.status).toBe('unavailable');
   });
 
-  it('refuses a contact email that could break out of the filter', async () => {
+  it('escapes single quotes in the contact filter by doubling them, so an apostrophe email works and cannot break out', async () => {
+    route(() => json({ data: [{ id: CONTACT_ID, email: "o'brien@example.com" }] }));
+    const result = await makeService().findOrCreateContact(undefined, { email: "o'brien@example.com", firstName: 'A', lastName: 'B' });
+    expect(result).toEqual({ status: 'ok', data: CONTACT_ID });
+    expect(decodeURIComponent(String(apiCalls()[0][0]))).toContain("filter=email eq 'o''brien@example.com'");
+
+    fetchMock.mockClear();
     route(() => json({ data: [] }));
-    const result = await makeService().findOrCreateContact(undefined, { email: "x' or 1 eq 1 or email eq '", firstName: 'A', lastName: 'B' });
+    await makeService().findOrCreateContact(undefined, { email: "x' or 1 eq 1 or email eq '", firstName: 'A', lastName: 'B' });
+    expect(decodeURIComponent(String(apiCalls()[0][0]))).toContain("filter=email eq 'x'' or 1 eq 1 or email eq '''");
+  });
+
+  it('refuses an email with control characters before any call', async () => {
+    const result = await makeService().findOrCreateContact(undefined, { email: 'a\nb@example.com', firstName: 'A', lastName: 'B' });
     expect(result.status).toBe('unavailable');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('creates an Accepted attendee with sendEmail false and returns its id', async () => {
-    route(() => json([{ status: 200, id: ATTENDEE_ID }], 207));
+    route(() => json([{ status: 200, data: { id: ATTENDEE_ID } }], 207));
     const result = await makeService().createAttendee(undefined, attendeeInput);
     expect(result).toEqual({ status: 'ok', data: ATTENDEE_ID });
     const body = JSON.parse(apiCalls()[0][1].body as string)[0];
@@ -126,6 +137,7 @@ describe('CventService writes', () => {
       status: 'Accepted',
       sendEmail: false,
       referenceId: 'utm_source=x',
+      answers: [{ question: { id: 'q1' }, value: ['hello'] }],
       event: { id: EVENT_ID },
       contact: { id: CONTACT_ID },
       admissionItem: { id: 'a1' },

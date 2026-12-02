@@ -19,11 +19,14 @@ import {
   CventAdmissionItem,
   CventAttendee,
   CventAttendeeCreate,
+  CventCredentialProfile,
   CventEvent,
   CventFeeItem,
   CventQuestion,
   CventQuestionChoice,
+  CventReadOptions,
   CventReadResult,
+  CventRequestOptions,
   CventRegistrationType,
   CventUnavailableReason,
 } from '@lfx-one/shared/interfaces';
@@ -51,21 +54,7 @@ export interface CventServiceDeps {
   now?: () => number;
 }
 
-export interface CventReadOptions {
-  /** Skip the 10-minute cache and read from Cvent again. */
-  refresh?: boolean;
-}
-
 const OPERATION = 'cvent_read';
-
-type CventCredentialProfile = 'read' | 'write';
-
-interface CventRequestOptions {
-  method?: 'GET' | 'POST';
-  body?: unknown;
-  /** Which OAuth2 client to use. Defaults to the read pair; only write methods pass `write`. */
-  profile?: CventCredentialProfile;
-}
 
 /**
  * Client for the Cvent REST API (epic #6524, #6527, #6529). Reads use the read-only pair and are cached. The few write
@@ -254,7 +243,7 @@ export class CventService {
     if (!CVENT_ID_PATTERN.test(eventId) || !CVENT_ID_PATTERN.test(contactId)) {
       return unavailable('bad_response');
     }
-    const items = await this.getList(req, '/attendees', { filter: `event.id eq '${eventId}' and contact.id eq '${contactId}'` }, 'write');
+    const items = await this.getList(req, '/attendees', { filter: `event.id eq ${odataQuote(eventId)} and contact.id eq ${odataQuote(contactId)}` }, 'write');
     if (items.status === 'unavailable') {
       return items;
     }
@@ -276,10 +265,10 @@ export class CventService {
 
   /** GET /contacts?filter=email eq '{email}' (write pair: the read app has no contacts scope). Null data means no such contact. */
   private async findContactByEmail(req: Request | undefined, email: string): Promise<CventReadResult<string | null>> {
-    if (!isSafeFilterValue(email)) {
+    if (hasControlCharacter(email)) {
       return unavailable('bad_response');
     }
-    const result = await this.request(req, `/contacts?filter=${encodeURIComponent(`email eq '${email}'`)}`, { profile: 'write' });
+    const result = await this.request(req, `/contacts?filter=${encodeURIComponent(`email eq ${odataQuote(email)}`)}`, { profile: 'write' });
     if (result.status === 'unavailable') {
       return result;
     }
@@ -623,35 +612,33 @@ async function discard(response: Response): Promise<void> {
   }
 }
 
-/** Values interpolated into a Cvent filter: no quotes or control characters, so a value can never break out of the literal. */
-function isSafeFilterValue(value: string): boolean {
-  return value.length > 0 && value.length <= 320 && ![...value].some((char) => char === "'" || char === '"' || char === '\\' || char.charCodeAt(0) < 0x20);
-}
-
-/** Id of the first item of a 207 write response; null when the item failed (any status outside 2xx) or has no id. */
+/** Id of the first item of a 207 write response (proven live, #6525): a bare array of `{ status, data: { id }, message }`. Null when the item failed or has no id. */
 function firstItemId(body: unknown): string | null {
-  let items: unknown[] | null = null;
-  if (Array.isArray(body)) {
-    items = body;
-  } else if (isRecord(body) && Array.isArray(body['data'])) {
-    items = body['data'];
-  }
-  const first = items?.[0];
+  const first = Array.isArray(body) ? body[0] : null;
   if (!isRecord(first)) {
     return null;
   }
   const status = first['status'];
-  if (typeof status === 'number' && (status < 200 || status >= 300)) {
+  if (typeof status !== 'number' || status < 200 || status >= 300) {
     return null;
   }
-  return str(first['id']);
+  const data = first['data'];
+  return isRecord(data) ? str(data['id']) : null;
 }
 
-/** One answer in the shape Cvent takes on POST /attendees. Isolated here: confirm against the test event in the manual run. */
+/** Quotes a value for an OData filter literal: single quotes are doubled, so an apostrophe in an email cannot end the literal. */
+function odataQuote(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+/** Control characters never belong in a filter value, an email or a referenceId. */
+function hasControlCharacter(value: string): boolean {
+  return [...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
+}
+
+/** One answer as proven live (#6525, dev-cvent-validate-6525.mjs): `{ question: { id }, value: [string] }`. Choice answers send the choice ids as `value`; that variant is not proven yet and is covered by the manual run. */
 function toCventAnswer(answer: CventAttendeeCreate['answers'][number]): RawRecord {
-  return answer.choiceIds?.length
-    ? { question: { id: answer.questionId }, answer: { choice: answer.choiceIds.map((id) => ({ id })) } }
-    : { question: { id: answer.questionId }, answer: { text: [answer.text ?? ''] } };
+  return { question: { id: answer.questionId }, value: answer.choiceIds?.length ? answer.choiceIds : [answer.text ?? ''] };
 }
 
 function mapAttendee(raw: RawRecord): CventAttendee | null {

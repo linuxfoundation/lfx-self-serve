@@ -7,10 +7,14 @@ import { ActivatedRoute } from '@angular/router';
 import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
 import { UserService } from '@app/shared/services/user.service';
 import { REGISTRATION_TRACKING_KEYS, REGISTRATION_TRACKING_UTM_PREFIX } from '@lfx-one/shared/constants';
-import { RegistrationAnswerInput, RegistrationPageSetup, RegistrationSubmitResponse, RegistrationTracking } from '@lfx-one/shared/interfaces';
+import {
+  RegistrationAnswerInput,
+  RegistrationPageState,
+  RegistrationPageSetup,
+  RegistrationSubmitResponse,
+  RegistrationTracking,
+} from '@lfx-one/shared/interfaces';
 import { firstValueFrom } from 'rxjs';
-
-type PageState = 'loading' | 'form' | 'unavailable' | 'submitting' | 'done';
 
 /**
  * Minimal native registration page (#6529): Attendee ticket, prefilled details, event questions, Submit, then the
@@ -29,7 +33,7 @@ export class EventRegisterComponent {
   private readonly userService = inject(UserService);
 
   protected readonly slug = this.route.snapshot.paramMap.get('slug') ?? '';
-  protected readonly state = signal<PageState>('loading');
+  protected readonly state = signal<RegistrationPageState>('loading');
   protected readonly setup = signal<RegistrationPageSetup | null>(null);
   protected readonly result = signal<RegistrationSubmitResponse | null>(null);
   protected readonly errorMessage = signal<string | null>(null);

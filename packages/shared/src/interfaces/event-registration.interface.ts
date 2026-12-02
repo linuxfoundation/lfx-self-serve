@@ -167,7 +167,9 @@ export type RegistrationSetupResult =
 /** One answer to send to Cvent: choice ids for choice questions, text otherwise. */
 export interface CventAttendeeAnswer {
   questionId: string;
+  /** Choice id(s) for choice questions; sent as `value`. */
   choiceIds?: string[];
+  /** Text for every other question type; sent as `value: [text]`. */
   text?: string;
 }
 
@@ -220,3 +222,52 @@ export interface RegistrationPageSetup {
   ticketName: string;
   questions: Array<Pick<RegistrationQuestion, 'id' | 'text' | 'type' | 'choices' | 'required' | 'profileField' | 'sensitive'>>;
 }
+
+// ---- Server wiring and page state (#6529) ----
+
+export type CventCredentialProfile = 'read' | 'write';
+
+export interface CventRequestOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  /** Which OAuth2 client to use. Defaults to the read pair; only write methods pass `write`. */
+  profile?: CventCredentialProfile;
+}
+
+export interface RegistrantIdentity {
+  email: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface RegisterInput {
+  answers: RegistrationAnswerInput[];
+  tracking?: RegistrationTracking;
+}
+
+/** The slice of `CventService` that registration uses. Structural, so tests pass a plain object and the shared package stays free of server classes. */
+export interface EventRegistrationCventClient {
+  getFeeItems(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventFeeItem[]>>;
+  findOrCreateContact(req: unknown, contact: RegistrantIdentity): Promise<CventReadResult<string>>;
+  findAttendeeForContact(req: unknown, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee | null>>;
+  createAttendee(req: unknown, attendee: CventAttendeeCreate): Promise<CventReadResult<string>>;
+  getAttendee(req: unknown, attendeeId: string): Promise<CventReadResult<CventAttendee>>;
+}
+
+/** The slice of `RegistrationSetupService` that registration uses. */
+export interface EventRegistrationSetupProvider {
+  getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
+}
+
+export interface EventRegistrationDeps {
+  cvent?: EventRegistrationCventClient;
+  setup?: EventRegistrationSetupProvider;
+}
+
+export interface CventReadOptions {
+  /** Skip the 10-minute cache and read from Cvent again. */
+  refresh?: boolean;
+}
+
+/** Page states of the registration page. */
+export type RegistrationPageState = 'loading' | 'form' | 'unavailable' | 'submitting' | 'done';
