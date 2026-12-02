@@ -506,6 +506,37 @@ export const PERSONAL_INFORMATION_COPY = {
   saved: 'Personal information updated',
 } as const;
 
+/** Copy for the Account & Settings Work history & Affiliations page and its dialogs (#6073). */
+export const ACCOUNT_WORK_HISTORY_COPY = {
+  heading: 'Work history',
+  addButton: 'Add work experience',
+  note: 'Your contributions are automatically attributed based on your verified identities and work history.',
+  emptyTitle: 'No work history yet',
+  emptyText: 'Add the companies you’ve worked for so your contributions are attributed to the right employer.',
+  impersonating: 'This action is unavailable while impersonating another user',
+  addTitle: 'Add work experience',
+  editTitle: 'Edit work experience',
+  addSubtitle:
+    'Add your work experience to ensure your contributions are attributed to the correct company over time. This information will be used to compute your project affiliations.',
+  editSubtitle:
+    'Update your work experience to ensure your contributions are attributed to the correct company over time. This information will be used to compute your project affiliations.',
+  companyLabel: 'Company',
+  companyPlaceholder: 'Search companies',
+  jobTitleLabel: 'Job title',
+  jobTitlePlaceholder: 'Enter your job title',
+  startLabel: 'Start date',
+  endLabel: 'End date',
+  currentlyWorkHere: 'I currently work here',
+  endBeforeStart: 'End date can’t be before the start date.',
+  addConfirm: 'Add experience',
+  editConfirm: 'Save changes',
+  deleteTitle: 'Delete work experience',
+  deleteText: 'Are you sure you want to delete this work experience? This action cannot be undone.',
+  deleteConfirm: 'Delete experience',
+  involvementTitle: 'Project Involvement',
+  involvementSubtitle: 'Your affiliation for each project you’re involved in, whether through code, events, training, or other activity.',
+} as const;
+
 /** Copy for the Account & Settings Identities page and its dialogs (#6074). */
 export const ACCOUNT_IDENTITIES_COPY = {
   subtitle: 'Manage the accounts used to identify you and attribute contributions.',

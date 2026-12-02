@@ -26,6 +26,7 @@
           optionLabel="name"
           optionValue="name"
           appendTo="body"
+          [baseZIndex]="baseZIndex()"
           (completeMethod)="onSearchComplete($event)"
           (onSelect)="onOrganizationSelected($event)"
           (onClear)="onSearchClear()"

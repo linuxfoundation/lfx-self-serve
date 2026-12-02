@@ -29,6 +29,8 @@ export class OrganizationSearchComponent {
   public styleClass = input<string>();
   public inputStyleClass = input<string>();
   public panelStyleClass = input<string>();
+  /** Raises the suggestions above a CDK modal, whose container sits at z-index 10000. */
+  public baseZIndex = input<number>(0);
   public dataTestId = input<string>('organization-search');
   /** Forwarded to the search box so a parent `<label for>` can name it. */
   public inputId = input<string>();
