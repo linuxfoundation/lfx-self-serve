@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { OrgLensRowOrganization } from './org-memberships.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
+
 /** Influence band per the markup-mu methodology (Boysel et al.). Declared strongest → weakest. */
 export type InfluenceBand = 'leading' | 'contributing' | 'participating' | 'silent' | 'non-lf';
 
@@ -127,6 +130,7 @@ export interface OrgLensProject {
    * as the primary discriminator in new code — prefer `metricsState` / `orgMetricsUnavailable`.
    */
   noActivityYet?: boolean;
+  organization?: OrgLensRowOrganization;
 }
 
 /** The three fixed Health Score v2 categories, in display order. */
@@ -178,6 +182,15 @@ export interface OrgLensProjectsResponse {
    * (lfx-self-serve-ops#1246): the contributors then include CDP team members. Never cached, like the flag above.
    */
   teamMembersUnavailable?: true;
+  organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+export interface OrgLensProjectsFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
 }
 
 export interface OrgLensProjectSearchResult {
@@ -324,6 +337,10 @@ export interface OrgLensProjectPersonRow {
   INVOLVEMENT_ROLE: 'maintainer' | 'contributor' | 'participant';
   PARTICIPANT_NAME: string | null;
   PARTICIPANT_AVATAR_URL: string | null;
+}
+
+export interface OrgLensFamilyProjectPersonRow extends OrgLensProjectPersonRow {
+  ACCOUNT_ID: string;
 }
 
 export interface OrgProjectsWorkspaceResource {
