@@ -36,6 +36,6 @@ On the **Implement** tab:
 
 - **Send audience** reuses the template issue's recipients when all its lists can still be used. Reading them can take up to a minute. Otherwise it shows suggested recipients: review both the **Send to** and **Exclude** lists, then choose **Use these recipients**. **Who this issue goes to** describes the attached lists in plain words.
 - The issue is written from your notes automatically when **Implement** opens. Wait for the draft, then review the preview and edit it if needed. If writing fails, choose **Generate email content** to try again; choose **Regenerate** only to rewrite an existing draft.
-- Choose **Stage Email Draft**. Staging clones the template issue and replaces its content with what you see, one block per item. The previous issue's header, footer, social links, fonts and colours are kept; its images and buttons are not carried over.
+- Choose **Stage Email Draft**. Staging clones the template issue and replaces its content with what you see, one block per item. The template issue's header, footer, social links, fonts and colours are usually kept; its images and buttons are not carried over. If its footer can't be kept, the draft gets the standard Linux Foundation footer instead and a warning says so.
 
-Check the draft in HubSpot before sending. LFX stages the draft; it never sends it.
+Read any staging warnings, then check the draft, including its footer, in HubSpot before sending. LFX stages the draft; it never sends it.
