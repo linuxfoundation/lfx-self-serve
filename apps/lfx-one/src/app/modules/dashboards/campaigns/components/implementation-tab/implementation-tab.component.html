@@ -147,6 +147,10 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-targeting-withheld-live">
   {{ googleTargetingWithheldMessage() }}
 </div>
+<!-- Excluding Unknown in a shown demographic list (#6542), announced on the same terms. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-unknown-exclusion-warning-live">
+  {{ googleUnknownExclusionWarning() }}
+</div>
 <!-- Search partners, display paths, further ads and negatives held off Search, announced likewise. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-search-ads-withheld-live">
   {{ googleSearchAdsWithheldMessage() }}
@@ -1269,6 +1273,12 @@
           [displayDemographics]="googleDisplayDemographics()"
           (displayDemographicsChange)="onGoogleDisplayDemographicsChange($event)"
           [error]="googleAdGroupDemographicsError()" />
+      }
+      <!-- Excluding Unknown removes everyone Google could not classify, often most of the audience (#6542, review I7). -->
+      @if (googleUnknownExclusionWarning(); as warning) {
+        <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-unknown-exclusion-warning">
+          <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}
+        </p>
       }
       @if (googleTargetingWithheldMessage(); as warning) {
         <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-targeting-withheld">

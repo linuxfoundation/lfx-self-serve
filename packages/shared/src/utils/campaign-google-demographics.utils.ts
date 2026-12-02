@@ -21,7 +21,12 @@ import {
   googleAdsEchoed,
   googleAdsTrimSpace,
 } from '../constants/campaign.constants';
-import type { GoogleCampaignChannel, GoogleDemographicExclusionLists, GoogleDemographicFieldRefusal } from '../interfaces/campaign.interface';
+import type {
+  GoogleCampaignChannel,
+  GoogleDemographicExclusionLists,
+  GoogleDemographicFieldRefusal,
+  GoogleExcludedDemographicList,
+} from '../interfaces/campaign.interface';
 
 const GENDER_MAP: Readonly<Record<string, string>> = Object.fromEntries(GOOGLE_ADS_GENDERS.map((g) => [g, g]));
 const PARENTAL_MAP: Readonly<Record<string, string>> = Object.fromEntries(GOOGLE_ADS_PARENTAL_STATUSES.map((s) => [s, s]));
@@ -523,4 +528,19 @@ export function googleDemandGenDemographicsLeftOut(raw: unknown): string[] {
   if (demandGenDemographicsShapeRefusal('the demographics', raw) !== null) return [];
   const plan = demandGenDemographicPlan('the demographics', raw as Record<string, unknown>);
   return plan.refusal === null ? plan.everyone : [];
+}
+
+/**
+ * The warning the Implement tab shows when a shown demographic exclusion list holds Unknown (#6542): `null` when none
+ * does. Unknown is Google's bucket for people it could not classify (`UNDETERMINED`, `AGE_RANGE_UNDETERMINED`,
+ * `INCOME_RANGE_UNDETERMINED` and so on), often most of an audience, so excluding it can quietly remove most of a
+ * campaign's reach. A warning only: the exclusion is still sent if the operator keeps it. A non-string entry, which a
+ * restored draft can carry for the shared refusal to name, is skipped rather than read.
+ */
+export function googleUnknownDemographicExclusionWarning(lists: readonly GoogleExcludedDemographicList[]): string | null {
+  const labels = lists
+    .filter(({ values }) => values.some((value) => typeof value === 'string' && value.trim().toUpperCase().endsWith('UNDETERMINED')))
+    .map(({ label }) => label);
+  if (labels.length === 0) return null;
+  return `Excluding Unknown (${labels.join(', ')}) removes everyone Google Ads could not classify, which is often most of the audience. Untick Unknown unless you mean to leave those people out.`;
 }
