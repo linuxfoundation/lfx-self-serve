@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// Validates the LF-wide registration template (`apps/lfx-one/content/events/registration-template.json`, #6526) and parses
+// Validates the LF-wide registration template (`apps/lfx-one/content/registration/registration-template.json`, #6526) and parses
 // per-event entries of the `event-registration-config` flag. The template is edited by PR, so unknown keys, unknown reuse
 // modes and duplicate keys fail instead of being ignored; the flag is edited in LaunchDarkly, so a malformed entry is rejected whole.
 import { z } from 'zod';

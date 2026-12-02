@@ -16,8 +16,6 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
 }));
 vi.mock('@lfx-one/shared/server', async () => vi.importActual('../../../../../packages/shared/src/server/registration-template-schema.utils'));
-// Importing the real share-kit service would pull the whole shared server barrel; only the content-dir resolver is needed.
-vi.mock('./share-kit.service', () => ({ resolveShareKitContentDir: () => '/nonexistent' }));
 // The real Cvent and LaunchDarkly services pull Angular through the shared utils barrel; every dependency is injected here.
 vi.mock('./cvent.service', () => ({ CventService: class {} }));
 vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({}) } }));
@@ -330,7 +328,7 @@ describe('RegistrationSetupService.getSetup', () => {
 describe('the committed registration template', () => {
   // Same guarantee the share kits get: an invalid file fails the PR here, not every native event in production.
   it('is valid', () => {
-    const dir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'content', 'events');
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'content', 'registration');
     const loaded = loadRegistrationTemplate(dir);
     expect(loaded).not.toBeNull();
     expect(JSON.parse(readFileSync(join(dir, 'registration-template.json'), 'utf8'))).toEqual(loaded);
