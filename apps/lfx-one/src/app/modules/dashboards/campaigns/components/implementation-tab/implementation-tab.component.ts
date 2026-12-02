@@ -5242,6 +5242,8 @@ export class ImplementationTabComponent implements OnInit {
    * snippets. Their sections render on it and {@link googleAssetExtensionsPayload} sends on it.
    */
   protected readonly googleAssetExtensionsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_AD_EXTENSIONS));
+  /** Whether the operator has the extensions block below open, as its `toggle` event last reported (#6539). */
+  private readonly googleRarelyUsedExtensionsExpanded = signal(false);
   /**
    * Whether the collapsed "Call, promotion and price extensions" block is open (#6539): while the operator has it open,
    * or while one of the three lists holds an entry, so a restored entry opens it and removing the last one does not
@@ -5253,7 +5255,6 @@ export class ImplementationTabComponent implements OnInit {
       this.googleRarelyUsedExtensionsExpanded()
     )
   );
-  private readonly googleRarelyUsedExtensionsExpanded = signal(false);
 
   /**
    * Whether the campaign this form will dispatch takes sitelinks: Search, Demand Gen or Performance Max

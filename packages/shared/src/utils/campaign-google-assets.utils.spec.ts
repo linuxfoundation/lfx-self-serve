@@ -186,8 +186,8 @@ describe('googleRarelyUsedExtensionsOpen', () => {
 
   it('opens when any one list holds an entry', () => {
     expect(googleRarelyUsedExtensionsOpen({ ...none, calls: [{ countryCode: 'US', phoneNumber: '+1 415 555 0100' }] }, false)).toBe(true);
-    expect(googleRarelyUsedExtensionsOpen({ ...none, promotions: [{} as CampaignPromotion] }, false)).toBe(true);
-    expect(googleRarelyUsedExtensionsOpen({ ...none, prices: [{} as CampaignPriceExtension] }, false)).toBe(true);
+    expect(googleRarelyUsedExtensionsOpen({ ...none, promotions: [promo()] }, false)).toBe(true);
+    expect(googleRarelyUsedExtensionsOpen({ ...none, prices: [price()] }, false)).toBe(true);
   });
 
   it('stays open while the operator has it open, even with every list emptied', () => {
