@@ -32,23 +32,31 @@ import {
   tupleKey,
 } from '@lfx-one/shared/utils';
 import type {
+  CacheCodec,
+  CompactOrgLensFamilyProjectsCache,
   CompactOrgLensProjectRow,
   CompactOrgLensProjectsCache,
   InfluenceBand,
   InfluenceTrendDirection,
+  OrgFamilyProjectMaintainerRoleRow,
+  OrgLensFamilyProjectPersonRow,
   OrgLensProject,
   OrgLensProjectPersonRow,
   OrgLensProjectRow,
   OrgLensProjectFoundation,
   OrgLensProjectPerson,
   OrgLensProjectSearchResponse,
+  OrgLensProjectsFamilyScope,
   OrgLensProjectsResponse,
+  OrgLensRollUpScope,
+  OrgLensRowOrganization,
   OrgProjectsMemberServiceWorkspaceProject,
   OrgProjectsWorkspace,
   OrgProjectsWorkspaceProjectResource,
   OrgProjectsWorkspaceResource,
   OrgProjectsWorkspacesResponse,
   OrgProjectMaintainerRoleRow,
+  OrgRollUpSetOrg,
   OrgScopeFilter,
   OrgTeamMembersFilter,
   QueryServiceResponse,
@@ -58,13 +66,42 @@ import type { Request } from 'express';
 import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
-import { resolveOrgScope } from '../helpers/org-scope.helper';
-import { orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
+import { groupAccountsByOrgScope, orgLensAccountSetSignature, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
+import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
 import { escapeSqlLikePattern } from '../helpers/validation.helper';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCompactCache } from './valkey.service';
+
+const PROJECT_ROW_COLUMNS_SQL = `
+  ACCOUNT_ID,
+  PROJECT_ID,
+  PROJECT_SLUG,
+  PROJECT_NAME,
+  PROJECT_LOGO_URL,
+  FOUNDATION_ID,
+  FOUNDATION_SLUG,
+  FOUNDATION_NAME,
+  FOUNDATION_LOGO_URL,
+  TECHNICAL_INFLUENCE,
+  ECOSYSTEM_INFLUENCE,
+  INFLUENCE_SCORE,
+  PRIOR_YEAR_SCORE,
+  DELTA_PCT,
+  TECHNICAL_DELTA_PCT,
+  ECOSYSTEM_DELTA_PCT,
+  TREND_DIRECTION,
+  COMBINED_SCORE_SERIES,
+  DBT_RUN_AT,
+  HEALTH_SCORE_CATEGORY_V2,
+  COVERED_CATEGORY_COUNT_V2,
+  HEALTH_MAX_SCORE_V2,
+  HEALTH_OVERALL_SCORE_V2,
+  HEALTH_MAINTAINER_V2,
+  HEALTH_SECURITY_V2,
+  HEALTH_DEVELOPMENT_V2,
+  DESCRIPTION`;
 
 export class OrgLensProjectsService {
   private static readonly memberServiceWriteHeaders = { 'X-Sync': 'true' };
@@ -115,6 +152,59 @@ export class OrgLensProjectsService {
       // Likewise a response read while the maintainer roles table or the team-member flag is missing is served, never stored.
       () => !noActivityDegraded && !rolesMissing && !teamMembersUnavailable
     );
+  }
+
+  /** The controller checks that `company` is in the roll-up. */
+  public familyScope(rollUp: OrgLensRollUpScope, company?: string): OrgLensProjectsFamilyScope {
+    const organizations = [...rollUp.members].sort((a, b) => a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId));
+    return {
+      rollUpKey: rollUp.rollUpKey,
+      members: company ? organizations.filter((member) => member.accountId === company) : organizations,
+      organizations,
+      coverage: { complete: rollUp.complete, excludedCount: rollUp.excludedCount },
+    };
+  }
+
+  /**
+   * A family roll-up's projects: each company's own top projects by rank, on its own rows with that company's figures,
+   * as its single-company page lists them. Rows are never merged, so a project two companies are involved in is two
+   * rows; health is the project's own and reads the same on both. Each company's contributors follow its own served
+   * organization scope, as on Code Contributions. Participants are not read: a roll-up does not show them.
+   */
+  public async getFamilyProjects(
+    req: Request,
+    scope: OrgLensProjectsFamilyScope,
+    orgName: string,
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE,
+    teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS
+  ): Promise<OrgLensProjectsResponse> {
+    logger.debug(req, 'get_org_lens_projects', 'Reading family projects', { roll_up_key: scope.rollUpKey, members: scope.members.length });
+    const accounts = scope.members.map((member) => member.accountId);
+    const groups = groupAccountsByOrgScope(orgScope, await readOrgLensFamilyOrgScopes(this.snowflakeService, scope.rollUpKey, accounts));
+    const insightsAccounts = groups.find((group) => group.scope === 'insights')?.accounts ?? [];
+    const organizationOf = new Map(scope.members.map((member) => [member.accountId, rowOrganization(member)]));
+
+    // Like `getProjects`: set by the fetcher, read by `storable` right after it resolves, never sent or stored.
+    let incomplete = false;
+    const response = await withOrgCompactCache(
+      scope.rollUpKey,
+      `projects-family:v1:${orgScope}:${teamMembers}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const fetched = await this.fetchFamilyProjects(accounts, new Set(insightsAccounts), teamMembers, organizationOf);
+        incomplete = fetched.maintainerRolesUnavailable === true || fetched.teamMembersUnavailable === true;
+        return fetched;
+      },
+      familyProjectsCodec(organizationOf),
+      () => !incomplete
+    );
+    return {
+      ...response,
+      orgSlug: this.slugify(orgName) || scope.rollUpKey,
+      orgName: orgName || 'Your companies',
+      organizations: scope.organizations.map(rowOrganization),
+      rollUp: scope.coverage,
+    };
   }
 
   // NOTE: accountId is intentionally unused — this search spans the GLOBAL onboarded catalog (an admin can add any
@@ -550,39 +640,119 @@ export class OrgLensProjectsService {
     const limit = slugs?.length ? '' : `LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}`;
     return `
       SELECT
-        ACCOUNT_ID,
-        PROJECT_ID,
-        PROJECT_SLUG,
-        PROJECT_NAME,
-        PROJECT_LOGO_URL,
-        FOUNDATION_ID,
-        FOUNDATION_SLUG,
-        FOUNDATION_NAME,
-        FOUNDATION_LOGO_URL,
-        TECHNICAL_INFLUENCE,
-        ECOSYSTEM_INFLUENCE,
-        INFLUENCE_SCORE,
-        PRIOR_YEAR_SCORE,
-        DELTA_PCT,
-        TECHNICAL_DELTA_PCT,
-        ECOSYSTEM_DELTA_PCT,
-        TREND_DIRECTION,
-        COMBINED_SCORE_SERIES,
-        DBT_RUN_AT,
-        HEALTH_SCORE_CATEGORY_V2,
-        COVERED_CATEGORY_COUNT_V2,
-        HEALTH_MAX_SCORE_V2,
-        HEALTH_OVERALL_SCORE_V2,
-        HEALTH_MAINTAINER_V2,
-        HEALTH_SECURITY_V2,
-        HEALTH_DEVELOPMENT_V2,
-        DESCRIPTION
+        ${PROJECT_ROW_COLUMNS_SQL}
       FROM ${this.projectsTable()}
       WHERE ACCOUNT_ID = ?
         ${slugFilter}
       ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC
       ${limit}
     `;
+  }
+
+  /** Each company's own top projects, ranked exactly as `buildProjectsQuery` ranks one company's. */
+  private buildFamilyProjectsQuery(accountCount: number): string {
+    return `
+      SELECT
+        ${PROJECT_ROW_COLUMNS_SQL}
+      FROM ${this.projectsTable()}
+      WHERE ACCOUNT_ID IN (${Array(accountCount).fill('?').join(', ')})
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC) <= ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
+      ORDER BY ACCOUNT_ID ASC, ORG_PROJECT_RANK ASC, PROJECT_NAME ASC
+    `;
+  }
+
+  /** Rows in the family scope's company order (alphabetical), each company's in rank order; flags as `fetchProjects` sets them. */
+  private async fetchFamilyProjects(
+    accounts: readonly string[],
+    insightsAccounts: ReadonlySet<string>,
+    teamMembers: OrgTeamMembersFilter,
+    organizationOf: ReadonlyMap<string, OrgLensRowOrganization>
+  ): Promise<OrgLensProjectsResponse> {
+    const result = await this.snowflakeService.execute<OrgLensProjectRow>(this.buildFamilyProjectsQuery(accounts.length), [...accounts]);
+    const position = new Map(accounts.map((accountId, index) => [accountId, index]));
+    const projectRows = result.rows
+      .filter((row) => position.has(row.ACCOUNT_ID))
+      .sort((a, b) => position.get(a.ACCOUNT_ID)! - position.get(b.ACCOUNT_ID)!);
+    const slugsByAccount = new Map<string, string[]>();
+    for (const row of projectRows) {
+      slugsByAccount.set(row.ACCOUNT_ID, [...(slugsByAccount.get(row.ACCOUNT_ID) ?? []), row.PROJECT_SLUG]);
+    }
+
+    const [contributors, maintainerRows] = await Promise.all([
+      slugsByAccount.size
+        ? readWithOrgTeamMembersFallback(teamMembers, 'get_org_lens_projects_people', (pick) => this.fetchFamilyContributorRows(slugsByAccount, insightsAccounts, pick))
+        : Promise.resolve({ value: [] as OrgLensFamilyProjectPersonRow[], teamMembersUnavailable: false }),
+      slugsByAccount.size ? this.fetchFamilyMaintainerRows(slugsByAccount) : Promise.resolve([] as OrgFamilyProjectMaintainerRoleRow[]),
+    ]);
+    const contributorsOf = groupByAccount(contributors.value);
+    const maintainersOf = groupByAccount(maintainerRows ?? []);
+
+    return {
+      orgSlug: '',
+      orgName: '',
+      dataUpdatedAt: this.latestTimestamp(projectRows) ?? new Date().toISOString(),
+      projects: projectRows.map((row) => ({
+        ...this.mapProject(row, contributorsOf.get(row.ACCOUNT_ID) ?? [], maintainersOf.get(row.ACCOUNT_ID) ?? []),
+        organization: organizationOf.get(row.ACCOUNT_ID)!,
+      })),
+      ...(maintainerRows === null ? { maintainerRolesUnavailable: true as const } : {}),
+      ...(contributors.teamMembersUnavailable ? { teamMembersUnavailable: true as const } : {}),
+    };
+  }
+
+  /**
+   * Contributors on each company's listed projects, under that company's served organization scope: an `insights`
+   * company keeps rows flagged `IS_INSIGHTS_SCOPE`. Under `exclude` a CDP team member is left out, as in `fetchPeopleRows`.
+   */
+  private async fetchFamilyContributorRows(
+    slugsByAccount: ReadonlyMap<string, readonly string[]>,
+    insightsAccounts: ReadonlySet<string>,
+    teamMembers: OrgTeamMembersFilter
+  ): Promise<OrgLensFamilyProjectPersonRow[]> {
+    const pairs = familyProjectPairs(slugsByAccount, 'ACCOUNT_ID', 'PROJECT_SLUG', (accountId) =>
+      insightsAccounts.has(accountId) ? ' AND COALESCE(IS_INSIGHTS_SCOPE, FALSE)' : ''
+    );
+    const sql = `
+      SELECT
+        ACCOUNT_ID,
+        PROJECT_SLUG,
+        PARTICIPANT_ID,
+        INVOLVEMENT_ROLE,
+        PARTICIPANT_NAME,
+        PARTICIPANT_AVATAR_URL
+      FROM ${this.projectPeopleTable()}
+      WHERE INVOLVEMENT_ROLE = 'contributor'
+        ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
+        AND (${pairs.sql})
+      ORDER BY ACCOUNT_ID ASC, PROJECT_SLUG ASC, PARTICIPANT_NAME ASC
+    `;
+    const result = await this.snowflakeService.execute<OrgLensFamilyProjectPersonRow>(sql, pairs.binds, orgTeamMembersQueryOptions(teamMembers));
+    return result.rows;
+  }
+
+  /** {@link fetchMaintainerRows} for each company's listed projects; `null` when the roles table is missing. */
+  private fetchFamilyMaintainerRows(slugsByAccount: ReadonlyMap<string, readonly string[]>): Promise<OrgFamilyProjectMaintainerRoleRow[] | null> {
+    const overlap = orgMaintainerRoleOverlap(ORG_PROJECTS_MAINTAINER_ROLES_RANGE, 'r');
+    const lowercased = new Map([...slugsByAccount].map(([accountId, slugs]) => [accountId, slugs.map((slug) => slug.toLowerCase())]));
+    const pairs = familyProjectPairs(lowercased, 'r.ACCOUNT_ID', 'r.INSIGHTS_PROJECT_SLUG');
+    const sql = `
+      SELECT
+        r.ACCOUNT_ID,
+        r.INSIGHTS_PROJECT_SLUG,
+        r.MEMBER_ID,
+        MAX(r.MAINTAINER_NAME) AS MAINTAINER_NAME,
+        MAX(pp.PARTICIPANT_AVATAR_URL) AS MAINTAINER_AVATAR_URL
+      FROM ${this.maintainerRolesTable()} r
+      LEFT JOIN ${this.projectPeopleTable()} pp
+        ON pp.ACCOUNT_ID = r.ACCOUNT_ID
+        AND LOWER(pp.PROJECT_SLUG) = r.INSIGHTS_PROJECT_SLUG
+        AND pp.PARTICIPANT_ID = r.MEMBER_ID
+      WHERE (${pairs.sql})
+        AND ${overlap.sql}
+      GROUP BY r.ACCOUNT_ID, r.INSIGHTS_PROJECT_SLUG, r.MEMBER_ID
+      ORDER BY r.ACCOUNT_ID ASC, r.INSIGHTS_PROJECT_SLUG ASC, MAINTAINER_NAME ASC, r.MEMBER_ID ASC
+    `;
+    return readMaintainerRoles<OrgFamilyProjectMaintainerRoleRow>(this.snowflakeService, 'ORG_MAINTAINER_ROLES', sql, [...pairs.binds, ...overlap.binds]);
   }
 
   private buildProjectsBinds(accountId: string, slugs: string[] | null): string[] {
@@ -1336,4 +1506,71 @@ function isCompactProjectsCache(value: unknown): boolean {
       lists.length === projectCount &&
       lists.every((indices) => Array.isArray(indices) && indices.every((index) => Number.isInteger(index) && index >= 0 && index < peopleCount))
   );
+}
+
+/**
+ * The family form of the projects cache: the single-company encoding plus each row's account id. Company names are
+ * rebuilt from `organizationOf`, the roll-up gate's answer for this request, so a renamed company never reads stale.
+ * An entry naming an account outside that set misses; the key's account-set signature already keeps that from happening.
+ */
+function familyProjectsCodec(
+  organizationOf: ReadonlyMap<string, OrgLensRowOrganization>
+): CacheCodec<OrgLensProjectsResponse, CompactOrgLensFamilyProjectsCache> {
+  return {
+    encode: (response) => ({
+      projects: encodeProjectsResponse(response),
+      accountIds: response.projects.map((project) => project.organization?.accountId ?? ''),
+    }),
+    decode: (value) => {
+      const response = decodeProjectsResponse(value.projects);
+      return {
+        ...response,
+        projects: response.projects.map((project, index) => ({ ...project, organization: organizationOf.get(value.accountIds[index])! })),
+      };
+    },
+    accept: (value) => {
+      const cache = value as Partial<CompactOrgLensFamilyProjectsCache> | null;
+      return (
+        !!cache &&
+        typeof cache === 'object' &&
+        isCompactProjectsCache(cache.projects) &&
+        Array.isArray(cache.accountIds) &&
+        cache.accountIds.length === (cache.projects as CompactOrgLensProjectsCache).projects.r.length &&
+        cache.accountIds.every((accountId) => typeof accountId === 'string' && organizationOf.has(accountId))
+      );
+    },
+  };
+}
+
+/** One `(account = ? AND project IN (...))` clause per company, OR-ed, so each company reads only its own listed projects. */
+function familyProjectPairs(
+  slugsByAccount: ReadonlyMap<string, readonly string[]>,
+  accountColumn: string,
+  slugColumn: string,
+  extra: (accountId: string) => string = () => ''
+): { sql: string; binds: string[] } {
+  const clauses: string[] = [];
+  const binds: string[] = [];
+  for (const [accountId, slugs] of slugsByAccount) {
+    clauses.push(`(${accountColumn} = ? AND ${slugColumn} IN (${slugs.map(() => '?').join(', ')})${extra(accountId)})`);
+    binds.push(accountId, ...slugs);
+  }
+  return { sql: clauses.join(' OR '), binds };
+}
+
+function groupByAccount<T extends { ACCOUNT_ID: string }>(rows: readonly T[]): Map<string, T[]> {
+  const byAccount = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = byAccount.get(row.ACCOUNT_ID);
+    if (list) {
+      list.push(row);
+    } else {
+      byAccount.set(row.ACCOUNT_ID, [row]);
+    }
+  }
+  return byAccount;
+}
+
+function rowOrganization(organization: OrgRollUpSetOrg): OrgLensRowOrganization {
+  return { accountId: organization.accountId, name: organization.name };
 }
