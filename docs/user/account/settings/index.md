@@ -76,7 +76,7 @@ _Keep your account secure by using a strong password and enabling two-factor aut
 1. Fill in **Current Password**, **New Password**, and **Confirm New Password**. The eye button in each field shows or hides what you typed.
 2. Select **Change Password**. **Cancel** clears the form.
 
-Once you start typing a new password, a **Password Strength** badge (**Weak**, **Fair**, **Good** or **Strong**) and a checklist appear: _Requirements (must meet at least 3 of 4 criteria):_ **At least 8 characters**, **Lowercase letter (a-z)**, **Uppercase letter (A-Z)**, **Number (0-9)**, and **Special character (!@#$%^&\*)**. Each item is checked as you meet it. If the two new passwords differ, you see _Passwords do not match_.
+Once you start typing a new password, a **Password Strength** badge (**Weak**, **Fair**, **Good** or **Strong**) and a checklist appear: _Requirements (must meet at least 3 of 4 criteria):_ **At least 8 characters**, **Lowercase letter (a-z)**, **Uppercase letter (A-Z)**, **Number (0-9)**, and **Special character (!@#$%^&\*)**. Each item is checked as you meet it. The new password must be at least 8 characters long **and** include at least three of the four character types (lowercase, uppercase, number, special character); a shorter password doesn't qualify however many types it uses. **Change Password** stays disabled until the new password meets both rules. If the two new passwords differ, you see _Passwords do not match_.
 
 If you don't know your current password, select **Start the account recovery process.** after _Forgot your password?_ under **Current Password**. It sends a reset link straight away.
 

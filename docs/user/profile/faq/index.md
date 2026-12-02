@@ -10,7 +10,7 @@ intercom_collection: Profile
 
 ## Where do I edit my profile details?
 
-Open [**Account & Settings**](/account) from the left sidebar and select **Personal information**, or go straight to [**Personal information**](/account/personal-information). From your [**Profile**](/profile) page, **Edit profile** under the Open Profile card opens the same page. There you can update your name, photo, About me, company, job title, primary email, location, and t-shirt size.
+Open [**Account & Settings**](/account) from the left sidebar and select **Personal information**, or go straight to [**Personal information**](/account/personal-information). From your [**Profile**](/profile) page, **Edit profile** under the Open Profile card opens the same page. There you can update your name, photo, About me, company, job title, address and contact details, and t-shirt size. Your primary email is chosen with **Make Primary** on [**Email settings**](/account/email-settings).
 
 Select **Save changes** in the page header when done, or **Revert changes** to undo them. Only a new **photo** uploads immediately, as soon as you pick the file. See [Edit your profile](../edit-profile/).
 

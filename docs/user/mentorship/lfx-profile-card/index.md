@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, mentor, profile, lfx-profile, github, linkedin, identities]
 last_generated: 2026-10-30
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -44,7 +44,7 @@ The first time you save in a session, or after your authorization has expired, y
 
 Changes you save on [**Account & Settings › Personal information**](/account/personal-information) are copied the same way: a new name or picture reaches your mentor and mentee profiles. See [Edit Your Profile](../../profile/edit-profile/).
 
-The panel holds the same fields as **Account & Settings › Personal information**. See [Edit Your Profile](../../profile/edit-profile/) for its fields and limits.
+The panel holds the same fields as **Account & Settings › Personal information**, plus a **Primary Email Address** section. See [Edit Your Profile](../../profile/edit-profile/) for the other fields and their limits. Choosing a different primary email in the panel saves straight away, separately from **Save Changes**, so **Cancel** doesn't undo it. On Account & Settings, your primary email is chosen with **Make Primary** on [Email settings](../../account/settings/#email-settings).
 
 ## Connect GitHub or LinkedIn
 
