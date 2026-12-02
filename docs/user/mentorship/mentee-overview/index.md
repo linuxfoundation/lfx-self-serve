@@ -28,7 +28,7 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
    | Awaiting review, or prerequisites in progress | **Prerequisite Tasks** |
    | Accepted and running, or graduated            | **Tasks**              |
 
-4. Scroll to **Past Applications** for applications that did not lead to a place, and their outcomes.
+4. Scroll to **Past Applications** for applications that did not lead to a place, or whose mentorship ended without graduating, and their outcomes.
 
 ## Status badges
 
@@ -41,7 +41,7 @@ The badge on an application card is one of four:
 | **Active**          | You have a place on the term and it is running                                  |
 | **Graduated**       | You finished the term                                                           |
 
-Applications that did not lead to a place are not shown as cards. They appear under **Past Applications**, lower down the same tab:
+Applications that did not lead to a place, and mentorships that ended without graduating, are not shown as cards. They appear under **Past Applications**, lower down the same tab:
 
 | Outcome                | Meaning                                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
