@@ -89,6 +89,18 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     expect(c['campaignForm'].controls.headlines.invalid).toBe(true);
   });
 
+  // #6541: the headings name the Search ad, the only one that reads the shared copy, and follow a ticked type.
+  it('names the Search ad in the headlines and descriptions headings, and follows a ticked type', () => {
+    const c = seedChannel(fixture, { includeDemandGen: true });
+    const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement).textContent?.trim();
+    expect(heading('implementation-headlines-heading')).toBe('Headlines');
+
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
+    expect(heading('implementation-headlines-heading')).toBe('Search ad headlines');
+    expect(heading('implementation-descriptions-heading')).toBe('Search ad descriptions');
+  });
+
   /**
    * The checkboxes are not the only thing that moves the gate. `showGoogleSection()` reads
    * `selectedPlatforms`, a signal input — dropping Google in the parent makes the copy stop being

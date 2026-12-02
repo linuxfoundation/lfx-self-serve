@@ -2755,7 +2755,9 @@
       @if (searchCopyApplies()) {
         <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-headlines-section">
           <div class="mb-3 flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-gray-900">Headlines</h3>
+            <h3 class="text-sm font-semibold text-gray-900" data-testid="implementation-headlines-heading">
+              {{ googleSharedAdCopyLabel() ? googleSharedAdCopyLabel() + ' ad headlines' : 'Headlines' }}
+            </h3>
             <lfx-button
               label="Add"
               icon="fa-light fa-plus"
@@ -2793,7 +2795,9 @@
         <!-- Google Ads: Descriptions -->
         <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-descriptions-section">
           <div class="mb-3 flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-gray-900">Descriptions</h3>
+            <h3 class="text-sm font-semibold text-gray-900" data-testid="implementation-descriptions-heading">
+              {{ googleSharedAdCopyLabel() ? googleSharedAdCopyLabel() + ' ad descriptions' : 'Descriptions' }}
+            </h3>
             <lfx-button
               label="Add"
               icon="fa-light fa-plus"

@@ -522,6 +522,7 @@ import {
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
   googleSeededFlight,
+  googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
   googleSuggestedNegativeKeywordsText,
   googleUnpickedUserLists,
@@ -3597,6 +3598,15 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
+  /**
+   * The ad the shared Headlines and Descriptions are the copy of, for their headings (#6541): the Search ad while Search
+   * is ticked. Rule in `googleSharedAdCopyLabel`. Reads `campaignFormRevision` because `selectedGoogleChannels` reads
+   * the form, which is not a signal, so a ticked or unticked type re-labels the headings.
+   */
+  protected readonly googleSharedAdCopyLabel = computed(() => {
+    void this.campaignFormRevision();
+    return googleSharedAdCopyLabel(this.selectedGoogleChannels());
+  });
   /** A Google result row's type by its slot variant (`default` is Search), so two Google rows read apart. */
   protected readonly googleVariantLabels: Partial<Record<string, string>> = { default: 'Search', ...GOOGLE_CAMPAIGN_CHANNEL_LABELS };
 
