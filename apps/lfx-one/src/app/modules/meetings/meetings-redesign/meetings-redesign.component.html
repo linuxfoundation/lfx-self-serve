@@ -98,9 +98,9 @@
               #searchTools
               class="flex w-full flex-nowrap items-center gap-[8px] pb-[12px] min-[641px]:w-auto min-[641px]:flex-wrap min-[1025px]:min-w-0 min-[1025px]:flex-nowrap">
               @if (searchExpanded()) {
-                <!-- Fills the line beside Filters at 640px and below, so only the opacity animates there; a variant min-w-0 outranks the library's min(300px, 100%). -->
+                <!-- Fills the line beside Filters at 640px and below, so only the opacity animates there; !min-w-0 overrides the library's min(300px, 100%). -->
                 <lfx-ui-search-input
-                  class="meetings-search max-w-full flex-1 max-[640px]:min-w-0 min-[641px]:w-[280px] min-[641px]:min-w-0 min-[641px]:flex-initial"
+                  class="meetings-search !min-w-0 max-w-full flex-1 min-[641px]:w-[280px] min-[641px]:flex-initial"
                   [class.is-opening]="!searchClosing() && !searchKept()"
                   [class.is-closing]="searchClosing()"
                   [class.is-held]="searchHeld()"
