@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
-import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS } from '@lfx-one/shared/constants';
+import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS, YOUTUBE_MAX_MEETING_TITLE_LENGTH } from '@lfx-one/shared/constants';
 import { CancelOnCommitteeRemoval, CommitteeMemberRole, CommitteeMemberVotingStatus, MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import type {
   Committee,
@@ -3098,5 +3098,139 @@ describe('MeetingComposerFormService — save conflict', () => {
 
       expect(open).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * GH-6472: hydrating a whole-series edit patches `startDate` to the next-occurrence stand-in
+ * (GH-4944's fix) and `recurrenceType` from the meeting's own stored recurrence, in the same
+ * `form.patchValue()` call. `composer-date-schedule.component`'s `startDate`/`recurrenceType`
+ * `valueChanges` subscriptions recompute `recurrence.monthly_week`/`monthly_week_day` from
+ * whichever `startDate` is live when they fire -- so an unguarded patch reaching that component
+ * while mounted would silently recompute the week-of-month from the display stand-in instead of
+ * the true origin, overwriting the correct value `populateRecurrenceGroup()` sets immediately
+ * after. Observed in prod on meeting 97338822784: stored `monthly_week` flipped from 1 (true
+ * origin, 1st Monday) to 2 (the stand-in's week, 2nd Monday). The fix patches the form with
+ * `{ emitEvent: false }` during hydration so no reactive subscriber -- in this component or any
+ * other -- can react to a value it didn't just type in.
+ *
+ * Both tests below defer the mocked `getMeeting()` response behind a `Subject` and call
+ * `emitMeeting()` only after `initialize()` has run and the real post-initialize form (and any
+ * subscriptions under test) are in place. `initialize()` replaces the form signal's FormGroup
+ * instance (`this.form.set(this.createMeetingFormGroup())`), so subscribing to
+ * `service.form().get(...)` before calling `initialize()` watches a FormGroup that gets discarded
+ * and never receives the hydration patch -- which would make the "no emission" assertion pass
+ * unconditionally, regardless of whether the `{ emitEvent: false }` fix is present.
+ */
+describe('MeetingComposerFormService — hydration does not emit valueChanges (GH-6472)', () => {
+  const mountEditing = (meeting: Partial<Meeting>): { service: MeetingComposerFormService; emitMeeting: () => void } => {
+    const meeting$ = new Subject<Meeting>();
+    const getMeeting = vi.fn().mockReturnValue(meeting$);
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    return {
+      service: TestBed.inject(MeetingComposerFormService),
+      emitMeeting: () => {
+        meeting$.next({
+          id: 'meeting-1',
+          organizer: true,
+          timezone: 'America/New_York',
+          duration: 30,
+          ...meeting,
+        } as Meeting);
+        meeting$.complete();
+      },
+    };
+  };
+
+  it('never emits startDate, recurrenceType, or recurrence valueChanges while populating an edit form', () => {
+    const { service, emitMeeting } = mountEditing({
+      title: 'Quarterly briefing',
+      start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
+      next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
+      recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Subscribed on the real, post-initialize FormGroup -- this is what actually proves the guard.
+    const startDateEmissions: unknown[] = [];
+    const recurrenceTypeEmissions: unknown[] = [];
+    const recurrenceEmissions: unknown[] = [];
+    service
+      .form()
+      .get('startDate')!
+      .valueChanges.subscribe((value) => startDateEmissions.push(value));
+    service
+      .form()
+      .get('recurrenceType')!
+      .valueChanges.subscribe((value) => recurrenceTypeEmissions.push(value));
+    service
+      .form()
+      .get('recurrence')!
+      .valueChanges.subscribe((value) => recurrenceEmissions.push(value));
+
+    emitMeeting();
+
+    expect(startDateEmissions).toEqual([]);
+    expect(recurrenceTypeEmissions).toEqual([]);
+    expect(recurrenceEmissions).toEqual([]);
+  });
+
+  it('hydrates monthly_week from the true origin, not the displayed next-occurrence date', () => {
+    const { service, emitMeeting } = mountEditing({
+      title: 'Quarterly briefing',
+      start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
+      next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
+      recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('recurrence')?.get('monthly_week')?.value).toBe(1);
+    expect(service.form().get('recurrence')?.get('monthly_week_day')?.value).toBe(2);
+  });
+
+  it('resyncs the YouTube title-length validator on hydration even though the patch suppresses valueChanges', () => {
+    const overLongTitle = 'A'.repeat(YOUTUBE_MAX_MEETING_TITLE_LENGTH + 1);
+    const { service, emitMeeting } = mountEditing({
+      title: overLongTitle,
+      youtube_upload_enabled: true,
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('title')?.hasError('maxlength')).toBe(true);
+  });
+
+  it('does not apply the YouTube title-length validator when hydrating with the feature off', () => {
+    const overLongTitle = 'A'.repeat(YOUTUBE_MAX_MEETING_TITLE_LENGTH + 1);
+    const { service, emitMeeting } = mountEditing({
+      title: overLongTitle,
+      youtube_upload_enabled: false,
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('title')?.hasError('maxlength')).toBe(false);
   });
 });
