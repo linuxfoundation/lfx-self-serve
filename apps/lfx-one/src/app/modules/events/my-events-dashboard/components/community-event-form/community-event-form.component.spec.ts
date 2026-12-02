@@ -67,4 +67,15 @@ describe('CommunityEventFormComponent', () => {
 
     expect(component.minDate.getTime()).toBeGreaterThan(today.getTime());
   });
+
+  it('rejects a typed start date of today', async () => {
+    const { component } = await render();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    component.form.patchValue({ ...DETAILS, startDate: today, endDate: new Date(2099, 2, 3) });
+
+    expect(component.form.get('startDate')?.hasError('notAfterToday')).toBe(true);
+    expect(component.form.valid).toBe(false);
+  });
 });

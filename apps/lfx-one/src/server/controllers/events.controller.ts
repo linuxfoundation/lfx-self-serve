@@ -15,6 +15,7 @@ import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
+  TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
@@ -594,16 +595,17 @@ export class EventsController {
   }
 }
 
-const COMMUNITY_EVENT_TEXT_FIELDS = ['name', 'country', 'address', 'city', 'state', 'zip'] as const;
-
-/** Mirrors openprofile's community event rules: every field required, real YYYY-MM-DD dates, end not before start. */
+/**
+ * Mirrors openprofile's community event rules: every field required, real YYYY-MM-DD dates, end not before start.
+ * The form requires a start after the local today; here the start may not precede today in UTC, which no time zone's tomorrow does.
+ */
 function validateCommunityEvent(community: TravelFundCommunityEvent | undefined): void {
   const operation = 'submit_travel_fund_application';
   if (!community) {
     throw ServiceValidationError.forField('communityEvent', 'communityEvent is required for the community event', { operation });
   }
 
-  for (const field of COMMUNITY_EVENT_TEXT_FIELDS) {
+  for (const field of TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS) {
     if (typeof community[field] !== 'string' || !community[field].trim()) {
       throw ServiceValidationError.forField(`communityEvent.${field}`, `communityEvent.${field} is required`, { operation });
     }
@@ -613,6 +615,11 @@ function validateCommunityEvent(community: TravelFundCommunityEvent | undefined)
   const end = typeof community.endDate === 'string' ? parseIsoDateAsUtcMidnight(community.endDate) : null;
   if (!start || !end) {
     throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent dates must be valid YYYY-MM-DD dates', { operation });
+  }
+
+  const now = new Date();
+  if (start < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent.startDate must not be in the past', { operation });
   }
 
   if (end < start) {

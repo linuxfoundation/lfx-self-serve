@@ -856,8 +856,8 @@ export class EventsService {
 
   /**
    * Submit a travel fund application.
+   * `travelFundEvent` is the server-resolved event; its Salesforce ID is what the user-service validates.
    */
-  /** `travelFundEvent` is the server-resolved event; its Salesforce ID is what the user-service validates. */
   public async submitTravelFundApplication(
     req: Request,
     payload: TravelFundApplication,

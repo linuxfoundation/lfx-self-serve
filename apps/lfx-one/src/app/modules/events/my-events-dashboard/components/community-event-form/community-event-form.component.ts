@@ -12,6 +12,19 @@ import { TravelFundCommunityEvent } from '@lfx-one/shared/interfaces';
 import { toLocalDateOnlyString } from '@lfx-one/shared/utils';
 import { startWith } from 'rxjs';
 
+/** The event must start after today, as openprofile's gtToday rule; `minDate` alone misses typed dates. */
+function startsAfterToday(control: AbstractControl): ValidationErrors | null {
+  const start = control.value as Date | null;
+  return start && start < tomorrow() ? { notAfterToday: true } : null;
+}
+
+function tomorrow(): Date {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() + 1);
+  return date;
+}
+
 /** End date must not be before the start date; mirrors openprofile's gtStartDate rule. */
 function endNotBeforeStart(group: AbstractControl): ValidationErrors | null {
   const start = group.get('startDate')?.value as Date | null;
@@ -39,15 +52,14 @@ export class CommunityEventFormComponent {
       city: ['', Validators.required],
       state: ['', Validators.required],
       zip: ['', Validators.required],
-      startDate: this.fb.control<Date | null>(null, Validators.required),
+      startDate: this.fb.control<Date | null>(null, [Validators.required, startsAfterToday]),
       endDate: this.fb.control<Date | null>(null, Validators.required),
     },
     { validators: endNotBeforeStart }
   );
 
   public readonly countryOptions = [...COUNTRIES];
-  /** Openprofile only accepts events starting after today. */
-  public readonly minDate = CommunityEventFormComponent.tomorrow();
+  public readonly minDate = tomorrow();
 
   public constructor() {
     this.form.statusChanges.pipe(startWith(this.form.status), takeUntilDestroyed()).subscribe(() => {
@@ -57,13 +69,6 @@ export class CommunityEventFormComponent {
     this.form.valueChanges.pipe(startWith(this.form.getRawValue()), takeUntilDestroyed()).subscribe(() => {
       this.formChange.emit(this.buildFormValue());
     });
-  }
-
-  private static tomorrow(): Date {
-    const date = new Date();
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() + 1);
-    return date;
   }
 
   private buildFormValue(): TravelFundCommunityEvent {

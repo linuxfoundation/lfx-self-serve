@@ -14,7 +14,7 @@
       <lfx-input-text
         [form]="form"
         control="name"
-        id="community-event-name"
+        inputId="community-event-name"
         size="small"
         placeholder="Event name"
         styleClass="w-full"
@@ -24,10 +24,11 @@
       }
     </div>
     <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">Event location - Country <span class="text-red-500">*</span></label>
+      <label id="community-event-country-label" class="text-sm font-medium text-gray-700"> Event location - Country <span class="text-red-500">*</span> </label>
       <lfx-select
         [form]="form"
         control="country"
+        ariaLabelledBy="community-event-country-label"
         [options]="countryOptions"
         placeholder="Select country"
         [filter]="true"
@@ -46,7 +47,7 @@
       <lfx-input-text
         [form]="form"
         control="address"
-        id="community-event-address"
+        inputId="community-event-address"
         size="small"
         placeholder="Street address"
         styleClass="w-full"
@@ -60,7 +61,7 @@
       <lfx-input-text
         [form]="form"
         control="city"
-        id="community-event-city"
+        inputId="community-event-city"
         size="small"
         placeholder="City"
         styleClass="w-full"
@@ -78,7 +79,7 @@
       <lfx-input-text
         [form]="form"
         control="state"
-        id="community-event-state"
+        inputId="community-event-state"
         size="small"
         placeholder="State or province"
         styleClass="w-full"
@@ -92,7 +93,7 @@
       <lfx-input-text
         [form]="form"
         control="zip"
-        id="community-event-zip"
+        inputId="community-event-zip"
         size="small"
         placeholder="Postal code"
         styleClass="w-full"
@@ -106,23 +107,31 @@
   <!-- Row 4: Start Date | End Date -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">Event start date <span class="text-red-500">*</span></label>
+      <label for="community-event-start-date" class="text-sm font-medium text-gray-700">Event start date <span class="text-red-500">*</span></label>
       <lfx-calendar
         [form]="form"
         control="startDate"
+        inputId="community-event-start-date"
         placeholder="MM/DD/YYYY"
         styleClass="w-full"
         data-testid="community-event-start-date"
         [minDate]="minDate" />
       @if (form.get('startDate')?.invalid && form.get('startDate')?.touched) {
-        <span class="text-xs text-red-500" data-testid="community-event-start-date-error">Start date is required</span>
+        <span class="text-xs text-red-500" data-testid="community-event-start-date-error">
+          @if (form.get('startDate')?.hasError('notAfterToday')) {
+            The event must start after today
+          } @else {
+            Start date is required
+          }
+        </span>
       }
     </div>
     <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">Event end date <span class="text-red-500">*</span></label>
+      <label for="community-event-end-date" class="text-sm font-medium text-gray-700">Event end date <span class="text-red-500">*</span></label>
       <lfx-calendar
         [form]="form"
         control="endDate"
+        inputId="community-event-end-date"
         placeholder="MM/DD/YYYY"
         styleClass="w-full"
         data-testid="community-event-end-date"

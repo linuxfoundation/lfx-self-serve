@@ -54,6 +54,9 @@ export class TravelFundApplicationDialogComponent {
   protected readonly isCommunityEvent = computed(() => !!this.selectedEvent()?.isCommunityEvent);
   protected communityEventFormValid = signal(false);
   protected communityEventData = signal<TravelFundCommunityEvent | null>(null);
+  /** Form steps stay mounted once reached, so going back keeps what the applicant entered. */
+  protected readonly aboutMeReached = signal(false);
+  protected readonly expensesReached = signal(false);
   protected expensesData = signal<TravelFundExpenses | null>(null);
   protected submitting = signal(false);
   protected submitted = signal(false);
@@ -92,7 +95,10 @@ export class TravelFundApplicationDialogComponent {
     }
     const currentIndex = TRAVEL_FUND_STEP_ORDER.indexOf(this.step());
     if (currentIndex < TRAVEL_FUND_STEP_ORDER.length - 1) {
-      this.step.set(TRAVEL_FUND_STEP_ORDER[currentIndex + 1]);
+      const next = TRAVEL_FUND_STEP_ORDER[currentIndex + 1];
+      this.step.set(next);
+      if (next === 'about-me') this.aboutMeReached.set(true);
+      if (next === 'expenses') this.expensesReached.set(true);
     }
   }
 

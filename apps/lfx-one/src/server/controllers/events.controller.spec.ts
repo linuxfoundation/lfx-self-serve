@@ -166,8 +166,8 @@ describe('EventsController.submitTravelFundApplication', () => {
     city: 'Example City',
     state: 'Example State',
     zip: '00000',
-    startDate: '2027-03-01',
-    endDate: '2027-03-02',
+    startDate: '2099-03-01',
+    endDate: '2099-03-02',
   };
 
   function buildSubmitReq(body: Record<string, unknown>): Request {
@@ -209,8 +209,9 @@ describe('EventsController.submitTravelFundApplication', () => {
   it.each([
     ['missing details', undefined],
     ['a blank field', { ...communityEvent, city: ' ' }],
-    ['an impossible date', { ...communityEvent, startDate: '2027-02-31' }],
-    ['an end before the start', { ...communityEvent, endDate: '2027-02-28' }],
+    ['an impossible date', { ...communityEvent, startDate: '2099-02-31' }],
+    ['a start in the past', { ...communityEvent, startDate: '2020-01-01', endDate: '2020-01-02' }],
+    ['an end before the start', { ...communityEvent, endDate: '2099-02-28' }],
   ])('rejects a community event application with %s', async (_label, community) => {
     getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
     const next = vi.fn();
