@@ -10,6 +10,13 @@ const { logger } = vi.hoisted(() => ({
 }));
 
 vi.mock('./logger.service', () => ({ logger }));
+// The brief's keyword history read (#6559). Empty by default, so every stream test keeps the prompt it had.
+const { getKeywordHistoryForSeries } = vi.hoisted(() => ({ getKeywordHistoryForSeries: vi.fn(async () => [] as unknown[]) }));
+vi.mock('./project.service', () => ({
+  ProjectService: class {
+    public getKeywordHistoryForSeries = getKeywordHistoryForSeries;
+  },
+}));
 vi.mock('./linkedin-ads.service', () => ({ executeLinkedInCampaignCreation: vi.fn(), resolveGeoTargets: vi.fn() }));
 vi.mock('./meta-ads.service', () => ({ executeMetaCampaignCreation: vi.fn(), updateMetaCampaignStatus: vi.fn() }));
 vi.mock('./reddit-ads.service', () => ({ executeRedditCampaignCreation: vi.fn(), updateRedditCampaignStatus: vi.fn() }));
@@ -3126,6 +3133,50 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(negativesPrompt).toContain('(for example "argocon europe 2026")');
       expect(negativesPrompt).not.toContain('tutorials');
       expect(userPrompts.some((p) => p.startsWith('Generate 5-6 Google Ads callout extensions'))).toBe(true);
+    });
+
+    it('feeds the series keyword history into the keyword prompt of a Google event brief (#6559)', async () => {
+      getKeywordHistoryForSeries.mockResolvedValueOnce([
+        { KEYWORD_TEXT: 'ArgoCon 2026', CLICKS: 120, IMPRESSIONS: 2000, SPEND: 90 },
+        { KEYWORD_TEXT: 'gitops event', CLICKS: 0, IMPRESSIONS: 8000, SPEND: 40 },
+      ]);
+      const service = stub({ ...event, keywords }, {});
+
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'] },
+          new AbortController().signal,
+          'cncf'
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(getKeywordHistoryForSeries).toHaveBeenCalledWith(req, 'cncf', 'ArgoCon');
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.')) ?? '';
+      expect(keywordPrompt).toContain('- "argocon 2026": 120 clicks, 6% CTR');
+      expect(keywordPrompt).toContain('"Performed in earlier ArgoCon campaigns"');
+      expect(keywordPrompt).toContain('- "gitops event"');
+    });
+
+    it('keeps the keyword prompt without history when the read answers nothing (#6559)', async () => {
+      const service = stub({ ...event, keywords }, {});
+
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'] },
+          new AbortController().signal,
+          'cncf'
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.')) ?? '';
+      expect(
+        keywordPrompt.endsWith(
+          'never pair an open source project\'s name with "conference", "summit" or "con" unless this event is about that project.\n- Never write competitor or comparison terms: no "alternative", "vs", "versus", "competitor" or "instead of".'
+        )
+      ).toBe(true);
+      expect(events.some((e) => e.type === 'keywords')).toBe(true);
     });
 
     it('applies the same rule and filter on refine', async () => {

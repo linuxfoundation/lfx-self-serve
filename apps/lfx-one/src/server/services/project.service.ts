@@ -28,6 +28,8 @@ import {
   ROOT_PROJECT_SLUG,
   getYearForRange,
   isHealthMetricsRange,
+  KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_MAX_ROWS,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -173,6 +175,7 @@ import {
 import type {
   AccessCheckRequest,
   ApiRequestOptions,
+  KeywordHistoryRow,
   MoMDirection,
   PaidProjectPerformance,
   ResolvedPeriodRange,
@@ -182,6 +185,8 @@ import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
   isPubliclyDiscoverableProject,
+  keywordHistoryCampaignNamePattern,
+  keywordHistoryStartDate,
   maskEmailForLogs,
   maskIdentifierForLogs,
   normalizeHealthScoreCategoryV2,
@@ -8429,6 +8434,61 @@ export class ProjectService {
         service: 'snowflake',
         originalError: error instanceof Error ? error : new Error(String(error)),
       });
+    }
+  }
+
+  /**
+   * Google Ads keyword traffic from earlier campaigns of one event series (#6559), for the brief's keyword prompt.
+   * A campaign belongs to the series when its name contains the series ("KubeCon" matches "Events | KubeCon +
+   * CloudNativeCon Europe 2027 | …" and the older "KubeCon NA 2024"), over the last
+   * KEYWORD_HISTORY_LOOKBACK_YEARS years, within the brief's foundation.
+   *
+   * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
+   * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
+   * and computes click-through rate. Largest impression count first, so both the proven keywords and the
+   * low performers survive the row cap.
+   *
+   * Best effort: a missed deadline or any other error is logged and answers `[]`, so the brief generates its
+   * keywords without history rather than failing. The deadline is `expectTimeout`, so a slow statement does not
+   * count toward the shared circuit breaker.
+   */
+  public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
+    try {
+      const { filterAnd: foundationFilter, params: foundationParams } = buildFoundationFilter(foundationSlug);
+      const query = `
+      SELECT
+        KEYWORD_TEXT,
+        SUM(CLICKS) AS CLICKS,
+        SUM(IMPRESSIONS) AS IMPRESSIONS,
+        SUM(SPEND) AS SPEND
+      FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
+      WHERE RECORD_TYPE = 'keyword'
+        AND CHANNEL = 'google_ads'
+        AND DATE_DAY >= TO_DATE(?)
+        AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
+        ${foundationFilter}
+      GROUP BY KEYWORD_TEXT
+      ORDER BY IMPRESSIONS DESC
+      LIMIT ${KEYWORD_HISTORY_MAX_ROWS}
+      `;
+      const result = await this.snowflakeService.execute<KeywordHistoryRow>(
+        query,
+        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), ...foundationParams],
+        { timeout: KEYWORD_HISTORY_DEADLINE_MS, expectTimeout: true }
+      );
+      logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {
+        foundation_slug: foundationSlug,
+        series,
+        row_count: result.rows.length,
+      });
+      return result.rows;
+    } catch (error) {
+      logger.warning(req, 'get_keyword_history_for_series', 'Keyword history unavailable, generating keywords without it', {
+        foundation_slug: foundationSlug,
+        series,
+        err: error,
+      });
+      return [];
     }
   }
 

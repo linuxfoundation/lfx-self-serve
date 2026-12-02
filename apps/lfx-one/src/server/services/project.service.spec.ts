@@ -73,8 +73,13 @@ vi.mock('@lfx-one/shared/constants', async () => {
   const permissionConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/project-permissions.constants')>(
     '../../../../../packages/shared/src/constants/project-permissions.constants'
   );
+  // Real keyword history deadline and row cap (#6559): the read passes the first as its timeout and interpolates the second.
+  const keywordHistoryConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/campaign-keyword-history.constants')>(
+    '../../../../../packages/shared/src/constants/campaign-keyword-history.constants'
+  );
   return {
     ...formationRecordConstants,
+    ...keywordHistoryConstants,
     PROJECT_USER_ALREADY_ON_PROJECT_CODE: permissionConstants.PROJECT_USER_ALREADY_ON_PROJECT_CODE,
     DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
     DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
@@ -186,8 +191,14 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const projectStageUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/project-stage.utils')>(
     '../../../../../packages/shared/src/utils/project-stage.utils'
   );
+  // The real keyword history bind helpers (#6559); the utils file imports only a constants file and types.
+  const keywordHistoryUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/campaign-keyword-history.utils')>(
+    '../../../../../packages/shared/src/utils/campaign-keyword-history.utils'
+  );
   return {
     computeIsFoundation: actual.computeIsFoundation,
+    keywordHistoryCampaignNamePattern: keywordHistoryUtils.keywordHistoryCampaignNamePattern,
+    keywordHistoryStartDate: keywordHistoryUtils.keywordHistoryStartDate,
     isPubliclyDiscoverableProject: projectStageUtils.isPubliclyDiscoverableProject,
     summarizeWriterGrants: actual.summarizeWriterGrants,
     maskEmailForLogs: emailUtils.maskEmailForLogs,
@@ -1337,6 +1348,33 @@ describe('ProjectService — paid ads compatibility', () => {
       statusCode: 503,
       originalError: attributionError,
     });
+  });
+
+  it('reads the series keyword history with bound, escaped filters and a deadline outside the breaker (#6559)', async () => {
+    execute.mockResolvedValue({ rows: [{ KEYWORD_TEXT: 'kubecon', CLICKS: 1, IMPRESSIONS: 2, SPEND: 3 }], metadata: [] });
+
+    const rows = await new ProjectService().getKeywordHistoryForSeries({} as never, 'cncf', 'AI_dev');
+
+    expect(rows).toEqual([{ KEYWORD_TEXT: 'kubecon', CLICKS: 1, IMPRESSIONS: 2, SPEND: 3 }]);
+    const [sql, binds, options] = execute.mock.calls[0];
+    expect(sql).toContain("CAMPAIGN_NAME ILIKE ? ESCAPE '!'");
+    expect(sql).toContain("CHANNEL = 'google_ads'");
+    expect(sql).toContain('LIMIT 500');
+    expect((sql as string).match(/\?/g)).toHaveLength(3);
+    expect(binds).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), '%AI!_dev%', 'cncf']);
+    expect(options).toEqual({ timeout: 4000, expectTimeout: true });
+  });
+
+  it('answers no keyword history when the read fails or misses its deadline (#6559)', async () => {
+    execute.mockRejectedValue(new Error('query timed out after 4000ms'));
+
+    await expect(new ProjectService().getKeywordHistoryForSeries({} as never, 'cncf', 'KubeCon')).resolves.toEqual([]);
+    expect(warning).toHaveBeenCalledWith(
+      expect.anything(),
+      'get_keyword_history_for_series',
+      expect.any(String),
+      expect.objectContaining({ series: 'KubeCon' })
+    );
   });
 
   it('retries only the missing last-touch conversion column with the legacy query', async () => {
