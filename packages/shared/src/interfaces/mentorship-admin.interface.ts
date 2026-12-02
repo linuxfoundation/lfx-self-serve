@@ -8,6 +8,7 @@ import type {
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
   MENTORSHIP_ADMIN_MENTOR_UPDATE_STATUSES,
   MENTORSHIP_ATTENDANCE_TYPES,
+  MENTORSHIP_END_MENTORSHIP_STATUSES,
   MENTORSHIP_PROGRAM_DETAIL_TABS,
   MENTORSHIP_PROGRAM_STATUSES,
   MENTORSHIP_TERM_ROW_STATUSES,
@@ -240,15 +241,39 @@ export type MentorshipAdminDecisionStatus = (typeof MENTORSHIP_ADMIN_DECISION_ST
 
 /**
  * Body of `PATCH /api/mentorship/admin/applications/:applicationId/status`. `attendanceType` is optional and sent only
- * with `accepted`; an accept without it undoes a graduation, and upstream keeps the stored one. `pending` re-opens a
- * declined or withdrawn application.
+ * with `accepted`; an accept without it returns a graduated or ended mentorship to accepted, and upstream keeps the
+ * stored one. `pending` re-opens a declined or withdrawn application. `note` is the reason for ending an accepted
+ * mentee's mentorship without graduating them: required for `dropped_out`, `removed` and `admin_withdrawn`, and
+ * upstream requires it for `declined` too when the mentee was accepted. Upstream appends it to the reviewer note.
  */
 export interface MentorshipAdminApplicationStatusUpdate {
   status: MentorshipAdminDecisionStatus;
   attendanceType?: MentorshipAttendanceType;
+  note?: string;
 }
 
-/** A Current Mentees decision, by its success toast: `ungraduated` is an undone graduation, `reopened` a re-open. */
+/** A status that ends an accepted mentee's mentorship without graduating them: the answer of the End without graduating dialog. */
+export type MentorshipEndMentorshipStatus = (typeof MENTORSHIP_END_MENTORSHIP_STATUSES)[number];
+
+/** One answer to "Why did the mentee not graduate?": the reason, the status it sets, and whether the mentee can apply again. */
+export interface MentorshipEndMentorshipReason {
+  status: MentorshipEndMentorshipStatus;
+  reason: string;
+  canApplyAgain: boolean;
+}
+
+/** Data of the End without graduating dialog: the accepted mentee whose mentorship ends. */
+export interface MentorshipEndMentorshipDialogData {
+  personName: string;
+}
+
+/** What the End without graduating dialog closes with: the chosen status and the required note, trimmed. */
+export interface MentorshipEndMentorshipDecision {
+  status: MentorshipEndMentorshipStatus;
+  note: string;
+}
+
+/** A Current Mentees decision, by its success toast: `ungraduated` is an undone graduation, `reopened` a re-open, `restored` a mentorship ended without graduating returned to accepted. */
 export type MentorshipAdminDecisionOutcome = keyof typeof MENTORSHIP_ADMIN_DECISION_DONE_MESSAGES;
 
 /**

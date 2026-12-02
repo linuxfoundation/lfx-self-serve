@@ -547,9 +547,19 @@ export interface MentorshipUpstreamListResponse<T> {
 
 /**
  * `applications.status` as the mentorship service stores it. Never send `rejected` (program-only)
- * or `active` (directory filter only — persisted value is `accepted`).
+ * or `active` (directory filter only — persisted value is `accepted`). `dropped_out`, `removed` and `admin_withdrawn`
+ * end an accepted mentee's mentorship without graduating them; only a Program Admin sets them.
  */
-export type MentorshipUpstreamApplicationStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'graduated' | 'hold';
+export type MentorshipUpstreamApplicationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'withdrawn'
+  | 'graduated'
+  | 'dropped_out'
+  | 'removed'
+  | 'admin_withdrawn'
+  | 'hold';
 
 /** `program_terms.status` as the mentorship service stores it. */
 export type MentorshipUpstreamProgramTermStatus = 'open' | 'closed' | 'deleted';

@@ -25,6 +25,7 @@ import {
   MENTORSHIP_ADMIN_DECLINE_BY_TERM_DONE_TEMPLATE,
   MENTORSHIP_ADMIN_DECLINE_BY_TERM_HEADER,
   MENTORSHIP_ADMIN_DECLINE_CONFIRM_MESSAGE,
+  MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER,
   MENTORSHIP_ADMIN_GRADUATE_CONFIRM_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_LOAD_ERROR_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_PAGE_SIZE,
@@ -32,6 +33,7 @@ import {
   MENTORSHIP_ADMIN_REOPEN_CONFIRM_MESSAGE,
   MENTORSHIP_ADMIN_REOPEN_CONFLICT_MESSAGE,
   MENTORSHIP_ADMIN_TASKS_LOAD_ERROR_MESSAGE,
+  MENTORSHIP_ADMIN_UNDO_END_CONFIRM_TEMPLATE,
   MENTORSHIP_ADMIN_UNDO_GRADUATION_CONFIRM_MESSAGE,
   MENTORSHIP_ADMIN_WITHDRAW_CONFIRM_MESSAGE,
   MENTORSHIP_ALL_OPEN_TERMS_OPTION_LABEL,
@@ -46,6 +48,7 @@ import {
   MENTORSHIP_CURRENT_MENTEE_ACTION_LABELS,
   MENTORSHIP_CURRENT_MENTEE_ACTIONS_BY_STATUS,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTEE_STATUS_LABELS,
   MENTORSHIP_NOTE_DIALOG_HEADER,
 } from '@lfx-one/shared/constants';
 import {
@@ -58,6 +61,7 @@ import {
   MentorshipApplicantTask,
   MentorshipCurrentMenteeAction,
   MentorshipAttendanceType,
+  MentorshipEndMentorshipDecision,
   MentorshipTaskCreateRequest,
   MentorshipProgramApplicant,
   MentorshipRowAction,
@@ -96,6 +100,7 @@ import { MenteeNoteDialogComponent } from '../../../../components/mentee-note-di
 import { MenteesDownloadMenuComponent } from '../../../../components/mentees-download-menu/mentees-download-menu.component';
 import { AcceptApplicationDialogComponent } from '../accept-application-dialog/accept-application-dialog.component';
 import { DeclineByTermDialogComponent } from '../decline-by-term-dialog/decline-by-term-dialog.component';
+import { EndMentorshipDialogComponent } from '../end-mentorship-dialog/end-mentorship-dialog.component';
 import { PersonCellComponent } from '../../../../components/person-cell/person-cell.component';
 import { RowActionsComponent } from '../../../../components/row-actions/row-actions.component';
 
@@ -104,7 +109,8 @@ import { RowActionsComponent } from '../../../../components/row-actions/row-acti
  * time. Search, status and term filters go upstream, and any change of them, or a page change, reads that page
  * again. View Tasks reads an application's tasks on the first click only; the result stays cached until the table
  * next reloads, so collapsing and expanding a row makes no request. Row actions depend on the status. Accept
- * (with an attendance type), Decline, Withdraw, Graduate, Undo graduation, Re-open and Decline by Term write through the BFF;
+ * (with an attendance type), Decline, Withdraw, Graduate, End without graduating (with a reason and a note), Undo
+ * graduation, Undo on an ended mentorship, Re-open and Decline by Term write through the BFF;
  * each reloads the page and tells the parent to refresh the tab counts, and a 409 or 422 answers with its own
  * message. Graduate always confirms, warning from the row's task counts without reading any task. Create task
  * opens the task form and then creates through the BFF like the other writes, reloading even on a failure, which may
@@ -306,6 +312,9 @@ export class CurrentMenteesTabComponent {
       case 'graduate':
         this.onGraduate(mentee, action.label);
         return;
+      case 'end-without-graduating':
+        this.onEndMentorship(mentee);
+        return;
       case 'undo-graduation':
         this.confirmDecision({
           header: action.label,
@@ -314,6 +323,16 @@ export class CurrentMenteesTabComponent {
           danger: false,
           // No attendance type: upstream keeps the one the mentee was accepted with.
           accept: () => this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, { status: 'accepted' }), 'ungraduated'),
+        });
+        return;
+      case 'undo-end':
+        this.confirmDecision({
+          header: action.label,
+          message: MENTORSHIP_ADMIN_UNDO_END_CONFIRM_TEMPLATE.replace('{status}', MENTORSHIP_MENTEE_STATUS_LABELS[mentee.status]),
+          acceptLabel: action.label,
+          danger: false,
+          // As with Undo graduation, no attendance type: upstream keeps the one the mentee was accepted with.
+          accept: () => this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, { status: 'accepted' }), 'restored'),
         });
         return;
       case 'reopen':
@@ -420,6 +439,29 @@ export class CurrentMenteesTabComponent {
       if (!attendanceType) return;
       const body: MentorshipAdminApplicationStatusUpdate = { status: 'accepted', attendanceType };
       this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, body), 'accepted');
+    });
+  }
+
+  /**
+   * Asks why the accepted mentee did not graduate and for a note with the reason; the answer sets the status. Declining
+   * a mentee accepted by mistake is one of the answers, so it toasts as a decline.
+   */
+  private onEndMentorship(mentee: MentorshipProgramApplicant): void {
+    const dialogRef: DynamicDialogRef | null = this.dialogService.open(EndMentorshipDialogComponent, {
+      header: MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER,
+      width: '34rem',
+      style: { maxWidth: '90vw' },
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      data: { personName: mentee.name },
+    });
+    if (!dialogRef) return;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((decision: MentorshipEndMentorshipDecision | undefined) => {
+      if (!decision) return;
+      const body: MentorshipAdminApplicationStatusUpdate = { status: decision.status, note: decision.note };
+      this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, body), decision.status);
     });
   }
 

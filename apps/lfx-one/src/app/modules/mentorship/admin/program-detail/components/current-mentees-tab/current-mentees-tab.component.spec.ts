@@ -15,6 +15,7 @@ import {
   MentorshipTaskUpdate,
   MentorshipAdminTermOption,
   MentorshipApplicantTask,
+  MentorshipEndMentorshipDecision,
   MentorshipTaskCreateRequest,
   MentorshipTaskCreateResponse,
   MentorshipProgramApplicant,
@@ -34,6 +35,7 @@ import { MenteesDownloadMenuComponent } from '../../../../components/mentees-dow
 import { MentorshipMenteesExportService } from '../../../../services/mentorship-mentees-export.service';
 import { MentorshipTaskDialogService } from '../../../../services/mentorship-task-dialog.service';
 import { MentorshipTaskFileService } from '../../../../services/mentorship-task-file.service';
+import { EndMentorshipDialogComponent } from '../end-mentorship-dialog/end-mentorship-dialog.component';
 import { CurrentMenteesTabComponent } from './current-mentees-tab.component';
 
 describe('CurrentMenteesTabComponent', () => {
@@ -275,6 +277,9 @@ describe('CurrentMenteesTabComponent', () => {
       'Declined',
       'Withdrawn',
       'Graduated',
+      'Dropped out',
+      'Removed',
+      'Withdrawn by admin',
     ]);
     expect(component['termOptions']().map((option) => option.label)).toEqual(['All open terms', 'Fall 2026', 'Winter 2027']);
   });
@@ -375,8 +380,24 @@ describe('CurrentMenteesTabComponent', () => {
   it('offers the row actions each status allows', () => {
     expect(labelsFor('app_1')).toEqual(['Contact Mentee', 'Accept', 'Decline', 'Withdraw']);
     expect(labelsFor('app_3')).toEqual(['Contact Mentee', 'Re-open']);
-    expect(labelsFor('app_4')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'Decline', 'Withdraw']);
+    expect(labelsFor('app_4')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'End without graduating']);
     expect(labelsFor('app_5')).toEqual(['Contact Mentee', 'Undo graduation']);
+  });
+
+  it('shows a mentorship ended without graduating by its status, with Undo as its only decision', () => {
+    getProgramMentees.mockReturnValue(
+      of({
+        data: [mentee({ id: 'app_d', status: 'dropped_out' }), mentee({ id: 'app_r', status: 'removed' }), mentee({ id: 'app_w', status: 'admin_withdrawn' })],
+        total: 3,
+      })
+    );
+    fixture.componentInstance['onRetry']();
+    settle();
+
+    expect(fixture.componentInstance['rows']().map((row) => row.statusLabel)).toEqual(['Dropped out', 'Removed', 'Withdrawn by admin']);
+    for (const id of ['app_d', 'app_r', 'app_w']) {
+      expect(labelsFor(id)).toEqual(['Contact Mentee', 'Undo']);
+    }
   });
 
   it('makes Contact Mentee a mailto: link to the mentee, and leaves the other actions handled', () => {
@@ -1105,7 +1126,7 @@ describe('CurrentMenteesTabComponent', () => {
       expect(fixture.componentInstance['expandedTaskMenteeIds']()['app_4']).toBe(true);
       expect(fixture.componentInstance['tasksByApplication']().has('app_4')).toBe(true);
 
-      confirmAction('app_4', 'decline', confirm);
+      confirmAction('app_4', 'graduate', confirm);
       settle();
 
       expect(fixture.componentInstance['expandedTaskMenteeIds']()).toEqual({});
@@ -1180,6 +1201,75 @@ describe('CurrentMenteesTabComponent', () => {
       expect(detailOf(toast)).toBe('Graduation undone');
       expect(emitted).toHaveBeenCalledTimes(1);
       expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
+    });
+
+    it('opens the End without graduating dialog for the mentee and writes nothing when it is dismissed', () => {
+      fixture.componentInstance['onRowAction'](rowFor('app_4')!, actionFor('app_4', 'end-without-graduating'));
+
+      expect(dialogOpen).toHaveBeenCalledWith(EndMentorshipDialogComponent, expect.objectContaining({ data: { personName: 'Alex Rivera' } }));
+      expect(updateApplicationStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['dropped_out', 'Mentee marked Dropped out'],
+      ['removed', 'Mentee marked Removed'],
+      ['admin_withdrawn', 'Mentee marked Withdrawn by admin'],
+      ['declined', 'Application declined'],
+    ] as const)('ends an accepted mentorship as %s with the note the dialog returns, then reloads and tells the parent', (status, done) => {
+      dialogResult = { status, note: 'Stopped responding after week 3.' } satisfies MentorshipEndMentorshipDecision;
+      const toast = toasts();
+      const emitted = vi.fn();
+      fixture.componentRef.setInput('countsRefresh', emitted);
+      const reads = getProgramMentees.mock.calls.length;
+
+      fixture.componentInstance['onRowAction'](rowFor('app_4')!, actionFor('app_4', 'end-without-graduating'));
+      settle();
+
+      expect(updateApplicationStatus).toHaveBeenCalledWith('app_4', { status, note: 'Stopped responding after week 3.' });
+      expect(detailOf(toast)).toBe(done);
+      expect(emitted).toHaveBeenCalledTimes(1);
+      expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
+    });
+
+    describe('on a mentorship ended without graduating', () => {
+      beforeEach(() => {
+        getProgramMentees.mockReturnValue(of({ data: [mentee({ id: 'app_d', status: 'dropped_out' })], total: 1 }));
+        fixture.componentInstance['onRetry']();
+        settle();
+      });
+
+      it('returns the mentee to Accepted only after a confirmation naming the status', () => {
+        const confirm = confirmSpy();
+        const toast = toasts();
+
+        fixture.componentInstance['onRowAction'](rowFor('app_d')!, actionFor('app_d', 'undo-end'));
+        expect(confirm.mock.calls[0][0].message).toBe('Undo "Dropped out"? The mentee goes back to Accepted and no email is sent.');
+        expect(updateApplicationStatus).not.toHaveBeenCalled();
+
+        confirm.mock.calls[0][0].accept?.();
+        settle();
+
+        // No attendance type: upstream keeps the one the mentee was accepted with.
+        expect(updateApplicationStatus).toHaveBeenCalledWith('app_d', { status: 'accepted' });
+        expect(detailOf(toast)).toBe('Mentee back to Accepted');
+      });
+
+      it.each([
+        ['the mentee already holds an accepted mentorship', "This mentee can't go back to Accepted: the mentee is still accepted in another mentorship."],
+        [
+          'some new rule',
+          "This mentee can't go back to Accepted: the program is hidden, the term is closed, or the mentee is already accepted in another mentorship.",
+        ],
+      ])('names the reason upstream gave for refusing the Undo ("%s")', (reason, message) => {
+        updateApplicationStatus.mockReturnValue(throwError(() => refused(reason)));
+        const toast = toasts();
+        const confirm = confirmSpy();
+
+        confirmAction('app_d', 'undo-end', confirm);
+        settle();
+
+        expect(detailOf(toast)).toBe(message);
+      });
     });
 
     it('names the reason upstream gave for refusing an undone graduation, without reloading', () => {

@@ -708,10 +708,36 @@ describe('MentorshipAdminController', () => {
       expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status: 'pending' });
     });
 
+    it.each(['dropped_out', 'removed', 'admin_withdrawn', 'declined'])(
+      'updateApplicationStatus passes %s with its trimmed note, which ends a mentorship without graduating',
+      async (status) => {
+        const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
+        const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status, note: '  Stopped responding.  ' } } as Request;
+
+        await controller.updateApplicationStatus(req, writeRes(), next);
+
+        expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status, note: 'Stopped responding.' });
+        expect(next).not.toHaveBeenCalled();
+      }
+    );
+
+    it('updateApplicationStatus passes a decline with no note, which a pending application needs none for', async () => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
+      const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status: 'declined', note: '  ' } } as Request;
+
+      await controller.updateApplicationStatus(req, writeRes(), next);
+
+      expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status: 'declined' });
+    });
+
     it.each([
       ['an accept with an unknown attendance type', { status: 'accepted', attendanceType: 'weekends' }],
       ['an accept with a null attendance type', { status: 'accepted', attendanceType: null }],
       ['a status the admin cannot set', { status: 'withdrawn' }],
+      ['dropped_out without a note', { status: 'dropped_out' }],
+      ['removed with a blank note', { status: 'removed', note: '   ' }],
+      ['admin_withdrawn with a note that is not a string', { status: 'admin_withdrawn', note: 42 }],
+      ['a note over the reviewer note limit', { status: 'dropped_out', note: 'x'.repeat(2001) }],
       ['no body', undefined],
     ])('updateApplicationStatus rejects %s with a 400 and no upstream call', async (_label, body) => {
       const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus');
