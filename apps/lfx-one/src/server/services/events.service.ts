@@ -10,7 +10,7 @@ import {
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
   MY_EVENT_STATUS,
-  TRAVEL_FUND_EVENT_STATUSES,
+  TRAVEL_FUND_EVENT_ID_SQL,
   TRAVEL_FUND_EVENTS_TABLE,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
@@ -361,8 +361,8 @@ export class EventsService {
   }
 
   /**
-   * Upcoming events that currently accept travel fund applications. Event-level and user-independent:
-   * read from the events table, so an event qualifies before it has any registration.
+   * Events that currently accept travel fund applications. Event-level and user-independent: read from the
+   * Salesforce-anchored travel fund table, so an event qualifies before it has a registration or a platform event.
    */
   public async getTravelFundEvents(req: Request, options: GetTravelFundEventsOptions): Promise<MyEventsResponse> {
     const { eventId, searchQuery, startDateFrom, startDateTo, country, pageSize, offset } = options;
@@ -376,16 +376,19 @@ export class EventsService {
       offset: normalizedOffset,
     });
 
-    const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
+    const eventIdFilter = eventId ? `AND ${this.travelFundEventIdMatchSql()}` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
-    const startDateFromFilter = startDateFrom ? 'AND EVENT_START_DATE >= ?' : '';
-    const startDateToFilter = startDateTo ? 'AND EVENT_START_DATE <= ?' : '';
+    // The undated community event stays under every time filter.
+    const startDateFromFilter = startDateFrom ? 'AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE >= ?)' : '';
+    const startDateToFilter = startDateTo ? 'AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE <= ?)' : '';
     const countryFilter = country ? 'AND EVENT_COUNTRY = ?' : '';
 
-    // One row per event already; columns the events table lacks are NULL to keep the MyEventRow shape.
+    // One row per event already; columns the table lacks are NULL to keep the MyEventRow shape.
     const sql = `
       SELECT
-        EVENT_ID,
+        ${TRAVEL_FUND_EVENT_ID_SQL} AS EVENT_ID,
+        SALESFORCE_EVENT_ID,
+        IS_COMMUNITY_EVENT,
         EVENT_NAME,
         EVENT_START_DATE,
         EVENT_END_DATE,
@@ -397,7 +400,7 @@ export class EventsService {
         NULL AS PROJECT_SLUG,
         NULL AS ACCOUNT_NAME,
         NULL AS ACCOUNT_LOGO_URL,
-        SOURCE AS EVENT_SOURCE,
+        NULL AS EVENT_SOURCE,
         EVENT_URL,
         EVENT_REGISTRATION_URL,
         NULL AS USER_ROLE,
@@ -419,12 +422,12 @@ export class EventsService {
         ${startDateFromFilter}
         ${startDateToFilter}
         ${countryFilter}
-      ORDER BY EVENT_START_DATE ASC, EVENT_ID ASC
+      ORDER BY IS_COMMUNITY_EVENT ASC, EVENT_START_DATE ASC, EVENT_ID ASC
       LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
     `;
 
     const binds: string[] = [
-      ...(eventId ? [eventId] : []),
+      ...(eventId ? [eventId, eventId] : []),
       ...(searchQuery ? [`%${searchQuery}%`] : []),
       ...(startDateFrom ? [startDateFrom] : []),
       ...(startDateTo ? [startDateTo] : []),
@@ -694,7 +697,7 @@ export class EventsService {
       ? `
       SELECT 1 AS ELIGIBLE
       FROM ${TRAVEL_FUND_EVENTS_TABLE}
-      WHERE EVENT_ID = ?
+      WHERE ${this.travelFundEventIdMatchSql()}
         AND ${this.travelFundOpenEventSql()}
       LIMIT 1
     `
@@ -708,7 +711,7 @@ export class EventsService {
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, isTravelFund ? [eventId] : [...registrantFilter.binds, eventId]);
+    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, isTravelFund ? [eventId, eventId] : [...registrantFilter.binds, eventId]);
     const eligible = result.rows.length > 0;
 
     logger.debug(req, 'check_event_request_eligibility', 'Checked event request eligibility', { event_id: eventId, request_type: requestType, eligible });
@@ -1160,15 +1163,16 @@ export class EventsService {
   }
 
   /**
-   * Event-level rule shared by the picker, its country filter and the submit check; valid only against TRAVEL_FUND_EVENTS_TABLE.
-   * Uses the table's EVENT_IS_PAST as-is: the backfill correction in isPastEventSql() is not needed, backfill events never offer funding.
+   * Open-event guard shared by the picker, its country filter and the submit check; valid only against TRAVEL_FUND_EVENTS_TABLE.
+   * The table already applies the status and deadline rule but refreshes hourly, so a deadline passed since then is rechecked here.
    */
   private travelFundOpenEventSql(): string {
-    const statuses = TRAVEL_FUND_EVENT_STATUSES.map((status) => `'${status}'`).join(', ');
-    return `IS_TRAVEL_FUND_ACCEPTED = TRUE
-        AND EVENT_STATUS IN (${statuses})
-        AND EVENT_IS_PAST = FALSE
-        AND (TRAVEL_FUND_END_TS IS NULL OR TRAVEL_FUND_END_TS >= CURRENT_TIMESTAMP())`;
+    return '(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())';
+  }
+
+  /** Matches a travel fund event by platform or Salesforce event ID, so deep links work with either. Bind the ID twice. */
+  private travelFundEventIdMatchSql(): string {
+    return '(PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)';
   }
 
   /** Status filter for the past events query (unqualified column names, no IS NULL support). */
@@ -1298,13 +1302,14 @@ export class EventsService {
       url: normalizeToUrl(row.EVENT_URL ?? '') ?? '',
       registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? ''),
       foundation: row.PROJECT_NAME,
-      startDate: new Date(row.EVENT_START_DATE).toISOString(),
-      date: this.formatDateRange(row.EVENT_START_DATE, row.EVENT_END_DATE),
+      startDate: row.EVENT_START_DATE ? new Date(row.EVENT_START_DATE).toISOString() : null,
+      date: row.EVENT_START_DATE ? this.formatDateRange(row.EVENT_START_DATE, row.EVENT_END_DATE) : '',
       location: this.formatLocation(row.EVENT_LOCATION, row.EVENT_CITY, row.EVENT_COUNTRY),
       role: row.USER_ROLE ?? '',
       status,
       isRegistered: row.IS_REGISTERED,
       travelFundEnd: row.TRAVEL_FUND_END_TS ? new Date(row.TRAVEL_FUND_END_TS).toISOString() : null,
+      ...(row.SALESFORCE_EVENT_ID ? { salesforceEventId: row.SALESFORCE_EVENT_ID } : {}),
     };
   }
 

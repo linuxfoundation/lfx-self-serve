@@ -36,9 +36,9 @@ export interface MyEvent {
   registrationUrl: string | null;
   /** Foundation short name (e.g. "CNCF", "OpenSSF") */
   foundation: string;
-  /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z") — used for date-range filtering */
-  startDate: string;
-  /** Human-readable date string (e.g. "Nov 10–13, 2026") */
+  /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z"); null for the undated travel fund community event */
+  startDate: string | null;
+  /** Human-readable date string (e.g. "Nov 10–13, 2026"); empty when the event has no dates */
   date: string;
   /** Human-readable location string (e.g. "Salt Lake City, UT") */
   location: string;
@@ -50,6 +50,8 @@ export interface MyEvent {
   isRegistered: boolean;
   /** ISO 8601 absolute timestamp (with offset) for the cutoff after which travel fund applications are no longer accepted; null when not set */
   travelFundEnd: string | null;
+  /** Salesforce event ID, set on travel fund picker events only; lets a deep link match by either ID */
+  salesforceEventId?: string;
 }
 
 /**
@@ -58,17 +60,22 @@ export interface MyEvent {
  */
 export interface MyEventRow {
   EVENT_ID: string;
+  /** Travel fund picker read only */
+  SALESFORCE_EVENT_ID?: string | null;
+  /** Travel fund picker read only: the undated, always-open community event */
+  IS_COMMUNITY_EVENT?: boolean;
   EVENT_NAME: string;
-  EVENT_START_DATE: Date | string;
+  /** Null only for the travel fund community event */
+  EVENT_START_DATE: Date | string | null;
   EVENT_END_DATE: Date | string | null;
   EVENT_LOCATION: string | null;
   EVENT_CITY: string | null;
   EVENT_COUNTRY: string | null;
   PROJECT_ID: string;
   PROJECT_NAME: string;
-  /** Null on the travel fund picker read; the events table does not carry it */
+  /** Null on the travel fund picker read; the travel fund table does not carry it */
   PROJECT_SLUG: string | null;
-  /** Null on the travel fund picker read; the events table does not carry it */
+  /** Null on the travel fund picker read; the travel fund table does not carry it */
   ACCOUNT_NAME: string | null;
   ACCOUNT_LOGO_URL: string | null;
   /** Null when the user has not registered for this event */

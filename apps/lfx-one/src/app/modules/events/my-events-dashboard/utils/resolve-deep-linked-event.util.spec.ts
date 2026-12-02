@@ -44,6 +44,16 @@ describe('resolveDeepLinkedEvent$', () => {
     expect(result).toBeNull();
   });
 
+  it('matches a travel fund event by its Salesforce id and returns it with its platform id', async () => {
+    const target = { ...buildEvent('platform-2'), salesforceEventId: 'sf-2' };
+    const response = buildResponse([{ ...buildEvent('platform-1'), salesforceEventId: 'sf-1' }, target]);
+
+    const result = await firstValueFrom(resolveDeepLinkedEvent$(of(response), 'sf-2', 'travel fund request'));
+
+    expect(result).toEqual(target);
+    expect(result).toMatchObject({ id: 'platform-2' });
+  });
+
   it('normalizes a failed fetch into the error sentinel', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 

@@ -18,7 +18,7 @@ const snowflakeMocks = vi.hoisted(() => ({
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('@lfx-one/shared/constants', async () => {
   // Use the real travel fund and request tables so the SQL assertions can't drift from the source of truth.
-  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE, TRAVEL_FUND_EVENT_STATUSES } = await vi.importActual<
+  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENT_ID_SQL, TRAVEL_FUND_EVENTS_TABLE } = await vi.importActual<
     typeof import('../../../../../packages/shared/src/constants/events.constants')
   >('../../../../../packages/shared/src/constants/events.constants');
 
@@ -29,8 +29,8 @@ vi.mock('@lfx-one/shared/constants', async () => {
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
+    TRAVEL_FUND_EVENT_ID_SQL,
     TRAVEL_FUND_EVENTS_TABLE,
-    TRAVEL_FUND_EVENT_STATUSES,
     VALID_EVENT_SORT_FIELDS: new Set(['EVENT_NAME', 'PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_CITY']),
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
     WHOLE_NUMBER_PATTERN: /^\d+$/,
@@ -437,27 +437,54 @@ describe('EventsService.getTravelFundEvents', () => {
     return snowflakeMocks.execute.mock.calls[0] as [string, unknown[]];
   }
 
-  it('is independent of the signed-in user and requires an open travel fund event', async () => {
+  it('is independent of the signed-in user and rechecks the deadline the hourly table may have missed', async () => {
     const [sql, binds] = await callFor();
 
     expect(sql).not.toContain('USER_EMAIL');
-    expect(sql).toContain('IS_TRAVEL_FUND_ACCEPTED = TRUE');
-    expect(sql).toContain('EVENT_IS_PAST = FALSE');
-    expect(sql).toContain('TRAVEL_FUND_END_TS IS NULL OR TRAVEL_FUND_END_TS >= CURRENT_TIMESTAMP()');
+    expect(sql).toContain('(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())');
     expect(binds).not.toContain(USER_EMAIL);
   });
 
-  it('reads the events table so an event with no registrations still qualifies', async () => {
+  it('reads the travel fund table, which already applies the status rule', async () => {
     const [sql] = await callFor();
 
-    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.EVENTS');
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
     expect(sql).not.toContain('EVENT_REGISTRATIONS');
+    expect(sql).not.toContain('EVENT_STATUS IN');
+    expect(sql).not.toContain('IS_TRAVEL_FUND_ACCEPTED');
   });
 
-  it('lists Active and Pending events only, which excludes Cancelled and Completed', async () => {
+  it('returns the platform event ID when matched, else the Salesforce event ID', async () => {
     const [sql] = await callFor();
 
-    expect(sql).toContain("EVENT_STATUS IN ('Active', 'Pending')");
+    expect(sql).toContain('COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS EVENT_ID');
+    expect(sql).toContain('NULL AS EVENT_SOURCE');
+  });
+
+  it('lists the community event after all dated events', async () => {
+    const [sql] = await callFor();
+
+    expect(sql).toContain('ORDER BY IS_COMMUNITY_EVENT ASC, EVENT_START_DATE ASC, EVENT_ID ASC');
+  });
+
+  it('keeps the community event under the time filter', async () => {
+    const [sql, binds] = await callFor({ startDateFrom: '2026-12-01T00:00:00.000Z', startDateTo: '2026-12-31T00:00:00.000Z' });
+
+    expect(sql).toContain('AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE >= ?)');
+    expect(sql).toContain('AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE <= ?)');
+    expect(binds).toEqual(['2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z']);
+  });
+
+  it('maps the undated community event with no date', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        buildRow({ EVENT_ID: 'sf-community', SALESFORCE_EVENT_ID: 'sf-community', IS_COMMUNITY_EVENT: true, EVENT_START_DATE: null, EVENT_END_DATE: null }),
+      ],
+    });
+
+    const result = await service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0]).toMatchObject({ id: 'sf-community', salesforceEventId: 'sf-community', startDate: null, date: '' });
   });
 
   it('maps rows to events with the travel fund deadline and no registration', async () => {
@@ -478,11 +505,11 @@ describe('EventsService.getTravelFundEvents', () => {
     await expect(service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never)).rejects.toThrow('snowflake down');
   });
 
-  it('filters by event id for the deep link', async () => {
+  it('filters the deep link by platform or Salesforce event ID', async () => {
     const [sql, binds] = await callFor({ eventId: 'evt-1' });
 
-    expect(sql).toContain('EVENT_ID = ?');
-    expect(binds).toContain('evt-1');
+    expect(sql).toContain('AND (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(binds).toEqual(['evt-1', 'evt-1']);
   });
 });
 
@@ -527,9 +554,9 @@ describe('EventsService filter options use the same past-event predicate', () =>
   it('lists travel fund countries from the same events and rule as the picker', async () => {
     await service.getUpcomingCountries({} as never, 'travel-fund');
 
-    expect(lastSql()).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.EVENTS');
+    expect(lastSql()).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
     expect(lastSql()).not.toContain('EVENT_REGISTRATIONS');
-    expect(lastSql()).toContain("EVENT_STATUS IN ('Active', 'Pending')");
+    expect(lastSql()).toContain('(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())');
     expect(lastSql()).toContain("AND NULLIF(TRIM(EVENT_COUNTRY), '') IS NOT NULL");
   });
 });
@@ -671,13 +698,11 @@ describe('EventsService.isEligibleForEventRequest', () => {
 
     const [sql, binds] = lastCall();
     expect(sql).not.toContain('USER_EMAIL');
-    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.EVENTS');
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
     expect(sql).not.toContain('EVENT_REGISTRATIONS');
-    expect(sql).toContain('IS_TRAVEL_FUND_ACCEPTED = TRUE');
-    expect(sql).toContain("EVENT_STATUS IN ('Active', 'Pending')");
-    expect(sql).toContain('EVENT_IS_PAST = FALSE');
-    expect(sql).toContain('TRAVEL_FUND_END_TS IS NULL OR TRAVEL_FUND_END_TS >= CURRENT_TIMESTAMP()');
-    expect(binds).toEqual(['evt-1']);
+    expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(sql).toContain('(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CURRENT_TIMESTAMP())');
+    expect(binds).toEqual(['evt-1', 'evt-1']);
   });
 
   it('returns false when no registration matches', async () => {
