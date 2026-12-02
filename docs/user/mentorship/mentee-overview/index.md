@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, overview, applications, status, history]
 last_generated: 2026-10-26
-last_updated: 2026-10-30
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -43,13 +43,16 @@ The badge on an application card is one of four:
 
 Applications that did not lead to a place are not shown as cards. They appear under **Past Applications**, lower down the same tab:
 
-| Outcome          | Meaning                                       |
-| ---------------- | --------------------------------------------- |
-| **Not selected** | The program did not take you on for this term |
-| **Withdrawn**    | You pulled the application                    |
-| **On Hold**      | The program has parked the application        |
+| Outcome                | Meaning                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Not selected**       | The program did not take you on for this term                                                                 |
+| **Withdrawn**          | You pulled the application                                                                                    |
+| **On Hold**            | The program has parked the application                                                                        |
+| **Dropped out**        | You left the mentorship or stopped responding, so the program ended it; you can't apply to another mentorship |
+| **Removed**            | The program asked you to stop due to poor performance; you can't apply to another mentorship                  |
+| **Withdrawn by admin** | The program ended your mentorship for a reason outside your control; you can apply again in another term      |
 
-**Application History** on [Mentee Profile](../mentee-profile/) is a separate, fuller list, and labels the same applications differently: **In Review**, **Accepted**, **Not Selected**, **Withdrawn**, **Graduated** and **On Hold**.
+**Application History** on [Mentee Profile](../mentee-profile/) is a separate, fuller list, and labels the same applications differently: **In Review**, **Accepted**, **Not Selected**, **Withdrawn**, **Graduated**, **Dropped out**, **Removed**, **Withdrawn by admin** and **On Hold**.
 
 If you have not applied to anything yet, the tab says so and points you at **Find a Program**.
 
