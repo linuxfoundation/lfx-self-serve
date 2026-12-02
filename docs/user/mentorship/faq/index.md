@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-11-24
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -57,7 +57,7 @@ Invitation links can only be used once, and only by the account the email was se
 
 ### Can I decide on an application?
 
-No, mentors cannot accept or decline applications. Mentors review applicants, set and review tasks, and leave reviewer notes. Accepting, declining, withdrawing and graduating are Program Admin actions.
+No, mentors cannot accept or decline applications. Mentors review applicants, set and review tasks, and leave reviewer notes. Accepting, declining, withdrawing, graduating and ending a mentorship without graduating are Program Admin actions.
 
 ### How do I contact my mentees?
 
@@ -84,6 +84,10 @@ It declines every **pending** application in the term you pick. Accepted mentees
 ### What happens if I graduate a mentee with unfinished tasks?
 
 You can graduate a mentee who still has unfinished tasks. The confirmation tells you how many are not Submitted or Completed before you go ahead.
+
+### What if an accepted mentee won't finish the term?
+
+Pick **End without graduating** on their row, say why, and add a note. The reason sets their status: **Dropped out**, **Removed**, **Withdrawn by admin**, or **Declined** for a mentee accepted by mistake. See [Ending a mentorship without graduating](../review-applications/#ending-a-mentorship-without-graduating).
 
 ### Why did my decision fail and the list refresh?
 
