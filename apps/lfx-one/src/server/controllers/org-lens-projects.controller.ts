@@ -1,14 +1,18 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ORG_LENS_EMPLOYEE_VIEW } from '@lfx-one/shared/constants';
+import { ORG_LENS_EMPLOYEE_VIEW, ORG_PROJECTS_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
+import type { OrgLensProjectsFamilyScope } from '@lfx-one/shared/interfaces';
+import { isOrgRollUpSegment } from '@lfx-one/shared/utils/org-lens-url.utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { parseOrgScope, parseOrgTeamMembers } from '../helpers/org-commit-filters.helper';
 import { getOrgLensViewMode } from '../helpers/org-lens-read-access.helper';
+import { resolveOrgLensRollUp } from '../helpers/org-lens-roll-up.helper';
 import { redactProjectsForEmployeeView, redactWorkspacesForEmployeeView } from '../helpers/org-lens-projects-employee-view.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
+import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { OrgLensProjectsService } from '../services/org-lens-projects.service';
@@ -21,6 +25,10 @@ export class OrgLensProjectsController {
 
   public async getProjects(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
+    if (typeof orgUid === 'string' && isOrgRollUpSegment(orgUid)) {
+      await this.getFamilyProjects(req, res, next, orgUid);
+      return;
+    }
     const startTime = logger.startOperation(req, 'get_org_lens_projects', { org_uid: orgUid });
 
     try {
@@ -208,6 +216,52 @@ export class OrgLensProjectsController {
     } catch (error: unknown) {
       next(error);
     }
+  }
+
+  /**
+   * A family roll-up's projects: each company's own top projects, never a saved workspace, so `slugs` is refused rather
+   * than ignored. The all employee view never reaches here, since the roll-up gate serves no company read that way.
+   */
+  private async getFamilyProjects(req: Request, res: Response, next: NextFunction, rollUpKey: string): Promise<void> {
+    const operation = 'get_org_lens_projects';
+    try {
+      if (req.query['slugs'] !== undefined) {
+        throw ServiceValidationError.forField('slugs', "A roll-up lists each company's own projects; slugs need a single company", { operation });
+      }
+      const scope = await this.familyScope(req, rollUpKey, operation);
+      const orgScope = parseOrgScope(req, operation);
+      const teamMembers = parseOrgTeamMembers(req, operation);
+      const startTime = logger.startOperation(req, operation, {
+        org_uid: rollUpKey,
+        member_count: scope.members.length,
+        org_scope: orgScope,
+        team_members: teamMembers,
+      });
+
+      const response = await this.service.getFamilyProjects(req, scope, getStringQueryParam(req, 'orgName') ?? '', orgScope, teamMembers);
+
+      logger.success(req, operation, startTime, {
+        org_uid: rollUpKey,
+        org_scope: orgScope,
+        team_members: teamMembers,
+        project_count: response.projects.length,
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(response);
+    } catch (error: unknown) {
+      next(error);
+    }
+  }
+
+  /** A repeated or empty Company filter is a 400, never a silent widening to the whole family. */
+  private async familyScope(req: Request, rollUpKey: string, operation: string): Promise<OrgLensProjectsFamilyScope> {
+    const rollUp = await resolveOrgLensRollUp(req, rollUpKey, operation);
+    const company = getStrictStringQueryParam(req, ORG_PROJECTS_COMPANY_QUERY_PARAM, operation);
+    if (company !== undefined && !rollUp.members.some((member) => member.accountId === company)) {
+      throw ServiceValidationError.forField(ORG_PROJECTS_COMPANY_QUERY_PARAM, "company must be one of this roll-up's companies", { operation });
+    }
+    return this.service.familyScope(rollUp, company);
   }
 
   private parseSlugList(value: string | undefined): string[] | null {
