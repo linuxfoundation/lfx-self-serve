@@ -10,6 +10,10 @@ import {
   googleCampaignAudienceSegmentsRefusal,
   googleUnpickedUserLists,
   googleUserListLabel,
+  googleUserListsOfType,
+  googleUserListTypeFilterInEffect,
+  googleUserListTypeFilterOptions,
+  googleUserListTypeGroup,
 } from './campaign-google-user-lists.utils';
 
 const list = (overrides: Partial<GoogleAdsUserListOption> = {}): GoogleAdsUserListOption => ({
@@ -53,6 +57,71 @@ describe('googleUnpickedUserLists', () => {
 
   it('offers every list when nothing is picked', () => {
     expect(googleUnpickedUserLists([list()], [])).toHaveLength(1);
+  });
+});
+
+/** The audience segment picker's type filter (#6558): a view choice that narrows the rows offered, never the request. */
+describe('googleUserListTypeGroup', () => {
+  it.each([
+    ['CRM_BASED', 'crm'],
+    ['RULE_BASED', 'rule'],
+    ['BASIC', 'rule'],
+    ['LOGICAL', 'combined'],
+    ['SIMILAR', 'other'],
+    ['EXTERNAL_REMARKETING', 'other'],
+    ['LOOKALIKE', 'other'],
+    ['UNKNOWN', 'other'],
+    ['', 'other'],
+  ])('puts %s in %s', (type, group) => {
+    expect(googleUserListTypeGroup(type)).toBe(group);
+  });
+});
+
+describe('googleUserListTypeFilterOptions', () => {
+  it.each([
+    ['no lists', [], []],
+    ['lists of one group', ['CRM_BASED', 'CRM_BASED'], []],
+    ['two types of one group', ['RULE_BASED', 'BASIC'], []],
+    ['two groups, in group order', ['RULE_BASED', 'CRM_BASED'], ['all', 'crm', 'rule']],
+    ['every group', ['UNKNOWN', 'LOGICAL', 'RULE_BASED', 'CRM_BASED'], ['all', 'crm', 'rule', 'combined', 'other']],
+  ])('offers %s', (_label, types, values) => {
+    const options = googleUserListTypeFilterOptions(types.map((type, i) => list({ id: String(i), type })));
+    expect(options.map((option) => option.value)).toEqual(values);
+  });
+
+  it('labels each row in words', () => {
+    expect(googleUserListTypeFilterOptions([list(), list({ type: 'RULE_BASED' })]).map((option) => option.label)).toEqual([
+      'All types',
+      'Customer lists (CRM, HubSpot)',
+      'Website and app visitors',
+    ]);
+  });
+});
+
+describe('googleUserListTypeFilterInEffect', () => {
+  const options = googleUserListTypeFilterOptions([list(), list({ type: 'RULE_BASED' })]);
+
+  it.each([
+    ['an offered group', 'crm', options, 'crm'],
+    ['all', 'all', options, 'all'],
+    ['a group the lists no longer hold', 'combined', options, 'all'],
+    ['any group once the filter is hidden', 'crm', [], 'all'],
+  ] as const)('keeps %s, or falls back to all', (_label, chosen, offered, expected) => {
+    expect(googleUserListTypeFilterInEffect(chosen, offered)).toBe(expected);
+  });
+});
+
+describe('googleUserListsOfType', () => {
+  const lists = [list({ id: 'a' }), list({ id: 'b', type: 'RULE_BASED' }), list({ id: 'c', type: 'SIMILAR' }), list({ id: 'd' })];
+
+  it.each([
+    ['all', ['a', 'b', 'c', 'd']],
+    ['crm', ['a', 'd']],
+    ['rule', ['b']],
+    ['other', ['c']],
+    ['combined', []],
+  ] as const)('keeps the %s lists in list order', (filter, ids) => {
+    expect(googleUserListsOfType(lists, filter).map((l) => l.id)).toEqual(ids);
   });
 });
 

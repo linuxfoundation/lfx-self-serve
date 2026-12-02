@@ -11,7 +11,9 @@ import {
   googleDemographicValuesAsOffered,
   googleDisplayDemographicsCarried,
   googleDisplayDemographicsRefusal,
+  googleMoreDemographicsSet,
   googleObservedDemographicsRefusal,
+  googleOptionalSectionOpen,
   googleUnknownDemographicExclusionWarning,
 } from './campaign-google-demographics.utils';
 
@@ -79,6 +81,29 @@ describe('googleAdGroupDemographicExclusionsRefusal', () => {
 
   it('refuses an unknown parental status on the vocabulary', () => {
     expect(googleAdGroupDemographicExclusionsRefusal(undefined, ['PARENTS'], 'display')?.message).toContain('PARENT, NOT_A_PARENT, UNDETERMINED');
+  });
+});
+
+describe('googleOptionalSectionOpen', () => {
+  it('opens when a value appears, and otherwise keeps the open state it had', () => {
+    expect(googleOptionalSectionOpen(false, false)).toBe(false);
+    expect(googleOptionalSectionOpen(true, false)).toBe(true);
+    expect(googleOptionalSectionOpen(false, true)).toBe(true);
+  });
+});
+
+describe('googleMoreDemographicsSet', () => {
+  const none = { observed: [], incomes: [], parental: [], display: {} };
+
+  it('is false with nothing chosen', () => {
+    expect(googleMoreDemographicsSet(none)).toBe(false);
+  });
+
+  it('is true for any one choice, Display targeting included', () => {
+    expect(googleMoreDemographicsSet({ ...none, observed: ['AGE_RANGE'] })).toBe(true);
+    expect(googleMoreDemographicsSet({ ...none, incomes: ['INCOME_RANGE_0_50'] })).toBe(true);
+    expect(googleMoreDemographicsSet({ ...none, parental: ['PARENT'] })).toBe(true);
+    expect(googleMoreDemographicsSet({ ...none, display: { ageRanges: ['18-24'] } })).toBe(true);
   });
 });
 

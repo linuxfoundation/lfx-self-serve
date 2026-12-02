@@ -101,7 +101,6 @@ import {
   GOOGLE_ADS_DECIMAL_NUMBER_PATTERN,
   GOOGLE_ADS_DEVICE_LABELS,
   GOOGLE_ADS_GEO_SEARCH_BOUNDS,
-  GOOGLE_ADS_GEO_SEARCH_DEBOUNCE_MS,
   GOOGLE_ADS_GEO_SEARCH_PICKER_LIMIT,
   GOOGLE_ADS_GEO_TARGET_ID_PATTERN,
   GOOGLE_ADS_GEO_TARGET_MAP,
@@ -198,7 +197,9 @@ import {
   GOOGLE_USER_LIST_PICKER_EMPTY,
   GOOGLE_USER_LIST_PICKER_LOADING,
   GOOGLE_USER_LIST_PICKER_REASONS,
+  GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE,
   GOOGLE_USER_LIST_PICKER_TRUNCATED,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
   GOOGLE_AUDIENCE_PICKER_EMPTY,
   GOOGLE_AUDIENCE_PICKER_LOADING,
   GOOGLE_AUDIENCE_PICKER_REASONS,
@@ -250,6 +251,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { FileSelectEvent } from 'primeng/fileupload';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
 import { ProjectContextService } from '@services/project-context.service';
+import { createGoogleGeoSearchState } from '@shared/utils/google-geo-search.util';
 import { extractFieldOrEnvelopeMessage, isBffValidationError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import {
   catchError,
@@ -391,6 +393,8 @@ import type {
   GoogleTypedImageProbe,
   GoogleUserListPickerOption,
   GoogleUserListPickerState,
+  GoogleUserListTypeFilter,
+  GoogleUserListTypeFilterOption,
   GoogleAudiencePickerState,
   LinkedInAccount,
   LinkedInCreateAccountOption,
@@ -509,6 +513,7 @@ import {
   googleExcludedGendersRefusal,
   googleExcludedGeoListRefusal,
   googleExcludedPlacementsRefusal,
+  googleGeoLabelsFor,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
   googlePerformanceMaxSearchThemesRefusal,
@@ -527,6 +532,9 @@ import {
   googleSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
+  googleUserListsOfType,
+  googleUserListTypeFilterInEffect,
+  googleUserListTypeFilterOptions,
   googleUpperCodeList,
   googleUserListLabel,
   isHttpUrl,
@@ -2975,6 +2983,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleExcludedAgeRanges = signal<GoogleAdsAgeRange[]>([]);
   protected readonly googleExcludedGenders = signal<GoogleAdsGender[]>([]);
   protected readonly googleExcludedGeoTargets = signal<string[]>([]);
+  /** Google's name for each excluded place picked from the location search, by id (#6554). Display only. */
+  protected readonly googleExcludedGeoLabels = signal<Record<string, string>>({});
   /**
    * The ad-group demographics, edited in `lfx-campaign-google-demographics-panel`: income and
    * parental-status exclusions, Search's observed dimensions and Display's positive targeting.
@@ -3045,6 +3055,12 @@ export class ImplementationTabComponent implements OnInit {
    * `addGoogleAudienceSegment`, where upstream's judgement of each entry is mirrored.
    */
   protected readonly googleAudienceSegments = signal<string[]>([]);
+  /**
+   * The audience segment picker's type filter as chosen (#6558). A view choice only: it is not drafted or
+   * sent, and it narrows the rows offered, never `googleAudienceSegments`. `googleUserListTypeInEffect` is
+   * the value that applies.
+   */
+  protected readonly googleUserListTypeFilter = signal<GoogleUserListTypeFilter>(GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
   protected readonly googleMaxAudienceSegments = GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS;
   /**
    * The segment box's live text, so the shape warning describes what is in the box rather than
@@ -5508,6 +5524,26 @@ export class ImplementationTabComponent implements OnInit {
     googleUnpickedUserLists(this.googleUserListPicker().lists, this.googleAudienceSegments())
   );
   /**
+   * The type filter's rows for the lists still to pick (#6558); empty, and the filter hidden, while they
+   * hold one kind. Built from the unpicked lists, not every loaded one, so a type whose lists are all
+   * picked is not offered only to narrow the picker to nothing.
+   */
+  protected readonly googleUserListTypeOptions: Signal<GoogleUserListTypeFilterOption[]> = computed(() =>
+    googleUserListTypeFilterOptions(this.googleUserListPickerOptions())
+  );
+  /** The type filter value that applies: the chosen one while still offered, else all, so a stale choice never empties the picker. */
+  protected readonly googleUserListTypeInEffect: Signal<GoogleUserListTypeFilter> = computed(() =>
+    googleUserListTypeFilterInEffect(this.googleUserListTypeFilter(), this.googleUserListTypeOptions())
+  );
+  /** The unpicked lists of the filter's type: the rows the combobox shows. */
+  protected readonly googleUserListOptionsOfType: Signal<GoogleUserListPickerOption[]> = computed(() =>
+    googleUserListsOfType(this.googleUserListPickerOptions(), this.googleUserListTypeInEffect())
+  );
+  /** What the combobox says when its search matches nothing: naming the type while the filter narrows it. */
+  protected readonly googleUserListPickerEmptyText: Signal<string> = computed(() =>
+    this.googleUserListTypeInEffect() === GOOGLE_USER_LIST_TYPE_FILTER_ALL.value ? 'No user list matches' : GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE
+  );
+  /**
    * Every listed or added audience segment's name by resource name (#5493), so a chip shows the list's name
    * rather than its resource name, after a restore too. A segment with no known name shows its resource name.
    */
@@ -7614,6 +7650,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onGoogleExcludedGeoLabelsChange(labels: Record<string, string>): void {
+    this.googleExcludedGeoLabels.set(labels);
+    this.emitDraft();
+  }
+
   protected onGoogleSearchPath1Change(path: string): void {
     this.googleSearchPath1.set(path);
     this.emitDraft();
@@ -7711,6 +7752,14 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
     this.emitDraft();
+  }
+  /**
+   * The type filter's select (#6558). Only an offered value is taken, so the select can never set a group the
+   * lists do not hold; the picked segments are left as they are.
+   */
+  protected onGoogleUserListTypeFilterChange(value: string | null): void {
+    const option = this.googleUserListTypeOptions().find((candidate) => candidate.value === value);
+    this.googleUserListTypeFilter.set(option?.value ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
   }
   /**
    * A list picked from the audience segment picker: its resource name is added exactly as typing it
@@ -10690,6 +10739,9 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleExcludedGenders !== undefined) {
       this.googleExcludedGenders.set(googleDemographicValuesAsOffered('genders', draft.googleExcludedGenders) as GoogleAdsGender[]);
     }
+    if (draft.googleExcludedGeoLabels !== undefined) {
+      this.googleExcludedGeoLabels.set(googleGeoLabelsFor(draft.googleExcludedGeoTargets ?? this.googleExcludedGeoTargets(), draft.googleExcludedGeoLabels));
+    }
     if (draft.googleExcludedGeoTargets !== undefined) {
       this.googleExcludedGeoTargets.set([...draft.googleExcludedGeoTargets]);
     }
@@ -11304,6 +11356,8 @@ export class ImplementationTabComponent implements OnInit {
       googleExcludedAgeRanges: [...this.googleExcludedAgeRanges()],
       googleExcludedGenders: [...this.googleExcludedGenders()],
       googleExcludedGeoTargets: [...this.googleExcludedGeoTargets()],
+      // Only the labels of places still excluded, so the draft never carries one for an id it does not hold.
+      googleExcludedGeoLabels: googleGeoLabelsFor(this.googleExcludedGeoTargets(), this.googleExcludedGeoLabels()),
       googleExcludedIncomeRanges: [...this.googleExcludedIncomeRanges()],
       googleExcludedParentalStatuses: [...this.googleExcludedParentalStatuses()],
       googleObservedDemographics: [...this.googleObservedDemographics()],
@@ -11879,6 +11933,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleExcludedAgeRanges.set([]);
     this.googleExcludedGenders.set([]);
     this.googleExcludedGeoTargets.set([]);
+    this.googleExcludedGeoLabels.set({});
     this.googleExcludedIncomeRanges.set([]);
     this.googleExcludedParentalStatuses.set([]);
     this.googleObservedDemographics.set([]);
@@ -14377,50 +14432,15 @@ export class ImplementationTabComponent implements OnInit {
     );
   }
 
-  /**
-   * The location picker's search, debounced off {@link googleGeoSearchQuery} and answered as a state
-   * rather than a bare list, so the template can tell "nothing matched" from "the search failed".
-   *
-   * The delay sits INSIDE the outer `switchMap`, not before it. Every new query therefore cancels the
-   * request still in flight for the previous one and clears its rows at once (`startWith`), and only
-   * then waits out the debounce. With `debounceTime` in front instead, the old request stayed
-   * subscribed for the whole pause and its answer — for text the operator had already changed — could
-   * land as pickable rows. A blank query, no active project, or the picker not being offered answers
-   * the empty state without a request, the last because a query typed before the capability flipped
-   * off must not reach a 404 route.
-   */
+  /** The location picker's search, debounced off {@link googleGeoSearchQuery}; see {@link createGoogleGeoSearchState}. */
   private initGoogleGeoSearchState(): Signal<GoogleAdsGeoTargetSearchState> {
-    // A FRESH object every time, never one shared constant: `toSignal` drops an update equal by
-    // reference to the last, so a second blank completion would set no new suggestions and leave
-    // PrimeNG in its loading state with no request out.
-    const idle = (): GoogleAdsGeoTargetSearchState => ({ suggestions: [], truncated: false, failed: false, pending: false });
-    // The project and the picker's availability are read INSIDE the trigger, not at search time, so a
-    // foundation switch or the capability going away cancels a search mid-debounce and clears its
-    // answer, rather than finishing it for the previous project and showing that on the next open.
-    const trigger = computed(() => ({
-      query: this.googleGeoSearchQuery(),
-      projectSlug: this.activeFoundationSlug(),
-      available: this.googleGeoSearchAvailable(),
-    }));
-    return toSignal(
-      toObservable(trigger).pipe(
-        switchMap(({ query, projectSlug, available }) => {
-          if (query === '' || projectSlug === '' || !available) return of(idle());
-          return timer(GOOGLE_ADS_GEO_SEARCH_DEBOUNCE_MS).pipe(
-            switchMap(() =>
-              this.campaignService.searchGoogleAdsGeoTargets(projectSlug, query, { limit: GOOGLE_ADS_GEO_SEARCH_PICKER_LIMIT }).pipe(
-                map(
-                  (result): GoogleAdsGeoTargetSearchState => ({ suggestions: result.suggestions, truncated: result.truncated, failed: false, pending: false })
-                ),
-                catchError(() => of<GoogleAdsGeoTargetSearchState>({ suggestions: [], truncated: false, failed: true, pending: false }))
-              )
-            ),
-            startWith<GoogleAdsGeoTargetSearchState>({ suggestions: [], truncated: false, failed: false, pending: true })
-          );
-        })
-      ),
-      { initialValue: idle() }
-    );
+    return createGoogleGeoSearchState({
+      query: this.googleGeoSearchQuery,
+      // Read lazily: this runs from a field initializer declared above `activeFoundationSlug`.
+      projectSlug: computed(() => this.activeFoundationSlug()),
+      available: this.googleGeoSearchAvailable,
+      search: (projectSlug, query) => this.campaignService.searchGoogleAdsGeoTargets(projectSlug, query, { limit: GOOGLE_ADS_GEO_SEARCH_PICKER_LIMIT }),
+    });
   }
 
   /**

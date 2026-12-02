@@ -58,6 +58,8 @@ When you create a Google Ads campaign from the **Campaigns** page in the Foundat
 
 ## Ad schedule
 
+Most event campaigns leave the ad schedule blank and serve all day, so its windows sit behind **Set times (optional; most campaigns leave this blank and serve all day)**. Select it to add windows. It opens by itself when the campaign already has a window, for example from a saved draft.
+
 Add a window for each day and time range the campaign should run. Each window has a day, a **From** time, a **To** time and an optional **Bid adjustment (%)**.
 
 - Times are in quarter hours, in the Google Ads account's time zone. **From** runs from 00:00 to 23:45 and **To** from 01:00 to 24:00. Choose **24:00** as the **To** time to run until midnight.
@@ -95,14 +97,14 @@ Tick an age range (18 to 24, 25 to 34, 35 to 44, 45 to 54, 55 to 64, 65 or more)
 The campaign does not serve in the places listed here.
 
 - Pick countries from the **Countries** list. It offers the same countries as the targeted country list.
-- To exclude a city, region, metro or postal code, type its numeric Google geo target id in **Geo target id** and choose **Exclude**.
-- Each excluded place shows as a chip. Select its **×** to remove it.
+- To exclude a city, region, metro or postal code, search for it by name or postal code in **Place or postal code** and pick it from the results. A place already excluded is listed but can't be picked again. Where the search isn't available, type the place's numeric Google geo target id in **Geo target id** and choose **Exclude**.
+- Each excluded place shows as a chip, with Google's name for a place you picked from the search. Select its **×** to remove it.
 - You can exclude up to 500 places. This limit is separate from the 500 places you can target.
 - A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then nearby high-intent countries, or the US and Canada (plus Mexico for an event there) for an event in North America. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
 
 ## More demographics
 
-The **More demographics** section applies to every ad group in the campaign. With nothing ticked, the campaign serves to everyone. **Unknown** is the people Google could not classify.
+The **More demographics** section applies to every ad group in the campaign. Targeting or excluding these narrows a campaign's reach and is rarely recommended for event campaigns, so its options sit behind **Show options**. They open by themselves when something is already ticked, for example from a saved draft. With nothing ticked, the campaign serves to everyone. **Unknown** is the people Google could not classify.
 
 - **Observe** (Search only): tick **Age**, **Gender** or **Household income** to see how each group performs and adjust bids for it in Google Ads, without narrowing who sees the ads. You cannot observe a dimension whose every value you excluded.
 - **Target only** (Display only): tick values under **Age**, **Gender**, **Household income** or **Parental status** to show the ads only to those people. A group with nothing ticked reaches all of it. A value cannot be both targeted and excluded.
@@ -181,6 +183,7 @@ Search campaigns can watch how existing Google Ads audiences perform, such as yo
 The lists apply to the whole campaign, including any ad group added later, for example from **Optimize**. They only observe: Google reports on them without narrowing who sees the ads.
 
 - **Pick a user list** lists the account's user lists. Type part of a name to narrow the list, then choose one to add it. Each entry shows the list's type, such as **Customer list** or **Website visitors**, and says when Google reports that it is not eligible for Search.
+- When the lists still left to pick fall into more than one group, a **List type** filter above the picker narrows it to **Customer lists (CRM, HubSpot)**, **Website and app visitors**, **Combined lists** or **Other**, offering only the groups those lists fall into. It starts on **All types**, only changes what the picker shows, and keeps the lists you have already added. It disappears once the lists left to pick are all of one group.
 - A list you have added is not offered again. You can still type a list's full name, such as `customers/<id>/userLists/<id>`, into the box below the picker, for a list the picker does not show.
 - If the list cannot be shown, a note in the section says why: it is not available here, or it could not be read for this project's Google Ads account. Type the list names instead.
 - If the account has more user lists than the picker shows, a note says so. Type the name of any list that is not listed.
