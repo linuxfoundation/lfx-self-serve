@@ -228,7 +228,6 @@ export interface OrgProjectsWorkspacesResponse {
 }
 
 /** Sortable Projects-table column keys (`?sort=`). */
-/** `participants` sorts single-company pages only, `company` family roll-ups only. */
 export type OrgProjectsSortField =
   | 'name'
   | 'health'
@@ -308,6 +307,12 @@ export interface OrgProjectsTableRow extends OrgLensProject {
   contributorsAriaLabel: string;
   /** Plain-text, count-correlated label for the Participants count link (screen readers / keyboard focus). */
   participantsAriaLabel: string;
+}
+
+export interface OrgProjectsLinkedRow extends OrgProjectsTableRow {
+  projectLink: string[];
+  projectLinkAriaLabel: string;
+  rowKey: string;
 }
 
 export interface OrgLensProjectRow {

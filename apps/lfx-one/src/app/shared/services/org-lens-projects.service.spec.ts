@@ -10,14 +10,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { OrgLensProjectsService } from './org-lens-projects.service';
 
-const EMPTY_RESPONSE: OrgLensProjectsResponse = {
-  orgSlug: 'all-acme-companies',
-  orgName: 'All Acme Companies',
-  dataUpdatedAt: '2026-12-01T00:00:00Z',
-  projects: [],
-};
-
 describe('OrgLensProjectsService', () => {
+  const EMPTY_RESPONSE: OrgLensProjectsResponse = {
+    orgSlug: 'all-acme-companies',
+    orgName: 'All Acme Companies',
+    dataUpdatedAt: '2026-12-01T00:00:00Z',
+    projects: [],
+  };
+
   let service: OrgLensProjectsService;
   let http: HttpTestingController;
 

@@ -60,17 +60,18 @@
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="org-projects-table-card">
       <div class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 lg:flex-row lg:items-center" data-testid="org-projects-toolbar">
         <div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-          <!-- Disabled, not hidden, in a roll-up (#4138): the wrapper carries the hover line a disabled button cannot. -->
           <div
             class="w-full sm:w-64"
             [pTooltip]="isRollUp() ? rollUpDisabledTooltip : undefined"
             tooltipPosition="top"
+            tooltipEvent="both"
             [attr.tabindex]="isRollUp() ? 0 : null"
-            [attr.aria-label]="isRollUp() ? selectedWorkspaceName() + '. ' + rollUpDisabledTooltip : null"
+            [attr.aria-label]="workspaceControlAriaLabel()"
+            [attr.role]="isRollUp() ? 'group' : null"
             data-testid="org-projects-workspace-control">
             <button
               type="button"
-              class="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900 hover:border-gray-400 disabled:pointer-events-none disabled:bg-gray-50 disabled:text-gray-400"
+              class="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900 hover:border-gray-400 disabled:pointer-events-none disabled:bg-gray-50 disabled:text-gray-500"
               [disabled]="isRollUp()"
               (click)="workspacePopover.toggle($event)"
               [attr.aria-expanded]="workspacePopover.overlayVisible"
@@ -194,7 +195,10 @@
             <i class="fa-light fa-triangle-exclamation text-2xl text-amber-500" aria-hidden="true"></i>
             <p class="text-sm font-medium text-gray-900">Something went wrong loading your projects.</p>
             <p class="max-w-md text-sm text-gray-600">
-              {{ isRollUp() ? 'Retry to load the project rows.' : 'Your workspaces are still available. Retry to load the project rows.' }}
+              @if (!isRollUp()) {
+                Your workspaces are still available.
+              }
+              Retry to load the project rows.
             </p>
             <lfx-button label="Retry" icon="fa-light fa-rotate-right" size="small" severity="secondary" [outlined]="true" (onClick)="retry()" />
           </div>
@@ -315,7 +319,6 @@
                     <i class="text-xs" [class]="sortIconMap()['contributors']" aria-hidden="true"></i>
                   </button>
                 </th>
-                <!-- A roll-up drops Participants for Company, and the row actions, which edit a workspace (#4138). -->
                 @if (!isRollUp()) {
                   <th class="w-[10%]" [attr.aria-sort]="ariaSortMap()['participants']">
                     <button
@@ -327,6 +330,7 @@
                       "
                       [escape]="false"
                       tooltipPosition="top"
+                      tooltipEvent="both"
                       tooltipStyleClass="lfx-tooltip-wide">
                       Participants
                       <i class="text-xs" [class]="sortIconMap()['participants']" aria-hidden="true"></i>

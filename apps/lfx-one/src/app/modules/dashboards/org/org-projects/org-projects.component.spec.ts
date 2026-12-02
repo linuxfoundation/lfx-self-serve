@@ -844,7 +844,6 @@ describe('OrgProjectsComponent — family roll-up', () => {
   const rowKeys = (): string[] => component['rows']().map((row) => row.rowKey);
   const queryParams = (): Record<string, string> => router.parseUrl(router.url).queryParams;
 
-  // Runs exportCsv() through the real downloadCsv() and returns the exported rows, header first.
   const exportedCsv = async (): Promise<string[][]> => {
     let csvBlob: Blob | undefined;
     const originalCreateObjectURL = URL.createObjectURL;
@@ -885,7 +884,6 @@ describe('OrgProjectsComponent — family roll-up', () => {
         MessageService,
         { provide: AccountContextService, useValue: { selectedAccount, isRollUp } },
         { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
-        // An editor of the family's companies still gets no workspace controls in a roll-up.
         { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
         { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
@@ -905,7 +903,6 @@ describe('OrgProjectsComponent — family roll-up', () => {
             ) => {
               reads.push({ orgUid, slugs, company });
               if (failRead) return throwError(() => new Error('read failed'));
-              // A single company's read lists its own projects, with no organization on the rows.
               if (slugs.length) {
                 const own = rows.filter((row) => row.organization?.accountId === CLOUD.accountId).map((row) => ({ ...row, organization: undefined }));
                 return of({ orgSlug: 'acme-cloud', orgName, dataUpdatedAt: '2026-12-01T00:00:00Z', projects: own });
@@ -944,9 +941,9 @@ describe('OrgProjectsComponent — family roll-up', () => {
   it('reads the family once, with no saved workspaces and no project list', async () => {
     await open('/');
 
-    expect(getWorkspaces).not.toHaveBeenCalled();
     expect(reads.length).toBeGreaterThan(0);
     expect(reads.every((read) => read.orgUid === FAMILY.uid && read.slugs.length === 0 && read.company === '')).toBe(true);
+    expect(getWorkspaces).not.toHaveBeenCalled();
   });
 
   it('names the family in the title and the companies in the subtitle', async () => {
@@ -1034,6 +1031,32 @@ describe('OrgProjectsComponent — family roll-up', () => {
     expect(queryParams()).toEqual({ company: LABS.accountId });
     expect(rowKeys()).toEqual([`alpha-${LABS.accountId}`]);
     expect(component['companyOptions']()).toHaveLength(3);
+  });
+
+  it('follows a query-only navigation to another company, and back to all of them', async () => {
+    await open('/');
+
+    await router.navigateByUrl('/?company=' + LABS.accountId);
+    await settle();
+    await settle();
+    expect(component['filterForm'].controls.company.value).toBe(LABS.accountId);
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(rowKeys()).toEqual([`alpha-${LABS.accountId}`]);
+
+    await router.navigateByUrl('/');
+    await settle();
+    await settle();
+    expect(component['filterForm'].controls.company.value).toBe('');
+    expect(rowKeys()).toHaveLength(3);
+  });
+
+  it('treats a picked company with no projects as a filter miss, with Reset filters', async () => {
+    rows = ROWS.filter((row) => row.organization?.accountId === CLOUD.accountId);
+    await open('/?company=' + LABS.accountId);
+    await settle();
+
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(component['tableEmptyState']()).toMatchObject({ title: 'No results for filters', action: 'resetFilters' });
   });
 
   it('drops a Company pick from the address that is not one of the served companies', async () => {

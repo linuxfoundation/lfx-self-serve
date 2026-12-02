@@ -20,10 +20,7 @@ import { map, Observable } from 'rxjs';
 export class OrgLensProjectsService {
   private readonly http = inject(HttpClient);
 
-  /**
-   * `orgScope` (lfx-self-serve-ops#1219) and `teamMembers` (lfx-self-serve-ops#1246) apply to the contributors only.
-   * A family roll-up sends no slugs (each company lists its own projects) and may narrow to one of its companies.
-   */
+  /** `orgScope` (lfx-self-serve-ops#1219) and `teamMembers` (lfx-self-serve-ops#1246) apply to the contributors only. */
   public getProjects(
     orgUid: string,
     orgName: string,
