@@ -488,3 +488,5 @@ export * from './share-kit.interface';
 export * from './cdp-company.interface';
 export * from './cdp-company.internal.interface';
 export * from './cdp-company-view.interface';
+export * from './event-registration.interface';
+export * from './rate-limiter.interface';
