@@ -53,8 +53,8 @@
         <span class="label-13 font-medium text-ui-neutral-900" id="account-work-experience-start-label">{{ copy.startLabel }}</span>
         <div class="grid grid-cols-2 gap-[8px]">
           <lfx-ui-select
-            ariaLabel="Start date month"
-            placeholder="Month"
+            [ariaLabel]="copy.startMonth"
+            [placeholder]="copy.monthPlaceholder"
             [formControl]="form.controls.startMonth"
             data-testid="account-work-experience-start-month">
             @for (month of monthOptions; track month.value) {
@@ -62,8 +62,8 @@
             }
           </lfx-ui-select>
           <lfx-ui-select
-            ariaLabel="Start date year"
-            placeholder="Year"
+            [ariaLabel]="copy.startYear"
+            [placeholder]="copy.yearPlaceholder"
             [formControl]="form.controls.startYear"
             data-testid="account-work-experience-start-year">
             @for (year of yearOptions; track year.value) {
@@ -77,15 +77,19 @@
           <span class="label-13 font-medium text-ui-neutral-900">{{ copy.endLabel }}</span>
           <div class="grid grid-cols-2 gap-[8px]">
             <lfx-ui-select
-              ariaLabel="End date month"
-              placeholder="Month"
+              [ariaLabel]="copy.endMonth"
+              [placeholder]="copy.monthPlaceholder"
               [formControl]="form.controls.endMonth"
               data-testid="account-work-experience-end-month">
               @for (month of monthOptions; track month.value) {
                 <lfx-ui-option [value]="month.value" [label]="month.label" />
               }
             </lfx-ui-select>
-            <lfx-ui-select ariaLabel="End date year" placeholder="Year" [formControl]="form.controls.endYear" data-testid="account-work-experience-end-year">
+            <lfx-ui-select
+              [ariaLabel]="copy.endYear"
+              [placeholder]="copy.yearPlaceholder"
+              [formControl]="form.controls.endYear"
+              data-testid="account-work-experience-end-year">
               @for (year of yearOptions; track year.value) {
                 <lfx-ui-option [value]="year.value" [label]="year.label" />
               }

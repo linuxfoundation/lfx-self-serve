@@ -81,7 +81,7 @@
       </ng-template>
       <ng-template lfxUiTableCell="dates" let-row>
         <span class="whitespace-nowrap" [attr.data-testid]="'account-work-history-dates-' + row.entry.id"
-          >{{ row.entry.startDate }} – {{ row.entry.endDate || 'Present' }}</span
+          >{{ row.entry.startDate }} – {{ row.entry.endDate || copy.present }}</span
         >
       </ng-template>
       <ng-template lfxUiTableCell="actions" let-row>
@@ -91,13 +91,13 @@
             icon="fa-light fa-ellipsis"
             iconOnly
             [disabled]="impersonating()"
-            [ariaLabel]="'Actions for ' + row.entry.organization"
+            [ariaLabel]="copy.actionsFor + ' ' + row.entry.organization"
             [menu]="rowMenu"
             menuAlign="end"
             [attr.data-testid]="'account-work-history-menu-' + row.entry.id" />
         </span>
         <ng-template #rowMenu>
-          <lfx-ui-menu ariaLabel="Work experience actions">
+          <lfx-ui-menu [ariaLabel]="copy.workActions">
             <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="onEdit(row.entry)" [attr.data-testid]="'account-work-history-edit-' + row.entry.id">
               Edit
             </lfx-ui-menu-item>
