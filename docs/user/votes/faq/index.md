@@ -20,7 +20,7 @@ The person who creates the vote picks **Eligible Participants** from the vote's 
 
 Automated vote invitations, reminders, personal ballot links and cancellation notices come from **voting@lfx.linuxfoundation.org**. Search your inbox for that address, and check your spam, junk or promotions folder. To make sure future vote emails reach you, add the address to your contacts or your email allowlist. Reminders sent through **Send reminder to mailing list** come from the vote manager's own email account instead.
 
-You don't need the email to vote. Go to **Me → Votes** to see every vote you're invited to, and select **Vote** on an active vote. If a vote you expected isn't listed, see **Why can't I see a vote I should be able to vote in?** below. If you haven't voted yet and need a personal ballot link, ask the person managing the vote to send a reminder while the vote is open. If you've already voted and the vote is still active, use **Me → Votes → Review** instead. Once the vote has ended, go to **Me → Votes → Ended** and select **Results**.
+You don't need the email to vote. Go to **Me → Votes** to see every vote you're invited to, and select **Vote** on an active vote. If a vote you expected isn't listed, see **Why can't I see a vote I should be able to vote in?** below. If you haven't voted yet and need a personal ballot link, ask the person managing the vote to open the vote's page and select **Send ballots now** while the vote is open. If you've already voted and the vote is still active, use **Me → Votes → Review** instead. Once the vote has ended, go to **Me → Votes → Ended** and select **Results**.
 
 ## Can I change my vote after submitting?
 
