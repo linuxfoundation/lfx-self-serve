@@ -515,7 +515,7 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['campaignForm'].controls.includeSearch.value).toBe(true);
   }
 
-  it('seeds an events brief with Maximize Conversions and the Events - Purchase action', async () => {
+  it('seeds an events brief with Maximize Conversions and the Events - Purchase action', STATE_ONLY, async () => {
     await setup(() => of(WITH_PURCHASE));
     const c = seedChannel(fixture, {});
     mountEventsBrief(c, {});
@@ -525,7 +525,7 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
   });
 
-  it('keeps a saved draft over the events seed, an empty conversion box included', async () => {
+  it('keeps a saved draft over the events seed, an empty conversion box included', STATE_ONLY, async () => {
     await setup(() => of(WITH_PURCHASE));
     const c = seedChannel(fixture, {});
     mountEventsBrief(c, { googleBiddingStrategy: 'target-cpa', googleConversionActions: '' });

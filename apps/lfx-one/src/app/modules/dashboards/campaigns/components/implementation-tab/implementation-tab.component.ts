@@ -16191,6 +16191,15 @@ export class ImplementationTabComponent implements OnInit {
    * `emitEvent: false` matches `restoreGoogleCreatives`: `applyDraft` is replaying a draft, not
    * recording an edit, and five separate change events would re-emit it five times.
    */
+  private restoreGoogleBidding(draft: CampaignImplementationDraft): void {
+    const fields = ['googleBiddingStrategy', 'googleTargetCpa', 'googleTargetRoas', 'googleCpcBid', 'googleConversionActions'] as const;
+    for (const field of fields) {
+      const value = draft[field];
+      if (typeof value !== 'string') continue;
+      this.campaignForm.controls[field].setValue(value, { emitEvent: false });
+    }
+  }
+
   /**
    * Pick the account's Events - Purchase action for an events brief (#6522), once, and only into an empty box: an id
    * the operator already typed or picked stays as it is. Nothing is picked when the account has no such action.
@@ -16201,15 +16210,6 @@ export class ImplementationTabComponent implements OnInit {
     if ((control.value ?? '').trim() !== '') return;
     const id = googleEventConversionActionSeed(this.briefData()?.programType, actions);
     if (id !== null) control.setValue(id);
-  }
-
-  private restoreGoogleBidding(draft: CampaignImplementationDraft): void {
-    const fields = ['googleBiddingStrategy', 'googleTargetCpa', 'googleTargetRoas', 'googleCpcBid', 'googleConversionActions'] as const;
-    for (const field of fields) {
-      const value = draft[field];
-      if (typeof value !== 'string') continue;
-      this.campaignForm.controls[field].setValue(value, { emitEvent: false });
-    }
   }
 
   /**
