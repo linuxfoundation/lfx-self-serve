@@ -571,21 +571,23 @@ function feeRowProductId(raw: CventRawRecord): string | null {
   return isRecord(product) ? str(product['id']) : null;
 }
 
-/** A row without a readable amount is unmappable: a price must never default to free. */
+/** A row without a readable amount or currency is unmappable: a price must never default to free or to a guessed denomination. */
 function mapFeeItem(raw: CventRawRecord): CventFeeItem | null {
   const id = str(raw['id']);
   const name = str(raw['name']);
   const amount = raw['amount'];
   const product = raw['product'];
   const productId = isRecord(product) ? str(product['id']) : null;
-  if (!id || !name || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || !productId) {
+  const currency = str(raw['currency']);
+  // No currency is invented: a fee without a readable one is unreadable, so its product's price stays unknown.
+  if (!id || !name || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || !productId || !currency) {
     return null;
   }
   return {
     id,
     name,
     amount,
-    currency: str(raw['currency']) ?? 'USD',
+    currency,
     productId,
     active: raw['active'] !== false,
     isDefault: raw['default'] === true,

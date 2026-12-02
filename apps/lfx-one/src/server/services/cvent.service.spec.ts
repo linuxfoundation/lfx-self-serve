@@ -161,6 +161,27 @@ describe('CventService', () => {
     expect(JSON.stringify(logged)).not.toContain('Broken amount');
   });
 
+  it('does not invent a currency: a fee row without a readable one is unreadable', async () => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(
+      json({
+        data: [
+          { id: 'f1', name: 'No currency', amount: 25, product: { id: 'a1' }, active: true, default: true },
+          { id: 'f2', name: 'Empty currency', amount: 25, currency: '', product: { id: 'a1' } },
+          { id: 'f3', name: 'Euro', amount: 25, currency: 'EUR', product: { id: 'a1' }, active: true, default: true },
+        ],
+      })
+    );
+    expect(await service.getFeeItems(undefined, EVENT_ID)).toEqual({
+      status: 'ok',
+      data: {
+        items: [{ id: 'f3', name: 'Euro', amount: 25, currency: 'EUR', productId: 'a1', active: true, isDefault: true }],
+        unreadable: [{ productId: 'a1' }, { productId: 'a1' }],
+      },
+    });
+  });
+
   it('never reads a negative or missing amount as free: those rows are unreadable', async () => {
     const { service } = setup();
     fetchMock.mockResolvedValueOnce(tokenResponse());
