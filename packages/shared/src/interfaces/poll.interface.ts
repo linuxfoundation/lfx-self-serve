@@ -10,6 +10,7 @@ import type {
   PollType,
   VoteResponseStatus,
   VoteRowParticipationState,
+  VoteSort,
   VoteVoterStatus,
 } from '../enums/poll.enum';
 import type { PaginatedResponse } from './api.interface';
@@ -56,6 +57,24 @@ export interface VoteFilterState {
   group: string | null;
   /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
   pollType?: PollType | null;
+  /** List order (#6568); absent means the BFF's canonical recency order. */
+  sort?: VoteSort;
+}
+
+/** One option in the votes table's Sort menu (#6568). */
+export interface VoteSortOption {
+  value: VoteSort;
+  label: string;
+}
+
+/** Custom fields on a Sort menu item, read by its item template (#6568). */
+export interface VoteSortMenuRow {
+  /** Visible option text; the item's `label` is PrimeNG's `aria-label` and also carries the selected state */
+  optionLabel: string;
+  /** `data-testid` for the row, since the template replaces PrimeNG's own item markup */
+  testId: string;
+  /** Whether this option is the current sort */
+  selected: boolean;
 }
 
 /**

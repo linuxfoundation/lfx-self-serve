@@ -4,7 +4,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DOCUMENT, formatDate, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, model, output, PLATFORM_ID, signal, Signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, linkedSignal, model, output, PLATFORM_ID, signal, Signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -25,8 +25,10 @@ import {
   VOTE_DELETE_ENDED,
   VOTE_DELETE_ENDED_MESSAGE,
   VOTE_POLL_TYPE_FILTER_OPTIONS,
+  VOTE_SORT_DEFAULT_BY_TAB,
+  VOTE_SORT_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
+import { PollType, VoteRowParticipationState, VoteSort } from '@lfx-one/shared/enums';
 import {
   FilterPillOption,
   GroupLinkState,
@@ -35,12 +37,14 @@ import {
   Vote,
   VoteFilterState,
   VoteMailingListReminderDialogData,
+  VoteSortMenuRow,
   VoteStatusCounts,
   VoteTableRow,
 } from '@lfx-one/shared/interfaces';
 import {
   buildMailtoHref,
   buildVoteMailingListReminder,
+  compareVotesBySort,
   computeVoteRowParticipation,
   escapeHtml,
   getEntityCommands,
@@ -198,6 +202,9 @@ export class VotesTableComponent {
   public readonly statusTab = model<string>('all');
 
   // === Writable Signals ===
+  /** Selected list order (#6568). Resets to the tab's default whenever `statusTab` changes, including a host write. */
+  protected readonly sort = linkedSignal<VoteSort>(() => VOTE_SORT_DEFAULT_BY_TAB[this.statusTab()] ?? VoteSort.CLOSING_SOONEST);
+  protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
   protected readonly rowActionMenuItems = signal<MenuItem[]>([]);
@@ -232,6 +239,8 @@ export class VotesTableComponent {
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
 
   // === Computed Signals ===
+  protected readonly sortLabel: Signal<string> = computed(() => this.sortOptionLabel(this.sort()));
+  protected readonly sortMenuItems: Signal<(MenuItem & VoteSortMenuRow)[]> = this.initSortMenuItems();
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
   protected readonly displayedVotes: Signal<VoteTableRow[]> = this.initDisplayedVotes();
   protected readonly groupLinkState: Signal<GroupLinkState> = this.initGroupLinkState();
@@ -336,6 +345,12 @@ export class VotesTableComponent {
   protected onStatusTabChange(tab: string): void {
     this.statusTabSelected.emit(tab);
     this.statusTab.set(tab);
+  }
+
+  protected onSortSelect(value: VoteSort): void {
+    this.sort.set(value);
+    // The menu closes on select, so the trigger's updated label alone may never be read out.
+    void this.liveAnnouncer.announce(`Votes sorted by ${this.sortOptionLabel(value)}`, 'polite');
   }
 
   protected onFoundationFilterChange(value: string | null): void {
@@ -476,6 +491,8 @@ export class VotesTableComponent {
   protected resetFilters(): void {
     this.searchForm.reset({ search: '', group: null, pollType: null, foundationFilter: null, projectFilter: null });
     this.statusTab.set('all');
+    // Explicit: the linked signal does not recompute when the tab was already All.
+    this.sort.set(VOTE_SORT_DEFAULT_BY_TAB['all']);
     this.foundationFilterChange.emit(null);
     this.projectFilterChange.emit(null);
     this.filtersReset.emit();
@@ -644,6 +661,23 @@ export class VotesTableComponent {
     });
   }
 
+  private initSortMenuItems(): Signal<(MenuItem & VoteSortMenuRow)[]> {
+    return computed(() => {
+      const current = this.sort();
+      return VOTE_SORT_OPTIONS.map((option) => {
+        const selected = option.value === current;
+        return {
+          // PrimeNG renders `label` as the item's aria-label, so it carries the selected state for screen readers.
+          label: selected ? `${option.label}, selected` : option.label,
+          optionLabel: option.label,
+          testId: `votes-sort-option-${option.value}`,
+          selected,
+          command: () => this.onSortSelect(option.value),
+        };
+      });
+    });
+  }
+
   private initFormSubscriptions(): void {
     combineLatest([
       this.searchForm.valueChanges.pipe(
@@ -651,18 +685,22 @@ export class VotesTableComponent {
         debounceTime(300),
         distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))
       ),
-      toObservable(this.statusTab),
+      // One snapshot of tab and sort: a tab change also resets the sort, and two separate streams would emit the new tab with the old sort first.
+      toObservable(computed(() => ({ statusTab: this.statusTab(), sort: this.sort() }))),
     ])
       .pipe(
         // Trim the effective search (the control keeps the typed text) so whitespace-only input neither hides rows nor counts as a filter.
-        map(([formValue, statusTab]) => ({
-          search: (formValue.search ?? '').trim(),
-          status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
-          group: formValue.group ?? null,
-          pollType: formValue.pollType ?? null,
-        })),
+        map(
+          ([formValue, { statusTab, sort }]): VoteFilterState => ({
+            search: (formValue.search ?? '').trim(),
+            status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
+            group: formValue.group ?? null,
+            pollType: formValue.pollType ?? null,
+            sort,
+          })
+        ),
         // Padding-only search edits now map to the same filters; don't re-emit them and reset the parent's pagination.
-        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group && a.pollType === b.pollType),
+        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group && a.pollType === b.pollType && a.sort === b.sort),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((filters) => {
@@ -699,9 +737,13 @@ export class VotesTableComponent {
           ? this.votes()
           : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
 
-      // For lazy (server-side paginated) mode, the server handles all filtering via filtersChange
+      // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
-        return allVotes.map((vote) => this.toVoteTableRow(vote));
+        // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
+        // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
+        if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        const sort = this.sort();
+        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
@@ -733,7 +775,9 @@ export class VotesTableComponent {
         filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, nowMs));
       }
 
-      return filtered.map((vote) => this.toVoteTableRow(vote));
+      // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
+      const sort = this.sort();
+      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
     });
   }
 
@@ -865,6 +909,10 @@ export class VotesTableComponent {
     if (isBrowser) {
       this.document.location.href = href;
     }
+  }
+
+  private sortOptionLabel(value: VoteSort): string {
+    return (VOTE_SORT_OPTIONS.find((option) => option.value === value) ?? VOTE_SORT_OPTIONS[0]).label;
   }
 
   /** CDK coalesces calls before its live-region write; carry every pending message into that write. */
