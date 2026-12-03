@@ -194,6 +194,9 @@ beforeEach(() => {
   listManagers.mockImplementation((_req: express.Request, res: express.Response) => {
     res.json({ signatureId: 'signature-uuid-1', managers: [] });
   });
+  claimInitialManager.mockImplementation((_req: express.Request, res: express.Response) => {
+    res.status(201).json({ lfUsername: 'aporter', isViewer: true });
+  });
   addManager.mockImplementation((_req: express.Request, res: express.Response) => {
     res.status(201).json({ lfUsername: 'aporter' });
   });
@@ -760,6 +763,7 @@ const MANAGERS = 'lens/cla-groups/signature-uuid-1/managers';
 describe('org-clas router — CLA managers', () => {
   describe.each([
     ['read', 'GET', MANAGERS, () => listManagers],
+    ['claim initial', 'POST', `${MANAGERS}/self`, () => claimInitialManager],
     ['add', 'POST', MANAGERS, () => addManager],
     ['remove', 'DELETE', `${MANAGERS}/aporter`, () => removeManager],
   ] as const)('%s', (_name, method, path, handler) => {
@@ -906,6 +910,7 @@ describe('org-clas router — all employee view', () => {
     getActivityLog,
     updateEclaAutoCreate,
     listManagers,
+    claimInitialManager,
     addManager,
     removeManager,
     invalidateAcknowledgment,

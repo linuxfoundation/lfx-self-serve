@@ -28,6 +28,7 @@ import { DEFAULT_RUNTIME_CONFIG, RUNTIME_CONFIG_KEY } from '@app/shared/provider
 import type { OrgClaGroup, OrgClaGroupList, OrgClaManagerQuestionDialogData, OrgClaSignSelection, OrgItem } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { IntercomService } from '@services/intercom.service';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -161,6 +162,7 @@ describe('OrgEasyclaDetailComponent', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: PersonaService, useValue: { personaLoaded } },
         { provide: OrgNavigationService, useValue: { loaded: navLoaded } },
         { provide: OrgLensEmptyStateService, useValue: emptyStateService },
@@ -3026,6 +3028,7 @@ describe('OrgEasyclaDetailComponent', () => {
             provide: OrgRoleGrantsService,
             useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
           },
+          { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
           { provide: PersonaService, useValue: { personaLoaded } },
           {
             provide: OrgNavigationService,
@@ -3820,6 +3823,7 @@ describe('OrgEasyclaDetailComponent — the approval tab', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: signal(true), correlationId: signal(null), noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true) } },
         { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
         {
@@ -4014,6 +4018,7 @@ describe('OrgEasyclaDetailComponent — the Auto ECLA toggle', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: signal(true), correlationId: signal(null), noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true) } },
         { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
         {
