@@ -927,8 +927,8 @@ describe('OrgClasController.updateApprovalList — rejecting a malformed delta',
   });
 
   // A cap the producer does not have. It exists because the producer writes each entry one at a
-  // time before updating the signature, so a larger delta runs past the upstream timeout and lands
-  // nothing. The literal pins the number itself, not only the constant.
+  // time before it responds, so a larger delta runs past the upstream timeout and the user sees an
+  // error even though the list changed. The literal pins the number itself, not only the constant.
   it('rejects a delta larger than the cap, counting both sides together', async () => {
     const add = Array.from({ length: 11 }, (_, index) => ({ kind: 'email', value: `user${index}@example.com` }));
     const remove = Array.from({ length: 10 }, (_, index) => ({ kind: 'domain', value: `d${index}.example.com` }));
