@@ -926,14 +926,14 @@ describe('OrgClasController.updateApprovalList — rejecting a malformed delta',
     expect((await reject({ add: [], remove: [{ kind: 'email', value: 'not-an-email' }] })).status).toBe(400);
   });
 
-  // A cap the producer does not have. It exists because every removal invalidates the
-  // acknowledgements that matched the removed rule, synchronously and without a reported count —
-  // so an unbounded delta is an unbounded amount of irreversible work in one request.
+  // A cap the producer does not have. It exists because the producer writes each entry one at a
+  // time before updating the signature, so a larger delta runs past the upstream timeout and lands
+  // nothing. The literal pins the number itself, not only the constant.
   it('rejects a delta larger than the cap, counting both sides together', async () => {
-    const add = Array.from({ length: 60 }, (_, index) => ({ kind: 'email', value: `user${index}@example.com` }));
-    const remove = Array.from({ length: 60 }, (_, index) => ({ kind: 'domain', value: `d${index}.example.com` }));
+    const add = Array.from({ length: 11 }, (_, index) => ({ kind: 'email', value: `user${index}@example.com` }));
+    const remove = Array.from({ length: 10 }, (_, index) => ({ kind: 'domain', value: `d${index}.example.com` }));
 
-    expect(await reject({ add, remove })).toEqual({ status: 400, message: 'A single change may cover at most 100 entries' });
+    expect(await reject({ add, remove })).toEqual({ status: 400, message: 'A single change may cover at most 20 entries' });
   });
 
   it('allows the same value on both sides when the criteria types differ', async () => {
@@ -955,10 +955,11 @@ describe('OrgClasController.updateApprovalList — rejecting a malformed delta',
 
   it('accepts a delta at exactly the cap', async () => {
     updateApprovalList.mockResolvedValue({ outcome: 'updated', list: { signatureId: 'signature-uuid-1', entries: [], canEdit: true } });
-    const add = Array.from({ length: 100 }, (_, index) => ({ kind: 'email', value: `user${index}@example.com` }));
+    const add = Array.from({ length: 10 }, (_, index) => ({ kind: 'email', value: `user${index}@example.com` }));
+    const remove = Array.from({ length: 10 }, (_, index) => ({ kind: 'domain', value: `d${index}.example.com` }));
     const res = buildRes();
 
-    await new OrgClasController().updateApprovalList(approvalReq({ add, remove: [] }), res, vi.fn());
+    await new OrgClasController().updateApprovalList(approvalReq({ add, remove }), res, vi.fn());
 
     expect(res.status).not.toHaveBeenCalledWith(400);
     expect(updateApprovalList).toHaveBeenCalled();
