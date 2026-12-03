@@ -12,8 +12,10 @@ import type {
   GoogleAdsUserListOption,
   GoogleCampaignAudienceSegmentFault,
   GoogleCampaignAudienceSegmentsRefusal,
+  GoogleTypedUserList,
   GoogleUserListTypeFilter,
   GoogleUserListTypeFilterOption,
+  GoogleUserListTypeFilterView,
   GoogleUserListTypeGroup,
 } from '../interfaces/campaign.interface';
 
@@ -60,8 +62,8 @@ export function googleUserListTypeGroup(type: string): GoogleUserListTypeGroup {
  * `GOOGLE_USER_LIST_TYPE_GROUPS` order. Empty when the lists fall in fewer than two groups, as narrowing
  * them would change nothing, which is how the tab knows to hide the filter.
  */
-export function googleUserListTypeFilterOptions(lists: readonly GoogleAdsUserListOption[]): GoogleUserListTypeFilterOption[] {
-  const present = new Set(lists.map((list) => googleUserListTypeGroup(list.type)));
+export function googleUserListTypeFilterOptions(lists: readonly GoogleTypedUserList[]): GoogleUserListTypeFilterOption[] {
+  const present = new Set(lists.map((list) => googleUserListTypeGroup(list.type ?? '')));
   const groups = GOOGLE_USER_LIST_TYPE_GROUPS.filter((group) => present.has(group.id));
   if (groups.length < 2) return [];
   return [{ ...GOOGLE_USER_LIST_TYPE_FILTER_ALL }, ...groups.map((group) => ({ value: group.id, label: group.label }))];
@@ -80,9 +82,24 @@ export function googleUserListTypeFilterInEffect(
 }
 
 /** The lists in the filter's group, in list order; every list for "all". */
-export function googleUserListsOfType<T extends GoogleAdsUserListOption>(lists: readonly T[], filter: GoogleUserListTypeFilter): T[] {
+export function googleUserListsOfType<T extends GoogleTypedUserList>(lists: readonly T[], filter: GoogleUserListTypeFilter): T[] {
   if (filter === GOOGLE_USER_LIST_TYPE_FILTER_ALL.value) return [...lists];
-  return lists.filter((list) => googleUserListTypeGroup(list.type) === filter);
+  return lists.filter((list) => googleUserListTypeGroup(list.type ?? '') === filter);
+}
+
+/**
+ * One picker's whole type filter (#6591), for a picker that keeps its own choice, such as each Display user
+ * list picker: the rows offered for its unpicked lists, the choice that applies (a stale one reads as "all"),
+ * and the lists of that group. Entries without a list type, such as custom audiences, offer no filter and
+ * keep every row.
+ */
+export function googleUserListTypeFilterView<T extends GoogleTypedUserList>(
+  lists: readonly T[],
+  chosen: GoogleUserListTypeFilter
+): GoogleUserListTypeFilterView<T> {
+  const options = googleUserListTypeFilterOptions(lists);
+  const inEffect = googleUserListTypeFilterInEffect(chosen, options);
+  return { options, inEffect, lists: googleUserListsOfType(lists, inEffect) };
 }
 
 /** The largest positive int64, the bound Go's `strconv.ParseInt(s, 10, 64)` parses up to. */

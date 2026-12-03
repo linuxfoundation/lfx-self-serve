@@ -5137,10 +5137,29 @@ export type GoogleUserListTypeGroup = (typeof GOOGLE_USER_LIST_TYPE_GROUPS)[numb
 /** The type filter's value: one group, or `all`. A view choice only: it is never drafted or sent. */
 export type GoogleUserListTypeFilter = GoogleUserListTypeGroup | (typeof GOOGLE_USER_LIST_TYPE_FILTER_ALL)['value'];
 
+/**
+ * What the type filter reads of a list: its Google UserListType. Optional, because the Display pickers' entries
+ * (#6591) carry it only for user lists; one without it falls under "other".
+ */
+export interface GoogleTypedUserList {
+  readonly type?: string;
+}
+
 /** One row of the type filter's select. */
 export interface GoogleUserListTypeFilterOption {
   value: GoogleUserListTypeFilter;
   label: string;
+}
+
+/**
+ * One user list picker's type filter, worked out from its unpicked lists and the value chosen (#6591): the
+ * select's rows (empty, and the filter hidden, while the lists hold one group), the value that applies, and
+ * the lists of that group, the rows the picker offers.
+ */
+export interface GoogleUserListTypeFilterView<T> {
+  options: GoogleUserListTypeFilterOption[];
+  inEffect: GoogleUserListTypeFilter;
+  lists: T[];
 }
 
 /** The user list read: the account it came from, its lists sorted by name, and whether more exist than were returned. */
@@ -5176,6 +5195,11 @@ export interface GoogleAdsAudienceOption {
   id: string;
   name: string;
   description: string | null;
+  /**
+   * Google's UserListType, verbatim, on a user list the Display user list pickers offer (#6591), so they can be
+   * filtered by list type. Absent on the audience read's entries, which have no list type.
+   */
+  type?: string;
 }
 
 /** The read type of `GET /api/campaigns/google/audiences`: one of `GOOGLE_ADS_AUDIENCE_READ_TYPES` (#5262). */

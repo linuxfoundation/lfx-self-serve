@@ -13,6 +13,7 @@ import {
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
+  googleUserListTypeFilterView,
   googleUserListTypeGroup,
 } from './campaign-google-user-lists.utils';
 
@@ -122,6 +123,32 @@ describe('googleUserListsOfType', () => {
     ['combined', []],
   ] as const)('keeps the %s lists in list order', (filter, ids) => {
     expect(googleUserListsOfType(lists, filter).map((l) => l.id)).toEqual(ids);
+  });
+});
+
+/** The Display user list pickers' filter (#6591): each picker's options, choice in effect and rows in one view. */
+describe('googleUserListTypeFilterView', () => {
+  const lists = [list({ id: 'a' }), list({ id: 'b', type: 'RULE_BASED' }), list({ id: 'c' })];
+
+  it.each([
+    ['all', 'all', ['a', 'b', 'c']],
+    ['crm', 'crm', ['a', 'c']],
+    ['a group the lists do not hold', 'combined', ['a', 'b', 'c']],
+  ] as const)('narrows to %s', (_label, chosen, ids) => {
+    const view = googleUserListTypeFilterView(lists, chosen);
+    expect(view.options.map((option) => option.value)).toEqual(['all', 'crm', 'rule']);
+    expect(view.lists.map((l) => l.id)).toEqual(ids);
+  });
+
+  it('offers no filter and keeps every row for entries with no list type, such as custom audiences', () => {
+    const entries = [{ resourceName: 'x', type: undefined }, { resourceName: 'y' }];
+    expect(googleUserListTypeFilterView(entries, 'crm')).toEqual({ options: [], inEffect: 'all', lists: entries });
+  });
+
+  it('puts an entry with no list type under other beside typed lists', () => {
+    const view = googleUserListTypeFilterView([list({ id: 'a' }), { ...list({ id: 'z' }), type: undefined }], 'other');
+    expect(view.options.map((option) => option.value)).toEqual(['all', 'crm', 'other']);
+    expect(view.lists.map((l) => l.id)).toEqual(['z']);
   });
 });
 

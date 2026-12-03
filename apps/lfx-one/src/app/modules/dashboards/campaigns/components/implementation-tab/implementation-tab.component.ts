@@ -397,6 +397,8 @@ import type {
   GoogleUserListPickerState,
   GoogleUserListTypeFilter,
   GoogleUserListTypeFilterOption,
+  GoogleUserListTypeFilterView,
+  GoogleAdsAudienceOption,
   GoogleAudiencePickerState,
   LinkedInAccount,
   LinkedInCreateAccountOption,
@@ -540,6 +542,7 @@ import {
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
+  googleUserListTypeFilterView,
   googleUpperCodeList,
   googleUserListLabel,
   isHttpUrl,
@@ -5608,6 +5611,9 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
+  /** A Display user list picker's empty text while its type filter narrows it (#6591), and the filter value that narrows nothing. */
+  protected readonly userListPickerNoMatchOfType = GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE;
+  protected readonly userListTypeFilterAll = GOOGLE_USER_LIST_TYPE_FILTER_ALL.value;
   protected readonly googleTakesCpcBid: Signal<boolean> = this.initGoogleTakesCpcBid();
   private readonly googleStrategyNeedsTarget: Signal<boolean> = this.initGoogleStrategyNeedsTarget();
   protected readonly googleTakesConversionActions: Signal<boolean> = this.initGoogleTakesConversionActions();
@@ -5787,6 +5793,23 @@ export class ImplementationTabComponent implements OnInit {
    * template reads a computed rather than filtering per option.
    */
   protected readonly displayAudienceUnpicked: Signal<Partial<Record<string, GoogleAudiencePickerState['audiences']>>> = this.initDisplayAudienceUnpicked();
+  /**
+   * Each Display user list picker's type filter as chosen (#6591), keyed like {@link displayAudienceUnpicked}. A
+   * view choice only: it is not drafted or sent, and it narrows the rows offered, never the picks.
+   */
+  protected readonly displayUserListTypeFilters = signal<Partial<Record<string, GoogleUserListTypeFilter>>>({});
+  /**
+   * Each Display picker's rows through its type filter (#6591), keyed like {@link displayAudienceUnpicked}. Only
+   * user lists carry a list type, so the other kinds' pickers offer no filter and keep every row.
+   */
+  protected readonly displayAudienceTypeViews: Signal<Partial<Record<string, GoogleUserListTypeFilterView<GoogleAdsAudienceOption>>>> = computed(() => {
+    const chosen = this.displayUserListTypeFilters();
+    const out: Record<string, GoogleUserListTypeFilterView<GoogleAdsAudienceOption>> = {};
+    for (const [id, lists] of Object.entries(this.displayAudienceUnpicked())) {
+      out[id] = googleUserListTypeFilterView(lists ?? [], chosen[id] ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
+    }
+    return out;
+  });
   /** The interest search box (#5262): Google's interest taxonomy is larger than one read returns, so it is searched by name. */
   protected readonly displayInterestSearchForm = this.fb.nonNullable.group({ q: '' });
   /** The interest search last asked for; `''` reads the first entries by name. */
@@ -7796,6 +7819,14 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
     this.emitDraft();
+  }
+  /**
+   * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
+   * never narrow to a group its lists do not hold; the picks are left as they are.
+   */
+  protected onDisplayUserListTypeFilterChange(id: string, value: string | null): void {
+    const option = this.displayAudienceTypeViews()[id]?.options.find((candidate) => candidate.value === value);
+    this.displayUserListTypeFilters.update((filters) => ({ ...filters, [id]: option?.value ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value }));
   }
   /**
    * The type filter's select (#6558). Only an offered value is taken, so the select can never set a group the
@@ -15929,7 +15960,13 @@ export class ImplementationTabComponent implements OnInit {
                 ? this.campaignService.getGoogleAdsUserLists(projectSlug).pipe(
                     map((result) => ({
                       status: 'loaded' as const,
-                      audiences: result.userLists.map((list) => ({ resourceName: list.resourceName, id: list.id, name: list.name, description: null })),
+                      audiences: result.userLists.map((list) => ({
+                        resourceName: list.resourceName,
+                        id: list.id,
+                        name: list.name,
+                        description: null,
+                        type: list.type,
+                      })),
                       accountId: result.accountId,
                       truncated: result.truncated,
                       reason: null,

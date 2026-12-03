@@ -8,6 +8,7 @@ import type { GoogleAdsAudiencesResult, GoogleAdsUserListsResult, ProjectContext
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
@@ -154,6 +155,24 @@ describe('ImplementationTabComponent display audiences', () => {
       userInterests: [INTEREST],
       excludedAudienceSegments: [LIST_B],
     });
+  });
+
+  it('narrows one user list picker to the list type picked in its filter, leaving the others and the request alone (#6591)', async () => {
+    await setup();
+    const c = seedDisplay();
+    const offered = (id: string): string[] => (c['displayAudienceTypeViews']()[id].lists as { resourceName: string }[]).map((o) => o.resourceName);
+    // Only user lists carry a type, so custom audiences offer no filter.
+    expect(query('implementation-display-user-list-type-filter-single-customAudiences')).toBeNull();
+    expect(offered('single-audienceSegments')).toEqual([LIST, LIST_B]);
+
+    const filter = fixture.debugElement.query(By.css('[data-testid="implementation-display-user-list-type-filter-single-audienceSegments"]'))
+      .componentInstance as UiSelectComponent;
+    filter.value.set('rule');
+    fixture.detectChanges();
+
+    expect(offered('single-audienceSegments')).toEqual([LIST_B]);
+    expect(offered('excluded')).toEqual([LIST, LIST_B]);
+    expect(c['googleDisplayAudiencesPayload']()).toEqual({});
   });
 
   it('picks through the combobox itself and clears it', async () => {

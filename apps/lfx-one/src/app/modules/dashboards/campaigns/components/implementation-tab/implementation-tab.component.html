@@ -3490,15 +3490,29 @@
             @if (displayAudiencesAvailable()) {
               @let picker = displayAudiencePickers()[kind];
               @if (picker.status === 'loaded' && picker.audiences.length > 0) {
+                @let typeView = displayAudienceTypeViews()[id];
+                <!-- A user list picker's type filter (#6591), only while its lists still to pick hold more than one kind. It narrows the rows below and nothing else. -->
+                @if (typeView && typeView.options.length > 0) {
+                  <lfx-ui-select
+                    label="List type"
+                    size="small"
+                    [value]="typeView.inEffect"
+                    (valueChange)="onDisplayUserListTypeFilterChange(id, $event)"
+                    [attr.data-testid]="'implementation-display-user-list-type-filter-' + id">
+                    @for (option of typeView.options; track option.value) {
+                      <lfx-ui-option [value]="option.value" [label]="option.label" />
+                    }
+                  </lfx-ui-select>
+                }
                 <lfx-ui-combobox
                   #displayAudienceCombobox
                   [label]="addLabel"
                   placeholder="Search by name"
-                  emptyText="Nothing matches"
+                  [emptyText]="typeView && typeView.inEffect !== userListTypeFilterAll ? userListPickerNoMatchOfType : 'Nothing matches'"
                   size="small"
                   (valueChange)="onDisplayAudiencePicked(list, $event, displayAudienceCombobox)"
                   [attr.data-testid]="'implementation-display-audience-picker-' + id">
-                  @for (option of displayAudienceUnpicked()[id] ?? []; track option.resourceName) {
+                  @for (option of typeView?.lists ?? []; track option.resourceName) {
                     <lfx-ui-option [value]="option.resourceName" [label]="option.name" />
                   }
                 </lfx-ui-combobox>
