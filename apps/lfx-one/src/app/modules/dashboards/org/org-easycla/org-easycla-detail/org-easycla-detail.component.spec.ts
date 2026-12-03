@@ -33,6 +33,7 @@ import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
+import { OrgClaSelfClaimsService } from '@shared/services/org-cla-self-claims.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 import { OrgNavigationService } from '@shared/services/org-navigation.service';
 import type { Confirmation } from 'primeng/api';
@@ -4203,6 +4204,35 @@ describe('OrgEasyclaDetailComponent — the Auto ECLA toggle', () => {
     await fixture.whenStable();
 
     expect(byTestId(fixture, 'org-easycla-detail-view-only')).not.toBeNull();
+  });
+
+  it('re-reads the list once for a claim that landed after the Managers panel closed', async () => {
+    const fixture = await render(row({ viewerIsClaManager: false }));
+    const component = fixture.componentInstance;
+    const selfClaims = TestBed.inject(OrgClaSelfClaimsService);
+    const listReads = getClaGroups.mock.calls.length;
+    getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [row({ viewerIsClaManager: true })] }));
+
+    selfClaims.record(SELECTED_ACCOUNT.uid, 'signature-uuid-1');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getClaGroups.mock.calls.length).toBe(listReads + 1);
+    expect(selfClaims.pending(SELECTED_ACCOUNT.uid)).toBe(false);
+    expect(component['claGroup']()?.viewerIsClaManager).toBe(true);
+  });
+
+  it('leaves a claim for another organization for that organization to pick up', async () => {
+    const fixture = await render();
+    const selfClaims = TestBed.inject(OrgClaSelfClaimsService);
+    const listReads = getClaGroups.mock.calls.length;
+
+    selfClaims.record('0014100000OtherOrgAA', 'signature-uuid-1');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getClaGroups.mock.calls.length).toBe(listReads);
+    expect(selfClaims.pending('0014100000OtherOrgAA')).toBe(true);
   });
 
   it('keeps the controls withdrawn when a self-removal lands after the panel closed and an earlier re-read still naming the viewer lands after it', async () => {

@@ -10,19 +10,40 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
-import { combineLatest, distinctUntilChanged, finalize, forkJoin, of, skip, switchMap, take, takeUntil, tap } from 'rxjs';
+import {
+  combineLatest,
+  concatMap,
+  distinctUntilChanged,
+  finalize,
+  forkJoin,
+  interval,
+  Observable,
+  of,
+  skip,
+  startWith,
+  Subscription,
+  switchMap,
+  take,
+  takeUntil,
+  takeWhile,
+  tap,
+} from 'rxjs';
 
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { MessageComponent } from '@components/message/message.component';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
+import { OrgClaSelfClaimsService } from '@shared/services/org-cla-self-claims.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 
 import {
   orgClaAddManagerDialogConfig,
   OrgEasyclaAddManagerDialogComponent,
 } from '../../org-easycla-add-manager-dialog/org-easycla-add-manager-dialog.component';
+
+const GRANT_RECHECK_INTERVAL_MS = 20_000;
+const GRANT_RECHECK_ATTEMPTS = 6;
 
 @Component({
   selector: 'lfx-org-easycla-managers',
@@ -38,6 +59,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
   private readonly selfRemovals = inject(OrgClaSelfRemovalsService);
+  private readonly selfClaims = inject(OrgClaSelfClaimsService);
   private readonly destroyRef = inject(DestroyRef);
 
   public readonly orgUid = input.required<string>();
@@ -56,6 +78,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
   protected readonly writing = signal(false);
   private destroyed = false;
   private addDialog: DynamicDialogRef | null = null;
+  private grantRecheck: Subscription | null = null;
 
   private readonly contextChanged$ = combineLatest([toObservable(this.orgUid), toObservable(this.signatureId), toObservable(this.signed)]).pipe(skip(1));
 
@@ -93,15 +116,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
           this.addGrant.set(null);
           this.removeGrant.set(null);
         }),
-        switchMap((pair) => {
-          if (!pair) return of({ add: false, remove: false });
-          const [orgUid, projectSfid, foundationSfid] = pair.split('::');
-          const foundation = foundationSfid || undefined;
-          return forkJoin({
-            add: this.claService.checkPermission(orgUid, 'approval-list-update', projectSfid, foundation),
-            remove: this.claService.checkPermission(orgUid, 'cla-manager-delete', projectSfid, foundation),
-          });
-        }),
+        switchMap((pair) => this.fetchWriteGrants(pair)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(({ add, remove }) => {
@@ -153,7 +168,14 @@ export class OrgEasyclaManagersComponent implements OnInit {
       )
       .subscribe({
         next: () => {
-          if (this.destroyed || !this.stillOn(target)) return;
+          if (this.destroyed) {
+            this.selfClaims.record(target.orgUid, target.signatureId);
+            return;
+          }
+          if (!this.stillOn(target)) {
+            this.rosterChanged.emit();
+            return;
+          }
           this.messageService.add({
             severity: 'success',
             summary: this.copy.becomeSucceeded,
@@ -161,6 +183,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
           });
           this.fetchManagers();
           this.rosterChanged.emit();
+          this.recheckWriteGrants(target);
         },
         error: (error: unknown) => {
           if (this.destroyed || !this.stillOn(target)) return;
@@ -219,6 +242,46 @@ export class OrgEasyclaManagersComponent implements OnInit {
     const projectSfid = orgClaPairProjectSfid(group);
     const foundationSfid = orgClaPairFoundationSfid(group) ?? '';
     return orgUid && projectSfid ? `${orgUid}::${projectSfid}::${foundationSfid}` : '';
+  }
+
+  private fetchWriteGrants(pair: string): Observable<{ add: boolean; remove: boolean }> {
+    if (!pair) return of({ add: false, remove: false });
+    const [orgUid, projectSfid, foundationSfid] = pair.split('::');
+    const foundation = foundationSfid || undefined;
+    return forkJoin({
+      add: this.claService.checkPermission(orgUid, 'approval-list-update', projectSfid, foundation),
+      remove: this.claService.checkPermission(orgUid, 'cla-manager-delete', projectSfid, foundation),
+    });
+  }
+
+  /**
+   * The grants loaded with the panel predate the claim, and their pair key does not change when
+   * the caller joins the roster. ACS can take a while to reflect the new manager, so ask again now
+   * and a few more times, stopping at the first Add grant. Add stays disabled until ACS says yes.
+   */
+  private recheckWriteGrants(target: { orgUid: string; signatureId: string }): void {
+    const pair = this.initWriteGrantPair();
+    if (!pair) return;
+
+    this.grantRecheck?.unsubscribe();
+    this.grantRecheck = interval(GRANT_RECHECK_INTERVAL_MS)
+      .pipe(
+        startWith(-1),
+        take(GRANT_RECHECK_ATTEMPTS),
+        takeWhile(() => this.recheckStillApplies(target, pair)),
+        concatMap(() => this.fetchWriteGrants(pair)),
+        takeWhile(({ add }) => !add, true),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ add, remove }) => {
+        if (!this.recheckStillApplies(target, pair)) return;
+        this.addGrant.set(add);
+        this.removeGrant.set(remove);
+      });
+  }
+
+  private recheckStillApplies(target: { orgUid: string; signatureId: string }, pair: string): boolean {
+    return !this.destroyed && this.stillOn(target) && this.initWriteGrantPair() === pair;
   }
 
   private initAddAriaLabel(): string {
