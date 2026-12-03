@@ -1349,6 +1349,8 @@ describe('VotesDashboardComponent personal summary', () => {
       await settle();
       expect(rows()).toEqual(['second-page']);
       list.mockClear();
+      const count = vi.mocked(service.getVotesCountByProject);
+      count.mockClear();
 
       table['onSortSelect'](VoteSort.CREATED_OLDEST);
       await settle();
@@ -1356,6 +1358,8 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(dashboard['currentFirst']()).toBe(0);
       expect(table.first()).toBe(0);
       expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.CREATED_OLDEST);
+      expect(count).not.toHaveBeenCalled();
+      expect(dashboard['totalCountReady']()).toBe(true);
       expect(rows()).toEqual(['first-page']);
     });
 

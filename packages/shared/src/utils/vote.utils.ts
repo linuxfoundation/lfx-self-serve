@@ -841,7 +841,7 @@ export function isVoteSort(value: unknown): value is VoteSort {
  * votes table's client-side lists, so both always agree.
  * @description Closing sorts read `end_time`, the deadline the Due column shows, never `early_end_time`.
  * `CLOSING_SOONEST`: active votes with a deadline, soonest first (an overdue but still-active vote leads), then ended
- * votes, most recently closed first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
+ * votes, latest scheduled deadline first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
  * both, drafts, unrecognized statuses and votes with no parseable `end_time` come last, newest created first, so a
  * vote is never placed by a deadline it doesn't show. `CREATED_NEWEST`/`CREATED_OLDEST` order by `creation_time`.
  * A missing or unparseable `creation_time` always sorts last. There is no `now` dependency, so the order is stable

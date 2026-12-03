@@ -557,7 +557,18 @@ export class VotesDashboardComponent {
   }
 
   private initTotalCount(): Signal<number> {
-    const scope$ = toObservable(this.voteRequestScope);
+    // Ordering does not change membership; avoid draining the index again for a sort-only change.
+    const countScope = computed(() => this.voteRequestScope(), {
+      equal: (a, b) =>
+        a.project === b.project &&
+        a.lens === b.lens &&
+        a.closingOnly === b.closingOnly &&
+        a.filters.search === b.filters.search &&
+        a.filters.status === b.filters.status &&
+        a.filters.group === b.filters.group &&
+        (a.filters.pollType ?? null) === (b.filters.pollType ?? null),
+    });
+    const scope$ = toObservable(countScope);
 
     return toSignal(
       combineLatest([scope$, this.refresh$]).pipe(

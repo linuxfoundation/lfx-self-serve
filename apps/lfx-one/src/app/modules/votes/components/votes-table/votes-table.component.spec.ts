@@ -2571,7 +2571,7 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       expect(button.textContent?.replace(/\s+/g, ' ').trim()).toBe('Sort: Closing soonest');
       expect(button.getAttribute('aria-haspopup')).toBe('menu');
       expect(button.getAttribute('aria-expanded')).toBe('false');
-      expect(button.getAttribute('aria-label')).toBe('Sort votes, currently Closing soonest');
+      expect(button.getAttribute('aria-label')).toBe('Sort: Closing soonest, sort votes');
       expect(typeFilter.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
@@ -2589,7 +2589,7 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       option(VoteSort.CREATED_NEWEST)!.click();
       await settle();
 
-      expect(trigger().getAttribute('aria-label')).toBe('Sort votes, currently Newest created');
+      expect(trigger().getAttribute('aria-label')).toBe('Sort: Newest created, sort votes');
       expect(trigger().getAttribute('aria-expanded')).toBe('false');
       expect(announce).toHaveBeenCalledWith('Votes sorted by Newest created', 'polite');
     });
