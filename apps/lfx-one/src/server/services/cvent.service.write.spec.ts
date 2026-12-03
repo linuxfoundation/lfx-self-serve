@@ -278,6 +278,9 @@ describe('CventService writes', () => {
       );
       const result = await makeService().findAttendeeForEmail(undefined, EVENT, 'same@example.com');
       expect(result).toMatchObject({ status: 'ok', data: { id: 'att-1', confirmationNumber: 'CONF1' } });
+      const line = (logger.info as ReturnType<typeof vi.fn>).mock.calls.find(([, , message]) => message === 'Cvent existing attendee found')?.[3];
+      expect(line).toEqual({ event_id: EVENT, attendee_id: 'att-1', contacts_searched: 2 });
+      expect(JSON.stringify(line)).not.toContain('same@example.com');
     });
 
     it('returns null when no contact has an attendee on the event', async () => {

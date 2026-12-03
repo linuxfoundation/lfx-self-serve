@@ -276,8 +276,13 @@ export class CventService {
     if (contacts.status === 'unavailable') {
       return contacts;
     }
+    let searched = 0;
     for (const contact of contacts.data) {
+      searched++;
       const found = await this.findAttendeeForContact(req, eventId, str(contact['id']) as string);
+      if (found.status === 'ok' && found.data) {
+        logger.info(req, OPERATION, 'Cvent existing attendee found', { event_id: eventId, attendee_id: found.data.id, contacts_searched: searched });
+      }
       if (found.status === 'unavailable' || found.data) {
         return found;
       }
