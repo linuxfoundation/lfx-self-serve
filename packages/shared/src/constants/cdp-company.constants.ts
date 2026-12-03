@@ -44,7 +44,7 @@ export const CDP_COMPANY_SEARCH_MAX_ROWS = 20;
 export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
 
 /** Sections a CDP company page can offer, in navigation order. */
-export const CDP_COMPANY_SECTION_KEYS = ['dashboard', 'projects', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
+export const CDP_COMPANY_SECTION_KEYS = ['dashboard', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
 /** Sections behind the `OrgLensCdpMeetingsGroups` server flag and the `lf-staff` answer of the audience batch. */
 export const CDP_COMPANY_STAFF_SECTION_KEYS = ['meetings', 'groups'] as const;

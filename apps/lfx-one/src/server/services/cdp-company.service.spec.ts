@@ -225,3 +225,98 @@ describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
     expect(sectionReads()).toEqual([]);
   });
 });
+
+describe('CdpCompanyService contributions', () => {
+  const service = new CdpCompanyService();
+  const searchable = {
+    kind: 'profile',
+    profile: {
+      name: 'Active Co',
+      logoUrl: null,
+      topProjectSlug: null,
+      topProjectName: null,
+      lastActiveMonth: '2026-10',
+      isSearchable: true,
+      isSmallGroup: false,
+      hasActivity730d: true,
+      contributors730d: 79,
+      activities730d: 329347,
+    },
+  };
+
+  const contributions = [
+    {
+      PROJECT_SLUG: 'kubernetes',
+      PROJECT_NAME: ' Kubernetes ',
+      REPOSITORY_PATH: 'kubernetes/kubernetes',
+      SOURCE: 'github',
+      CONTRIBUTORS: 320,
+      CODE_ACTIVITIES: 2100,
+      COMMITS: 1800,
+      LAST_ACTIVITY_DATE: '2026-10-30',
+    },
+    {
+      PROJECT_SLUG: 'envoy',
+      PROJECT_NAME: 'Envoy',
+      REPOSITORY_PATH: 'envoyproxy/envoy',
+      SOURCE: 'github',
+      CONTRIBUTORS: 40,
+      CODE_ACTIVITIES: 90,
+      COMMITS: 80,
+      LAST_ACTIVITY_DATE: '2026-10-28',
+    },
+  ];
+
+  const stubViewerCheck = (answer: Set<string> | Error) => {
+    const spy = vi.spyOn(
+      service as unknown as { viewableProjectSlugs: (req: Request, slugs: readonly string[]) => Promise<Set<string>> },
+      'viewableProjectSlugs'
+    );
+    if (answer instanceof Error) spy.mockRejectedValue(answer);
+    else spy.mockResolvedValue(answer);
+    return spy;
+  };
+
+  beforeEach(() => {
+    withCache.mockReset();
+    execute.mockReset();
+    withCache.mockImplementation(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) => (key.endsWith(':profile') ? searchable : fetcher()));
+  });
+
+  it('returns only the projects the caller can view, with no person column read', async () => {
+    execute.mockResolvedValue({ rows: contributions });
+    const viewer = stubViewerCheck(new Set(['kubernetes']));
+
+    const result = await service.getSection(req, STAFF, CDP_ID, 'contributions');
+
+    expect(viewer).toHaveBeenCalledWith(req, ['kubernetes', 'envoy']);
+    expect(result).toEqual({
+      ok: true,
+      outcome: 'ok',
+      value: {
+        rows: [
+          {
+            projectName: 'Kubernetes',
+            repositoryPath: 'kubernetes/kubernetes',
+            source: 'github',
+            contributors: 320,
+            codeActivities: 2100,
+            commits: 1800,
+            lastActivityDate: '2026-10-30',
+          },
+        ],
+      },
+    });
+    expect(execute.mock.calls[0][0]).toContain('CDP_COMPANY_CONTRIBUTIONS');
+    expect(execute.mock.calls[0][0]).not.toMatch(/member_id|person/i);
+  });
+
+  it('answers SECTION_COULD_NOT_VERIFY when the viewer check fails', async () => {
+    execute.mockResolvedValue({ rows: contributions });
+    stubViewerCheck(new Error('authorizer unavailable'));
+
+    const result = await service.getSection(req, STAFF, CDP_ID, 'contributions');
+
+    expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_VERIFY', outcome: 'could_not_verify' });
+  });
+});

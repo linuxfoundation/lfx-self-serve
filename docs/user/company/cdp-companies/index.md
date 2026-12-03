@@ -29,6 +29,7 @@ A CDP company page lives at `/company/<CDP id>`, where the CDP id is a long iden
 
 - **Dashboard** — the company's contributors and activities over the last 2 years, across every project LFX Insights shows, its last active month and its top project
 - **Projects** — the Linux Foundation projects the company contributed to in the last 2 years, with contributors and activities per project
+- **Code Contributions** — per Linux Foundation project and repository, the company's contributors, code contributions and commits over the last 2 years, and the last activity date
 - **Company Profile** — the company's name, logo, top project and last active month
 - **Events** — per event, how many of the company's people attended, over the last 5 years
 - **Training & Certification** — the company's total training enrollments and certifications issued, over the last 5 years

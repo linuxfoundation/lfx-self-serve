@@ -326,7 +326,6 @@ export class SidebarNavService {
     };
     const engagement = [
       off(CDP_COMPANY_OFF_NAV_ITEMS.people),
-      off(CDP_COMPANY_OFF_NAV_ITEMS.contributions),
       ...CDP_COMPANY_ENGAGEMENT_SECTION_KEYS.map((key) => sectionItem(key)),
       off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
       // Donations stays dark-launched here as on B2B pages.

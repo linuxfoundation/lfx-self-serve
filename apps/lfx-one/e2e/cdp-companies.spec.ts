@@ -83,6 +83,7 @@ const B2B_ROW = {
 const ON_SECTIONS: CdpCompanySection[] = [
   { key: 'dashboard', state: 'on' },
   { key: 'projects', state: 'on' },
+  { key: 'contributions', state: 'on' },
   { key: 'profile', state: 'on' },
   { key: 'events', state: 'on' },
   { key: 'training', state: 'on' },
@@ -106,6 +107,19 @@ const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
     rows: [
       { projectName: TOP_PROJECT, contributors: 900, activities: 40000 },
       { projectName: 'Envoy', contributors: 120, activities: 3000 },
+    ],
+  },
+  contributions: {
+    rows: [
+      {
+        projectName: TOP_PROJECT,
+        repositoryPath: 'kubernetes/kubernetes',
+        source: 'github',
+        contributors: 320,
+        codeActivities: 2100,
+        commits: 1800,
+        lastActivityDate: '2026-10-30',
+      },
     ],
   },
   profile: { name: COMPANY_NAME, topProjectName: TOP_PROJECT, lastActiveMonth: '2026-10' },
@@ -237,6 +251,11 @@ const ALLOWED_KEYS: Record<string, true> = {
   projectName: true,
   contributors: true,
   activities: true,
+  codeActivities: true,
+  commits: true,
+  repositoryPath: true,
+  source: true,
+  lastActivityDate: true,
   eventName: true,
   eventDate: true,
   attendees: true,
@@ -522,10 +541,10 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     await expect(page.getByTestId('cdp-company-projects-row')).toHaveCount(2, { timeout: UI_TIMEOUT });
 
-    for (const key of ['dashboard', 'projects', 'profile', 'events', 'training']) {
+    for (const key of ['dashboard', 'projects', 'contributions', 'profile', 'events', 'training']) {
       await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
     }
-    for (const key of ['memberships', 'people', 'contributions', 'initiatives', 'easycla', 'meetings', 'groups']) {
+    for (const key of ['memberships', 'people', 'initiatives', 'easycla', 'meetings', 'groups']) {
       const item = page.getByTestId(`sidebar-cdp-off-${key}`);
       await expect(item).toBeVisible();
       await expect(item).toHaveAttribute('aria-disabled', 'true');
@@ -618,7 +637,7 @@ test.describe('CDP companies — reduced page', () => {
 
     const lowPage = await realPage(page, lowActivityId);
     expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
-    for (const key of ['dashboard', 'projects', 'profile', 'events', 'training'] as const) {
+    for (const key of ['dashboard', 'projects', 'contributions', 'profile', 'events', 'training'] as const) {
       const section = await page.request.get(`/api/companies/${lowActivityId}/sections/${key}`, { failOnStatusCode: false });
       expect(section.status(), `${key} of a low-activity company`).toBe(404);
       expect(await readJson(section)).toEqual({ code: 'NOT_FOUND' });
