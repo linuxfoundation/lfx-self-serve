@@ -8,15 +8,15 @@ import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
 /** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
-export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'dashboard';
+export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
 
-/** Navigation label, icon and page-header description of every CDP section. */
+/** Navigation label, icon and page-header description of every CDP page. */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
-  dashboard: {
-    key: 'dashboard',
-    label: 'Dashboard',
+  overview: {
+    key: 'overview',
+    label: 'Overview',
     icon: 'fa-light fa-grid-2',
-    description: "This company's open source activity over the last 2 years.",
+    description: "This company's involvement across Linux Foundation foundations and projects.",
   },
   projects: {
     key: 'projects',

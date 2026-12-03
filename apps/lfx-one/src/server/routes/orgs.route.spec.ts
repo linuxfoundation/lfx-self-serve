@@ -7,7 +7,7 @@ import '@angular/compiler';
 
 import express from 'express';
 import type { Server } from 'node:http';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Router-level coverage for the Org Lens read gate.
@@ -34,9 +34,12 @@ const checkLFStaff = vi.fn(async () => lfStaffStub);
 
 // The read gate asks the authorizer for `b2b_org:<uid>#auditor` alongside the roster; unmocked, the
 // real service would hit the bare `proxyRequest` stub and turn every ungranted case into a 503.
+const checkAccessStrict = vi.fn();
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: class {
     public checkSingleAccessStrict = checkSingleAccessStrict;
+    // The CDP audience check of the Overview key resolver (`team:lf-staff#member`).
+    public checkAccessStrict = checkAccessStrict;
   },
 }));
 vi.mock('../services/org-role-grants.service', () => ({
@@ -116,6 +119,9 @@ beforeEach(() => {
   lfStaffStub = false;
   getAccessAwareOrgs.mockResolvedValue({ resolved: new Map([[GRANTED, { roleSource: 'direct-writer' }]]), upstreamFailed: false });
   checkSingleAccessStrict.mockResolvedValue(false);
+  checkAccessStrict.mockImplementation(
+    async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, false]))
+  );
   resolveEmployeeView.mockResolvedValue({ eligible: false, reason: 'no-employer' });
   delete process.env['LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED'];
 });
@@ -452,5 +458,64 @@ describe('orgs router — Training & Certification in the all employee view', ()
     const res = await fetch(`${baseUrl}/api/orgs/${GRANTED}${learnerDrillDown}`);
 
     expect(res.status).not.toBe(403);
+  });
+});
+
+describe('orgs router — the Overview key resolver runs first on every Overview read', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  // The Overview reads the orgs router serves; each is registered twice, the resolver's route first.
+  const OVERVIEW_PATHS = ['/:orgUid/lens/foundations-and-projects', '/:orgUid/lens/training/stats'];
+  interface RouteLayer {
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { name: string } }[] };
+  }
+  const getRoutes = (orgsRouter.stack as RouteLayer[]).map((layer) => layer.route).filter((route) => !!route?.methods['get']);
+
+  const askedForLfStaff = () =>
+    checkAccessStrict.mock.calls.some(([, resources]) =>
+      (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
+    );
+
+  beforeEach(() => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(OVERVIEW_PATHS)('%s answers first through the resolver', (path) => {
+    const first = getRoutes.find((route) => route?.path === path);
+
+    expect(first?.stack[0]?.handle.name).toBe('cdpOverviewKeyResolver');
+  });
+
+  it.each(OVERVIEW_PATHS)('%s refuses a CDP id to a caller who is not LF staff, before the org gate', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs${path.replace(':orgUid', CDP_ID)}`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
+    expect(askedForLfStaff()).toBe(true);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it.each(OVERVIEW_PATHS)('%s refuses a CDP id to an LF staff member in a "view as" session, without asking', async (path) => {
+    impersonatingStub = true;
+    checkAccessStrict.mockImplementation(
+      async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, true]))
+    );
+
+    const res = await fetch(`${baseUrl}/api/orgs${path.replace(':orgUid', CDP_ID)}`);
+
+    expect(res.status).toBe(404);
+    expect(askedForLfStaff()).toBe(false);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it.each(OVERVIEW_PATHS)('%s keeps the org gate for an account id, without the LF-staff check', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs${path.replace(':orgUid', UNGRANTED)}`);
+
+    expect(res.status).toBe(403);
+    expect(getAccessAwareOrgs).toHaveBeenCalled();
+    expect(askedForLfStaff()).toBe(false);
   });
 });

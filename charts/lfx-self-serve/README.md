@@ -1044,17 +1044,22 @@ as long as the twin route is deployed, which is why step 1 precedes it.
 
 #### CDP Companies
 
-| Parameter                                        | Description                                                                                             | Required | Default   |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------- | --------- |
-| `environment.LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS` | Add the global org admins team to the CDP company audience (LF staff only while off)                    | No       | `"false"` |
-| `environment.LFX_ORG_LENS_CDP_MEETINGS_GROUPS`   | Serve the CDP company Meetings and Groups sections to LF staff (`off-by-design` for everyone while off) | No       | `"true"`  |
+| Parameter                                      | Description                                                                                                              | Required | Default   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------- | --------- |
+| `environment.LFX_ORG_LENS_CDP_MEETINGS_GROUPS` | Serve the CDP company Meetings and Groups sections to LF staff (`off-by-design` for everyone while off)                  | No       | `"true"`  |
+| `environment.LFX_ORG_LENS_CDP_OVERVIEW`        | Serve the Company Lens Overview of a CDP company to LF staff (`off-by-design`, and its data requests refused, while off) | No       | `"false"` |
 
-See [lfx-self-serve#2092](https://github.com/linuxfoundation/lfx-self-serve/issues/2092). Turn the
-global org admins switch on in an environment only after a real `cdp_company_view` log event was confirmed
-there. The Meetings and Groups switch is on by default since its parity check passed on 2026-12-02: an LF staff
-user holds `project#auditor_guard` on every project of the served rows. Set it to `"false"` to grey both sections
-again. Both are safe in a rolling-update overlap: a flag-off pod answers as if the feature were absent and writes
+See [lfx-self-serve#2092](https://github.com/linuxfoundation/lfx-self-serve/issues/2092). The CDP audience is LF staff
+only: the former global org admins switch (`LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS`) is removed, and a value left in an
+environment is ignored. The Meetings and Groups switch is on by default since its parity check passed on 2026-12-02: an LF
+staff user holds `project#auditor_guard` on every project of the served rows. Set it to `"false"` to grey both sections
+again. It is safe in a rolling-update overlap: a flag-off pod answers as if the feature were absent and writes
 nothing.
+
+The CDP Overview switch ([lfx-self-serve#6608](https://github.com/linuxfoundation/lfx-self-serve/issues/6608)) is off by
+default. Turn it on in dev first; turn it on in production only after the Overview has passed its comparison with LFX
+Insights in dev. While it is off, a CDP company's Overview is greyed in place and every Overview data request made with a
+CDP id answers 403 `SECTION_OFF_BY_DESIGN`; requests made with an account id never read it.
 
 #### AI Service Configuration
 
