@@ -23,6 +23,7 @@ import {
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
+  compareVotesBySort,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
@@ -700,6 +701,12 @@ export class VotesDashboardComponent {
               })
             ),
             map((votes) => (filterState.status ? votes : this.voteService.mergeRecentlyOpenedVotes(votes))),
+            // Carriers can add rows or change a closing-sort status bucket after BFF ordering (#6568).
+            // Reorder only this page; keep indexed page membership/cursors and first-page insertion intact.
+            map((votes) => {
+              const sort = filterState.sort;
+              return sort ? [...votes].sort((a, b) => compareVotesBySort(a, b, sort)) : votes;
+            }),
             catchError(() => {
               this.loading.set(false);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it

@@ -792,13 +792,13 @@ export function resolveCursorWalkOutcome<T>(response: PaginatedResponse<T>, fetc
 }
 
 /**
- * Canonical vote list ordering: active votes first, newest-created first within each tier
- * @description Shared by every vote list read (project/committee lists via the BFF's `getVotes`, and
- * Me-lens via `getMyVotes`) so all surfaces agree on one ordering (GH-1558). Tier 1: `status === ACTIVE`
- * before everything else (ended, disabled/draft) — normalized through `normalizePollStatus` first, since
- * `Vote.status` is not runtime-guaranteed to be canonically cased (poll.utils.ts). Tier 2: `creation_time`
- * descending — a missing or unparseable timestamp sorts as epoch 0, i.e. last within its tier. Remaining
- * ties break on `uid` ascending so offset pagination stays deterministic.
+ * Fallback vote fetch ordering: active votes first, newest-created first within each tier
+ * @description Used by the BFF's `getVotes` when `sort` is omitted and by personal-feed fetching
+ * (GH-1558). User-selected display ordering uses `compareVotesBySort` instead, including local
+ * personal/group tables. Tier 1: `status === ACTIVE` before everything else (ended, disabled/draft),
+ * normalized through `normalizePollStatus` because casing is not runtime-guaranteed. Tier 2:
+ * `creation_time` descending — a missing or unparseable timestamp sorts as epoch 0, i.e. last within
+ * its tier. Remaining ties break on `uid` ascending so offset pagination stays deterministic.
  * @param a - First vote
  * @param b - Second vote
  * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent

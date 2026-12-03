@@ -217,16 +217,17 @@ export class VoteService {
    * counts (#3687) and the same Voting Type normalization as the table (#6361), so a legacy vote with
    * no `poll_type` still matches Plurality. Ordering holds across pagination and filters.
    * Recently-opened interplay (GH-2730/GH-1558 review): a vote opened inside
-   * the index-lag window still reads `disabled` in the drained set, so the status tier places it after
-   * the active block and the client's `mergeRecentlyOpenedVotes` rebadge can't reposition it (or
-   * surface it on page 1 when more than a page of active votes exists). Accepted: tier-2's
-   * `creation_time`-desc puts a just-created vote first within its tier, the carrier TTL (30 s) bounds
-   * the window, and reconciling client carrier state pre-sort would bleed optimistic UI state into
-   * this endpoint's contract. An optional `sort` (a `VoteSort` value, #6568) replaces the recency order with
-   * `compareVotesBySort` over the same drained set, so the user-selected order also holds across pages; it never goes
-   * upstream, and an unrecognized value is a 400. Callers that omit it (group feed, committee activity) keep the
-   * recency order. The client's optimistic `mergeRecentlyCreatedVotes` still prepends a just-created vote on page 1
-   * whatever the sort, for the carrier TTL. `includeProject` (default true) enriches the returned slice with
+   * the index-lag window can still read `disabled` in the drained set. In recency order the status
+   * tier places it after the active block; tier-2's `creation_time`-desc puts a just-created vote
+   * first within its tier. Client overlays cannot surface an indexed row assigned to another page.
+   * The carrier TTL (30 s) bounds the window; reconciling client carrier state pre-sort would bleed
+   * optimistic UI state into this endpoint's contract. An optional `sort` (a `VoteSort` value, #6568)
+   * replaces recency with `compareVotesBySort` over the same drained set before pagination; it never
+   * goes upstream, and an unrecognized value is a 400. Callers that omit it (group feed, committee
+   * activity) keep recency order. The client's `mergeRecentlyCreatedVotes` inserts missing live
+   * carriers on page 1 only. Management dashboards reapply their selected sort after both carrier
+   * overlays, without changing indexed page membership/cursors or globally re-paginating extras.
+   * `includeProject` (default true) enriches the returned slice with
    * `project_name`, `project_slug`, `is_foundation` and `parent_project_uid`; opt out when the
    * caller discards them.
    */

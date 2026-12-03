@@ -1,13 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { Component, input, model, NO_ERRORS_SCHEMA, output, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterLink } from '@angular/router';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared';
-import { VOTE_INVITATION_COUNT_REFRESH_MS } from '@lfx-one/shared/constants';
+import { RECENTLY_OPENED_VOTE_TTL_MS, VOTE_INVITATION_COUNT_REFRESH_MS } from '@lfx-one/shared/constants';
 import { Lens, MyVotesResponse, ProjectContext, Vote, VoteListResponse, VoteStatusCounts, VoteSummary } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -104,6 +104,7 @@ describe('VotesDashboardComponent personal summary', () => {
       imports: [VotesDashboardComponent],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
         MessageService,
         { provide: PLATFORM_ID, useValue: 'server' },
         {
@@ -1279,6 +1280,66 @@ describe('VotesDashboardComponent personal summary', () => {
   });
 
   describe('Sort (#6568)', () => {
+    it.each([
+      { lens: 'project', sort: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
+      { lens: 'foundation', sort: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
+      { lens: 'project', sort: VoteSort.CLOSING_SOONEST, label: 'Closing soonest' },
+      { lens: 'foundation', sort: VoteSort.CLOSING_SOONEST, label: 'Closing soonest' },
+    ] as const)('orders real creation carriers with $sort in the $lens lens through convergence', async ({ lens, sort, label }) => {
+      const service = TestBed.inject(VoteService);
+      const carriers = TestBed.runInInjectionContext(() => new VoteService());
+      vi.spyOn(service, 'mergeRecentlyCreatedVotes').mockImplementation(carriers.mergeRecentlyCreatedVotes.bind(carriers));
+      vi.spyOn(service, 'mergeRecentlyOpenedVotes').mockImplementation(carriers.mergeRecentlyOpenedVotes.bind(carriers));
+      const older = vote('older', 1, { creation_time: '2025-01-01T00:00:00Z' });
+      const newer = vote('newer', 5, { creation_time: new Date(NOW).toISOString() });
+      const indexed = [older];
+      vi.mocked(service.getVotesByProjectPaginated).mockImplementation(() => of({ data: indexed }));
+      carriers.markVoteCreated(newer, true);
+      await management(lens);
+      table['onSortSelect'](sort);
+      await settle();
+      expect(element('votes-sort-button')?.textContent).toContain(label);
+      expect(rows()).toEqual(['older', 'newer']);
+      expect(indexed).toEqual([older]); // The fetched page is not mutated.
+
+      indexed.push({ ...newer, total_voting_request_invitations: 2 });
+      dashboard['refreshVotes']();
+      await settle();
+      expect(rows()).toEqual(['older', 'newer']); // Convergence must not duplicate the carrier.
+      indexed.pop();
+      dashboard['refreshVotes']();
+      await settle();
+      expect(rows()).toEqual(['older']); // A converged carrier was evicted, not reinserted.
+    });
+
+    it('keeps creation carriers off later pages and expires them without changing indexed page membership', async () => {
+      const service = TestBed.inject(VoteService);
+      const carriers = TestBed.runInInjectionContext(() => new VoteService());
+      vi.spyOn(service, 'mergeRecentlyCreatedVotes').mockImplementation(carriers.mergeRecentlyCreatedVotes.bind(carriers));
+      const older = vote('older', 1, { creation_time: '2025-01-01T00:00:00Z' });
+      const second = vote('second', 2, { creation_time: '2025-02-01T00:00:00Z' });
+      const newer = vote('newer', 5, { creation_time: new Date(NOW).toISOString() });
+      vi.mocked(service.getVotesByProjectPaginated).mockImplementation((_uid, _rows, token) =>
+        of(token ? { data: [second] } : { data: [older], page_token: 'page-two' })
+      );
+      carriers.markVoteCreated(newer, true);
+      await management();
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+      expect(rows()).toEqual(['older', 'newer']);
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(rows()).toEqual(['second']);
+      dashboard['onPageChange']({ first: 0, rows: 10 });
+      await settle();
+      expect(rows()).toEqual(['older', 'newer']);
+      // Setup/settling already advanced Date beyond NOW before the carrier was marked.
+      vi.setSystemTime(Date.now() + RECENTLY_OPENED_VOTE_TTL_MS + 1);
+      dashboard['refreshVotes']();
+      await settle();
+      expect(rows()).toEqual(['older']);
+    });
+
     it.each<Lens>(['project', 'foundation'])('sends the %s Active default sort, then returns to page 1 with a new sort', async (lens) => {
       const service = TestBed.inject(VoteService);
       await management(lens);
