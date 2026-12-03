@@ -202,7 +202,7 @@ export class RegistrationSetupService {
 
     const tickets: RegistrationTicket[] = [];
     const seen = new Set<string>();
-    const offer = (type: CventRegistrationType): void => {
+    const offer = (type: CventRegistrationType, pathId: string): void => {
       const key = type.id.toLowerCase();
       if (seen.has(key)) {
         return;
@@ -213,7 +213,7 @@ export class RegistrationSetupService {
         registrationTypeId: type.id,
         registrationTypeCode: type.code,
         registrationTypeName: type.name,
-        pathId: type.pathId as string,
+        pathId,
         admissionItemId: admissionItem?.id ?? null,
         admissionItemName: admissionItem?.name ?? null,
         price: fee ? fee.amount : null,
@@ -223,7 +223,7 @@ export class RegistrationSetupService {
       });
     };
 
-    // Exceptions first so a configured type keeps its warnings, then every public type in Cvent order.
+    // Validate the event's exceptions first (so a bad one logs a warning), then offer exceptions and public types in Cvent order.
     const exceptions = new Set<string>();
     for (const wanted of entry.registrationTypes) {
       const needle = wanted.trim().toLowerCase();
@@ -247,7 +247,7 @@ export class RegistrationSetupService {
         continue;
       }
       if (exceptions.has(type.id.toLowerCase()) || classifyRegistrationType(type, template) === 'public') {
-        offer(type);
+        offer(type, type.pathId);
       }
     }
     return tickets;

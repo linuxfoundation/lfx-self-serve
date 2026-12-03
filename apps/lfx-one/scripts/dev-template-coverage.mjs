@@ -13,6 +13,7 @@
 // esbuild (already installed with the Angular toolchain) instead of importing the built package.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { build } from 'esbuild';
 
@@ -22,7 +23,7 @@ async function loadShared() {
   const bundle = await build({
     stdin: {
       contents: `export { classifyRegistrationType, matchRegistrationQuestion, validateRegistrationTemplate } from './server/index';
-export { CVENT_FILE_UPLOAD_QUESTION_TYPE } from './constants/event-registration.constants';`,
+export { CVENT_FILE_UPLOAD_QUESTION_TYPE, REGISTRATION_QUESTION_SOURCES } from './constants/event-registration.constants';`,
       resolveDir: SHARED_SRC,
       loader: 'ts',
     },
@@ -36,10 +37,9 @@ export { CVENT_FILE_UPLOAD_QUESTION_TYPE } from './constants/event-registration.
   return import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 }
 
-const { classifyRegistrationType, matchRegistrationQuestion, validateRegistrationTemplate, CVENT_FILE_UPLOAD_QUESTION_TYPE } = await loadShared();
+const { classifyRegistrationType, matchRegistrationQuestion, validateRegistrationTemplate, CVENT_FILE_UPLOAD_QUESTION_TYPE, REGISTRATION_QUESTION_SOURCES } = await loadShared();
 
 const TEMPLATE_PATH = resolve(import.meta.dirname, '..', 'content', 'registration', 'registration-template.json');
-const SOURCES = ['profile', 'remembered', 'derived', 'ask'];
 
 /** Minimal RFC 4180 reader: quoted fields, doubled quotes, embedded newlines. Returns objects keyed by the header row. */
 export function parseCsv(text) {
@@ -125,7 +125,7 @@ export function buildReport(questionRows, typeRows, template) {
       if (result.outcome === 'unmatched') unmatched.push(result.row);
     }
     const count = (outcome) => results.filter((result) => result.outcome === outcome).length;
-    const bySource = SOURCES.map((source) => results.filter((result) => result.shown && result.source === source).length);
+    const bySource = REGISTRATION_QUESTION_SOURCES.map((source) => results.filter((result) => result.shown && result.source === source).length);
     const handoff = results.filter((result) => result.shown && result.handoff).length;
     out.push(`| ${event} | ${rows.length} | ${count('shown')} | ${count('hidden')} | ${count('unmatched')} | ${bySource.join(' | ')} | ${handoff} |`);
   }
@@ -182,4 +182,4 @@ function main() {
   console.log(report);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

@@ -36,7 +36,7 @@ const template: RegistrationTemplate = {
   unmapped: { visibility: 'show', required: false, source: 'ask' },
   registrationTypes: {
     public: ['Attendee', 'Corporate', 'Day Pass', 'Request an Invitation'],
-    internal: ['Speaker', 'LF Staff', 'VENDEVSTFF', 'Child Care'],
+    internal: ['Speaker', 'Sponsor', 'LF Staff', 'VENDEVSTFF', 'Child Care'],
     handoff: ['Academic'],
   },
 };
@@ -107,7 +107,12 @@ describe('classifyRegistrationType', () => {
     ['Day Pass Thursday', 'public'],
     ['Request an Invitation', 'public'],
     ['Speaker', 'internal'],
-    ['Keynote Speaker', 'unlisted'],
+    ['Keynote Speaker', 'internal'],
+    ['Attendee Speaker', 'internal'],
+    ['Corporate Sponsor Comp', 'internal'],
+    ['Individual - LF Staff', 'internal'],
+    ['Attendee (Credit Transfer) Speaker', 'internal'],
+    ['Academic Speaker', 'internal'],
     ['LF Staff', 'internal'],
     ['Child Care Friday', 'internal'],
     ['Scholarship Recipient Attendee', 'unlisted'],

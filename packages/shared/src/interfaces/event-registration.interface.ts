@@ -143,7 +143,7 @@ export interface RegistrationTemplateMatch {
 export interface RegistrationTemplateQuestion {
   visibility: RegistrationQuestionVisibility;
   source: RegistrationQuestionSource;
-  /** Required by default; the Cvent API has no required flag, so this is the only source (D5). */
+  /** Whether the question must be answered. The Cvent API has no required flag, so this is the only source (D5); only the two agreements set it. */
   required: boolean;
   order: number;
   group: RegistrationQuestionGroup;
@@ -166,9 +166,11 @@ export interface RegistrationTemplateUnmapped {
 }
 
 /**
- * Registration type names or codes (D6). An entry matches a type's name or code when, case-insensitively and ignoring a
- * trailing parenthetical, it equals the entry or starts with the entry and a space ("Day Pass Thursday" matches "Day Pass").
- * `internal` wins over `public`; a type in neither list is never offered by the template.
+ * Registration type names or codes (D6). A `public` entry matches a type's name or code, case-insensitively and ignoring a
+ * parenthetical, when it equals the entry or starts with the entry and a space ("Day Pass Thursday" matches "Day Pass"). An
+ * `internal` entry matches as whole words anywhere in the name or code ("Attendee Speaker" matches "Speaker"), so a restricted
+ * type is never offered because it begins with a public word. `internal` wins over `public`; a type in neither list is never
+ * offered by the template.
  */
 export interface RegistrationTemplateTypes {
   public: string[];

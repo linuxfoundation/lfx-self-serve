@@ -59,19 +59,26 @@ function typeIdentities(type: Pick<CventRegistrationType, 'name' | 'code'>): str
   return [type.name, type.code].map((value) => normalizeRegistrationText(value.replace(/\([^)]*\)/g, ' '))).filter((value) => value.length > 0);
 }
 
-function matchesTypeEntry(type: Pick<CventRegistrationType, 'name' | 'code'>, entry: string): boolean {
+/** Public entries are strict (equal, or a prefix followed by a space: "Day Pass Thursday"), so a type only gets offered by looking like a public one. */
+function matchesPublicEntry(type: Pick<CventRegistrationType, 'name' | 'code'>, entry: string): boolean {
   const wanted = normalizeRegistrationText(entry);
   return typeIdentities(type).some((identity) => identity === wanted || identity.startsWith(`${wanted} `));
 }
 
+/** Internal entries match as whole words anywhere in the name, so "Attendee Speaker" or "Corporate Sponsor Comp" is internal, not public by prefix. */
+function matchesInternalEntry(type: Pick<CventRegistrationType, 'name' | 'code'>, entry: string): boolean {
+  const wanted = ` ${normalizeRegistrationText(entry)} `;
+  return typeIdentities(type).some((identity) => ` ${identity} `.includes(wanted));
+}
+
 /** Whether a Cvent registration type is public, internal, or in neither list. Internal wins; unlisted types are never offered. */
 export function classifyRegistrationType(type: Pick<CventRegistrationType, 'name' | 'code'>, template: RegistrationTemplate): RegistrationTypeClass {
-  if (template.registrationTypes.internal.some((entry) => matchesTypeEntry(type, entry))) return 'internal';
-  if (template.registrationTypes.public.some((entry) => matchesTypeEntry(type, entry))) return 'public';
+  if (template.registrationTypes.internal.some((entry) => matchesInternalEntry(type, entry))) return 'internal';
+  if (template.registrationTypes.public.some((entry) => matchesPublicEntry(type, entry))) return 'public';
   return 'unlisted';
 }
 
 /** Whether a public type continues on Cvent when the event carries a handoff question. */
 export function isHandoffRegistrationType(type: Pick<CventRegistrationType, 'name' | 'code'>, template: RegistrationTemplate): boolean {
-  return template.registrationTypes.handoff.some((entry) => matchesTypeEntry(type, entry));
+  return template.registrationTypes.handoff.some((entry) => matchesPublicEntry(type, entry));
 }
