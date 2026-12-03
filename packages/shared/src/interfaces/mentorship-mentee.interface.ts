@@ -494,8 +494,10 @@ export interface MentorshipMenteeApplicationsResponse {
  * Outcome for a past application row.
  * - `'not-selected'` is a display-friendly alias for `applications.status = 'declined'`.
  * - `'on-hold'` is `applications.status = 'hold'`.
+ * - `'dropped-out'`, `'removed'` and `'admin-withdrawn'` are a mentorship a Program Admin ended without graduating the
+ *   mentee (`dropped_out`, `removed`, `admin_withdrawn`).
  */
-export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold';
+export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold' | 'dropped-out' | 'removed' | 'admin-withdrawn';
 
 /** One row in the Past Applications table. */
 export interface MentorshipMenteePastApplication {

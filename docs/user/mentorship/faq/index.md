@@ -19,6 +19,16 @@ You can have up to three applications open at a time. Withdrawing an application
 
 The program declined it for that term. You can apply to a different program, or to the same program in a later term.
 
+### My mentorship ended without graduating — what does my status mean?
+
+A Program Admin ends a mentorship that you did not finish with one of these statuses, which you see on your own applications:
+
+- **Dropped out** — you left or stopped responding. You can't apply to another mentorship.
+- **Removed** — the program asked you to stop due to poor performance. You can't apply to another mentorship.
+- **Withdrawn by admin** — the mentorship ended for a reason outside your control. You can apply again in another term.
+
+These statuses are not public. If one was set by mistake, ask the program's Program Admin to undo it.
+
 ### Why can't I mark my task as Submitted?
 
 A task cannot be submitted for one of four reasons:
