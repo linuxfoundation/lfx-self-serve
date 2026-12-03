@@ -32,7 +32,8 @@ export function toMajorityRules(vote: Pick<Vote, 'quorum_percentage' | 'winning_
  * Turnout against a Majority vote's quorum (#6392)
  * @description Turnout counts every response, abstentions included, against the invited electorate. The check uses the raw
  * ratio (`cast × 100 ≥ quorum × recipients`), never the display percentage, which caps an incomplete count at 99%. Zero
- * recipients never meet a quorum; no quorum always passes.
+ * recipients never meet a quorum; no quorum always passes. `votersNeeded` (#6486) is the smallest extra turnout that passes
+ * that same raw check, `ceil(quorum × recipients / 100) − cast`, never below 0, and 0 with no quorum or no recipients.
  * @param counts - `num_votes_cast` and `num_recipients` from `/results`, or the vote's live counts mapped onto them
  * @param rules - The vote's rules from {@link toMajorityRules}
  */
@@ -45,10 +46,44 @@ export function computeMajorityQuorumStatus(
   const turnoutPercent = recipients > 0 ? computeParticipationPercent(cast, recipients) : 0;
   const required = rules.quorumPercentage;
   if (required === null) {
-    return { required, turnoutPercent, met: true, reached: false };
+    return { required, turnoutPercent, met: true, reached: false, votersNeeded: 0 };
   }
   const reached = recipients > 0 && cast * 100 >= required * recipients;
-  return { required, turnoutPercent, met: reached, reached };
+  const votersNeeded = recipients > 0 ? Math.max(0, Math.ceil((required * recipients) / 100) - cast) : 0;
+  return { required, turnoutPercent, met: reached, reached, votersNeeded };
+}
+
+/**
+ * The voters-needed line under a live Majority quorum (#6486)
+ * @param count - `votersNeeded` from {@link computeMajorityQuorumStatus}
+ * @returns e.g. "4 more voters needed to reach quorum" / "1 more voter needed to reach quorum"
+ */
+export function formatMajorityVotersNeeded(count: number): string {
+  return `${count} more ${count === 1 ? 'voter' : 'voters'} needed to reach quorum`;
+}
+
+/**
+ * The live leader line per question of an open Majority vote (#6486)
+ * @description States the leading option's share of the votes cast for an option (abstentions excluded) against the
+ * threshold, without declaring a winner. A question with no option votes, or no outcome, gets no line. Lines carry a
+ * "Q1: " prefix only when the vote has several questions.
+ * @param questions - Views from `buildVoteResultsQuestions`, in API order
+ * @param outcomes - Outcomes by question id from {@link buildMajorityQuestionOutcomes}
+ * @returns e.g. ["Approve leads with 62% (needs 50% or more)"] or ["Q1: A and B are tied at 40% (most votes wins)", …]
+ */
+export function buildMajorityLeaderLines(questions: VoteResultsQuestion[], outcomes: ReadonlyMap<string, VoteMajorityQuestionOutcome>): string[] {
+  const lines: string[] = [];
+  questions.forEach((question, index) => {
+    const outcome = outcomes.get(question.questionId);
+    const names = question.options.filter((option) => option.isLeading).map((option) => option.text);
+    if (!outcome || outcome.leaderVotes === 0 || names.length === 0) return;
+
+    const clause = outcome.threshold === null ? 'most votes wins' : `needs ${outcome.threshold}% or more`;
+    const standing = names.length > 1 ? `${joinNames(names)} are tied at` : `${names[0]} leads with`;
+    const prefix = questions.length > 1 ? `Q${index + 1}: ` : '';
+    lines.push(`${prefix}${standing} ${outcome.leaderShare}% (${clause})`);
+  });
+  return lines;
 }
 
 /**

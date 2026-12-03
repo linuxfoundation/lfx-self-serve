@@ -245,7 +245,8 @@ describe('VotePresenterComponent', () => {
     });
 
     it.each([
-      [3, 'Quorum 50% · 30% so far · Not reached yet'],
+      [3, 'Quorum 50% · 30% so far · Not reached yet · 2 more voters needed to reach quorum'],
+      [4, 'Quorum 50% · 40% so far · Not reached yet · 1 more voter needed to reach quorum'],
       [5, 'Quorum 50% · 50% so far · Reached'],
     ])('shows live turnout against the quorum with %s of 10 cast', async (responded, expected) => {
       fetchVote.mockReturnValue(of(baseVote({ poll_type: PollType.MAJORITY, quorum_percentage: 50, num_response_received: responded })));

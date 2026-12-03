@@ -6,10 +6,12 @@ import { describe, expect, it } from 'vitest';
 import type { VoteMajorityRules, VoteResultsResponse } from '../interfaces/poll.interface';
 import {
   applyMajorityOutcomeToQuestions,
+  buildMajorityLeaderLines,
   buildMajorityOverviewOutcome,
   buildMajorityQuestionOutcomes,
   computeMajorityQuorumStatus,
   describeMajorityOutcome,
+  formatMajorityVotersNeeded,
   majorityNoWinnerLabel,
   toMajorityRules,
 } from './majority-results.utils';
@@ -53,11 +55,11 @@ describe('toMajorityRules (#6392)', () => {
 
 describe('computeMajorityQuorumStatus (#6392)', () => {
   it.each([
-    ['met', 7, 10, 50, { required: 50, turnoutPercent: 70, met: true, reached: true }],
-    ['exactly met', 5, 10, 50, { required: 50, turnoutPercent: 50, met: true, reached: true }],
-    ['not met', 6, 10, 75, { required: 75, turnoutPercent: 60, met: false, reached: false }],
-    ['zero recipients', 0, 0, 25, { required: 25, turnoutPercent: 0, met: false, reached: false }],
-    ['no quorum', 1, 10, null, { required: null, turnoutPercent: 10, met: true, reached: false }],
+    ['met', 7, 10, 50, { required: 50, turnoutPercent: 70, met: true, reached: true, votersNeeded: 0 }],
+    ['exactly met', 5, 10, 50, { required: 50, turnoutPercent: 50, met: true, reached: true, votersNeeded: 0 }],
+    ['not met', 6, 10, 75, { required: 75, turnoutPercent: 60, met: false, reached: false, votersNeeded: 2 }],
+    ['zero recipients', 0, 0, 25, { required: 25, turnoutPercent: 0, met: false, reached: false, votersNeeded: 0 }],
+    ['no quorum', 1, 10, null, { required: null, turnoutPercent: 10, met: true, reached: false, votersNeeded: 0 }],
   ] as const)('%s', (_label, cast, recipients, quorum, expected) => {
     expect(computeMajorityQuorumStatus({ num_votes_cast: cast, num_recipients: recipients }, rules(quorum, 50))).toEqual(expected);
   });
@@ -66,6 +68,71 @@ describe('computeMajorityQuorumStatus (#6392)', () => {
     // 199 of 200 displays as 99% (capped) and misses a 100% quorum; only 200 of 200 meets it.
     expect(computeMajorityQuorumStatus({ num_votes_cast: 199, num_recipients: 200 }, rules(100, null))).toMatchObject({ turnoutPercent: 99, met: false });
     expect(computeMajorityQuorumStatus({ num_votes_cast: 200, num_recipients: 200 }, rules(100, null))).toMatchObject({ turnoutPercent: 100, met: true });
+  });
+
+  it('counts exactly the voters the raw check still needs (#6486)', () => {
+    for (let recipients = 1; recipients <= 12; recipients++) {
+      for (const quorum of [1, 25, 33, 50, 66, 67, 75, 100]) {
+        for (let cast = 0; cast <= recipients; cast++) {
+          const { reached, votersNeeded } = computeMajorityQuorumStatus({ num_votes_cast: cast, num_recipients: recipients }, rules(quorum, null));
+          expect(votersNeeded === 0).toBe(reached);
+          expect((cast + votersNeeded) * 100).toBeGreaterThanOrEqual(quorum * recipients);
+          if (votersNeeded > 0) expect((cast + votersNeeded - 1) * 100).toBeLessThan(quorum * recipients);
+        }
+      }
+    }
+  });
+});
+
+describe('formatMajorityVotersNeeded (#6486)', () => {
+  it.each([
+    [1, '1 more voter needed to reach quorum'],
+    [4, '4 more voters needed to reach quorum'],
+  ] as const)('%s → %j', (count, expected) => {
+    expect(formatMajorityVotersNeeded(count)).toBe(expected);
+  });
+});
+
+describe('buildMajorityLeaderLines (#6486)', () => {
+  /** Open-vote leader lines for one or more results payloads, each payload becoming one question. */
+  const linesFor = (payloads: VoteResultsResponse[], threshold: number | null): string[] => {
+    const merged: VoteResultsResponse = {
+      ...payloads[0],
+      poll_results: payloads.map((payload, index) => ({
+        ...payload.poll_results[0],
+        question: { ...payload.poll_results[0].question, question_id: `q${index + 1}` },
+      })),
+    };
+    const outcomes = buildMajorityQuestionOutcomes(merged, rules(50, threshold), false);
+    return buildMajorityLeaderLines(buildVoteResultsQuestions(merged, false), new Map(outcomes.map((outcome) => [outcome.questionId, outcome])));
+  };
+
+  it.each([
+    ['a single leader with a threshold', [results({ Approve: 5, Reject: 3 }, 8, 10)], 50, ['Approve leads with 63% (needs 50% or more)']],
+    ['a single leader with no threshold', [results({ Approve: 5, Reject: 3 }, 8, 10)], null, ['Approve leads with 63% (most votes wins)']],
+    ['a tie', [results({ A: 2, B: 2, C: 1 }, 5, 10)], 50, ['A and B are tied at 40% (needs 50% or more)']],
+    [
+      'several questions with prefixes',
+      [results({ A: 3, B: 1 }, 4, 10), results({ C: 1, D: 3 }, 4, 10)],
+      66,
+      ['Q1: A leads with 75% (needs 66% or more)', 'Q2: D leads with 75% (needs 66% or more)'],
+    ],
+    [
+      'skips a question with no option votes',
+      [results({ A: 0, B: 0 }, 2, 10), results({ C: 1, D: 0 }, 1, 10)],
+      50,
+      ['Q2: C leads with 100% (needs 50% or more)'],
+    ],
+  ] as const)('%s', (_label, payloads, threshold, expected) => {
+    expect(linesFor([...payloads], threshold)).toEqual(expected);
+  });
+
+  it('returns nothing without questions', () => {
+    expect(buildMajorityLeaderLines([], new Map())).toEqual([]);
+  });
+
+  it('never declares a winner', () => {
+    expect(linesFor([results({ A: 4, B: 0 }, 4, 4)], 50).join(' ')).not.toMatch(/won|winner/i);
   });
 });
 
