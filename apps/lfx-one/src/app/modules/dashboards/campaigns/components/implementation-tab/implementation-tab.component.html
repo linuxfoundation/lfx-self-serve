@@ -3508,7 +3508,7 @@
                   #displayAudienceCombobox
                   [label]="addLabel"
                   placeholder="Search by name"
-                  [emptyText]="typeView && typeView.inEffect !== userListTypeFilterAll ? userListPickerNoMatchOfType : 'Nothing matches'"
+                  [emptyText]="typeView?.emptyText ?? 'Nothing matches'"
                   size="small"
                   (valueChange)="onDisplayAudiencePicked(list, $event, displayAudienceCombobox)"
                   [attr.data-testid]="'implementation-display-audience-picker-' + id">
