@@ -118,7 +118,11 @@ export class EventsService {
       // Upcoming tab: show events from affiliated projects UNION user's registered events.
       // When affiliatedProjectSlugs is empty, use AND 1=0 so only registered events appear
       // (persona detection returned no affiliations or encountered an error).
-      const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
+      // The visa picker keys events on their Salesforce ID (falling back to EVENT_ID), so a deep link may carry either ID.
+      const visaMode = isVisaRequestAccepted === true;
+      const eventIdFilter = this.buildUpcomingEventIdFilter(eventId, visaMode);
+      // The user_reg join keeps the platform EVENT_ID (e.EVENT_ID); only the projected ID changes.
+      const eventIdSelect = visaMode ? `${this.visaEventIdSql('e')} AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,` : 'e.EVENT_ID,';
       const projectNameFilter = projectName ? 'AND e.PROJECT_NAME = ?' : '';
       const searchQueryFilter = searchQuery ? 'AND e.EVENT_NAME ILIKE ?' : '';
       const roleFilterResult = role ? this.buildUpcomingRoleFilter(role) : { filter: '', binds: [] as string[] };
@@ -150,10 +154,11 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL
+            EVENT_REGISTRATION_URL,
+            SALESFORCE_EVENT_ID
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE NOT (${this.isPastEventSql()})
-            ${eventIdFilter}
+            ${eventIdFilter.filter}
             ${affiliatedFilter}
             -- Hide co-located events from discovery rows only; registered_events keeps them.
             AND COALESCE(IS_COLOCATED_EVENT, FALSE) = FALSE
@@ -175,12 +180,13 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL
+            EVENT_REGISTRATION_URL,
+            SALESFORCE_EVENT_ID
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
             AND REGISTRATION_STATUS = 'Accepted'
-            ${eventIdFilter}
+            ${eventIdFilter.filter}
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
         user_reg AS (
@@ -214,7 +220,7 @@ export class EventsService {
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1
         )
         SELECT
-          e.EVENT_ID,
+          ${eventIdSelect}
           e.EVENT_NAME,
           e.EVENT_START_DATE,
           e.EVENT_END_DATE,
@@ -260,8 +266,8 @@ export class EventsService {
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
 
-      const affiliatedUpcomingBinds: string[] = [...(eventId ? [eventId] : []), ...slugs];
-      const registeredEventsBinds: string[] = [...registrantFilter.binds, ...(eventId ? [eventId] : [])];
+      const affiliatedUpcomingBinds: string[] = [...eventIdFilter.binds, ...slugs];
+      const registeredEventsBinds: string[] = [...registrantFilter.binds, ...eventIdFilter.binds];
       const userRegBinds: string[] = [...registrantFilter.binds];
       const whereBinds: string[] = [
         ...(projectName ? [projectName] : []),
@@ -712,7 +718,7 @@ export class EventsService {
       SELECT 1 AS ELIGIBLE
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
       WHERE ${registrantFilter.sql}
-        AND EVENT_ID = ?
+        AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
         AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
       LIMIT 1
@@ -804,6 +810,7 @@ export class EventsService {
       });
     }
 
+    // The visa picker's event ID: the Salesforce event ID user-service validates, or EVENT_ID when the event has none.
     let eventID = payload.eventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_visa_request_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
@@ -1240,6 +1247,25 @@ export class EventsService {
   /** Matches a travel fund event by platform or Salesforce event ID, so deep links work with either. Bind the ID twice. */
   private travelFundEventIdMatchSql(): string {
     return '(PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)';
+  }
+
+  /**
+   * The ID the visa letter flow keys an event on: its Salesforce event ID, or EVENT_ID when the event has none
+   * (Bevy, Gatewaze and unmatched events). The picker returns it, eligibility checks it and user-service receives it.
+   */
+  private visaEventIdSql(alias?: string): string {
+    const prefix = alias ? `${alias}.` : '';
+    return `COALESCE(${prefix}SALESFORCE_EVENT_ID, ${prefix}EVENT_ID)`;
+  }
+
+  /**
+   * The upcoming-events `eventId` filter for the EVENT_REGISTRATIONS CTEs. In visa mode a deep link may carry the
+   * Salesforce event ID or the platform EVENT_ID, so either matches; the client prefers a Salesforce ID match.
+   */
+  private buildUpcomingEventIdFilter(eventId: string | undefined, visaMode: boolean): { filter: string; binds: string[] } {
+    if (!eventId) return { filter: '', binds: [] };
+    if (visaMode) return { filter: 'AND (SALESFORCE_EVENT_ID = ? OR EVENT_ID = ?)', binds: [eventId, eventId] };
+    return { filter: 'AND EVENT_ID = ?', binds: [eventId] };
   }
 
   /** Status filter for the past events query (unqualified column names, no IS NULL support). */

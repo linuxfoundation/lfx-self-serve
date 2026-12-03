@@ -141,7 +141,10 @@ export class VisaRequestApplicationDialogComponent {
     this.ref.close(null);
   }
 
-  /** Preselects the event from a deep link (`?tab=visa-letters&event=<id>`), skipping to the Terms step on a match. */
+  /**
+   * Preselects the event from a deep link (`?tab=visa-letters&event=<salesforce_event_id>`), skipping to the Terms step
+   * on a match. A platform event id still resolves, but a Salesforce id match wins.
+   */
   private resolveDeepLinkedEvent(): void {
     const eventId = (this.config.data?.initialEventId as string | null | undefined) || undefined;
     if (!eventId) return;

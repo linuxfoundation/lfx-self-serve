@@ -476,6 +476,7 @@ describe('EventsService.getMyEvents co-located exclusion', () => {
   it.each([
     ['no affiliated slugs', {}],
     ['an eventId and slugs', { eventId: 'evt-1', affiliatedProjectSlugs: ['a', 'b'] }],
+    ['a visa-mode eventId and slugs', { eventId: 'evt-1', affiliatedProjectSlugs: ['a', 'b'], registeredOnly: true, isVisaRequestAccepted: true }],
   ])('keeps the bind count equal to the placeholder count with %s', async (_label, options) => {
     const { sql, binds } = await queryFor({ isPast: false, ...options });
 
@@ -581,6 +582,70 @@ describe('EventsService.getMyEvents upcoming eligibility filters', () => {
 
     expect(sql.match(/AND REGISTRATION_STATUS = 'Accepted'/g)).toHaveLength(2);
     expect(sql).toContain('AND r.IS_VISA_REQUEST_ACCEPTED = TRUE');
+  });
+});
+
+describe('EventsService.getMyEvents visa letter event ID', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    service = new EventsService();
+  });
+
+  async function callFor(options: Record<string, unknown>): Promise<[string, string[]]> {
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: false, pageSize: 10, offset: 0, ...options } as never);
+    return snowflakeMocks.execute.mock.calls[0] as [string, string[]];
+  }
+
+  const VISA = { registeredOnly: true, isVisaRequestAccepted: true };
+
+  it('keys visa picker rows on the Salesforce event ID, falling back to EVENT_ID, and keeps the platform ID', async () => {
+    const [sql] = await callFor(VISA);
+
+    expect(sql).toContain('COALESCE(e.SALESFORCE_EVENT_ID, e.EVENT_ID) AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,');
+    expect(sql.match(/EVENT_REGISTRATION_URL,\s*SALESFORCE_EVENT_ID\s*FROM/g)).toHaveLength(2);
+    // The registration join still uses the platform event ID.
+    expect(sql).toContain('LEFT JOIN user_reg r ON e.EVENT_ID = r.EVENT_ID');
+  });
+
+  it('matches a visa deep link on the Salesforce event ID or EVENT_ID in both event CTEs', async () => {
+    const [sql, binds] = await callFor({ ...VISA, eventId: 'sf-1' });
+
+    expect(sql.match(/AND \(SALESFORCE_EVENT_ID = \? OR EVENT_ID = \?\)/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/AND EVENT_ID = \?/);
+    expect(binds).toEqual(['sf-1', 'sf-1', USER_EMAIL, 'sf-1', 'sf-1', USER_EMAIL]);
+  });
+
+  it('leaves the non-visa upcoming list keyed on EVENT_ID', async () => {
+    const [sql, binds] = await callFor({ registeredOnly: true, eventId: 'evt-1' });
+
+    expect(sql).not.toContain('AS PLATFORM_EVENT_ID');
+    expect(sql).not.toContain('COALESCE(e.SALESFORCE_EVENT_ID');
+    expect(sql.match(/AND EVENT_ID = \?/g)).toHaveLength(2);
+    expect(binds).toEqual(['evt-1', USER_EMAIL, 'evt-1', USER_EMAIL]);
+  });
+
+  it('returns the Salesforce ID as the event id and the platform ID alongside', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        {
+          EVENT_ID: 'sf-1',
+          PLATFORM_EVENT_ID: 'platform-1',
+          EVENT_NAME: 'Event',
+          EVENT_START_DATE: '2099-01-01',
+          EVENT_END_DATE: '2099-01-02',
+          IS_REGISTERED: true,
+          REGISTRATION_STATUS: 'Accepted',
+          TOTAL_RECORDS: 1,
+        },
+      ],
+    });
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { isPast: false, pageSize: 10, offset: 0, ...VISA } as never);
+
+    expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });
   });
 });
 
@@ -856,6 +921,8 @@ describe('EventsService.isEligibleForEventRequest', () => {
 
     const [sql, binds] = lastCall();
     expect(sql).toContain('WHERE LOWER(USER_EMAIL) = ?');
+    // The same key the visa picker returns: the Salesforce event ID, else EVENT_ID.
+    expect(sql).toContain('AND COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) = ?');
     expect(sql).toContain('AND NOT (CASE WHEN');
     expect(sql).toContain("AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE");
     expect(binds).toEqual([USER_EMAIL, 'evt-1']);
