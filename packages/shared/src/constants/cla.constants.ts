@@ -661,12 +661,12 @@ export const ORG_CLA_APPROVAL_CRITERIA = [
  * Shared so the modal stops accepting rows at the same point the server stops accepting them,
  * rather than letting someone fill in 30 entries and lose all of them to a 400.
  *
- * The producer declares no limit of its own, but it writes each entry to its approvals table one
- * at a time before it updates the signature, so update time grows faster than linearly with the
- * entry count. Measured in dev, one request took 5 s for 10 entries, 20 s for 20 and 35 s for 25,
- * against the BFF's 30 s upstream timeout (`API_GW_TIMEOUT_MS`). A request the timeout cuts off
- * leaves the approval list unchanged. Every removal also fans out into an
- * acknowledgement-invalidation pass. The upstream fix is tracked in linuxfoundation/easycla#5360.
+ * The producer declares no limit of its own. It updates the signature first, then writes each entry
+ * to its approvals table one at a time, at about one write per second, before it responds. In dev a
+ * 40-entry update took 49 s to answer, against the BFF's 30 s upstream timeout
+ * (`API_GW_TIMEOUT_MS`). A request the timeout cuts off has still changed the approval list, but the
+ * user sees an error. Every removal also fans out into an acknowledgement-invalidation pass. The
+ * upstream fix is tracked in linuxfoundation/easycla#5360.
  */
 export const ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES = 20;
 
