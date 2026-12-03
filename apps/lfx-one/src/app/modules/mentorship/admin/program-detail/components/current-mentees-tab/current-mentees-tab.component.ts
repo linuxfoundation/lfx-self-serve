@@ -210,25 +210,16 @@ export class CurrentMenteesTabComponent {
   private destroyed = false;
   /** The one row a settled Create task left expanded; its tasks are read again when the reloaded page lands. */
   private rereadTasksForId: string | null = null;
-  /**
-   * Applications whose ended mentorship this tab wrote, each with the reload count whose page read brings back the
-   * reason upstream appended to the note. The note stays locked (`AdminNoteSaveService.isLocked`) until that read lands.
-   */
-  private readonly noteRereads = new Map<string, number>();
 
   protected readonly termOptions = this.initTermOptions();
   protected readonly rows = this.initRows();
 
   public constructor() {
-    this.destroyRef.onDestroy(() => {
-      this.destroyed = true;
-      // The next tab reads the page afresh, so no stale note is left to guard.
-      this.noteRereads.forEach((_, applicationId) => this.noteSave.unlock(applicationId));
-      this.noteRereads.clear();
-    });
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
     this.initFilters();
     this.initPageReads();
     this.initSavedNotes();
+    this.initLandedNoteWrites();
   }
 
   protected onLazyLoad(event: { first?: number | null }): void {
@@ -489,9 +480,9 @@ export class CurrentMenteesTabComponent {
   }
 
   /**
-   * Locks the application's note while a write that appends to it is in flight, and keeps it locked until the page read
-   * the write triggers brings the appended note back. A failed write unlocks at once. The lock is taken only when the
-   * write is sent, so a write `runWrite` refuses takes none.
+   * Locks the application's note while a write that appends to it is in flight, and keeps it locked once it lands until
+   * a page read begun afterwards answers, in this tab or in one a tab switch rebuilt (see `AdminNoteSaveService`). A
+   * failed write unlocks at once. The lock is taken only when the write is sent, so a write `runWrite` refuses takes none.
    */
   private lockingNote(applicationId: string, write: Observable<void>): Observable<void> {
     return defer(() => {
@@ -499,14 +490,7 @@ export class CurrentMenteesTabComponent {
       return write;
     }).pipe(
       tap({
-        next: () => {
-          if (this.destroyed) {
-            this.noteSave.unlock(applicationId);
-            return;
-          }
-          // `runWrite` bumps the reload count right after this, so the read that follows is the next one.
-          this.noteRereads.set(applicationId, this.reloadCount() + 1);
-        },
+        next: () => this.noteSave.markLanded(applicationId),
         error: () => this.noteSave.unlock(applicationId),
       })
     );
@@ -732,9 +716,11 @@ export class CurrentMenteesTabComponent {
           this.tasksByApplication.set(new Map());
           this.expandedTaskMenteeIds.set(this.rereadTasksForId ? { [this.rereadTasksForId]: true } : {});
         }),
-        switchMap(({ programId, search, status, termId, offset, reload }) => {
+        switchMap(({ programId, search, status, termId, offset }) => {
           // A note saved while this read is in flight may be missing from its answer, so the read keeps it.
           const notesVersion = this.noteSave.currentVersion();
+          // A note whose appending write landed before this read began is current in its answer, so the answer unlocks it.
+          const landedSequence = this.noteSave.currentLandedSequence();
           return this.mentorshipAdminService
             .getProgramMentees(programId, {
               type: 'current',
@@ -745,13 +731,13 @@ export class CurrentMenteesTabComponent {
               limit: MENTORSHIP_ADMIN_MENTEES_PAGE_SIZE,
             })
             .pipe(
-              map((page) => ({ page: { ...page, data: this.withNotesSavedSince(page.data, notesVersion) }, reload })),
-              catchError(() => of({ page: null, reload }))
+              map((page) => ({ page: { ...page, data: this.withNotesSavedSince(page.data, notesVersion) }, landedSequence })),
+              catchError(() => of({ page: null, landedSequence }))
             );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ page, reload }) => {
+      .subscribe(({ page, landedSequence }) => {
         this.loading.set(false);
         const rereadId = this.rereadTasksForId;
         this.rereadTasksForId = null;
@@ -763,7 +749,7 @@ export class CurrentMenteesTabComponent {
         }
         this.applications.set(page.data);
         this.total.set(page.total);
-        this.unlockRereadNotes(reload);
+        this.noteSave.releaseReadSince(landedSequence);
         // A row re-expanded while this read was in flight has already started its own tasks read.
         if (!rereadId || this.tasksByApplication().has(rereadId)) return;
         if (this.expandedTaskMenteeIds()[rereadId] && page.data.some((row) => row.id === rereadId)) this.loadTasks(rereadId);
@@ -781,13 +767,13 @@ export class CurrentMenteesTabComponent {
     });
   }
 
-  /** Unlocks each note whose appended reason a page read from `reload` on has brought back (see `lockingNote`). */
-  private unlockRereadNotes(reload: number): void {
-    this.noteRereads.forEach((needed, applicationId) => {
-      if (reload < needed) return;
-      this.noteSave.unlock(applicationId);
-      this.noteRereads.delete(applicationId);
-    });
+  /**
+   * Reads the page again when a write appending to a note lands, so the note it locked is brought back and unlocked.
+   * The tab that sent the write reloads anyway; this covers a tab that a tab switch rebuilt while the write was in
+   * flight, whose rows may hold the note from before it. Both reloads in one tick give one read.
+   */
+  private initLandedNoteWrites(): void {
+    this.noteSave.landed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.reloadCount.update((count) => count + 1));
   }
 
   /** Lays the notes saved since a read started over its rows, so an answer older than a save cannot undo it. */

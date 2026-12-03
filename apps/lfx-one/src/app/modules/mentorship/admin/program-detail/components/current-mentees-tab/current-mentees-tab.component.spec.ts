@@ -1278,7 +1278,7 @@ describe('CurrentMenteesTabComponent', () => {
         expect(dialogOpen).toHaveBeenCalledTimes(2);
       });
 
-      it('unlocks the note when a tab switch destroys the tab, since the rebuilt tab reads the page afresh', () => {
+      it('unlocks the note in the tab a switch rebuilt after the write landed, once its own read answers', () => {
         const write = new Subject<void>();
         updateApplicationStatus.mockReturnValue(write);
         dialogResult = decision;
@@ -1293,6 +1293,39 @@ describe('CurrentMenteesTabComponent', () => {
         settle();
         openNote();
 
+        expect(dialogOpen).toHaveBeenCalledTimes(2);
+      });
+
+      it('keeps the note shut in a tab rebuilt while the write was in flight, and reads the page again when it lands', () => {
+        const write = new Subject<void>();
+        updateApplicationStatus.mockReturnValue(write);
+        dialogResult = decision;
+        endMentorship();
+        dialogResult = undefined;
+
+        // Switch away and back before the write lands: the rebuilt tab's read answers with the note from before it.
+        fixture.destroy();
+        fixture = TestBed.createComponent(CurrentMenteesTabComponent);
+        fixture.componentRef.setInput('programId', 'prog_1');
+        settle();
+        openNote();
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+
+        const reread = new Subject<MentorshipAdminMenteesResponse>();
+        getProgramMentees.mockReturnValue(reread);
+        const reads = getProgramMentees.mock.calls.length;
+        write.next();
+        write.complete();
+        settle();
+
+        // The landing makes the rebuilt tab read again; the note stays shut until that read answers.
+        expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
+        openNote();
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+
+        reread.next(firstPage());
+        settle();
+        openNote();
         expect(dialogOpen).toHaveBeenCalledTimes(2);
       });
 
