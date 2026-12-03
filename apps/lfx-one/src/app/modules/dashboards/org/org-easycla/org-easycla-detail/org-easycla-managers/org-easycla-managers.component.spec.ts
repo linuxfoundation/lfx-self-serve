@@ -11,13 +11,14 @@ import { ORG_CLA_MANAGER_REFUSAL_COPY, ORG_CLA_MANAGER_REMOVE_COPY, ORG_CLA_MANA
 import type { OrgClaGroup, OrgClaManager } from '@lfx-one/shared/interfaces';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
+import { OrgClaSelfClaimsService } from '@shared/services/org-cla-self-claims.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Tooltip } from 'primeng/tooltip';
 import { of, Subject, throwError } from 'rxjs';
 import type { MockInstance } from 'vitest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgEasyclaManagersComponent } from './org-easycla-managers.component';
 
@@ -205,6 +206,121 @@ describe('OrgEasyclaManagersComponent', () => {
     pending.complete();
 
     expect(addMessage).not.toHaveBeenCalled();
+  });
+
+  it('still tells the page when a claim lands after the viewer has moved to another agreement', async () => {
+    const pending = new Subject<OrgClaManager>();
+    claimInitialManager.mockReturnValue(pending);
+    getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
+    await render(true, group({ viewerIsClaManager: false, claManagersCount: 0 }));
+    const rosterChanged = vi.fn();
+    component.rosterChanged.subscribe(rosterChanged);
+
+    fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-become-action"] button').click();
+    fixture.componentRef.setInput('signatureId', 'signature-uuid-2');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    pending.next(manager({ isViewer: true }));
+    pending.complete();
+
+    expect(rosterChanged).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(OrgClaSelfClaimsService).pending(ORG_UID)).toBe(false);
+  });
+
+  it('records the claim for the page when the panel is gone before the claim lands', async () => {
+    const pending = new Subject<OrgClaManager>();
+    claimInitialManager.mockReturnValue(pending);
+    getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
+    await render(true, group({ viewerIsClaManager: false, claManagersCount: 0 }));
+    const selfClaims = TestBed.inject(OrgClaSelfClaimsService);
+
+    fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-become-action"] button').click();
+    fixture.destroy();
+    expect(selfClaims.pending(ORG_UID)).toBe(false);
+    pending.next(manager({ isViewer: true }));
+    pending.complete();
+
+    expect(selfClaims.pending(ORG_UID)).toBe(true);
+    expect(addMessage).not.toHaveBeenCalled();
+  });
+
+  describe('write grants after a claim', () => {
+    const RECHECK_INTERVAL_MS = 20_000;
+
+    async function renderClaimable(): Promise<void> {
+      checkPermission.mockReturnValue(of(false));
+      getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
+      await render(true, group({ viewerIsClaManager: false, claManagersCount: 0 }));
+    }
+
+    function claimAndJoinRoster(): void {
+      getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [manager({ isViewer: true })] }));
+      fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-become-action"] button').click();
+      fixture.componentRef.setInput('claGroup', group({ viewerIsClaManager: true, claManagersCount: 1 }));
+      fixture.detectChanges();
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('asks ACS for the Add and Remove grants again right after the claim', async () => {
+      await renderClaimable();
+      expect(checkPermission).toHaveBeenCalledTimes(2);
+      vi.useFakeTimers();
+
+      claimAndJoinRoster();
+
+      expect(checkPermission).toHaveBeenCalledTimes(4);
+      expect(checkPermission).toHaveBeenLastCalledWith(ORG_UID, 'cla-manager-delete', PAIR_PROJECT, PROJECT);
+      expect(addButton()?.disabled).toBe(true);
+    });
+
+    it('keeps Add disabled until a later check grants it, then stops asking', async () => {
+      await renderClaimable();
+      vi.useFakeTimers();
+
+      claimAndJoinRoster();
+      vi.advanceTimersByTime(RECHECK_INTERVAL_MS);
+      fixture.detectChanges();
+      expect(checkPermission).toHaveBeenCalledTimes(6);
+      expect(addButton()?.disabled).toBe(true);
+
+      checkPermission.mockReturnValue(of(true));
+      vi.advanceTimersByTime(RECHECK_INTERVAL_MS);
+      fixture.detectChanges();
+      expect(checkPermission).toHaveBeenCalledTimes(8);
+      expect(addButton()?.disabled).toBe(false);
+
+      vi.advanceTimersByTime(RECHECK_INTERVAL_MS * 10);
+      expect(checkPermission).toHaveBeenCalledTimes(8);
+    });
+
+    it('gives up after a bounded number of checks when ACS never grants Add', async () => {
+      await renderClaimable();
+      vi.useFakeTimers();
+
+      claimAndJoinRoster();
+      vi.advanceTimersByTime(RECHECK_INTERVAL_MS * 20);
+      fixture.detectChanges();
+
+      expect(checkPermission).toHaveBeenCalledTimes(2 + 6 * 2);
+      expect(addButton()?.disabled).toBe(true);
+    });
+
+    it('stops rechecking once the viewer moves to another agreement', async () => {
+      await renderClaimable();
+      vi.useFakeTimers();
+
+      claimAndJoinRoster();
+      fixture.componentRef.setInput('signatureId', 'signature-uuid-2');
+      fixture.detectChanges();
+      checkPermission.mockClear();
+      checkPermission.mockReturnValue(of(true));
+      vi.advanceTimersByTime(RECHECK_INTERVAL_MS * 10);
+
+      expect(checkPermission).not.toHaveBeenCalled();
+    });
   });
 
   it('fetches nothing for an unsigned agreement, which has no managers and no add control', async () => {
