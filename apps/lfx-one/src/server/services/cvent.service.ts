@@ -266,6 +266,25 @@ export class CventService {
     return { status: 'ok', data: null };
   }
 
+  /**
+   * The idempotency lookup across every contact that shares the email (#6533): the first attendee already registered for this event
+   * under any of them. Several contacts per email exist in practice, and which one is picked for a new attendee can change, so
+   * looking under the picked contact alone could miss an existing registration and create a duplicate.
+   */
+  public async findAttendeeForEmail(req: Request | undefined, eventId: string, email: string): Promise<CventReadResult<CventAttendee | null>> {
+    const contacts = await this.listContactsByEmail(req, email);
+    if (contacts.status === 'unavailable') {
+      return contacts;
+    }
+    for (const contact of contacts.data) {
+      const found = await this.findAttendeeForContact(req, eventId, str(contact['id']) as string);
+      if (found.status === 'unavailable' || found.data) {
+        return found;
+      }
+    }
+    return { status: 'ok', data: null };
+  }
+
   /** Drops cached reads (for tests and the on-demand refresh path). */
   public clearCache(): void {
     this.cache.clear();
@@ -273,8 +292,8 @@ export class CventService {
 
   // ---- internals ----
 
-  /** GET /contacts?filter=email eq '{email}' (write pair: the read app has no contacts scope). Null data means no such contact. */
-  private async findContactByEmail(req: Request | undefined, email: string, username?: string | null): Promise<CventReadResult<string | null>> {
+  /** GET /contacts?filter=email eq '{email}' (write pair: the read app has no contacts scope). Every contact that shares the email, matched case-insensitively. */
+  private async listContactsByEmail(req: Request | undefined, email: string): Promise<CventReadResult<RawRecord[]>> {
     if (hasControlCharacter(email)) {
       return unavailable('bad_response');
     }
@@ -290,6 +309,16 @@ export class CventService {
     const candidates = (body['data'] as RawRecord[]).filter(
       (item) => typeof item['email'] === 'string' && item['email'].toLowerCase() === wanted && str(item['id'])
     );
+    return { status: 'ok', data: candidates };
+  }
+
+  /** The contact to use for a new attendee: see `pickContact`. Null data means no such contact. */
+  private async findContactByEmail(req: Request | undefined, email: string, username?: string | null): Promise<CventReadResult<string | null>> {
+    const listed = await this.listContactsByEmail(req, email);
+    if (listed.status === 'unavailable') {
+      return listed;
+    }
+    const candidates = listed.data;
     const pick = pickContact(candidates, username);
     if (!pick) {
       return { status: 'ok', data: null };

@@ -60,7 +60,7 @@ function build(opts: { setup?: unknown; fees?: unknown; existing?: unknown; crea
   const cvent = {
     getFeeItems: vi.fn().mockResolvedValue(opts.fees ?? fee(0)),
     findOrCreateContact: vi.fn().mockResolvedValue({ status: 'ok', data: 'contact-1' }),
-    findAttendeeForContact: vi.fn().mockResolvedValue(opts.existing ?? { status: 'ok', data: null }),
+    findAttendeeForEmail: vi.fn().mockResolvedValue(opts.existing ?? { status: 'ok', data: null }),
     createAttendee: vi.fn().mockResolvedValue(opts.created ?? { status: 'ok', data: 'att-1' }),
     getAttendee: vi
       .fn()
@@ -110,11 +110,19 @@ describe('EventRegistrationService.register', () => {
     });
     await expect(service.register(req, 'test-one-page-form-2027', who, { answers })).resolves.toEqual({ confirmationNumber: 'CONF9', attendeeId: 'att-9' });
     expect(cvent.createAttendee).not.toHaveBeenCalled();
+    expect(cvent.findOrCreateContact).not.toHaveBeenCalled();
+    expect(cvent.findAttendeeForEmail).toHaveBeenCalledWith(req, 'e1', who.email);
+  });
+
+  it('passes the LFID username to the contact pick for a new attendee', async () => {
+    const { service, cvent } = build();
+    await service.register(req, 'test-one-page-form-2027', { ...who, username: 'lfid-user' }, { answers });
+    expect(cvent.findOrCreateContact.mock.calls[0][1]).toMatchObject({ username: 'lfid-user' });
   });
 
   it('recovers when the create POST failed after Cvent processed it', async () => {
     const { service, cvent } = build({ created: { status: 'unavailable', reason: 'network' } });
-    cvent.findAttendeeForContact.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
+    cvent.findAttendeeForEmail.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
       status: 'ok',
       data: { id: 'att-2', confirmationNumber: 'CONF2', contactId: 'contact-1', referenceId: 'lfx', status: 'Accepted' },
     });
@@ -139,10 +147,10 @@ describe('EventRegistrationService.register', () => {
     expect(cvent.createAttendee).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to the event + contact lookup when the read-back keeps answering 404', async () => {
+  it('falls back to the event + email lookup when the read-back keeps answering 404', async () => {
     const { service, cvent } = build();
     cvent.getAttendee.mockResolvedValue({ status: 'unavailable', reason: 'not_found' });
-    cvent.findAttendeeForContact.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
+    cvent.findAttendeeForEmail.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
       status: 'ok',
       data: { id: 'att-1', confirmationNumber: 'VIALIST', contactId: 'contact-1', referenceId: null, status: 'Accepted' },
     });

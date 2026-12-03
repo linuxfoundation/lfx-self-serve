@@ -94,14 +94,9 @@ export class EventRegistrationService {
 
     const referenceId = buildReferenceId(input.tracking);
 
-    const contact = await this.cvent.findOrCreateContact(req, { email: who.email, firstName, lastName });
-    if (contact.status === 'unavailable') {
-      throw couldNotRegister(req, 'contact', contact.reason);
-    }
-
-    // Idempotency (#6533): an attendee already registered for this event and contact is returned, never duplicated. referenceId
-    // is attribution only (it changes with the campaign link), so it is not part of the lookup.
-    const existing = await this.cvent.findAttendeeForContact(req, setup.cventEventId, contact.data);
+    // Idempotency (#6533): an attendee already registered for this event under ANY contact that shares the email is returned, never
+    // duplicated. referenceId is attribution only (it changes with the campaign link), so it is not part of the lookup.
+    const existing = await this.cvent.findAttendeeForEmail(req, setup.cventEventId, who.email);
     if (existing.status === 'unavailable') {
       throw couldNotRegister(req, 'lookup', existing.reason);
     }
@@ -110,6 +105,11 @@ export class EventRegistrationService {
     let confirmationNumber = existing.data?.confirmationNumber ?? null;
 
     if (!attendeeId) {
+      // Only a new attendee needs a contact: the one whose sourceId equals the LFID username, else the most recently modified.
+      const contact = await this.cvent.findOrCreateContact(req, { email: who.email, firstName, lastName, username: who.username });
+      if (contact.status === 'unavailable') {
+        throw couldNotRegister(req, 'contact', contact.reason);
+      }
       const created = await this.cvent.createAttendee(req, {
         eventId: setup.cventEventId,
         contactId: contact.data,
@@ -120,8 +120,8 @@ export class EventRegistrationService {
         referenceId,
       });
       if (created.status === 'unavailable') {
-        // The POST may have landed before it failed: one more look by referenceId before reporting failure.
-        const again = await this.cvent.findAttendeeForContact(req, setup.cventEventId, contact.data);
+        // The POST may have landed before it failed: one more look before reporting failure.
+        const again = await this.cvent.findAttendeeForEmail(req, setup.cventEventId, who.email);
         if (again.status === 'ok' && again.data) {
           attendeeId = again.data.id;
           confirmationNumber = again.data.confirmationNumber;
@@ -134,7 +134,7 @@ export class EventRegistrationService {
     }
 
     if (!confirmationNumber) {
-      confirmationNumber = await this.readConfirmationNumber(req, setup.cventEventId, attendeeId, contact.data);
+      confirmationNumber = await this.readConfirmationNumber(req, setup.cventEventId, attendeeId, who.email);
       if (!confirmationNumber) {
         throw finishing(req, 'confirmation', 'not_found');
       }
@@ -146,9 +146,9 @@ export class EventRegistrationService {
 
   /**
    * The attendee exists once the create item succeeded, but Cvent can answer 404 for it briefly (live run, #6529). Poll the read-back,
-   * then fall back to the event + contact lookup, which carries the confirmation number too.
+   * then fall back to the event + email lookup, which carries the confirmation number too.
    */
-  private async readConfirmationNumber(req: Request, eventId: string, attendeeId: string, contactId: string): Promise<string | null> {
+  private async readConfirmationNumber(req: Request, eventId: string, attendeeId: string, email: string): Promise<string | null> {
     for (let attempt = 0; attempt < REGISTRATION_CONFIRMATION_READ_ATTEMPTS; attempt++) {
       const attendee = await this.cvent.getAttendee(req, attendeeId);
       if (attendee.status === 'ok' && attendee.data.confirmationNumber) {
@@ -158,7 +158,7 @@ export class EventRegistrationService {
         await this.sleep(REGISTRATION_CONFIRMATION_READ_DELAY_MS);
       }
     }
-    const found = await this.cvent.findAttendeeForContact(req, eventId, contactId);
+    const found = await this.cvent.findAttendeeForEmail(req, eventId, email);
     return found.status === 'ok' ? (found.data?.confirmationNumber ?? null) : null;
   }
 

@@ -262,6 +262,35 @@ describe('CventService writes', () => {
     });
   });
 
+  describe('findAttendeeForEmail', () => {
+    const contacts = [
+      { id: 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA', email: 'same@example.com' },
+      { id: 'BBBBBBBB-2222-4222-8222-BBBBBBBBBBBB', email: 'same@example.com' },
+    ];
+    const attendeeFor = (contactId: string) => ({ id: 'att-1', contact: { id: contactId }, status: 'Accepted', confirmationNumber: 'CONF1' });
+    const EVENT = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
+
+    it('finds an attendee registered under any contact that shares the email', async () => {
+      route((url) =>
+        url.includes('/contacts')
+          ? json({ data: contacts })
+          : json({ data: url.includes('BBBBBBBB') ? [attendeeFor('bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb')] : [] })
+      );
+      const result = await makeService().findAttendeeForEmail(undefined, EVENT, 'same@example.com');
+      expect(result).toMatchObject({ status: 'ok', data: { id: 'att-1', confirmationNumber: 'CONF1' } });
+    });
+
+    it('returns null when no contact has an attendee on the event', async () => {
+      route((url) => (url.includes('/contacts') ? json({ data: contacts }) : json({ data: [] })));
+      expect(await makeService().findAttendeeForEmail(undefined, EVENT, 'same@example.com')).toEqual({ status: 'ok', data: null });
+    });
+
+    it('returns null when there is no contact at all', async () => {
+      route(() => json({ data: [] }));
+      expect(await makeService().findAttendeeForEmail(undefined, EVENT, 'same@example.com')).toEqual({ status: 'ok', data: null });
+    });
+  });
+
   it('never logs secrets, tokens, contact details or answers', async () => {
     route((_url, init) => (init.method === 'POST' ? new Response(null, { status: 401 }) : json({ data: [] })));
     await makeService().createAttendee(undefined, { ...attendeeInput, answers: [{ questionId: 'q1', values: ['private-answer-text'] }] });

@@ -253,6 +253,7 @@ export interface EventRegistrationCventClient {
   getFeeItems(req: unknown, eventId: string, options?: CventReadOptions): Promise<CventReadResult<CventFeeItem[]>>;
   findOrCreateContact(req: unknown, contact: RegistrantIdentity): Promise<CventReadResult<string>>;
   findAttendeeForContact(req: unknown, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee | null>>;
+  findAttendeeForEmail(req: unknown, eventId: string, email: string): Promise<CventReadResult<CventAttendee | null>>;
   createAttendee(req: unknown, attendee: CventAttendeeCreate): Promise<CventReadResult<string>>;
   getAttendee(req: unknown, attendeeId: string): Promise<CventReadResult<CventAttendee>>;
 }
