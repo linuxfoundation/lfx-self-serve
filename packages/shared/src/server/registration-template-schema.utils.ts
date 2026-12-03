@@ -87,7 +87,14 @@ const questionRule = z
     }
   });
 
-const unmappedRule = z.object({ visibility, required: z.boolean(), source }).strict();
+const unmappedRule = z
+  .object({ visibility, required: z.boolean(), source })
+  .strict()
+  .superRefine((rule, ctx) => {
+    if (rule.visibility === 'hide' && rule.required) {
+      ctx.addIssue({ code: 'custom', message: 'a hidden question cannot be required', path: ['required'] });
+    }
+  });
 
 const registrationTypesRule = z
   .object({

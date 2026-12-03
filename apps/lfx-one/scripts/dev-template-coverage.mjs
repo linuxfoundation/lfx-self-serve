@@ -10,7 +10,7 @@
 // The CSVs hold questions, choices and registration types only (no attendee data) and are never committed. Matching uses the
 // same functions registration setup runs (packages/shared/src/server), so this report is what production would do. The shared
 // package ships extensionless TypeScript imports that plain Node cannot load, so the script bundles those sources in memory with
-// esbuild (already installed with the Angular toolchain) instead of importing the built package.
+// esbuild (a declared devDependency of apps/lfx-one, pinned to the version the lockfile already resolved) instead of importing the built package.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

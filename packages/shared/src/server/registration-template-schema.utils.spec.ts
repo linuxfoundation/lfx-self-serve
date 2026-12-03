@@ -80,6 +80,19 @@ describe('validateRegistrationTemplate', () => {
       expect(problems(raw)).toContain('unmapped.source');
     });
 
+    it('rejects a hidden unmapped default that is required', () => {
+      const raw = valid();
+      raw.unmapped['visibility'] = 'hide';
+      raw.unmapped['required'] = true;
+      expect(problems(raw)).toContain('a hidden question cannot be required');
+    });
+
+    it('accepts a hidden unmapped default that is optional', () => {
+      const raw = valid();
+      raw.unmapped['visibility'] = 'hide';
+      expect(problems(raw)).toBe('');
+    });
+
     it('rejects question keys that differ only by case', () => {
       const raw = valid();
       raw.questions['Dietary'] = rule({ order: 99 });
