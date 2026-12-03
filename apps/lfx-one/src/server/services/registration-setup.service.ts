@@ -23,6 +23,7 @@ import {
   CventRegistrationType,
   EventRegistrationConfigEntry,
   EventRegistrationConfigFlag,
+  HandoffScope,
   RegistrationFlagReader,
   RegistrationQuestion,
   RegistrationSetupDeps,
@@ -313,12 +314,6 @@ export class RegistrationSetupService {
       .sort((a, b) => (a.question.order ?? Number.MAX_SAFE_INTEGER) - (b.question.order ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
       .map(({ question }) => question);
   }
-}
-
-/** Which tickets continue on Cvent: the Academic types only (`academic`), or every ticket (`all`, an upload LFX does not know). */
-interface HandoffScope {
-  academic: boolean;
-  all: boolean;
 }
 
 function sameId(a: string, b: string): boolean {

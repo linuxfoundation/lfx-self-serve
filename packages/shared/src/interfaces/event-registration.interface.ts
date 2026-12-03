@@ -256,6 +256,12 @@ export interface RegistrationQuestion {
   showForTypes: string[];
 }
 
+/** Which tickets continue on Cvent: the Academic types only (`academic`), or every ticket (`all`, an upload LFX does not know). */
+export interface HandoffScope {
+  academic: boolean;
+  all: boolean;
+}
+
 export interface RegistrationSetup {
   eventSlug: string;
   cventEventId: string;
