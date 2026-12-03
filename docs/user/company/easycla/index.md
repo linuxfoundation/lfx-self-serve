@@ -135,7 +135,7 @@ The person needs an LF Login, and an LF username, before they can be added. The 
 
 To remove someone, select **Remove** on their row and confirm. You can remove yourself. The last CLA Manager cannot be removed: **Remove** is disabled on that row, with **A CLA must always have at least one CLA Manager.** under it. Add another CLA Manager first.
 
-On an agreement that is already signed and lists no CLA Managers, **Add CLA Manager** stays disabled. Only someone already named on the agreement can add another, so the first manager cannot be added from this page. That record needs EasyCLA support. On an agreement that is not signed yet, the initial CLA Manager is identified during [signing](#how-do-i-sign-a-corporate-cla), not from this tab.
+On an agreement that is already signed and lists no CLA Managers, someone who **administers the company in LFX** sees **Become the CLA Manager** on the **CLA Managers** tab and can take that role to restore management. **Add CLA Manager** stays disabled until someone is on the roster. On an agreement that is not signed yet, the initial CLA Manager is identified during [signing](#how-do-i-sign-a-corporate-cla), not from this tab.
 
 ### What is on the Approval List?
 

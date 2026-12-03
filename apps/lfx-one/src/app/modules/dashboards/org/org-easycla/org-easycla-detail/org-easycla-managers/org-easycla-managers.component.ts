@@ -16,6 +16,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { MessageComponent } from '@components/message/message.component';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
+import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 
 import {
@@ -32,6 +33,7 @@ import {
 })
 export class OrgEasyclaManagersComponent implements OnInit {
   private readonly claService = inject(OrgLensClaService);
+  private readonly orgRoleGrants = inject(OrgRoleGrantsService);
   private readonly dialogService = inject(DialogService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
@@ -71,10 +73,17 @@ export class OrgEasyclaManagersComponent implements OnInit {
   private readonly addGrant = signal<boolean | null>(null);
   private readonly removeGrant = signal<boolean | null>(null);
 
-  private readonly onRoster = computed(() => this.claGroup().viewerIsClaManager === true);
+  private readonly onRoster = computed(() => {
+    if (this.claGroup().viewerIsClaManager === true) return true;
+    return this.managers()?.some((manager) => manager.isViewer) === true;
+  });
 
   protected readonly canAdd = computed(() => this.onRoster() && this.addGrant() === true && !this.loadFailed());
   protected readonly canRemove = computed(() => this.onRoster() && this.removeGrant() === true);
+
+  protected readonly canBecomeInitial = computed(
+    () => this.signed() && this.empty() && !this.loadFailed() && !this.writing() && !this.loading() && this.orgRoleGrants.editorSet().has(this.orgUid())
+  );
 
   protected readonly addBlockedReason = computed(() => (this.onRoster() ? undefined : this.copy.offRosterReason));
   protected readonly addAriaLabel = computed(() => this.initAddAriaLabel());
@@ -131,6 +140,37 @@ export class OrgEasyclaManagersComponent implements OnInit {
 
   protected retry(): void {
     this.fetchManagers();
+  }
+
+  protected becomeInitialManager(): void {
+    if (!this.canBecomeInitial()) return;
+
+    const orgUid = this.orgUid();
+    const signatureId = this.signatureId();
+    if (!orgUid || !signatureId) return;
+
+    this.writing.set(true);
+    this.claService
+      .claimInitialManager(orgUid, signatureId)
+      .pipe(
+        finalize(() => this.writing.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.messageService.add({
+            severity: 'success',
+            summary: this.copy.becomeSucceeded,
+            detail: this.copy.becomeSucceededDetail,
+          });
+          this.managers.set(null);
+          this.fetchManagers();
+          this.rosterChanged.emit();
+        },
+        error: (error: unknown) => {
+          this.reportRefusal(error);
+        },
+      });
   }
 
   protected openAdd(): void {

@@ -154,6 +154,10 @@ export class OrgLensClaService {
     return this.http.get<OrgClaManagerList>(`${this.managersUrl(orgUid, signatureId)}`);
   }
 
+  public claimInitialManager(orgUid: string, signatureId: string): Observable<OrgClaManager> {
+    return this.http.post<OrgClaManager>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/cla-groups/${encodeURIComponent(signatureId)}/managers/self`, null);
+  }
+
   public addManager(orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Observable<OrgClaManager> {
     return this.http.post<OrgClaManager>(`${this.managersUrl(orgUid, signatureId)}`, request);
   }

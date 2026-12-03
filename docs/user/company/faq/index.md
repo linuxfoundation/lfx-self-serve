@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-03
+last_updated: 2026-12-02
 intercom_collection: Company
 ---
 
@@ -66,7 +66,7 @@ Add it to a workspace with **Add Project**. You must be able to edit the company
 
 ## What does the Projects page show for a company family?
 
-When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Projects page lists up to 50 of each company's own projects, for every company in that family that you have access to, with one row per project and company. A **Company** column takes the place of **Participants**. **Health** is the project's own, while influence, trend and **Contributors** are each company's own, and selecting a project opens that company's own project detail page. A **Company** filter narrows the table to one company. Workspaces belong to one company, so for a family the page has no workspace menu and no **Add Project**. See [What does the Projects page show for a company family?](../projects/#what-does-the-projects-page-show-for-a-company-family).
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Projects page lists up to 50 of each company's own projects, for every company in that family that you have access to, with one row per project and company. A **Company** column takes the place of **Participants**. **Health** is the project's own, while influence, trend and **Contributors** are each company's own, and selecting a project opens that company's own project detail page. A **Company** filter narrows the table to one company. Workspaces belong to one company, so the workspace menu and **Add Project** are unavailable for a family, with the hover text **Available once you select a single company.** See [What does the Projects page show for a company family?](../projects/#what-does-the-projects-page-show-for-a-company-family).
 
 ## What does a leaderboard score breakdown show?
 
@@ -134,7 +134,7 @@ A CLA Manager role that was just added or just removed can take about 30 minutes
 
 ## How do I add a first CLA Manager when a corporate CLA has none?
 
-On an agreement that is not signed yet, identify the initial CLA Manager while signing: **Start the CLA process**, then answer **Are you authorized to be a CLA Manager for your company?** On an agreement that is already signed and lists no CLA Managers, **Add CLA Manager** stays disabled, because only someone already named on it can add another. That record needs EasyCLA support. See [How do I add or remove a CLA Manager?](../easycla/#how-do-i-add-or-remove-a-cla-manager).
+On an agreement that is not signed yet, identify the initial CLA Manager while signing: **Start the CLA process**, then answer **Are you authorized to be a CLA Manager for your company?** On an agreement that is already signed and lists no CLA Managers, someone who administers the company in LFX selects **Become the CLA Manager** on the **CLA Managers** tab. See [How do I add or remove a CLA Manager?](../easycla/#how-do-i-add-or-remove-a-cla-manager).
 
 ## Why does EasyCLA say "We couldn't load your CLAs"?
 

@@ -9,6 +9,8 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ORG_CLA_MANAGER_REFUSAL_COPY, ORG_CLA_MANAGER_REMOVE_COPY, ORG_CLA_MANAGERS_COPY } from '@lfx-one/shared/constants';
 import type { OrgClaGroup, OrgClaManager } from '@lfx-one/shared/interfaces';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
+import { OrgRoleGrantsService } from '@services/org-role-grants.service';
+import { signal } from '@angular/core';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -26,8 +28,10 @@ describe('OrgEasyclaManagersComponent', () => {
   const PAIR_PROJECT = 'a09410000182dD3AAI';
 
   const getManagers = vi.fn();
+  const claimInitialManager = vi.fn();
   const addManager = vi.fn();
   const removeManager = vi.fn();
+  const editorSet = signal(new Set<string>([ORG_UID]));
   const checkPermission = vi.fn();
   const addMessage = vi.fn();
   const openDialog = vi.fn();
@@ -98,16 +102,22 @@ describe('OrgEasyclaManagersComponent', () => {
     );
     addManager.mockReturnValue(of(manager()));
     removeManager.mockReturnValue(of(undefined));
+    claimInitialManager.mockReturnValue(of(manager()));
     checkPermission.mockReturnValue(of(true));
+    editorSet.set(new Set([ORG_UID]));
 
     await TestBed.configureTestingModule({
       imports: [OrgEasyclaManagersComponent],
-      providers: [provideNoopAnimations(), { provide: MessageService, useValue: { add: addMessage } }],
+      providers: [
+        provideNoopAnimations(),
+        { provide: MessageService, useValue: { add: addMessage } },
+        { provide: OrgRoleGrantsService, useValue: { editorSet } },
+      ],
     })
       .overrideComponent(OrgEasyclaManagersComponent, {
         set: {
           providers: [
-            { provide: OrgLensClaService, useValue: { getManagers, addManager, removeManager, checkPermission } },
+            { provide: OrgLensClaService, useValue: { getManagers, claimInitialManager, addManager, removeManager, checkPermission } },
             { provide: DialogService, useValue: { open: openDialog } },
             { provide: ConfirmationService, useValue: confirmationService },
           ],
@@ -130,6 +140,17 @@ describe('OrgEasyclaManagersComponent', () => {
     await fixture.whenStable();
 
     expect(getManagers).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Become the CLA Manager to an org editor when the roster is empty', async () => {
+    getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
+    await render(true, group({ viewerIsClaManager: false, claManagersCount: 0 }));
+    component.loadIfNeeded();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-become-action"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-empty"]')).toBeFalsy();
   });
 
   it('fetches nothing for an unsigned agreement, which has no managers and no add control', async () => {
