@@ -65,11 +65,13 @@ export function formatMajorityVotersNeeded(count: number): string {
 /**
  * The live leader line per question of an open Majority vote (#6486)
  * @description States the leading option's share of the votes cast for an option (abstentions excluded) against the
- * threshold, without declaring a winner. A question with no option votes, or no outcome, gets no line. Lines carry a
- * "Q1: " prefix only when the vote has several questions.
+ * threshold, without declaring a winner. Like {@link describeMajorityOutcome} it names that base, because the Overview
+ * summary and the result bars beside the card show percentages of all responses. A question with no option votes, or no
+ * outcome, gets no line. Lines carry a "Q1: " prefix only when the vote has several questions.
  * @param questions - Views from `buildVoteResultsQuestions`, in API order
  * @param outcomes - Outcomes by question id from {@link buildMajorityQuestionOutcomes}
- * @returns e.g. ["Approve leads with 62% (needs 50% or more)"] or ["Q1: A and B are tied at 40% (most votes wins)", …]
+ * @returns e.g. ["Approve leads with 62% of votes cast for an option (needs 50% or more)"] or
+ * ["Q1: A and B are tied at 40% of votes cast for an option (most votes wins)", …]
  */
 export function buildMajorityLeaderLines(questions: VoteResultsQuestion[], outcomes: ReadonlyMap<string, VoteMajorityQuestionOutcome>): string[] {
   const lines: string[] = [];
@@ -81,7 +83,7 @@ export function buildMajorityLeaderLines(questions: VoteResultsQuestion[], outco
     const clause = outcome.threshold === null ? 'most votes wins' : `needs ${outcome.threshold}% or more`;
     const standing = names.length > 1 ? `${joinNames(names)} are tied at` : `${names[0]} leads with`;
     const prefix = questions.length > 1 ? `Q${index + 1}: ` : '';
-    lines.push(`${prefix}${standing} ${outcome.leaderShare}% (${clause})`);
+    lines.push(`${prefix}${standing} ${outcome.leaderShare}% of votes cast for an option (${clause})`);
   });
   return lines;
 }

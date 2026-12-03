@@ -108,20 +108,36 @@ describe('buildMajorityLeaderLines (#6486)', () => {
   };
 
   it.each([
-    ['a single leader with a threshold', [results({ Approve: 5, Reject: 3 }, 8, 10)], 50, ['Approve leads with 63% (needs 50% or more)']],
-    ['a single leader with no threshold', [results({ Approve: 5, Reject: 3 }, 8, 10)], null, ['Approve leads with 63% (most votes wins)']],
-    ['a tie', [results({ A: 2, B: 2, C: 1 }, 5, 10)], 50, ['A and B are tied at 40% (needs 50% or more)']],
+    [
+      'a single leader with a threshold',
+      [results({ Approve: 5, Reject: 3 }, 8, 10)],
+      50,
+      ['Approve leads with 63% of votes cast for an option (needs 50% or more)'],
+    ],
+    [
+      'a single leader with no threshold',
+      [results({ Approve: 5, Reject: 3 }, 8, 10)],
+      null,
+      ['Approve leads with 63% of votes cast for an option (most votes wins)'],
+    ],
+    ['a tie', [results({ A: 2, B: 2, C: 1 }, 5, 10)], 50, ['A and B are tied at 40% of votes cast for an option (needs 50% or more)']],
+    [
+      'a leader share that leaves out abstentions',
+      [results({ Approve: 3, Reject: 1 }, 5, 10, 1)],
+      50,
+      ['Approve leads with 75% of votes cast for an option (needs 50% or more)'],
+    ],
     [
       'several questions with prefixes',
       [results({ A: 3, B: 1 }, 4, 10), results({ C: 1, D: 3 }, 4, 10)],
       66,
-      ['Q1: A leads with 75% (needs 66% or more)', 'Q2: D leads with 75% (needs 66% or more)'],
+      ['Q1: A leads with 75% of votes cast for an option (needs 66% or more)', 'Q2: D leads with 75% of votes cast for an option (needs 66% or more)'],
     ],
     [
       'skips a question with no option votes',
       [results({ A: 0, B: 0 }, 2, 10), results({ C: 1, D: 0 }, 1, 10)],
       50,
-      ['Q2: C leads with 100% (needs 50% or more)'],
+      ['Q2: C leads with 100% of votes cast for an option (needs 50% or more)'],
     ],
   ] as const)('%s', (_label, payloads, threshold, expected) => {
     expect(linesFor([...payloads], threshold)).toEqual(expected);

@@ -3,10 +3,12 @@
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, effect, inject, input, output, PLATFORM_ID, Signal } from '@angular/core';
+import { Component, computed, inject, input, output, PLATFORM_ID, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { VoteMajorityQuorumStatus, VoteMajorityRules } from '@lfx-one/shared/interfaces';
 import { formatMajorityRule, formatMajorityVotersNeeded } from '@lfx-one/shared/utils';
+import { distinctUntilChanged, filter, skip } from 'rxjs';
 
 /**
  * A Majority vote's rules and turnout against its quorum (#6392). `live` (an open vote, or final totals still pending) says
@@ -59,19 +61,13 @@ export class VoteMajorityQuorumComponent {
   /** Screen-reader text for the quorum state; empty when no quorum is set. */
   protected readonly announcement: Signal<string> = this.initAnnouncement();
 
-  /** Last announcement text seen, so an unchanged poll and the first render stay silent. */
-  private previousAnnouncement: string | null = null;
-
   public constructor() {
+    // toObservable() rather than effect() for the announcer side effect (frontend checklist §5). The first render and an
+    // unchanged poll stay silent; an empty text (no quorum set) is never announced.
     if (isPlatformBrowser(this.platformId)) {
-      effect(() => {
-        const text = this.announcement();
-        const previous = this.previousAnnouncement;
-        this.previousAnnouncement = text;
-        if (previous !== null && text && text !== previous) {
-          void this.liveAnnouncer.announce(text, 'polite');
-        }
-      });
+      toObservable(this.announcement)
+        .pipe(distinctUntilChanged(), skip(1), filter(Boolean), takeUntilDestroyed())
+        .subscribe((text) => void this.liveAnnouncer.announce(text, 'polite'));
     }
   }
 

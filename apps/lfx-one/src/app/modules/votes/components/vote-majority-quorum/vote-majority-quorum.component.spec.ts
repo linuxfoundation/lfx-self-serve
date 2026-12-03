@@ -94,7 +94,7 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
     render(missed, rules, 'live', true, {
       open: true,
       closingLabel: 'Closes today',
-      leaderLines: ['Yes leads with 100% (needs 50% or more)'],
+      leaderLines: ['Yes leads with 100% of votes cast for an option (needs 50% or more)'],
       canSendReminder: true,
     });
 
@@ -155,7 +155,10 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
     });
 
     it('lists leader lines only on a live card with released totals', () => {
-      const leaderLines = ['Q1: Yes leads with 75% (needs 50% or more)', 'Q2: A and B are tied at 40% (needs 50% or more)'];
+      const leaderLines = [
+        'Q1: Yes leads with 75% of votes cast for an option (needs 50% or more)',
+        'Q2: A and B are tied at 40% of votes cast for an option (needs 50% or more)',
+      ];
       render(missed, rules, 'live', false, { open: true, leaderLines });
       const items = [...fixture.nativeElement.querySelectorAll('[data-testid="vote-majority-quorum-leaders"] li')].map((li: Element) => li.textContent?.trim());
       expect(items).toEqual(leaderLines);

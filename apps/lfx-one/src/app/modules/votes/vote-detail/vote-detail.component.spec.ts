@@ -4634,17 +4634,18 @@ describe('VoteDetailComponent', () => {
         const fixture = await setupMajority();
 
         expect(squash(testId(fixture, 'vote-majority-quorum-voters-needed'))).toBe('2 more voters needed to reach quorum');
-        expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 100% (needs 50% or more)');
+        expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 100% of votes cast for an option (needs 50% or more)');
         expect(quorumCard(fixture)?.classList.contains('bg-gray-50')).toBe(true);
       });
 
-      it('keeps the Overview summary on its all-responses base', async () => {
+      it('keeps the Overview summary on its all-responses base while the card line names its option-only base', async () => {
+        // Yes 3, No 1 and one abstention: 3 of 5 responses (60%), but 3 of 4 votes cast for an option (75%).
         voteService.fetchVote.mockReturnValue(of(openVote({ quorum_percentage: 50 })));
-        voteService.getVoteResults.mockReturnValue(of(majorityResults(3, 1, 4, 4)));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(3, 1, 5, 6)));
         const fixture = await setupMajority();
 
-        expect(read(fixture, 'overviewSummary')).toEqual([expect.objectContaining({ text: 'Yes leads with 75%' })]);
-        expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 75% (needs 50% or more)');
+        expect(read(fixture, 'overviewSummary')).toEqual([expect.objectContaining({ text: 'Yes leads with 60%' })]);
+        expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 75% of votes cast for an option (needs 50% or more)');
       });
 
       it('opens the reminder dialog from the card', async () => {
