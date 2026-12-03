@@ -53,7 +53,10 @@ export interface MyEvent {
   isRegistered: boolean;
   /** ISO 8601 absolute timestamp (with offset) for the cutoff after which travel fund applications are no longer accepted; null when not set */
   travelFundEnd: string | null;
-  /** Travel fund picker only: the matched platform event ID, so a deep link can use either ID (`id` is the Salesforce event ID) */
+  /**
+   * Travel fund and visa letter pickers only: the platform event ID, so a deep link can use either ID. `id` is the
+   * Salesforce event ID there (for visa letters, the platform event ID when the event has no Salesforce match).
+   */
   platformEventId?: string;
   /** Travel fund picker only: the standing community event, which needs the applicant's own event details */
   isCommunityEvent?: boolean;
@@ -65,7 +68,10 @@ export interface MyEvent {
  */
 export interface MyEventRow {
   EVENT_ID: string;
-  /** Travel fund picker read only; EVENT_ID is the Salesforce event ID there */
+  /**
+   * Travel fund and visa letter picker reads only. EVENT_ID is the Salesforce event ID there
+   * (for visa letters, falling back to the platform EVENT_ID when the event has no Salesforce match).
+   */
   PLATFORM_EVENT_ID?: string | null;
   /** Travel fund picker read only: the undated, always-open community event */
   IS_COMMUNITY_EVENT?: boolean;
