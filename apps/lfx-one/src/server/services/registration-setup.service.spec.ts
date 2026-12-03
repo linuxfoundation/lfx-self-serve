@@ -95,6 +95,13 @@ const template: RegistrationTemplate = {
       handoff: true,
       match: { codes: [], textExact: [], textContains: ['academic id upload'] },
     }),
+    'individual-attestation': rule({
+      label: 'Why you are registering as an individual',
+      order: 35,
+      group: 'event',
+      showForTypes: ['Individual'],
+      match: { codes: [], textExact: [], textContains: ['individual registration type is for registrants'] },
+    }),
     'cancellation-reason': rule({
       label: 'Reason for cancellation',
       order: 50,
@@ -370,6 +377,34 @@ describe('RegistrationSetupService.getSetup', () => {
         expect(result.status === 'ready' && result.setup.questions[0]).toMatchObject({ key: null, handoff: true });
         expect(result.status === 'ready' && result.setup.tickets.find((t) => t.registrationTypeId === 'acad')?.handoff).toBe(true);
       });
+
+      it('hands off every ticket for an upload no template key knows, even on an Attendee-only event', async () => {
+        const { service } = makeService({
+          cvent: {
+            getRegistrationTypes: ok([{ id: ATTENDEE_TYPE, name: 'Attendee', code: 'Attendee', pathId: PATH, openForRegistration: true }]),
+            getQuestions: ok([{ id: 'q-x', code: null, text: 'Upload your badge photo', type: 'FileUpload', choices: [] }]),
+          },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.map((t) => [t.registrationTypeId, t.handoff])).toEqual([[ATTENDEE_TYPE, true]]);
+      });
+
+      it('hands off only the Academic type for the known Academic proof', async () => {
+        const { service } = makeService({ cvent: { getRegistrationTypes: academic, getQuestions: ok([upload]) } });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.filter((t) => t.handoff).map((t) => t.registrationTypeId)).toEqual(['acad']);
+      });
+
+      it('hands off every ticket when an unknown upload sits beside the Academic proof', async () => {
+        const { service } = makeService({
+          cvent: {
+            getRegistrationTypes: academic,
+            getQuestions: ok([upload, { id: 'q-x', code: null, text: 'Upload your badge photo', type: 'FileUpload', choices: [] }]),
+          },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.every((t) => t.handoff)).toBe(true);
+      });
     });
 
     it('never defaults a missing price to free: no matching fee item leaves the price null', async () => {
@@ -494,6 +529,7 @@ describe('RegistrationSetupService.getSetup', () => {
         order: null,
         sensitive: false,
         handoff: false,
+        showForTypes: [],
       });
     });
 
@@ -542,6 +578,28 @@ describe('RegistrationSetupService.getSetup', () => {
           sensitive: false,
           legalTextRef: 'legal/refund-policy',
         },
+      ]);
+    });
+
+    it('carries the registration types a question is limited to', async () => {
+      const { service } = makeService({
+        cvent: {
+          getQuestions: ok([
+            {
+              id: 'q-ind',
+              code: null,
+              text: 'The Individual Registration type is for registrants who are not funded by a company.',
+              type: 'SingleChoice',
+              choices: [],
+            },
+            { id: 'q-zip', code: null, text: 'Zip Code', type: 'OpenEndedTextOneLine', choices: [] },
+          ]),
+        },
+      });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.questions.map((x) => [x.key, x.showForTypes])).toEqual([
+        ['individual-attestation', ['Individual']],
+        [null, []],
       ]);
     });
 

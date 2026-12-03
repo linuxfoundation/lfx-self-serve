@@ -43,6 +43,12 @@ const code = z
   .min(1)
   .refine((value) => value === value.trim(), 'must not have leading or trailing whitespace');
 
+const typeEntry = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((entry) => normalizeRegistrationText(entry).length > 0, 'must contain a letter or digit');
+
 const matchRule = z
   .object({
     codes: z.array(code).default([]),
@@ -63,6 +69,7 @@ const questionRule = z
     match: matchRule,
     legalTextRef: z.string().trim().min(1).optional(),
     handoff: z.boolean().optional(),
+    showForTypes: z.array(typeEntry).min(1).optional(),
   })
   .strict()
   .superRefine((rule, ctx) => {
@@ -72,18 +79,15 @@ const questionRule = z
     if (rule.visibility === 'hide' && rule.handoff) {
       ctx.addIssue({ code: 'custom', message: 'a hidden question cannot hand off', path: ['handoff'] });
     }
+    if (rule.visibility === 'hide' && rule.showForTypes) {
+      ctx.addIssue({ code: 'custom', message: 'a hidden question cannot name registration types', path: ['showForTypes'] });
+    }
     if (rule.legalTextRef !== undefined && rule.group !== 'agreements') {
       ctx.addIssue({ code: 'custom', message: 'legalTextRef is only allowed on questions in the agreements group', path: ['legalTextRef'] });
     }
   });
 
 const unmappedRule = z.object({ visibility, required: z.boolean(), source }).strict();
-
-const typeEntry = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((entry) => normalizeRegistrationText(entry).length > 0, 'must contain a letter or digit');
 
 const registrationTypesRule = z
   .object({

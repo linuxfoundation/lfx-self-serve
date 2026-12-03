@@ -55,6 +55,12 @@ export function findTemplateQuestion(template: RegistrationTemplate, key: string
   return known ? template.questions[known] : undefined;
 }
 
+/** Name and code as written, so a parenthetical such as "Attendee (Speaker)" still counts for the internal check. */
+function fullIdentities(type: Pick<CventRegistrationType, 'name' | 'code'>): string[] {
+  return [type.name, type.code].map(normalizeRegistrationText).filter((value) => value.length > 0);
+}
+
+/** Name and code without parentheticals, for public matching only ("Attendee (Credit Transfer)" is still an Attendee). */
 function typeIdentities(type: Pick<CventRegistrationType, 'name' | 'code'>): string[] {
   return [type.name, type.code].map((value) => normalizeRegistrationText(value.replace(/\([^)]*\)/g, ' '))).filter((value) => value.length > 0);
 }
@@ -65,10 +71,13 @@ function matchesPublicEntry(type: Pick<CventRegistrationType, 'name' | 'code'>, 
   return typeIdentities(type).some((identity) => identity === wanted || identity.startsWith(`${wanted} `));
 }
 
-/** Internal entries match as whole words anywhere in the name, so "Attendee Speaker" or "Corporate Sponsor Comp" is internal, not public by prefix. */
+/**
+ * Internal entries match as whole words anywhere in the full normalized name or code, parentheticals included, so "Attendee Speaker",
+ * "Attendee (Speaker)" and "Corporate (LF Staff)" are internal, not public by prefix.
+ */
 function matchesInternalEntry(type: Pick<CventRegistrationType, 'name' | 'code'>, entry: string): boolean {
   const wanted = ` ${normalizeRegistrationText(entry)} `;
-  return typeIdentities(type).some((identity) => ` ${identity} `.includes(wanted));
+  return fullIdentities(type).some((identity) => ` ${identity} `.includes(wanted));
 }
 
 /** Whether a Cvent registration type is public, internal, or in neither list. Internal wins; unlisted types are never offered. */
@@ -81,4 +90,10 @@ export function classifyRegistrationType(type: Pick<CventRegistrationType, 'name
 /** Whether a public type continues on Cvent when the event carries a handoff question. */
 export function isHandoffRegistrationType(type: Pick<CventRegistrationType, 'name' | 'code'>, template: RegistrationTemplate): boolean {
   return template.registrationTypes.handoff.some((entry) => matchesPublicEntry(type, entry));
+}
+
+/** Whether a question's `showForTypes` rule lets it appear for this registration type. No rule (or an empty one) means every type. */
+export function questionAppliesToRegistrationType(showForTypes: string[] | undefined, type: Pick<CventRegistrationType, 'name' | 'code'>): boolean {
+  if (!showForTypes || showForTypes.length === 0) return true;
+  return showForTypes.some((entry) => matchesPublicEntry(type, entry));
 }

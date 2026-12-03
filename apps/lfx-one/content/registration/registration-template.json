@@ -136,7 +136,7 @@
       "required": false,
       "order": 110,
       "group": "about-you",
-      "label": "Organization type",
+      "label": "Company type",
       "match": {
         "codes": [],
         "textExact": [],
@@ -263,6 +263,20 @@
         "codes": [],
         "textExact": [],
         "textContains": ["what conferences are you primarily attending for"]
+      }
+    },
+    "individual-attestation": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 205,
+      "group": "event",
+      "label": "Why you are registering as an individual",
+      "showForTypes": ["Individual"],
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["individual registration type is for registrants"]
       }
     },
     "colocated-events": {

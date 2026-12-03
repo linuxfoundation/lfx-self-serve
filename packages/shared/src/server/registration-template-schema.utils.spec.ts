@@ -177,6 +177,24 @@ describe('validateRegistrationTemplate', () => {
       expect(text).toContain('questions.dietary.match.codes.0');
     });
 
+    it('rejects showForTypes that is empty, padded-blank, or on a hidden question', () => {
+      const empty = valid();
+      empty.questions['dietary']['showForTypes'] = [];
+      expect(problems(empty)).not.toBe('');
+      const blank = valid();
+      blank.questions['dietary']['showForTypes'] = ['  '];
+      expect(problems(blank)).not.toBe('');
+      const hidden = valid();
+      hidden.questions['cancellation-reason']['showForTypes'] = ['Individual'];
+      expect(problems(hidden)).toContain('a hidden question cannot name registration types');
+    });
+
+    it('accepts showForTypes on a shown question', () => {
+      const ok = valid();
+      ok.questions['dietary']['showForTypes'] = ['Individual'];
+      expect(problems(ok)).toBe('');
+    });
+
     it('rejects a registration type that is both public and internal, or a handoff type that is not public', () => {
       const both = valid();
       both.registrationTypes['internal'] = ['attendee'];

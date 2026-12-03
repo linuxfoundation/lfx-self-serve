@@ -104,6 +104,7 @@ export function classifyQuestion(row, template) {
     outcome: rule.visibility === 'show' ? 'shown' : 'hidden',
     source: rule.source,
     handoff: rule.handoff === true || row.type === CVENT_FILE_UPLOAD_QUESTION_TYPE,
+    typeLimited: Array.isArray(rule.showForTypes) && rule.showForTypes.length > 0,
     shown: rule.visibility === 'show',
   };
 }
@@ -133,7 +134,7 @@ export function buildReport(questionRows, typeRows, template) {
 
   out.push(`### Unmatched questions (${unmatched.length})`, '', '| Event | Code | Type | Question |', '|---|---|---|---|');
   for (const row of unmatched) {
-    out.push(`| ${row.event} | ${row.code || ''} | ${row.type} | ${row.question_text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 140)} |`);
+    out.push(`| ${row.event} | ${row.code || ''} | ${row.type} | ${row.question_text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 140)} |`);
   }
 
   const unusedKeys = Object.entries(template.questions).filter(([key, rule]) => !matchedKeys.has(key) && (rule.match.codes.length > 0 || rule.match.textExact.length > 0 || rule.match.textContains.length > 0));
@@ -141,7 +142,8 @@ export function buildReport(questionRows, typeRows, template) {
 
   const kube = events.find((event) => /kubecon eu 2027$/i.test(event.trim()));
   if (kube) {
-    const results = questionRows.filter((row) => row.event === kube).map((row) => classifyQuestion(row, template)).filter((result) => result.shown);
+    // A question limited to one registration type (the Individual attestation) is not asked of a person on another type.
+    const results = questionRows.filter((row) => row.event === kube).map((row) => classifyQuestion(row, template)).filter((result) => result.shown && !result.typeLimited);
     const contactFields = Object.entries(template.questions).filter(([, rule]) => rule.visibility === 'show' && rule.source === 'profile' && rule.match.codes.length === 0 && rule.match.textExact.length === 0 && rule.match.textContains.length === 0);
     const asked = results.filter((result) => result.source === 'ask');
     const askedNative = asked.filter((result) => !result.handoff);
@@ -149,7 +151,7 @@ export function buildReport(questionRows, typeRows, template) {
     out.push(
       `### ${kube}: returning person`,
       '',
-      `${contactFields.length + results.length} fields: ${contactFields.length} contact fields from the profile (not Cvent questions) plus ${results.length} shown questions. Asked fresh (source ask): ${asked.length} of ${contactFields.length + results.length}. Without the ${asked.length - askedNative.length} handoff questions (Academic proof, never shown to other types): ${askedNative.length} of ${nativeFields}. Required consents count as asked.`,
+      `${contactFields.length + results.length} fields: ${contactFields.length} contact fields from the profile (not Cvent questions) plus ${results.length} shown questions (type-limited questions such as the Individual attestation excluded). Asked fresh (source ask): ${asked.length} of ${contactFields.length + results.length}. Without the ${asked.length - askedNative.length} handoff questions (Academic proof, never shown to other types): ${askedNative.length} of ${nativeFields}. Required consents count as asked.`,
       ''
     );
   }

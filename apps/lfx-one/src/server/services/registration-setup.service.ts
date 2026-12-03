@@ -136,7 +136,8 @@ export class RegistrationSetupService {
       return { status: 'disabled', reason: 'event_off' };
     }
 
-    if (!this.template) {
+    const template = this.template;
+    if (!template) {
       return { status: 'unavailable', reason: 'template_invalid' };
     }
     if (!entry.cventEventId) {
@@ -160,9 +161,14 @@ export class RegistrationSetupService {
     if (feeItems.status === 'unavailable') return { status: 'unavailable', reason: feeItems.reason };
     if (questions.status === 'unavailable') return { status: 'unavailable', reason: questions.reason };
 
-    const builtQuestions = this.buildQuestions(req, slug, entry, questions.data, this.template);
-    const hasHandoffQuestion = builtQuestions.some((question) => question.handoff);
-    const tickets = this.buildTickets(req, slug, entry, registrationTypes.data, admissionItems.data, feeItems.data, this.template, hasHandoffQuestion);
+    const builtQuestions = this.buildQuestions(req, slug, entry, questions.data, template);
+    // A question the template knows hands off only the Academic types (its proof); any other upload hands off every ticket.
+    const handoffQuestions = builtQuestions.filter((question) => question.handoff);
+    const handoffScope: HandoffScope = {
+      academic: handoffQuestions.length > 0,
+      all: handoffQuestions.some((question) => !(question.key && findTemplateQuestion(template, question.key)?.handoff === true)),
+    };
+    const tickets = this.buildTickets(req, slug, entry, registrationTypes.data, admissionItems.data, feeItems.data, template, handoffScope);
     if (tickets.length === 0) {
       return { status: 'unavailable', reason: 'no_tickets' };
     }
@@ -182,8 +188,8 @@ export class RegistrationSetupService {
   /**
    * One ticket per registration type the template lists as public, plus the event's own exceptions (`entry.registrationTypes`),
    * that exists, can register (has a path) and is open. Internal and unlisted types are offered only as an exception; the
-   * all-zero default type is never offered. A public handoff type (Academic) continues on Cvent when the event asks a question
-   * LFX cannot render.
+   * all-zero default type is never offered. A public handoff type (Academic) continues on Cvent when the event asks the Academic
+   * proof; every ticket does when the event asks any other question LFX cannot render (an unknown upload).
    */
   private buildTickets(
     req: Request,
@@ -193,7 +199,7 @@ export class RegistrationSetupService {
     admissionItems: CventAdmissionItem[],
     feeItems: CventFeeItems,
     template: RegistrationTemplate,
-    hasHandoffQuestion: boolean
+    handoffScope: HandoffScope
   ): RegistrationTicket[] {
     // Cvent links no admission item to a registration type, so only a lone item is unambiguous.
     const admissionItem = admissionItems.length === 1 ? admissionItems[0] : null;
@@ -219,7 +225,7 @@ export class RegistrationSetupService {
         price: fee ? fee.amount : null,
         currency: fee ? fee.currency : null,
         isFree: fee !== null && fee.amount === 0,
-        handoff: hasHandoffQuestion && isHandoffRegistrationType(type, template),
+        handoff: handoffScope.all || (handoffScope.academic && isHandoffRegistrationType(type, template)),
       });
     };
 
@@ -298,6 +304,7 @@ export class RegistrationSetupService {
         sensitive: rule?.sensitive === true,
         legalTextRef: rule?.legalTextRef ?? null,
         handoff: rule?.handoff === true || question.type === CVENT_FILE_UPLOAD_QUESTION_TYPE,
+        showForTypes: rule?.showForTypes ?? [],
       });
     }
 
@@ -306,6 +313,12 @@ export class RegistrationSetupService {
       .sort((a, b) => (a.question.order ?? Number.MAX_SAFE_INTEGER) - (b.question.order ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
       .map(({ question }) => question);
   }
+}
+
+/** Which tickets continue on Cvent: the Academic types only (`academic`), or every ticket (`all`, an upload LFX does not know). */
+interface HandoffScope {
+  academic: boolean;
+  all: boolean;
 }
 
 function sameId(a: string, b: string): boolean {

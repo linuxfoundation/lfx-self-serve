@@ -12,6 +12,7 @@ import {
   findTemplateQuestion,
   isHandoffRegistrationType,
   matchRegistrationQuestion,
+  questionAppliesToRegistrationType,
   normalizeRegistrationText,
 } from './registration-template-match.utils';
 import { validateRegistrationTemplate } from './registration-template-schema.utils';
@@ -109,6 +110,8 @@ describe('classifyRegistrationType', () => {
     ['Speaker', 'internal'],
     ['Keynote Speaker', 'internal'],
     ['Attendee Speaker', 'internal'],
+    ['Attendee (Speaker)', 'internal'],
+    ['Corporate (LF Staff)', 'internal'],
     ['Corporate Sponsor Comp', 'internal'],
     ['Individual - LF Staff', 'internal'],
     ['Attendee (Credit Transfer) Speaker', 'internal'],
@@ -125,6 +128,16 @@ describe('classifyRegistrationType', () => {
     expect(classifyRegistrationType({ name: 'Vendor / Event Staff', code: 'VENDEVSTFF' }, template)).toBe('internal');
   });
 
+  it('checks internal entries against the full name and code, parentheticals included', () => {
+    expect(classifyRegistrationType({ name: 'Attendee (Speaker)', code: 'ATSP' }, template)).toBe('internal');
+    expect(classifyRegistrationType({ name: 'Corporate (LF Staff)', code: 'CORPSTAFF' }, template)).toBe('internal');
+    expect(classifyRegistrationType({ name: 'Corporate', code: 'Corporate (LF Staff)' }, template)).toBe('internal');
+  });
+
+  it('still reads a harmless parenthetical as the public type', () => {
+    expect(classifyRegistrationType({ name: 'Attendee (Credit Transfer)', code: 'ATCT' }, template)).toBe('public');
+  });
+
   it('lets internal win when a type matches both lists', () => {
     const both: RegistrationTemplate = { ...template, registrationTypes: { ...template.registrationTypes, public: ['Speaker'] } };
     expect(classifyRegistrationType(type('Speaker'), both)).toBe('internal');
@@ -133,6 +146,20 @@ describe('classifyRegistrationType', () => {
   it('flags handoff types', () => {
     expect(isHandoffRegistrationType(type('Academic (Tax Exempt)'), template)).toBe(true);
     expect(isHandoffRegistrationType(type('Attendee'), template)).toBe(false);
+  });
+});
+
+describe('questionAppliesToRegistrationType', () => {
+  it('applies to every type without a rule', () => {
+    expect(questionAppliesToRegistrationType(undefined, { name: 'Attendee', code: 'Attendee' })).toBe(true);
+    expect(questionAppliesToRegistrationType([], { name: 'Attendee', code: 'Attendee' })).toBe(true);
+  });
+
+  it('applies only to the named types, by name or code', () => {
+    expect(questionAppliesToRegistrationType(['Individual'], { name: 'Individual', code: 'IND' })).toBe(true);
+    expect(questionAppliesToRegistrationType(['Individual'], { name: 'Individual (Tax Exempt)', code: 'INDTE' })).toBe(true);
+    expect(questionAppliesToRegistrationType(['IND'], { name: 'Solo', code: 'IND' })).toBe(true);
+    expect(questionAppliesToRegistrationType(['Individual'], { name: 'Corporate', code: 'CORP' })).toBe(false);
   });
 });
 
@@ -165,9 +192,17 @@ describe('the committed template over the Cvent matrix questions', () => {
     ['Please note: {[E-CUSTOM TAG:4.3 BASIC REFUND POLICY]}', 'refund-policy'],
     ['Do you have a disability that we should be mindful of as we try to accommodate everyone', 'accessibility'],
     ['Test', 'placeholder-test'],
+    [
+      'The Individual Registration type is for registrants who are currently not working for a company, work for a non-profit or research institution, or are attending at their own expense',
+      'individual-attestation',
+    ],
     ['How many KubeCon + CloudNativeCons have you attended in the past?', 'past-attendance'],
   ])('matches %j by text to %s (no code on these in the matrix)', (text, key) => {
     expect(match(text)).toBe(key);
+  });
+
+  it('limits the Individual attestation to the Individual registration type', () => {
+    expect(committed.questions['individual-attestation'].showForTypes).toEqual(['Individual']);
   });
 
   it('leaves unknown questions unmatched', () => {

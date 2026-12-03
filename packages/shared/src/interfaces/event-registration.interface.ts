@@ -156,6 +156,8 @@ export interface RegistrationTemplateQuestion {
   legalTextRef?: string;
   /** The question cannot be completed natively (for example an upload); registration types listed under `registrationTypes.handoff` go to Cvent. */
   handoff?: boolean;
+  /** Registration type names or codes (matched like public types) the question is shown for; absent means every type. */
+  showForTypes?: string[];
 }
 
 /** Rule for a Cvent question no template key matches. */
@@ -250,6 +252,8 @@ export interface RegistrationQuestion {
   legalTextRef: string | null;
   /** True when LFX cannot render the question natively (the template says so, or Cvent says FileUpload). */
   handoff: boolean;
+  /** Registration types (names or codes) the question applies to; empty means every type. */
+  showForTypes: string[];
 }
 
 export interface RegistrationSetup {
