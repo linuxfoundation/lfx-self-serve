@@ -7,6 +7,7 @@ import { REDDIT_SELECTABLE_OBJECTIVES } from '../constants/campaign.constants';
 import type { RedditCreateRefusalInput } from '../interfaces/campaign.interface';
 import {
   normaliseRedditGeoCodes,
+  redditBudgetFloorWarning,
   redditBudgetIsUsable,
   redditCallToActionIsUnavailable,
   redditCreateRefusal,
@@ -52,6 +53,26 @@ describe('redditEffectiveKeywords', () => {
     [[], ['cloud', 'native'], ['cloud', 'native']],
   ])('uses %j over the brief keywords %j', (own, brief, expected) => {
     expect(redditEffectiveKeywords(own, brief)).toEqual(expected);
+  });
+});
+
+describe('redditBudgetFloorWarning', () => {
+  // Prod, 1 Dec 2026: $150 over 30 Nov -> 30 Dec was accepted, $100 over 283 days refused (cs#703).
+  const now = Date.parse('2026-11-30T23:33:10Z');
+  it.each<[string, number, 'lifetime' | 'daily', string, string, string | null]>([
+    ['$5 a day is accepted', 150, 'lifetime', '2026-12-01', '2026-12-31', null],
+    ['the refused prod create names the minimum', 100, 'lifetime', '2026-12-01', '2027-09-09', "over this 282-day flight that's $1410.00"],
+    ['a start already past counts from now', 150, 'lifetime', '2026-11-30', '2026-12-30', null],
+    ['one cent short', 149.99, 'lifetime', '2026-12-01', '2026-12-31', "over this 30-day flight that's $150.00"],
+    ['daily at the minimum', 5, 'daily', '2026-12-01', '2027-09-09', null],
+    ['daily under the minimum', 4.99, 'daily', '2026-12-01', '2027-09-09', 'Raise the daily budget to $5 or more'],
+    ['no end date yet', 10, 'lifetime', '2026-12-01', '', null],
+    ['end not after start', 10, 'lifetime', '2026-12-10', '2026-12-10', null],
+    ['unusable budget', Number.NaN, 'lifetime', '2026-12-01', '2027-09-09', null],
+  ])('%s', (_name, budget, type, start, end, want) => {
+    const warning = redditBudgetFloorWarning(budget, type, start, end, now);
+    if (want === null) expect(warning).toBeNull();
+    else expect(warning).toContain(want);
   });
 });
 
