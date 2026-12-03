@@ -198,6 +198,29 @@ describe('applyMajorityOutcomeToQuestions (#6392)', () => {
   });
 
   it.each([
+    [2, 1, 67, 67, 'none'],
+    [149, 51, 75, 75, 'none'],
+    [199, 1, 100, 100, 'none'],
+    [3, 3, 50, 50, 'tie'],
+    [150, 50, 75, 75, 'winner'],
+    [200, 0, 100, 100, 'winner'],
+  ] as const)('keeps exact geometry for %i–%i at a %i%% threshold while the label reads %i%%', (a, b, threshold, label, result) => {
+    const payload = results({ A: a, B: b }, a + b + 1, a + b + 1, 1);
+    const majorityRules = rules(null, threshold);
+    const outcome = buildMajorityQuestionOutcomes(payload, majorityRules, true)[0];
+    for (const isClosed of [false, true]) {
+      const leader = apply(payload, majorityRules, isClosed)[0].options[0];
+      expect(leader.percentage).toBe(label);
+      expect(leader.barPercentage).toBeCloseTo((a / (a + b)) * 100, 10);
+      expect((leader.barPercentage ?? 0) >= threshold).toBe(result !== 'none');
+      expect(leader.isWinner).toBe(isClosed && result === 'winner');
+      expect(leader.isTied).toBe(isClosed && result === 'tie');
+    }
+    expect(outcome.result).toBe(result);
+    expect(outcome.leaderShare).toBe(label);
+  });
+
+  it.each([
     ['a set threshold', rules(null, 50), 50],
     ['no threshold', rules(null, null), null],
   ] as const)('attaches the threshold for the bar marker with %s (#6485)', (_label, majorityRules, expected) => {
@@ -207,6 +230,7 @@ describe('applyMajorityOutcomeToQuestions (#6392)', () => {
   it('gives every option 0% when no votes were cast for an option (#6485)', () => {
     const judged = apply(results({ A: 0, B: 0 }, 3, 3, 3), rules(null, 50), true);
     expect(judged[0].options.map((o) => o.percentage)).toEqual([0, 0]);
+    expect(judged[0].options.map((o) => o.barPercentage)).toEqual([0, 0]);
     expect(judged[0].thresholdPercent).toBe(50);
   });
 

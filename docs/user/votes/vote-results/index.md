@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 intercom_collection: Votes
 ---
 
@@ -81,7 +81,7 @@ At the top of the **Results** tab, and at the top of the results card on the **O
 - While the vote is open, it says **Quorum reached so far** or **Quorum not reached yet**, with the turnout and the quorum. No option is marked **Winner** or **Tied**, and no verdict is shown, even when everyone has voted.
 - After the vote ends and its final results load, it says **Quorum met** or **Quorum not met**. When quorum is not met, it adds **The vote didn't reach quorum, so no option wins.**
 
-When the vote has a winning threshold, each option bar has a dark line at the threshold, and a note under the options reads, for example, **Winning threshold: 50% or more**. An option whose bar reaches the line has met the threshold. A vote with no threshold shows no line and no note.
+When the vote has a winning threshold, each option bar has a dark line at the threshold, and a note under the options reads, for example, **Winning threshold: 50% or more**. Bar widths use the unrounded share, while percentage labels and verdict shares are rounded to whole numbers. Near the line, use the verdict to confirm whether the threshold was met: the result uses exact vote counts, and a tiny gap may not be visible on screen. For example, 149 of 200 option votes displays as 75% but does not meet a 75% threshold. A vote with no threshold shows no line and no note.
 
 Below each question's options, the verdict reads, for example:
 

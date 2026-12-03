@@ -51,6 +51,8 @@ export interface VotePresenterTallyRow {
   text: string;
   count: number;
   percent: number;
+  /** Bar geometry, kept separate from the rounded percent label for Majority votes. */
+  barPercent: number;
   barClass: string;
 }
 

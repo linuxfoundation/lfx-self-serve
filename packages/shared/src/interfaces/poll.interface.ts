@@ -1141,6 +1141,8 @@ export interface VoteResultsOption {
   voteCount: number;
   /** Share of all responses cast (0-100); on a Majority vote, share of the votes cast for an option, set by applyMajorityOutcomeToQuestions (#6485) */
   percentage: number;
+  /** Unrounded Majority share for bar geometry; other voting methods fall back to percentage. */
+  barPercentage?: number;
   /** Whether this option is the winner (highest votes, no tie) - only for closed votes */
   isWinner: boolean;
   /** Whether this option is tied for the lead - only for closed votes */

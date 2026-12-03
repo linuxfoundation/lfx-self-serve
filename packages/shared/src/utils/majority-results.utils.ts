@@ -106,8 +106,8 @@ export function buildMajorityQuestionOutcomes(results: VoteResultsResponse | nul
  * Re-marks plurality question views with the Majority verdict (#6392), so a Winner or Tied tag only appears when the option
  * met the rules. `isLeading` is kept for the live highlight.
  * @description Also rebases every option's percentage onto the votes cast for an option (abstentions excluded), the same
- * base and rounding as the outcome's `leaderShare`, so a bar always matches its verdict, and attaches the winning threshold
- * as `thresholdPercent` for the bar marker (#6485). Applies to open and closed votes alike.
+ * base and label rounding as the outcome's `leaderShare`. `barPercentage` preserves the unrounded share so rounding cannot
+ * move a bar onto the winning `thresholdPercent` marker (#6485). Applies to open and closed votes alike.
  * @param questions - Views from `buildVoteResultsQuestions`
  * @param outcomes - Outcomes from {@link buildMajorityQuestionOutcomes}
  */
@@ -122,6 +122,7 @@ export function applyMajorityOutcomeToQuestions(questions: VoteResultsQuestion[]
       options: question.options.map((option) => ({
         ...option,
         percentage: question.totalVotes > 0 ? Math.round((option.voteCount / question.totalVotes) * 100) : 0,
+        barPercentage: question.totalVotes > 0 ? (option.voteCount / question.totalVotes) * 100 : 0,
         isWinner: result === 'winner' && option.isLeading,
         isTied: result === 'tie' && option.isLeading,
       })),

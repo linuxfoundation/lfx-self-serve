@@ -174,6 +174,24 @@ describe('VoteOptionResultsComponent', () => {
       expect(text('vote-results-option-threshold-legend')).toBe('Winning threshold: 50% or more');
     });
 
+    describe.each(['live', 'compact', 'final', 'voter-final'] as const)('%s precision', (variant) => {
+      it.each([
+        [2, 1, 67],
+        [149, 51, 75],
+        [199, 1, 100],
+        [3, 3, 50],
+        [150, 50, 75],
+      ])('uses the unrounded width for %i–%i at %i%%, retaining the rounded label', (a, b, threshold) => {
+        const barPercentage = (a / (a + b)) * 100;
+        render([option({ voteCount: a, percentage: Math.round(barPercentage), barPercentage })], variant, undefined, threshold);
+        const width = parseFloat(row('vote-results-option-c1')?.querySelector<HTMLElement>('.h-full')?.style.width ?? '');
+        expect(width).toBeCloseTo(barPercentage, 10);
+        expect(width >= threshold).toBe(a * 100 >= threshold * (a + b));
+        expect(text('vote-results-option-c1')).toContain(`${Math.round(barPercentage)}%`);
+        expect(row('vote-results-option-c1-threshold')?.style.left).toBe(`${threshold}%`);
+      });
+    });
+
     it('places a 100% threshold at the end of the bar, outside the clipped track', () => {
       render([option({ choiceId: 'c1', percentage: 40 })], 'final', undefined, 100);
 

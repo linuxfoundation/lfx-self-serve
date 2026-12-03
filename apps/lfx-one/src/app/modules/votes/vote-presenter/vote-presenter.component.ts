@@ -227,6 +227,7 @@ export class VotePresenterComponent {
         text: o.text,
         count: o.voteCount,
         percent: o.percentage,
+        barPercent: o.barPercentage ?? o.percentage,
         barClass: tallyBarClass(o),
       })),
     }))
