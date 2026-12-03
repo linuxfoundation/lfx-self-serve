@@ -53,6 +53,7 @@ import {
   isBackfillEventSource,
   isLocalDateOnlyString,
   normalizeToUrl,
+  toSafeHttpsUrl,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
@@ -1101,8 +1102,8 @@ export class EventsService {
       // the same page with another scheme, case, query, fragment or trailing slash is one page.
       const distinctPages = new Set(matches.map((candidate) => canonicalEventPageIdentity(candidate.EVENT_URL)));
       if (distinctPages.size !== 1) return null;
-      // Rows are newest first; among rows for the one page, prefer the first that carries a usable registration link.
-      const row = matches.find((candidate) => normalizeToUrl(candidate.EVENT_REGISTRATION_URL ?? '')) ?? matches[0];
+      // Rows are newest first; among rows for the one page, prefer the first whose registration URL the resolver can use (https, D6).
+      const row = matches.find((candidate) => toSafeHttpsUrl(candidate.EVENT_REGISTRATION_URL)) ?? matches[0];
       return { eventUrl: normalizeToUrl(row.EVENT_URL ?? ''), registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? '') };
     } catch (error) {
       logger.warning(req, 'get_event_links_by_slug', 'Snowflake query failed', { error: error instanceof Error ? error.message : String(error) });

@@ -52,6 +52,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
     isBackfillEventSource: eventUtils.isBackfillEventSource,
     extractEventSlugFromUrl: linkUtils.extractEventSlugFromUrl,
     canonicalEventPageIdentity: linkUtils.canonicalEventPageIdentity,
+    toSafeHttpsUrl: linkUtils.toSafeHttpsUrl,
     normalizeToUrl: urlUtils.normalizeToUrl,
     dateOnlyToUtcMidnightIso: dateUtils.dateOnlyToUtcMidnightIso,
     formatDateToUTC: dateUtils.formatDateToUTC,
@@ -238,6 +239,16 @@ describe('EventsService.getEventLinksBySlug', () => {
       rows: [
         { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: null },
         { EVENT_URL: 'https://Events.Example.org/my-event-2027#agenda', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
+  });
+
+  it('prefers a row with a usable https registration url over a newer row with an http one', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'http://cvent.me/stale' },
+        { EVENT_URL: 'https://events.example.org/my-event-2027', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
       ],
     });
     await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
