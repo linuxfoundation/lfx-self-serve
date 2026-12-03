@@ -2540,6 +2540,25 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
 
       expect(order()).toEqual(SORT_VOTES.map((row) => row.uid));
     });
+
+    it('re-sorts a lazy page when a confirmed extension or close moves a row before the index catches up', async () => {
+      const page = [SORT_VOTES[4], SORT_VOTES[2], SORT_VOTES[1]]; // soon, late, ended: the server's Closing soonest page
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      fixture.componentRef.setInput('votes', page);
+      await settle();
+      expect(order()).toEqual(['soon', 'late', 'ended']);
+
+      table['extendedDeadlines'].set(new Map([['soon', { end_time: '2026-10-25T12:00:00Z', end_time_timezone: 'UTC' }]]));
+      await settle();
+      expect(order()).toEqual(['late', 'soon', 'ended']);
+
+      table['closedVotes'].set(new Map([['late', { status: PollStatus.ENDED }]]));
+      await settle();
+      expect(order()).toEqual(['soon', 'late', 'ended']);
+      // The page itself is never reordered.
+      expect(page.map((row) => row.uid)).toEqual(['soon', 'late', 'ended']);
+    });
   });
 
   describe('render', () => {

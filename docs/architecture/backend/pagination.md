@@ -86,7 +86,8 @@ The `page_token` from the query service passes through unchanged.
 > key is never forwarded to the query service. A supplied key uses shared `compareVotesBySort`;
 > omitting it preserves `compareVotesByRecency` (active first, then `creation_time` descending).
 > Project/Foundation dashboards supply the selected sort and reapply it after optimistic carrier
-> overlays, without changing indexed page membership or cursors. Missing recently-created rows
+> overlays, and the table reapplies it after its confirmed deadline-extension and close overlays,
+> without changing indexed page membership or cursors. Missing recently-created rows
 > remain first-page-only extras until convergence/expiry; they are not globally re-paginated.
 > Personal/group tables sort their loaded feeds locally, not the entire potentially larger index.
 > The single-page passthrough above (`getVotesUpstreamPage`) survives only for internal consumers

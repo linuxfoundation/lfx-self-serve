@@ -737,9 +737,13 @@ export class VotesTableComponent {
           ? this.votes()
           : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
 
-      // For lazy (server-side paginated) mode, the server handles all filtering via filtersChange
+      // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
-        return allVotes.map((vote) => this.toVoteTableRow(vote));
+        // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
+        // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
+        if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        const sort = this.sort();
+        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
