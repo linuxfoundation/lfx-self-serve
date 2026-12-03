@@ -804,8 +804,8 @@ export class CurrentMenteesTabComponent {
         .map((application) => ({
           ...application,
           statusLabel: MENTORSHIP_APPLICANT_STATUS_LABELS[mentorshipApplicantDisplayStatus(application)],
-          // The program's public page on the mentorship site; without an id the name shows as plain text.
-          programUrl: application.programId ? buildMentorshipProgramsUrl(environment.urls.mentorship, application.programId) : null,
+          // The program's public page on the mentorship site. The BFF already drops other applications without a UUID program id.
+          programUrl: buildMentorshipProgramsUrl(environment.urls.mentorship, application.programId),
         })),
       ...mentorshipNoteDisplay({}, person, MENTORSHIP_ADD_NOTE_LABEL),
       actions: this.rowActions(person),

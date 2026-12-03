@@ -140,21 +140,15 @@
                 <div class="flex flex-col gap-0.5 w-full">
                   @for (application of row.otherApplications; track application.programId) {
                     <div class="text-sm w-full flex items-center flex-wrap">
-                      @if (application.programUrl) {
-                        <a
-                          class="max-w-full block truncate text-blue-600 transition-colors hover:text-blue-700 hover:underline"
-                          [href]="application.programUrl"
-                          [title]="application.programName + ' — ' + application.statusLabel"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          [attr.data-testid]="'mentorship-current-mentee-other-application-' + application.programId">
-                          {{ application.programName }}
-                        </a>
-                      } @else {
-                        <span class="max-w-full block truncate text-gray-900" [title]="application.programName + ' — ' + application.statusLabel">{{
-                          application.programName
-                        }}</span>
-                      }
+                      <a
+                        class="max-w-full block truncate text-blue-600 transition-colors hover:text-blue-700 hover:underline"
+                        [href]="application.programUrl"
+                        [title]="application.programName + ' — ' + application.statusLabel"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        [attr.data-testid]="'mentorship-current-mentee-other-application-' + application.programId">
+                        {{ application.programName }}
+                      </a>
                       <span class="text-gray-500"> — {{ application.statusLabel }}</span>
                     </div>
                   }
