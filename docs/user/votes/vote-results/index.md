@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Votes
 ---
 
@@ -48,7 +48,7 @@ The page opens on the **Overview** tab and has these tabs:
 
 A tab shows no count when there is nothing to count.
 
-To send a reminder from the vote's page, use **Send reminder** in the page header. There is no separate reminder button in the **Voters** tab.
+To send a reminder from the vote's page, use **Send reminder** in the page header. On an open Majority vote that hasn't reached its quorum, the quorum card also has a **Send reminder** button that opens the same dialog. There is no separate reminder button in the **Voters** tab.
 
 The header shows the ballot privacy badge (for example, **Named ballot**); hover over it or focus it with the keyboard to read who can see what. The **Vote details** card lists when the vote was created and whether comments are enabled.
 
@@ -56,7 +56,7 @@ Summary cards below the tab strip show participation:
 
 - **Responded** shows how many invited people have responded, with a progress bar that shows abstentions as a separate segment. While results are held, the bar shows overall participation without an abstention breakdown. Select the card to open the **Voters** tab.
 - **Comments** shows how many written comments voters have left. This is a different count from **Responded**, because not every voter writes a comment. Select the card to open the **Comments** tab.
-- **Not voted yet** shows how many people haven't voted. Its **View voters** button opens the **Voters** tab. Once everyone has voted it says **Everyone has voted**. If there are no eligible voters, it says **No eligible voters**. On an ended vote, the card is called **Did not vote**. The card itself does not send reminders; use **Send reminder** in the page header.
+- **Not voted yet** shows how many people haven't voted. Its **View voters** button opens the **Voters** tab. Once everyone has voted it says **Everyone has voted**. If there are no eligible voters, it says **No eligible voters**. On an ended vote, the card is called **Did not vote**. The card itself does not send reminders; use **Send reminder** in the page header or, on an open Majority vote below its quorum, on the quorum card.
 
 Active-vote refreshes also check the vote's current status, so a vote ended elsewhere is marked closed without reloading the page. Final-result labels wait for a successful, non-held results refresh after closure. After closure, managers' visible tabs continue reading results while totals are held or a temporary connection or server failure prevents the final read. These reads stop once final results arrive or after 12 completed attempts; temporary failures use a longer retry delay. Returning to the tab does not reset that limit. If results are still unavailable, reload the page to try again.
 
@@ -79,6 +79,11 @@ A Majority vote judges its result against the quorum and winning threshold set w
 At the top of the **Results** tab, and at the top of the results card on the **Overview** tab, a card shows both rules and the turnout:
 
 - While the vote is open, it says **Quorum reached so far** or **Quorum not reached yet**, with the turnout and the quorum. No option is marked **Winner** or **Tied**, and no verdict is shown, even when everyone has voted.
+  - While quorum is not reached yet, a line says how many more voters are needed, for example **4 more voters needed to reach quorum**. It disappears once quorum is reached.
+  - Each question gets a line showing the leading option's share of the votes cast for an option against the threshold, for example **Approve leads with 62% (needs 50% or more)**, or **(most votes wins)** when there is no threshold. A vote with several questions starts each line with **Q1:**, **Q2:** and so on. Options sharing the lead read, for example, **Approve and Reject are tied at 40% (needs 50% or more)**. A question gets no line until someone votes for an option. These lines never name a winner.
+  - When quorum is not reached yet and the vote closes today or tomorrow, the card turns amber with a warning icon, and the voters-needed line ends with **· Closes today** or **· Closes tomorrow**.
+  - Managers also see a **Send reminder** button on the card while quorum is not reached yet. It opens the same reminder dialog as **Send reminder** in the page header.
+  - Screen readers announce when the quorum status, or the number of voters needed, changes as the page refreshes.
 - After the vote ends and its final results load, it says **Quorum met** or **Quorum not met**. When quorum is not met, it adds **The vote didn't reach quorum, so no option wins.**
 
 Below each question's options, the verdict reads, for example:
@@ -87,7 +92,7 @@ Below each question's options, the verdict reads, for example:
 - **Approve and Reject are tied with 3 votes each (50% of votes cast for an option).** Both options are marked **Tied**.
 - **No winner** followed by the reason: the required quorum was not met, no option reached the threshold, both, or no votes were cast for an option. No option is marked **Winner**.
 
-The **Overview** tab follows the same verdict: a one-question vote shows it under the bars, and a vote with several questions shows a **Winner**, **Tied** or **No winner** line per question. This holds even when no one voted: the Overview shows the **No winner** verdict rather than **No votes were submitted.** On a secret-ballot vote, the quorum card on both tabs shows only the rules until results are released. A Majority vote created before LFX could store its rules shows **No quorum** and **None (plurality)**, so the option with the most votes wins.
+The **Overview** tab follows the same verdict: a one-question vote shows it under the bars, and a vote with several questions shows a **Winner**, **Tied** or **No winner** line per question. This holds even when no one voted: the Overview shows the **No winner** verdict rather than **No votes were submitted.** On a secret-ballot vote, the quorum card on both tabs still shows the turnout while results are held, because turnout is not secret. While the vote is open below its quorum, it also shows the voters needed, the near-deadline warning and **Send reminder**. It shows no leader lines and no verdict until results are released. A Majority vote created before LFX could store its rules shows **No quorum** and **None (plurality)**, so the option with the most votes wins.
 
 ### Ranked questions
 

@@ -4,7 +4,7 @@ description: How to find, edit, delete, cancel, vote on, and send reminders for 
 audience: [all]
 product_area: Votes
 tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
-last_updated: 2026-11-30
+last_updated: 2026-12-02
 intercom_collection: Votes
 ---
 
@@ -134,6 +134,8 @@ Remind eligible voters who haven't voted yet on an active vote. Only users who c
 3. Select **Send reminder**. A dialog lists every eligible voter who hasn't voted yet, with all of them selected.
 4. Clear the voters you don't want to remind, or use the header checkbox to select or clear everyone.
 5. Select **Send**. Each selected voter receives the vote email again.
+
+You can also open the same dialog from the vote's page: select **Send reminder** in its header or, on an open Majority vote that hasn't reached its quorum, on the quorum card.
 
 If everyone has voted, the dialog says so and there is no one to remind. If the vote has closed, it explains that reminders can no longer be sent.
 
