@@ -1,72 +1,227 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { parseEventRegistrationConfigEntry, validateRegistrationTemplate } from './registration-template-schema.utils';
 
-const valid = () => ({
-  questions: {
-    dietary: { profileField: 'dietary', required: false, reuse: 'profile' },
-    accessibility: { profileField: 'accessibility', required: false, reuse: 'profile', sensitive: true },
-    coc: { profileField: null, required: true, reuse: 'never' },
-  },
-  unmapped: { required: false, reuse: 'event-only' },
+type Raw = { questions: Record<string, Record<string, unknown>>; unmapped: Record<string, unknown>; registrationTypes: Record<string, string[]> } & Record<
+  string,
+  unknown
+>;
+
+const rule = (overrides: Record<string, unknown> = {}) => ({
+  visibility: 'show',
+  source: 'ask',
+  required: false,
+  order: 0,
+  group: 'event',
+  label: 'Label',
+  match: { codes: [], textExact: [], textContains: [] },
+  ...overrides,
 });
 
+const valid = (): Raw => ({
+  questions: {
+    dietary: rule({
+      order: 10,
+      source: 'remembered',
+      group: 'private',
+      sensitive: true,
+      match: { codes: ['Dietary Needs Information'], textExact: [], textContains: ['dietary restrictions'] },
+    }),
+    'refund-policy': rule({
+      order: 20,
+      group: 'agreements',
+      required: true,
+      legalTextRef: 'legal/refund-policy',
+      match: { codes: [], textExact: [], textContains: ['basic refund policy'] },
+    }),
+    'cancellation-reason': rule({ order: 30, visibility: 'hide', match: { codes: ['Reason for cancellation'], textExact: [], textContains: [] } }),
+  },
+  unmapped: { visibility: 'show', required: false, source: 'ask' },
+  registrationTypes: { public: ['Attendee', 'Academic'], internal: ['Speaker'], handoff: ['Academic'] },
+});
+
+const problems = (raw: unknown) => validateRegistrationTemplate(raw).problems.join('\n');
+
 describe('validateRegistrationTemplate', () => {
-  it('accepts the documented template shape', () => {
+  it('accepts the documented template shape and keeps the sensitive flag', () => {
     const result = validateRegistrationTemplate(valid());
     expect(result.ok).toBe(true);
     expect(result.problems).toEqual([]);
-    expect(result.template?.questions['accessibility'].sensitive).toBe(true);
+    expect(result.template?.questions['dietary'].sensitive).toBe(true);
   });
 
-  it('rejects an unknown reuse mode', () => {
+  it('defaults the match lists so a rule can name only a code', () => {
     const raw = valid();
-    (raw.questions.dietary as { reuse: string }).reuse = 'forever';
+    raw.questions['dietary'].match = { codes: ['X'] };
     const result = validateRegistrationTemplate(raw);
-    expect(result.ok).toBe(false);
-    expect(result.problems.join('\n')).toContain('questions.dietary.reuse');
+    expect(result.template?.questions['dietary'].match).toEqual({ codes: ['X'], textExact: [], textContains: [] });
   });
 
-  it('rejects question keys that differ only by case', () => {
-    const raw = valid();
-    (raw.questions as Record<string, unknown>)['Dietary'] = { profileField: null, required: false, reuse: 'never' };
+  describe('strict validation (D7)', () => {
+    it.each([
+      ['visibility', 'maybe'],
+      ['source', 'guess'],
+      ['group', 'misc'],
+    ])('rejects an unknown %s value', (field, value) => {
+      const raw = valid();
+      raw.questions['dietary'][field] = value;
+      expect(problems(raw)).toContain(`questions.dietary.${field}`);
+    });
+
+    it('rejects an unknown source on the unmapped default', () => {
+      const raw = valid();
+      raw.unmapped['source'] = 'guess';
+      expect(problems(raw)).toContain('unmapped.source');
+    });
+
+    it('rejects question keys that differ only by case', () => {
+      const raw = valid();
+      raw.questions['Dietary'] = rule({ order: 99 });
+      expect(problems(raw)).toContain('duplicates "dietary"');
+    });
+
+    it('rejects a key with surrounding whitespace instead of trimming it into a duplicate', () => {
+      const raw = valid();
+      raw.questions[' dietary '] = rule({ order: 99 });
+      expect(problems(raw)).toContain('leading or trailing whitespace');
+    });
+
+    it.each([[' dietary'], ['dietary '], ['\tcoc']])('rejects the key %j with surrounding whitespace', (key) => {
+      const raw = valid();
+      raw.questions[key] = rule({ order: 99 });
+      expect(validateRegistrationTemplate(raw).ok).toBe(false);
+    });
+
+    it('rejects unknown keys at the root, in a rule, in match, in unmapped and in registrationTypes', () => {
+      expect(validateRegistrationTemplate({ ...valid(), extra: true }).ok).toBe(false);
+      const inRule = valid();
+      inRule.questions['dietary']['extra'] = 1;
+      expect(validateRegistrationTemplate(inRule).ok).toBe(false);
+      const inMatch = valid();
+      (inMatch.questions['dietary']['match'] as Record<string, unknown>)['regex'] = ['.*'];
+      expect(validateRegistrationTemplate(inMatch).ok).toBe(false);
+      const inUnmapped = valid();
+      inUnmapped.unmapped['reuse'] = 'never';
+      expect(validateRegistrationTemplate(inUnmapped).ok).toBe(false);
+      const inTypes = valid();
+      (inTypes.registrationTypes as Record<string, unknown>)['vip'] = [];
+      expect(validateRegistrationTemplate(inTypes).ok).toBe(false);
+    });
+
+    it('rejects the retired #6563 rule shape', () => {
+      const raw = valid();
+      raw.questions['dietary'] = { profileField: 'dietary', required: false, reuse: 'profile' };
+      expect(validateRegistrationTemplate(raw).ok).toBe(false);
+    });
+
+    it.each(['unmapped', 'registrationTypes'])('requires %s', (field) => {
+      const raw: Record<string, unknown> = valid();
+      delete raw[field];
+      expect(validateRegistrationTemplate(raw).ok).toBe(false);
+    });
+
+    it('rejects a non-object', () => {
+      expect(validateRegistrationTemplate(null).ok).toBe(false);
+    });
+  });
+
+  describe('consistency rules', () => {
+    it('rejects a hidden question that is required or hands off', () => {
+      const required = valid();
+      required.questions['cancellation-reason']['required'] = true;
+      expect(problems(required)).toContain('a hidden question cannot be required');
+      const handoff = valid();
+      handoff.questions['cancellation-reason']['handoff'] = true;
+      expect(problems(handoff)).toContain('a hidden question cannot hand off');
+    });
+
+    it('allows a legal text reference only in the agreements group', () => {
+      const raw = valid();
+      raw.questions['dietary']['legalTextRef'] = 'legal/x';
+      expect(problems(raw)).toContain('questions.dietary.legalTextRef');
+    });
+
+    it('rejects a code or exact text claimed by two keys, and a duplicate order', () => {
+      const code = valid();
+      code.questions['other'] = rule({ order: 99, match: { codes: ['dietary needs information'], textExact: [], textContains: [] } });
+      expect(problems(code)).toContain('code:dietary needs information is matched by both "dietary" and "other"');
+      const text = valid();
+      text.questions['a'] = rule({ order: 98, match: { codes: [], textExact: ['test'], textContains: [] } });
+      text.questions['b'] = rule({ order: 99, match: { codes: [], textExact: ['test'], textContains: [] } });
+      expect(problems(text)).toContain('text:test is matched by both "a" and "b"');
+      const order = valid();
+      order.questions['other'] = rule({ order: 10 });
+      expect(problems(order)).toContain('order 10 is used by both "dietary" and "other"');
+    });
+
+    it('rejects a text pattern that is not normalized, because it could never match', () => {
+      const raw = valid();
+      raw.questions['dietary'].match = { codes: [], textExact: [], textContains: ['Dietary Restrictions?'] };
+      expect(problems(raw)).toContain('must be normalized');
+    });
+
+    it('rejects an empty label, a negative order and a padded code', () => {
+      const raw = valid();
+      raw.questions['dietary']['label'] = '  ';
+      raw.questions['dietary']['order'] = -1;
+      raw.questions['dietary']['match'] = { codes: [' padded'] };
+      const text = problems(raw);
+      expect(text).toContain('questions.dietary.label');
+      expect(text).toContain('questions.dietary.order');
+      expect(text).toContain('questions.dietary.match.codes.0');
+    });
+
+    it('rejects a registration type that is both public and internal, or a handoff type that is not public', () => {
+      const both = valid();
+      both.registrationTypes['internal'] = ['attendee'];
+      expect(problems(both)).toContain('listed as both public and internal');
+      const handoff = valid();
+      handoff.registrationTypes['handoff'] = ['Speaker'];
+      expect(problems(handoff)).toContain('must also be listed as public');
+    });
+  });
+});
+
+describe('the committed registration template', () => {
+  const raw = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../apps/lfx-one/content/registration/registration-template.json'), 'utf8'));
+
+  it('validates', () => {
     const result = validateRegistrationTemplate(raw);
-    expect(result.ok).toBe(false);
-    expect(result.problems.join('\n')).toContain('duplicates "dietary"');
+    expect(result.problems).toEqual([]);
+    expect(result.ok).toBe(true);
   });
 
-  it('rejects a key with surrounding whitespace instead of trimming it into a duplicate', () => {
-    const raw = valid();
-    (raw.questions as Record<string, unknown>)[' dietary '] = { profileField: null, required: true, reuse: 'never' };
-    const result = validateRegistrationTemplate(raw);
-    expect(result.ok).toBe(false);
-    expect(result.problems.join('\n')).toContain('leading or trailing whitespace');
+  it('never shows the questions D3 hides, and keeps consent text out of the file', () => {
+    const { template } = validateRegistrationTemplate(raw);
+    for (const key of ['cancellation-reason', 'cancellation-vat', 'speaker-phone-country-code', 'speaker-phone-number', 'placeholder-test']) {
+      expect(template?.questions[key].visibility).toBe('hide');
+    }
+    expect(template?.questions['refund-policy']).toMatchObject({ required: true, legalTextRef: expect.stringMatching(/^legal\//) });
+    expect(template?.questions['terms-code-of-conduct']).toMatchObject({ required: true });
+    expect(template?.questions['academic-id-upload'].handoff).toBe(true);
   });
 
-  it.each([[' dietary'], ['dietary '], ['\tcoc']])('rejects the key %j with surrounding whitespace', (key) => {
-    const raw = valid();
-    (raw.questions as Record<string, unknown>)[key] = { profileField: null, required: false, reuse: 'never' };
-    expect(validateRegistrationTemplate(raw).ok).toBe(false);
-  });
-
-  it('requires the unmapped default', () => {
-    const raw: Record<string, unknown> = valid();
-    delete raw['unmapped'];
-    expect(validateRegistrationTemplate(raw).ok).toBe(false);
-  });
-
-  it('rejects unknown keys instead of ignoring them', () => {
-    expect(validateRegistrationTemplate({ ...valid(), extra: true }).ok).toBe(false);
-    const raw = valid();
-    (raw.questions.coc as Record<string, unknown>)['extra'] = 1;
-    expect(validateRegistrationTemplate(raw).ok).toBe(false);
-  });
-
-  it('rejects a non-object', () => {
-    expect(validateRegistrationTemplate(null).ok).toBe(false);
+  it('marks dietary, accessibility and emergency contact sensitive and requires nothing else but the two agreements', () => {
+    const { template } = validateRegistrationTemplate(raw);
+    const questions = Object.entries(template?.questions ?? {});
+    expect(
+      questions
+        .filter(([, r]) => r.sensitive)
+        .map(([key]) => key)
+        .sort()
+    ).toEqual(['accessibility', 'accessibility-details', 'dietary', 'emergency-contact-name', 'emergency-contact-phone']);
+    expect(
+      questions
+        .filter(([, r]) => r.required)
+        .map(([key]) => key)
+        .sort()
+    ).toEqual(['refund-policy', 'terms-code-of-conduct']);
   });
 });
 
