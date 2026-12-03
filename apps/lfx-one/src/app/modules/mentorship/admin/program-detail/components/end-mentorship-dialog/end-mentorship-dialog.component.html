@@ -1,7 +1,7 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- data-dd-privacy="mask": the mentee's name and the private note (why the mentorship ended) stay out of Session Replay,
+<!-- data-dd-privacy="mask": the mentee's name and the additional note (why the mentorship ended) stay out of Session Replay,
      even when the dialog is cancelled. data-dd-action-name on the buttons: RUM names click actions from element text
      regardless of the mask. -->
 <div class="flex flex-col gap-4" data-dd-privacy="mask" data-testid="mentorship-admin-end-mentorship-dialog">
@@ -31,7 +31,7 @@
   </div>
 
   <div class="flex flex-col gap-1">
-    <label class="text-sm font-medium text-gray-700" for="end-mentorship-note">{{ noteLabel }} <span class="text-red-500" aria-hidden="true">*</span></label>
+    <label class="text-sm font-medium text-gray-700" for="end-mentorship-note">{{ noteLabel }}</label>
     <p class="text-xs text-gray-500" id="end-mentorship-note-hint" data-testid="mentorship-admin-end-mentorship-note-hint">{{ noteHint }}</p>
     <lfx-textarea
       [form]="form"
@@ -42,14 +42,7 @@
       ariaDescribedBy="end-mentorship-note-hint"
       styleClass="w-full"
       dataTest="mentorship-admin-end-mentorship-note" />
-    <div class="flex items-start justify-between gap-2">
-      @if (form.controls.note.touched && form.controls.note.invalid) {
-        <p class="text-xs text-red-600" role="alert" data-testid="mentorship-admin-end-mentorship-note-error">{{ noteRequiredMessage }}</p>
-      } @else {
-        <span></span>
-      }
-      <span class="text-xs text-gray-400" aria-hidden="true">{{ noteLength() }}/{{ noteMax }}</span>
-    </div>
+    <span class="self-end text-xs text-gray-400" aria-hidden="true">{{ noteLength() }}/{{ noteMax }}</span>
   </div>
 
   <div class="flex items-center justify-end gap-2">

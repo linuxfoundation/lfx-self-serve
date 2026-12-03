@@ -5,7 +5,7 @@
 // which needs the JIT compiler under vitest.
 import '@angular/compiler';
 
-import { MENTORSHIP_MENTEE_NOTE_MAX } from '@lfx-one/shared/constants';
+import { MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX, MENTORSHIP_ADMIN_STATUS_NOTE_MAX, MENTORSHIP_MENTEE_NOTE_MAX } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -721,6 +721,17 @@ describe('MentorshipAdminController', () => {
       }
     );
 
+    it('updateApplicationStatus passes the longest reason followed by a full additional note', async () => {
+      const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
+      const note = `We asked the mentee to stop due to poor performance ${'x'.repeat(MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX)}`;
+      const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status: 'removed', note } } as Request;
+
+      await controller.updateApplicationStatus(req, writeRes(), next);
+
+      expect(write).toHaveBeenCalledWith(expect.anything(), APPLICATION_ID, { status: 'removed', note });
+      expect(next).not.toHaveBeenCalled();
+    });
+
     it('updateApplicationStatus passes a decline with no note, which a pending application needs none for', async () => {
       const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus').mockResolvedValue();
       const req = { ...buildReq({}, { applicationId: APPLICATION_ID }), body: { status: 'declined', note: '  ' } } as Request;
@@ -737,7 +748,7 @@ describe('MentorshipAdminController', () => {
       ['dropped_out without a note', { status: 'dropped_out' }],
       ['removed with a blank note', { status: 'removed', note: '   ' }],
       ['admin_withdrawn with a note that is not a string', { status: 'admin_withdrawn', note: 42 }],
-      ['a note over the status note limit', { status: 'dropped_out', note: 'x'.repeat(501) }],
+      ['a note over the status note limit', { status: 'dropped_out', note: 'x'.repeat(MENTORSHIP_ADMIN_STATUS_NOTE_MAX + 1) }],
       ['no body', undefined],
     ])('updateApplicationStatus rejects %s with a 400 and no upstream call', async (_label, body) => {
       const write = vi.spyOn(MentorshipAdminService.prototype, 'updateApplicationStatus');

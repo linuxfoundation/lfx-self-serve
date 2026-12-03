@@ -138,12 +138,6 @@ export const MENTORSHIP_ADMIN_DECISION_STATUSES = ['pending', 'accepted', 'decli
 export const MENTORSHIP_ADMIN_NOTE_REQUIRED_STATUSES: readonly MentorshipAdminDecisionStatus[] = ['dropped_out', 'removed', 'admin_withdrawn'];
 
 /**
- * Character cap on the note sent with a status change: a reason, which upstream appends to the reviewer note. Kept well
- * under `MENTORSHIP_MENTEE_NOTE_MAX` so the note it grows stays editable.
- */
-export const MENTORSHIP_ADMIN_STATUS_NOTE_MAX = 500;
-
-/**
  * The answers of the End without graduating dialog, in option order. Only Dropped out and Removed stop the mentee
  * applying to another mentorship, as graduating does (upstream `checkMenteeAvailable`). Upstream emails the mentee for
  * Withdrawn by admin (the withdrawn email) and Declined (the decline email) only.
@@ -154,6 +148,17 @@ export const MENTORSHIP_ADMIN_END_MENTORSHIP_REASONS: readonly MentorshipEndMent
   { status: 'admin_withdrawn', reason: "A reason outside the mentee's control", canApplyAgain: true, emailsMentee: true },
   { status: 'declined', reason: 'The mentee was accepted by mistake', canApplyAgain: true, emailsMentee: true },
 ];
+
+/** Character cap on the optional additional note of the End without graduating dialog. */
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX = 500;
+
+/**
+ * Character cap on the note sent with a status change, which upstream appends to the reviewer note: room for the longest
+ * End without graduating reason, a space, and the additional note. Kept well under `MENTORSHIP_MENTEE_NOTE_MAX` so the
+ * note it grows stays editable.
+ */
+export const MENTORSHIP_ADMIN_STATUS_NOTE_MAX =
+  Math.max(...MENTORSHIP_ADMIN_END_MENTORSHIP_REASONS.map((option) => option.reason.length)) + 1 + MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX;
 
 export const MENTORSHIP_ATTENDANCE_TYPE_LABELS: Record<(typeof MENTORSHIP_ATTENDANCE_TYPES)[number], string> = {
   full_time: 'Full time',
@@ -184,10 +189,9 @@ export const MENTORSHIP_ADMIN_UNDO_GRADUATION_REFUSED_MESSAGE =
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER = 'End Without Graduating';
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_REASON_LABEL = 'Why did the mentee not graduate?';
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_REASON_REQUIRED_MESSAGE = 'Choose a reason to continue.';
-export const MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_LABEL = 'Private note';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_LABEL = 'Additional note';
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_HINT =
-  "Explain what happened. Don't include health or family details: the program's mentors can read this note.";
-export const MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_REQUIRED_MESSAGE = 'Add a note to continue.';
+  "Optional. The reason is added to the private note, followed by this note. Don't include health or family details: the program's mentors can read this note.";
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_CAN_APPLY_AGAIN = 'Can apply again';
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_CANNOT_APPLY_AGAIN = "Can't apply again";
 export const MENTORSHIP_ADMIN_END_MENTORSHIP_EMAILS_MENTEE = 'Mentee is emailed';

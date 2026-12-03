@@ -87,7 +87,7 @@ You can graduate a mentee who still has unfinished tasks. The confirmation tells
 
 ### What if an accepted mentee won't finish the term?
 
-Pick **End without graduating** on their row, say why, and add a note. The reason sets their status: **Dropped out**, **Removed**, **Withdrawn by admin**, or **Declined** for a mentee accepted by mistake. See [Ending a mentorship without graduating](../review-applications/#ending-a-mentorship-without-graduating).
+Pick **End without graduating** on their row, say why, and add a note if you want to. The reason sets their status: **Dropped out**, **Removed**, **Withdrawn by admin**, or **Declined** for a mentee accepted by mistake. See [Ending a mentorship without graduating](../review-applications/#ending-a-mentorship-without-graduating).
 
 ### Why did my decision fail and the list refresh?
 

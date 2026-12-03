@@ -708,9 +708,9 @@ export class MentorshipAdminController {
   /**
    * `status` must be one the admin can set. An accept may carry an `attendanceType`; without one (Undo graduation, or
    * Undo on a mentorship ended without graduating), upstream keeps the one the application was accepted with, and
-   * refuses an application that never had one. A `note`, the reason for ending a mentorship without graduating, is
-   * trimmed and held to `MENTORSHIP_ADMIN_STATUS_NOTE_MAX`, since upstream appends it to the reviewer note; it is
-   * required for the statuses only that ending sets. Upstream
+   * refuses an application that never had one. A `note`, the reason for ending a mentorship without graduating and the
+   * admin's additional note, is trimmed and held to `MENTORSHIP_ADMIN_STATUS_NOTE_MAX`, since upstream appends it to the
+   * reviewer note; it is required for the statuses only that ending sets. Upstream
    * also requires it to decline an accepted mentee, which this route can't tell from declining a pending one.
    */
   private parseStatusUpdate(body: unknown, operation: string): MentorshipAdminApplicationStatusUpdate {

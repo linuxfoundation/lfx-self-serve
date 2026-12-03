@@ -271,7 +271,7 @@ export interface MentorshipEndMentorshipDialogData {
   personName: string;
 }
 
-/** What the End without graduating dialog closes with: the chosen status and the required note, trimmed. */
+/** What the End without graduating dialog closes with: the chosen status and the note to send, the reason followed by the admin's additional note when given. */
 export interface MentorshipEndMentorshipDecision {
   status: MentorshipEndMentorshipStatus;
   note: string;

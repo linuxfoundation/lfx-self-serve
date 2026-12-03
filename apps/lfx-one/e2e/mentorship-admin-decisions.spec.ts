@@ -174,7 +174,7 @@ test.describe('Admin Current Mentees — application decisions', () => {
     expect(requests.tasks).toHaveLength(0);
   });
 
-  test('ends an accepted mentorship without graduating only once a reason and a note are given', async ({ page }) => {
+  test('ends an accepted mentorship without graduating once a reason is given, sending the reason and the additional note', async ({ page }) => {
     await open(page, requests, decisions);
 
     await pickAction(page, ACCEPTED_ID, 'End without graduating');
@@ -190,7 +190,9 @@ test.describe('Admin Current Mentees — application decisions', () => {
     await dialog.getByTestId('mentorship-admin-end-mentorship-confirm').getByRole('button').click();
 
     await expect(page.getByText('Mentee marked Dropped out')).toBeVisible();
-    expect(decisions.status.map((entry) => entry.body)).toEqual([{ status: 'dropped_out', note: 'Stopped responding after week 3.' }]);
+    expect(decisions.status.map((entry) => entry.body)).toEqual([
+      { status: 'dropped_out', note: 'The mentee left or stopped responding Stopped responding after week 3.' },
+    ]);
   });
 
   test('declines every pending application in the picked term and reports the count', async ({ page }) => {

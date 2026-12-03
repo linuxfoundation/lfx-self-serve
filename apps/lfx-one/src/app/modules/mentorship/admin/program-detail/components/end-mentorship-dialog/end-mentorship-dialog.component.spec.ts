@@ -51,25 +51,35 @@ describe('EndMentorshipDialogComponent', () => {
     expect(text('mentorship-admin-end-mentorship-note-hint')).toContain("Don't include health or family details: the program's mentors can read this note.");
   });
 
-  it('stays open and names what is missing until a reason and a note are given', () => {
+  it('labels the note as an optional additional note', () => {
+    expect(text('mentorship-admin-end-mentorship-dialog')).toContain('Additional note');
+    expect(text('mentorship-admin-end-mentorship-note-hint')).toContain('Optional.');
+  });
+
+  it('stays open and asks for a reason until one is chosen', () => {
     confirm();
 
     expect(close).not.toHaveBeenCalled();
     expect(text('mentorship-admin-end-mentorship-reason-error')).toBe('Choose a reason to continue.');
-    expect(text('mentorship-admin-end-mentorship-note-error')).toBe('Add a note to continue.');
   });
 
-  it('treats a note of only whitespace as missing', () => {
+  it('sends the reason alone as the note when no additional note is given', () => {
+    fixture.componentInstance['form'].controls.status.setValue('admin_withdrawn');
+    confirm();
+
+    expect(close).toHaveBeenCalledWith({ status: 'admin_withdrawn', note: "A reason outside the mentee's control" });
+  });
+
+  it('treats an additional note of only whitespace as none', () => {
     const form = fixture.componentInstance['form'];
     form.controls.status.setValue('dropped_out');
     form.controls.note.setValue('   \n ');
     confirm();
 
-    expect(close).not.toHaveBeenCalled();
-    expect(text('mentorship-admin-end-mentorship-note-error')).toBe('Add a note to continue.');
+    expect(close).toHaveBeenCalledWith({ status: 'dropped_out', note: 'The mentee left or stopped responding' });
   });
 
-  it('caps the note at 500 characters, since upstream appends it to the reviewer note', () => {
+  it('caps the additional note at 500 characters, since upstream appends it to the reviewer note', () => {
     const form = fixture.componentInstance['form'];
     form.controls.status.setValue('dropped_out');
     form.controls.note.setValue('x'.repeat(501));
@@ -79,13 +89,13 @@ describe('EndMentorshipDialogComponent', () => {
     expect(form.controls.note.hasError('maxlength')).toBe(true);
   });
 
-  it('closes with the chosen status and the trimmed note', () => {
+  it('sends the reason followed by the trimmed additional note', () => {
     const form = fixture.componentInstance['form'];
     form.controls.status.setValue('admin_withdrawn');
     form.controls.note.setValue('  Moved to another country.  ');
     confirm();
 
-    expect(close).toHaveBeenCalledWith({ status: 'admin_withdrawn', note: 'Moved to another country.' });
+    expect(close).toHaveBeenCalledWith({ status: 'admin_withdrawn', note: "A reason outside the mentee's control Moved to another country." });
   });
 
   it('closes with no value when cancelled, so the caller writes nothing', () => {
