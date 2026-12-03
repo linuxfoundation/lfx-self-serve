@@ -45,22 +45,32 @@ import {
   VisaRequestRow,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { dateOnlyToUtcMidnightIso, formatDateToUTC, isBackfillEventSource, isLocalDateOnlyString, normalizeToUrl } from '@lfx-one/shared/utils';
+import {
+  dateOnlyToUtcMidnightIso,
+  extractEventSlugFromUrl,
+  formatDateToUTC,
+  isBackfillEventSource,
+  isLocalDateOnlyString,
+  normalizeToUrl,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { logger } from './logger.service';
+import { RegistrationModeResolver } from './registration-mode-resolver.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
 export class EventsService {
   private snowflakeService: SnowflakeService;
   private userService: UserService;
+  private registrationResolver: RegistrationModeResolver;
 
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
     this.userService = new UserService();
+    this.registrationResolver = new RegistrationModeResolver();
   }
 
   public async getMyEvents(req: Request, registrant: EventRegistrantIdentity, options: GetMyEventsOptions): Promise<MyEventsResponse> {
@@ -353,7 +363,10 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = result.rows.map((row) => this.mapRowToEvent(row));
+    const data = await this.withRegistration(
+      req,
+      result.rows.map((row) => this.mapRowToEvent(row))
+    );
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -1067,6 +1080,31 @@ export class EventsService {
     return { data };
   }
 
+  /**
+   * Looks up an event's page and registration URLs by slug (the last segment of EVENT_URL) for the Register deep link.
+   * Returns null when nothing matches or the query fails; the caller then treats the event as unknown.
+   */
+  public async getEventLinksBySlug(req: Request, slug: string): Promise<{ eventUrl: string | null; registrationUrl: string | null } | null> {
+    // The slug is validated against SHARE_KIT_SLUG_PATTERN by the caller, so it holds only [a-z0-9-]; LIKE wildcards cannot occur in it.
+    const sql = `
+      SELECT EVENT_URL, EVENT_REGISTRATION_URL
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+        AND (LOWER(EVENT_URL) LIKE ? OR LOWER(EVENT_URL) LIKE ?)
+      ORDER BY EVENT_START_DATE DESC
+      LIMIT 20
+    `;
+    try {
+      const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`, `%/${slug}/`]);
+      const row = result.rows.find((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
+      if (!row) return null;
+      return { eventUrl: normalizeToUrl(row.EVENT_URL ?? ''), registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? '') };
+    } catch (error) {
+      logger.warning(req, 'get_event_links_by_slug', 'Snowflake query failed', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
+  }
+
   private async executeEventRequestsQuery(
     req: Request,
     registrant: EventRegistrantIdentity,
@@ -1301,6 +1339,22 @@ export class EventsService {
       isPast: row.IS_PAST_EVENT,
       attendees: row.ATTENDEES ?? null,
     };
+  }
+
+  /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
+  private async withRegistration(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
+    try {
+      const resolved = await this.registrationResolver.resolveMany(
+        req,
+        events.map((event) => ({ slug: extractEventSlugFromUrl(event.url), eventUrl: event.url || null, registrationUrl: event.registrationUrl }))
+      );
+      return events.map((event, index) => ({ ...event, registration: resolved[index] }));
+    } catch (error) {
+      logger.warning(req, 'get_my_events', 'Registration mode resolution failed, returning events without it', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return events;
+    }
   }
 
   private mapRowToEvent(row: MyEventRow): MyEvent {

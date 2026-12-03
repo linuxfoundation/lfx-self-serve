@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, inject, input, output } from '@angular/core';
+import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP } from '@lfx-one/shared/constants';
-import { MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
-import { downloadFromUrl, parseContentDispositionFilename } from '@lfx-one/shared/utils';
+import { MyEvent, MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
+import { downloadFromUrl, parseContentDispositionFilename, resolveRegisterTarget } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { take } from 'rxjs/operators';
 
@@ -20,6 +21,7 @@ import { take } from 'rxjs/operators';
 export class EventsTableComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
+  private readonly router = inject(Router);
 
   public readonly eventsResponse = input.required<MyEventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
@@ -78,6 +80,21 @@ export class EventsTableComponent {
     if (event.data?.url) {
       this.openUrl(event.data.url);
     }
+  }
+
+  /** Register destination from the resolved registration, falling back to the legacy URL; null hides the button. */
+  protected canRegister(event: MyEvent): boolean {
+    return resolveRegisterTarget(event.registration, event.registrationUrl) !== null;
+  }
+
+  protected register(event: MyEvent): void {
+    const target = resolveRegisterTarget(event.registration, event.registrationUrl);
+    if (!target) return;
+    if (target.internal) {
+      void this.router.navigateByUrl(target.href);
+      return;
+    }
+    this.openUrl(target.href);
   }
 
   protected openUrl(url: string): void {

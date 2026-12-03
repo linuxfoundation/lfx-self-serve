@@ -69,3 +69,13 @@ export const CVENT_REQUEST_TIMEOUT_MS = 10_000;
 
 /** Safety bound on pages followed for one list read. */
 export const CVENT_MAX_PAGES = 10;
+
+/** UTM tags added to a Cvent registration link when the link has none (#6530). Existing tags are never overwritten. */
+export const REGISTRATION_DEFAULT_UTM_SOURCE = 'lfx-one';
+export const REGISTRATION_DEFAULT_UTM_MEDIUM = 'register';
+
+/** Hosts (and their subdomains) that count as Cvent. Any other host is `other`. */
+export const CVENT_REGISTRATION_HOSTS = ['cvent.com', 'cvent.me'] as const;
+
+/** Query keys kept on the deep link beyond utm_*: referral and ad click ids. */
+export const REGISTRATION_PASSTHROUGH_PARAMS = ['ref', 'gclid', 'fbclid', 'msclkid', 'li_fat_id', 'twclid', 'ttclid', 'dclid'] as const;

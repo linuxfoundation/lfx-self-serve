@@ -14,11 +14,11 @@ import { createAuthMiddleware } from './auth.middleware';
 // Minimal Express stand-ins. On the code paths exercised here the middleware only reads
 // req.oidc.isAuthenticated(), req.path, req.method, req.originalUrl, req.cookies, and logs
 // through req.log; the login-redirect path calls res.oidc.login(). Everything else is omitted.
-function buildReq(opts: { path: string; method?: string; authenticated?: boolean }): Request {
+function buildReq(opts: { path: string; method?: string; authenticated?: boolean; originalUrl?: string }): Request {
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   return {
     path: opts.path,
-    originalUrl: opts.path,
+    originalUrl: opts.originalUrl ?? opts.path,
     method: opts.method ?? 'GET',
     cookies: {},
     log,
@@ -95,6 +95,18 @@ describe('authMiddleware route classification', () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it('signs an anonymous Register deep link in and returns to the same URL, query string included', async () => {
+    const originalUrl = '/events/my-event-2027/register?utm_source=x&ref=friend&gclid=G1';
+    const req = buildReq({ path: '/events/my-event-2027/register', originalUrl });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(res.oidc.login).toHaveBeenCalledWith({ returnTo: originalUrl });
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('does not treat a nested /u/<username>/<sub> path as public (anchored regex, no fail-open)', async () => {

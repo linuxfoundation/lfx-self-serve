@@ -9,6 +9,7 @@ import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
+import { resolveRegisterTarget } from '@lfx-one/shared/utils';
 import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 
 @Component({
@@ -99,6 +100,11 @@ export class OrgEventsTableComponent {
 
   protected onHeaderClick(field: string): void {
     this.sortChange.emit({ field });
+  }
+
+  /** Register destination from the resolved registration, falling back to the legacy URL. */
+  protected registerTarget(event: OrgEvent) {
+    return resolveRegisterTarget(event.registration, event.eventRegistrationUrl);
   }
 
   private formatDateRange(start: string | null, end: string | null): string {

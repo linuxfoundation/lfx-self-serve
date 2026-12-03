@@ -11,4 +11,10 @@ export const EVENTS_ROUTES: Routes = [
     canActivate: [authGuard],
     data: { preload: true, preloadDelay: 1500 },
   },
+  {
+    // Placeholder until the real register flow (#6531) lands; the BFF deep link (#6530) sends native/mixed events here.
+    path: ':slug/register',
+    loadComponent: () => import('./event-register/event-register.component').then((m) => m.EventRegisterComponent),
+    canActivate: [authGuard],
+  },
 ];

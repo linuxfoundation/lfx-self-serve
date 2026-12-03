@@ -287,3 +287,27 @@ export type RegistrationSetupResult =
   | { status: 'ready'; setup: RegistrationSetup }
   | { status: 'disabled'; reason: RegistrationSetupDisabledReason }
   | { status: 'unavailable'; reason: RegistrationSetupUnavailableReason };
+
+/** How an event's Register action works (epic #6524, #6530). The BFF decides; the UI only renders. */
+export type RegistrationMode = 'native' | 'mixed' | 'cvent' | 'other' | 'none';
+
+/** Resolved registration for one event: the mode and the single URL to open (or route to). `url` is null for `none`. */
+export interface EventRegistration {
+  mode: RegistrationMode;
+  url: string | null;
+}
+
+/** What the native-registration check says about one event slug. `unavailable` = the switch is on but setup could not be resolved (Cvent read failed). */
+export type NativeRegistrationStatus = 'native' | 'mixed' | 'off' | 'unavailable';
+
+/** The ONE seam the resolver uses to ask "is this event native?". Backed today by `RegistrationSetupService`; swappable for an events service. */
+export interface RegistrationModeSource {
+  getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus>;
+}
+
+/** Event facts the resolver needs; slug is derived from `eventUrl` by the caller. */
+export interface RegistrationResolverInput {
+  slug: string | null;
+  eventUrl: string | null;
+  registrationUrl: string | null;
+}

@@ -1,0 +1,86 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { extractEventSlugFromUrl, isCventHost, mergeRegistrationTracking, resolveRegisterTarget, toSafeHttpsUrl } from './event-registration-link.utils';
+
+describe('toSafeHttpsUrl', () => {
+  it('keeps https and prepends it to scheme-less hosts', () => {
+    expect(toSafeHttpsUrl('https://a.example.org/x')?.href).toBe('https://a.example.org/x');
+    expect(toSafeHttpsUrl('a.example.org/x')?.protocol).toBe('https:');
+  });
+  it('drops unsafe and non-https targets', () => {
+    expect(toSafeHttpsUrl('javascript:alert(1)')).toBeNull();
+    expect(toSafeHttpsUrl('http://a.example.org')).toBeNull();
+    expect(toSafeHttpsUrl('')).toBeNull();
+    expect(toSafeHttpsUrl(null)).toBeNull();
+  });
+});
+
+describe('extractEventSlugFromUrl', () => {
+  it('uses the last path segment', () => {
+    expect(extractEventSlugFromUrl('https://events.linuxfoundation.org/agntcon-mcpcon-na-2027/')).toBe('agntcon-mcpcon-na-2027');
+  });
+  it('returns null for no path or an invalid slug', () => {
+    expect(extractEventSlugFromUrl('https://events.linuxfoundation.org/')).toBeNull();
+    expect(extractEventSlugFromUrl('https://x.org/Some_Page.html')).toBeNull();
+    expect(extractEventSlugFromUrl(null)).toBeNull();
+  });
+});
+
+describe('isCventHost', () => {
+  it('matches cvent hosts and subdomains only', () => {
+    expect(isCventHost('cvent.me')).toBe(true);
+    expect(isCventHost('events.cvent.com')).toBe(true);
+    expect(isCventHost('notcvent.com')).toBe(false);
+    expect(isCventHost('lu.ma')).toBe(false);
+  });
+});
+
+describe('mergeRegistrationTracking', () => {
+  it('adds default utm tags and campaign', () => {
+    const params = new URL(mergeRegistrationTracking('https://cvent.me/abc', '', 'my-event') as string).searchParams;
+    expect(params.get('utm_source')).toBe('lfx-one');
+    expect(params.get('utm_medium')).toBe('register');
+    expect(params.get('utm_campaign')).toBe('my-event');
+  });
+  it('lets incoming utm replace the target without duplicate keys', () => {
+    const out = new URL(mergeRegistrationTracking('https://cvent.me/abc?utm_source=old&keep=1', 'utm_source=x') as string);
+    expect(out.searchParams.getAll('utm_source')).toEqual(['x']);
+    expect(out.searchParams.get('keep')).toBe('1');
+  });
+  it('keeps ref and click ids, ignores unrelated incoming keys', () => {
+    const out = new URL(mergeRegistrationTracking('https://cvent.me/abc', 'ref=friend&gclid=G1&fbclid=F1&other=z') as string);
+    expect(out.searchParams.get('ref')).toBe('friend');
+    expect(out.searchParams.get('gclid')).toBe('G1');
+    expect(out.searchParams.get('fbclid')).toBe('F1');
+    expect(out.searchParams.has('other')).toBe(false);
+  });
+  it('returns null for an unsafe target', () => {
+    expect(mergeRegistrationTracking('javascript:alert(1)', '')).toBeNull();
+    expect(mergeRegistrationTracking('http://cvent.me/abc', '')).toBeNull();
+  });
+});
+
+describe('resolveRegisterTarget', () => {
+  it('routes native and mixed in-app', () => {
+    expect(resolveRegisterTarget({ mode: 'native', url: '/events/e/register' }, 'https://cvent.me/x')).toEqual({ href: '/events/e/register', internal: true });
+    expect(resolveRegisterTarget({ mode: 'mixed', url: '/events/e/register' }, null)?.internal).toBe(true);
+  });
+  it('uses the resolved url for cvent', () => {
+    expect(resolveRegisterTarget({ mode: 'cvent', url: 'https://cvent.me/x?utm_source=lfx-one' }, 'https://cvent.me/x')).toEqual({
+      href: 'https://cvent.me/x?utm_source=lfx-one',
+      internal: false,
+    });
+  });
+  it('gives no target for other or none, and falls back to the legacy url when registration is absent', () => {
+    expect(resolveRegisterTarget({ mode: 'other', url: 'https://lu.ma/e' }, null)).toBeNull();
+    expect(resolveRegisterTarget({ mode: 'none', url: null }, null)).toBeNull();
+    expect(resolveRegisterTarget(undefined, 'https://cvent.me/x')).toEqual({ href: 'https://cvent.me/x', internal: false });
+    expect(resolveRegisterTarget(undefined, null)).toBeNull();
+  });
+  it('rejects an in-app target that is not an events path', () => {
+    expect(resolveRegisterTarget({ mode: 'native', url: 'https://evil.example/x' }, null)).toBeNull();
+  });
+});
