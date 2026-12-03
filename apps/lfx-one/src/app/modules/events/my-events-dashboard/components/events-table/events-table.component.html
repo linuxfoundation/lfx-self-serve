@@ -146,7 +146,7 @@
       @if (!isPastEvents()) {
         <td>
           <div class="flex justify-end">
-            @if (!event.isRegistered && canRegister(event)) {
+            @if (!event.isRegistered && registerTargets().get(event.id)) {
               <lfx-button
                 label="Register"
                 icon="fa-light fa-ticket"

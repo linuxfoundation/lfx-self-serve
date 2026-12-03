@@ -47,7 +47,7 @@ import { isImpersonating } from '../utils/auth-helper';
 
 import { logger } from './logger.service';
 import { PersonaDetectionService } from './persona-detection.service';
-import { RegistrationModeResolver } from './registration-mode-resolver.service';
+import { getRegistrationModeResolver } from './registration-mode-resolver.service';
 import { SnowflakeService } from './snowflake.service';
 import { withOrgCache } from './valkey.service';
 
@@ -62,12 +62,10 @@ const VALID_SORT_COLUMNS: ReadonlySet<string> = new Set(['EVENT_NAME', 'EVENT_ST
 export class OrgLensEventsService {
   private readonly snowflakeService: SnowflakeService;
   private readonly personaDetection: PersonaDetectionService;
-  private readonly registrationResolver: RegistrationModeResolver;
 
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
     this.personaDetection = new PersonaDetectionService();
-    this.registrationResolver = new RegistrationModeResolver();
   }
 
   /** GET /api/orgs/:accountId/lens/events — paginated list of events for the org. */
@@ -131,10 +129,9 @@ export class OrgLensEventsService {
 
     const total = rows.length > 0 ? rows[0].TOTAL_RECORDS : 0;
     const canSeeGoal = await includeGoal;
-    const data = await this.withRegistration(
-      req,
-      rows.map((row) => this.mapRowToOrgEvent(row, canSeeGoal))
-    );
+    // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
+    const mapped = rows.map((row) => this.mapRowToOrgEvent(row, canSeeGoal));
+    const data = isPast ? mapped : await this.withRegistration(req, mapped);
 
     logger.debug(req, 'get_org_lens_events', 'Fetched org events', { count: data.length, total });
 
@@ -481,13 +478,11 @@ export class OrgLensEventsService {
     const total = rows.length > 0 ? rows[0].TOTAL_RECORDS : 0;
     const canSeeGoal = await includeGoal;
     const nameOf = new Map(scope.members.map((member) => [member.accountId, rowOrganization(member)]));
-    const data = await this.withRegistration(
-      req,
-      rows.flatMap((row) => {
-        const organization = nameOf.get(row.ACCOUNT_ID);
-        return organization ? [{ ...this.mapRowToOrgEvent(row, canSeeGoal), organization }] : [];
-      })
-    );
+    const mapped = rows.flatMap((row) => {
+      const organization = nameOf.get(row.ACCOUNT_ID);
+      return organization ? [{ ...this.mapRowToOrgEvent(row, canSeeGoal), organization }] : [];
+    });
+    const data = isPast ? mapped : await this.withRegistration(req, mapped);
 
     logger.debug(req, 'get_org_lens_events', 'Fetched family events', { count: data.length, total });
     return { data, total, pageSize, offset };
@@ -703,7 +698,7 @@ export class OrgLensEventsService {
   /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy URL fields as the only signal rather than failing the list. */
   private async withRegistration<T extends OrgEvent>(req: Request, events: T[]): Promise<T[]> {
     try {
-      const resolved = await this.registrationResolver.resolveMany(
+      const resolved = await getRegistrationModeResolver().resolveMany(
         req,
         events.map((event) => ({ slug: extractEventSlugFromUrl(event.eventUrl), eventUrl: event.eventUrl, registrationUrl: event.eventRegistrationUrl }))
       );

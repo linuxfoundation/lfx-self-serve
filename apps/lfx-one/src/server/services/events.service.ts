@@ -58,19 +58,17 @@ import { Request } from 'express';
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { logger } from './logger.service';
-import { RegistrationModeResolver } from './registration-mode-resolver.service';
+import { getRegistrationModeResolver } from './registration-mode-resolver.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
 export class EventsService {
   private snowflakeService: SnowflakeService;
   private userService: UserService;
-  private registrationResolver: RegistrationModeResolver;
 
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
     this.userService = new UserService();
-    this.registrationResolver = new RegistrationModeResolver();
   }
 
   public async getMyEvents(req: Request, registrant: EventRegistrantIdentity, options: GetMyEventsOptions): Promise<MyEventsResponse> {
@@ -363,10 +361,9 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = await this.withRegistration(
-      req,
-      result.rows.map((row) => this.mapRowToEvent(row))
-    );
+    const mapped = result.rows.map((row) => this.mapRowToEvent(row));
+    // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
+    const data = isPast === true ? mapped : await this.withRegistration(req, mapped);
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -1096,8 +1093,11 @@ export class EventsService {
     `;
     try {
       const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`, `%/${slug}/`]);
-      const row = result.rows.find((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
-      if (!row) return null;
+      const matches = result.rows.filter((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
+      // Two different event pages sharing a slug is ambiguous; send nobody to a guessed link.
+      const distinctPages = new Set(matches.map((candidate) => normalizeToUrl(candidate.EVENT_URL ?? '')));
+      if (distinctPages.size !== 1) return null;
+      const row = matches[0];
       return { eventUrl: normalizeToUrl(row.EVENT_URL ?? ''), registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? '') };
     } catch (error) {
       logger.warning(req, 'get_event_links_by_slug', 'Snowflake query failed', { error: error instanceof Error ? error.message : String(error) });
@@ -1344,7 +1344,7 @@ export class EventsService {
   /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
   private async withRegistration(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
     try {
-      const resolved = await this.registrationResolver.resolveMany(
+      const resolved = await getRegistrationModeResolver().resolveMany(
         req,
         events.map((event) => ({ slug: extractEventSlugFromUrl(event.url), eventUrl: event.url || null, registrationUrl: event.registrationUrl }))
       );

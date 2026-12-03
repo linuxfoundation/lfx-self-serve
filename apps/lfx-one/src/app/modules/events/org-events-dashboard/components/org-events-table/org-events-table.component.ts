@@ -66,6 +66,11 @@ export class OrgEventsTableComponent {
     }))
   );
 
+  // Register destination per row, computed once so the template reads a value instead of calling a method each CD cycle.
+  protected readonly registerTargets = computed(
+    () => new Map(this.rows().map((row) => [row.rowKey, resolveRegisterTarget(row.registration, row.eventRegistrationUrl)]))
+  );
+
   protected readonly sortAriaMap = computed<Record<string, string>>(() => {
     const field = this.sortField();
     const order = this.sortOrder();
@@ -100,11 +105,6 @@ export class OrgEventsTableComponent {
 
   protected onHeaderClick(field: string): void {
     this.sortChange.emit({ field });
-  }
-
-  /** Register destination from the resolved registration, falling back to the legacy URL. */
-  protected registerTarget(event: OrgEvent) {
-    return resolveRegisterTarget(event.registration, event.eventRegistrationUrl);
   }
 
   private formatDateRange(start: string | null, end: string | null): string {

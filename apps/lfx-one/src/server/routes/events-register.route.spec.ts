@@ -3,10 +3,10 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@lfx-one/shared/constants', () => ({ SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/ }));
+vi.mock('@lfx-one/shared/constants', () => ({ SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/, EVENTS_REGISTER_FALLBACK_PATH: '/events' }));
 vi.mock('../services/logger.service', () => ({ logger: { warning: vi.fn() } }));
 vi.mock('../services/events.service', () => ({ EventsService: class {} }));
-vi.mock('../services/registration-mode-resolver.service', () => ({ RegistrationModeResolver: class {} }));
+vi.mock('../services/registration-mode-resolver.service', () => ({ RegistrationModeResolver: class {}, getRegistrationModeResolver: () => ({}) }));
 
 import type { EventRegistration } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';

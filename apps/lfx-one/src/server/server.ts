@@ -514,7 +514,7 @@ app.use('/api/mktg-agents', mktgAgentsRouter);
 app.use('/api/gatewaze', gatewazeRouter);
 
 // Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
-app.get('/events/:slug/register', createEventsRegisterHandler());
+app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
 
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);

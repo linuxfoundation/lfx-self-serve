@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('@lfx-one/shared/constants', () => ({ REGISTRATION_RESOLVE_TIMEOUT_MS: 50 }));
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual('../../../../../packages/shared/src/utils/event-registration-link.utils'));
 vi.mock('./registration-mode-source.service', () => ({ SetupBackedRegistrationModeSource: class {} }));
 
@@ -39,6 +40,17 @@ describe('RegistrationModeResolver', () => {
   it('other: non-Cvent event page when there is no registration url', async () => {
     const out = await make('off').resolver.resolve(req, { ...input, registrationUrl: null, eventUrl: 'https://lu.ma/my-event-2027' });
     expect(out).toEqual({ mode: 'other', url: 'https://lu.ma/my-event-2027' });
+  });
+  it('other keeps incoming utm and ref but adds no defaults', async () => {
+    const out = await make('off').resolver.resolve(req, { ...input, registrationUrl: null, eventUrl: 'https://lu.ma/my-event-2027' }, 'utm_source=x&ref=y');
+    const params = new URL(out.url as string).searchParams;
+    expect(params.get('utm_source')).toBe('x');
+    expect(params.get('ref')).toBe('y');
+    expect(params.has('utm_medium')).toBe(false);
+  });
+  it('resolveMany rejects when the source is slower than the deadline', async () => {
+    const resolver = new RegistrationModeResolver({ getNativeStatus: () => new Promise(() => undefined) });
+    await expect(resolver.resolveMany(req, [input])).rejects.toThrow('timed out');
   });
   it('none: nothing usable, or a Cvent-host event page with no registration url', async () => {
     expect(await make('off').resolver.resolve(req, { slug: null, eventUrl: null, registrationUrl: null })).toEqual({ mode: 'none', url: null });

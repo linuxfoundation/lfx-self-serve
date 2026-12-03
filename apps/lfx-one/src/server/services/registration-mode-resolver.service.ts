@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { REGISTRATION_RESOLVE_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
 import { EventRegistration, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
@@ -19,8 +20,23 @@ export class RegistrationModeResolver {
     return this.decide(status, input, incoming);
   }
 
-  /** Resolves a list of events, asking the source once per distinct slug. */
+  /**
+   * Resolves a list of events, asking the source once per distinct slug. Rejects after `REGISTRATION_RESOLVE_TIMEOUT_MS` so a slow Cvent read
+   * cannot hold a list response; callers fall back to the legacy registration URL.
+   */
   public async resolveMany(req: Request, inputs: RegistrationResolverInput[]): Promise<EventRegistration[]> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('registration resolution timed out')), REGISTRATION_RESOLVE_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([this.resolveAll(req, inputs), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async resolveAll(req: Request, inputs: RegistrationResolverInput[]): Promise<EventRegistration[]> {
     const statuses = new Map<string, ReturnType<RegistrationModeSource['getNativeStatus']>>();
     return Promise.all(
       inputs.map(async (input) => {
@@ -49,8 +65,19 @@ export class RegistrationModeResolver {
     if (cventUrl) return { mode: 'cvent', url: cventUrl };
 
     const eventUrl = toSafeHttpsUrl(input.eventUrl);
-    if (eventUrl && !isCventHost(eventUrl.hostname)) return { mode: 'other', url: eventUrl.toString() };
+    if (eventUrl && !isCventHost(eventUrl.hostname)) {
+      // Only what the visitor arrived with is carried over (D4); no LFX defaults are invented for a host we do not own.
+      return { mode: 'other', url: mergeRegistrationTracking(eventUrl.toString(), incoming, null, false) ?? eventUrl.toString() };
+    }
 
     return { mode: 'none', url: null };
   }
+}
+
+let sharedResolver: RegistrationModeResolver | undefined;
+
+/** One process-wide resolver, so the Cvent token, read cache and rate limiter behind it are shared by every caller. */
+export function getRegistrationModeResolver(): RegistrationModeResolver {
+  sharedResolver ??= new RegistrationModeResolver();
+  return sharedResolver;
 }

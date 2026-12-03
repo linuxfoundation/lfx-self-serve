@@ -165,7 +165,7 @@
       <!-- Action -->
       @if (showAction()) {
         <td [attr.data-testid]="'org-event-action-' + event.rowKey">
-          @if (registerTarget(event); as target) {
+          @if (registerTargets().get(event.rowKey); as target) {
             <a
               [href]="target.href"
               [attr.target]="target.internal ? null : '_blank'"

@@ -57,6 +57,18 @@ describe('mergeRegistrationTracking', () => {
     expect(out.searchParams.get('fbclid')).toBe('F1');
     expect(out.searchParams.has('other')).toBe(false);
   });
+  it('keeps tracking only, with no defaults, when addDefaults is false', () => {
+    const out = new URL(mergeRegistrationTracking('https://lu.ma/e', 'utm_source=x&ref=y', 'my-event', false) as string);
+    expect(out.searchParams.get('utm_source')).toBe('x');
+    expect(out.searchParams.get('ref')).toBe('y');
+    expect(out.searchParams.has('utm_medium')).toBe(false);
+    expect(out.searchParams.has('utm_campaign')).toBe(false);
+  });
+  it('drops over-long incoming values', () => {
+    const out = new URL(mergeRegistrationTracking('https://cvent.me/abc', `utm_campaign=${'a'.repeat(300)}&ref=ok`) as string);
+    expect(out.searchParams.has('utm_campaign')).toBe(false);
+    expect(out.searchParams.get('ref')).toBe('ok');
+  });
   it('returns null for an unsafe target', () => {
     expect(mergeRegistrationTracking('javascript:alert(1)', '')).toBeNull();
     expect(mergeRegistrationTracking('http://cvent.me/abc', '')).toBeNull();

@@ -6,8 +6,10 @@ import {
   REGISTRATION_DEFAULT_UTM_MEDIUM,
   REGISTRATION_DEFAULT_UTM_SOURCE,
   REGISTRATION_PASSTHROUGH_PARAMS,
+  REGISTRATION_TRACKING_VALUE_MAX_LENGTH,
 } from '../constants/event-registration.constants';
 import { SHARE_KIT_SLUG_PATTERN } from '../constants/share-kit.constants';
+import type { EventRegistration, RegisterTarget } from '../interfaces/event-registration.interface';
 import { normalizeToUrl } from './url.utils';
 
 /** The https-only form of a stored URL, or null when it is empty, unparseable or not https (D6). */
@@ -43,12 +45,14 @@ function isTrackingKey(key: string): boolean {
 
 /**
  * Appends tracking to a registration URL. Incoming utm_*, `ref` and click ids replace same-named keys on the target (never duplicated);
- * default utm_source / utm_medium are added only when neither side supplies them. Returns null when the target is not a safe https URL.
+ * default utm_source / utm_medium (and the campaign) are added only when neither side supplies them and `addDefaults` is true. Values over the
+ * length cap are dropped. Returns null when the target is not a safe https URL.
  */
 export function mergeRegistrationTracking(
   target: string | null | undefined,
   incoming?: URLSearchParams | string | null,
-  campaign?: string | null
+  campaign?: string | null,
+  addDefaults = true
 ): string | null {
   const url = toSafeHttpsUrl(target);
   if (!url) return null;
@@ -58,19 +62,16 @@ export function mergeRegistrationTracking(
     if (isTrackingKey(key)) keys.add(key);
   });
   for (const key of keys) {
+    const values = incomingParams.getAll(key).filter((value) => value.length <= REGISTRATION_TRACKING_VALUE_MAX_LENGTH);
+    if (values.length === 0) continue;
     url.searchParams.delete(key);
-    for (const value of incomingParams.getAll(key)) url.searchParams.append(key, value);
+    for (const value of values) url.searchParams.append(key, value);
   }
+  if (!addDefaults) return url.toString();
   if (!url.searchParams.has('utm_source')) url.searchParams.set('utm_source', REGISTRATION_DEFAULT_UTM_SOURCE);
   if (!url.searchParams.has('utm_medium')) url.searchParams.set('utm_medium', REGISTRATION_DEFAULT_UTM_MEDIUM);
   if (campaign && !url.searchParams.has('utm_campaign')) url.searchParams.set('utm_campaign', campaign);
   return url.toString();
-}
-
-/** Where a Register action goes: an in-app route (`internal`) or an external URL. */
-export interface RegisterTarget {
-  href: string;
-  internal: boolean;
 }
 
 /**

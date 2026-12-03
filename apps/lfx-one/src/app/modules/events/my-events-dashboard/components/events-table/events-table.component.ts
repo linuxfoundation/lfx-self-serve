@@ -51,6 +51,11 @@ export class EventsTableComponent {
 
   protected readonly statusIconMap: Partial<Record<string, string>> = MY_EVENT_STATUS_ICON_MAP;
 
+  // Register destination per event, computed once so the template reads a value instead of calling a method each CD cycle.
+  protected readonly registerTargets = computed(
+    () => new Map(this.eventsResponse().data.map((event) => [event.id, resolveRegisterTarget(event.registration, event.registrationUrl)]))
+  );
+
   protected readonly rppOptions = computed<number[] | undefined>(() => (this.eventsResponse().total > 10 ? [10, 25, 50] : undefined));
 
   protected readonly sortIcons = computed(() => {
@@ -82,13 +87,8 @@ export class EventsTableComponent {
     }
   }
 
-  /** Register destination from the resolved registration, falling back to the legacy URL; null hides the button. */
-  protected canRegister(event: MyEvent): boolean {
-    return resolveRegisterTarget(event.registration, event.registrationUrl) !== null;
-  }
-
   protected register(event: MyEvent): void {
-    const target = resolveRegisterTarget(event.registration, event.registrationUrl);
+    const target = this.registerTargets().get(event.id);
     if (!target) return;
     if (target.internal) {
       void this.router.navigateByUrl(target.href);

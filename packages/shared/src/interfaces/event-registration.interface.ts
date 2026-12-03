@@ -311,3 +311,14 @@ export interface RegistrationResolverInput {
   eventUrl: string | null;
   registrationUrl: string | null;
 }
+
+/** Where a Register action goes: an in-app route (`internal`) or an external URL. */
+export interface RegisterTarget {
+  href: string;
+  internal: boolean;
+}
+
+/** The one thing the setup-backed mode source needs from setup; lets tests (and a future events service) stand in. */
+export interface RegistrationSetupReader {
+  getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
+}

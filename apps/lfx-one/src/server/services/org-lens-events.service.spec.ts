@@ -64,11 +64,7 @@ vi.mock('ioredis', () => ({
 vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn() }));
 // The real resolver reaches Cvent and LaunchDarkly; this spec covers the org events service, so the resolver is a controllable stub.
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
-vi.mock('./registration-mode-resolver.service', () => ({
-  RegistrationModeResolver: class {
-    public resolveMany = resolveMany;
-  },
-}));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./valkey.service', async () => {
   const actual = await vi.importActual<typeof import('./valkey.service')>('./valkey.service');
   return {

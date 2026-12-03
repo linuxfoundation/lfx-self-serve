@@ -65,11 +65,7 @@ vi.mock('./user.service', () => ({
 }));
 // The real resolver reaches Cvent and LaunchDarkly; this spec covers the events service, so the resolver is a controllable stub.
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
-vi.mock('./registration-mode-resolver.service', () => ({
-  RegistrationModeResolver: class {
-    public resolveMany = resolveMany;
-  },
-}));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -215,6 +211,22 @@ describe('EventsService.getEventLinksBySlug', () => {
       registrationUrl: 'https://cvent.me/abc',
     });
     expect(snowflakeMocks.execute.mock.calls[0][1]).toEqual(['%/my-event-2027', '%/my-event-2027/']);
+  });
+
+  it('returns null when two different event pages share the slug', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://other.example.net/my-event-2027', EVENT_REGISTRATION_URL: 'https://example.net/register' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+  });
+
+  it('skips registration resolution for past events', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({})] });
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: true, pageSize: 10, offset: 0 } as never);
+    expect(resolveMany).not.toHaveBeenCalled();
   });
 
   it('returns null when nothing matches or the query fails', async () => {
