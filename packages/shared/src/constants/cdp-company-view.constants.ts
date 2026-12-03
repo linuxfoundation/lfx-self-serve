@@ -24,6 +24,12 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     icon: 'fa-light fa-folders',
     description: 'Linux Foundation projects this company contributed to in the last 2 years.',
   },
+  contributions: {
+    key: 'contributions',
+    label: 'Code Contributions',
+    icon: 'fa-light fa-code',
+    description: 'Code contributions this company made to Linux Foundation projects in the last 2 years.',
+  },
   profile: {
     key: 'profile',
     label: 'Company Profile',
@@ -57,7 +63,7 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
 };
 
 /** CDP sections listed in the Company Engagement part of the navigation, in order. */
-export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['events', 'training', 'meetings', 'groups'];
+export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['contributions', 'events', 'training', 'meetings', 'groups'];
 
 /**
  * Company Lens sections a CDP company never offers, greyed in its navigation where the company navigation shows them
@@ -66,7 +72,6 @@ export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['e
 export const CDP_COMPANY_OFF_NAV_ITEMS = {
   memberships: { key: 'memberships', label: 'Memberships', icon: 'fa-light fa-folder-bookmark' },
   people: { key: 'people', label: 'People', icon: 'fa-light fa-people-group' },
-  contributions: { key: 'contributions', label: 'Code Contributions', icon: 'fa-light fa-code' },
   initiatives: { key: 'initiatives', label: 'Crowdfunding Initiatives', icon: 'fa-light fa-box-dollar' },
   donations: { key: 'donations', label: 'Crowdfunding Donations', icon: 'fa-light fa-hand-holding-heart' },
   easycla: { key: 'easycla', label: 'EasyCLA', icon: 'fa-light fa-file-signature' },
@@ -76,6 +81,7 @@ export const CDP_COMPANY_OFF_NAV_ITEMS = {
 /** Plural nouns of the CDP table sections, for their "nothing recorded" state. */
 export const CDP_COMPANY_SECTION_EMPTY_NOUN: Partial<Record<CdpSectionKey, string>> = {
   projects: 'project activity',
+  contributions: 'code contributions',
   events: 'event attendance',
   meetings: 'meeting attendance',
   groups: 'group seats',

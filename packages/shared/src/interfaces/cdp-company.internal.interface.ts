@@ -71,6 +71,18 @@ export interface CdpCompanyProjectsRow {
   ACTIVITIES: number | null;
 }
 
+/** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */
+export interface CdpCompanyContributionsRow {
+  PROJECT_ID: string | null;
+  PROJECT_NAME: string | null;
+  REPOSITORY_PATH: string | null;
+  SOURCE: string | null;
+  CONTRIBUTORS: number | null;
+  CODE_ACTIVITIES: number | null;
+  COMMITS: number | null;
+  LAST_ACTIVITY_DATE: string | Date | null;
+}
+
 /** One `CDP_COMPANY_EVENTS` row. */
 export interface CdpCompanyEventsRow {
   EVENT_NAME: string | null;

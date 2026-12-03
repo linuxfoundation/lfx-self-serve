@@ -225,3 +225,68 @@ describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
     expect(sectionReads()).toEqual([]);
   });
 });
+
+describe('CdpCompanyService contributions', () => {
+  const service = new CdpCompanyService();
+  const searchable = {
+    kind: 'profile',
+    profile: {
+      name: 'Active Co',
+      logoUrl: null,
+      topProjectSlug: null,
+      topProjectName: null,
+      lastActiveMonth: '2026-10',
+      isSearchable: true,
+      isSmallGroup: false,
+      hasActivity730d: true,
+      contributors730d: 79,
+      activities730d: 329347,
+    },
+  };
+
+  beforeEach(() => {
+    withCache.mockReset();
+    execute.mockReset();
+    withCache.mockImplementation(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) =>
+      key.endsWith(':profile') ? searchable : fetcher()
+    );
+  });
+
+  it('maps counts and labels only, reading no person column', async () => {
+    execute.mockResolvedValue({
+      rows: [
+        {
+          PROJECT_NAME: ' Kubernetes ',
+          REPOSITORY_PATH: 'kubernetes/kubernetes',
+          SOURCE: 'github',
+          CONTRIBUTORS: 320,
+          CODE_ACTIVITIES: 2100,
+          COMMITS: 1800,
+          LAST_ACTIVITY_DATE: '2026-10-30',
+        },
+      ],
+    });
+
+    const result = await service.getSection(req, STAFF, CDP_ID, 'contributions');
+
+    expect(result).toEqual({
+      ok: true,
+      outcome: 'ok',
+      value: {
+        rows: [
+          {
+            projectName: 'Kubernetes',
+            repositoryPath: 'kubernetes/kubernetes',
+            source: 'github',
+            contributors: 320,
+            codeActivities: 2100,
+            commits: 1800,
+            lastActivityDate: '2026-10-30',
+          },
+        ],
+      },
+    });
+    expect(execute.mock.calls[0][0]).toContain('CDP_COMPANY_CONTRIBUTIONS');
+    expect(execute.mock.calls[0][0]).not.toMatch(/member_id|person/i);
+  });
+});

@@ -19,6 +19,7 @@ import type {
   CdpCompanyAddressableRow,
   CdpCompanyCachedProfile,
   CdpCompanyCachedProjectRow,
+  CdpCompanyContributionsRow,
   CdpCompanyErrorCode,
   CdpCompanyEventsRow,
   CdpCompanyGroupsRow,
@@ -184,6 +185,26 @@ export class CdpCompanyService {
       }
       case 'projects':
         return this.readProjects(req, cdpId);
+      case 'contributions': {
+        const rows = await this.cachedRows<CdpCompanyContributionsRow>(
+          cdpId,
+          'contributions',
+          'CDP_COMPANY_CONTRIBUTIONS',
+          'project_name, repository_path, source, contributors, code_activities, commits, last_activity_date',
+          'ORDER BY code_activities DESC, project_name, repository_path'
+        );
+        return okSection({
+          rows: rows.map((row) => ({
+            projectName: row.PROJECT_NAME?.trim() ?? '',
+            repositoryPath: row.REPOSITORY_PATH?.trim() || null,
+            source: row.SOURCE?.trim() || null,
+            contributors: Number(row.CONTRIBUTORS ?? 0),
+            codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
+            commits: Number(row.COMMITS ?? 0),
+            lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
+          })),
+        });
+      }
       case 'events': {
         const rows = await this.cachedRows<CdpCompanyEventsRow>(
           cdpId,

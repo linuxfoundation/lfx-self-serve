@@ -108,6 +108,24 @@ export interface CdpCompanyProfile {
   lastActiveMonth: string | null;
 }
 
+/** Contributions section: LF-project code activity per repository over the last 2 years, counts only. */
+export interface CdpCompanyContributionRow {
+  projectName: string;
+  /** NULL for a counted activity with no repository. */
+  repositoryPath: string | null;
+  /** github, gitlab, gerrit or git; NULL without a repository. */
+  source: string | null;
+  contributors: number;
+  codeActivities: number;
+  commits: number;
+  /** `YYYY-MM-DD`; null when the warehouse has no date. */
+  lastActivityDate: string | null;
+}
+
+export interface CdpCompanyContributions {
+  rows: CdpCompanyContributionRow[];
+}
+
 export interface CdpCompanyEventRow {
   eventName: string;
   /** `YYYY-MM-DD`; null when the warehouse has no date. */
@@ -152,6 +170,7 @@ export interface CdpCompanyGroups {
 export interface CdpCompanySectionPayloads {
   dashboard: CdpCompanyDashboard;
   projects: CdpCompanyProjects;
+  contributions: CdpCompanyContributions;
   profile: CdpCompanyProfile;
   events: CdpCompanyEvents;
   training: CdpCompanyTraining;

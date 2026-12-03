@@ -22,6 +22,11 @@ export const CDP_COMPANY_ROUTES: Routes = [
     loadComponent: () => import('./cdp-company-projects/cdp-company-projects.component').then((m) => m.CdpCompanyProjectsComponent),
   },
   {
+    path: 'contributions',
+    data: { lens: 'org', title: CDP_COMPANY_SECTION_META.contributions.label },
+    loadComponent: () => import('./cdp-company-contributions/cdp-company-contributions.component').then((m) => m.CdpCompanyContributionsComponent),
+  },
+  {
     path: 'profile',
     data: { lens: 'org', title: CDP_COMPANY_SECTION_META.profile.label },
     loadComponent: () => import('./cdp-company-profile/cdp-company-profile.component').then((m) => m.CdpCompanyProfileComponent),
