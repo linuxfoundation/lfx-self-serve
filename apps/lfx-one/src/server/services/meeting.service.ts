@@ -737,13 +737,23 @@ export class MeetingService {
 
   /**
    * Deletes a meeting directly via microservice proxy
+   * @description An optional note is sent as the DELETE body and forwarded upstream with the cancellation.
+   * Without one no body is sent, so the request is unchanged from before.
    */
-  public async deleteMeeting(req: Request, meetingUid: string): Promise<void> {
+  public async deleteMeeting(req: Request, meetingUid: string, note?: string): Promise<void> {
     logger.debug(req, 'delete_meeting', 'Deleting meeting', {
       meeting_id: meetingUid,
+      has_note: !!note,
     });
 
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'DELETE');
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      'DELETE',
+      undefined,
+      note ? { note } : undefined
+    );
 
     // After deleting, poll the query service until the meeting no longer appears.
     // The upstream service uses eventual consistency, so the resource may still be indexed briefly.
@@ -3202,6 +3212,7 @@ export class MeetingService {
       updated_at: '',
       type: registrantData.committee_uid ? 'committee' : 'direct',
       ...(registrantData.committee_uid === undefined ? {} : { committee_uid: registrantData.committee_uid }),
+      ...(registrantData.attendance === undefined ? {} : { attendance: registrantData.attendance }),
     };
   }
 }

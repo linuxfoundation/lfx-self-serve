@@ -281,9 +281,17 @@ describe('mapMentorshipAdminMentorRow', () => {
         status: 'approved',
         invitedOn: '2026-02-03',
         profileCreated: true,
+        lfid: 'ada',
       },
       unknownStatus: false,
     });
+  });
+
+  it('keeps the trimmed username as the LFID Invite again sends, and none for an email invitation', () => {
+    expect(mapMentorshipAdminMentorRow(memberRow({ username: '  ada  ' })).mentor.lfid).toBe('ada');
+    expect(mapMentorshipAdminMentorRow(memberRow({ username: '   ' })).mentor).not.toHaveProperty('lfid');
+    expect(mapMentorshipAdminMentorRow(memberRow({ username: undefined })).mentor).not.toHaveProperty('lfid');
+    expect(mapMentorshipAdminMentorRow(memberRow({ user_id: '', pending_account: true })).mentor).not.toHaveProperty('lfid');
   });
 
   it.each([

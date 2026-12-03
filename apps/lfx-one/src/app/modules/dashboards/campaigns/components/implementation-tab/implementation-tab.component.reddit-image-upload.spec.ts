@@ -63,7 +63,6 @@ describe('ImplementationTabComponent reddit image upload', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   async function mount(

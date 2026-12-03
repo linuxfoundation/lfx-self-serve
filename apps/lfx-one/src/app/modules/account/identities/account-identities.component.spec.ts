@@ -79,6 +79,15 @@ describe('AccountIdentitiesComponent', () => {
     expect(query('account-identities-linux-email')).toBeNull();
   });
 
+  it('shows each provider’s coloured logo, and keeps the envelope icon for an email', async () => {
+    const { query } = await render();
+
+    expect(query('account-identities-logo-github')?.getAttribute('src')).toBe('/images/brands/github.svg');
+    expect(query('account-identities-logo-gitlab')?.getAttribute('src')).toBe('/images/brands/gitlab.svg');
+    expect(query('account-identities-logo-primary')).toBeNull();
+    expect(query('account-identities-row-primary')?.querySelector('i.fa-envelope')).not.toBeNull();
+  });
+
   it('explains why the primary and meeting-invite emails cannot be removed', async () => {
     const { fixture } = await render(IDENTITIES, undefined, true);
     const reasons = fixture.componentInstance['removeBlockedReasons']();

@@ -38,6 +38,7 @@ import {
   getMeetingGroupType,
   getMeetingSeriesUid,
   getPastMeetingResourceId,
+  getPastMeetingStartTimeMs,
   getRsvpTimestampMs,
   groupMeetingsByDayBucket,
   hasMeetingHomeRowEnded,
@@ -115,6 +116,8 @@ export class MeetingsHomeStore {
   private latestPastPolled = false;
   // The last first-page load was a poll that refreshed page 1 in place, so the later pages stay.
   private pastKeepsPages = false;
+  // Records the in-place refresh pushed off page 1, kept ahead of the later pages.
+  private pastDisplaced: PastMeeting[] = [];
   private refreshFailedToast: UiToastRef | null = null;
   private readonly selfInviteRetry$ = new Subject<void>();
   private selfInviteSyncToast: UiToastRef | null = null;
@@ -201,14 +204,19 @@ export class MeetingsHomeStore {
     () => this.pastPolled
   );
   private readonly pastNextPages: WritableSignal<PastMeeting[]> = linkedSignal({
-    source: this.pastFirstPage,
-    computation: (_, previous): PastMeeting[] => (this.pastKeepsPages && previous ? previous.value : []),
+    source: () => ({ first: this.pastFirstPage(), key: this.feed.key() }),
+    computation: (source, previous): PastMeeting[] =>
+      this.pastKeepsPages && previous && previous.source.key === source.key ? [...this.pastDisplaced, ...previous.value] : [],
   });
-  // A page 1 refreshed in place can repeat a record that moved to page 2.
+  // A page 1 refreshed in place can repeat a record that moved to a later page.
   private readonly pastMeetings: Signal<PastMeeting[]> = computed(() => {
-    const first = this.pastFirstPage();
-    const ids = new Set(first.map((meeting) => getPastMeetingResourceId(meeting)));
-    return [...first, ...this.pastNextPages().filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)))];
+    const seen = new Set<string>();
+    return [...this.pastFirstPage(), ...this.pastNextPages()].filter((meeting) => {
+      const id = getPastMeetingResourceId(meeting);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
   });
   // The fast latest-past feed paints the Last meeting card before the full past list arrives.
   private readonly latestPastMeetings: Signal<PastMeeting[]> = this.initFeed(
@@ -255,7 +263,7 @@ export class MeetingsHomeStore {
   public readonly upcomingListRows: Signal<MeetingHomeRow[]> = computed(() => this.upcomingRows().filter((row) => !hasMeetingHomeRowEnded(row, this.now())));
   /** The Past tab's rows: dates that ended but can still be joined on top, each merged with its past row when the feed has one. */
   public readonly pastListRows: Signal<MeetingHomeRow[]> = computed(() => mergeEndedMeetingHomeRows(this.endedRows(), this.pastRows()));
-  /** Upcoming dates the viewer can still answer, soonest first, whatever the search and filters. */
+  /** Upcoming dates the viewer can still answer, one per series, soonest first, whatever the search and filters. */
   public readonly pendingRsvpRows: Signal<MeetingHomeRow[]> = this.initPendingRsvpRows();
   /** Past meetings come a page at a time and are searched on the server. */
   public readonly pagedPast: boolean = this.feed.pagedPast;
@@ -283,7 +291,7 @@ export class MeetingsHomeStore {
   public readonly tabRows: Signal<MeetingHomeRow[]> = computed(() => (this.tab() === 'past' ? this.pastListRows() : this.upcomingListRows()));
   /** Rows the Filters popover takes its options from: the tab's rows, or the last past rows loaded without server filters. */
   public readonly filterOptionRows: Signal<MeetingHomeRow[]> = this.initFilterOptionRows();
-  /** The soonest date not yet over, else the soonest one, whatever the search and filters; it anchors the Next meeting card. */
+  /** The soonest date not yet over, whatever the search and filters; it anchors the Next meeting card. */
   public readonly nextRow: Signal<MeetingHomeRow | null> = this.initNextRow();
   /** The next date and the dates not yet over that overlap it, soonest first; the Next meeting card pages through them. */
   public readonly concurrentNextRows: Signal<MeetingHomeRow[]> = this.initConcurrentNextRows();
@@ -735,7 +743,17 @@ export class MeetingsHomeStore {
         this.pastPolled = false;
         if (version !== this.pastQueryVersion) return;
         this.pastKeepsPages = inPlace;
-        if (inPlace) return;
+        if (inPlace) {
+          const ids = new Set(page.meetings.map((meeting) => getPastMeetingResourceId(meeting)));
+          const old = this.pastFirstPage();
+          const known = new Set([...old, ...this.pastNextPages()].map((meeting) => getPastMeetingResourceId(meeting)));
+          // Each new record pushes one off the end of page 1; a missing record above the new page's end was removed upstream.
+          const arrivals = page.meetings.filter((meeting) => !known.has(getPastMeetingResourceId(meeting))).length;
+          const end = Math.min(...page.meetings.map((meeting) => getPastMeetingStartTimeMs(meeting) ?? Infinity));
+          const pushed = old.filter((meeting) => !ids.has(getPastMeetingResourceId(meeting)) && (getPastMeetingStartTimeMs(meeting) ?? Infinity) <= end);
+          this.pastDisplaced = arrivals && page.pageToken ? pushed.slice(-arrivals) : [];
+          return;
+        }
         this.pastQuery.set(query);
         this.pastFilters.set(filters);
         this.pastFailedQuery.set(null);
@@ -840,9 +858,8 @@ export class MeetingsHomeStore {
 
   private initNextRow(): Signal<MeetingHomeRow | null> {
     return computed(() => {
-      const rows = this.upcomingRows();
-      const nowMs = this.now().getTime();
-      return rows.find((row) => Date.parse(row.startTime) + row.durationMinutes * 60_000 > nowMs) ?? rows[0] ?? null;
+      // A date that ended is listed on Past, so the card never falls back to it.
+      return this.upcomingListRows()[0] ?? null;
     });
   }
 
@@ -883,8 +900,17 @@ export class MeetingsHomeStore {
   private initPendingRsvpRows(): Signal<MeetingHomeRow[]> {
     return computed(() => {
       const removed = this.meetingService.removedRegistrationMeetingIds();
-      // Only dates the RSVP controls can answer: invited, with a registration still in place.
-      return this.upcomingRows().filter((row) => row.meeting.invited && !removed.has(row.meeting.id) && isMeetingHomeRowPendingRsvp(row));
+      const now = this.now();
+      const listed = new Set<string>();
+      return this.upcomingRows().filter((row) => {
+        // Only dates the RSVP controls can answer: invited, with a registration still in place.
+        if (!row.meeting.invited || removed.has(row.meeting.id) || !isMeetingHomeRowPendingRsvp(row)) return false;
+        if (!row.meeting.recurrence) return true;
+        // A series lists only its soonest unanswered date that has not ended.
+        if (listed.has(row.meeting.id) || hasMeetingHomeRowEnded(row, now)) return false;
+        listed.add(row.meeting.id);
+        return true;
+      });
     });
   }
 

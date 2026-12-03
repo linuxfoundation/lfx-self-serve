@@ -94,12 +94,21 @@
 
 <ng-template #accountMenu>
   <lfx-ui-menu ariaLabel="Account" class="!w-[220px]" data-testid="meeting-page-account-menu">
-    <lfx-ui-menu-item icon="fa-light fa-circle-user" (triggered)="openProfile('/profile')" data-testid="meeting-page-account-profile"
-      >Profile &amp; Account</lfx-ui-menu-item
-    >
-    <lfx-ui-menu-item icon="fa-light fa-gear" (triggered)="openProfile('/profile/settings')" data-testid="meeting-page-account-settings"
-      >Settings</lfx-ui-menu-item
-    >
+    <!-- The profile redesign names the two pages as the sidebar's Me card does. -->
+    <lfx-ui-menu-item icon="fa-light fa-circle-user" (triggered)="openProfile()" data-testid="meeting-page-account-profile">
+      @if (profileRedesign()) {
+        Profile
+      } @else {
+        Profile &amp; Account
+      }
+    </lfx-ui-menu-item>
+    <lfx-ui-menu-item icon="fa-light fa-gear" (triggered)="openSettings()" data-testid="meeting-page-account-settings">
+      @if (profileRedesign()) {
+        Account &amp; Settings
+      } @else {
+        Settings
+      }
+    </lfx-ui-menu-item>
     <lfx-ui-menu-item icon="fa-light fa-circle-question" (triggered)="openSupport()" data-testid="meeting-page-account-support">Support</lfx-ui-menu-item>
     <lfx-ui-menu-separator />
     <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="signOut()" data-testid="meeting-page-account-sign-out"

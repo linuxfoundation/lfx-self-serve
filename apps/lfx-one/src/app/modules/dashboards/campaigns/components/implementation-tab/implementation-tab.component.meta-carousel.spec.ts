@@ -41,7 +41,6 @@ describe('ImplementationTabComponent meta carousel', () => {
     },
     keywords: [],
     hsUtm: null,
-    driveFolderUrl: '',
   } as unknown as CampaignBriefOutput;
   const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
 

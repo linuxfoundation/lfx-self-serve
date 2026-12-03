@@ -90,7 +90,6 @@ import { MessageService } from 'primeng/api';
 import {
   catchError,
   concat,
-  distinctUntilChanged,
   EMPTY,
   finalize,
   forkJoin,
@@ -100,7 +99,6 @@ import {
   mergeMap,
   Observable,
   of,
-  startWith,
   Subject,
   Subscription,
   switchMap,
@@ -194,6 +192,16 @@ export class MeetingComposerFormService {
       : MEETING_COMPOSER_SECTIONS
   );
   public readonly submitting = signal<boolean>(false);
+
+  /**
+   * Set when a save is rejected with 409: upstream now conditions a meeting write on the version read at
+   * the start of the request (PCC-1672/PCC-1676), so a second edit landing first means this one is stale.
+   * @description A host renders this as a dismissible prompt offering Reload, not a toast -- the form stays
+   * on screen exactly as the organizer left it (LFXV2-3393: "don't drop the user's input silently") until
+   * they choose to reload, which {@link reloadAfterConflict} does by reopening the composer through the
+   * normal `initialize()` path with fresh data, not a page reload -- see that method's own doc comment.
+   */
+  public readonly saveConflict = signal<boolean>(false);
 
   public readonly attachments = signal<MeetingAttachment[]>([]);
   public readonly pendingAttachmentDeletions = signal<string[]>([]);
@@ -463,6 +471,7 @@ export class MeetingComposerFormService {
     this.ownerManualEntry.set(false);
     this.contextProjectUid.set(context.projectUid ?? null);
     this.submitting.set(false);
+    this.saveConflict.set(false);
     this.loading.set(false);
     this.form.set(this.createMeetingFormGroup());
     this.revision.set(0);
@@ -763,6 +772,34 @@ export class MeetingComposerFormService {
   }
 
   /**
+   * Reopens the composer fresh after a {@link saveConflict}, discarding the organizer's edits on their
+   * explicit choice.
+   * @description Not `window.location.reload()`: the composer's edit deep link (`MeetingComposerRouteComponent`)
+   * immediately `replaceUrl`s the address bar to the meetings list, so a real page reload would land there,
+   * not back in the composer -- it would close the editor instead of showing the latest version as promised.
+   * Re-`open()`ing with a shallow copy of the current context instead goes through the exact in-app path
+   * every other open of this composer does: the host's own subscription on `composer.context()` calls
+   * `initialize()` again, which re-fetches the meeting and resets the form (participants, committees, parsed
+   * recurrence, attachments, and `saveConflict` itself, all included) -- the copy only exists to give the
+   * signal a new reference to notice, since the context's own field values haven't changed.
+   * "Re-fetches" depends on `MeetingService.updateMeeting`/`updateOccurrence` evicting the meeting detail
+   * cache on the failed write that set `saveConflict` in the first place -- without that, this reopen would
+   * hit the cache within its short TTL and rebuild the form from the same pre-conflict payload.
+   * A no-op if the composer isn't open or a save is in flight: reinitializing mid-save would reset the very
+   * state `submit()`'s in-flight attachment/registrant writes are reading, same reasoning as disabling Save.
+   */
+  public reloadAfterConflict(): void {
+    if (this.submitting()) {
+      return;
+    }
+
+    const context = this.composer.context();
+    if (context) {
+      this.composer.open({ ...context });
+    }
+  }
+
+  /**
    * Re-runs the opening group-context lookup after a failure.
    * @description The only way out of {@link committeeContextFailed}, which is otherwise terminal for the
    * open: the composer was opened from a group, and nothing else in either surface fetches it.
@@ -847,6 +884,11 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // Clear a conflict banner left over from a previous failed attempt: the organizer chose to retry
+    // rather than reload, so the stale warning must not keep offering Reload while this new save is
+    // itself in flight (that button is also guarded on submitting(), but this is the real fix --
+    // there is no reason for the old banner to survive a deliberate retry).
+    this.saveConflict.set(false);
     const existingMeetingId = this.meetingId();
     const save$: Observable<Meeting | null> =
       this.isEditMode() && existingMeetingId
@@ -911,9 +953,19 @@ export class MeetingComposerFormService {
       }),
       catchError((error: unknown) => {
         console.error('Error saving meeting:', error);
+        const isStale = generation !== this.generation;
+
+        // Only a same-open edit conflict gets the reload prompt: a stale save is for a meeting the
+        // organizer has already moved on from (reloading would discard the *new* one they're on now,
+        // not recover the old one), and a 409 on create means something else entirely (the meeting
+        // already exists), not a version conflict this composer can resolve by reloading.
+        if (!isStale && wasEditMode && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         // A stale failure still gets reported, but worded so the user doesn't read it as their current
         // draft failing and hit Save again — that would duplicate the meeting.
-        const isStale = generation !== this.generation;
         const pastVerb = wasEditMode ? 'updated' : 'created';
         const verb = wasEditMode ? 'update' : 'create';
         this.messageService.add({
@@ -1143,10 +1195,11 @@ export class MeetingComposerFormService {
           // attribution locally would only make the "via <group>" chip claim a move that never reaches
           // the API and disappears on the next load. Re-attributing a saved guest means removing and
           // re-adding them.
-          // A restored guest keeps a host change made before they were queued for deletion, so it has to
-          // stay `modified` for `setGuests` to queue the update; `originalData` is the saved copy.
-          const hostChanged = !!guest.originalData && !!guest.host !== !!guest.originalData.host;
-          const restoredState = hostChanged ? ('modified' as const) : ('existing' as const);
+          // A restored guest keeps a host or attendance change made before they were queued for deletion, so it
+          // has to stay `modified` for `setGuests` to queue the update; `originalData` is the saved copy.
+          const original = guest.originalData;
+          const changed = !!original && (!!guest.host !== !!original.host || (guest.attendance === 'optional') !== (original.attendance === 'optional'));
+          const restoredState = changed ? ('modified' as const) : ('existing' as const);
 
           kept.push({
             ...guest,
@@ -1315,37 +1368,33 @@ export class MeetingComposerFormService {
 
     this.formSubscriptions.add(form.valueChanges.subscribe(() => this.revision.update((value) => value + 1)));
     this.formSubscriptions.add(form.statusChanges.subscribe(() => this.revision.update((value) => value + 1)));
+
+    // A real edit to committees (not hydration's silent `{ emitEvent: false }` patch) permanently
+    // invalidates the resolved selection once it diverges from what was last reconciled, even if the
+    // organizer edits their way back to that exact value afterward — reverting the filter is not the
+    // same as never having changed it, and only a fresh `setResolvedCommitteeUids` call (a real roster
+    // round trip) may clear the invalidation. Comparing against the live `resolvedCommitteeSelectionKey`
+    // signal here, rather than caching our own last-seen baseline, avoids going stale the moment
+    // hydration patches the control without emitting.
     const committeesControl = form.get('committees');
     if (committeesControl) {
       this.formSubscriptions.add(
-        committeesControl.valueChanges
-          .pipe(
-            startWith(committeesControl.value),
-            map((committees) => getMeetingCommitteeSelectionKey(committees)),
-            distinctUntilChanged()
-          )
-          .subscribe(() => this.resolvedCommitteeSelectionKey.set(null))
+        committeesControl.valueChanges.subscribe((committees) => {
+          const resolvedKey = this.resolvedCommitteeSelectionKey();
+          if (resolvedKey !== null && resolvedKey !== getMeetingCommitteeSelectionKey(committees)) {
+            this.resolvedCommitteeSelectionKey.set(null);
+          }
+        })
       );
     }
 
-    // Watch youtube_upload_enabled and enforce title length limit when enabled.
-    // This fires correctly on patchValue during edit-mode hydration because the form initialises
-    // youtube_upload_enabled as false and patchValue flips it to true, triggering valueChanges.
+    // Watch youtube_upload_enabled and enforce title length limit when enabled. Hydration patches
+    // this control with `{ emitEvent: false }` (see populateFormWithMeetingData), so this subscription
+    // never fires for an edit-mode load — populateFormWithMeetingData resyncs the validator directly
+    // after that patch instead of relying on this valueChanges callback.
     const youtubeControl = form.get('youtube_upload_enabled');
     if (youtubeControl) {
-      this.formSubscriptions.add(
-        youtubeControl.valueChanges.subscribe((youtubeEnabled: boolean) => {
-          const titleControl = form.get('title');
-          if (!titleControl) return;
-
-          if (youtubeEnabled) {
-            titleControl.addValidators(this.youtubeMaxLengthValidator);
-          } else {
-            titleControl.removeValidators(this.youtubeMaxLengthValidator);
-          }
-          titleControl.updateValueAndValidity();
-        })
-      );
+      this.formSubscriptions.add(youtubeControl.valueChanges.subscribe((youtubeEnabled: boolean) => this.syncYoutubeTitleValidator(form, youtubeEnabled)));
     }
 
     // Owned here rather than by the Date & Schedule section: the host's `@switch` destroys that
@@ -1407,6 +1456,18 @@ export class MeetingComposerFormService {
         merge(restrictedControl.valueChanges, attendeesTypeControl.valueChanges).subscribe(() => syncShowMeetingAttendeesLock(form, COMPOSER_ATTENDEE_LOCK))
       );
     }
+  }
+
+  private syncYoutubeTitleValidator(form: FormGroup, youtubeEnabled: boolean, options: { emitEvent: boolean } = { emitEvent: true }): void {
+    const titleControl = form.get('title');
+    if (!titleControl) return;
+
+    if (youtubeEnabled) {
+      titleControl.addValidators(this.youtubeMaxLengthValidator);
+    } else {
+      titleControl.removeValidators(this.youtubeMaxLengthValidator);
+    }
+    titleControl.updateValueAndValidity(options);
   }
 
   private syncCustomDurationValidators(form: FormGroup, duration: unknown): void {
@@ -1702,6 +1763,8 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // See submit()'s identical line: clears a leftover conflict banner on a deliberate retry.
+    this.saveConflict.set(false);
 
     // The occurrence itself is only written when one of its own fields changed: upstream stores every
     // occurrence update as an override of the series, so a guests-only save must not create one.
@@ -1745,6 +1808,13 @@ export class MeetingComposerFormService {
       catchError((error: unknown) => {
         console.error('Error saving meeting occurrence:', error);
         const isStale = generation !== this.generation;
+
+        // Same reasoning as submit()'s catchError: only a same-open conflict gets the reload prompt.
+        if (!isStale && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         this.messageService.add({
           severity: 'error',
           summary: 'Error',
@@ -2091,40 +2161,47 @@ export class MeetingComposerFormService {
     const ownerInfo = resolveMeetingOwner(meeting);
     this.hydratedOwner.set(ownerInfo);
 
-    form.patchValue({
-      title: meeting.title,
-      ownerUsername: ownerInfo?.username || null,
-      ownerName: ownerInfo?.name || null,
-      ownerEmail: ownerInfo?.email || null,
-      description: meeting.description,
-      // Blank the legacy `None` sentinel so the required validator fires and the field shows its own
-      // error instead of silently blocking save. Any other stored value is kept verbatim and the
-      // details section synthesizes an option for it, so an unrecognized category stays visible and
-      // replaceable rather than being re-classified behind the organizer's back.
-      meeting_type: meeting.meeting_type === MeetingType.NONE ? '' : meeting.meeting_type,
-      startDate: startDate,
-      startTime: startTime,
-      timezone: meeting.timezone || getUserTimezone(),
-      early_join_time_minutes: meeting.early_join_time_minutes || DEFAULT_EARLY_JOIN_TIME,
-      isRecurring: Boolean(meeting.recurrence && finalRecurrenceValue !== 'none'),
-      visibility: meeting.visibility || MeetingVisibility.PRIVATE,
-      restricted: meeting.restricted ?? false,
-      recording_enabled: meeting.recording_enabled || false,
-      transcript_enabled: meeting.transcript_enabled || false,
-      youtube_upload_enabled: meeting.youtube_upload_enabled || false,
-      // Read through the composer lock, the rule this form writes with: a restricted (invite-only) meeting
-      // reopens with the organizer's stored choice, and only a Board meeting reads as undecided (off).
-      show_meeting_attendees: getSavedAttendeeVisibility(meeting, COMPOSER_ATTENDEE_LOCK) ?? false,
-      zoom_ai_enabled: meeting.ai_summary_enabled || false,
-      require_ai_summary_approval: meeting.require_ai_summary_approval ?? false,
-      artifact_visibility: meeting.artifact_visibility ?? DEFAULT_ARTIFACT_VISIBILITY,
-      cancel_on_committee_removal: meeting.cancel_on_committee_removal ?? CancelOnCommitteeRemoval.INHERIT,
-      auto_email_reminder_enabled: meeting.auto_email_reminder_enabled ?? false,
-      reminderHours: reminderHours,
-      reminderMinutes: reminderTotalMinutes % 60,
-      recurrenceType: finalRecurrenceValue,
-      committees: sanitizeMeetingCommittees(meeting.committees),
-    });
+    form.patchValue(
+      {
+        title: meeting.title,
+        ownerUsername: ownerInfo?.username || null,
+        ownerName: ownerInfo?.name || null,
+        ownerEmail: ownerInfo?.email || null,
+        description: meeting.description,
+        // Blank the legacy `None` sentinel so the required validator fires and the field shows its own
+        // error instead of silently blocking save. Any other stored value is kept verbatim and the
+        // details section synthesizes an option for it, so an unrecognized category stays visible and
+        // replaceable rather than being re-classified behind the organizer's back.
+        meeting_type: meeting.meeting_type === MeetingType.NONE ? '' : meeting.meeting_type,
+        startDate: startDate,
+        startTime: startTime,
+        timezone: meeting.timezone || getUserTimezone(),
+        early_join_time_minutes: meeting.early_join_time_minutes || DEFAULT_EARLY_JOIN_TIME,
+        isRecurring: Boolean(meeting.recurrence && finalRecurrenceValue !== 'none'),
+        visibility: meeting.visibility || MeetingVisibility.PRIVATE,
+        restricted: meeting.restricted ?? false,
+        recording_enabled: meeting.recording_enabled || false,
+        transcript_enabled: meeting.transcript_enabled || false,
+        youtube_upload_enabled: meeting.youtube_upload_enabled || false,
+        // Read through the composer lock, the rule this form writes with: a restricted (invite-only) meeting
+        // reopens with the organizer's stored choice, and only a Board meeting reads as undecided (off).
+        show_meeting_attendees: getSavedAttendeeVisibility(meeting, COMPOSER_ATTENDEE_LOCK) ?? false,
+        zoom_ai_enabled: meeting.ai_summary_enabled || false,
+        require_ai_summary_approval: meeting.require_ai_summary_approval ?? false,
+        artifact_visibility: meeting.artifact_visibility ?? DEFAULT_ARTIFACT_VISIBILITY,
+        cancel_on_committee_removal: meeting.cancel_on_committee_removal ?? CancelOnCommitteeRemoval.INHERIT,
+        auto_email_reminder_enabled: meeting.auto_email_reminder_enabled ?? false,
+        reminderHours: reminderHours,
+        reminderMinutes: reminderTotalMinutes % 60,
+        recurrenceType: finalRecurrenceValue,
+        committees: sanitizeMeetingCommittees(meeting.committees),
+      },
+      { emitEvent: false }
+    );
+
+    // The patch above suppresses `youtube_upload_enabled`'s valueChanges, so the title-length
+    // validator wired in wireFormSubscriptions() never (re-)fires for it — resync directly.
+    this.syncYoutubeTitleValidator(form, meeting.youtube_upload_enabled || false, { emitEvent: false });
 
     // The stored groups count as resolved on arrival. Their members were registered when the meeting
     // was saved and are hydrated with the rest of the guest list, so nothing is owed for them — and
@@ -2169,18 +2246,21 @@ export class MeetingComposerFormService {
       form.get('patternTypeUI')?.setValue(patternTypeUI);
     }
 
-    form.get('recurrence')?.patchValue({
-      type: recurrence.type || null,
-      repeat_interval: recurrence.repeat_interval || 1,
-      weekly_days: recurrence.weekly_days || null,
-      monthly_day: recurrence.monthly_day || null,
-      monthly_week: recurrence.monthly_week || null,
-      monthly_week_day: recurrence.monthly_week_day || null,
-      end_date_time: recurrence.end_date_time && !isSentinel ? new Date(recurrence.end_date_time) : null,
-      end_times: recurrence.end_times || null,
-      monthlyTypeUI: monthlyTypeUI,
-      endTypeUI: endTypeUI,
-    });
+    form.get('recurrence')?.patchValue(
+      {
+        type: recurrence.type || null,
+        repeat_interval: recurrence.repeat_interval || 1,
+        weekly_days: recurrence.weekly_days || null,
+        monthly_day: recurrence.monthly_day || null,
+        monthly_week: recurrence.monthly_week || null,
+        monthly_week_day: recurrence.monthly_week_day || null,
+        end_date_time: recurrence.end_date_time && !isSentinel ? new Date(recurrence.end_date_time) : null,
+        end_times: recurrence.end_times || null,
+        monthlyTypeUI: monthlyTypeUI,
+        endTypeUI: endTypeUI,
+      },
+      { emitEvent: false }
+    );
   }
 
   private populateExistingLinks(): void {

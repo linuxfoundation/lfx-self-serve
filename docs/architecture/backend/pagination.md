@@ -78,13 +78,20 @@ public async getVotesUpstreamPage(
 
 The `page_token` from the query service passes through unchanged.
 
-> **Exception (GH-1558):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
-> passthrough. The query service has no `created_at` sort, so `getVotes` drains the full filtered
-> set with `fetchAllQueryResources`, sorts it with the shared `compareVotesByRecency` (active votes
-> first, then `creation_time` descending), and slices the requested page itself — emitting its own
-> opaque `offset:<n>` page_token. The single-page passthrough above (`getVotesUpstreamPage`) survives
-> only for internal consumers that need the raw upstream cursor, like committee-activity's
-> saturation walk.
+> **Exception (GH-1558, #6568):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
+> passthrough. It drains the full filtered set with `fetchAllQueryResources`, normalizes and filters
+> it, sorts **before** slicing the requested page, and emits its own opaque `offset:<n>` page_token.
+> The optional BFF-only `sort` accepts exactly one of `closing_soonest`, `closing_latest`,
+> `created_newest`, or `created_oldest`; invalid values are rejected before upstream work and the
+> key is never forwarded to the query service. A supplied key uses shared `compareVotesBySort`;
+> omitting it preserves `compareVotesByRecency` (active first, then `creation_time` descending).
+> Project/Foundation dashboards supply the selected sort and reapply it after optimistic carrier
+> overlays, and the table reapplies it after its confirmed deadline-extension and close overlays,
+> without changing indexed page membership or cursors. Missing recently-created rows
+> remain first-page-only extras until convergence/expiry; they are not globally re-paginated.
+> Personal/group tables sort their loaded feeds locally, not the entire potentially larger index.
+> The single-page passthrough above (`getVotesUpstreamPage`) survives only for internal consumers
+> that need the raw upstream cursor, like committee-activity's saturation walk.
 
 ### Management vote summaries, status-tab counts, and closing-only lists
 

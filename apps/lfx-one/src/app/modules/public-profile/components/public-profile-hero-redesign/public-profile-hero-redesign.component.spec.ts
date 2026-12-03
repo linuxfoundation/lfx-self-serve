@@ -26,7 +26,6 @@ const BASIC: PublicProfileBasic = {
   Bio: 'I build compilers.',
   GithubID: 'ada',
   LinkedInID: 'ada-lovelace',
-  TwitterID: 'ada_tweets',
 };
 
 describe('PublicProfileHeroRedesignComponent', () => {

@@ -10,6 +10,7 @@ import {
   googleCreateNegativeKeywordsRefusal,
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
+  googleSharedAdCopyLabel,
   googleSuggestedNegativeKeywordsText,
 } from './campaign-google-search-ads.utils';
 
@@ -180,5 +181,17 @@ describe('googleSuggestedNegativeKeywordsText', () => {
     expect(googleSuggestedNegativeKeywordsText(['x'.repeat(80)])).toBe('x'.repeat(80));
     expect(googleSuggestedNegativeKeywordsText(undefined)).toBe('');
     expect(googleSuggestedNegativeKeywordsText('jobs')).toBe('');
+  });
+});
+
+describe('googleSharedAdCopyLabel', () => {
+  it('names the Search ad while Search is ticked, whatever else is', () => {
+    expect(googleSharedAdCopyLabel(['search'])).toBe('Search');
+    expect(googleSharedAdCopyLabel(['demand-gen', 'search', 'display'])).toBe('Search');
+  });
+
+  it('is empty when Search is not ticked, since no other type reads the shared copy', () => {
+    expect(googleSharedAdCopyLabel(['demand-gen'])).toBe('');
+    expect(googleSharedAdCopyLabel([])).toBe('');
   });
 });

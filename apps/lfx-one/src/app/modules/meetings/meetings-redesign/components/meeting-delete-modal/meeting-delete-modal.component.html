@@ -5,21 +5,19 @@
 <lfx-ui-modal [heading]="occurrence ? 'Cancel Occurrence' : 'Delete meeting'" data-testid="meetings-home-delete-modal">
   <lfx-meeting-dialog-context [row]="contextRow" [origin]="origin" data-testid="meetings-home-delete-details" />
 
-  @if (!occurrence && guestCount !== null) {
+  @if (!occurrence && !recurring && guestCount !== null) {
     <p class="text-[14px] leading-[20px] text-gray-700" data-testid="meetings-home-delete-guests">
       <span class="font-medium text-gray-600">Guests:</span> {{ guestCount }} guest{{ guestCount !== 1 ? 's' : '' }}
     </p>
   }
 
-  @if (occurrence) {
-    <lfx-ui-textarea
-      label="Reason (optional)"
-      hint="Included in the cancellation email sent to guests."
-      [error]="reasonError()"
-      [disabled]="busy()"
-      [(value)]="reason"
-      data-testid="meetings-home-delete-reason" />
-  }
+  <lfx-ui-textarea
+    label="Reason (optional)"
+    hint="Included in the cancellation email sent to guests."
+    [error]="reasonError()"
+    [disabled]="busy()"
+    [(value)]="reason"
+    data-testid="meetings-home-delete-reason" />
 
   <lfx-ui-note variant="error" plain size="small" icon="fa-solid fa-circle-exclamation" data-testid="meetings-home-delete-note">
     @if (occurrence) {

@@ -926,21 +926,33 @@ describe('VoteManageComponent', () => {
     });
 
     // #4075: majority is not in isRankedPollType's allowlist, so it's exactly as representable by
-    // this plain (non-ranked, non-anonymous) form as a generic poll — it must remain clonable.
-    it('clones a majority-poll-type source successfully: no warning, form patched', async () => {
-      fetchVote.mockReturnValue(of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID })));
+    // this plain (non-ranked, non-anonymous) form as a generic poll — it must remain clonable. Since #6303
+    // it clones as Majority, keeping its quorum and winning threshold.
+    it('clones a majority-poll-type source as Majority with its rules: no warning, form patched (#6303)', async () => {
+      // A real clone route carries ?clone= in the snapshot too, which keeps initPollTypeFromQuery from re-seeding plurality.
+      routeMock.snapshot.queryParamMap = convertToParamMap({ clone: CLONE_SOURCE_UID });
+      fetchVote.mockReturnValue(
+        of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID, quorum_percentage: 60, winning_threshold_percentage: 75 }))
+      );
       const fixture = await createComponent();
+      const form = fixture.componentInstance.form();
 
       expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot clone' }));
-      expect(fixture.componentInstance.form().get('title')?.value).toBe('Copy of Original board election');
-      expect(fixture.componentInstance.form().disabled).toBe(false);
+      expect(form.get('title')?.value).toBe('Copy of Original board election');
+      expect(form.disabled).toBe(false);
+      expect(form.get('poll_type')?.value).toBe(PollType.MAJORITY);
+      expect(form.get('quorum_percentage')?.value).toBe('custom');
+      expect(form.get('quorum_percentage_custom')?.value).toBe(60);
+      expect(form.get('winning_threshold_percentage')?.value).toBe(75);
     });
 
-    it.each(['save', 'open'])('can %s a majority clone as a new plurality vote', async (action) => {
+    it.each(['save', 'open'])('can %s a majority clone as a new Majority vote with its rules (#6303)', async (action) => {
       routeMock.snapshot.queryParamMap = convertToParamMap({ clone: CLONE_SOURCE_UID });
       activeContext.set({ uid: PROJECT_UID, slug: PROJECT_SLUG });
       getProject.mockReturnValue(of({ uid: PROJECT_UID, writer: true }));
-      fetchVote.mockReturnValue(of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID })));
+      fetchVote.mockReturnValue(
+        of(sourceVote({ poll_type: PollType.MAJORITY, committee_uid: COMMITTEE_UID, quorum_percentage: 60, winning_threshold_percentage: 75 }))
+      );
       const fixture = await createComponent();
       const form = fixture.componentInstance.form();
       form.get('eligible_participants')?.setValue('all');
@@ -949,16 +961,17 @@ describe('VoteManageComponent', () => {
       (question.get('options') as FormArray).at(0).setValue('Yes');
       (question.get('options') as FormArray).at(1).setValue('No');
       await TestBed.inject(ApplicationRef).whenStable();
+      const majorityRequest = { poll_type: PollType.MAJORITY, quorum_percentage: 60, winning_threshold_percentage: 75 };
 
       if (action === 'save') {
         fixture.componentInstance.onSaveAsDraft();
-        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.GENERIC }));
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining(majorityRequest));
       } else {
         const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
         fixture.componentInstance.onSubmit();
         expect(confirm).toHaveBeenCalled();
         confirm.mock.calls.at(-1)?.[0].accept?.();
-        expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.GENERIC }));
+        expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(expect.objectContaining(majorityRequest));
       }
       expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Voting method unavailable' }));
     });
@@ -1471,6 +1484,7 @@ describe('VoteManageComponent', () => {
     it.each([
       ['condorcet_irv', PollType.CONDORCET_IRV],
       ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
+      ['majority', PollType.MAJORITY],
       ['generic', PollType.GENERIC],
       ['meek_stv', PollType.GENERIC],
       ['bogus', PollType.GENERIC],
@@ -1719,6 +1733,159 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.updateVote).toHaveBeenCalledTimes(1);
       expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
       expect(voteServiceMock.createVote).not.toHaveBeenCalled();
+    });
+
+    describe('Majority rules (#6303)', () => {
+      const majorityVote = (rules: Partial<Vote> = {}) =>
+        ({
+          ...rankedVote(),
+          name: 'Majority draft',
+          poll_type: PollType.MAJORITY,
+          poll_questions: [
+            {
+              question_id: 'q1',
+              prompt: 'Who should chair the board?',
+              type: 'multiple_choice',
+              choices: [
+                { choice_id: 'c1', choice_text: 'Alice' },
+                { choice_id: 'c2', choice_text: 'Bob' },
+              ],
+            },
+          ],
+          ...rules,
+        }) as Vote;
+
+      it('starts a new Majority vote at no quorum and a 50% threshold', async () => {
+        setQueryParams({ poll_type: 'majority' });
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+
+        expect(form.get('poll_type')?.value).toBe(PollType.MAJORITY);
+        expect(form.get('quorum_percentage')?.value).toBeNull();
+        expect(form.get('winning_threshold_percentage')?.value).toBe(50);
+      });
+
+      it('saves a new Majority draft with its rules and single-choice questions', async () => {
+        const fixture = await createFilled(PollType.MAJORITY);
+        const form = fixture.componentInstance.form();
+        form.get('quorum_percentage')?.setValue('custom');
+        form.get('quorum_percentage_custom')?.setValue(60);
+        form.get('winning_threshold_percentage')?.setValue('custom');
+        form.get('winning_threshold_percentage_custom')?.setValue(66);
+        fixture.componentInstance.onSaveAsDraft();
+
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(
+          expect.objectContaining({
+            poll_type: PollType.MAJORITY,
+            quorum_percentage: 60,
+            winning_threshold_percentage: 66,
+            poll_questions: [expect.objectContaining({ type: 'single_choice' })],
+          })
+        );
+      });
+
+      it('opens a new Majority vote with its rules after confirmation, omitting a rule set to None', async () => {
+        const fixture = await createFilled(PollType.MAJORITY);
+        fixture.componentInstance.form().get('winning_threshold_percentage')?.setValue(75);
+        fixture.componentInstance.onSubmit();
+        capturedConfirmation!.accept!();
+
+        const request = voteServiceMock.confirmSpeculativeVote.mock.calls[0][0];
+        expect(request).toMatchObject({ poll_type: PollType.MAJORITY, winning_threshold_percentage: 75 });
+        expect('quorum_percentage' in request).toBe(false);
+        expect(getCommitteeMembers).not.toHaveBeenCalled();
+      });
+
+      it.each([0, null, 150, 50.5])('blocks Next and Save as Draft on an invalid custom value (%j)', async (custom) => {
+        const fixture = await createFilled(PollType.MAJORITY);
+        const form = fixture.componentInstance.form();
+        expect(fixture.componentInstance.canGoNext()).toBe(true);
+
+        form.get('quorum_percentage')?.setValue('custom');
+        form.get('quorum_percentage_custom')?.setValue(custom);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(form.errors?.['majorityRules']).toEqual({ quorum: true });
+        expect(fixture.componentInstance.canGoNext()).toBe(false);
+        fixture.componentInstance.onSaveAsDraft();
+        expect(voteServiceMock.createVote).not.toHaveBeenCalled();
+        expect(form.get('quorum_percentage_custom')?.touched).toBe(true);
+        expect(form.get('winning_threshold_percentage_custom')?.touched).toBe(false);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot save draft' }));
+
+        form.get('quorum_percentage_custom')?.setValue(60);
+        fixture.componentInstance.onSaveAsDraft();
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MAJORITY, quorum_percentage: 60 }));
+
+        form.get('poll_type')?.setValue(PollType.GENERIC);
+        await TestBed.inject(ApplicationRef).whenStable();
+        expect(fixture.componentInstance.canGoNext()).toBe(true);
+      });
+
+      it('hydrates a custom 60% quorum in edit mode and resends both rules on update, never poll_type', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 60, winning_threshold_percentage: 50 })));
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+
+        expect(form.get('poll_type')?.disabled).toBe(true);
+        expect(form.get('quorum_percentage')?.value).toBe('custom');
+        expect(form.get('quorum_percentage_custom')?.value).toBe(60);
+        expect(form.get('winning_threshold_percentage')?.value).toBe(50);
+
+        fixture.componentInstance.onSaveAsDraft();
+        const draftRequest = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(draftRequest).toMatchObject({ quorum_percentage: 60, winning_threshold_percentage: 50 });
+        expect('poll_type' in draftRequest).toBe(false);
+        expect(draftRequest.poll_questions.map((question: { type: string }) => question.type)).toEqual(['single_choice']);
+      });
+
+      it('keeps a stored threshold by refusing to save a draft whose Custom threshold becomes invalid', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ winning_threshold_percentage: 60 })));
+        const fixture = await createComponent();
+        const form = fixture.componentInstance.form();
+        expect(form.get('winning_threshold_percentage')?.value).toBe('custom');
+
+        form.get('winning_threshold_percentage_custom')?.setValue(null);
+        fixture.componentInstance.onSaveAsDraft();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(form.get('winning_threshold_percentage_custom')?.touched).toBe(true);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot save draft' }));
+      });
+
+      it.each(['quorum_percentage', 'winning_threshold_percentage'])('returns an edited draft to Basics when %s is invalid on Open', async (control) => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 60, winning_threshold_percentage: 60 })));
+        const fixture = await createComponent();
+        const component = fixture.componentInstance;
+        const form = component.form();
+        component.goToStep(3);
+        vi.mocked(TestBed.inject(Router).navigate).mockClear();
+        form.get(`${control}_custom`)?.setValue(null);
+
+        component.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(form.get(`${control}_custom`)?.touched).toBe(true);
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot open vote' }));
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step: 1 }, queryParamsHandling: 'merge' });
+      });
+
+      it('resends the rules when an existing Majority draft is opened', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: 25 })));
+        const fixture = await createComponent();
+
+        fixture.componentInstance.onSubmit();
+
+        expect(voteServiceMock.updateVote).toHaveBeenCalledTimes(1);
+        const request = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(request.quorum_percentage).toBe(25);
+        expect('winning_threshold_percentage' in request).toBe(false);
+        expect('poll_type' in request).toBe(false);
+      });
     });
   });
 });

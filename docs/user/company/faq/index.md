@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Projects, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-11-25
+last_updated: 2026-12-03
 intercom_collection: Company
 ---
 
@@ -64,6 +64,10 @@ The Projects page lists the open source projects in the selected company's works
 
 Add it to a workspace with **Add Project**. You must be able to edit the company, for example as an Admin. In the **Company** lens, open **Projects**, pick the workspace in the workspace menu, select **Add Project**, search in **Search and select projects**, select one or more projects, then select **Add project(s)**. Workspaces are shared, so everyone who can open the company sees the change. If you can only view the company, **Add Project** is unavailable and says **You have view-only access to this company**. See [How do I add a project to a workspace?](../projects/#how-do-i-add-a-project-to-a-workspace).
 
+## What does the Projects page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Projects page lists up to 50 of each company's own projects, for every company in that family that you have access to, with one row per project and company. A **Company** column takes the place of **Participants**. **Health** is the project's own, while influence, trend and **Contributors** are each company's own, and selecting a project opens that company's own project detail page. A **Company** filter narrows the table to one company. Workspaces belong to one company, so for a family the page has no workspace menu and no **Add Project**. See [What does the Projects page show for a company family?](../projects/#what-does-the-projects-page-show-for-a-company-family).
+
 ## What does a leaderboard score breakdown show?
 
 A leaderboard score breakdown shows how one company earned its influence score on a project. On a project's detail page, open **Leaderboards**, keep **Calculated Influence** selected, and select a row. The panel gives the company's band, score and rank, then each category's points and share of the score, the **Total score**, and **How this score is calculated**. In another company's breakdown, **Meeting Attendance**, **Event Attendance**, **Meetup Attendance** and **Certified Individuals** are locked, because they come from participation records LFX does not publish; they still count in its total score. **Activity Count** rows do not open a breakdown. See [What does a leaderboard score breakdown show?](../projects/#what-does-a-leaderboard-score-breakdown-show).
@@ -75,6 +79,10 @@ The People page lists the selected company's employees and how each one takes pa
 ## Does the time range carry between People and Code Contributions?
 
 Yes. The time range you pick on People or Code Contributions carries to the other page when you open it from the sidebar, and so do **Company scope** and **Team members**. Project type, the code count, the foundation, and the employee and employment choices do not carry. On People, the time range applies to **All Employees**, **Contributors**, **Event Attendees** and **Trainees**, and switching tabs keeps it. **Clear filters** on Code Contributions, **All Employees** or **Contributors** puts the time range back to **Past 2 years**, the default. See [Does the time range carry from People to Code Contributions?](../people/#does-the-time-range-carry-from-people-to-code-contributions).
+
+## What does the Code Contributions page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Code Contributions page combines the code contributions of every company in that family that you have access to. The **Repositories** tab has one row per repository and company, and the **Commits** tab one row per commit and company, each with a **Company** column. When you count commits, a commit credited to more than one company is counted once in the totals, while repositories and projects count for each company. Under the **Insights company** setting of **Company scope**, each company counts only its own LFX Insights page, and a company with no LFX Insights page counts all its related companies. A **Company** filter narrows the page to one company. See [What does the Code Contributions page show for a company family?](../code-contributions/#what-does-the-code-contributions-page-show-for-a-company-family).
 
 ## What does the Events page show?
 

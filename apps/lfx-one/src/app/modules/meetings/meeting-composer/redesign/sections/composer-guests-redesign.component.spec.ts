@@ -3,6 +3,7 @@
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { FormControl, FormGroup } from '@angular/forms';
 import type { CommitteeMember, ComposerGuestChip, MeetingRegistrantWithState, MeetingSelfGuest } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -109,6 +110,8 @@ describe('ComposerGuestsRedesignComponent', () => {
     expect(text('composer-guests-input-hint')).toBe('Select people, or type/paste emails separated by commas.');
     expect(text('composer-guest-actions')).toBe('Add group Add manually');
     expect(text('ui-tab-count-people')).toBe('0');
+    // Filling the row keeps the tab list from overflowing into a scrollbar.
+    expect(Array.from(el('composer-guests-tabs')?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
     expect(text('composer-guests-empty')).toContain('No guests yet');
     expect(el('composer-guests-filter')).toBeNull();
   });
@@ -240,6 +243,20 @@ describe('ComposerGuestsRedesignComponent', () => {
 
     expect(el('composer-guest-host-toggle-registrant-1')?.getAttribute('aria-pressed')).toBe('true');
     expect(el('composer-guest-host')).not.toBeNull();
+  });
+
+  it('marks a guest optional from the row select', async () => {
+    formService.setGuests([guest()]);
+    await render();
+
+    const select = fixture.debugElement.query(By.css('[data-testid="composer-guest-attendance-registrant-1"]'));
+    expect(select.componentInstance.value()).toBe('required');
+
+    select.componentInstance.value.set('optional');
+    await render();
+
+    expect(formService.guests()[0].attendance).toBe('optional');
+    expect(formService.guests()[0].state).toBe('modified');
   });
 
   it('removes a guest from the row', async () => {

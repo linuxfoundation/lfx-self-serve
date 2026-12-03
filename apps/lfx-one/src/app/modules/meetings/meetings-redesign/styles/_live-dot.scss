@@ -20,14 +20,20 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+.meeting-live-dot::before,
+.meeting-live-dot::after {
+  animation: meeting-live-pulse 2s ease-out infinite;
+}
+
+.meeting-live-dot::after {
+  animation-delay: 1s;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .meeting-live-dot::before,
   .meeting-live-dot::after {
-    animation: meeting-live-pulse 2s ease-out infinite;
-  }
-
-  .meeting-live-dot::after {
-    animation-delay: 1s;
+    animation: none;
   }
 }
 

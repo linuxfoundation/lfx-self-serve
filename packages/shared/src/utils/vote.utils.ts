@@ -15,8 +15,12 @@ import {
 } from '../constants/poll.constants';
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import {
+  VOTE_MAJORITY_DEFAULT_QUORUM,
+  VOTE_MAJORITY_DEFAULT_THRESHOLD,
   VOTE_METHOD_OPTIONS,
   VOTE_PARTICIPATION_STATUS_FILTER_LABELS,
+  VOTE_QUORUM_OPTIONS,
+  VOTE_WINNING_THRESHOLD_OPTIONS,
   VOTE_VOTER_MAX_CHOICE_CHIPS,
   VOTE_VOTER_NOT_VOTED_LABELS,
   VOTE_VOTER_STATUS_FILTER_LABELS,
@@ -25,11 +29,12 @@ import {
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '../enums/poll.enum';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
 import { maxCodePointsValidator } from '../validators/max-code-points.validator';
 import { combineDateTime, formatTo12HourInTimezone, getUserTimezone, parseTime12Hour, toZonedDateCarrier, wallTimeExistsInTimezone } from './date-time.utils';
 import { normalizePollStatus, sortCommentResponsesByRecency } from './poll.utils';
 import { splitIntoParagraphs, truncateToUtf16Units } from './string.utils';
+import { resolveMajorityRuleValue } from './vote-majority.utils';
 import { isRankedPollType, rankedAnswerChoices, votePermalinkPath } from './vote-results.utils';
 import type { PaginatedResponse } from '../interfaces/api.interface';
 import type { CommitteeReference } from '../interfaces/committee.interface';
@@ -62,6 +67,8 @@ import type {
   VoteBasicsDefaults,
   VoteCastFormPrefill,
   VoteFormValue,
+  VoteMajorityRuleChoice,
+  VoteMajorityRuleOption,
   VoteParticipationStatusCounts,
   VoteParticipationVoter,
   VoteParticipationVoterRowView,
@@ -242,6 +249,39 @@ export function mapApiCommentPromptToFormValue(prompt: PollCommentPrompt): Comme
   };
 }
 
+/** One stored Majority rule as its select value: a preset maps to itself, any other number to Custom, and an absent rule to None. */
+function toMajorityRuleFormValue(stored: number | undefined, presets: VoteMajorityRuleOption[]): { choice: VoteMajorityRuleChoice; custom: number | null } {
+  if (stored === undefined || stored === null) return { choice: null, custom: null };
+  return presets.some((option) => option.value === stored) ? { choice: stored, custom: null } : { choice: 'custom', custom: stored };
+}
+
+/**
+ * Majority rule form values for a vote (#6303) — mirrors PCC's `manage-poll` hydration
+ * @description A Majority vote hydrates its stored rules, where an absent rule is None. Any other method gets the create defaults,
+ * so selecting Majority on a create or clone form starts from PCC's defaults (no quorum, 50% threshold).
+ */
+function toMajorityRuleFormValues(
+  vote: Vote,
+  pollType: PollType
+): Pick<VoteFormValue, 'quorum_percentage' | 'quorum_percentage_custom' | 'winning_threshold_percentage' | 'winning_threshold_percentage_custom'> {
+  if (pollType !== PollType.MAJORITY) {
+    return {
+      quorum_percentage: VOTE_MAJORITY_DEFAULT_QUORUM,
+      quorum_percentage_custom: null,
+      winning_threshold_percentage: VOTE_MAJORITY_DEFAULT_THRESHOLD,
+      winning_threshold_percentage_custom: null,
+    };
+  }
+  const quorum = toMajorityRuleFormValue(vote.quorum_percentage, VOTE_QUORUM_OPTIONS);
+  const threshold = toMajorityRuleFormValue(vote.winning_threshold_percentage, VOTE_WINNING_THRESHOLD_OPTIONS);
+  return {
+    quorum_percentage: quorum.choice,
+    quorum_percentage_custom: quorum.custom,
+    winning_threshold_percentage: threshold.choice,
+    winning_threshold_percentage_custom: threshold.custom,
+  };
+}
+
 /**
  * Maps a Vote API response to a VoteFormValue for populating the edit form
  * @param vote - Vote entity from the API
@@ -267,6 +307,7 @@ export function mapVoteToFormValue(vote: Vote): VoteFormValue {
     allow_abstain: vote.allow_abstain ?? false,
     // Legacy votes predate the setting and behave as "allowed" (#4723).
     allow_vote_change: vote.allow_vote_change ?? true,
+    ...toMajorityRuleFormValues(vote, pollType),
     questions: (vote.poll_questions?.filter((question) => !isDraftPlaceholderPollQuestion(question, pollType)) ?? []).map(mapApiQuestionToFormValue),
     commentPrompts: (vote.poll_comment_prompts ?? []).map(mapApiCommentPromptToFormValue),
   };
@@ -282,8 +323,8 @@ export function mapVoteToFormValue(vote: Vote): VoteFormValue {
  * known, accepted tradeoff (not yet surfaced to the organizer) rather than an oversight — unlike the
  * poll-type/pseudo-anonymity guard below, which refuses to clone a source it can't faithfully represent,
  * electorate widening degrades silently. Revisit if this needs its own warning (GH-3781 review 3).
- * The method is normalized to an available creation method (including legacy Majority to Plurality);
- * the caller must still reject ranked and pseudo-anonymous sources before mapping them.
+ * The method is normalized to an available creation method (Majority stays Majority with its quorum and winning
+ * threshold, #6303); the caller must still reject ranked and pseudo-anonymous sources before mapping them.
  * Two fields are deliberately mutated: the title gets a "Copy of " prefix (skipped if already present, and
  * clamped to VOTE_TITLE_MAX_LENGTH) so the organizer can tell the draft apart from the source vote, and a
  * deadline that has already elapsed resets to CLONE_VOTE_DEFAULT_DURATION_DAYS out in the organizer's own
@@ -410,9 +451,13 @@ export function getRecentCommentResponses(commentResults: PollCommentResult[], l
   }));
 }
 
-/** API question type for a form question — ranked votes always send `multiple_choice`, which ITX requires of every ranked question. */
+/**
+ * API question type for a form question — ranked votes always send `multiple_choice`, which ITX requires of every ranked question,
+ * and Majority votes always send `single_choice`, because voters pick one option per question (#6303).
+ */
 function resolveQuestionApiType(question: QuestionFormValue, pollType: PollType): CreatePollQuestion['type'] {
   if (isRankedPollType(pollType)) return 'multiple_choice';
+  if (pollType === PollType.MAJORITY) return 'single_choice';
   return question.response_type === 'single' ? 'single_choice' : 'multiple_choice';
 }
 
@@ -561,13 +606,31 @@ function resolveDraftEndTimeTimezone(formValue: VoteFormValue): string {
   return formValue.timezone || LEGACY_VOTE_TIMEZONE;
 }
 
+/**
+ * Majority rules for a request body (#6303)
+ * @description Sent only when `poll_type` is Majority, so switching away keeps the form values but drops them from the payload.
+ * A rule set to None is omitted, which ITX reads as not set. Open and Save as Draft both refuse an invalid custom number; should
+ * one reach this builder anyway, it is omitted rather than sent for ITX to reject.
+ * @param formValue - The vote form values (read with `getRawValue()`, so a locked `poll_type` is still present in edit mode)
+ * @returns The rule fields to spread into a create or update request
+ */
+export function resolveMajorityRules(formValue: VoteFormValue): Pick<CreateVoteRequest, 'quorum_percentage' | 'winning_threshold_percentage'> {
+  if (formValue.poll_type !== PollType.MAJORITY) return {};
+  const quorum = resolveMajorityRuleValue(formValue.quorum_percentage, formValue.quorum_percentage_custom);
+  const threshold = resolveMajorityRuleValue(formValue.winning_threshold_percentage, formValue.winning_threshold_percentage_custom);
+  return {
+    ...(quorum !== null ? { quorum_percentage: quorum } : {}),
+    ...(threshold !== null ? { winning_threshold_percentage: threshold } : {}),
+  };
+}
+
 /** Keeps a non-empty description byte-for-byte (indentation, blank lines) so display surfaces can preserve it; blank-only becomes ''. */
 function normalizeDescription(description: string | null | undefined): string {
   return description?.trim() ? description : '';
 }
 
 /**
- * Display text for a Majority rule (#6303), as the Majority quorum card on the vote detail page shows it
+ * Display text for a Majority rule (#6303), shared by the review step and the Majority quorum card on the vote detail page
  * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
  * @param kind - Which rule, for the not-set wording
  * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`
@@ -597,6 +660,7 @@ export function buildCreateVoteRequest(formValue: VoteFormValue, projectUid: str
     poll_type: formValue.poll_type,
     poll_questions: formValue.questions.map((question) => mapQuestionToApiFormat(question, formValue.poll_type)),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
@@ -615,13 +679,15 @@ export function buildDraftVoteRequest(formValue: VoteFormValue, projectUid: stri
     poll_type: formValue.poll_type,
     poll_questions: resolveDraftQuestions(formValue),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
 /**
  * Builds an UpdateVoteRequest from form values
  * @description Never sends `poll_type`: ITX keeps the stored method when it is absent, while an explicit
- * value would replace a draft's method — omitting it is what locks the method once the vote exists.
+ * value would replace a draft's method — omitting it is what locks the method once the vote exists. Majority rules are always
+ * resent (see {@link resolveMajorityRules}), because ITX replaces the whole poll on update and an omitted rule clears it (#6303).
  * @param formValue - The vote form values
  * @param projectUid - The project UID from context
  * @returns UpdateVoteRequest for the PUT API endpoint
@@ -639,10 +705,11 @@ export function buildUpdateVoteRequest(formValue: VoteFormValue, projectUid: str
     allow_vote_change: formValue.allow_vote_change,
     poll_questions: formValue.questions.map((question) => mapQuestionToApiFormat(question, formValue.poll_type)),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
-/** Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft. Like buildUpdateVoteRequest, never sends `poll_type`. */
+/** Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft. Like buildUpdateVoteRequest, never sends `poll_type` and always resends Majority rules. */
 export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid: string): UpdateVoteRequest {
   return {
     name: formValue.title.trim(),
@@ -656,6 +723,7 @@ export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid
     allow_vote_change: formValue.allow_vote_change,
     poll_questions: resolveDraftQuestions(formValue),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
+    ...resolveMajorityRules(formValue),
   };
 }
 
@@ -724,13 +792,13 @@ export function resolveCursorWalkOutcome<T>(response: PaginatedResponse<T>, fetc
 }
 
 /**
- * Canonical vote list ordering: active votes first, newest-created first within each tier
- * @description Shared by every vote list read (project/committee lists via the BFF's `getVotes`, and
- * Me-lens via `getMyVotes`) so all surfaces agree on one ordering (GH-1558). Tier 1: `status === ACTIVE`
- * before everything else (ended, disabled/draft) — normalized through `normalizePollStatus` first, since
- * `Vote.status` is not runtime-guaranteed to be canonically cased (poll.utils.ts). Tier 2: `creation_time`
- * descending — a missing or unparseable timestamp sorts as epoch 0, i.e. last within its tier. Remaining
- * ties break on `uid` ascending so offset pagination stays deterministic.
+ * Fallback vote fetch ordering: active votes first, newest-created first within each tier
+ * @description Used by the BFF's `getVotes` when `sort` is omitted and by personal-feed fetching
+ * (GH-1558). User-selected display ordering uses `compareVotesBySort` instead, including local
+ * personal/group tables. Tier 1: `status === ACTIVE` before everything else (ended, disabled/draft),
+ * normalized through `normalizePollStatus` because casing is not runtime-guaranteed. Tier 2:
+ * `creation_time` descending — a missing or unparseable timestamp sorts as epoch 0, i.e. last within
+ * its tier. Remaining ties break on `uid` ascending so offset pagination stays deterministic.
  * @param a - First vote
  * @param b - Second vote
  * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
@@ -757,6 +825,82 @@ export function compareVotesByRecency(a: Vote, b: Vote): number {
   // (committee-activity's compareEventsDesc precedent).
   if (a.uid === b.uid) return 0;
   return a.uid < b.uid ? -1 : 1;
+}
+
+/**
+ * Whether a value is a recognized votes list sort key (#6568)
+ * @param value - Any value, typically a raw `sort` query param
+ * @returns True when the value is one of the {@link VoteSort} values
+ */
+export function isVoteSort(value: unknown): value is VoteSort {
+  return typeof value === 'string' && (Object.values(VoteSort) as string[]).includes(value);
+}
+
+/**
+ * User-selected votes list ordering (#6568) — the single comparator behind the BFF's paged `getVotes` and the
+ * votes table's client-side lists, so both always agree.
+ * @description Closing sorts read `end_time`, the deadline the Due column shows, never `early_end_time`.
+ * `CLOSING_SOONEST`: active votes with a deadline, soonest first (an overdue but still-active vote leads), then ended
+ * votes, latest scheduled deadline first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
+ * both, drafts, unrecognized statuses and votes with no parseable `end_time` come last, newest created first, so a
+ * vote is never placed by a deadline it doesn't show. `CREATED_NEWEST`/`CREATED_OLDEST` order by `creation_time`.
+ * A missing or unparseable `creation_time` always sorts last. There is no `now` dependency, so the order is stable
+ * across offset pages; remaining ties break on `uid` by codepoint, as in {@link compareVotesByRecency}.
+ * @param a - First vote
+ * @param b - Second vote
+ * @param sort - Selected sort
+ * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
+ */
+export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort): number {
+  const result = compareVotesBySortKey(a, b, sort);
+  if (result !== 0) return result;
+  // Codepoint, not localeCompare: see compareVotesByRecency.
+  if (a.uid === b.uid) return 0;
+  return a.uid < b.uid ? -1 : 1;
+}
+
+/** {@link compareVotesBySort} without its uid tiebreak. */
+function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort): number {
+  if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
+  if (sort === VoteSort.CREATED_OLDEST) return compareVotesByCreationTime(a, b, false);
+
+  const bucketA = voteClosingSortBucket(a, sort);
+  const bucketB = voteClosingSortBucket(b, sort);
+  if (bucketA !== bucketB) return bucketA - bucketB;
+  // Bucket 2 (drafts, unrecognized statuses, no deadline) has no end_time to compare.
+  if (bucketA === 2) return compareVotesByCreationTime(a, b, true);
+
+  // Both deadlines parse: the bucket check above excludes a missing or invalid end_time.
+  const endA = parseVoteSortTime(a.end_time) as number;
+  const endB = parseVoteSortTime(b.end_time) as number;
+  // Only Closing soonest's active bucket ascends; ended votes and every Closing latest bucket descend.
+  return sort === VoteSort.CLOSING_SOONEST && bucketA === 0 ? endA - endB : endB - endA;
+}
+
+/** Closing-sort bucket: 0 for active (or, under Closing latest, active and ended) votes with a deadline, 1 for ended ones under Closing soonest, 2 for everything else. */
+function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
+  if (parseVoteSortTime(vote.end_time) === null) return 2;
+  const status = normalizePollStatus(vote.status);
+  if (status === PollStatus.ACTIVE) return 0;
+  if (status === PollStatus.ENDED) return sort === VoteSort.CLOSING_SOONEST ? 1 : 0;
+  return 2;
+}
+
+/** `creation_time` order with a missing or unparseable value last in either direction. */
+function compareVotesByCreationTime(a: Vote, b: Vote, newestFirst: boolean): number {
+  const createdA = parseVoteSortTime(a.creation_time);
+  const createdB = parseVoteSortTime(b.creation_time);
+  if (createdA === createdB) return 0;
+  if (createdA === null) return 1;
+  if (createdB === null) return -1;
+  return newestFirst ? createdB - createdA : createdA - createdB;
+}
+
+/** Epoch ms of an RFC3339 timestamp, or null when it is missing or unparseable. */
+function parseVoteSortTime(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
 }
 
 /**

@@ -193,7 +193,12 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
 
   const element = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
-  async function render(pollType: PollType, disabled = false): Promise<void> {
+  async function render(
+    pollType: PollType,
+    disabled = false,
+    rules: Record<string, unknown> = {},
+    responseType: 'single' | 'multiple' = 'single'
+  ): Promise<void> {
     const pollTypeControl = new FormControl(pollType);
     if (disabled) {
       pollTypeControl.disable();
@@ -205,10 +210,14 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
       poll_type: pollTypeControl,
       allow_abstain: new FormControl(false),
       allow_vote_change: new FormControl(true),
+      quorum_percentage: new FormControl('quorum_percentage' in rules ? rules['quorum_percentage'] : null),
+      quorum_percentage_custom: new FormControl(rules['quorum_percentage_custom'] ?? null),
+      winning_threshold_percentage: new FormControl('winning_threshold_percentage' in rules ? rules['winning_threshold_percentage'] : 50),
+      winning_threshold_percentage_custom: new FormControl(rules['winning_threshold_percentage_custom'] ?? null),
       questions: new FormArray([
         new FormGroup({
           question: new FormControl('Who should chair the board?'),
-          response_type: new FormControl('single'),
+          response_type: new FormControl(responseType),
           options: new FormArray([new FormControl('Alice'), new FormControl('Bob')]),
         }),
       ]),
@@ -229,7 +238,7 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
   it.each([
     [PollType.GENERIC, 'Plurality', 'Single selection (radio buttons)'],
     [PollType.CONDORCET_IRV, 'Condorcet IRV', 'Ranked'],
-    [PollType.MAJORITY, 'Majority vote', 'Single selection (radio buttons)'],
+    [PollType.MAJORITY, 'Majority', 'Single selection (radio buttons)'],
     [PollType.INSTANT_RUNOFF_VOTE, 'Instant Runoff', 'Ranked'],
     [PollType.MEEK_STV, 'Meek STV', 'Ranked'],
   ])('shows %s as "%s" with response type "%s"', async (pollType, methodLabel, responseLabel) => {
@@ -243,5 +252,50 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
     await render(PollType.CONDORCET_IRV, true);
 
     expect(element('vote-review-method')?.textContent?.trim()).toBe('Condorcet IRV');
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it('shows preset rules under the method', async () => {
+      await render(PollType.MAJORITY, false, { quorum_percentage: 50, winning_threshold_percentage: 75 });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('50%');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('75%');
+    });
+
+    it('shows None as "No quorum" and "None (plurality)", and resolves Custom', async () => {
+      await render(PollType.MAJORITY, true, { quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: null });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('60%');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('None (plurality)');
+
+      await render(PollType.MAJORITY, false, { quorum_percentage: null, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 });
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('No quorum');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('66%');
+    });
+
+    it('distinguishes invalid Custom rules from None when editing', async () => {
+      await render(PollType.MAJORITY, true, {
+        quorum_percentage: 'custom',
+        quorum_percentage_custom: null,
+        winning_threshold_percentage: 'custom',
+        winning_threshold_percentage_custom: 150,
+      });
+
+      expect(element('vote-review-quorum')?.textContent?.trim()).toBe('Invalid custom value');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('Invalid custom value');
+    });
+
+    it('labels a multiple-selection question as single selection, as it is sent', async () => {
+      await render(PollType.MAJORITY, false, {}, 'multiple');
+
+      expect(element('vote-review-question-1')?.textContent).toContain('Single selection (radio buttons)');
+    });
+
+    it('hides the rules for other methods', async () => {
+      await render(PollType.GENERIC, false, { quorum_percentage: 50 });
+
+      expect(element('vote-review-quorum')).toBeNull();
+      expect(element('vote-review-threshold')).toBeNull();
+    });
   });
 });

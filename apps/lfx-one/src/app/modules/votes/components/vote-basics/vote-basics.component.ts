@@ -24,6 +24,8 @@ import {
   VOTE_LABEL,
   VOTE_METHOD_LABELS,
   VOTE_METHOD_OPTIONS,
+  VOTE_QUORUM_OPTIONS,
+  VOTE_WINNING_THRESHOLD_OPTIONS,
 } from '@lfx-one/shared/constants';
 import { buildTimezoneOptions, getTimezoneUtcOffsetString, parseTime12Hour, startOfTodayInTimezone } from '@lfx-one/shared/utils';
 
@@ -69,9 +71,15 @@ export class VoteBasicsComponent {
   public readonly allowAbstainOptions = [...VOTE_ALLOW_ABSTAIN_OPTIONS];
   public readonly allowVoteChangeOptions = [...VOTE_ALLOW_VOTE_CHANGE_OPTIONS];
   public readonly methodOptions = VOTE_METHOD_OPTIONS;
+  public readonly quorumOptions = VOTE_QUORUM_OPTIONS;
+  public readonly thresholdOptions = VOTE_WINNING_THRESHOLD_OPTIONS;
   /** Includes an existing vote's method for display without offering it for new votes. */
   public readonly methodDisplayOptions: Signal<VoteMethodOption[]> = this.initMethodDisplayOptions();
   public readonly selectedMethodDescription: Signal<string> = this.initSelectedMethodDescription();
+  /** Majority votes (#6303) show the Quorum and Winning Threshold rules under the method. */
+  public readonly isMajority: Signal<boolean> = computed(() => this.formValue()()['poll_type'] === PollType.MAJORITY);
+  public readonly isQuorumCustom: Signal<boolean> = computed(() => this.formValue()()['quorum_percentage'] === 'custom');
+  public readonly isThresholdCustom: Signal<boolean> = computed(() => this.formValue()()['winning_threshold_percentage'] === 'custom');
   /** Set when Condorcet IRV's known eligible count is below the minimum — Next and Open Vote are blocked meanwhile. */
   public readonly minVotersWarning: Signal<string | null> = this.initMinVotersWarning();
   // Cosmetic floor only — the group-level voteDeadlineValidator does the real zone-aware future check.

@@ -282,17 +282,25 @@ export const MENTORSHIP_MENTEE_APPLICATION_PROGRESS_LABELS: Record<MentorshipMen
 /**
  * Upstream application statuses that land in Past Applications, and the outcome each
  * one shows. `pending`, `accepted` and `graduated` are absent because they render as cards.
+ * A mentorship ended without graduating is shown by its real status, so the mentee can tell
+ * whether they may apply again.
  */
 export const MENTORSHIP_MENTEE_PAST_OUTCOME_BY_STATUS: Partial<Record<MentorshipUpstreamApplicationStatus, MentorshipMenteePastOutcome>> = {
   declined: 'not-selected',
   withdrawn: 'withdrawn',
   hold: 'on-hold',
+  dropped_out: 'dropped-out',
+  removed: 'removed',
+  admin_withdrawn: 'admin-withdrawn',
 };
 
 export const MENTORSHIP_MENTEE_PAST_OUTCOME_LABELS: Record<MentorshipMenteePastOutcome, string> = {
   'not-selected': 'Not selected',
   withdrawn: 'Withdrawn',
   'on-hold': 'On Hold',
+  'dropped-out': 'Dropped out',
+  removed: 'Removed',
+  'admin-withdrawn': 'Withdrawn by admin',
 };
 
 /** Runtime Tailwind class map for the past-outcome badge. Spread into the Tailwind safelist. */
@@ -300,6 +308,9 @@ export const MENTORSHIP_MENTEE_PAST_OUTCOME_CLASSES: Record<MentorshipMenteePast
   'not-selected': 'bg-red-100 text-red-600',
   withdrawn: 'bg-gray-100 text-gray-600',
   'on-hold': 'bg-blue-100 text-blue-700',
+  'dropped-out': 'bg-red-100 text-red-600',
+  removed: 'bg-red-100 text-red-600',
+  'admin-withdrawn': 'bg-gray-100 text-gray-600',
 };
 
 export const MENTORSHIP_MENTEE_WITHDRAW_LABEL = 'Withdraw';
@@ -659,6 +670,22 @@ export const MENTORSHIP_MENTEE_APPLY_UPSTREAM_ERROR_STATES: readonly MentorshipM
     },
   },
   {
+    match: 'dropped out of an earlier mentorship',
+    state: {
+      icon: 'fa-light fa-ban',
+      title: 'You dropped out of an earlier mentorship',
+      subtitle: 'Mentees who dropped out of a mentorship cannot apply to another one. Contact the Program Admin of that program if this is a mistake.',
+    },
+  },
+  {
+    match: 'removed from an earlier mentorship',
+    state: {
+      icon: 'fa-light fa-ban',
+      title: 'You were removed from an earlier mentorship',
+      subtitle: 'Mentees who were removed from a mentorship cannot apply to another one. Contact the Program Admin of that program if this is a mistake.',
+    },
+  },
+  {
     match: 'application window has not opened yet',
     state: {
       icon: 'fa-light fa-calendar-clock',
@@ -742,6 +769,9 @@ export const MENTORSHIP_MENTEE_APPLICATION_HISTORY_STATUS_LABELS = {
   declined: 'Not Selected',
   withdrawn: 'Withdrawn',
   graduated: 'Graduated',
+  dropped_out: 'Dropped out',
+  removed: 'Removed',
+  admin_withdrawn: 'Withdrawn by admin',
   hold: 'On Hold',
 } as const satisfies Record<MentorshipMenteeApplicationHistoryStatus, string>;
 
@@ -756,6 +786,9 @@ export const MENTORSHIP_MENTEE_APPLICATION_HISTORY_STATUS_BADGE_CLASSES = {
   declined: 'bg-gray-100 text-gray-600',
   withdrawn: 'bg-gray-100 text-gray-600',
   graduated: 'bg-emerald-50 text-emerald-700',
+  dropped_out: 'bg-red-50 text-red-700',
+  removed: 'bg-red-50 text-red-700',
+  admin_withdrawn: 'bg-gray-100 text-gray-600',
   hold: 'bg-blue-50 text-blue-700',
 } as const satisfies Record<MentorshipMenteeApplicationHistoryStatus, string>;
 

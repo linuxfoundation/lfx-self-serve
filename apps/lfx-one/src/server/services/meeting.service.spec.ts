@@ -2257,6 +2257,30 @@ describe('MeetingService registrant write payloads', () => {
     }
   });
 
+  it('forwards attendance under its own name on create and update', async () => {
+    // No body back, so the returned registrant is the fallback built from the payload.
+    proxyRequest.mockResolvedValue(null);
+    const created = await service.addMeetingRegistrant(req, {
+      meeting_id: 'meeting-1',
+      email: 'a@example.com',
+      first_name: 'A',
+      last_name: 'B',
+      attendance: 'optional',
+    });
+    expect(bodyOf()).toHaveProperty('attendance', 'optional');
+    expect(created.attendance).toBe('optional');
+
+    proxyRequest.mockClear();
+    await service.updateMeetingRegistrant(req, 'meeting-1', 'reg-1', {
+      meeting_id: 'meeting-1',
+      email: 'a@example.com',
+      first_name: 'A',
+      last_name: 'B',
+      attendance: 'required',
+    });
+    expect(bodyOf()).toHaveProperty('attendance', 'required');
+  });
+
   // Self-registration is the path a registrant drives from the public meeting page, so the same
   // unusable body used to surface to them as a `{}` "created" record. Its success line has to say
   // which branch produced the result — without `has_upstream_body` and an explicit `null` uid, the
@@ -2496,6 +2520,28 @@ describe('MeetingService.cancelOccurrence', () => {
     await service.cancelOccurrence(req, 'mtg-1', '1893456000');
 
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg-1/occurrences/1893456000', 'DELETE', undefined, undefined);
+  });
+});
+
+describe('MeetingService.deleteMeeting', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockResolvedValue({ resources: [] });
+    service = new MeetingService();
+  });
+
+  it('sends the note as the DELETE body', async () => {
+    await service.deleteMeeting(req, 'mtg 1', 'Series ended');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg%201', 'DELETE', undefined, { note: 'Series ended' });
+  });
+
+  it('sends no body without a note', async () => {
+    await service.deleteMeeting(req, 'mtg-1');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/itx/meetings/mtg-1', 'DELETE', undefined, undefined);
   });
 });
 

@@ -5,10 +5,13 @@ import { CONTRIBUTIONS_MAX_FILTER_VALUES, MAX_SNOWFLAKE_PAGINATION_PAGE } from '
 import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getContributions, getOrgScope, getOrgLensViewMode, logger } = vi.hoisted(() => ({
+const { getContributions, getOrgScope, getFamilyContributions, getFamilyOrgScope, getOrgLensViewMode, resolveOrgLensRollUp, logger } = vi.hoisted(() => ({
   getOrgLensViewMode: vi.fn(() => 'full'),
   getContributions: vi.fn(),
   getOrgScope: vi.fn(),
+  getFamilyContributions: vi.fn(),
+  getFamilyOrgScope: vi.fn(),
+  resolveOrgLensRollUp: vi.fn(),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -24,8 +27,17 @@ vi.mock('../services/org-contributions.service', () => ({
   OrgContributionsService: class {
     public getContributions = getContributions;
     public getOrgScope = getOrgScope;
+    public getFamilyContributions = getFamilyContributions;
+    public getFamilyOrgScope = getFamilyOrgScope;
+    public familyScope = (rollUp: { rollUpKey: string; members: { accountId: string }[] }, company?: string) => ({
+      rollUpKey: rollUp.rollUpKey,
+      members: company ? rollUp.members.filter((member) => member.accountId === company) : rollUp.members,
+      organizations: rollUp.members,
+      coverage: { complete: true, excludedCount: 0 },
+    });
   },
 }));
+vi.mock('../helpers/org-lens-roll-up.helper', () => ({ resolveOrgLensRollUp }));
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../helpers/org-lens-read-access.helper', () => ({ getOrgLensViewMode }));
 
@@ -367,5 +379,100 @@ describe('OrgLensContributionsController organization scope (lfx-self-serve-ops#
 
     expect(getOrgScope).not.toHaveBeenCalled();
     expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+  });
+});
+
+describe('OrgLensContributionsController — a family roll-up key (lfx-self-serve#6367)', () => {
+  const controller = new OrgLensContributionsController();
+  const ROLL_UP_KEY = 'family-001410000000000TOP';
+  const SIBLING = '001410000000000SIB';
+  const OUTSIDER = '001410000000000OUT';
+  const members = [
+    { uid: ORG_UID, accountId: ORG_UID, name: 'Acme', logoUrl: null },
+    { uid: SIBLING, accountId: SIBLING, name: 'Acme Labs', logoUrl: null },
+  ];
+  const rollUpReq = (query: Record<string, unknown>): Request => ({ params: { orgUid: ROLL_UP_KEY }, query, path: '/test' }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveOrgLensRollUp.mockResolvedValue({ rollUpKey: ROLL_UP_KEY, rootUid: '001410000000000TOP', members, complete: true, excludedCount: 0 });
+    getFamilyContributions.mockResolvedValue({ repositories: [], totalRecords: 0 });
+    getFamilyOrgScope.mockResolvedValue({ accountId: ROLL_UP_KEY, hasInsightsOrg: true });
+  });
+
+  it('serves contributions and the organization scope through the roll-up gate, never the single-organization reads', async () => {
+    const next = vi.fn();
+    const res = buildRes();
+
+    await controller.getContributions(rollUpReq({ range: '90d', metric: 'code', orgScope: 'insights' }), res, next);
+    await controller.getOrgScope(rollUpReq({}), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(resolveOrgLensRollUp.mock.calls.map(([, key]) => key)).toEqual([ROLL_UP_KEY, ROLL_UP_KEY]);
+    expect(getFamilyContributions.mock.calls[0][1].members).toEqual(members);
+    expect(getFamilyContributions.mock.calls[0][2]).toMatchObject({ dateRange: '90d', metric: 'code', orgScope: 'insights' });
+    expect(getFamilyOrgScope.mock.calls[0][1].members).toEqual(members);
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect([getContributions, getOrgScope].every((fn) => fn.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('narrows both reads to the company the Company filter names, and refuses one outside the roll-up', async () => {
+    const next = vi.fn();
+
+    await controller.getContributions(rollUpReq({ company: SIBLING }), buildRes(), next);
+    await controller.getOrgScope(rollUpReq({ company: SIBLING }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+    expect(getFamilyContributions.mock.calls[0][1].members.map((member: { accountId: string }) => member.accountId)).toEqual([SIBLING]);
+    expect(getFamilyOrgScope.mock.calls[0][1].members.map((member: { accountId: string }) => member.accountId)).toEqual([SIBLING]);
+
+    await controller.getContributions(rollUpReq({ company: OUTSIDER }), buildRes(), next);
+    await controller.getOrgScope(rollUpReq({ company: OUTSIDER }), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next.mock.calls.every(([error]) => error instanceof ServiceValidationError)).toBe(true);
+    expect(getFamilyContributions).toHaveBeenCalledTimes(1);
+    expect(getFamilyOrgScope).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['repeated', { company: [ORG_UID, SIBLING] }],
+    ['empty', { company: '' }],
+  ])('refuses a %s company instead of widening to the whole family', async (_name, query) => {
+    const next = vi.fn();
+
+    await controller.getContributions(rollUpReq(query), buildRes(), next);
+    await controller.getOrgScope(rollUpReq(query), buildRes(), next);
+
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next.mock.calls.every(([error]) => error instanceof ServiceValidationError)).toBe(true);
+    expect([getFamilyContributions, getFamilyOrgScope].every((fn) => fn.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('sorts either table by company in a roll-up, and refuses that sort on one organization', async () => {
+    const next = vi.fn();
+
+    await controller.getContributions(rollUpReq({ sort: 'company', commitSort: 'company' }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+    expect(getFamilyContributions.mock.calls[0][2]).toMatchObject({ sort: 'company', commitSort: 'company' });
+
+    await controller.getContributions(buildReq({ sort: 'company' }), buildRes(), next);
+    await controller.getContributions(buildReq({ commitSort: 'company' }), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next.mock.calls.every(([error]) => error instanceof ServiceValidationError)).toBe(true);
+    expect(next.mock.calls.map(([error]) => (error as Error).message)).toEqual([expect.stringContaining('sort'), expect.stringContaining('commitSort')]);
+    expect(getContributions).not.toHaveBeenCalled();
+  });
+
+  it('stops before the service when the roll-up gate refuses the caller, and passes a failed read on as an error', async () => {
+    resolveOrgLensRollUp.mockRejectedValueOnce(new Error('forbidden'));
+    const next = vi.fn();
+
+    await controller.getContributions(rollUpReq({}), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(getFamilyContributions).not.toHaveBeenCalled();
+
+    getFamilyContributions.mockRejectedValueOnce(new Error('Warehouse timeout'));
+    await controller.getContributions(rollUpReq({}), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(2);
+    expect((next.mock.calls[1][0] as Error).message).toBe('Warehouse timeout');
   });
 });

@@ -4,7 +4,8 @@
 /**
  * Admin Mentors tab — manage a program's mentors (linuxfoundation/lfx-mentorship#238).
  *
- * Approve or Decline a mentor request, Revoke an invite, Remove an approved mentor. The reads are stubbed as in
+ * Approve or Decline a mentor request, Revoke an invite, Remove an approved mentor, and Invite again a declined one
+ * (linuxfoundation/lfx-mentorship#483). The reads are stubbed as in
  * `mentorship-admin-program-tabs.spec.ts`; the status write is stubbed here via `page.route`, recording each request
  * so a spec asserts the body the browser sent as well as what it rendered. All data is synthetic.
  * Delete is not offered: upstream's DELETE only withdraws an approved mentor, which Remove already does.
@@ -24,7 +25,9 @@ import { MENTOR_PAGE_LOAD_TIMEOUT, openMentorPage } from './helpers/mentor-profi
 import {
   MENTOR_ACTIVE_ID,
   MENTOR_DECLINED_ID,
+  MENTOR_DECLINED_LFID,
   MENTOR_INVITED_ID,
+  MENTOR_NO_LFID_ID,
   MENTOR_PENDING_ID,
   MENTOR_REQUESTED_ID,
   MentorStubState,
@@ -83,7 +86,8 @@ test.describe('Admin Mentors tab — manage mentors', () => {
     await expect(rowAction(page, 'accept', MENTOR_PENDING_ID)).toBeVisible();
     await expect(rowAction(page, 'revoke', MENTOR_INVITED_ID)).toHaveAccessibleName('Revoke invite Test Mentor Invited');
     await expect(rowAction(page, 'remove', MENTOR_ACTIVE_ID)).toBeVisible();
-    await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_DECLINED_ID}`).getByRole('button')).toHaveCount(0);
+    await expect(rowAction(page, 'reinvite', MENTOR_DECLINED_ID)).toHaveAccessibleName('Invite again Test Mentor Declined');
+    await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_NO_LFID_ID}`).getByRole('button')).toHaveCount(0);
     await expect(page.locator('[data-testid^="mentorship-admin-mentors-delete-"]')).toHaveCount(0);
   });
 
@@ -138,6 +142,19 @@ test.describe('Admin Mentors tab — manage mentors', () => {
     await expect(page.getByText('Mentor removed.')).toBeVisible();
     expect(state.writes.map((write) => [write.id, write.body])).toEqual([[MENTOR_ACTIVE_ID, { status: 'withdrawn' }]]);
     await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_ACTIVE_ID}`)).toContainText('Withdrawn');
+  });
+
+  test('invites a declined mentor again through the invite endpoint, by LFID', async ({ page }) => {
+    await open(page, state);
+
+    await rowAction(page, 'reinvite', MENTOR_DECLINED_ID).click();
+    expect(state.writes).toHaveLength(0);
+    await confirm(page, 'Invite again');
+
+    await expect(page.getByText('Invitation sent.')).toBeVisible();
+    expect(state.writes).toEqual([{ id: '', method: 'POST', body: { lfid: MENTOR_DECLINED_LFID } }]);
+    await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_DECLINED_ID}`)).toContainText('Invited');
+    await expect(rowAction(page, 'revoke', MENTOR_DECLINED_ID)).toBeVisible();
   });
 
   test('shows the changed message and reloads when the mentor changed (409)', async ({ page }) => {

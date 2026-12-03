@@ -179,6 +179,30 @@ describe('ComposerGuestsInputComponent', () => {
     expect(chipLabels()).toEqual(['one@acme.example', 'two@acme.example']);
   });
 
+  it('splits addresses whose separators arrive without a keydown, keeping the fragment after the last one', async () => {
+    await mount();
+    await type('one@acme.example, two@acme.example; thr');
+
+    expect(chipLabels()).toEqual(['one@acme.example', 'two@acme.example']);
+    expect(text().value).toBe('thr');
+
+    await type('thr, ');
+    expect(chipLabels()).toEqual(['one@acme.example', 'two@acme.example']);
+    expect(text().value).toBe('thr, ');
+  });
+
+  it('offers Use only for one valid address', async () => {
+    await mount();
+    await type('new@acme.');
+    expect(el('composer-guests-input-use')).toBeNull();
+
+    await type('new@acme.example two@acme.example');
+    expect(el('composer-guests-input-use')).toBeNull();
+
+    await type('Sam Guest <sam@acme.example>');
+    expect(el('composer-guests-input-use')?.textContent).toContain('Use “Sam Guest <sam@acme.example>”');
+  });
+
   it('lets a comma through when the text holds no address', async () => {
     await mount();
     await type('Ada');

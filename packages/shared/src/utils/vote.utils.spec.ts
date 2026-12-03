@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteVoterStatus } from '../enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteSort, VoteVoterStatus } from '../enums';
 import type {
   IndexedPollAnswer,
   MyVoteBallot,
@@ -55,6 +55,7 @@ import {
   canVoterFetchVoteResults,
   buildVoteSummarySendNotice,
   compareVotesByRecency,
+  compareVotesBySort,
   computeParticipationSegments,
   computeVoteParticipationStats,
   computeVoteRowParticipation,
@@ -69,6 +70,7 @@ import {
   isVoteBallotReviewable,
   isVoteChangeAllowed,
   isVoteClosingSoon,
+  isVoteSort,
   mapFiltersToEligibility,
   mapMyBallotToCastForm,
   mapVoteToCloneFormValue,
@@ -103,6 +105,10 @@ function formValue(overrides: Partial<VoteFormValue> = {}): VoteFormValue {
     timezone: 'UTC',
     allow_abstain: false,
     allow_vote_change: true,
+    quorum_percentage: null,
+    quorum_percentage_custom: null,
+    winning_threshold_percentage: 50,
+    winning_threshold_percentage_custom: null,
     questions: [{ question: 'Who should join?', response_type: 'single', options: ['Alice', 'Bob'] }],
     commentPrompts: [],
     ...overrides,
@@ -486,6 +492,7 @@ describe('parseVoteMethodParam (#2921)', () => {
     ['generic', PollType.GENERIC],
     ['condorcet_irv', PollType.CONDORCET_IRV],
     ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
+    ['majority', PollType.MAJORITY],
     ['meek_stv', PollType.GENERIC],
     ['bogus', PollType.GENERIC],
     [null, PollType.GENERIC],
@@ -509,6 +516,37 @@ describe('mapVoteToFormValue', () => {
 
   it('round-trips allow_abstain: true into the form value', () => {
     expect(mapVoteToFormValue(vote({ allow_abstain: true })).allow_abstain).toBe(true);
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it.each([
+      [
+        'presets',
+        { quorum_percentage: 50, winning_threshold_percentage: 75 },
+        { quorum_percentage: 50, quorum_percentage_custom: null, winning_threshold_percentage: 75, winning_threshold_percentage_custom: null },
+      ],
+      [
+        'custom values',
+        { quorum_percentage: 60, winning_threshold_percentage: 66 },
+        { quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 },
+      ],
+      [
+        'absent rules as None',
+        {},
+        { quorum_percentage: null, quorum_percentage_custom: null, winning_threshold_percentage: null, winning_threshold_percentage_custom: null },
+      ],
+    ] as const)('hydrates %s on a Majority vote', (_label, rules, expected) => {
+      expect(mapVoteToFormValue(vote({ poll_type: PollType.MAJORITY, ...rules }))).toMatchObject(expected);
+    });
+
+    it('gives a non-Majority vote the create defaults (no quorum, 50% threshold)', () => {
+      expect(mapVoteToFormValue(vote({ poll_type: PollType.GENERIC, quorum_percentage: 60 }))).toMatchObject({
+        quorum_percentage: null,
+        quorum_percentage_custom: null,
+        winning_threshold_percentage: 50,
+        winning_threshold_percentage_custom: null,
+      });
+    });
   });
 
   it('hydrates poll_type, defaulting to plurality when the vote has none (#2921)', () => {
@@ -622,16 +660,23 @@ describe('mapVoteToCloneFormValue', () => {
     expect(form.title).toBe('Copy of Board election');
   });
 
-  it.each(['2025-06-01T00:00:00Z', '2025-04-01T00:00:00Z'])(
-    'maps a majority clone to plurality for deadline %s without changing the source method',
-    (endTime) => {
-      const source = vote({ poll_type: PollType.MAJORITY, end_time: endTime });
+  it.each(['2025-06-01T00:00:00Z', '2025-04-01T00:00:00Z'])('keeps a majority clone as Majority with its rules for deadline %s (#6303)', (endTime) => {
+    const source = vote({ poll_type: PollType.MAJORITY, end_time: endTime, quorum_percentage: 60, winning_threshold_percentage: 75 });
+    const form = mapVoteToCloneFormValue(source, NOW);
 
-      expect(mapVoteToCloneFormValue(source, NOW).poll_type).toBe(PollType.GENERIC);
-      expect(mapVoteToFormValue(source).poll_type).toBe(PollType.MAJORITY);
-      expect(source.poll_type).toBe(PollType.MAJORITY);
-    }
-  );
+    expect(form.poll_type).toBe(PollType.MAJORITY);
+    expect(form).toMatchObject({
+      quorum_percentage: 'custom',
+      quorum_percentage_custom: 60,
+      winning_threshold_percentage: 75,
+      winning_threshold_percentage_custom: null,
+    });
+    expect(buildCreateVoteRequest(form, 'project-uid')).toMatchObject({
+      poll_type: PollType.MAJORITY,
+      quorum_percentage: 60,
+      winning_threshold_percentage: 75,
+    });
+  });
 
   it('carries the source vote allow_vote_change: false into the clone', () => {
     expect(mapVoteToCloneFormValue(vote({ allow_vote_change: false }), NOW).allow_vote_change).toBe(false);
@@ -2385,6 +2430,120 @@ describe('compareVotesByRecency', () => {
   });
 });
 
+describe('isVoteSort', () => {
+  it.each(Object.values(VoteSort))('accepts %s', (value) => {
+    expect(isVoteSort(value)).toBe(true);
+  });
+
+  it.each([undefined, null, '', 'bogus', 'CLOSING_SOONEST', ['closing_soonest'], 1])('rejects %j', (value) => {
+    expect(isVoteSort(value)).toBe(false);
+  });
+});
+
+describe('compareVotesBySort', () => {
+  /** Minimal Vote fixture — the comparator reads uid, status, end_time and creation_time. */
+  function sortVote(uid: string, overrides: Partial<Vote> = {}): Vote {
+    return {
+      uid,
+      name: 'Board election',
+      end_time: '2025-06-01T00:00:00Z',
+      status: PollStatus.ACTIVE,
+      project_uid: 'project-uid',
+      creation_time: '2025-05-01T00:00:00Z',
+      ...overrides,
+    };
+  }
+
+  const order = (votes: Vote[], sort: VoteSort): string[] => [...votes].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => vote.uid);
+
+  // Deliberately shuffled; every closing-sort bucket appears.
+  const mixed = [
+    sortVote('ended-old', { status: PollStatus.ENDED, end_time: '2025-03-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' }),
+    sortVote('draft-new', { status: PollStatus.DISABLED, end_time: '2025-01-01T00:00:00Z', creation_time: '2025-05-20T00:00:00Z' }),
+    sortVote('active-late', { end_time: '2025-07-01T00:00:00Z', creation_time: '2025-04-01T00:00:00Z' }),
+    sortVote('ended-recent', { status: PollStatus.ENDED, end_time: '2025-05-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' }),
+    sortVote('active-overdue', { status: 'ACTIVE' as PollStatus, end_time: '2025-04-15T00:00:00Z', creation_time: '2025-03-15T00:00:00Z' }),
+    sortVote('active-undated', { end_time: '', creation_time: '2025-05-10T00:00:00Z' }),
+    sortVote('active-soon', { end_time: '2025-06-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),
+    sortVote('unknown-status', { status: 'archived' as PollStatus, end_time: '2025-08-01T00:00:00Z', creation_time: '2025-05-15T00:00:00Z' }),
+    sortVote('ended-invalid-date', { status: PollStatus.ENDED, end_time: 'not-a-date', creation_time: '2025-05-05T00:00:00Z' }),
+  ];
+
+  it('Closing soonest: active ascending (overdue first), then ended most recent first, then drafts/undated newest created', () => {
+    expect(order(mixed, VoteSort.CLOSING_SOONEST)).toEqual([
+      'active-overdue',
+      'active-soon',
+      'active-late',
+      'ended-recent',
+      'ended-old',
+      'draft-new',
+      'unknown-status',
+      'active-undated',
+      'ended-invalid-date',
+    ]);
+  });
+
+  it('Closing latest: active and ended together, latest deadline first, then drafts/undated newest created', () => {
+    expect(order(mixed, VoteSort.CLOSING_LATEST)).toEqual([
+      'active-late',
+      'active-soon',
+      'ended-recent',
+      'active-overdue',
+      'ended-old',
+      'draft-new',
+      'unknown-status',
+      'active-undated',
+      'ended-invalid-date',
+    ]);
+  });
+
+  it('never orders a draft by its hidden deadline', () => {
+    const votes = [
+      sortVote('draft-soon-deadline', { status: PollStatus.DISABLED, end_time: '2020-01-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),
+      sortVote('active', { end_time: '2030-01-01T00:00:00Z' }),
+    ];
+
+    expect(order(votes, VoteSort.CLOSING_SOONEST)).toEqual(['active', 'draft-soon-deadline']);
+    expect(order(votes, VoteSort.CLOSING_LATEST)).toEqual(['active', 'draft-soon-deadline']);
+  });
+
+  it('ignores early_end_time and orders closed votes by the end_time the Due column shows', () => {
+    const votes = [
+      sortVote('closed-early', { status: PollStatus.ENDED, end_time: '2025-05-01T00:00:00Z', early_end_time: '2025-06-01T00:00:00Z' }),
+      sortVote('closed-later', { status: PollStatus.ENDED, end_time: '2025-05-10T00:00:00Z' }),
+    ];
+
+    expect(order(votes, VoteSort.CLOSING_SOONEST)).toEqual(['closed-later', 'closed-early']);
+  });
+
+  const created = [
+    sortVote('middle', { creation_time: '2025-05-15T00:00:00Z' }),
+    sortVote('missing', { creation_time: undefined }),
+    sortVote('newest', { creation_time: '2025-06-10T00:00:00Z' }),
+    sortVote('invalid', { creation_time: 'garbage' }),
+    sortVote('oldest', { creation_time: '2025-05-01T00:00:00Z' }),
+  ];
+
+  it.each([
+    [VoteSort.CREATED_NEWEST, ['newest', 'middle', 'oldest', 'invalid', 'missing']],
+    [VoteSort.CREATED_OLDEST, ['oldest', 'middle', 'newest', 'invalid', 'missing']],
+  ])('%s orders by creation_time with missing or invalid values last', (sort, expected) => {
+    expect(order(created, sort)).toEqual(expected);
+  });
+
+  it.each(Object.values(VoteSort))('%s breaks remaining ties on uid by codepoint', (sort) => {
+    const votes = [sortVote('bbb'), sortVote('aaa'), sortVote('Bzz')];
+
+    expect(order(votes, sort)).toEqual(['Bzz', 'aaa', 'bbb']);
+  });
+
+  it('returns zero for the same vote', () => {
+    const vote = sortVote('same');
+
+    expect(compareVotesBySort(vote, { ...vote }, VoteSort.CLOSING_SOONEST)).toBe(0);
+  });
+});
+
 describe('votePermalinkPath', () => {
   it('builds the flat, lens-independent permalink path', () => {
     expect(votePermalinkPath('abc')).toBe('/votes/abc');
@@ -3332,5 +3491,64 @@ describe('rankedAnswerChoices', () => {
 
   it('returns no preferences when neither answer array is populated', () => {
     expect(rankedAnswerChoices({ question_id: 'q1', prompt: 'Rank candidates', type: 'multiple_choice' })).toEqual([]);
+  });
+});
+
+describe('Majority request rules (#6303)', () => {
+  const majority = (overrides: Partial<VoteFormValue> = {}): VoteFormValue => formValue({ poll_type: PollType.MAJORITY, ...overrides });
+  const builders = [
+    ['buildCreateVoteRequest', buildCreateVoteRequest],
+    ['buildDraftVoteRequest', buildDraftVoteRequest],
+    ['buildUpdateVoteRequest', buildUpdateVoteRequest],
+    ['buildDraftUpdateVoteRequest', buildDraftUpdateVoteRequest],
+  ] as const;
+
+  it.each(builders)('%s sends preset rules for a Majority vote', (_name, build) => {
+    const request = build(majority({ quorum_percentage: 25, winning_threshold_percentage: 75 }), 'project-uid');
+    expect(request.quorum_percentage).toBe(25);
+    expect(request.winning_threshold_percentage).toBe(75);
+  });
+
+  it.each(builders)('%s resolves Custom to the typed number', (_name, build) => {
+    const request = build(
+      majority({ quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 }),
+      'project-uid'
+    );
+    expect(request).toMatchObject({ quorum_percentage: 60, winning_threshold_percentage: 66 });
+  });
+
+  it.each(builders)('%s omits a rule set to None', (_name, build) => {
+    const request = build(majority({ quorum_percentage: null, winning_threshold_percentage: null }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request).not.toHaveProperty('winning_threshold_percentage');
+  });
+
+  it.each(builders)('%s omits an invalid custom number', (_name, build) => {
+    const request = build(majority({ quorum_percentage: 'custom', quorum_percentage_custom: 0 }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request.winning_threshold_percentage).toBe(50);
+  });
+
+  it.each(builders)('%s never sends rules for a non-Majority vote', (_name, build) => {
+    const request = build(formValue({ poll_type: PollType.GENERIC, quorum_percentage: 50, winning_threshold_percentage: 75 }), 'project-uid');
+    expect(request).not.toHaveProperty('quorum_percentage');
+    expect(request).not.toHaveProperty('winning_threshold_percentage');
+  });
+
+  it('update builders resend the rules and still never send poll_type', () => {
+    const value = majority({ quorum_percentage: 50, winning_threshold_percentage: 50 });
+    for (const request of [buildUpdateVoteRequest(value, 'project-uid'), buildDraftUpdateVoteRequest(value, 'project-uid')]) {
+      expect(request).toMatchObject({ quorum_percentage: 50, winning_threshold_percentage: 50 });
+      expect(request).not.toHaveProperty('poll_type');
+    }
+  });
+
+  it('sends every Majority question as single_choice, even one marked multiple', () => {
+    const request = buildCreateVoteRequest(majority({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid');
+    expect(request.poll_questions?.[0]?.type).toBe('single_choice');
+    expect(
+      buildCreateVoteRequest(formValue({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid')
+        .poll_questions?.[0]?.type
+    ).toBe('multiple_choice');
   });
 });

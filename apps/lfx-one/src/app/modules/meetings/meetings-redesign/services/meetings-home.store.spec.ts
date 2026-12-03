@@ -766,7 +766,7 @@ describe('MeetingsHomeStore', () => {
   });
 
   describe('pending RSVPs', () => {
-    it('lists every unanswered date the viewer can answer, whatever the search and filters', () => {
+    it('lists each meeting the viewer can answer once, at its soonest unanswered date, whatever the search and filters', () => {
       const [first, second] = [inDays(2), inDays(9)];
       const store = create();
       upcoming$.next([
@@ -779,19 +779,44 @@ describe('MeetingsHomeStore', () => {
       removed.set(new Set(['removed']));
       store.setSearch('no match');
 
-      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(first)}`, `series:${seconds(second)}`]);
+      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(first)}`]);
     });
 
-    it('drops a date once answered, and every covered date after a recurring answer', () => {
+    it('surfaces the next unanswered date after a single answer, and clears the series after a recurring one', () => {
       const [first, second, third] = [inDays(2), inDays(9), inDays(16)];
       const store = create();
       upcoming$.next([weeklyMeeting([first, second, third], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
 
       confirmed.set([rsvp({ meeting_id: 'series', scope: 'single', occurrence_id: seconds(first) })]);
-      expect(store.pendingRsvpRows()).toHaveLength(2);
+      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(second)}`]);
 
       confirmed.update((answers) => [...answers, rsvp({ id: 'r-2', meeting_id: 'series', scope: 'this_and_following', occurrence_id: seconds(second) })]);
       expect(store.pendingRsvpRows()).toEqual([]);
+    });
+
+    it('clears the series after an answer for all occurrences', () => {
+      const store = create();
+      upcoming$.next([weeklyMeeting([inDays(2), inDays(9)], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
+
+      confirmed.set([rsvp({ meeting_id: 'series', scope: 'all' })]);
+      expect(store.pendingRsvpRows()).toEqual([]);
+    });
+
+    it('moves a series to its next date once the soonest one ends', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const [today, nextWeek] = [new Date(2026, 10, 30, 17, 30), new Date(2026, 11, 7, 17, 30)];
+        vi.setSystemTime(new Date(2026, 10, 30, 18, 0));
+        const store = create();
+        upcoming$.next([weeklyMeeting([today, nextWeek], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
+        expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(today)}`]);
+
+        // 6:31 PM: today's hour-long date has ended but is still in its join buffer.
+        vi.advanceTimersByTime(31 * 60_000);
+        expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(nextWeek)}`]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -1013,6 +1038,14 @@ describe('MeetingsHomeStore', () => {
 
       expect(store.nextRow()?.meeting.id).toBe('live');
       expect(store.concurrentNextRows().map((row) => row.meeting.id)).toEqual(['live']);
+    });
+
+    it('is null when the only date left has ended, which Past lists', () => {
+      const store = create();
+      upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+
+      expect(store.nextRow()).toBeNull();
+      expect(store.pastListRows().map((row) => row.meeting.id)).toEqual(['over']);
     });
 
     it('is null without upcoming dates and keeps the Past list whole', () => {
@@ -1306,17 +1339,133 @@ describe('MeetingsHomeStore', () => {
         expect(store.loading()).toBe(false);
         expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
 
-        // a0 moved to page 2 on the server; it is listed once.
-        pastPages
-          .at(-1)
-          ?.next({ meetings: [buildPastMeeting('new', inDays(-0.5)), ...pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings], pageToken: 'cursor-1' });
+        // A new record pushes the last one off the fixed-size page 1; it stays listed, once.
+        const refreshed = [buildPastMeeting('new', inDays(-0.5)), ...pastPage('a', MEETINGS_HOME_PAGE_SIZE - 1).meetings];
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken: 'cursor-1' });
         TestBed.tick();
         expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 6);
+        expect(store.pastRows().filter((row) => row.meeting.id === `a${MEETINGS_HOME_PAGE_SIZE - 1}`)).toHaveLength(1);
 
         // The page that was in flight still lands.
         inFlight?.next(olderPage('c', 60, 3));
         TestBed.tick();
         expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 9);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('carries a pushed-off record that starts with the new tail of page 1', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        const first = pastPage('a', MEETINGS_HOME_PAGE_SIZE - 1).meetings;
+        const twin = buildPastMeeting('twin', new Date((first.at(-1) as PastMeeting).scheduled_start_time));
+        pastPages[0].next({ meetings: [...first, twin], pageToken: 'cursor-1' });
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        pastPages.at(-1)?.next({ meetings: [buildPastMeeting('new', inDays(-0.5)), ...first], pageToken: 'cursor-1' });
+        TestBed.tick();
+
+        expect(store.pastRows().map((row) => row.meeting.id)).toContain('twin');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      [
+        'the last record, with one pulled up from page 2',
+        (page: PastMeeting[]): PastMeeting[] => [...page.slice(0, -1), buildPastMeeting('b0', inDays(-40))],
+        `a${MEETINGS_HOME_PAGE_SIZE - 1}`,
+        'cursor-1',
+      ],
+      ['every record', (): PastMeeting[] => [], `a${MEETINGS_HOME_PAGE_SIZE - 1}`, undefined],
+      [
+        'a middle record while a new one arrives',
+        (page: PastMeeting[]): PastMeeting[] => [buildPastMeeting('new', inDays(-0.5)), ...page.filter((meeting) => meeting.id !== 'a3')],
+        'a3',
+        'cursor-1',
+      ],
+      [
+        'the tail while a new one arrives, when the feed has no next page',
+        (page: PastMeeting[]): PastMeeting[] => [buildPastMeeting('new', inDays(-0.5)), ...page.slice(0, -1)],
+        `a${MEETINGS_HOME_PAGE_SIZE - 1}`,
+        undefined,
+      ],
+    ])('drops %s removed upstream from page 1 on an in-place poll', (_, refresh, removed, pageToken) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 2));
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        const refreshed = refresh(pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings);
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken });
+        TestBed.tick();
+
+        const ids = store.pastRows().map((row) => row.meeting.id);
+        expect(ids).not.toContain(removed);
+        expect(new Set(ids).size).toBe(ids.length);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops a record the server removed from page 1 on an in-place poll', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        const refreshed = pastPage('a', MEETINGS_HOME_PAGE_SIZE).meetings.filter((meeting) => meeting.id !== 'a3');
+        pastPages.at(-1)?.next({ meetings: refreshed, pageToken: 'cursor-1' });
+        TestBed.tick();
+
+        expect(store.pastRows().map((row) => row.meeting.id)).not.toContain('a3');
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE - 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops the later pages on a scope change, even after an in-place poll', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const store = createPaged();
+        store.setTab('past');
+        upcoming$.next([buildMeeting({ id: 'over', start_time: new Date(Date.now() - 70 * 60_000).toISOString() })]);
+        pastPages[0].next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        store.loadMore();
+        TestBed.tick();
+        pastPages[1].next(olderPage('b', 40, 5));
+        TestBed.tick();
+        vi.advanceTimersByTime(90_000);
+        TestBed.tick();
+        pastPages.at(-1)?.next(pastPage('a', MEETINGS_HOME_PAGE_SIZE, 'cursor-1'));
+        TestBed.tick();
+        expect(store.pastRows()).toHaveLength(MEETINGS_HOME_PAGE_SIZE + 5);
+
+        identity.set('viewer-b');
+        TestBed.tick();
+        pastPages.at(-1)?.next(pastPage('c', 2));
+        TestBed.tick();
+        expect(store.pastRows().map((row) => row.meeting.id)).toEqual(['c0', 'c1']);
       } finally {
         vi.useRealTimers();
       }

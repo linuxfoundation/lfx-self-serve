@@ -50,7 +50,6 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       },
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   function component(f: ComponentFixture<ImplementationTabComponent> = fixture): Record<string, any> {
@@ -199,7 +198,6 @@ describe('ImplementationTabComponent microsoft image extension', () => {
       selectedPlatforms: ['microsoft-ads'],
       keywords: [],
       hsUtm: null,
-      driveFolderUrl: '',
     }) as unknown as CampaignBriefOutput;
 
   async function mount(

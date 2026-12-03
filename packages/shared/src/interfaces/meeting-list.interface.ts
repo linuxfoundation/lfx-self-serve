@@ -524,6 +524,8 @@ export interface MeetingRegisterDialogData {
   meetingTitle: string;
   /** The signed-in user, whose profile fills the form. */
   user: User | null;
+  /** The list row it was opened from, shown as the dialog's context; absent from the drawer. */
+  row?: MeetingHomeRow;
 }
 
 /** What the Reconcile Attendance dialog opens with. */

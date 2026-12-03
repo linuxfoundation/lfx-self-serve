@@ -98,6 +98,8 @@ export class OrgLensKeyContactsService {
       );
       authoritative = this.toPerson(updated);
       await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+    } else if (KEY_CONTACT_ROLE_CATALOG.find((c) => c.contactType === body.contactType)?.maxContacts === 1) {
+      authoritative = await this.replaceSingleSlotContact(req, ctx, contactUid, body);
     } else {
       // Brand-new contact (FR-022b): create-new (carries names) then remove-old. These can't be a single
       // atomic call (the member-service update body has no name fields), so a create-succeeded /
@@ -415,9 +417,148 @@ export class OrgLensKeyContactsService {
     };
   }
 
+  // Replaces the holder of a single-slot role (Voting Contact, Authorized Signatory) with a person who is
+  // not yet a known contact. member-service caps these roles at one active contact and rejects a create
+  // while the old holder is still active, so the old contact is removed first and put back if the create
+  // fails. The role is briefly empty between the two calls, which a create-then-delete order can't avoid.
+  private async replaceSingleSlotContact(
+    req: Request,
+    ctx: ResolvedMembershipContext,
+    contactUid: string,
+    body: ReplaceKeyContactRequest
+  ): Promise<OrgMembershipKeyContactPerson> {
+    const path = `/project_memberships/${ctx.membershipUid}/key_contacts/${contactUid}`;
+    const failureContext = { operation: 'replace_org_key_contact', service: 'LFX_V2_SERVICE', path };
+    const { doc: previous, etag } = await this.fetchContactWithEtag(req, ctx.membershipUid, contactUid);
+
+    // Nothing has changed yet, so refuse here rather than delete a contact that could not be put back.
+    const restorePayload = this.toRestorePayload(previous);
+    if (!restorePayload) {
+      throw new MicroserviceError(
+        'This contact’s record is incomplete, so it cannot be replaced here without risk of leaving the role empty. Ask LF support to make this change.',
+        409,
+        'CONFLICT',
+        failureContext
+      );
+    }
+
+    try {
+      await this.microserviceProxy.proxyRequest(req, 'LFX_V2_SERVICE', path, 'DELETE', undefined, undefined, etag ? { 'If-Match': etag } : undefined);
+    } catch (deleteError) {
+      // A failed DELETE may still have committed upstream (e.g. a failure after the write), so check
+      // before treating the role as untouched. After a transport failure (timeout, dropped connection)
+      // the DELETE may still land after the check, so a contact that reads as present proves nothing.
+      const transportFailure = deleteError instanceof MicroserviceError && deleteError.transportFailure === true;
+      const stillExists = transportFailure ? undefined : await this.contactStillExists(req, ctx.membershipUid, contactUid);
+      if (stillExists === true) {
+        throw deleteError;
+      }
+      await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+      if (stillExists === undefined) {
+        throw new MicroserviceError(
+          'The previous contact may have been removed, but this could not be confirmed — reload to review the current contacts before retrying.',
+          409,
+          'CONFLICT',
+          failureContext
+        );
+      }
+      logger.warning(req, 'replace_org_key_contact', 'Single-slot replace: DELETE reported an error but the old contact is gone', {
+        membership_uid: ctx.membershipUid,
+        old_contact_uid: contactUid,
+        err: deleteError instanceof Error ? deleteError.message : String(deleteError),
+      });
+    }
+    // The delete has landed, so the role row has already changed.
+    await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+
+    try {
+      const created = await this.createContact(req, ctx, body);
+      // The create is the final write; a directory fill that started while the role was empty must not outlive it.
+      await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+      return created;
+    } catch (createError) {
+      const restored = await this.restoreContact(req, ctx, restorePayload);
+      logger.warning(req, 'replace_org_key_contact', 'Single-slot replace: create failed after removing the old contact', {
+        membership_uid: ctx.membershipUid,
+        old_contact_uid: contactUid,
+        restored,
+        err: createError instanceof Error ? createError.message : String(createError),
+      });
+      await this.invalidateCallerDirectoryCache(req, ctx.b2bOrgUid);
+      // Either way the old record's uid is gone (a restore creates a new one), so a retry from the open
+      // dialog would target a deleted contact. Send the user to reload first.
+      const outcome = restored ? 'The previous contact was restored under a new record.' : 'The previous contact was removed and could not be restored.';
+      throw new MicroserviceError(
+        `The new contact could not be added. ${outcome} Reload to review the current contacts before retrying.`,
+        409,
+        'CONFLICT',
+        failureContext
+      );
+    }
+  }
+
+  // Whether a key contact is still on the membership: true/false when known, undefined when the check itself failed.
+  private async contactStillExists(req: Request, membershipUid: string, contactUid: string): Promise<boolean | undefined> {
+    try {
+      await this.fetchContactWithEtag(req, membershipUid, contactUid);
+      return true;
+    } catch (error) {
+      return error instanceof MicroserviceError && error.statusCode === 404 ? false : undefined;
+    }
+  }
+
+  // Builds the create body that puts a removed contact back, or null when the snapshot is too incomplete to do so.
+  private toRestorePayload(previous: KeyContactDoc | undefined): Record<string, unknown> | null {
+    const email = previous ? this.resolveEmail(previous) : '';
+    if (!previous || !email || !previous.first_name || !previous.last_name || !previous.role) {
+      return null;
+    }
+    return {
+      email,
+      first_name: previous.first_name,
+      last_name: previous.last_name,
+      ...(previous.title ? { title: previous.title } : {}),
+      role: previous.role,
+      status: 'Active',
+      primary_contact: previous.primary_contact ?? false,
+      board_member: previous.board_member ?? false,
+      send_invite: false,
+    };
+  }
+
+  // Re-creates a contact removed earlier in the same request; returns whether the write landed.
+  private async restoreContact(req: Request, ctx: ResolvedMembershipContext, payload: Record<string, unknown>): Promise<boolean> {
+    try {
+      await this.microserviceProxy.proxyRequest<KeyContactDoc>(
+        req,
+        'LFX_V2_SERVICE',
+        `/project_memberships/${ctx.membershipUid}/key_contacts`,
+        'POST',
+        undefined,
+        payload
+      );
+      return true;
+    } catch (restoreError) {
+      logger.warning(req, 'replace_org_key_contact', 'Could not restore the removed contact', {
+        membership_uid: ctx.membershipUid,
+        err: restoreError instanceof Error ? restoreError.message : String(restoreError),
+      });
+      return false;
+    }
+  }
+
   // Reads the current ETag for optimistic-concurrency writes.
   private async fetchEtag(req: Request, membershipUid: string, contactUid: string): Promise<string | undefined> {
-    const resp = await this.microserviceProxy.proxyRequestWithResponse<unknown>(
+    return (await this.fetchContactWithEtag(req, membershipUid, contactUid)).etag;
+  }
+
+  // Reads one key contact together with its ETag.
+  private async fetchContactWithEtag(
+    req: Request,
+    membershipUid: string,
+    contactUid: string
+  ): Promise<{ doc: KeyContactDoc | undefined; etag: string | undefined }> {
+    const resp = await this.microserviceProxy.proxyRequestWithResponse<KeyContactDoc>(
       req,
       'LFX_V2_SERVICE',
       `/project_memberships/${membershipUid}/key_contacts/${contactUid}`,
@@ -433,7 +574,7 @@ export class OrgLensKeyContactsService {
         contact_uid: contactUid,
       });
     }
-    return etag;
+    return { doc: resp.data, etag };
   }
 
   // Upserts one authoritative person into the affected role row.

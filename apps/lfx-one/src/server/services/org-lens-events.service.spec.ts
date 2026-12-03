@@ -22,6 +22,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/object.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-events-filters.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/event-registration-link.utils')),
 }));
 vi.mock('@lfx-one/shared/constants', async () => ({
   ...(await import('../../../../../packages/shared/src/constants/valkey-cache.constants')),
@@ -61,6 +62,9 @@ vi.mock('ioredis', () => ({
   },
 }));
 vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn() }));
+// The real resolver reaches Cvent and LaunchDarkly; this spec covers the org events service, so the resolver is a controllable stub.
+const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./valkey.service', async () => {
   const actual = await vi.importActual<typeof import('./valkey.service')>('./valkey.service');
   return {
@@ -301,6 +305,31 @@ afterEach(() => {
   ValkeyService.resetInstance();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+});
+
+describe('OrgLensEventsService list — registration', () => {
+  beforeEach(() => {
+    resolveMany.mockReset();
+    addEvent({ registered: { verified: 1 }, registeredOrAttended: { verified: 1 }, isPast: false });
+  });
+
+  it('adds the resolved registration beside eventRegistrationUrl', async () => {
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'native', url: '/events/x/register' })));
+
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false }));
+
+    expect(list.data[0].registration).toEqual({ mode: 'native', url: '/events/x/register' });
+    expect(list.data[0].eventRegistrationUrl).toBe('https://events.example.test/register');
+  });
+
+  it('returns the events without registration when resolution fails', async () => {
+    resolveMany.mockRejectedValue(new Error('boom'));
+
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false }));
+
+    expect(list.data).toHaveLength(1);
+    expect(list.data[0].registration).toBeUndefined();
+  });
 });
 
 describe('OrgLensEventsService list — option columns', () => {

@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, inject, input, output } from '@angular/core';
+import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP } from '@lfx-one/shared/constants';
-import { MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
-import { downloadFromUrl, parseContentDispositionFilename } from '@lfx-one/shared/utils';
+import { MyEvent, MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
+import { downloadFromUrl, parseContentDispositionFilename, resolveRegisterTarget } from '@lfx-one/shared/utils';
 import { MessageService } from 'primeng/api';
 import { take } from 'rxjs/operators';
 
@@ -20,6 +21,7 @@ import { take } from 'rxjs/operators';
 export class EventsTableComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
+  private readonly router = inject(Router);
 
   public readonly eventsResponse = input.required<MyEventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
@@ -48,6 +50,11 @@ export class EventsTableComponent {
   };
 
   protected readonly statusIconMap: Partial<Record<string, string>> = MY_EVENT_STATUS_ICON_MAP;
+
+  // Register destination per event, computed once so the template reads a value instead of calling a method each CD cycle.
+  protected readonly registerTargets = computed(
+    () => new Map(this.eventsResponse().data.map((event) => [event.id, resolveRegisterTarget(event.registration, event.registrationUrl)]))
+  );
 
   protected readonly rppOptions = computed<number[] | undefined>(() => (this.eventsResponse().total > 10 ? [10, 25, 50] : undefined));
 
@@ -78,6 +85,16 @@ export class EventsTableComponent {
     if (event.data?.url) {
       this.openUrl(event.data.url);
     }
+  }
+
+  protected register(event: MyEvent): void {
+    const target = this.registerTargets().get(event.id);
+    if (!target) return;
+    if (target.internal) {
+      void this.router.navigateByUrl(target.href);
+      return;
+    }
+    this.openUrl(target.href);
   }
 
   protected openUrl(url: string): void {

@@ -10,6 +10,7 @@ import type {
   AudienceOptInLookup,
   AudienceOptInSignal,
   AudienceSignal,
+  AudienceSignalGroup,
   AudienceSpeakerScope,
   AudienceStepKey,
   BriefMetricsActionRule,
@@ -50,6 +51,7 @@ import type {
   CreativeAssetUploadMimeType,
   CreativeAssetQueueItemStatus,
   CreativeAssetQueueStatusView,
+  GoogleBriefAudienceApproach,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
@@ -2500,6 +2502,25 @@ export const GOOGLE_ADS_MAX_GEO_TARGETS = 500;
 export const GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS = 500;
 
 /**
+ * Who a Google campaign's targeted locations reach (`googleAdsConfig.geoTargetType`, I8 part 2, #6557;
+ * linuxfoundation/lfx-v2-campaign-service#700, in the first release after v1.0.46). `presence` is people in or
+ * regularly in the locations; `presence-or-interest` also reaches people searching for or interested
+ * in them. campaign-service accepts exactly these two spellings, on every Google channel, and refuses
+ * any other value before anything is created. Omitted means `presence`, Google's narrower choice and
+ * the only one this path sent before the option existed.
+ */
+export const GOOGLE_ADS_GEO_TARGET_TYPES = ['presence', 'presence-or-interest'] as const;
+
+/** The default {@link GOOGLE_ADS_GEO_TARGET_TYPES} value: what campaign-service applies when the field is omitted. */
+export const GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE = 'presence';
+
+/** What the Implementation tab calls each {@link GOOGLE_ADS_GEO_TARGET_TYPES} value. */
+export const GOOGLE_ADS_GEO_TARGET_TYPE_LABELS = {
+  presence: 'Presence',
+  'presence-or-interest': 'Presence or interest',
+} as const;
+
+/**
  * A Google Ads geo target entry that is a raw geo target constant id rather than a country code.
  *
  * The exact geo twin of {@link GOOGLE_ADS_LANGUAGE_ID_PATTERN}, and `resolveGeoEntry` splits its two
@@ -2737,6 +2758,40 @@ export const GOOGLE_ADS_LANGUAGE_LABELS = {
  * code is still refused, exactly as {@link GOOGLE_ADS_MAX_GEO_TARGETS} is.
  */
 export const GOOGLE_ADS_MAX_LANGUAGES = 40;
+
+/**
+ * The languages a Google campaign starts with (#6451): English, so an untouched campaign does not serve in every
+ * language. The operator can remove it or add others; a restored draft keeps what it saved.
+ */
+export const GOOGLE_DEFAULT_LANGUAGES: readonly string[] = ['EN'];
+
+/** The most countries a brief's Google recommendation seeds (#6451); the reviewer asked for the top 10–15. */
+export const GOOGLE_MAX_SEEDED_GEO_TARGETS = 15;
+
+/**
+ * The audience approaches a brief's Google targeting can recommend (#6560): new people through audience segments
+ * (`prospecting`), people already known through customer lists and remarketing (`target_lists`), or both. The prompt
+ * asks for one of these, and anything else is dropped rather than shown.
+ */
+export const GOOGLE_BRIEF_AUDIENCE_APPROACHES = ['prospecting', 'target_lists', 'both'] as const;
+
+/** How the Plan tab's Targeting block names each audience approach (#6560). */
+export const GOOGLE_BRIEF_AUDIENCE_APPROACH_LABELS: Record<GoogleBriefAudienceApproach, string> = {
+  prospecting: 'Prospecting: reach new people',
+  target_lists: 'Target lists: people we already know',
+  both: 'Both: target lists and prospecting',
+};
+
+/**
+ * The bounds a brief's Google targeting is held to (#6560). The prompt asks for 3–6 segments and a rationale and assets
+ * note of up to 200 characters each; the parser keeps at most these, so a long answer cannot flood the review step.
+ */
+export const GOOGLE_BRIEF_TARGETING_LIMITS = {
+  maxSegments: 6,
+  segmentLength: 120,
+  rationaleLength: 200,
+  assetsNoteLength: 200,
+} as const;
 
 /**
  * A Google Ads language entry that is a raw language constant id rather than an ISO 639-1 code.
@@ -3925,6 +3980,12 @@ export const CAMPAIGN_NEGATIVE_KEYWORD_OUTCOMES: ReadonlySet<CampaignNegativeKey
 
 /** Most negative keywords one request may carry (the upstream payload's `MaxLength(60)`). */
 export const MAX_NEGATIVE_KEYWORDS_PER_REQUEST = 60;
+
+/**
+ * The fewest High-intent keywords a conversions brief keeps before falling back to the whole list
+ * (`keywordsForCampaignGoal`). Below it, dropping the rest would leave a Search campaign too thin to serve.
+ */
+export const MIN_HIGH_INTENT_KEYWORDS = 5;
 
 /** Most negative keywords one request may carry on X: one write per keyword, paced at one a second, so upstream caps it at 20. */
 export const MAX_X_NEGATIVE_KEYWORDS_PER_REQUEST = 20;
@@ -5551,8 +5612,8 @@ export const CAMPAIGN_NEWSLETTER_TYPES: readonly CampaignNewsletterTypeOption[] 
 export const DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID = 'newsletter-issue';
 
 /**
- * The Newsletter entry of the campaigns page's first selector. Offered only while
- * CAMPAIGNS_NEWSLETTER_ENABLED_FLAG is on; choosing it switches the send surface to newsletter.
+ * The Newsletter entry of the campaigns page's first selector, after the program types; choosing
+ * it switches the send surface to newsletter.
  */
 export const CAMPAIGN_NEWSLETTER_PROGRAM_OPTION: CampaignProgramPickerOption = { id: 'newsletter', label: 'Newsletter Campaigns' };
 
@@ -5828,6 +5889,35 @@ const _assertEveryAudienceSignalIsOrdered: (typeof AUDIENCE_SIGNAL_ORDER)[number
     : { ERROR: 'AUDIENCE_SIGNAL_ORDER is missing a signal'; missing: Exclude<AudienceSignal, (typeof AUDIENCE_SIGNAL_ORDER)[number]> }
   : { ERROR: 'AUDIENCE_SIGNAL_ORDER contains a hidden or unknown signal' } = true;
 void _assertEveryAudienceSignalIsOrdered;
+
+/**
+ * The review grid's sections. Every list built for the event (its past sends, registrants, page
+ * visitors, speakers and course enrollees) sits under one heading instead of five unrelated
+ * cards, with the opt-in lists beside them and whatever needs a human look last.
+ *
+ * A signal missing from every group would not be rendered, so the grid's spec asserts that the
+ * groups cover `AUDIENCE_SIGNAL_ORDER` exactly once.
+ */
+export const AUDIENCE_SIGNAL_GROUPS: readonly AudienceSignalGroup[] = [
+  {
+    id: 'event',
+    label: 'This event',
+    description: "Lists built for this event: who it was sent to before, its registrants, its page's visitors, its speakers and course enrollees.",
+    signals: ['last_sent', 'event_registration', 'page_view', 'event_speakers', 'education_enrollment'],
+  },
+  {
+    id: 'opt_ins',
+    label: 'Opt-ins',
+    description: 'People who asked to hear from the project or from the Linux Foundation.',
+    signals: ['project_opt_in', 'lf_newsletter_opt_in'],
+  },
+  {
+    id: 'other',
+    label: 'Other lists',
+    description: 'Lists you added by hand, and lists that could not be classified and need a look before use.',
+    signals: ['added', 'uncertain'],
+  },
+] as const;
 
 /**
  * Speaker-list scopes, as three independently selectable rows.
@@ -6138,6 +6228,9 @@ export const AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH = 200;
 
 /** The BFF's refusal for a `currentRegistrantsEvent` that is not a string or is too long. */
 export const AUDIENCE_REGISTRANTS_EVENT_MESSAGE = `currentRegistrantsEvent must be a string of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters when provided`;
+/** At most this many further editions (`currentRegistrantsEvents`) per request, the upstream cap. */
+export const AUDIENCE_REGISTRANTS_EVENTS_MAX = 20;
+export const AUDIENCE_REGISTRANTS_EVENTS_MESSAGE = `currentRegistrantsEvents must be an array of at most ${AUDIENCE_REGISTRANTS_EVENTS_MAX} edition names of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters each`;
 
 /**
  * The name prefix of the project's standing standard suppression list, which every email in the
@@ -6402,6 +6495,35 @@ export const GOOGLE_VIDEO_CREATE_SUPPORTED = false;
 export const GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON = 'The Google Ads API cannot create Video campaigns. Build the campaign directly in Google Ads.';
 
 /**
+ * The region segment of a campaign name, by the event's country (#6508). The marketing team's reporting
+ * groups by region, so a name carries `EMEA` rather than `ES`. A country not listed is `Global`. Moved
+ * here from the legacy create path's name builder so both create paths and the preview agree.
+ */
+export const CAMPAIGN_NAME_REGION_BY_COUNTRY: Readonly<Record<string, string>> = {
+  US: 'NA',
+  CA: 'NA',
+  MX: 'NA',
+  GB: 'EMEA',
+  DE: 'EMEA',
+  FR: 'EMEA',
+  NL: 'EMEA',
+  SE: 'EMEA',
+  CH: 'EMEA',
+  ES: 'EMEA',
+  IT: 'EMEA',
+  AT: 'EMEA',
+  BE: 'EMEA',
+  IL: 'EMEA',
+  IN: 'India',
+  JP: 'Japan',
+  KR: 'APAC',
+  SG: 'APAC',
+  AU: 'APAC',
+  CN: 'APAC',
+  BR: 'LATAM',
+};
+
+/**
  * The channel token the generated campaign NAME carries, per Google channel.
  *
  * Deliberately not `GOOGLE_CAMPAIGN_CHANNEL_LABELS`. These strings go into the pipe-delimited
@@ -6410,7 +6532,7 @@ export const GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON = 'The Google Ads API cannot
  * because a nicer product name exists. A name is also written once and then lives in reporting
  * for the life of the campaign, so renaming a token later splits a campaign's history in two.
  *
- * A selection of two or more channels is named `Multi` by the caller and has no entry here.
+ * A selection of two or more channels gets one name per channel (`googleCampaignConventionName`, #6508).
  */
 export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
   search: 'Search',
@@ -7447,9 +7569,9 @@ export const GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE =
  * seeded copy makes the Demand Gen image ad and the responsive display ad started creatives, which
  * campaign-service refuses without their required images, and each channel still creates with no
  * creative at all ({@link GOOGLE_CREATIVE_REQUIRED_NOTICE}), so each note gives both ways forward.
- * Search has no entry: its assets are never seeded (#5262), because campaign-service links them before
- * the ad groups and a refusal there leaves the campaign without its ads, so they are sent only when
- * the operator adds them.
+ * Search's entry names only its business name, the one Search asset seeded (#6483). Its images are
+ * never seeded (#5262), because campaign-service links them before the ad groups and a refusal there
+ * leaves the campaign without its ads, so they are sent only when the operator adds them.
  */
 export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
   'demand-gen':
@@ -7457,6 +7579,7 @@ export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
   'performance-max': GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE,
   display:
     'Headlines, the long headline, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add the required images below to create this ad, or clear the copy to create the campaign without one.',
+  search: 'The business name is filled in from the brief where it has one. Ad images and a business logo are left for you to add below.',
 } as const satisfies Partial<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>>;
 
 /**
@@ -7502,11 +7625,15 @@ export const GOOGLE_CHANNELS_SERVING_WITHOUT_CREATIVE = ['search'] as const;
  * it exists (`createSearchCampaignAssets`, `search_assets.go`), in one request that either links them
  * all or none of them, and BEFORE the ad groups: `CreateCampaign` returns on a refusal there before
  * `createAdGroupsAndAds` runs (`campaign.go`, v1.0.35), so a refused asset leaves the campaign with
- * no ad group, ad or keyword. The line says so, because nothing else at create time does, and it is
- * why the Implementation tab never seeds them: they are sent only when the operator adds them.
+ * no ad group, ad or keyword. The line says so, because nothing else at create time does. The
+ * Implementation tab seeds only the business name (#6483): campaign-service accepts it on its own and
+ * checks its 25-unit width before any request, and the seed is fitted to that width, so it cannot be
+ * refused for its width. Google can still refuse a name on its editorial rules, which is why the
+ * section keeps this line and the prefill notice says the name came from the brief. The images are
+ * sent only when the operator adds them.
  */
 export const GOOGLE_SEARCH_ASSETS_NOTICE =
-  'Optional. Ad images, a business logo and a business name are linked to the Search campaign after it is created and before its ads are added. If Google Ads refuses them, the campaign is left without its ads and keywords, and has to be finished in Google Ads or recreated, so none is filled in from the brief: they are sent only when you add them. Leave them empty and the campaign serves on its ads alone.';
+  'Optional. Ad images, a business logo and a business name are linked to the Search campaign after it is created and before its ads are added. If Google Ads refuses them, the campaign is left without its ads and keywords, and has to be finished in Google Ads or recreated. Leave them empty and the campaign serves on its ads alone.';
 
 /** The standing line on each Google creative section: the empty-shell warning, except on Search ({@link GOOGLE_SEARCH_ASSETS_NOTICE}). */
 export const GOOGLE_CREATIVE_SECTION_NOTICES = {
@@ -7589,6 +7716,20 @@ export const GOOGLE_BIDDING_DEFAULT_BY_CHANNEL = {
   video: 'maximize-conversions',
   display: 'maximize-conversions',
 } as const satisfies Record<(typeof GOOGLE_CAMPAIGN_CHANNELS)[number], (typeof GOOGLE_BIDDING_STRATEGIES)[number]>;
+
+/**
+ * The strategy an events brief seeds the Google bidding picker with (#6522): Maximize Conversions,
+ * what the paid team bids event campaigns with "across the board". Every channel accepts it
+ * (`GOOGLE_BIDDING_STRATEGIES_BY_CHANNEL`), so one seed fits whichever types are ticked.
+ */
+export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (typeof GOOGLE_BIDDING_STRATEGIES)[number];
+
+/**
+ * The LF Google Ads account's custom conversion action for event ticket purchases, by name (#6522). An
+ * events brief picks it once the account's list loads. Matched by name because its id belongs to the
+ * account, not to this code.
+ */
+export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
 
 /**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.
@@ -7806,6 +7947,25 @@ export const GOOGLE_USER_LIST_TYPE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The groups the audience segment picker's type filter narrows by (#6558), in the order it offers them.
+ * One account mixes customer lists, visitor remarketing and combined lists in one long list, and operators
+ * look for one kind at a time. `types` are the Google UserListType values in the group; a type in no group
+ * falls under `other`, so a type Google adds later is still listed.
+ */
+export const GOOGLE_USER_LIST_TYPE_GROUPS = [
+  { id: 'crm', label: 'Customer lists (CRM, HubSpot)', types: ['CRM_BASED'] },
+  { id: 'rule', label: 'Website and app visitors', types: ['RULE_BASED', 'BASIC'] },
+  { id: 'combined', label: 'Combined lists', types: ['LOGICAL'] },
+  { id: 'other', label: 'Other', types: [] },
+] as const satisfies readonly { id: string; label: string; types: readonly string[] }[];
+
+/** The type filter's value that narrows nothing, and its label. */
+export const GOOGLE_USER_LIST_TYPE_FILTER_ALL = { value: 'all', label: 'All types' } as const;
+
+/** The picker's empty text while the type filter narrows the list, so an empty result reads as the filter's doing. */
+export const GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE = 'No user list of this type matches';
+
+/**
  * The numeric bounds campaign-service applies to the three money/ratio fields, in whole units of
  * the ad ACCOUNT's currency (no FX anywhere in this path) except `targetRoas`, which is a RATIO:
  * 4 means four units of conversion value per unit spent, not 400%.
@@ -7913,3 +8073,6 @@ const DISPLAY_DEMOGRAPHIC_KEY_TUPLE = [
 export const GOOGLE_DISPLAY_DEMOGRAPHIC_KEYS: [Exclude<keyof GoogleDisplayDemographics, (typeof DISPLAY_DEMOGRAPHIC_KEY_TUPLE)[number]>] extends [never]
   ? typeof DISPLAY_DEMOGRAPHIC_KEY_TUPLE
   : never = DISPLAY_DEMOGRAPHIC_KEY_TUPLE;
+
+/** The longest HubSpot UTM token the planning tab accepts when typed by hand (#6552). */
+export const HUBSPOT_UTM_TOKEN_MAX_LENGTH = 256;

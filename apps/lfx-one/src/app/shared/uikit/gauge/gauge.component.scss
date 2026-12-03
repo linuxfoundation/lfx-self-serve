@@ -10,9 +10,16 @@
   .gauge-arc {
     transition: stroke-dashoffset var(--ui-duration-slow) var(--ui-ease-standard);
   }
+}
 
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+.gauge-spin {
+  animation: gauge-rotate 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .gauge-spin {
-    animation: gauge-rotate 1s linear infinite;
+    animation: none;
   }
 }
 

@@ -51,6 +51,30 @@ async function render({
 }
 
 describe('OrgEventsTableComponent', () => {
+  it('opens a native registration in the app, in the same tab', async () => {
+    const el = await render({ events: [{ ...EVENT, registration: { mode: 'native', url: '/events/my-event/register' } }] });
+    const link = el.querySelector<HTMLAnchorElement>('[data-testid^="org-event-action-"] a');
+
+    expect(link?.getAttribute('href')).toBe('/events/my-event/register');
+    expect(link?.getAttribute('target')).toBeNull();
+  });
+
+  it('opens a cvent registration from the resolved url in a new tab, ahead of the legacy url', async () => {
+    const el = await render({
+      events: [{ ...EVENT, eventRegistrationUrl: 'https://cvent.me/abc', registration: { mode: 'cvent', url: 'https://cvent.me/abc?utm_source=lfx-one' } }],
+    });
+    const link = el.querySelector<HTMLAnchorElement>('[data-testid^="org-event-action-"] a');
+
+    expect(link?.getAttribute('href')).toBe('https://cvent.me/abc?utm_source=lfx-one');
+    expect(link?.getAttribute('target')).toBe('_blank');
+  });
+
+  it('falls back to the legacy registration url when the event has no resolved registration', async () => {
+    const el = await render({ events: [{ ...EVENT, eventRegistrationUrl: 'https://cvent.me/abc' }] });
+
+    expect(el.querySelector<HTMLAnchorElement>('[data-testid^="org-event-action-"] a')?.getAttribute('href')).toBe('https://cvent.me/abc');
+  });
+
   it('has no Company column and credits attendees to My Company on a single organization', async () => {
     const el = await render();
 

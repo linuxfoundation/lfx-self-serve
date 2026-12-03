@@ -2,13 +2,24 @@
 // SPDX-License-Identifier: MIT
 
 // A longer, decelerating slide than the default drawer's, so the wide sheet reads as moving in and out.
-@media (prefers-reduced-motion: no-preference) {
-  lfx-ui-drawer.is-right {
-    animation: meeting-details-drawer-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+lfx-ui-drawer.is-right {
+  animation: meeting-details-drawer-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 
+// Held at its start until the body's first frame is painted, so mounting it does not use up the slide.
+lfx-ui-drawer.is-entering {
+  animation-play-state: paused;
+}
+
+lfx-ui-drawer.is-leaving.is-right {
+  animation: meeting-details-drawer-out 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  lfx-ui-drawer.is-right,
   lfx-ui-drawer.is-leaving.is-right {
-    animation: meeting-details-drawer-out 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    animation: none;
   }
 }
 

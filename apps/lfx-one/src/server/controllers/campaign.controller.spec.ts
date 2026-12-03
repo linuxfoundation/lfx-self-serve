@@ -78,6 +78,7 @@ const {
   legacyKeywordActions,
   svcGetAudience,
   svcSearchHsCampaigns,
+  svcRelatedHsCampaigns,
   svcCreateHsCampaign,
   svcCreateSendWorkflow,
   legacyLookupUtm,
@@ -90,7 +91,11 @@ const {
   svcGetLinkedInCreateAccount,
   legacySuggestNewsletterItems,
   isShuttingDown,
+  legacyStreamBrief,
 } = vi.hoisted(() => ({
+  legacyStreamBrief: vi.fn(async function* () {
+    yield { type: 'done', data: null };
+  }),
   svcGetLinkedInCreateAccount: vi.fn(),
   legacySuggestNewsletterItems: vi.fn(),
   isShuttingDown: vi.fn(() => false),
@@ -121,6 +126,7 @@ const {
   legacyKeywordActions: vi.fn(),
   svcGetAudience: vi.fn(),
   svcSearchHsCampaigns: vi.fn(),
+  svcRelatedHsCampaigns: vi.fn((): { id: string; name: string; utm?: string }[] => []),
   svcCreateHsCampaign: vi.fn(),
   svcCreateSendWorkflow: vi.fn(),
   legacyLookupUtm: vi.fn(),
@@ -167,6 +173,12 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public createHubSpotCampaign = svcCreateHsCampaign;
       public createSendWorkflow = svcCreateSendWorkflow;
       public getLinkedInAdsCreateAccount = svcGetLinkedInCreateAccount;
+      // The lookup's own entry point: the event search's answer, with the related campaigns the
+      // broad search adds (covered in campaign-service.service.spec.ts) from `svcRelatedHsCampaigns`.
+      public searchHubSpotCampaignsForEvent = async (...args: unknown[]) => ({
+        payload: await svcSearchHsCampaigns(...args),
+        related: svcRelatedHsCampaigns(),
+      });
     },
   };
 });
@@ -183,6 +195,7 @@ vi.mock('../services/campaign-proxy.service', () => ({
     public lookupHubSpotUtm = legacyLookupUtm;
     public createHubSpotUtm = legacyCreateUtm;
     public suggestNewsletterItems = legacySuggestNewsletterItems;
+    public streamBrief = legacyStreamBrief;
   },
 }));
 vi.mock('../services/campaign-metrics.service', () => ({
@@ -1219,6 +1232,19 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(await sendWith({ selectedAdAccountId: '100000002' })).toBeNull();
       expect(refusal()).toBe(upstream);
     });
+  });
+
+  it.each([
+    ['search', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU'],
+    ['demand-gen', 'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU'],
+  ])('sends the convention campaign name on a %s create (#6508)', async (channel, expected) => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    const body = googleBody({ campaignTypes: [channel], eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+    await controller.createCampaign(buildReq(body, { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['campaignName']).toBe(expected);
   });
 
   /**
@@ -4210,6 +4236,50 @@ describe('CampaignController.createCampaign cutover', () => {
     const error = refusalFrom();
     expect(error.field).toBe('excludedGeoTargets');
     expect(error.message).toContain('Google Ads cannot both target and exclude 9031945');
+  });
+
+  /**
+   * Who the locations reach (#6557): forwarded on both Google builders, `presence` left to the default,
+   * and refused by name, never dropped. The rules are table rows in `campaign-google-geo-target-type.utils.spec.ts`.
+   */
+  it.each([
+    ['search', 'presence-or-interest', 'presence-or-interest'],
+    ['demand-gen', 'presence-or-interest', 'presence-or-interest'],
+    ['search', 'presence', undefined],
+  ])('on %s, geoTargetType %s reaches googleAdsConfig as %s (undefined: omitted, the default)', async (channel, geoTargetType, sent) => {
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-00000000006a', error: null });
+    await controller.createCampaign(buildReq(googleBody({ campaignTypes: [channel], geoTargetType }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['geoTargetType']).toBe(sent);
+  });
+
+  it.each([
+    ['an unknown value', true, 'must be "presence"'],
+    ['any value while the flag is off', false, 'not enabled on this deployment'],
+  ])('refuses %s by name, creating nothing', async (_label, enabled, message) => {
+    isServerFeatureEnabled.mockImplementation((flag) => enabled || flag !== ServerFeatureFlag.CampaignServiceGoogleGeoTargetType);
+    const geoTargetType = enabled ? 'interest' : 'presence-or-interest';
+    await controller.createCampaign(buildReq(googleBody({ geoTargetType }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = refusalFrom();
+    expect(error.field).toBe('geoTargetType');
+    expect(error.message).toContain(message);
+  });
+
+  // No `platforms` is a Google create to the legacy creator, which would drop the field, so it is refused there too.
+  it('refuses it on a create that names no platform while the cutover is dark', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    await controller.createCampaign(
+      buildReq(googleBody({ platforms: undefined, geoTargetType: 'presence-or-interest' }), { project: 'tlf', brief_id: 'b-1' }),
+      res,
+      next
+    );
+
+    expect(legacyCreate).not.toHaveBeenCalled();
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusalFrom().field).toBe('geoTargetType');
   });
 
   /**
@@ -12788,6 +12858,20 @@ describe('CampaignController HubSpot UTM', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
+    it('adds the related campaigns to the choices without changing the answer (#6505)', async () => {
+      isServerFeatureEnabled.mockImplementation(onlyUtm);
+      svcSearchHsCampaigns.mockResolvedValueOnce({ campaigns: [], capped: false });
+      svcRelatedHsCampaigns.mockReturnValueOnce([{ id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }]);
+
+      await controller.lookupHubSpotUtm(utmReq({ project: 'tlf', event_name: 'Kubecon Cloudnativecon Europe' }), res, next);
+
+      const body = vi.mocked(res.json).mock.calls[0][0] as { found: boolean; inconclusive: boolean; all_matches: { name: string }[] };
+      expect(body.all_matches.map((m) => m.name)).toEqual(['KubeCon-EU-2027']);
+      // A complete, empty event search still offers Create.
+      expect(body.found).toBe(false);
+      expect(body.inconclusive).toBe(false);
+    });
+
     it('forwards the client capability flag to the mapper, and withholds without it', async () => {
       // dealako (#1923): nothing asserted that the controller READS the capability and forwards
       // it, so the seam could invert or disappear with every test green -- and the whole gate
@@ -14621,6 +14705,26 @@ describe('CampaignController survey surface', () => {
     const error = vi.mocked(next).mock.calls[0][0];
     expect(error).toBeInstanceOf(ServiceValidationError);
     expect(fieldOf(error)).toBe('url');
+  });
+
+  // Wiring only (#6559): the foundation the brief's keyword history is scoped to is the `?project=` the middleware
+  // authorized, untrimmed, and nothing when it is absent or repeated.
+  it.each([
+    ['?project=cncf', { project: 'cncf' }, 'cncf'],
+    ['no project', {}, ''],
+    ['?project=a&project=b', { project: ['a', 'b'] }, ''],
+  ])('passes the foundation from %s to the brief stream', async (_label, query, expected) => {
+    const req = {
+      body: { deliveryType: 'newsletter', newsletterBrand: 'OpenSSF', newsletterIssue: 'November 2026', sourceText: 'News' },
+      query,
+      path: '/api/campaigns/brief/generate',
+    } as unknown as Request;
+    const sse = { setHeader: vi.fn(), flushHeaders: vi.fn(), on: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+
+    await controller.generateBrief(req, sse, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(legacyStreamBrief).toHaveBeenCalledWith(req, expect.anything(), expect.anything(), expected);
   });
 
   describe('createSendWorkflow', () => {

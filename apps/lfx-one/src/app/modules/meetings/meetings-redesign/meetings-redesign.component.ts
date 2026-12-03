@@ -45,6 +45,7 @@ import { UiChipComponent } from '@shared/uikit/chip/chip.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
+import { afterFirstPaint } from '@shared/utils/after-first-paint.util';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
@@ -181,13 +182,20 @@ export class MeetingsRedesignComponent {
   protected readonly searchClosing: WritableSignal<boolean> = signal(false);
   /** A close was called off, so the field stays as it is rather than playing its opening animation again. */
   protected readonly searchKept: WritableSignal<boolean> = signal(false);
+  /** The opening animation waits, paused at its start, until the field's first frame is painted. */
+  protected readonly searchHeld: WritableSignal<boolean> = signal(false);
   /** The field shows while opened, while it has text, or while it closes. */
   protected readonly searchExpanded: Signal<boolean> = computed(() => this.searchOpen() || !!this.store.search().trim() || this.searchClosing());
   /** Where the day headings stick: below the sticky header and tabs bar. */
   protected readonly dayHeadingTop: Signal<number> = computed(() => this.stickyTop() + this.headerHeight() + this.tabsBarHeight());
   protected readonly tabs: Signal<UiTabItem[]> = this.initTabs();
   /** Anyone can start from the Me lens picker; a project's list offers Create only to those who can write its meetings. */
-  protected readonly canCreate: Signal<boolean> = computed(() => !this.projectScope || this.projectContext.canWriteMeetings());
+  protected readonly canCreate: Signal<boolean> = computed(() => {
+    if (!this.projectScope) return true;
+    // Only an answer for this project: right after a switch, the last project's access would show the button to those who can't create here.
+    const access = this.projectContext.meetingWriteAccess();
+    return access.canWrite && access.contextUid === this.projectContext.activeContextUid();
+  });
   protected readonly description: Signal<string> = computed(() =>
     this.projectScope
       ? `Coordinate decisions, align stakeholders, and maintain transparent governance in ${this.projectContext.activeContext()?.name ?? 'this project'}.`
@@ -236,6 +244,7 @@ export class MeetingsRedesignComponent {
   });
 
   private searchCloseTimer: ReturnType<typeof setTimeout> | undefined;
+  private cancelSearchHold: (() => void) | null = null;
   /** A pointer is down; a focus-out it causes closes the search on release, so the control under it keeps its place. */
   private pointerHeld = false;
   // The press is on another control beside the search, such as Filters, whose popover anchors to where it is now.
@@ -244,7 +253,10 @@ export class MeetingsRedesignComponent {
 
   public constructor() {
     this.destroyRef.onDestroy(this.appService.claimFooter());
-    this.destroyRef.onDestroy(() => clearTimeout(this.searchCloseTimer));
+    this.destroyRef.onDestroy(() => {
+      clearTimeout(this.searchCloseTimer);
+      this.cancelSearchHold?.();
+    });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => this.store.setTab(params.get('time') === 'past' ? 'past' : 'upcoming'));
     this.initLoadMore();
     // The list comes and goes with the tab's state without a scroll, so re-check the stuck day heading then.
@@ -303,7 +315,15 @@ export class MeetingsRedesignComponent {
   protected openSearch(): void {
     this.searchKept.set(false);
     this.searchOpen.set(true);
-    afterNextRender(() => this.searchField()?.focus(), { injector: this.injector });
+    this.cancelSearchHold?.();
+    this.searchHeld.set(true);
+    afterNextRender(
+      () => {
+        this.searchField()?.focus();
+        this.cancelSearchHold = afterFirstPaint(() => this.searchHeld.set(false));
+      },
+      { injector: this.injector }
+    );
   }
 
   /** Leaving an empty field closes it; focus moving to or from its clear button stays inside. */
@@ -386,8 +406,8 @@ export class MeetingsRedesignComponent {
   protected openCalendar(month: Date): void {
     const context = this.projectContext.activeContext();
     const data: MeetingCalendarDialogData = {
-      upcomingRows: this.store.upcomingRows,
-      pastRows: this.store.pastRows,
+      upcomingRows: this.store.upcomingListRows,
+      pastRows: this.store.pastListRows,
       now: this.store.now,
       name: context?.name ?? '',
       logoUrl: context?.logoUrl ?? '',

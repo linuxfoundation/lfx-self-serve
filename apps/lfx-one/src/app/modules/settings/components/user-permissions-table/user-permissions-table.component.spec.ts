@@ -158,3 +158,47 @@ describe('UserPermissionsTableComponent role filter', () => {
     expect(component.filteredUsers()).toEqual([VIEWER, another]);
   });
 });
+
+describe('UserPermissionsTableComponent pending invite', () => {
+  let fixture: ComponentFixture<UserPermissionsTableComponent>;
+
+  const PENDING: ProjectPermissionUser = { name: 'Pat Lee', email: 'plee@example.test', username: 'plee@example.test', role: 'manage', pendingInvite: true };
+
+  const render = (users: ProjectPermissionUser[]): HTMLElement => {
+    fixture.componentRef.setInput('users', users);
+    fixture.componentRef.setInput('loading', false);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [UserPermissionsTableComponent],
+      providers: [
+        { provide: PermissionsService, useValue: {} },
+        ConfirmationService,
+        MessageService,
+        { provide: DialogService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContext: () => null } },
+      ],
+    });
+    fixture = TestBed.createComponent(UserPermissionsTableComponent);
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('shows a Pending invite tag in place of the username for an email-only row', () => {
+    const element = render([PENDING]);
+
+    expect(element.querySelector('[data-testid="permissions-pending-invite-tag"]')?.textContent).toContain('Pending invite');
+  });
+
+  it('shows the username, and no tag, for a row that has one', () => {
+    const element = render([MANAGER]);
+
+    expect(element.querySelector('[data-testid="permissions-pending-invite-tag"]')).toBeNull();
+    expect(element.textContent).toContain('manager');
+  });
+});
