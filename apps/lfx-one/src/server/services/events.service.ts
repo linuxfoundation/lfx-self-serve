@@ -121,12 +121,14 @@ export class EventsService {
       // The visa picker keys events on their Salesforce ID (falling back to EVENT_ID), so a deep link may carry either ID.
       const visaMode = isVisaRequestAccepted === true;
       const eventIdFilter = this.buildUpcomingEventIdFilter(eventId, visaMode);
-      // Read only in visa mode, so the other upcoming reads never depend on the column. Both CTEs add it, keeping the UNION aligned.
-      const salesforceEventIdColumn = visaMode ? ',\n            SALESFORCE_EVENT_ID' : '';
-      // Two platform events can match one Salesforce event, so the visa picker dedupes on its own key, preferring the
-      // user's registered row; EVENT_ID breaks ties so the surviving row is stable.
+      // Read only in visa mode, so the other upcoming reads never depend on the new column. Both CTEs add them, keeping the
+      // UNION aligned. IS_VISA_REQUEST_ACCEPTED is event-level, so affiliated rows carry it too; the dedupe below ranks on it.
+      const visaOnlyColumns = visaMode ? ',\n            SALESFORCE_EVENT_ID,\n            IS_VISA_REQUEST_ACCEPTED' : '';
+      // Two platform events can match one Salesforce event, so the visa picker dedupes on its own key. It runs before the
+      // eligibility filter, so it prefers the user's registered row, then a visa-eligible row, then a row with a Salesforce
+      // ID, keeping the eligible row whenever one shares the key; EVENT_ID breaks ties so the surviving row is stable.
       const combinedDedupe = visaMode
-        ? `PARTITION BY ${this.visaEventIdSql()} ORDER BY SOURCE_PRIORITY, EVENT_ID`
+        ? `PARTITION BY ${this.visaEventIdSql()} ORDER BY SOURCE_PRIORITY, IFF(COALESCE(IS_VISA_REQUEST_ACCEPTED, FALSE), 0, 1), IFF(SALESFORCE_EVENT_ID IS NULL, 1, 0), EVENT_ID`
         : 'PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY';
       // The user_reg join keeps the platform EVENT_ID (e.EVENT_ID); only the projected ID changes.
       const eventIdSelect = visaMode ? `${this.visaEventIdSql('e')} AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,` : 'e.EVENT_ID,';
@@ -161,7 +163,7 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL${salesforceEventIdColumn}
+            EVENT_REGISTRATION_URL${visaOnlyColumns}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE NOT (${this.isPastEventSql()})
             ${eventIdFilter.filter}
@@ -186,7 +188,7 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL${salesforceEventIdColumn}
+            EVENT_REGISTRATION_URL${visaOnlyColumns}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})

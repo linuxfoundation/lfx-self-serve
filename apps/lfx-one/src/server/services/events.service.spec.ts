@@ -605,15 +605,18 @@ describe('EventsService.getMyEvents visa letter event ID', () => {
     const [sql] = await callFor(VISA);
 
     expect(sql).toContain('COALESCE(e.SALESFORCE_EVENT_ID, e.EVENT_ID) AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,');
-    expect(sql.match(/EVENT_REGISTRATION_URL,\s*SALESFORCE_EVENT_ID\s*FROM/g)).toHaveLength(2);
+    expect(sql.match(/EVENT_REGISTRATION_URL,\s*SALESFORCE_EVENT_ID,\s*IS_VISA_REQUEST_ACCEPTED\s*FROM/g)).toHaveLength(2);
     // The registration join still uses the platform event ID.
     expect(sql).toContain('LEFT JOIN user_reg r ON e.EVENT_ID = r.EVENT_ID');
   });
 
-  it('dedupes visa picker rows on the visa event ID, so two platform events matched to one Salesforce event give one row', async () => {
+  it('dedupes visa picker rows on the visa event ID, keeping the registered, then visa-eligible, then Salesforce-matched row', async () => {
     const [sql] = await callFor(VISA);
 
-    expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) ORDER BY SOURCE_PRIORITY, EVENT_ID) = 1');
+    // The dedupe runs before the eligibility filter, so it must rank an eligible row above an ineligible one sharing the key.
+    expect(sql).toContain(
+      'QUALIFY ROW_NUMBER() OVER (PARTITION BY COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) ORDER BY SOURCE_PRIORITY, IFF(COALESCE(IS_VISA_REQUEST_ACCEPTED, FALSE), 0, 1), IFF(SALESFORCE_EVENT_ID IS NULL, 1, 0), EVENT_ID) = 1'
+    );
     expect(sql).not.toContain('PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY)');
   });
 
@@ -631,6 +634,8 @@ describe('EventsService.getMyEvents visa letter event ID', () => {
     expect(sql).not.toContain('SALESFORCE_EVENT_ID');
     expect(sql).not.toContain('AS PLATFORM_EVENT_ID');
     expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1');
+    // Neither event CTE adds the visa-only columns (user_reg still reads its own IS_VISA_REQUEST_ACCEPTED).
+    expect(sql.match(/EVENT_REGISTRATION_URL\s*FROM/g)).toHaveLength(2);
     expect(sql.match(/AND EVENT_ID = \?/g)).toHaveLength(2);
     expect(binds).toEqual(['evt-1', USER_EMAIL, 'evt-1', USER_EMAIL]);
   });
