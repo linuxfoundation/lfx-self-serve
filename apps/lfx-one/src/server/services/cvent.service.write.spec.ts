@@ -226,20 +226,39 @@ describe('CventService writes', () => {
       route(() => json({ data: two }));
       const result = await makeService().findOrCreateContact(undefined, { ...who, username: 'lfid-user' });
       expect(result).toEqual({ status: 'ok', data: 'BBBBBBBB-2222-4222-8222-BBBBBBBBBBBB' });
-      expect(rule()).toEqual({ candidates: 2, rule: 'source_id' });
+      expect(JSON.stringify(rule()).toLowerCase()).not.toContain('lfid-user');
+      expect(rule()).toEqual({
+        candidates: 2,
+        rule: 'source_id',
+        compared_session_field: 'https://sso.linuxfoundation.org/claims/username',
+        username_present: true,
+        candidates_with_source_id: 2,
+      });
     });
 
     it('falls back to the most recently modified contact and logs the rule', async () => {
       route(() => json({ data: two }));
       const result = await makeService().findOrCreateContact(undefined, { ...who, username: 'nobody' });
       expect(result).toEqual({ status: 'ok', data: 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' });
-      expect(rule()).toEqual({ candidates: 2, rule: 'most_recent' });
+      expect(rule()).toEqual({
+        candidates: 2,
+        rule: 'most_recent',
+        compared_session_field: 'https://sso.linuxfoundation.org/claims/username',
+        username_present: true,
+        candidates_with_source_id: 2,
+      });
     });
 
     it('logs single for one match', async () => {
       route(() => json({ data: [two[0]] }));
       await makeService().findOrCreateContact(undefined, who);
-      expect(rule()).toEqual({ candidates: 1, rule: 'single' });
+      expect(rule()).toEqual({
+        candidates: 1,
+        rule: 'single',
+        compared_session_field: 'https://sso.linuxfoundation.org/claims/username',
+        username_present: false,
+        candidates_with_source_id: 1,
+      });
     });
   });
 

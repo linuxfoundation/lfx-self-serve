@@ -142,12 +142,10 @@ describe('EventRegistrationService.register', () => {
   it('falls back to the event + contact lookup when the read-back keeps answering 404', async () => {
     const { service, cvent } = build();
     cvent.getAttendee.mockResolvedValue({ status: 'unavailable', reason: 'not_found' });
-    cvent.findAttendeeForContact
-      .mockResolvedValueOnce({ status: 'ok', data: null })
-      .mockResolvedValueOnce({
-        status: 'ok',
-        data: { id: 'att-1', confirmationNumber: 'VIALIST', contactId: 'contact-1', referenceId: null, status: 'Accepted' },
-      });
+    cvent.findAttendeeForContact.mockResolvedValueOnce({ status: 'ok', data: null }).mockResolvedValueOnce({
+      status: 'ok',
+      data: { id: 'att-1', confirmationNumber: 'VIALIST', contactId: 'contact-1', referenceId: null, status: 'Accepted' },
+    });
     await expect(service.register(req, 'test-one-page-form-2027', who, { answers })).resolves.toEqual({ confirmationNumber: 'VIALIST', attendeeId: 'att-1' });
     expect(cvent.getAttendee).toHaveBeenCalledTimes(4);
   });

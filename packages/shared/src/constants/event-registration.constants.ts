@@ -71,3 +71,6 @@ export const REGISTRATION_SUBMIT_RATE_LIMIT_MAX = 6;
 
 /** The registration type offered by the thin end-to-end flow. */
 export const REGISTRATION_TICKET_CODE = 'Attendee';
+
+/** The session value a Cvent contact's `sourceId` is compared with (case-insensitively): the IdP-asserted LF username claim. */
+export const CVENT_CONTACT_SOURCE_ID_SESSION_FIELD = 'https://sso.linuxfoundation.org/claims/username';

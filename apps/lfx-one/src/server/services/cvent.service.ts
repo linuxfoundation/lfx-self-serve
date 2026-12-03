@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  CVENT_CONTACT_SOURCE_ID_SESSION_FIELD,
   CVENT_DEFAULT_API_BASE_URL,
   CVENT_ID_PATTERN,
   CVENT_DEFAULT_TOKEN_URL,
@@ -293,7 +294,14 @@ export class CventService {
     if (!pick) {
       return { status: 'ok', data: null };
     }
-    logger.info(req, OPERATION, 'Cvent contact selected', { candidates: candidates.length, rule: pick.rule });
+    // Names and counts only, never the username or any sourceId value.
+    logger.info(req, OPERATION, 'Cvent contact selected', {
+      candidates: candidates.length,
+      rule: pick.rule,
+      compared_session_field: CVENT_CONTACT_SOURCE_ID_SESSION_FIELD,
+      username_present: Boolean(username?.trim()),
+      candidates_with_source_id: candidates.filter((c) => typeof c['sourceId'] === 'string' && c['sourceId'] !== '').length,
+    });
     return { status: 'ok', data: pick.id };
   }
 
