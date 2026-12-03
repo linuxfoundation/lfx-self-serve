@@ -57,7 +57,7 @@ describe('redditEffectiveKeywords', () => {
 });
 
 describe('redditBudgetFloorWarning', () => {
-  // Prod, 1 Dec 2026: $150 over 30 Nov -> 30 Dec was accepted, $100 over 283 days refused (cs#703).
+  // Prod, 1 Dec 2026 (cs#703): $150 over 30 Nov -> 30 Dec was accepted; $100 over 30 Nov -> 9 Sep (283 days) was refused. Rows below start 1 Dec, so that flight is 282 days.
   const now = Date.parse('2026-11-30T23:33:10Z');
   it.each<[string, number, 'lifetime' | 'daily', string, string, string | null]>([
     ['$5 a day is accepted', 150, 'lifetime', '2026-12-01', '2026-12-31', null],
