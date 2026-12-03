@@ -45,8 +45,14 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const dateUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/date-time.utils')>(
     '../../../../../packages/shared/src/utils/date-time.utils'
   );
+  const linkUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/event-registration-link.utils')>(
+    '../../../../../packages/shared/src/utils/event-registration-link.utils'
+  );
   return {
     isBackfillEventSource: eventUtils.isBackfillEventSource,
+    extractEventSlugFromUrl: linkUtils.extractEventSlugFromUrl,
+    canonicalEventPageIdentity: linkUtils.canonicalEventPageIdentity,
+    toSafeHttpsUrl: linkUtils.toSafeHttpsUrl,
     normalizeToUrl: urlUtils.normalizeToUrl,
     dateOnlyToUtcMidnightIso: dateUtils.dateOnlyToUtcMidnightIso,
     formatDateToUTC: dateUtils.formatDateToUTC,
@@ -59,6 +65,9 @@ vi.mock('./snowflake.service', () => ({
 vi.mock('./user.service', () => ({
   UserService: class {},
 }));
+// The real resolver reaches Cvent and LaunchDarkly; this spec covers the events service, so the resolver is a controllable stub.
+const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -144,6 +153,159 @@ describe('EventsService.getMyEvents status derivation', () => {
 
   it('still reports Not Registered when the user has no registration', async () => {
     await expect(statusFor({ EVENT_SOURCE: 'backfill', IS_PAST_EVENT: true, USER_ATTENDED: 1, IS_REGISTERED: false })).resolves.toBe('Not Registered');
+  });
+});
+
+describe('EventsService.getMyEvents registration', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveMany.mockReset();
+    service = new EventsService();
+  });
+
+  it('adds the resolved registration beside the legacy registrationUrl, deriving the slug from the event url', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' })],
+    });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) =>
+      inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc?utm_source=lfx-one' }))
+    );
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0].registration).toEqual({ mode: 'cvent', url: 'https://cvent.me/abc?utm_source=lfx-one' });
+    expect(result.data[0].registrationUrl).toBe('https://cvent.me/abc');
+    expect(resolveMany.mock.calls[0][1]).toEqual([
+      { slug: 'my-event-2027', eventUrl: 'https://events.example.org/my-event-2027/', registrationUrl: 'https://cvent.me/abc' },
+    ]);
+  });
+
+  it('returns the events without registration when resolution fails', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({})] });
+    resolveMany.mockRejectedValue(new Error('boom'));
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].registration).toBeUndefined();
+  });
+});
+
+describe('EventsService.getEventLinksBySlug', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new EventsService();
+  });
+
+  it('returns the matching event links and ignores rows whose url slug differs', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/other-event/', EVENT_REGISTRATION_URL: 'https://cvent.me/no' },
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'https://events.example.org/my-event-2027/',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+    expect(snowflakeMocks.execute.mock.calls[0][1]).toEqual(['%/my-event-2027']);
+  });
+
+  it('returns null when many rows for page A hide an older row for page B', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        ...Array.from({ length: 25 }, () => ({ EVENT_URL: 'https://events.example.org/a/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/a' })),
+        { EVENT_URL: 'https://other.example.org/b/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/b' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+    expect(snowflakeMocks.execute.mock.calls[0][0]).not.toContain('LIMIT');
+  });
+
+  it('matches on the URL path, not the raw string: query and fragment are cut before the suffix match', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://events.example.org/other-event#my-event-2027', EVENT_REGISTRATION_URL: null },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'https://events.example.org/my-event-2027/?utm_source=email',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+    const sql = snowflakeMocks.execute.mock.calls[0][0] as string;
+    expect(sql).toContain("REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', '')");
+    expect(sql).toContain('RTRIM(');
+    await expect(service.getEventLinksBySlug({} as never, 'other-event')).resolves.toMatchObject({
+      eventUrl: 'https://events.example.org/other-event#my-event-2027',
+    });
+  });
+
+  it('treats the same page with and without a query, fragment or trailing slash as one page', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: null },
+        { EVENT_URL: 'https://Events.Example.org/my-event-2027#agenda', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
+  });
+
+  it('prefers a row with a usable https registration url over a newer row with an http one', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'http://cvent.me/stale' },
+        { EVENT_URL: 'https://events.example.org/my-event-2027', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
+  });
+
+  it('resolves an http event url with an https registration url', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [{ EVENT_URL: 'http://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' }],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'http://events.example.org/my-event-2027/',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+  });
+
+  it('still returns null for two genuinely different pages that share the slug', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=a', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://events.example.org/archive/my-event-2027', EVENT_REGISTRATION_URL: 'https://cvent.me/def' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+  });
+
+  it('returns null when two different event pages share the slug', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://other.example.net/my-event-2027', EVENT_REGISTRATION_URL: 'https://example.net/register' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+  });
+
+  it('skips registration resolution for past events', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({})] });
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: true, pageSize: 10, offset: 0 } as never);
+    expect(resolveMany).not.toHaveBeenCalled();
+  });
+
+  it('returns null when nothing matches or the query fails', async () => {
+    snowflakeMocks.execute.mockResolvedValueOnce({ rows: [] });
+    await expect(service.getEventLinksBySlug({} as never, 'nope')).resolves.toBeNull();
+    snowflakeMocks.execute.mockRejectedValueOnce(new Error('down'));
+    await expect(service.getEventLinksBySlug({} as never, 'nope')).resolves.toBeNull();
   });
 });
 

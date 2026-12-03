@@ -125,10 +125,17 @@ export class RegistrationSetupService {
     }
 
     const config = await this.flags.getJsonFlag<EventRegistrationConfigFlag>(req, EVENT_REGISTRATION_CONFIG_FLAG, {});
-    if (typeof config !== 'object' || config === null || Array.isArray(config) || !Object.hasOwn(config, slug)) {
+    if (typeof config !== 'object' || config === null || Array.isArray(config)) {
       return { status: 'disabled', reason: 'not_configured' };
     }
-    const entry = parseEventRegistrationConfigEntry(config[slug]);
+    // An entry answers for its flag key, or for the `slug` it names when the key is something else (#6530).
+    const rawEntry = Object.hasOwn(config, slug)
+      ? config[slug]
+      : Object.values(config).find((candidate) => (candidate as { slug?: unknown } | null)?.slug === slug);
+    if (rawEntry === undefined) {
+      return { status: 'disabled', reason: 'not_configured' };
+    }
+    const entry = parseEventRegistrationConfigEntry(rawEntry);
     if (!entry) {
       logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Config entry for the event is malformed; native registration is unavailable', { slug });
       return { status: 'unavailable', reason: 'config_invalid' };

@@ -259,6 +259,12 @@ describe('the committed registration template', () => {
 describe('parseEventRegistrationConfigEntry', () => {
   const id = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
 
+  it('keeps an optional slug and rejects one that is not a slug', () => {
+    expect(parseEventRegistrationConfigEntry({ slug: 'test-one-page-form-2027', enabled: true, cventEventId: id })?.slug).toBe('test-one-page-form-2027');
+    expect(parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id })?.slug).toBeUndefined();
+    expect(parseEventRegistrationConfigEntry({ slug: 'Not A Slug', enabled: true, cventEventId: id })).toBeNull();
+  });
+
   it('accepts the documented entry', () => {
     const entry = parseEventRegistrationConfigEntry({
       enabled: true,

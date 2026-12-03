@@ -47,6 +47,7 @@ import companiesRouter from './routes/companies.route';
 import documentsRouter from './routes/documents.route';
 import enrollmentRouter from './routes/enrollment.route';
 import eventsRouter from './routes/events.route';
+import { createEventsRegisterHandler } from './routes/events-register.route';
 import formationPipelineRouter from './routes/formation-pipeline.route';
 import formationsRouter from './routes/formations.route';
 import gatewazeRouter from './routes/gatewaze.route';
@@ -511,6 +512,9 @@ app.use('/api/mktg-agents', mktgAgentsRouter);
 // Mounted here, after authMiddleware and the rate limiters above. The proxies stream the raw body,
 // so `isGwProxyPath` gives this mount the body-parser, compression and drain-guard exclusions above.
 app.use('/api/gatewaze', gatewazeRouter);
+
+// Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
+app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
 
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);

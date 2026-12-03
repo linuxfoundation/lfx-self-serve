@@ -200,6 +200,8 @@ export interface RegistrationTemplateValidationResult {
 
 /** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
 export interface EventRegistrationConfigEntry {
+  /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
+  slug?: string;
   enabled: boolean;
   /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
   testersOnly?: boolean;
@@ -287,3 +289,38 @@ export type RegistrationSetupResult =
   | { status: 'ready'; setup: RegistrationSetup }
   | { status: 'disabled'; reason: RegistrationSetupDisabledReason }
   | { status: 'unavailable'; reason: RegistrationSetupUnavailableReason };
+
+/** How an event's Register action works (epic #6524, #6530). The BFF decides; the UI only renders. */
+export type RegistrationMode = 'native' | 'mixed' | 'cvent' | 'other' | 'none';
+
+/** Resolved registration for one event: the mode and the single URL to open (or route to). `url` is null for `none`. */
+export interface EventRegistration {
+  mode: RegistrationMode;
+  url: string | null;
+}
+
+/** What the native-registration check says about one event slug. `unavailable` = the switch is on but setup could not be resolved (Cvent read failed). */
+export type NativeRegistrationStatus = 'native' | 'mixed' | 'off' | 'unavailable';
+
+/** The ONE seam the resolver uses to ask "is this event native?". Backed today by `RegistrationSetupService`; swappable for an events service. */
+export interface RegistrationModeSource {
+  getNativeStatus(req: unknown, slug: string): Promise<NativeRegistrationStatus>;
+}
+
+/** Event facts the resolver needs; slug is derived from `eventUrl` by the caller. */
+export interface RegistrationResolverInput {
+  slug: string | null;
+  eventUrl: string | null;
+  registrationUrl: string | null;
+}
+
+/** Where a Register action goes: an in-app route (`internal`) or an external URL. */
+export interface RegisterTarget {
+  href: string;
+  internal: boolean;
+}
+
+/** The one thing the setup-backed mode source needs from setup; lets tests (and a future events service) stand in. */
+export interface RegistrationSetupReader {
+  getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
+}

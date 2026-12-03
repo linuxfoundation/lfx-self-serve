@@ -4,6 +4,7 @@
 import type { EVENT_REQUEST_SOURCE_TABLES, MY_EVENT_STATUS } from '../constants/events.constants';
 
 import type { OffsetPaginatedResponse } from './api.interface';
+import type { EventRegistration } from './event-registration.interface';
 
 /**
  * The set of valid status filter values for foundation events.
@@ -34,6 +35,8 @@ export interface MyEvent {
   url: string;
   /** Event registration URL */
   registrationUrl: string | null;
+  /** Resolved registration mode and URL (#6530). `registrationUrl` is kept for compatibility. */
+  registration?: EventRegistration;
   /** Foundation short name (e.g. "CNCF", "OpenSSF") */
   foundation: string;
   /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z"); null for the undated travel fund community event */
