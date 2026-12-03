@@ -333,6 +333,45 @@ describe('OrgEasyclaManagersComponent', () => {
       expect(addButton()?.disabled).toBe(false);
     });
 
+    it('applies the next agreement’s grants when a slow recheck was still queued at the switch', async () => {
+      const OTHER_PROJECT = 'a09410000182dD4AAI';
+      const OTHER_SIGNATURE_ID = 'signature-uuid-2';
+      const slow = { add: new Subject<boolean>(), remove: new Subject<boolean>() };
+      const next = { add: new Subject<boolean>(), remove: new Subject<boolean>() };
+      await renderClaimable();
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      checkPermission.mockImplementation((_org: string, action: string, projectSfid: string) => {
+        const answers = projectSfid === OTHER_PROJECT ? next : slow;
+        return action === 'approval-list-update' ? answers.add : answers.remove;
+      });
+
+      claimAndJoinRoster();
+      vi.advanceTimersByTime(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS);
+      getManagers.mockReturnValue(
+        of({ signatureId: OTHER_SIGNATURE_ID, managers: [manager({ isViewer: true }), manager({ lfUsername: 'aporter', name: 'Ada Porter' })] })
+      );
+      fixture.componentRef.setInput('signatureId', OTHER_SIGNATURE_ID);
+      fixture.componentRef.setInput(
+        'claGroup',
+        group({ id: OTHER_SIGNATURE_ID, pairProjectSfid: OTHER_PROJECT, projects: [{ projectName: 'Drift', projectSfid: OTHER_PROJECT }] })
+      );
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      slow.add.next(false);
+      slow.add.complete();
+      slow.remove.next(false);
+      slow.remove.complete();
+      next.add.next(true);
+      next.add.complete();
+      next.remove.next(true);
+      next.remove.complete();
+      fixture.detectChanges();
+
+      expect(addButton()?.disabled).toBe(false);
+      expect(fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-remove"]')).toBeTruthy();
+    });
+
     it('stops rechecking once the viewer moves to another agreement', async () => {
       await renderClaimable();
       vi.useFakeTimers();

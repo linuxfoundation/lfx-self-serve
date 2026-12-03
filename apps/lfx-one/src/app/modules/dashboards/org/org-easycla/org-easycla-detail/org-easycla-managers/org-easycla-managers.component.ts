@@ -21,6 +21,7 @@ import {
   combineLatest,
   concatMap,
   distinctUntilChanged,
+  EMPTY,
   finalize,
   forkJoin,
   interval,
@@ -285,8 +286,11 @@ export class OrgEasyclaManagersComponent implements OnInit {
         startWith(-1),
         take(ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS),
         takeWhile(() => this.recheckStillApplies(target, pair)),
-        concatMap(() => this.fetchLatestWriteGrants(pair)),
+        // A queued attempt starts only once the one before it answers, which can be after a context
+        // change; it must not take a request number then, or the new context's answer is dropped.
+        concatMap(() => (this.recheckStillApplies(target, pair) ? this.fetchLatestWriteGrants(pair) : EMPTY)),
         takeWhile(({ add }) => !add, true),
+        takeUntil(this.contextChanged$),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((grants) => {
