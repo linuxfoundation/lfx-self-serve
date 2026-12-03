@@ -397,6 +397,8 @@ import type {
   GoogleUserListPickerState,
   GoogleUserListTypeFilter,
   GoogleUserListTypeFilterOption,
+  GoogleUserListTypeFilterView,
+  GoogleAdsAudienceOption,
   GoogleAudiencePickerState,
   LinkedInAccount,
   LinkedInCreateAccountOption,
@@ -540,6 +542,8 @@ import {
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
+  googleUserListTypeFilterView,
+  displayPickerChoicesAfterGroupRemoved,
   googleUpperCodeList,
   googleUserListLabel,
   isHttpUrl,
@@ -813,6 +817,9 @@ import { DisplayAudienceListContextDirective } from './display-audience-list-con
 import { DisplayAudiencesContextDirective } from './display-audiences-context.directive';
 
 type ImplementationStep = 'form' | 'creating' | 'results';
+
+/** A Display picker's rows through its type filter (#6591), with the empty text its combobox shows. */
+type DisplayAudienceTypeView = GoogleUserListTypeFilterView<GoogleAdsAudienceOption> & { emptyText: string };
 
 /**
  * One campaign-service platform result paired with the outcome the row renders, and the
@@ -5787,6 +5794,16 @@ export class ImplementationTabComponent implements OnInit {
    * template reads a computed rather than filtering per option.
    */
   protected readonly displayAudienceUnpicked: Signal<Partial<Record<string, GoogleAudiencePickerState['audiences']>>> = this.initDisplayAudienceUnpicked();
+  /**
+   * Each Display user list picker's type filter as chosen (#6591), keyed like {@link displayAudienceUnpicked}. A
+   * view choice only: it is not drafted or sent, and it narrows the rows offered, never the picks.
+   */
+  protected readonly displayUserListTypeFilters = signal<Partial<Record<string, GoogleUserListTypeFilter>>>({});
+  /**
+   * Each Display picker's rows through its type filter (#6591), keyed like {@link displayAudienceUnpicked}, with the
+   * combobox's empty text. Only user lists carry a list type, so the other kinds' pickers offer no filter and keep every row.
+   */
+  protected readonly displayAudienceTypeViews: Signal<Partial<Record<string, DisplayAudienceTypeView>>> = this.initDisplayAudienceTypeViews();
   /** The interest search box (#5262): Google's interest taxonomy is larger than one read returns, so it is searched by name. */
   protected readonly displayInterestSearchForm = this.fb.nonNullable.group({ q: '' });
   /** The interest search last asked for; `''` reads the first entries by name. */
@@ -7798,6 +7815,14 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
   /**
+   * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
+   * never narrow to a group its lists do not hold; the picks are left as they are.
+   */
+  protected onDisplayUserListTypeFilterChange(id: string, value: string | null): void {
+    const option = this.displayAudienceTypeViews()[id]?.options.find((candidate) => candidate.value === value);
+    this.displayUserListTypeFilters.update((filters) => ({ ...filters, [id]: option?.value ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value }));
+  }
+  /**
    * The type filter's select (#6558). Only an offered value is taken, so the select can never set a group the
    * lists do not hold; the picked segments are left as they are.
    */
@@ -8556,6 +8581,8 @@ export class ImplementationTabComponent implements OnInit {
   protected removeDisplayAdGroup(index: number): void {
     const groups = this.campaignForm.controls.displayAdGroups;
     groups.removeAt(index);
+    // Type filters are keyed by group position (#6591): move each later group's choice down with it.
+    this.displayUserListTypeFilters.update((filters) => displayPickerChoicesAfterGroupRemoved(filters, index));
     this.focusAdGroupAfterRender('display', Math.min(index, groups.length - 1));
   }
 
@@ -15877,6 +15904,22 @@ export class ImplementationTabComponent implements OnInit {
     return Array.isArray(value) ? [...new Set(value.filter((entry): entry is string => typeof entry === 'string'))] : [];
   }
 
+  /** {@link displayAudienceTypeViews}: each picker's unpicked options through its chosen type filter (#6591). */
+  private initDisplayAudienceTypeViews(): Signal<Partial<Record<string, DisplayAudienceTypeView>>> {
+    return computed(() => {
+      const chosen = this.displayUserListTypeFilters();
+      const out: Record<string, DisplayAudienceTypeView> = {};
+      for (const [id, lists] of Object.entries(this.displayAudienceUnpicked())) {
+        const view = googleUserListTypeFilterView(lists ?? [], chosen[id] ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
+        out[id] = {
+          ...view,
+          emptyText: view.inEffect === GOOGLE_USER_LIST_TYPE_FILTER_ALL.value ? 'Nothing matches' : GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE,
+        };
+      }
+      return out;
+    });
+  }
+
   /** {@link displayAudienceUnpicked}: every rendered list's unpicked options, recomputed as the form or a picker list changes. */
   private initDisplayAudienceUnpicked(): Signal<Partial<Record<string, GoogleAudiencePickerState['audiences']>>> {
     return computed(() => {
@@ -15929,7 +15972,13 @@ export class ImplementationTabComponent implements OnInit {
                 ? this.campaignService.getGoogleAdsUserLists(projectSlug).pipe(
                     map((result) => ({
                       status: 'loaded' as const,
-                      audiences: result.userLists.map((list) => ({ resourceName: list.resourceName, id: list.id, name: list.name, description: null })),
+                      audiences: result.userLists.map((list) => ({
+                        resourceName: list.resourceName,
+                        id: list.id,
+                        name: list.name,
+                        description: null,
+                        type: list.type,
+                      })),
                       accountId: result.accountId,
                       truncated: result.truncated,
                       reason: null,

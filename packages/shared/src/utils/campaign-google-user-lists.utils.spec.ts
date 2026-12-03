@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GoogleAdsUserListOption } from '../interfaces/campaign.interface';
 import {
+  displayPickerChoicesAfterGroupRemoved,
   googleAdsCanonicalPositiveId,
   googleCampaignAudienceSegmentFault,
   googleCampaignAudienceSegmentsRefusal,
@@ -13,6 +14,7 @@ import {
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
+  googleUserListTypeFilterView,
   googleUserListTypeGroup,
 } from './campaign-google-user-lists.utils';
 
@@ -125,6 +127,32 @@ describe('googleUserListsOfType', () => {
   });
 });
 
+/** The Display user list pickers' filter (#6591): each picker's options, choice in effect and rows in one view. */
+describe('googleUserListTypeFilterView', () => {
+  const lists = [list({ id: 'a' }), list({ id: 'b', type: 'RULE_BASED' }), list({ id: 'c' })];
+
+  it.each([
+    ['all', 'all', ['a', 'b', 'c']],
+    ['crm', 'crm', ['a', 'c']],
+    ['a group the lists do not hold', 'combined', ['a', 'b', 'c']],
+  ] as const)('narrows to %s', (_label, chosen, ids) => {
+    const view = googleUserListTypeFilterView(lists, chosen);
+    expect(view.options.map((option) => option.value)).toEqual(['all', 'crm', 'rule']);
+    expect(view.lists.map((l) => l.id)).toEqual(ids);
+  });
+
+  it('offers no filter and keeps every row for entries with no list type, such as custom audiences', () => {
+    const entries = [{ resourceName: 'x', type: undefined }, { resourceName: 'y' }];
+    expect(googleUserListTypeFilterView(entries, 'crm')).toEqual({ options: [], inEffect: 'all', lists: entries });
+  });
+
+  it('puts an entry with no list type under other beside typed lists', () => {
+    const view = googleUserListTypeFilterView([list({ id: 'a' }), { ...list({ id: 'z' }), type: undefined }], 'other');
+    expect(view.options.map((option) => option.value)).toEqual(['all', 'crm', 'other']);
+    expect(view.lists.map((l) => l.id)).toEqual(['z']);
+  });
+});
+
 /**
  * One test per branch of upstream's `validateCampaignAudienceSegments` per-entry checks
  * (`search_campaign_audiences.go:88-104` at v1.0.33), the account match excepted, plus the accept-cases.
@@ -208,5 +236,34 @@ describe('googleCampaignAudienceSegmentsRefusal', () => {
 
   it('judges the entries before the distinct cap', () => {
     expect(googleCampaignAudienceSegmentsRefusal([...lists(21), 'nope'])).toEqual({ rule: 'entry', position: 22, fault: 'shape' });
+  });
+});
+
+describe('displayPickerChoicesAfterGroupRemoved', () => {
+  const choices = {
+    'single-audienceSegments': 'rule',
+    excluded: 'crm',
+    '0-audienceSegments': 'crm',
+    '1-audienceSegments': 'visitors',
+    '2-userInterests': 'rule',
+  };
+  it.each<[string, number, Record<string, string>]>([
+    [
+      'removing the first moves the later groups down',
+      0,
+      { 'single-audienceSegments': 'rule', excluded: 'crm', '0-audienceSegments': 'visitors', '1-userInterests': 'rule' },
+    ],
+    [
+      'removing a middle group keeps the earlier one',
+      1,
+      { 'single-audienceSegments': 'rule', excluded: 'crm', '0-audienceSegments': 'crm', '1-userInterests': 'rule' },
+    ],
+    [
+      'removing the last drops only its keys',
+      2,
+      { 'single-audienceSegments': 'rule', excluded: 'crm', '0-audienceSegments': 'crm', '1-audienceSegments': 'visitors' },
+    ],
+  ])('%s', (_name, removed, want) => {
+    expect(displayPickerChoicesAfterGroupRemoved(choices, removed)).toEqual(want);
   });
 });
