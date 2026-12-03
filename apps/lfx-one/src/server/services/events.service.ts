@@ -1083,16 +1083,18 @@ export class EventsService {
    */
   public async getEventLinksBySlug(req: Request, slug: string): Promise<{ eventUrl: string | null; registrationUrl: string | null } | null> {
     // The slug is validated against SHARE_KIT_SLUG_PATTERN by the caller, so it holds only [a-z0-9-]; LIKE wildcards cannot occur in it.
+    // The URL is cut at the first `?` or `#` and its trailing slash dropped before the suffix match, so the lookup sees the same path
+    // `extractEventSlugFromUrl` reads from `URL.pathname` (a stored `.../my-event/?utm_source=email` still finds `my-event`).
     const sql = `
       SELECT EVENT_URL, EVENT_REGISTRATION_URL
       FROM ANALYTICS.SILVER_DIM.EVENTS
       WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
-        AND (LOWER(EVENT_URL) LIKE ? OR LOWER(EVENT_URL) LIKE ?)
+        AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
       ORDER BY EVENT_START_DATE DESC
       LIMIT 20
     `;
     try {
-      const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`, `%/${slug}/`]);
+      const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`]);
       const matches = result.rows.filter((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
       // Two different event pages sharing a slug is ambiguous; send nobody to a guessed link.
       const distinctPages = new Set(matches.map((candidate) => normalizeToUrl(candidate.EVENT_URL ?? '')));

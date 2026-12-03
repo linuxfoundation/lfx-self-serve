@@ -44,7 +44,7 @@ function isTrackingKey(key: string): boolean {
 }
 
 /**
- * Appends tracking to a registration URL. Incoming utm_*, `ref` and click ids replace same-named keys on the target (never duplicated);
+ * Appends tracking to a registration URL. Incoming utm_*, `ref` and click ids replace same-named keys on the target; each key ends with exactly one value, the last valid incoming one;
  * default utm_source / utm_medium (and the campaign) are added only when neither side supplies them and `addDefaults` is true. Values over the
  * length cap are dropped. Returns null when the target is not a safe https URL.
  */
@@ -64,8 +64,8 @@ export function mergeRegistrationTracking(
   for (const key of keys) {
     const values = incomingParams.getAll(key).filter((value) => value.length <= REGISTRATION_TRACKING_VALUE_MAX_LENGTH);
     if (values.length === 0) continue;
-    url.searchParams.delete(key);
-    for (const value of values) url.searchParams.append(key, value);
+    // One value per key, the last valid one winning, so attribution never depends on which duplicate the destination reads.
+    url.searchParams.set(key, values[values.length - 1]);
   }
   if (!addDefaults) return url.toString();
   if (!url.searchParams.has('utm_source')) url.searchParams.set('utm_source', REGISTRATION_DEFAULT_UTM_SOURCE);

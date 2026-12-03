@@ -210,7 +210,26 @@ describe('EventsService.getEventLinksBySlug', () => {
       eventUrl: 'https://events.example.org/my-event-2027/',
       registrationUrl: 'https://cvent.me/abc',
     });
-    expect(snowflakeMocks.execute.mock.calls[0][1]).toEqual(['%/my-event-2027', '%/my-event-2027/']);
+    expect(snowflakeMocks.execute.mock.calls[0][1]).toEqual(['%/my-event-2027']);
+  });
+
+  it('matches on the URL path, not the raw string: query and fragment are cut before the suffix match', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://events.example.org/other-event#my-event-2027', EVENT_REGISTRATION_URL: null },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'https://events.example.org/my-event-2027/?utm_source=email',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+    const sql = snowflakeMocks.execute.mock.calls[0][0] as string;
+    expect(sql).toContain("REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', '')");
+    expect(sql).toContain('RTRIM(');
+    await expect(service.getEventLinksBySlug({} as never, 'other-event')).resolves.toMatchObject({
+      eventUrl: 'https://events.example.org/other-event#my-event-2027',
+    });
   });
 
   it('returns null when two different event pages share the slug', async () => {

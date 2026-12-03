@@ -57,6 +57,11 @@ describe('mergeRegistrationTracking', () => {
     expect(out.searchParams.get('fbclid')).toBe('F1');
     expect(out.searchParams.has('other')).toBe(false);
   });
+  it('keeps one value per tracking key, the last valid one, when the incoming query repeats it', () => {
+    const out = new URL(mergeRegistrationTracking('https://cvent.me/abc?utm_source=old', `utm_source=x&utm_source=y&ref=a&ref=${'z'.repeat(300)}`) as string);
+    expect(out.searchParams.getAll('utm_source')).toEqual(['y']);
+    expect(out.searchParams.getAll('ref')).toEqual(['a']);
+  });
   it('keeps tracking only, with no defaults, when addDefaults is false', () => {
     const out = new URL(mergeRegistrationTracking('https://lu.ma/e', 'utm_source=x&ref=y', 'my-event', false) as string);
     expect(out.searchParams.get('utm_source')).toBe('x');
