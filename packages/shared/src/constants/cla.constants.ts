@@ -736,10 +736,10 @@ export const ORG_CLA_MANAGERS_COPY = {
   retry: 'Try again',
   empty: 'This CLA has no CLA Managers yet.',
   becomeAction: 'Become the CLA Manager',
-  becomeIntro: "You administer this company in LFX. As the first CLA Manager, you can maintain this agreement's approval list and add other CLA Managers.",
+  becomeIntro:
+    "This CLA has no CLA Managers yet, and you can edit this company in LFX. As the first CLA Manager, you can maintain this agreement's approval list and add other CLA Managers.",
   becomeSucceeded: 'You are now a CLA Manager for this CLA.',
-  becomeSucceededDetail:
-    'You appear on the CLA Manager list right away. Adding other CLA Managers can take up to 30 minutes while access updates.',
+  becomeSucceededDetail: 'You appear on the CLA Manager list right away. Adding other CLA Managers can take up to 30 minutes while access updates.',
   lastManagerHint: 'A CLA must always have at least one CLA Manager.',
   addDialogTitle: 'Add CLA Manager',
   addDialogIntro: "Add someone as a CLA Manager for this CLA. They'll be able to maintain its approval list and manage contributor approvals.",

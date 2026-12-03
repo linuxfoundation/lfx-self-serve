@@ -1097,7 +1097,6 @@ export class OrgClasController {
     return { orgUid, signatureId };
   }
 
-  /** Org editors may claim the first CLA manager on a managerless signed CCLA. */
   private async assertOrgLensEditor(req: Request, orgUid: string, operation: string): Promise<void> {
     const decision = await resolveOrgLensEdit(req, orgUid, operation);
     if (decision.kind === 'allowed') {
@@ -1111,7 +1110,7 @@ export class OrgClasController {
         originalError: decision.error instanceof Error ? decision.error : undefined,
       });
     }
-    throw new MicroserviceError('You do not have permission to manage this organization.', 403, 'FORBIDDEN', {
+    throw new MicroserviceError('You do not have permission to manage this company.', 403, 'FORBIDDEN', {
       operation,
       service: 'LFX_V2_MEMBER_SERVICE',
     });

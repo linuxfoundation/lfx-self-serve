@@ -81,6 +81,8 @@ Add shows on every signed CCLA and is disabled unless both checks pass. Off the 
 
 The BFF write routes do not check the roster. EasyCLA's admin-scope refusal is the enforcement, and the refusal toast stays as the backstop.
 
+On a signed CCLA whose CLA Manager list is empty, the tab shows **Become the CLA Manager** in place of the empty roster to a viewer with edit access to the company: a roster editor, or a company-wide writer such as `global_org_admin` (`OrgEditAccessService.canEditSelected`). Its route, `POST …/managers/self`, is blocked while impersonating and re-checks edit access with `resolveOrgLensEdit` before calling EasyCLA as LFX Self Serve, answering 403 when access is denied and 503 when it cannot be verified. EasyCLA adds the caller only while the agreement is signed and its list is empty, and refuses the claim once anyone is on it. The new manager's own Add and Remove follow the ACS propagation window below.
+
 ## Grain
 
 CLA authority is per **project|organization pair**, not org-wide. A signatory for company A / project X cannot attestation-Continue for project Y.
@@ -97,7 +99,7 @@ The roster flag and the CLA Managers tab's own-row mark are computed for the imp
 
 The same answers cover both shapes — the approval-list, Invalidate, and Remove CLA Manager controls are absent, while the Auto Acknowledge switch, the signed-document download, and Add CLA Manager are present and disabled. Work out which of these applies:
 
-- **Not on the CLA Manager list.** An organization admin is routinely not on it, even when ACS grants them the write. Ask a CLA manager on the agreement to add them as a CLA manager. An LF admin who is on the list and still cannot add or remove a CLA manager is refused by EasyCLA for being an admin, not for the list; ask another CLA manager on the agreement to make the change.
+- **Not on the CLA Manager list.** An organization admin is routinely not on it, even when ACS grants them the write. Ask a CLA manager on the agreement to add them as a CLA manager. If the agreement is signed and its list is empty, someone with edit access to the company can use **Become the CLA Manager** instead. An LF admin who is on the list and still cannot add or remove a CLA manager is refused by EasyCLA for being an admin, not for the list; ask another CLA manager on the agreement to make the change.
 - **Added recently.** ACS can take about thirty minutes to reflect a new CLA manager. The roster flag is resolved when the list loads, so if they added themselves the controls can also stay withheld, and the Auto Acknowledge switch and the download disabled, until the page is reloaded. Wait, then reload.
 - **On the list under a different spelling.** The match is exact, including case. A list entry whose LF username differs from their login only in case does not count, and the write is refused for the same reason. Raise it with EasyCLA support so the entry can be corrected.
 - **The agreement has no CLA Manager list at all.** The approval-list and Invalidate controls are withheld from everyone on that row. The Auto Acknowledge switch still shows, disabled for everyone, with the sentence naming CLA Manager as the role that can change it. The download shows disabled too, carrying its own separate sentence about who can download it — the roster answer fails closed, but the document is still known to exist. This is a data problem on the EasyCLA record, so raise it with EasyCLA support.
