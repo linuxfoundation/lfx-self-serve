@@ -59,7 +59,7 @@
     }
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="org-projects-table-card">
       <div class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 lg:flex-row lg:items-center" data-testid="org-projects-toolbar">
-        <div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+        <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div
             class="w-full sm:w-64"
             [pTooltip]="isRollUp() ? rollUpDisabledTooltip : undefined"
@@ -123,7 +123,7 @@
             controls="org-projects-more-filters"
             dataTest="org-projects-more-filters-toggle" />
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-2">
           <lfx-button
             label="Export to CSV"
             icon="fa-light fa-file-arrow-down"
