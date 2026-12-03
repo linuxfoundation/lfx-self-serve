@@ -621,8 +621,8 @@ describe('EventsService.getMyEvents visa letter event ID', () => {
   it('leaves the non-visa upcoming list keyed on EVENT_ID', async () => {
     const [sql, binds] = await callFor({ registeredOnly: true, eventId: 'evt-1' });
 
+    expect(sql).not.toContain('SALESFORCE_EVENT_ID');
     expect(sql).not.toContain('AS PLATFORM_EVENT_ID');
-    expect(sql).not.toContain('COALESCE(e.SALESFORCE_EVENT_ID');
     expect(sql.match(/AND EVENT_ID = \?/g)).toHaveLength(2);
     expect(binds).toEqual(['evt-1', USER_EMAIL, 'evt-1', USER_EMAIL]);
   });

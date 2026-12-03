@@ -121,6 +121,8 @@ export class EventsService {
       // The visa picker keys events on their Salesforce ID (falling back to EVENT_ID), so a deep link may carry either ID.
       const visaMode = isVisaRequestAccepted === true;
       const eventIdFilter = this.buildUpcomingEventIdFilter(eventId, visaMode);
+      // Read only in visa mode, so the other upcoming reads never depend on the column. Both CTEs add it, keeping the UNION aligned.
+      const salesforceEventIdColumn = visaMode ? ',\n            SALESFORCE_EVENT_ID' : '';
       // The user_reg join keeps the platform EVENT_ID (e.EVENT_ID); only the projected ID changes.
       const eventIdSelect = visaMode ? `${this.visaEventIdSql('e')} AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,` : 'e.EVENT_ID,';
       const projectNameFilter = projectName ? 'AND e.PROJECT_NAME = ?' : '';
@@ -154,8 +156,7 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL,
-            SALESFORCE_EVENT_ID
+            EVENT_REGISTRATION_URL${salesforceEventIdColumn}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE NOT (${this.isPastEventSql()})
             ${eventIdFilter.filter}
@@ -180,8 +181,7 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL,
-            SALESFORCE_EVENT_ID
+            EVENT_REGISTRATION_URL${salesforceEventIdColumn}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
