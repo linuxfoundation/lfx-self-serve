@@ -276,6 +276,12 @@ export const REDDIT_MAX_BUDGET_USD = 1_000_000_000;
  */
 export const REDDIT_MIN_DAILY_SPEND_USD = 5;
 
+/** Milliseconds in a UTC day, for measuring a campaign flight between two `YYYY-MM-DD` dates. */
+export const CAMPAIGN_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A campaign form's `YYYY-MM-DD` start or end date. */
+export const CAMPAIGN_ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * The Reddit budget the Implementation tab starts from. Not derived from the brief, so a brief switch
  * on a live mount resets the field to this rather than keeping the previous brief's figure (#4589).

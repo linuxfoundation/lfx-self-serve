@@ -74,6 +74,14 @@ describe('redditBudgetFloorWarning', () => {
     if (want === null) expect(warning).toBeNull();
     else expect(warning).toContain(want);
   });
+
+  // A start already past is nudged to now, so the flight can be fractional: the message names it as measured (#6604 review).
+  it.each([
+    ['under a day is named in hours', 1, '2026-12-02', "over this 6-hour flight that's $1.25"],
+    ['a fractional flight keeps its tenths', 5, '2026-12-03', "over this 1.3-day flight that's $6.25"],
+  ])('%s', (_name, budget, end, want) => {
+    expect(redditBudgetFloorWarning(budget, 'lifetime', '2026-12-01', end, Date.parse('2026-12-01T18:00:00Z'))).toContain(want);
+  });
 });
 
 describe('redditBudgetIsUsable', () => {
