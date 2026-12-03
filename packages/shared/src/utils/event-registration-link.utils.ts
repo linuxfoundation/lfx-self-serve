@@ -24,9 +24,28 @@ export function toSafeHttpsUrl(raw: string | null | undefined): URL | null {
   }
 }
 
-/** Event slug taken from the last path segment of an event URL, or null when it is not a valid slug. */
+/** A stored event page URL as http or https, or null. Used for slug extraction and page identity only; registration targets stay https-only (D6). */
+function toEventPageUrl(raw: string | null | undefined): URL | null {
+  const normalized = normalizeToUrl(raw ?? '');
+  if (!normalized) return null;
+  try {
+    const url = new URL(normalized);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Canonical identity of an event page: lowercased host and path, no scheme, query, fragment or trailing slash. Null when the URL is unusable. */
+export function canonicalEventPageIdentity(eventUrl: string | null | undefined): string | null {
+  const url = toEventPageUrl(eventUrl);
+  if (!url) return null;
+  return `${url.host}${url.pathname.replace(/\/+$/, '')}`.toLowerCase();
+}
+
+/** Event slug taken from the last path segment of an event URL (http or https), or null when it is not a valid slug. */
 export function extractEventSlugFromUrl(eventUrl: string | null | undefined): string | null {
-  const url = toSafeHttpsUrl(eventUrl);
+  const url = toEventPageUrl(eventUrl);
   if (!url) return null;
   const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
   const last = segments.at(-1)?.toLowerCase();
@@ -44,7 +63,7 @@ function isTrackingKey(key: string): boolean {
 }
 
 /**
- * Appends tracking to a registration URL. Incoming utm_*, `ref` and click ids replace same-named keys on the target; each key ends with exactly one value, the last valid incoming one;
+ * Appends tracking to a registration URL. Repeated tracking keys already on the target collapse to their last value. Incoming utm_*, `ref` and click ids replace same-named keys on the target; each key ends with exactly one value, the last valid incoming one;
  * default utm_source / utm_medium (and the campaign) are added only when neither side supplies them and `addDefaults` is true. Values over the
  * length cap are dropped. Returns null when the target is not a safe https URL.
  */
@@ -56,6 +75,12 @@ export function mergeRegistrationTracking(
 ): string | null {
   const url = toSafeHttpsUrl(target);
   if (!url) return null;
+  // A stored target may already repeat a tracking key; collapse each to one value, the last, before anything is merged in.
+  for (const key of new Set(url.searchParams.keys())) {
+    if (!isTrackingKey(key)) continue;
+    const stored = url.searchParams.getAll(key);
+    if (stored.length > 1) url.searchParams.set(key, stored[stored.length - 1]);
+  }
   const incomingParams = new URLSearchParams(incoming ?? '');
   const keys = new Set<string>();
   incomingParams.forEach((_value, key) => {

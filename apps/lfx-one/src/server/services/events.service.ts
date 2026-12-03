@@ -46,6 +46,7 @@ import {
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  canonicalEventPageIdentity,
   dateOnlyToUtcMidnightIso,
   extractEventSlugFromUrl,
   formatDateToUTC,
@@ -1096,10 +1097,12 @@ export class EventsService {
     try {
       const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`]);
       const matches = result.rows.filter((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
-      // Two different event pages sharing a slug is ambiguous; send nobody to a guessed link.
-      const distinctPages = new Set(matches.map((candidate) => normalizeToUrl(candidate.EVENT_URL ?? '')));
+      // Two different event pages sharing a slug is ambiguous; send nobody to a guessed link. "Different" means a different host or path:
+      // the same page with another scheme, case, query, fragment or trailing slash is one page.
+      const distinctPages = new Set(matches.map((candidate) => canonicalEventPageIdentity(candidate.EVENT_URL)));
       if (distinctPages.size !== 1) return null;
-      const row = matches[0];
+      // Rows are newest first; among rows for the one page, prefer the first that carries a usable registration link.
+      const row = matches.find((candidate) => normalizeToUrl(candidate.EVENT_REGISTRATION_URL ?? '')) ?? matches[0];
       return { eventUrl: normalizeToUrl(row.EVENT_URL ?? ''), registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? '') };
     } catch (error) {
       logger.warning(req, 'get_event_links_by_slug', 'Snowflake query failed', { error: error instanceof Error ? error.message : String(error) });

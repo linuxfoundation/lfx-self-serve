@@ -51,6 +51,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return {
     isBackfillEventSource: eventUtils.isBackfillEventSource,
     extractEventSlugFromUrl: linkUtils.extractEventSlugFromUrl,
+    canonicalEventPageIdentity: linkUtils.canonicalEventPageIdentity,
     normalizeToUrl: urlUtils.normalizeToUrl,
     dateOnlyToUtcMidnightIso: dateUtils.dateOnlyToUtcMidnightIso,
     formatDateToUTC: dateUtils.formatDateToUTC,
@@ -230,6 +231,36 @@ describe('EventsService.getEventLinksBySlug', () => {
     await expect(service.getEventLinksBySlug({} as never, 'other-event')).resolves.toMatchObject({
       eventUrl: 'https://events.example.org/other-event#my-event-2027',
     });
+  });
+
+  it('treats the same page with and without a query, fragment or trailing slash as one page', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: null },
+        { EVENT_URL: 'https://Events.Example.org/my-event-2027#agenda', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
+  });
+
+  it('resolves an http event url with an https registration url', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [{ EVENT_URL: 'http://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' }],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'http://events.example.org/my-event-2027/',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+  });
+
+  it('still returns null for two genuinely different pages that share the slug', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=a', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://events.example.org/archive/my-event-2027', EVENT_REGISTRATION_URL: 'https://cvent.me/def' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
   });
 
   it('returns null when two different event pages share the slug', async () => {

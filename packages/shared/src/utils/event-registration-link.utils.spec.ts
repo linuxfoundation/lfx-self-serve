@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { extractEventSlugFromUrl, isCventHost, mergeRegistrationTracking, resolveRegisterTarget, toSafeHttpsUrl } from './event-registration-link.utils';
+import {
+  canonicalEventPageIdentity,
+  extractEventSlugFromUrl,
+  isCventHost,
+  mergeRegistrationTracking,
+  resolveRegisterTarget,
+  toSafeHttpsUrl,
+} from './event-registration-link.utils';
 
 describe('toSafeHttpsUrl', () => {
   it('keeps https and prepends it to scheme-less hosts', () => {
@@ -26,6 +33,27 @@ describe('extractEventSlugFromUrl', () => {
     expect(extractEventSlugFromUrl('https://events.linuxfoundation.org/')).toBeNull();
     expect(extractEventSlugFromUrl('https://x.org/Some_Page.html')).toBeNull();
     expect(extractEventSlugFromUrl(null)).toBeNull();
+  });
+});
+
+describe('canonicalEventPageIdentity and http event pages', () => {
+  it('ignores scheme, case, query, fragment and trailing slash', () => {
+    const ids = [
+      'https://Events.Example.org/My-Event/',
+      'https://events.example.org/my-event?utm_source=email',
+      'http://events.example.org/my-event/#agenda',
+    ].map(canonicalEventPageIdentity);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toBe('events.example.org/my-event');
+  });
+  it('keeps genuinely different pages apart', () => {
+    expect(canonicalEventPageIdentity('https://events.example.org/my-event')).not.toBe(canonicalEventPageIdentity('https://other.example.net/my-event'));
+    expect(canonicalEventPageIdentity('https://events.example.org/my-event')).not.toBe(canonicalEventPageIdentity('https://events.example.org/x/my-event'));
+  });
+  it('is null for an unusable url and reads the slug from an http event page', () => {
+    expect(canonicalEventPageIdentity('javascript:alert(1)')).toBeNull();
+    expect(canonicalEventPageIdentity(null)).toBeNull();
+    expect(extractEventSlugFromUrl('http://events.example.org/my-event-2027/')).toBe('my-event-2027');
   });
 });
 
@@ -73,6 +101,12 @@ describe('mergeRegistrationTracking', () => {
     const out = new URL(mergeRegistrationTracking('https://cvent.me/abc', `utm_campaign=${'a'.repeat(300)}&ref=ok`) as string);
     expect(out.searchParams.has('utm_campaign')).toBe(false);
     expect(out.searchParams.get('ref')).toBe('ok');
+  });
+  it('collapses tracking keys repeated on the stored target to the last value when nothing incoming overrides them', () => {
+    const out = new URL(mergeRegistrationTracking('https://cvent.me/abc?utm_source=a&utm_source=b&keep=1&keep=2&ref=r1&ref=r2') as string);
+    expect(out.searchParams.getAll('utm_source')).toEqual(['b']);
+    expect(out.searchParams.getAll('ref')).toEqual(['r2']);
+    expect(out.searchParams.getAll('keep')).toEqual(['1', '2']);
   });
   it('returns null for an unsafe target', () => {
     expect(mergeRegistrationTracking('javascript:alert(1)', '')).toBeNull();
