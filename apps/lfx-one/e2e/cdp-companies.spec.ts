@@ -110,7 +110,17 @@ const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
     ],
   },
   contributions: {
-    rows: [{ projectName: TOP_PROJECT, repositoryPath: 'kubernetes/kubernetes', source: 'github', contributors: 320, codeActivities: 2100, commits: 1800, lastActivityDate: '2026-10-30' }],
+    rows: [
+      {
+        projectName: TOP_PROJECT,
+        repositoryPath: 'kubernetes/kubernetes',
+        source: 'github',
+        contributors: 320,
+        codeActivities: 2100,
+        commits: 1800,
+        lastActivityDate: '2026-10-30',
+      },
+    ],
   },
   profile: { name: COMPANY_NAME, topProjectName: TOP_PROJECT, lastActiveMonth: '2026-10' },
   events: { rows: [{ eventName: 'KubeCon + CloudNativeCon North America 2025', eventDate: '2025-11-10', attendees: 42 }] },

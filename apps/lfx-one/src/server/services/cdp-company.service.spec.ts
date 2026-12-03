@@ -280,9 +280,7 @@ describe('CdpCompanyService contributions', () => {
   beforeEach(() => {
     withCache.mockReset();
     execute.mockReset();
-    withCache.mockImplementation(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) =>
-      key.endsWith(':profile') ? searchable : fetcher()
-    );
+    withCache.mockImplementation(async (key: string, _ttl: number, fetcher: () => Promise<unknown>) => (key.endsWith(':profile') ? searchable : fetcher()));
   });
 
   it('returns only the projects the caller can view, with no person column read', async () => {
