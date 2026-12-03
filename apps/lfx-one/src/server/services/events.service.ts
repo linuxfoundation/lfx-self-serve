@@ -123,6 +123,11 @@ export class EventsService {
       const eventIdFilter = this.buildUpcomingEventIdFilter(eventId, visaMode);
       // Read only in visa mode, so the other upcoming reads never depend on the column. Both CTEs add it, keeping the UNION aligned.
       const salesforceEventIdColumn = visaMode ? ',\n            SALESFORCE_EVENT_ID' : '';
+      // Two platform events can match one Salesforce event, so the visa picker dedupes on its own key, preferring the
+      // user's registered row; EVENT_ID breaks ties so the surviving row is stable.
+      const combinedDedupe = visaMode
+        ? `PARTITION BY ${this.visaEventIdSql()} ORDER BY SOURCE_PRIORITY, EVENT_ID`
+        : 'PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY';
       // The user_reg join keeps the platform EVENT_ID (e.EVENT_ID); only the projected ID changes.
       const eventIdSelect = visaMode ? `${this.visaEventIdSql('e')} AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,` : 'e.EVENT_ID,';
       const projectNameFilter = projectName ? 'AND e.PROJECT_NAME = ?' : '';
@@ -217,7 +222,7 @@ export class EventsService {
             UNION ALL
             SELECT *, 2 AS SOURCE_PRIORITY FROM affiliated_upcoming
           )
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1
+          QUALIFY ROW_NUMBER() OVER (${combinedDedupe}) = 1
         )
         SELECT
           ${eventIdSelect}

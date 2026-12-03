@@ -610,6 +610,13 @@ describe('EventsService.getMyEvents visa letter event ID', () => {
     expect(sql).toContain('LEFT JOIN user_reg r ON e.EVENT_ID = r.EVENT_ID');
   });
 
+  it('dedupes visa picker rows on the visa event ID, so two platform events matched to one Salesforce event give one row', async () => {
+    const [sql] = await callFor(VISA);
+
+    expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) ORDER BY SOURCE_PRIORITY, EVENT_ID) = 1');
+    expect(sql).not.toContain('PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY)');
+  });
+
   it('matches a visa deep link on the Salesforce event ID or EVENT_ID in both event CTEs', async () => {
     const [sql, binds] = await callFor({ ...VISA, eventId: 'sf-1' });
 
@@ -623,6 +630,7 @@ describe('EventsService.getMyEvents visa letter event ID', () => {
 
     expect(sql).not.toContain('SALESFORCE_EVENT_ID');
     expect(sql).not.toContain('AS PLATFORM_EVENT_ID');
+    expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1');
     expect(sql.match(/AND EVENT_ID = \?/g)).toHaveLength(2);
     expect(binds).toEqual(['evt-1', USER_EMAIL, 'evt-1', USER_EMAIL]);
   });
