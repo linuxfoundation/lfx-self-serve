@@ -867,19 +867,30 @@ describe('MentorshipAdminService application decisions', () => {
     vi.restoreAllMocks();
   });
 
-  it('patches the status, sending the attendance type only with an accept', async () => {
+  it('patches the status, sending the attendance type only with an accept and the note whenever there is one', async () => {
     const spy = stubProgramReads({ [`${APPLICATION_PATH}/status`]: {} });
 
     await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'accepted', attendanceType: 'part_time' });
     await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'declined', attendanceType: 'full_time' });
     // Undo graduation: no attendance type, so upstream keeps the stored one.
     await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'accepted' });
+    // Ending a mentorship without graduating: the note is the reason upstream appends to the reviewer note.
+    await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'dropped_out', note: 'Stopped responding.' });
+    await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'declined', note: 'Accepted by mistake.' });
 
     expect(spy.mock.calls.map((call) => [call[3], call[5]])).toEqual([
       ['PATCH', { status: 'accepted', attendance_type: 'part_time' }],
       ['PATCH', { status: 'declined' }],
       ['PATCH', { status: 'accepted' }],
+      ['PATCH', { status: 'dropped_out', note: 'Stopped responding.' }],
+      ['PATCH', { status: 'declined', note: 'Accepted by mistake.' }],
     ]);
+  });
+
+  it('passes an upstream 400 on, such as a decline of an accepted mentee without a note', async () => {
+    stubProgramReads({ [`${APPLICATION_PATH}/status`]: new MicroserviceError('a note is required', 400, 'BAD_REQUEST') });
+
+    await expect(service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'declined' })).rejects.toMatchObject({ statusCode: 400 });
   });
 
   it('passes an upstream 422 on', async () => {
@@ -906,7 +917,7 @@ describe('MentorshipAdminService application decisions', () => {
     await expect(service.updateApplicationNote(buildReq(), APPLICATION_ID, 'x')).rejects.toMatchObject({ statusCode: status });
   });
 
-  it.each(['pending', 'hold', 'accepted'])('withdraws a %s application on the mentee behalf', async (status) => {
+  it.each(['pending', 'hold'])('withdraws a %s application on the mentee behalf', async (status) => {
     const spy = stubProgramReads({ [APPLICATION_PATH]: { id: APPLICATION_ID, status }, [`${APPLICATION_PATH}/withdraw-for-mentee`]: {} });
 
     await service.withdrawApplication(buildReq(), APPLICATION_ID);
@@ -917,15 +928,19 @@ describe('MentorshipAdminService application decisions', () => {
     ]);
   });
 
-  it.each(['declined', 'withdrawn', 'graduated'])('answers 409 without writing when the application is %s', async (status) => {
-    const spy = stubProgramReads({ [APPLICATION_PATH]: { id: APPLICATION_ID, status } });
+  // An accepted mentee's mentorship ends without graduating instead, as admin_withdrawn among others.
+  it.each(['accepted', 'declined', 'withdrawn', 'graduated', 'dropped_out', 'removed', 'admin_withdrawn'])(
+    'answers 409 without writing when the application is %s',
+    async (status) => {
+      const spy = stubProgramReads({ [APPLICATION_PATH]: { id: APPLICATION_ID, status } });
 
-    await expect(service.withdrawApplication(buildReq(), APPLICATION_ID)).rejects.toMatchObject({
-      statusCode: 409,
-      message: 'This application changed. The list has been refreshed.',
-    });
-    expect(spy.mock.calls.every((call) => call[3] === 'GET')).toBe(true);
-  });
+      await expect(service.withdrawApplication(buildReq(), APPLICATION_ID)).rejects.toMatchObject({
+        statusCode: 409,
+        message: 'This application changed. The list has been refreshed.',
+      });
+      expect(spy.mock.calls.every((call) => call[3] === 'GET')).toBe(true);
+    }
+  );
 
   it('declines the term pending applications and maps the count', async () => {
     const spy = stubProgramReads({

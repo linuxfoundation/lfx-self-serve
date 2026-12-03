@@ -29,6 +29,7 @@ import { catchError, combineLatest, distinctUntilChanged, finalize, map, of, sta
 
 import { MeetingPageFooterComponent } from '../meeting-page/footer/meeting-page-footer.component';
 import { MeetingPageTopBarComponent } from '../meeting-page/top-bar/meeting-page-top-bar.component';
+import { MeetingProjectLogoComponent } from '../meetings-redesign/components/meeting-project-logo/meeting-project-logo.component';
 import { MeetingsCalendarGridComponent } from '../meetings-redesign/components/meetings-calendar-grid/meetings-calendar-grid.component';
 import { PublicCalendarMeetingModalComponent } from './meeting-modal/public-calendar-meeting-modal.component';
 
@@ -46,6 +47,7 @@ import { PublicCalendarMeetingModalComponent } from './meeting-modal/public-cale
     ImpersonationBannerComponent,
     MeetingPageFooterComponent,
     MeetingPageTopBarComponent,
+    MeetingProjectLogoComponent,
     MeetingsCalendarGridComponent,
     UiButtonComponent,
     UiEmptyStateComponent,
@@ -101,14 +103,6 @@ export class PublicCalendarPageComponent {
   private readonly items: Signal<PublicCalendarItem[]> = computed(() => toPublicCalendarItems(this.feed().response?.meetings ?? [], this.now()));
   protected readonly projectName: Signal<string> = computed(() => this.feed().response?.project.name ?? '');
   protected readonly logoUrl: Signal<string> = computed(() => this.feed().response?.project.logo_url ?? '');
-  protected readonly initials: Signal<string> = computed(() =>
-    this.projectName()
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((word) => word[0].toUpperCase())
-      .join('')
-  );
   /** Directory groups with at least one public meeting, plus the selected one, A to Z. */
   protected readonly groups: Signal<PublicGroupSummary[]> = this.initGroups();
   protected readonly unknownGroup: Signal<boolean> = this.initUnknownGroup();

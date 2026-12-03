@@ -133,11 +133,12 @@ describe('MeetingsFiltersComponent', () => {
       expect(popoverWidth()).toBe(344);
     });
 
-    it('spans the control on phones', async () => {
+    it('spans the toolbar row on phones', async () => {
       phone = true;
       await render();
       await settle();
-      vi.spyOn(fixture.nativeElement as HTMLElement, 'offsetWidth', 'get').mockReturnValue(343);
+      vi.spyOn(fixture.nativeElement as HTMLElement, 'offsetWidth', 'get').mockReturnValue(90);
+      vi.spyOn((fixture.nativeElement as HTMLElement).parentElement as HTMLElement, 'offsetWidth', 'get').mockReturnValue(343);
       await open();
 
       expect(popoverWidth()).toBe(343);

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -10,6 +11,7 @@ import { PENDING_PROFILE_SAVE_KEY, PROFILE_AUTH_ERROR_MESSAGES } from '@lfx-one/
 import { AccountProfileService } from '@services/account-profile.service';
 import { AccountUnsavedChangesService } from '@services/account-unsaved-changes.service';
 import { NavbarCollapseService } from '@services/navbar-collapse.service';
+import { OverlayStateService } from '@services/overlay-state.service';
 import { ProfileSaveSyncService } from '@services/profile-save-sync.service';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
@@ -25,6 +27,7 @@ describe('AccountLayoutComponent', () => {
   let queryParams: Record<string, string>;
   let updateUserProfile: ReturnType<typeof vi.fn>;
   let childConfig: { path: string };
+  let narrowScreen: boolean;
   let unsaved: {
     dirty: ReturnType<typeof signal<boolean>>;
     saving: ReturnType<typeof signal<boolean>>;
@@ -47,6 +50,7 @@ describe('AccountLayoutComponent', () => {
         { provide: NavbarCollapseService, useValue: { railAtAnyWidth: signal(true) } },
         { provide: MessageService, useValue: { add, messageObserver: of(), clearObserver: of() } },
         { provide: AccountUnsavedChangesService, useValue: unsaved },
+        { provide: BreakpointObserver, useValue: { observe: () => of({ matches: narrowScreen, breakpoints: {} }) } },
       ],
     });
     fixture = TestBed.createComponent(AccountLayoutComponent);
@@ -65,6 +69,7 @@ describe('AccountLayoutComponent', () => {
     queryParams = {};
     updateUserProfile = vi.fn(() => of({}));
     childConfig = { path: 'identities' };
+    narrowScreen = false;
     unsaved = { dirty: signal(false), saving: signal(false), save: vi.fn(), revert: vi.fn() };
   });
 
@@ -191,6 +196,104 @@ describe('AccountLayoutComponent', () => {
 
     expect(query('account-layout-nav')).not.toBeNull();
     expect(query('account-layout-header-rule')?.classList.contains('hidden')).toBe(false);
+  });
+
+  it('offers the pages in a select for narrow screens, set to the page shown, and none on the landing page', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as { selectedPage: () => string | null };
+
+    expect(query('account-layout-page-select')).not.toBeNull();
+    expect(layout.selectedPage()).toBe('identities');
+
+    TestBed.resetTestingModule();
+    childConfig = { path: '' };
+    await setup();
+    expect(query('account-layout-page-select')).toBeNull();
+  });
+
+  it('opens the page picked in the select, and shows the current page again when leaving is cancelled', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as { onPageSelect(page: string | null): void; selectedPage: () => string | null };
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+
+    layout.onPageSelect('clas');
+    expect(navigate).toHaveBeenCalledWith(['/account', 'clas']);
+    expect(layout.selectedPage()).toBe('clas');
+
+    await fixture.whenStable();
+    expect(layout.selectedPage()).toBe('identities');
+  });
+
+  it('shows the current page again in the select when the navigation fails', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as { onPageSelect(page: string | null): void; selectedPage: () => string | null };
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockRejectedValue(new Error('chunk load failed'));
+
+    layout.onPageSelect('transactions');
+    await fixture.whenStable();
+
+    expect(layout.selectedPage()).toBe('identities');
+  });
+
+  it('writes the current page back into the select itself when a pick is rolled back before the next render', async () => {
+    await setup();
+    const layout = fixture.componentInstance as unknown as {
+      onPageSelect(page: string | null): void;
+      pageSelect: () => { value: { (): string | null; set(value: string | null): void } } | undefined;
+    };
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+    const select = layout.pageSelect()!;
+
+    select.value.set('clas');
+    layout.onPageSelect('clas');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(select.value()).toBe('identities');
+  });
+
+  it('shows the unsaved-changes footer for narrow screens beside the header bar, both saving and reverting', async () => {
+    await setup();
+    expect(query('account-layout-save-footer')).toBeNull();
+
+    unsaved.dirty.set(true);
+    fixture.detectChanges();
+
+    expect(query('account-layout-save-footer')?.textContent).toContain('You have unsaved changes');
+    (query('account-layout-footer-save')?.querySelector('button') as HTMLButtonElement).click();
+    expect(unsaved.save).toHaveBeenCalled();
+    (query('account-layout-footer-revert')?.querySelector('button') as HTMLButtonElement).click();
+    expect(unsaved.revert).toHaveBeenCalled();
+  });
+
+  it('stands the Support launcher down while the footer shows on a narrow screen, and brings it back when the layout goes', async () => {
+    narrowScreen = true;
+    await setup();
+    const overlayState = TestBed.inject(OverlayStateService);
+    expect(overlayState.stickyBarVisible()).toBe(false);
+
+    unsaved.dirty.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(overlayState.stickyBarVisible()).toBe(true);
+
+    fixture.destroy();
+    expect(overlayState.stickyBarVisible()).toBe(false);
+  });
+
+  it('leaves the Support launcher alone on a wide screen, where the header bar holds the buttons', async () => {
+    unsaved.dirty.set(true);
+    await setup();
+
+    expect(TestBed.inject(OverlayStateService).stickyBarVisible()).toBe(false);
+  });
+
+  it('hides the unsaved-changes footer while impersonating', async () => {
+    impersonating.set(true);
+    unsaved.dirty.set(true);
+    await setup();
+
+    expect(query('account-layout-save-footer')).toBeNull();
   });
 
   it('shows the read-only notice only while impersonating', async () => {

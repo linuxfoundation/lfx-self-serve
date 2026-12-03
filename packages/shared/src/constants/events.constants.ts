@@ -176,7 +176,7 @@ export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms
 
 export const EVENT_SELECTION_PAGE_SIZE = 12;
 
-/** Event-level table the travel fund picker and submit check read. Interpolated into SQL, so never derive it from request input. */
-export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.EVENTS';
-/** Event statuses that may accept travel fund applications. Interpolated into SQL as literals. */
-export const TRAVEL_FUND_EVENT_STATUSES: readonly string[] = ['Active', 'Pending'];
+/** Events open for travel funding, already filtered by status and deadline. Interpolated into SQL, so never derive it from request input. */
+export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS';
+/** Text fields a community travel fund application must fill in (dates are checked separately). */
+export const TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS = ['name', 'country', 'address', 'city', 'state', 'zip'] as const;

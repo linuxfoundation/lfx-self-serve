@@ -194,6 +194,13 @@ describe('ProfilePageComponent', () => {
     expect(query('profile-hero-avatar-image')?.getAttribute('src')).toBe('https://cdn.example/stored.png');
   });
 
+  it('keeps a removed photo (an empty stored picture) as the initials, not the sign-in picture', async () => {
+    setup({ profile: () => of({ ...PROFILE, profile: { ...PROFILE.profile, picture: '' } } as CombinedProfile) });
+    const { query } = await render();
+
+    expect(query('profile-hero-avatar-image')).toBeNull();
+  });
+
   it('holds the empty prompts back when no stored record came back, which a failed read also gives', async () => {
     setup({ profile: () => of({ user: PROFILE.user, profile: null } as unknown as CombinedProfile) });
     const { query } = await render();

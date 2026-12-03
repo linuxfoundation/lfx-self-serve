@@ -15511,6 +15511,7 @@ __metadata:
     chartjs-chart-sankey: "npm:0.15.0"
     compression: "npm:^1.8.1"
     entities: "npm:^7.0.1"
+    esbuild: "npm:0.28.1"
     eslint: "npm:^9.39.1"
     exceljs: "npm:4.4.0"
     express: "npm:^4.18.2"

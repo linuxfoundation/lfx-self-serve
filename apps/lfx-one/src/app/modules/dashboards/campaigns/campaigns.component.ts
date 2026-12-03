@@ -24,7 +24,6 @@ import {
   CAMPAIGN_NEWSLETTER_PROGRAM_OPTION,
   CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT,
   CAMPAIGN_NEWSLETTER_TYPES,
-  CAMPAIGNS_NEWSLETTER_ENABLED_FLAG,
   DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID,
   DEFAULT_CAMPAIGN_SURVEY_TYPE_ID,
   CAMPAIGN_JOB_POLL_INTERVAL_MS,
@@ -292,8 +291,6 @@ export class CampaignsComponent {
   private readonly removedKeywordsService = inject(CampaignRemovedKeywordsService);
   /** Dual-gated with `ServerFeatureFlag.MarketingOpsFga` — see LFXV2-2235/LFXV2-2236. */
   private readonly marketingOpsFgaEnabled = this.featureFlagService.getBooleanFlag(MARKETING_OPS_FGA_ENABLED_FLAG, false);
-  /** Dark-launch gate for the Newsletter surface; the picker offers it only while this is on. */
-  private readonly newsletterEnabled = this.featureFlagService.getBooleanFlag(CAMPAIGNS_NEWSLETTER_ENABLED_FLAG, false);
 
   protected readonly tabs = CAMPAIGN_TABS;
   protected readonly programTypes = CAMPAIGN_PROGRAM_TYPES;
@@ -301,14 +298,14 @@ export class CampaignsComponent {
   // lfx-select's `options` input is typed as a mutable `any[]`, so pass a shallow
   // mutable copy of the readonly constants rather than the `readonly` arrays directly.
   /**
-   * The first selector: the program types, plus Newsletter while its flag is on. Newsletter is a
-   * picker entry, not a program type -- choosing it switches the send surface (see the
-   * `programPicker` subscription), and the brief stays under the default program upstream.
+   * The first selector: the program types, then Newsletter. Newsletter is a picker entry, not a
+   * program type -- choosing it switches the send surface (see the `programPicker` subscription),
+   * and the brief stays under the default program upstream.
    */
-  protected readonly programTypeOptions = computed<CampaignProgramPickerOption[]>(() => [
+  protected readonly programTypeOptions: CampaignProgramPickerOption[] = [
     ...CAMPAIGN_PROGRAM_TYPES.map((type) => ({ id: type.id, label: type.label })),
-    ...(this.newsletterEnabled() ? [CAMPAIGN_NEWSLETTER_PROGRAM_OPTION] : []),
-  ]);
+    CAMPAIGN_NEWSLETTER_PROGRAM_OPTION,
+  ];
   // Newsletter is never a delivery choice: the first selector reaches it, and then this one hides.
   protected readonly deliveryTypeOptions = computed(() => CAMPAIGN_DELIVERY_TYPES.filter((type) => type.id !== 'newsletter'));
 
@@ -1221,6 +1218,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsRedditTargetingExclusionsEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditSubCountryGeoEnabled` (#6108 row 7): whether a Reddit create may target regions, cities and DMAs. */
   protected readonly briefCampaignsRedditSubCountryGeoEnabled = signal<boolean | null>(null);
+  /** `CampaignListResult.googleGeoTargetTypeEnabled` (#6557): whether a Google create may choose who its locations reach. */
+  protected readonly briefCampaignsGoogleGeoTargetTypeEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditDemographicsEnabled` (#6108 row 9): whether a Reddit create may target a gender, languages and a schedule. */
   protected readonly briefCampaignsRedditDemographicsEnabled = signal<boolean | null>(null);
   /** `CampaignListResult.redditPlacementsEnabled`, `redditBudgetTypeEnabled` and `redditPixelListEnabled` (#6108 row 5): Reddit placements, devices and expansion; the budget type; the pixel list. */
@@ -3477,6 +3476,7 @@ export class CampaignsComponent {
         this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
         this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
         this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+        this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
         this.briefCampaignsRedditDemographicsEnabled.set(null);
         this.briefCampaignsRedditPlacementsEnabled.set(null);
         this.briefCampaignsRedditBudgetTypeEnabled.set(null);
@@ -6593,6 +6593,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
           this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
           this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+          this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
           this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
           this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
@@ -6671,6 +6672,7 @@ export class CampaignsComponent {
           this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
           this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
           this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+          this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
           this.briefCampaignsRedditDemographicsEnabled.set(null);
           this.briefCampaignsRedditPlacementsEnabled.set(null);
           this.briefCampaignsRedditBudgetTypeEnabled.set(null);
@@ -6794,6 +6796,7 @@ export class CampaignsComponent {
       this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
       this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
       this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+      this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
       this.briefCampaignsRedditDemographicsEnabled.set(null);
       this.briefCampaignsRedditPlacementsEnabled.set(null);
       this.briefCampaignsRedditBudgetTypeEnabled.set(null);
@@ -6887,6 +6890,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditCustomAudiencesEnabled.set(result.redditCustomAudiencesEnabled ?? null);
             this.briefCampaignsRedditTargetingExclusionsEnabled.set(result.redditTargetingExclusionsEnabled ?? null);
             this.briefCampaignsRedditSubCountryGeoEnabled.set(result.redditSubCountryGeoEnabled ?? null);
+            this.briefCampaignsGoogleGeoTargetTypeEnabled.set(result.googleGeoTargetTypeEnabled ?? null);
             this.briefCampaignsRedditDemographicsEnabled.set(result.redditDemographicsEnabled ?? null);
             this.briefCampaignsRedditPlacementsEnabled.set(result.redditPlacementsEnabled ?? null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(result.redditBudgetTypeEnabled ?? null);
@@ -6963,6 +6967,7 @@ export class CampaignsComponent {
             this.briefCampaignsRedditCustomAudiencesEnabled.set(null);
             this.briefCampaignsRedditTargetingExclusionsEnabled.set(null);
             this.briefCampaignsRedditSubCountryGeoEnabled.set(null);
+            this.briefCampaignsGoogleGeoTargetTypeEnabled.set(null);
             this.briefCampaignsRedditDemographicsEnabled.set(null);
             this.briefCampaignsRedditPlacementsEnabled.set(null);
             this.briefCampaignsRedditBudgetTypeEnabled.set(null);

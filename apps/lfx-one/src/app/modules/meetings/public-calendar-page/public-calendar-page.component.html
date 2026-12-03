@@ -11,18 +11,10 @@
   <lfx-meeting-page-top-bar [width]="1280" [revealAt]="110">
     <span class="h-[28px] w-px flex-none bg-gray-200 max-sm:hidden" aria-hidden="true"></span>
     <span class="flex min-w-0 items-center gap-[12px] max-sm:gap-[8px]" data-testid="public-calendar-compact-title">
-      <span
-        class="grid size-[32px] flex-none place-items-center overflow-hidden rounded-[8px] bg-white text-[12px] font-semibold text-blue-700 ring-1 ring-inset ring-gray-200"
-        aria-hidden="true">
-        @if (logoUrl()) {
-          <img [src]="logoUrl()" alt="" class="size-[72%] object-contain" />
-        } @else {
-          {{ initials() }}
-        }
-      </span>
+      <lfx-meeting-project-logo class="!size-[32px] !rounded-[8px] p-[4px] ring-inset [&>i]:!text-[12px]" [src]="logoUrl()" />
       <span class="flex min-w-0 flex-col">
-        <span class="text-[12px] leading-[16px] text-gray-500">Public Calendar</span>
-        <span class="truncate text-[15px] font-semibold leading-[20px] text-gray-900 max-sm:text-[13px]" [attr.title]="projectName()">{{ projectName() }}</span>
+        <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="projectName()">{{ projectName() }}</span>
+        <span class="text-[15px] font-semibold leading-[20px] text-gray-900 max-sm:text-[13px]">Public Calendar</span>
       </span>
     </span>
   </lfx-meeting-page-top-bar>
@@ -38,18 +30,13 @@
         </div>
       } @else if (feed().status === 'ready') {
         <div class="flex min-w-0 items-center gap-[16px]" data-testid="public-calendar-heading">
-          <span
-            class="grid size-[56px] flex-none place-items-center overflow-hidden rounded-[12px] bg-white text-[16px] font-semibold text-blue-700 ring-1 ring-inset ring-gray-200"
-            aria-hidden="true">
-            @if (logoUrl()) {
-              <img [src]="logoUrl()" alt="" class="size-[72%] object-contain" data-testid="public-calendar-logo" />
-            } @else {
-              {{ initials() }}
-            }
-          </span>
+          <lfx-meeting-project-logo
+            class="!size-[56px] !rounded-[12px] p-[8px] ring-inset [&>i]:!text-[20px]"
+            [src]="logoUrl()"
+            data-testid="public-calendar-logo" />
           <div class="flex min-w-0 flex-col gap-[2px]">
-            <span class="text-[13px] font-medium leading-[18px] text-gray-500">Public Calendar</span>
-            <h1 class="m-0 font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="public-calendar-title">{{ projectName() }}</h1>
+            <span class="text-[13px] leading-[18px] text-gray-700" data-testid="public-calendar-project-name">{{ projectName() }}</span>
+            <h1 class="m-0 font-display text-[24px] font-light leading-[1.2] text-gray-900" data-testid="public-calendar-title">Public Calendar</h1>
           </div>
         </div>
       }

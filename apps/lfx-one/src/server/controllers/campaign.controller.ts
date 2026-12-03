@@ -9,6 +9,8 @@ import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeD
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
+import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
+import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
@@ -46,6 +48,7 @@ import {
   googleExcludedGeoListRefusal,
   googleUpperCodeList,
 } from '@lfx-one/shared/utils/campaign-google-criteria.utils';
+import { googleGeoTargetTypeField, googleGeoTargetTypeRefusal } from '@lfx-one/shared/utils/campaign-google-geo-target-type.utils';
 import {
   googleAdGroupDemographicExclusionsRefusal,
   googleDemandGenDemographicsMalformed,
@@ -487,6 +490,7 @@ import {
   canSetLinkedInVideoAds,
   canSetLinkedInTargetCost,
   canSearchGoogleGeoTargets,
+  canSetGoogleGeoTargetType,
   canSetMetaAudienceTargeting,
   canSetMetaCallToAction,
   canSetMetaConversionEvent,
@@ -723,7 +727,10 @@ export class CampaignController {
     };
 
     try {
-      for await (const event of this.proxyService.streamBrief(req, body, abortController.signal)) {
+      // The project `requireCampaignManager` authorized the caller on; it scopes the brief's keyword history (#6559).
+      // Untrimmed: exactly the value the middleware authorized.
+      const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'] : '';
+      for await (const event of this.proxyService.streamBrief(req, body, abortController.signal, projectSlug)) {
         if (clientDisconnected) return;
         sendEvent(event.type, event.data);
       }
@@ -1788,6 +1795,19 @@ export class CampaignController {
           })
         );
         return;
+      }
+
+      // Google's location targeting mode (#6557), for a create that selects Google or names no platform
+      // (`googleImplied`, which the legacy creator reads as a Google create): refused, never dropped, while this
+      // deployment cannot send it (dropping it would quietly narrow the campaign to `presence`), and anything but
+      // campaign-service's two spellings refused by name, as its preflight refuses it. The rules are table rows in
+      // `campaign-google-geo-target-type.utils.spec.ts`.
+      if (googleImplied) {
+        const geoTargetTypeRefused = googleGeoTargetTypeRefusal(body?.geoTargetType, canSetGoogleGeoTargetType());
+        if (geoTargetTypeRefused !== null) {
+          next(ServiceValidationError.forField('geoTargetType', geoTargetTypeRefused, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
       }
 
       // Google Ads resolves every country code against a CURATED map before its first mutate and
@@ -4218,8 +4238,9 @@ export class CampaignController {
           return;
         }
 
-        const payload = await this.campaignServiceClient.searchHubSpotCampaigns(req, projectSlug, eventName);
-        const result = toUtmLookupResult(payload, eventName, clientUnderstandsTokenlessFound);
+        const { payload, related } = await this.campaignServiceClient.searchHubSpotCampaignsForEvent(req, projectSlug, eventName);
+        // The event search decides the answer; the related campaigns only join its choices (#6505).
+        const result = withRelatedMatches(toUtmLookupResult(payload, eventName, clientUnderstandsTokenlessFound), related);
         // `matches` is upstream's raw fuzzy count; `found` is whether one candidate was
         // CONFIDENT enough to auto-apply -- an exact normalized match, alone in that, from a
         // result set proven complete.
@@ -8398,6 +8419,11 @@ export class CampaignController {
       return {
         budget: body.budgetUsd ?? 0,
         channel: selectedChannels[0],
+        // The marketing convention name (#6508), the same the Implement tab previews; campaign-service
+        // builds the campaign, budget and ad group names from it and adds a short brief id
+        // (lfx-v2-campaign-service#697). An older campaign-service ignores it. Left out with no event
+        // name, so campaign-service keeps its own names.
+        ...this.googleCampaignName(body, selectedChannels[0]),
         ...this.googleFlightWindow(body),
         ...this.googleBidding(body),
         ...(cleanGeoTargets.length > 0 ? { geoTargets: cleanGeoTargets } : {}),
@@ -8405,6 +8431,7 @@ export class CampaignController {
         // halves of the same location plan are gated differently because `validateGeoPlan` gates
         // them differently. Both normalized only; `createCampaign` names every refusal first.
         ...this.googleExcludedGeoTargets(body),
+        ...this.googleGeoTargetType(body),
         ...this.googleProximityTargets(body, selectedChannels[0]),
         ...this.googleAdSchedules(body, selectedChannels[0]),
         // The two halves of Performance Max's split, gated separately because upstream fences them
@@ -8485,6 +8512,8 @@ export class CampaignController {
       // too, but naming it keeps the two branches of this function symmetrical and makes
       // a future default change unable to repoint this one silently.
       channel: 'search',
+      // The convention campaign name (#6508), as on every other channel above.
+      ...this.googleCampaignName(body, 'search'),
       ...this.googleFlightWindow(body),
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
@@ -8509,6 +8538,7 @@ export class CampaignController {
       // were written for, so the proximity gate inside the helper can only pass here. The call is
       // still made through the same helper so the two branches cannot normalize differently.
       ...this.googleExcludedGeoTargets(body),
+      ...this.googleGeoTargetType(body),
       ...this.googleProximityTargets(body, 'search'),
       ...this.googleAdSchedules(body, 'search'),
       // Search takes both halves of the criteria set — it is the channel upstream's own header calls
@@ -8624,6 +8654,12 @@ export class CampaignController {
       return `Google Ads takes placement exclusions only on Display campaigns, not on ${channelLabel} campaigns. Clear them or pick Display, then create again.`;
     }
     return googleExcludedPlacementsRefusal(raw);
+  }
+
+  /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
+  private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
+    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel });
+    return campaignName === '' ? {} : { campaignName };
   }
 
   /**
@@ -10021,6 +10057,18 @@ export class CampaignController {
   private googleExcludedGeoTargets(body: CampaignCreateRequest): Record<string, unknown> {
     const clean = googleUpperCodeList(body?.excludedGeoTargets);
     return clean.length > 0 ? { excludedGeoTargets: clean } : {};
+  }
+
+  /**
+   * Who the targeted locations reach (#6557), spread-ready: `{ geoTargetType: 'presence-or-interest' }`, or
+   * `{}`. NOT channel-gated: campaign-service accepts it on every Google channel. `presence` is omitted, since
+   * campaign-service applies it when the field is absent.
+   *
+   * NORMALIZES ONLY. `createCampaign` refuses an unknown value, and any value while the flag is off, before
+   * this config is dispatched.
+   */
+  private googleGeoTargetType(body: CampaignCreateRequest): Record<string, unknown> {
+    return googleGeoTargetTypeField(body?.geoTargetType);
   }
 
   /**

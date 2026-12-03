@@ -4,7 +4,7 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MeetingRegisterDialogData, User } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingHomeRow, MeetingRegisterDialogData, User } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { OrganizationService } from '@services/organization.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -19,8 +19,8 @@ describe('MeetingDetailsRegisterModalComponent', () => {
   let registerForPublicMeeting: ReturnType<typeof vi.fn>;
   let searchOrganizations: ReturnType<typeof vi.fn>;
 
-  const render = async (user: Partial<User> | null): Promise<ComponentFixture<MeetingDetailsRegisterModalComponent>> => {
-    const data: MeetingRegisterDialogData = { meetingId: 'synthetic-meeting', meetingTitle: 'Synthetic sync', user: user as User | null };
+  const render = async (user: Partial<User> | null, row?: MeetingHomeRow): Promise<ComponentFixture<MeetingDetailsRegisterModalComponent>> => {
+    const data: MeetingRegisterDialogData = { meetingId: 'synthetic-meeting', meetingTitle: 'Synthetic sync', user: user as User | null, row };
     TestBed.configureTestingModule({
       providers: [
         { provide: DIALOG_DATA, useValue: data },
@@ -71,6 +71,34 @@ describe('MeetingDetailsRegisterModalComponent', () => {
     expect(field(fixture, 'meeting-details-register-email').value).toBe('ada@example.test');
     expect(field(fixture, 'meeting-details-register-email').readOnly).toBe(true);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Registering with the email address on your account.');
+  });
+
+  it('names the meeting in a line when opened from the drawer', async () => {
+    const fixture = await render({ name: 'Ada Lovelace', email: 'ada@example.test' });
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.querySelector('[data-testid="meeting-details-register-intro"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Register for Synthetic sync');
+    expect(host.querySelector('[data-testid="meeting-details-register-context"]')).toBeNull();
+  });
+
+  it("shows the row's context block in place of that line when opened from the list", async () => {
+    const meeting = { id: 'synthetic-meeting', title: 'Synthetic sync', project_name: 'Synthetic Project' } as Meeting;
+    const row: MeetingHomeRow = {
+      key: 'synthetic-meeting',
+      meeting,
+      occurrence: null,
+      title: 'Synthetic sync',
+      occurrenceId: null,
+      startTime: '2026-11-05T17:00:00Z',
+      durationMinutes: 30,
+    };
+    const fixture = await render({ name: 'Ada Lovelace', email: 'ada@example.test' }, row);
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.querySelector('[data-testid="meeting-dialog-context-block"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="meeting-dialog-context-project"]')?.textContent?.trim()).toBe('Synthetic Project');
+    expect(host.querySelector('[data-testid="meeting-dialog-context-title"]')?.textContent?.trim()).toBe('Synthetic sync');
+    expect(host.querySelector('[data-testid="meeting-details-register-intro"]')).toBeNull();
   });
 
   it('falls back to the given and family names, and leaves the email editable without one', async () => {

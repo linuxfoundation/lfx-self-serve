@@ -5,11 +5,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignCreateResponse, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import { SEED_KEYWORD, stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
@@ -116,15 +116,15 @@ describe('ImplementationTabComponent demand gen capability gate', () => {
     c['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: true });
     fixture.detectChanges();
 
-    // `Multi` is what the raw form value would produce; `Search` is what will be created.
-    expect(c['campaignName']()).toContain('| Search |');
-    expect(c['campaignName']()).not.toContain('| Multi |');
+    // Two names is what the raw form value would produce; Search alone is what will be created.
+    expect(c['campaignNames']()).toHaveLength(1);
+    expect(c['campaignNames']()[0]).toContain('| Search |');
   });
 
   /**
    * The preview must follow the capability, not just the form.
    *
-   * `campaignName` is `toSignal` over `valueChanges`, so a signal read inside its `map` is NOT a
+   * `campaignNames` is `toSignal` over `valueChanges`, so a signal read inside its `map` is NOT a
    * reactive dependency — it re-evaluates only when the form changes. Gating the preview on the
    * capability therefore froze it at whatever the capability was AT MOUNT: a tab that mounts with
    * the capability still `null` previews Search, and a later `true` leaves the name saying Search
@@ -142,13 +142,13 @@ describe('ImplementationTabComponent demand gen capability gate', () => {
     const c = fixture.componentInstance as unknown as Record<string, any>;
     c['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: true });
     fixture.detectChanges();
-    expect(c['campaignName']()).toContain('| Search |');
+    expect(c['campaignNames']()).toHaveLength(1);
 
     // The capability resolves AFTER mount, with no further form edit.
     fixture.componentRef.setInput('demandGenEnabled', true);
     fixture.detectChanges();
 
-    expect(c['campaignName']()).toContain('| Multi |');
+    expect(c['campaignNames']()).toHaveLength(2);
   });
 
   /**
@@ -538,17 +538,14 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   });
 
   /**
-   * The other side of that narrowness, and the gap this closes.
-   *
-   * Once the cutover owns the create, `createCampaigns` refuses EVERY Google pair — its guard is
-   * `selectedGoogleChannels.length > 1` with no flag test, so Search + Demand Gen is refused
-   * exactly like the flagged ones. The legacy exception no longer applies, because the legacy
-   * creator is no longer the one that runs. Submitting is then a certain terminal refusal.
+   * The other side of that narrowness. Once the cutover owns the create, each ticked type is sent as
+   * its own create (`dispatchMultiChannelCreate`), so Search + Demand Gen is no longer refused here;
+   * only the budget split can hold it.
    */
-  it('refuses search combined with demand gen once the cutover owns the create', STATE_ONLY, () => {
+  it('lets search combined with demand gen through once the cutover owns the create, one campaign each', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, { demandGen: true, googleChannels: true, googleCreative: true });
 
-    expect(c['canSubmit']()).toBe(false);
+    expect(c['canSubmit']()).toBe(true);
   });
 
   it('allows a flagged channel on its own', STATE_ONLY, () => {
@@ -673,7 +670,7 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   ])('previews the %s name token', STATE_ONLY, (control, token) => {
     const c = seedGoogleForm({ [control]: true }, { googleChannels: true });
 
-    expect(c['campaignName']()).toContain(`| ${token} |`);
+    expect(c['campaignNames']()[0]).toContain(`| ${token} |`);
   });
 
   /**
@@ -683,22 +680,22 @@ describe('ImplementationTabComponent google channels capability gate', () => {
   it('keeps the legacy DG Display token for demand gen', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeDemandGen: true }, { demandGen: true });
 
-    expect(c['campaignName']()).toContain('| DG Display |');
+    expect(c['campaignNames']()[0]).toContain('| DG Display |');
   });
 
   it('previews a Search-only name when a hidden flagged selection accompanies Search', STATE_ONLY, () => {
     const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, { googleChannels: false });
 
-    expect(c['campaignName']()).toContain('| Search |');
-    expect(c['campaignName']()).not.toContain('| Multi |');
+    expect(c['campaignNames']()).toHaveLength(1);
+    expect(c['campaignNames']()[0]).toContain('| Search |');
   });
 
   /**
-   * #4755. On the campaign-service road one Google type is created per create, so the type row is an
-   * exclusive choice there: ticking a second type unticks the first instead of leaving Create
-   * disabled with no reason given. The legacy road still creates Search + Demand Gen together.
+   * On the campaign-service road each ticked Google type is created as its own campaign, one create
+   * per type under the same brief, with the daily budget split between them. The legacy road keeps its
+   * own Search + Demand Gen pair and slider.
    */
-  describe('one Google campaign type per create', () => {
+  describe('several Google campaign types per create', () => {
     const cutover = { demandGen: true, googleChannels: true, googleCreative: true };
 
     function tick(control: string): void {
@@ -712,31 +709,48 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       return fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
     }
 
-    it('unticks the other types when one is ticked on the campaign-service road', () => {
+    function pct(channel: string): HTMLInputElement | null {
+      return fixture.nativeElement.querySelector(`#implementation-google-channel-pct-${channel}`);
+    }
+
+    it('keeps every ticked type and shows an even budget split for them', () => {
       seedGoogleForm({ includeSearch: true }, cutover);
-
-      tick('includePerformanceMax');
-
-      expect(value('includePerformanceMax')).toBe(true);
-      expect(value('includeSearch')).toBe(false);
-
-      tick('includeDemandGen');
-
-      expect(value('includeDemandGen')).toBe(true);
-      expect(value('includePerformanceMax')).toBe(false);
-    });
-
-    it('leaves the others alone when a type is unticked', () => {
-      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
 
       tick('includeDisplay');
 
-      expect(value('includeDisplay')).toBe(false);
       expect(value('includeSearch')).toBe(true);
-      expect(c['canSubmit']()).toBe(true);
+      expect(value('includeDisplay')).toBe(true);
+      expect(pct('search')?.placeholder).toBe('50');
+      expect(pct('display')?.placeholder).toBe('50');
+      expect(q('implementation-google-channel-split')?.textContent).toContain('$250.00/day');
+      expect(q('implementation-google-channel-note')?.textContent).toContain('created as its own Google campaign');
+      expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBe('implementation-google-channel-note');
     });
 
-    it('keeps Search and Demand Gen tickable together, with the split, on the legacy road', () => {
+    it('previews one convention campaign name per ticked type (#6508)', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['campaignForm'].patchValue({ eventName: 'KubeCon + CloudNativeCon Europe 2027', countryCode: 'ES' });
+
+      expect(c['campaignNames']()).toEqual([
+        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU',
+        'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | Display | CNCF | MoFU',
+      ]);
+    });
+
+    it('holds Create with the reason while the split does not add up to 100%', () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+
+      const search = pct('search')!;
+      search.value = '70';
+      search.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(c['canSubmit']()).toBe(false);
+      expect(q('implementation-google-channel-split-error')?.textContent).toContain('adds up to 120%');
+      expect(c['createBlockedReason']()).toBe('Google Ads: The budget split adds up to 120%. Make it add up to 100%.');
+    });
+
+    it('keeps Search and Demand Gen tickable together, with the slider, on the legacy road', () => {
       seedGoogleForm({ includeSearch: true }, { demandGen: true, googleChannels: false, googleCreative: false });
 
       tick('includeDemandGen');
@@ -744,64 +758,92 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(value('includeSearch')).toBe(true);
       expect(value('includeDemandGen')).toBe(true);
       expect(q('implementation-budget-split')).not.toBeNull();
-      expect(q('implementation-google-channel-single-note')).toBeNull();
+      expect(q('implementation-google-channel-split')).toBeNull();
+      expect(q('implementation-google-channel-note')).toBeNull();
     });
 
-    it('says each type is created on its own, and offers no budget split, on the campaign-service road', () => {
-      seedGoogleForm({ includeSearch: true }, cutover);
+    it("builds each type's request on its own: only that type, and Google alone after the first", STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['selectedPlatforms'].set(['google-ads', 'linkedin-ads']);
 
-      expect(q('implementation-google-channel-single-note')?.textContent).toContain('created on its own');
+      const shares = c['googleChannelSplit']().shares;
+      const [first, second] = shares.map((share: { channel: string }, i: number) =>
+        c['withGoogleChannel'](share.channel, () => c['buildCreateRequest'](i === 0 ? ['google-ads', 'linkedin-ads'] : ['google-ads']))
+      );
 
-      // The pair the split funds, reached by a route this road still allows: a restored selection.
-      seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
-
-      expect(q('implementation-budget-split')).toBeNull();
+      expect(first.campaignTypes).toEqual(['search']);
+      expect(first.platforms).toEqual(['google-ads', 'linkedin-ads']);
+      expect(second.campaignTypes).toEqual(['display']);
+      expect(second.platforms).toEqual(['google-ads']);
+      expect(second.linkedInConfig).toBeUndefined();
+      // The override never outlives the build.
+      expect(c['selectedGoogleChannels']()).toEqual(['search', 'display']);
     });
 
-    it('names the conflict a restored multi-type selection leaves, rather than silently disabling Create', () => {
-      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true, includeDisplay: true }, cutover);
+    it('sends one create per type in order, each with its budget share, and shows a mixed outcome', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      const created = { platform: 'google-ads', campaignId: 'g-1' } as unknown as CampaignCreateResponse['campaigns'][number];
+      const create = vi
+        .spyOn(TestBed.inject(CampaignService), 'createCampaign')
+        .mockReturnValueOnce(of({ jobId: '', result: { campaigns: [created], errors: [] } as unknown as CampaignCreateResponse }))
+        .mockReturnValueOnce(of({ jobId: '', error: 'refused upstream' }));
 
-      expect(c['canSubmit']()).toBe(false);
-      const conflict = q('implementation-google-channel-conflict');
-      expect(conflict?.getAttribute('role')).toBe('alert');
-      expect(conflict?.textContent).toContain('Search, Demand Gen and Display cannot be created together');
-      // Named, not cleared: which campaign to make is the operator's call.
-      expect(value('includeSearch')).toBe(true);
-      expect(value('includeDemandGen')).toBe(true);
+      c['dispatchCreate']();
+
+      expect(create).toHaveBeenCalledTimes(2);
+      const [first, second] = create.mock.calls.map((call) => call[0]);
+      expect(first).toMatchObject({ campaignTypes: ['search'], budgetUsd: 250, platforms: ['google-ads'] });
+      expect(second).toMatchObject({ campaignTypes: ['demand-gen'], budgetUsd: 250, platforms: ['google-ads'] });
+      expect(c['results']()).toEqual([created]);
+      expect(c['errors']()).toEqual(['Demand Gen campaign: refused upstream']);
+      expect(c['step']()).toBe('results');
     });
 
-    it('omits the note, and the description pointing at it, when Search is the only type offered', () => {
-      seedGoogleForm({ includeSearch: true }, { demandGen: false, googleChannels: false, googleCreative: true });
+    it('stops at the first refused create, so no later type goes without the other platforms', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      const create = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: '', error: 'refused upstream' }));
+      // jsdom has no scrollIntoView; the reveal itself is covered by the create-failures spec.
+      vi.spyOn(c as unknown as { revealCreateMessage: () => void }, 'revealCreateMessage').mockImplementation(() => undefined);
 
-      expect(q('implementation-google-channel-single-note')).toBeNull();
-      expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBeNull();
+      c['dispatchCreate']();
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(c['errors']()).toEqual([
+        'Search campaign: refused upstream',
+        'Demand Gen campaign: Not sent, because the Search campaign was refused. Fix that and create again.',
+      ]);
+      // Nothing started anywhere: back to the form, as a single refused create does.
+      expect(c['step']()).toBe('form');
     });
 
-    it('describes each type checkbox by the note, so ticking one explains unticking the rest', () => {
-      seedGoogleForm({ includeSearch: true }, cutover);
+    it('writes nothing from a run a reset has moved past', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDemandGen: true }, cutover);
+      const answer = new Subject<{ jobId: string; error?: string }>();
+      vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(answer);
 
-      const note = fixture.nativeElement.querySelector('#implementation-google-channel-single-note');
-      expect(note).not.toBeNull();
-      for (const control of ['includeSearch', 'includeDemandGen', 'includePerformanceMax', 'includeDisplay']) {
-        expect(checkbox(control)?.getAttribute('aria-describedby'), control).toBe('implementation-google-channel-single-note');
-      }
+      c['dispatchCreate']();
+      c['multiCreateRun']++;
+      answer.next({ jobId: '', error: 'refused upstream' });
+      answer.complete();
+
+      expect(c['errors']()).toEqual([]);
+      expect(c['step']()).toBe('creating');
     });
 
-    it('describes no checkbox by the note on the legacy road', () => {
-      seedGoogleForm({ includeSearch: true }, { demandGen: true, googleChannels: false, googleCreative: false });
-
-      expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBeNull();
-      expect(checkbox('includeDemandGen')?.getAttribute('aria-describedby')).toBeNull();
-    });
-
-    it('raises the conflict when the capability answer arrives after a multi-type selection', () => {
-      seedGoogleForm({ includeSearch: true, includeDemandGen: true }, { demandGen: true, googleChannels: true, googleCreative: null });
-      expect(q('implementation-google-channel-conflict')).toBeNull();
-
-      fixture.componentRef.setInput('googleCreativeEnabled', true);
+    it('treats a retry over taken Search and LinkedIn slots as a plain create, not Create another', STATE_ONLY, () => {
+      const c = seedGoogleForm({ includeSearch: true, includeDisplay: true }, cutover);
+      c['selectedPlatforms'].set(['google-ads', 'linkedin-ads']);
+      fixture.componentRef.setInput('multiCampaignPlatforms', ['google-ads', 'linkedin-ads']);
+      const row = { project_id: 'tlf', brief_id: 'b-1', status: 'active', version: 1, slot_version: 1, variant: 'default' };
+      fixture.componentRef.setInput('briefCampaigns', [
+        { ...row, id: 's-1', platform: 'google-ads', platform_campaign_id: 'pc-1', campaign_name: 'Search' },
+        { ...row, id: 'l-1', platform: 'linkedin-ads', platform_campaign_id: 'pc-2', campaign_name: 'LinkedIn' },
+      ]);
       fixture.detectChanges();
 
-      expect(q('implementation-google-channel-conflict')?.textContent).toContain('Search and Demand Gen cannot be created together');
+      expect(c['createAnotherMode']()).toBe(false);
+      expect(c['createAnotherBlock']()).toBeNull();
+      expect(c['withGoogleChannel']('display', () => c['createAnotherBlock']())).toBeNull();
     });
   });
 });

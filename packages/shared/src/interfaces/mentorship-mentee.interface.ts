@@ -494,8 +494,10 @@ export interface MentorshipMenteeApplicationsResponse {
  * Outcome for a past application row.
  * - `'not-selected'` is a display-friendly alias for `applications.status = 'declined'`.
  * - `'on-hold'` is `applications.status = 'hold'`.
+ * - `'dropped-out'`, `'removed'` and `'admin-withdrawn'` are a mentorship a Program Admin ended without graduating the
+ *   mentee (`dropped_out`, `removed`, `admin_withdrawn`).
  */
-export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold';
+export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold' | 'dropped-out' | 'removed' | 'admin-withdrawn';
 
 /** One row in the Past Applications table. */
 export interface MentorshipMenteePastApplication {
@@ -547,9 +549,19 @@ export interface MentorshipUpstreamListResponse<T> {
 
 /**
  * `applications.status` as the mentorship service stores it. Never send `rejected` (program-only)
- * or `active` (directory filter only — persisted value is `accepted`).
+ * or `active` (directory filter only — persisted value is `accepted`). `dropped_out`, `removed` and `admin_withdrawn`
+ * end an accepted mentee's mentorship without graduating them; only a Program Admin sets them.
  */
-export type MentorshipUpstreamApplicationStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'graduated' | 'hold';
+export type MentorshipUpstreamApplicationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'withdrawn'
+  | 'graduated'
+  | 'dropped_out'
+  | 'removed'
+  | 'admin_withdrawn'
+  | 'hold';
 
 /** `program_terms.status` as the mentorship service stores it. */
 export type MentorshipUpstreamProgramTermStatus = 'open' | 'closed' | 'deleted';

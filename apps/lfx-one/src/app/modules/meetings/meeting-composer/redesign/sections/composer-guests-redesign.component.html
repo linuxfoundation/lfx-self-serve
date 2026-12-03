@@ -204,6 +204,17 @@
                       [attr.data-testid]="'composer-guest-host-toggle-' + row.trackId">
                       <i class="fa-light fa-user-shield" aria-hidden="true"></i>
                     </button>
+                    <!-- 100px per the design spec. -->
+                    <lfx-ui-select
+                      class="w-[100px]"
+                      size="tiny"
+                      [ariaLabel]="'Attendance for ' + (row.displayName || row.guest.email || 'guest')"
+                      [value]="row.guest.attendance ?? 'required'"
+                      (valueChange)="onSetAttendance(row.guest, $event)"
+                      [attr.data-testid]="'composer-guest-attendance-' + row.trackId">
+                      <lfx-ui-option value="required" label="Required" />
+                      <lfx-ui-option value="optional" label="Optional" />
+                    </lfx-ui-select>
                     <button
                       type="button"
                       class="inline-flex h-[24px] w-[24px] items-center justify-center rounded-[8px] text-[12px] text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"

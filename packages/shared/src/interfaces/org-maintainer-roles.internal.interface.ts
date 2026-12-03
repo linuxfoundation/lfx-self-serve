@@ -50,6 +50,10 @@ export interface OrgProjectMaintainerRoleRow {
   MAINTAINER_AVATAR_URL: string | null;
 }
 
+export interface OrgFamilyProjectMaintainerRoleRow extends OrgProjectMaintainerRoleRow {
+  ACCOUNT_ID: string;
+}
+
 /** One month of the account's maintainer roles (ORG_MAINTAINER_ROLES_MONTHLY): the roles overlapping that calendar month. */
 export interface OrgMaintainerRolesMonthlyRow {
   METRIC_MONTH: Date;

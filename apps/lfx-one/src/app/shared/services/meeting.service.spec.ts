@@ -6,9 +6,12 @@ import { TestBed } from '@angular/core/testing';
 import type {
   BatchRegistrantOperationResponse,
   CreateMeetingRegistrantRequest,
+  Meeting,
   MeetingRegistrant,
   MeetingRegistrantWithState,
+  UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
+  UpdateMeetingRequest,
 } from '@lfx-one/shared/interfaces';
 import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -159,6 +162,18 @@ describe('MeetingService registrant payload mapping', () => {
       const body = service.stripMetadata(MEETING_UID, registrant({ host: undefined as unknown as boolean }));
 
       expect(body.host).toBe(false);
+    });
+  });
+
+  describe('attendance', () => {
+    it('sends optional on create and leaves a required guest without the field', () => {
+      expect(service.stripMetadata(MEETING_UID, registrant({ attendance: 'optional' }))).toHaveProperty('attendance', 'optional');
+      expect(service.stripMetadata(MEETING_UID, registrant())).not.toHaveProperty('attendance');
+    });
+
+    it('sends a set value on update and omits it when never set, so the stored value stays', () => {
+      expect(service.getChangedFields(registrant({ state: 'modified', attendance: 'required' }))).toHaveProperty('attendance', 'required');
+      expect(service.getChangedFields(registrant({ state: 'modified' }))).not.toHaveProperty('attendance');
     });
   });
 
@@ -983,5 +998,60 @@ describe('MeetingService project meetings home fetchers', () => {
     expect(params().get('committee_uid')).toBe('c-1');
     expect(params().get('group_type')).toBe('Working Group');
     expect(params().getAll('filters')).toEqual(['meeting_type:Board']);
+  });
+});
+
+/**
+ * Covers LFXV2-3393's follow-up review finding: updateMeeting/updateOccurrence only evicted the
+ * meeting detail cache on a successful write, so a rejected save (a 409, or anything else) left the
+ * pre-write payload cached for the rest of its short TTL. The composer's conflict banner reopens
+ * through this same cache right after that kind of failure (reloadAfterConflict -> initialize ->
+ * getMeeting -> getMeetingDetail), so without evicting on error too, Reload served the organizer
+ * their own stale draft back instead of fetching the version that actually won.
+ */
+describe('MeetingService cache eviction on a failed write', () => {
+  let get: ReturnType<typeof vi.fn>;
+  let put: ReturnType<typeof vi.fn>;
+  let service: MeetingService;
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    get = vi.fn();
+    put = vi.fn();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get, put } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('evicts the cache when updateMeeting is rejected, not just when it succeeds', async () => {
+    const stale = { id: MEETING_UID, title: 'Stale' } as Meeting;
+    const fresh = { id: MEETING_UID, title: 'Fresh' } as Meeting;
+    get.mockReturnValueOnce(of(stale)).mockReturnValueOnce(of(fresh));
+    put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID)); // populates the cache with `stale`
+
+    await expect(firstValueFrom(service.updateMeeting(MEETING_UID, {} as UpdateMeetingRequest))).rejects.toBeInstanceOf(HttpErrorResponse);
+
+    // Without the fix this resolves to the cached `stale` observable instead of fetching again.
+    await expect(firstValueFrom(service.getMeetingDetail(MEETING_UID))).resolves.toEqual(fresh);
+    expect(get).toHaveBeenCalledTimes(2);
+    consoleError.mockRestore();
+  });
+
+  it('evicts the cache when updateOccurrence is rejected', async () => {
+    const stale = { id: MEETING_UID, title: 'Stale' } as Meeting;
+    const fresh = { id: MEETING_UID, title: 'Fresh' } as Meeting;
+    get.mockReturnValueOnce(of(stale)).mockReturnValueOnce(of(fresh));
+    put.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    await firstValueFrom(service.getMeetingDetail(MEETING_UID));
+
+    await expect(firstValueFrom(service.updateOccurrence(MEETING_UID, 'occ-1', {} as UpdateMeetingOccurrenceRequest))).rejects.toBeInstanceOf(
+      HttpErrorResponse
+    );
+
+    await expect(firstValueFrom(service.getMeetingDetail(MEETING_UID))).resolves.toEqual(fresh);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 });

@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 // Short spring on enter, as in the library; no motion when the user asks for less.
-@media (prefers-reduced-motion: no-preference) {
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+:host {
+  animation: toast-in var(--ui-duration-slow) var(--ui-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
   :host {
-    animation: toast-in var(--ui-duration-slow) var(--ui-ease);
+    animation: none;
   }
 }
 

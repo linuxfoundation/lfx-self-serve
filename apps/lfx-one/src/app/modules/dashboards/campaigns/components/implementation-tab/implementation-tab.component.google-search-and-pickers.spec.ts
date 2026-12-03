@@ -15,12 +15,14 @@ import type {
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
   SEED_KEYWORD,
   configureGoogleTab,
+  GOOGLE_BASE_DRAFT,
   restoreGoogleDraft,
   seedChannel,
   stubCreativeLibraryUpload,
@@ -495,6 +497,60 @@ describe('ImplementationTabComponent google conversion action picker', () => {
     expect(query('implementation-google-conversion-actions-withheld-live')?.textContent).toContain(held);
     expect(c['googleBiddingPayload']()).not.toHaveProperty('conversionActions');
   });
+
+  // #6522: an events brief bids with Maximize Conversions and picks the account's Events - Purchase action once the
+  // list loads; a draft that answered for the box, or an operator edit before the list arrives, keeps that answer.
+  const WITH_PURCHASE: GoogleAdsConversionActionsResult = {
+    ...ACTIONS,
+    actions: [
+      ...ACTIONS.actions,
+      { id: '333', resourceName: 'customers/1234567890/conversionActions/333', name: 'Events - Purchase', category: 'PURCHASE', primaryForGoal: true },
+    ],
+  };
+
+  function mountEventsBrief(c: Record<string, any>, draft: Record<string, unknown>): void {
+    fixture.componentRef.setInput('googleConversionActionsEnabled', true);
+    fixture.componentRef.setInput('draft', { ...GOOGLE_BASE_DRAFT, includeSearch: true, ...draft } as unknown as CampaignImplementationDraft);
+    fixture.componentRef.setInput('briefData', { ...fixture.componentInstance.briefData(), programType: 'events' } as CampaignBriefOutput);
+    fixture.detectChanges();
+    expect(c['campaignForm'].controls.includeSearch.value).toBe(true);
+  }
+
+  it('seeds an events brief with Maximize Conversions and the Events - Purchase action, also after a leave while loading', STATE_ONLY, async () => {
+    await setup(() => of(WITH_PURCHASE));
+    const c = seedChannel(fixture, {});
+    // The box saved empty while the list was still loading: the seed still waits.
+    mountEventsBrief(c, { googleConversionActions: '', googleEventConversionSeedPending: true });
+
+    expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('maximize-conversions');
+    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('333');
+    expect(c['googleBiddingPayload']()).toEqual(expect.objectContaining({ biddingStrategy: 'maximize-conversions', conversionActions: ['333'] }));
+  });
+
+  it('keeps a saved draft over the events seed, an empty conversion box included', STATE_ONLY, async () => {
+    await setup(() => of(WITH_PURCHASE));
+    const c = seedChannel(fixture, {});
+    mountEventsBrief(c, { googleBiddingStrategy: 'target-cpa', googleConversionActions: '', googleEventConversionSeedPending: false });
+
+    expect(read).toHaveBeenCalled();
+    expect(c['campaignForm'].controls.googleBiddingStrategy.value).toBe('target-cpa');
+    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('');
+  });
+
+  it('keeps what the operator typed before the list arrives', STATE_ONLY, async () => {
+    const list = new Subject<GoogleAdsConversionActionsResult>();
+    await setup(() => list);
+    const c = seedChannel(fixture, {});
+    mountEventsBrief(c, {});
+
+    c['campaignForm'].controls.googleConversionActions.setValue('111');
+    list.next(WITH_PURCHASE);
+    list.complete();
+    fixture.detectChanges();
+
+    expect(c['googleConversionActionPicker']().status).toBe('loaded');
+    expect(c['campaignForm'].controls.googleConversionActions.value).toBe('111');
+  });
 });
 
 /**
@@ -585,6 +641,24 @@ describe('ImplementationTabComponent google user list picker', () => {
     fixture.detectChanges();
     pick(LIST_B);
     expect(c['googleAudienceSegments']()).toEqual([LIST_B]);
+  });
+
+  it('narrows the combobox to the type picked in the filter, keeping the picked segments (#6558)', async () => {
+    const LIST_C = 'customers/8666746580/userLists/333';
+    const member = { resourceName: LIST_C, id: '333', name: 'Synced members', type: 'CRM_BASED', eligibleForSearch: true };
+    await setup(() => of({ ...LISTS, userLists: [...LISTS.userLists, member] }));
+    const c = seedSearch();
+    c['onGoogleUserListPicked'](LIST_A);
+    fixture.detectChanges();
+    // The rows the template hands the combobox, read from the tab rather than the uikit combobox's internals.
+    const offered = (): string[] => (c['googleUserListOptionsOfType']() as { resourceName: string }[]).map((list) => list.resourceName);
+    expect(offered()).toEqual([LIST_B, LIST_C]);
+
+    const filter = fixture.debugElement.query(By.css('[data-testid="implementation-google-user-list-type-filter"]')).componentInstance as UiSelectComponent;
+    filter.value.set('crm');
+    fixture.detectChanges();
+    expect(offered()).toEqual([LIST_C]);
+    expect(c['googleAudienceSegments']()).toEqual([LIST_A]);
   });
 
   describe('focus when a pick hides the picker', () => {
