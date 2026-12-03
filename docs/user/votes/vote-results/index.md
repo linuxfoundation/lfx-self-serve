@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 intercom_collection: Votes
 ---
 
@@ -80,7 +80,7 @@ At the top of the **Results** tab, and at the top of the results card on the **O
 
 - While the vote is open, it says **Quorum reached so far** or **Quorum not reached yet**, with the turnout and the quorum. No option is marked **Winner** or **Tied**, and no verdict is shown, even when everyone has voted.
   - While quorum is not reached yet, a line says how many more voters are needed, for example **4 more voters needed to reach quorum**. It disappears once quorum is reached.
-  - Each question gets a line showing the leading option's share of the votes cast for an option against the threshold, for example **Approve leads with 62% (needs 50% or more)**, or **(most votes wins)** when there is no threshold. A vote with several questions starts each line with **Q1:**, **Q2:** and so on. Options sharing the lead read, for example, **Approve and Reject are tied at 40% (needs 50% or more)**. A question gets no line until someone votes for an option. These lines never name a winner.
+  - Each question gets a line showing the leading option's share of the votes cast for an option against the threshold, for example **Approve leads with 62% of votes cast for an option (needs 50% or more)**, or **(most votes wins)** when there is no threshold. A vote with several questions starts each line with **Q1:**, **Q2:** and so on. Options sharing the lead read, for example, **Approve and Reject are tied at 40% of votes cast for an option (needs 50% or more)**. A question gets no line until someone votes for an option. These lines never name a winner.
   - When quorum is not reached yet and the vote closes today or tomorrow, the card turns amber with a warning icon, and the voters-needed line ends with **· Closes today** or **· Closes tomorrow**.
   - Managers also see a **Send reminder** button on the card while quorum is not reached yet. It opens the same reminder dialog as **Send reminder** in the page header.
   - Screen readers announce when the quorum status, or the number of voters needed, changes as the page refreshes.
