@@ -7,7 +7,13 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ORG_CLA_MANAGER_REFUSAL_COPY, ORG_CLA_MANAGER_REMOVE_COPY, ORG_CLA_MANAGERS_COPY } from '@lfx-one/shared/constants';
+import {
+  ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS,
+  ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS,
+  ORG_CLA_MANAGER_REFUSAL_COPY,
+  ORG_CLA_MANAGER_REMOVE_COPY,
+  ORG_CLA_MANAGERS_COPY,
+} from '@lfx-one/shared/constants';
 import type { OrgClaGroup, OrgClaManager } from '@lfx-one/shared/interfaces';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
@@ -245,8 +251,6 @@ describe('OrgEasyclaManagersComponent', () => {
   });
 
   describe('write grants after a claim', () => {
-    const RECHECK_INTERVAL_MS = 20_000;
-
     async function renderClaimable(): Promise<void> {
       checkPermission.mockReturnValue(of(false));
       getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
@@ -281,18 +285,18 @@ describe('OrgEasyclaManagersComponent', () => {
       vi.useFakeTimers();
 
       claimAndJoinRoster();
-      vi.advanceTimersByTime(RECHECK_INTERVAL_MS);
+      vi.advanceTimersByTime(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS);
       fixture.detectChanges();
       expect(checkPermission).toHaveBeenCalledTimes(6);
       expect(addButton()?.disabled).toBe(true);
 
       checkPermission.mockReturnValue(of(true));
-      vi.advanceTimersByTime(RECHECK_INTERVAL_MS);
+      vi.advanceTimersByTime(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS);
       fixture.detectChanges();
       expect(checkPermission).toHaveBeenCalledTimes(8);
       expect(addButton()?.disabled).toBe(false);
 
-      vi.advanceTimersByTime(RECHECK_INTERVAL_MS * 10);
+      vi.advanceTimersByTime(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS * 10);
       expect(checkPermission).toHaveBeenCalledTimes(8);
     });
 
@@ -301,11 +305,32 @@ describe('OrgEasyclaManagersComponent', () => {
       vi.useFakeTimers();
 
       claimAndJoinRoster();
-      vi.advanceTimersByTime(RECHECK_INTERVAL_MS * 20);
+      vi.advanceTimersByTime(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS * 20);
       fixture.detectChanges();
 
-      expect(checkPermission).toHaveBeenCalledTimes(2 + 6 * 2);
+      expect(checkPermission).toHaveBeenCalledTimes(2 + ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS * 2);
       expect(addButton()?.disabled).toBe(true);
+    });
+
+    it('keeps Add enabled when the load-time denial lands after a recheck granted it', async () => {
+      const loadAdd = new Subject<boolean>();
+      const loadRemove = new Subject<boolean>();
+      checkPermission.mockImplementation((_org: string, action: string) => (action === 'approval-list-update' ? loadAdd : loadRemove));
+      getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
+      await render(true, group({ viewerIsClaManager: false, claManagersCount: 0 }));
+      vi.useFakeTimers();
+
+      checkPermission.mockImplementation(() => of(true));
+      claimAndJoinRoster();
+      expect(addButton()?.disabled).toBe(false);
+
+      loadAdd.next(false);
+      loadAdd.complete();
+      loadRemove.next(false);
+      loadRemove.complete();
+      fixture.detectChanges();
+
+      expect(addButton()?.disabled).toBe(false);
     });
 
     it('stops rechecking once the viewer moves to another agreement', async () => {
@@ -317,7 +342,7 @@ describe('OrgEasyclaManagersComponent', () => {
       fixture.detectChanges();
       checkPermission.mockClear();
       checkPermission.mockReturnValue(of(true));
-      vi.advanceTimersByTime(RECHECK_INTERVAL_MS * 10);
+      vi.advanceTimersByTime(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS * 10);
 
       expect(checkPermission).not.toHaveBeenCalled();
     });
