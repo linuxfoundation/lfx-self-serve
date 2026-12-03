@@ -361,11 +361,10 @@ environment:
   LFX_ORG_LENS_CDP_MEETINGS_GROUPS:
     value: "true"
 
-  # Company Lens all employee view, staff-only preview (lfx-self-serve#5845). On, the view opens ONLY
-  # for a request made under an active impersonation session, so LF staff can check it as an employee
-  # would see it; no real employee reaches it. LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED (the full release)
-  # is not set here and stays off. Remove this entry to close the view again.
-  LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY:
+  # Company Lens all employee view (lfx-self-serve#5845). On, the view opens for every caller who
+  # qualifies under its own rules (validated company email, current employer, no grants, not staff).
+  # Set to "false" to close it again.
+  LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED:
     value: "true"
 
   # required environment variable secrets
