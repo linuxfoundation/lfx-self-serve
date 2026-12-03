@@ -107,6 +107,9 @@ router.put('/:orgUid/lens/cla-groups/:signatureId/ecla-auto-create', blockDuring
 );
 
 router.get('/:orgUid/lens/cla-groups/:signatureId/managers', requireOrgLensClaAccess, (req, res, next) => orgClasController.listManagers(req, res, next));
+router.post('/:orgUid/lens/cla-groups/:signatureId/managers/self', blockDuringImpersonation, requireOrgLensClaAccess, (req, res, next) =>
+  orgClasController.claimInitialManager(req, res, next)
+);
 router.post('/:orgUid/lens/cla-groups/:signatureId/managers', blockDuringImpersonation, requireOrgLensClaAccess, (req, res, next) =>
   orgClasController.addManager(req, res, next)
 );

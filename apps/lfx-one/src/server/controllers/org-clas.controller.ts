@@ -46,7 +46,8 @@ import {
 } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { resolveOrgLensEdit } from '../helpers/org-lens-edit-access.helper';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { getStringQueryParam } from '../helpers/validation.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
@@ -916,6 +917,38 @@ export class OrgClasController {
     }
   }
 
+  // POST /api/orgs/:orgUid/lens/cla-groups/:signatureId/managers/self
+  public async claimInitialManager(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'claim_org_cla_initial_manager');
+
+    try {
+      const { orgUid, signatureId } = await this.requireAgreementContext(req, 'claim_org_cla_initial_manager');
+      await this.assertOrgLensEditor(req, orgUid, 'claim_org_cla_initial_manager');
+
+      const userEmail = getEffectiveEmail(req);
+      if (!userEmail?.trim()) {
+        throw new AuthenticationError('A session email address is required to become the CLA manager', {
+          operation: 'claim_org_cla_initial_manager',
+        });
+      }
+
+      const manager = await this.orgClaService.claimInitialManager(req, orgUid, signatureId);
+
+      res.setHeader('Cache-Control', 'no-store');
+
+      if (!manager) {
+        logger.success(req, 'claim_org_cla_initial_manager', startTime, { org_uid: orgUid, signature_id: signatureId, found: false });
+        res.status(404).json({ message: 'Agreement not found' });
+        return;
+      }
+
+      logger.success(req, 'claim_org_cla_initial_manager', startTime, { org_uid: orgUid, signature_id: signatureId });
+      res.status(201).json(manager);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // POST /api/orgs/:orgUid/lens/cla-groups/:signatureId/managers
   public async addManager(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'add_org_cla_manager');
@@ -1062,5 +1095,25 @@ export class OrgClasController {
     }
 
     return { orgUid, signatureId };
+  }
+
+  /** Org editors may claim the first CLA manager on a managerless signed CCLA. */
+  private async assertOrgLensEditor(req: Request, orgUid: string, operation: string): Promise<void> {
+    const decision = await resolveOrgLensEdit(req, orgUid, operation);
+    if (decision.kind === 'allowed') {
+      return;
+    }
+    if (decision.kind === 'unverifiable') {
+      throw new MicroserviceError("Couldn't verify your permissions right now. Please try again.", 503, 'ROLE_GRANTS_UNAVAILABLE', {
+        operation,
+        service: 'LFX_V2_SERVICE',
+        ...(decision.path ? { path: decision.path } : {}),
+        originalError: decision.error instanceof Error ? decision.error : undefined,
+      });
+    }
+    throw new MicroserviceError('You do not have permission to manage this organization.', 403, 'FORBIDDEN', {
+      operation,
+      service: 'LFX_V2_MEMBER_SERVICE',
+    });
   }
 }

@@ -18,6 +18,7 @@ const {
   updateApprovalList,
   checkPermission,
   listManagers,
+  claimInitialManager,
   addManager,
   removeManager,
   getContributorAcknowledgments,
@@ -39,6 +40,7 @@ const {
   updateApprovalList: vi.fn(),
   checkPermission: vi.fn(),
   listManagers: vi.fn(),
+  claimInitialManager: vi.fn(),
   addManager: vi.fn(),
   removeManager: vi.fn(),
   getContributorAcknowledgments: vi.fn(),
@@ -59,6 +61,7 @@ vi.mock('../controllers/org-clas.controller', () => ({
     public updateApprovalList = updateApprovalList;
     public checkPermission = checkPermission;
     public listManagers = listManagers;
+    public claimInitialManager = claimInitialManager;
     public addManager = addManager;
     public removeManager = removeManager;
     public getContributorAcknowledgments = getContributorAcknowledgments;
@@ -786,6 +789,7 @@ describe('org-clas router — CLA managers', () => {
     });
 
     it.each([
+      ['claim initial', 'POST', `${MANAGERS}/self`, () => claimInitialManager],
       ['add', 'POST', MANAGERS, () => addManager],
       ['remove', 'DELETE', `${MANAGERS}/aporter`, () => removeManager],
     ] as const)('blocks the %s before it reaches the controller', async (_name, method, path, handler) => {
@@ -799,6 +803,7 @@ describe('org-clas router — CLA managers', () => {
     });
 
     it.each([
+      ['claim initial', 'POST', `${MANAGERS}/self`],
       ['add', 'POST', MANAGERS],
       ['remove', 'DELETE', `${MANAGERS}/aporter`],
     ] as const)('names impersonation, not a missing grant, on the %s of an org the caller cannot see', async (_name, method, path) => {
@@ -880,6 +885,7 @@ describe('org-clas router — all employee view', () => {
     ['GET', 'activity', `${base}/${SIG}/activity`],
     ['PUT', 'auto ecla', `${base}/${SIG}/ecla-auto-create`],
     ['GET', 'managers', `${base}/${SIG}/managers`],
+    ['POST', 'claim initial manager', `${base}/${SIG}/managers/self`],
     ['POST', 'add manager', `${base}/${SIG}/managers`],
     ['DELETE', 'remove manager', `${base}/${SIG}/managers/aporter`],
     ['POST', 'invalidate acknowledgment', `${base}/${SIG}/acknowledgments/ack-1/invalidate`],
