@@ -1234,6 +1234,82 @@ describe('CurrentMenteesTabComponent', () => {
       expect(getProgramMentees.mock.calls.length).toBe(reads + 1);
     });
 
+    describe('the reviewer note around ending a mentorship', () => {
+      const decision: MentorshipEndMentorshipDecision = { status: 'dropped_out', note: 'Stopped responding.' };
+      const openNote = (): void => fixture.componentInstance['onOpenNote']('app_4', 'Alex Rivera', 'Earlier note.');
+      const endMentorship = (): void => fixture.componentInstance['onRowAction'](rowFor('app_4')!, actionFor('app_4', 'end-without-graduating'));
+      const pleaseWait = (spy: ReturnType<typeof toasts>) =>
+        spy.mock.calls.some(([toast]) => (toast as ToastMessageOptions).detail === 'Another change is still being saved. Try again in a moment.');
+
+      it('keeps the note shut while the end is written and until the page read brings the appended reason back', () => {
+        const write = new Subject<void>();
+        updateApplicationStatus.mockReturnValue(write);
+        dialogResult = decision;
+        const toast = toasts();
+        endMentorship();
+        dialogResult = undefined;
+
+        openNote();
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+        expect(pleaseWait(toast)).toBe(true);
+
+        // The write lands, but the page read that brings the appended reason has not answered yet.
+        const reread = new Subject<MentorshipAdminMenteesResponse>();
+        getProgramMentees.mockReturnValue(reread);
+        write.next();
+        write.complete();
+        settle();
+        openNote();
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+
+        reread.next(firstPage());
+        settle();
+        openNote();
+        expect(dialogOpen).toHaveBeenCalledTimes(2);
+      });
+
+      it('unlocks the note at once when the end write fails', () => {
+        updateApplicationStatus.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+        dialogResult = decision;
+        endMentorship();
+        dialogResult = undefined;
+
+        openNote();
+        expect(dialogOpen).toHaveBeenCalledTimes(2);
+      });
+
+      it('unlocks the note when a tab switch destroys the tab, since the rebuilt tab reads the page afresh', () => {
+        const write = new Subject<void>();
+        updateApplicationStatus.mockReturnValue(write);
+        dialogResult = decision;
+        endMentorship();
+        write.next();
+        write.complete();
+        dialogResult = undefined;
+
+        fixture.destroy();
+        fixture = TestBed.createComponent(CurrentMenteesTabComponent);
+        fixture.componentRef.setInput('programId', 'prog_1');
+        settle();
+        openNote();
+
+        expect(dialogOpen).toHaveBeenCalledTimes(2);
+      });
+
+      it('refuses to end a mentorship while that row has a note save in flight', () => {
+        updateApplicationNote.mockReturnValue(new Subject<void>());
+        dialogResult = 'A newer note.';
+        openNote();
+        const toast = toasts();
+
+        endMentorship();
+
+        expect(dialogOpen).toHaveBeenCalledTimes(1);
+        expect(updateApplicationStatus).not.toHaveBeenCalled();
+        expect(pleaseWait(toast)).toBe(true);
+      });
+    });
+
     describe('on a mentorship ended without graduating', () => {
       beforeEach(() => {
         getProgramMentees.mockReturnValue(of({ data: [mentee({ id: 'app_d', status: 'dropped_out' })], total: 1 }));

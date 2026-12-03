@@ -34,6 +34,7 @@ export class AdminNoteSaveService {
   private readonly messageService = inject(MessageService);
 
   private readonly savingIds = new Set<string>();
+  private readonly lockedIds = new Set<string>();
   private readonly savedNotes = new Subject<MentorshipAdminSavedNote>();
   /**
    * The last note saved for each application, with the version it was saved at. Never pruned: a save overwrites its
@@ -48,6 +49,24 @@ export class AdminNoteSaveService {
   /** Whether the application's note is being saved; its dialog stays shut meanwhile, so it never opens on a stale note. */
   public isSaving(applicationId: string): boolean {
     return this.savingIds.has(applicationId);
+  }
+
+  /**
+   * Whether the application's note is locked: a write that appends to it upstream (ending a mentorship without
+   * graduating) is in flight, or its result has not been read back yet. Upstream's note save replaces the whole note,
+   * so the dialog stays shut meanwhile rather than open on a note that lacks the appended reason.
+   */
+  public isLocked(applicationId: string): boolean {
+    return this.lockedIds.has(applicationId);
+  }
+
+  /** Locks the application's note until `unlock`; see `isLocked`. Held here so the lock outlives a tab switch. */
+  public lock(applicationId: string): void {
+    this.lockedIds.add(applicationId);
+  }
+
+  public unlock(applicationId: string): void {
+    this.lockedIds.delete(applicationId);
   }
 
   /** The version of the last save; a page read takes it as it starts and hands it to `notesSavedSince` once answered. */

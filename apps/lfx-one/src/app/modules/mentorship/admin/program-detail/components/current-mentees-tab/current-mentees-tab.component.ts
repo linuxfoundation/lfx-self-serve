@@ -89,7 +89,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
-import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
+import { catchError, debounceTime, defer, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
 
 import { AdminNoteSaveService } from '../../../../services/admin-note-save.service';
 import { MentorshipComingSoonService } from '../../../../services/mentorship-coming-soon.service';
@@ -210,12 +210,22 @@ export class CurrentMenteesTabComponent {
   private destroyed = false;
   /** The one row a settled Create task left expanded; its tasks are read again when the reloaded page lands. */
   private rereadTasksForId: string | null = null;
+  /**
+   * Applications whose ended mentorship this tab wrote, each with the reload count whose page read brings back the
+   * reason upstream appended to the note. The note stays locked (`AdminNoteSaveService.isLocked`) until that read lands.
+   */
+  private readonly noteRereads = new Map<string, number>();
 
   protected readonly termOptions = this.initTermOptions();
   protected readonly rows = this.initRows();
 
   public constructor() {
-    this.destroyRef.onDestroy(() => (this.destroyed = true));
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      // The next tab reads the page afresh, so no stale note is left to guard.
+      this.noteRereads.forEach((_, applicationId) => this.noteSave.unlock(applicationId));
+      this.noteRereads.clear();
+    });
     this.initFilters();
     this.initPageReads();
     this.initSavedNotes();
@@ -229,9 +239,17 @@ export class CurrentMenteesTabComponent {
     this.reloadCount.update((count) => count + 1);
   }
 
-  /** Opens the note dialog on the row's note; an unchanged note, or a dismissed dialog, saves nothing. */
+  /**
+   * Opens the note dialog on the row's note; an unchanged note, or a dismissed dialog, saves nothing. It stays shut while
+   * the note is saving, and while an ended mentorship's appended reason is still on its way into the row, since a save
+   * replaces the whole note upstream.
+   */
   protected onOpenNote(id: string, name: string, note?: string): void {
     if (this.noteSave.isSaving(id)) return;
+    if (this.noteSave.isLocked(id)) {
+      this.showPleaseWait();
+      return;
+    }
     const current = (note ?? '').trim();
     // `open()` returns null when a dialog of the same component is still registered,
     // which a quick second click on another row's note can do.
@@ -447,6 +465,11 @@ export class CurrentMenteesTabComponent {
    * a mentee accepted by mistake is one of the answers, so it toasts as a decline.
    */
   private onEndMentorship(mentee: MentorshipProgramApplicant): void {
+    // Upstream appends the reason to the note; a note save still in flight could land after it and replace it.
+    if (this.noteSave.isSaving(mentee.id)) {
+      this.showPleaseWait();
+      return;
+    }
     const dialogRef: DynamicDialogRef | null = this.dialogService.open(EndMentorshipDialogComponent, {
       header: MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER,
       width: '34rem',
@@ -461,8 +484,32 @@ export class CurrentMenteesTabComponent {
     dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((decision: MentorshipEndMentorshipDecision | undefined) => {
       if (!decision) return;
       const body: MentorshipAdminApplicationStatusUpdate = { status: decision.status, note: decision.note };
-      this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, body), decision.status);
+      this.decide(this.lockingNote(mentee.id, this.mentorshipAdminService.updateApplicationStatus(mentee.id, body)), decision.status);
     });
+  }
+
+  /**
+   * Locks the application's note while a write that appends to it is in flight, and keeps it locked until the page read
+   * the write triggers brings the appended note back. A failed write unlocks at once. The lock is taken only when the
+   * write is sent, so a write `runWrite` refuses takes none.
+   */
+  private lockingNote(applicationId: string, write: Observable<void>): Observable<void> {
+    return defer(() => {
+      this.noteSave.lock(applicationId);
+      return write;
+    }).pipe(
+      tap({
+        next: () => {
+          if (this.destroyed) {
+            this.noteSave.unlock(applicationId);
+            return;
+          }
+          // `runWrite` bumps the reload count right after this, so the read that follows is the next one.
+          this.noteRereads.set(applicationId, this.reloadCount() + 1);
+        },
+        error: () => this.noteSave.unlock(applicationId),
+      })
+    );
   }
 
   /** Always confirms. The task warning comes from the row's counts; no task is read, so the cache plays no part. */
@@ -685,7 +732,7 @@ export class CurrentMenteesTabComponent {
           this.tasksByApplication.set(new Map());
           this.expandedTaskMenteeIds.set(this.rereadTasksForId ? { [this.rereadTasksForId]: true } : {});
         }),
-        switchMap(({ programId, search, status, termId, offset }) => {
+        switchMap(({ programId, search, status, termId, offset, reload }) => {
           // A note saved while this read is in flight may be missing from its answer, so the read keeps it.
           const notesVersion = this.noteSave.currentVersion();
           return this.mentorshipAdminService
@@ -698,13 +745,13 @@ export class CurrentMenteesTabComponent {
               limit: MENTORSHIP_ADMIN_MENTEES_PAGE_SIZE,
             })
             .pipe(
-              map((page) => ({ page: { ...page, data: this.withNotesSavedSince(page.data, notesVersion) } })),
-              catchError(() => of({ page: null }))
+              map((page) => ({ page: { ...page, data: this.withNotesSavedSince(page.data, notesVersion) }, reload })),
+              catchError(() => of({ page: null, reload }))
             );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ page }) => {
+      .subscribe(({ page, reload }) => {
         this.loading.set(false);
         const rereadId = this.rereadTasksForId;
         this.rereadTasksForId = null;
@@ -716,6 +763,7 @@ export class CurrentMenteesTabComponent {
         }
         this.applications.set(page.data);
         this.total.set(page.total);
+        this.unlockRereadNotes(reload);
         // A row re-expanded while this read was in flight has already started its own tasks read.
         if (!rereadId || this.tasksByApplication().has(rereadId)) return;
         if (this.expandedTaskMenteeIds()[rereadId] && page.data.some((row) => row.id === rereadId)) this.loadTasks(rereadId);
@@ -730,6 +778,15 @@ export class CurrentMenteesTabComponent {
   private initSavedNotes(): void {
     this.noteSave.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ applicationId, note }) => {
       this.applications.update((applications) => applications.map((row) => (row.id === applicationId ? { ...row, note } : row)));
+    });
+  }
+
+  /** Unlocks each note whose appended reason a page read from `reload` on has brought back (see `lockingNote`). */
+  private unlockRereadNotes(reload: number): void {
+    this.noteRereads.forEach((needed, applicationId) => {
+      if (reload < needed) return;
+      this.noteSave.unlock(applicationId);
+      this.noteRereads.delete(applicationId);
     });
   }
 
