@@ -102,6 +102,26 @@ export function googleUserListTypeFilterView<T extends GoogleTypedUserList>(
   return { options, inEffect, lists: googleUserListsOfType(lists, inEffect) };
 }
 
+/**
+ * Per-picker choices keyed by Display picker id, after named ad group `removed` is removed (#6591). Named groups' ids
+ * are `<index>-<kind>`, so the removed group's keys are dropped and every later group's keys move down one, leaving
+ * each remaining group with its own choice; the single-group (`single-<kind>`) and `excluded` keys are kept as they are.
+ */
+export function displayPickerChoicesAfterGroupRemoved<T>(choices: Partial<Record<string, T>>, removed: number): Partial<Record<string, T>> {
+  const out: Partial<Record<string, T>> = {};
+  for (const [id, value] of Object.entries(choices)) {
+    const named = /^(\d+)-(.+)$/.exec(id);
+    if (!named) {
+      out[id] = value;
+      continue;
+    }
+    const index = Number(named[1]);
+    if (index === removed) continue;
+    out[index > removed ? `${index - 1}-${named[2]}` : id] = value;
+  }
+  return out;
+}
+
 /** The largest positive int64, the bound Go's `strconv.ParseInt(s, 10, 64)` parses up to. */
 const MAX_INT64_DIGITS = '9223372036854775807';
 

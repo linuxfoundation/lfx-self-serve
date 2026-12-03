@@ -175,6 +175,19 @@ describe('ImplementationTabComponent display audiences', () => {
     expect(c['googleDisplayAudiencesPayload']()).toEqual({});
   });
 
+  it('keeps each remaining ad group on its own list type filter when an earlier group is removed (#6591)', STATE_ONLY, async () => {
+    await setup();
+    const c = seedDisplay();
+    split(c, ['A', 'B']);
+    c['onDisplayUserListTypeFilterChange']('1-audienceSegments', 'rule');
+    expect(c['displayUserListTypeFilters']()['1-audienceSegments']).toBe('rule');
+
+    c['removeDisplayAdGroup'](0);
+
+    // B is now group 0 and keeps its own choice; nothing is left at the old index for a new group to inherit.
+    expect(c['displayUserListTypeFilters']()).toEqual({ '0-audienceSegments': 'rule' });
+  });
+
   it('picks through the combobox itself and clears it', async () => {
     await setup();
     const c = seedDisplay();

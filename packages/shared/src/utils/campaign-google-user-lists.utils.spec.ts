@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GoogleAdsUserListOption } from '../interfaces/campaign.interface';
 import {
+  displayPickerChoicesAfterGroupRemoved,
   googleAdsCanonicalPositiveId,
   googleCampaignAudienceSegmentFault,
   googleCampaignAudienceSegmentsRefusal,
@@ -235,5 +236,34 @@ describe('googleCampaignAudienceSegmentsRefusal', () => {
 
   it('judges the entries before the distinct cap', () => {
     expect(googleCampaignAudienceSegmentsRefusal([...lists(21), 'nope'])).toEqual({ rule: 'entry', position: 22, fault: 'shape' });
+  });
+});
+
+describe('displayPickerChoicesAfterGroupRemoved', () => {
+  const choices = {
+    'single-audienceSegments': 'rule',
+    excluded: 'crm',
+    '0-audienceSegments': 'crm',
+    '1-audienceSegments': 'visitors',
+    '2-userInterests': 'rule',
+  };
+  it.each<[string, number, Record<string, string>]>([
+    [
+      'removing the first moves the later groups down',
+      0,
+      { 'single-audienceSegments': 'rule', excluded: 'crm', '0-audienceSegments': 'visitors', '1-userInterests': 'rule' },
+    ],
+    [
+      'removing a middle group keeps the earlier one',
+      1,
+      { 'single-audienceSegments': 'rule', excluded: 'crm', '0-audienceSegments': 'crm', '1-userInterests': 'rule' },
+    ],
+    [
+      'removing the last drops only its keys',
+      2,
+      { 'single-audienceSegments': 'rule', excluded: 'crm', '0-audienceSegments': 'crm', '1-audienceSegments': 'visitors' },
+    ],
+  ])('%s', (_name, removed, want) => {
+    expect(displayPickerChoicesAfterGroupRemoved(choices, removed)).toEqual(want);
   });
 });

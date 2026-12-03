@@ -543,6 +543,7 @@ import {
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
   googleUserListTypeFilterView,
+  displayPickerChoicesAfterGroupRemoved,
   googleUpperCodeList,
   googleUserListLabel,
   isHttpUrl,
@@ -8580,6 +8581,8 @@ export class ImplementationTabComponent implements OnInit {
   protected removeDisplayAdGroup(index: number): void {
     const groups = this.campaignForm.controls.displayAdGroups;
     groups.removeAt(index);
+    // Type filters are keyed by group position (#6591): move each later group's choice down with it.
+    this.displayUserListTypeFilters.update((filters) => displayPickerChoicesAfterGroupRemoved(filters, index));
     this.focusAdGroupAfterRender('display', Math.min(index, groups.length - 1));
   }
 
