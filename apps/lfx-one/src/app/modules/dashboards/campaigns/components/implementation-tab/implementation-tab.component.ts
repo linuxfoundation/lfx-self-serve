@@ -643,7 +643,9 @@ import {
   redditDemographicsDraftRefusal,
   redditDemographicsField,
   redditBudgetCopy,
+  redditBudgetFloorWarning,
   redditDeliveryField,
+  redditDeliveryInEffect,
   redditDeliveryRefusal,
   redditDraftFields,
   redditDraftRestore,
@@ -2576,6 +2578,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
+  /** The warning under the budget box when the budget is under Reddit's $5 daily minimum for the flight (cs#703), else `null`. */
+  protected readonly redditBudgetFloorWarning = computed<string | null>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+    return redditBudgetFloorWarning(this.redditBudgetUsd(), budgetType, start, end, Date.now());
+  });
   /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
   /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */

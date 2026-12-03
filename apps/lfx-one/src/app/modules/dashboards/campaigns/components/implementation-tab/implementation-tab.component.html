@@ -5791,6 +5791,10 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
               <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
+              <!-- Reddit's $5 daily minimum for the flight (cs#703): a warning, since campaign-service refuses the create itself. -->
+              @if (redditBudgetFloorWarning(); as floorWarning) {
+                <p class="text-xs text-amber-700" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
+              }
               <!-- Budget type, placements, devices and expansion (#6108 row 5), each only on its explicit yes;
                    every control starts on campaign-service's default, which the request leaves out. -->
               <lfx-reddit-delivery
