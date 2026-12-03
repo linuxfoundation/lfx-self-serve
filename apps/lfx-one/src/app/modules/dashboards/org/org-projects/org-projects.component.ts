@@ -234,6 +234,7 @@ export class OrgProjectsComponent {
   private readonly employeeLabels = new Map<string, string>();
   /** Set while `resetFilters` resets the form, so its single navigation is the only URL write. */
   private resettingFilters = false;
+  private syncingCompanyFromUrl = false;
   /** Action menu items rebuilt per row when the kebab is opened. */
   protected rowMenuItems: MenuItem[] = [];
 
@@ -289,7 +290,7 @@ export class OrgProjectsComponent {
   protected readonly contentVisible = computed(() => this.emptyState.pageReady() && !this.hasPageState());
 
   protected readonly sortField = computed<OrgProjectsSortField>(() => this.initSortField());
-  protected readonly sortDir = computed<SortDirection>(() => (this.queryParamMap().get('dir') === 'asc' ? 'asc' : DEFAULT_ORG_PROJECTS_SORT_DIR));
+  protected readonly sortDir = computed<SortDirection>(() => this.initSortDir());
   protected readonly sortIconMap = computed<Record<OrgProjectsSortField, string>>(() => this.initSortIconMap());
   protected readonly ariaSortMap = computed<Record<OrgProjectsSortField, OrgProjectsAriaSort>>(() => this.initAriaSortMap());
   protected readonly pageSize = computed<number>(() => this.initPageSize());
@@ -392,7 +393,7 @@ export class OrgProjectsComponent {
       });
     // Filter changes (foundation / employees) write through to the URL and reset to page 1.
     this.filterForm.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
-      if (this.resettingFilters) return;
+      if (this.resettingFilters || this.syncingCompanyFromUrl) return;
       this.writeQueryParams({
         foundation: value.foundation === ORG_PROJECTS_ALL_FOUNDATIONS_FILTER ? null : value.foundation,
         employees: value.employees && value.employees.length ? value.employees.join(',') : null,
@@ -408,7 +409,10 @@ export class OrgProjectsComponent {
         takeUntilDestroyed()
       )
       .subscribe((company) => {
-        if (company !== this.filterForm.controls.company.value) this.filterForm.patchValue({ company });
+        if (company === this.filterForm.controls.company.value) return;
+        this.syncingCompanyFromUrl = true;
+        this.filterForm.patchValue({ company });
+        this.syncingCompanyFromUrl = false;
       });
 
     toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.company() })))
@@ -1081,10 +1085,20 @@ export class OrgProjectsComponent {
     return null;
   }
 
-  private initSortField(): OrgProjectsSortField {
+  private requestedSortField(): OrgProjectsSortField {
     const raw = this.queryParamMap().get('sort');
-    const field = raw && VALID_ORG_PROJECTS_SORT_FIELDS.has(raw as OrgProjectsSortField) ? (raw as OrgProjectsSortField) : DEFAULT_ORG_PROJECTS_SORT_FIELD;
-    return field === (this.isRollUp() ? 'participants' : 'company') ? DEFAULT_ORG_PROJECTS_SORT_FIELD : field;
+    return raw && VALID_ORG_PROJECTS_SORT_FIELDS.has(raw as OrgProjectsSortField) ? (raw as OrgProjectsSortField) : DEFAULT_ORG_PROJECTS_SORT_FIELD;
+  }
+
+  private initSortField(): OrgProjectsSortField {
+    const field = this.requestedSortField();
+    const unsupportedField: OrgProjectsSortField = this.isRollUp() ? 'participants' : 'company';
+    return field === unsupportedField ? DEFAULT_ORG_PROJECTS_SORT_FIELD : field;
+  }
+
+  private initSortDir(): SortDirection {
+    if (this.requestedSortField() !== this.sortField()) return DEFAULT_ORG_PROJECTS_SORT_DIR;
+    return this.queryParamMap().get('dir') === 'asc' ? 'asc' : DEFAULT_ORG_PROJECTS_SORT_DIR;
   }
 
   private initSortIconMap(): Record<OrgProjectsSortField, string> {

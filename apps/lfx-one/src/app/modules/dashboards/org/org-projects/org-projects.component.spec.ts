@@ -1007,6 +1007,38 @@ describe('OrgProjectsComponent — family roll-up', () => {
     expect(component['sortField']()).toBe('contributors');
   });
 
+  it('sorts a leftover ascending Participants sort in a roll-up by contributors, highest first', async () => {
+    await open('/?sort=participants&dir=asc');
+
+    expect(component['sortField']()).toBe('contributors');
+    expect(component['sortDir']()).toBe('desc');
+    expect(rowKeys()[0]).toBe(`bravo-${CLOUD.accountId}`);
+  });
+
+  it('sorts a leftover ascending Company sort on a single company page by contributors, highest first', async () => {
+    isRollUp.set(false);
+    selectedAccount.set({ uid: CLOUD.accountId, accountName: CLOUD.name });
+    await open('/?sort=company&dir=asc');
+    await settle();
+
+    expect(component['sortField']()).toBe('contributors');
+    expect(component['sortDir']()).toBe('desc');
+    expect(rowKeys()).toEqual(['bravo', 'alpha']);
+  });
+
+  it('keeps the page and leaves the other filters alone when the address switches company', async () => {
+    await open('/?company=' + CLOUD.accountId + '&foundation=cncf');
+    await settle();
+
+    await router.navigateByUrl('/?company=' + LABS.accountId + '&page=2');
+    await settle();
+    await settle();
+
+    expect(component['filterForm'].controls.company.value).toBe(LABS.accountId);
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(queryParams()).toEqual({ company: LABS.accountId, page: '2' });
+  });
+
   it('exports a Company column on every row and no Participants column', async () => {
     await open('/');
 
