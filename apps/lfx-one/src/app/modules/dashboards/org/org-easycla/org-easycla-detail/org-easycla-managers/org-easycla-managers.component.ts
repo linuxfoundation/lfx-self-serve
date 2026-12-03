@@ -3,7 +3,14 @@
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { ORG_CLA_MANAGER_REFUSAL_COPY, ORG_CLA_MANAGER_REFUSALS, ORG_CLA_MANAGER_REMOVE_COPY, ORG_CLA_MANAGERS_COPY } from '@lfx-one/shared/constants';
+import {
+  ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS,
+  ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS,
+  ORG_CLA_MANAGER_REFUSAL_COPY,
+  ORG_CLA_MANAGER_REFUSALS,
+  ORG_CLA_MANAGER_REMOVE_COPY,
+  ORG_CLA_MANAGERS_COPY,
+} from '@lfx-one/shared/constants';
 import type { OrgClaGroup, OrgClaManager, OrgClaManagerAddRequest, OrgClaManagerRefusal, OrgClaManagerRow } from '@lfx-one/shared/interfaces';
 import { buildMeetingOrganizerMailto, orgClaPairFoundationSfid, orgClaPairProjectSfid } from '@lfx-one/shared/utils';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -17,6 +24,7 @@ import {
   finalize,
   forkJoin,
   interval,
+  map,
   Observable,
   of,
   skip,
@@ -41,9 +49,6 @@ import {
   orgClaAddManagerDialogConfig,
   OrgEasyclaAddManagerDialogComponent,
 } from '../../org-easycla-add-manager-dialog/org-easycla-add-manager-dialog.component';
-
-const GRANT_RECHECK_INTERVAL_MS = 20_000;
-const GRANT_RECHECK_ATTEMPTS = 6;
 
 @Component({
   selector: 'lfx-org-easycla-managers',
@@ -79,6 +84,9 @@ export class OrgEasyclaManagersComponent implements OnInit {
   private destroyed = false;
   private addDialog: DynamicDialogRef | null = null;
   private grantRecheck: Subscription | null = null;
+  // Each ACS grant request takes the next number, and only the latest may write the grants: the
+  // load-time request can still be in flight when a post-claim recheck has already granted Add.
+  private grantRequest = 0;
 
   private readonly contextChanged$ = combineLatest([toObservable(this.orgUid), toObservable(this.signatureId), toObservable(this.signed)]).pipe(skip(1));
 
@@ -116,13 +124,10 @@ export class OrgEasyclaManagersComponent implements OnInit {
           this.addGrant.set(null);
           this.removeGrant.set(null);
         }),
-        switchMap((pair) => this.fetchWriteGrants(pair)),
+        switchMap((pair) => this.fetchLatestWriteGrants(pair)),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ add, remove }) => {
-        this.addGrant.set(add);
-        this.removeGrant.set(remove);
-      });
+      .subscribe((grants) => this.applyWriteGrants(grants));
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
@@ -254,6 +259,17 @@ export class OrgEasyclaManagersComponent implements OnInit {
     });
   }
 
+  private fetchLatestWriteGrants(pair: string): Observable<{ add: boolean; remove: boolean; request: number }> {
+    const request = ++this.grantRequest;
+    return this.fetchWriteGrants(pair).pipe(map((grants) => ({ ...grants, request })));
+  }
+
+  private applyWriteGrants({ add, remove, request }: { add: boolean; remove: boolean; request: number }): void {
+    if (request !== this.grantRequest) return;
+    this.addGrant.set(add);
+    this.removeGrant.set(remove);
+  }
+
   /**
    * The grants loaded with the panel predate the claim, and their pair key does not change when
    * the caller joins the roster. ACS can take a while to reflect the new manager, so ask again now
@@ -264,19 +280,18 @@ export class OrgEasyclaManagersComponent implements OnInit {
     if (!pair) return;
 
     this.grantRecheck?.unsubscribe();
-    this.grantRecheck = interval(GRANT_RECHECK_INTERVAL_MS)
+    this.grantRecheck = interval(ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS)
       .pipe(
         startWith(-1),
-        take(GRANT_RECHECK_ATTEMPTS),
+        take(ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS),
         takeWhile(() => this.recheckStillApplies(target, pair)),
-        concatMap(() => this.fetchWriteGrants(pair)),
+        concatMap(() => this.fetchLatestWriteGrants(pair)),
         takeWhile(({ add }) => !add, true),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ add, remove }) => {
+      .subscribe((grants) => {
         if (!this.recheckStillApplies(target, pair)) return;
-        this.addGrant.set(add);
-        this.removeGrant.set(remove);
+        this.applyWriteGrants(grants);
       });
   }
 
@@ -386,6 +401,8 @@ export class OrgEasyclaManagersComponent implements OnInit {
           if (this.isSelf(manager)) this.selfRemovals.record(target.orgUid, target.signatureId);
           if (this.destroyed || !this.stillOn(target)) return;
           if (this.isSelf(manager)) {
+            this.grantRecheck?.unsubscribe();
+            this.grantRequest++;
             this.addGrant.set(false);
             this.removeGrant.set(false);
           }

@@ -755,6 +755,13 @@ export const ORG_CLA_MANAGER_REMOVE_COPY = {
   other: (name: string): string => `${name} will no longer be able to manage this CLA's approval list or add other CLA Managers.`,
 } as const;
 
+/**
+ * After a first-CLA-Manager claim, how often and how many times the Managers panel asks ACS again for
+ * the Add and Remove grants. ACS can take a while to reflect the new manager.
+ */
+export const ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS = 20_000;
+export const ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS = 6;
+
 /** Name-part bounds, matching what the CLA service accepts. */
 export const ORG_CLA_MANAGER_NAME_MIN = 2;
 export const ORG_CLA_MANAGER_NAME_MAX = 30;
