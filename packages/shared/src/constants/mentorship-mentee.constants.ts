@@ -742,6 +742,9 @@ export const MENTORSHIP_MENTEE_APPLICATION_HISTORY_STATUS_LABELS = {
   declined: 'Not Selected',
   withdrawn: 'Withdrawn',
   graduated: 'Graduated',
+  dropped_out: 'Dropped out',
+  removed: 'Removed',
+  admin_withdrawn: 'Withdrawn by admin',
   hold: 'On Hold',
 } as const satisfies Record<MentorshipMenteeApplicationHistoryStatus, string>;
 
@@ -756,6 +759,9 @@ export const MENTORSHIP_MENTEE_APPLICATION_HISTORY_STATUS_BADGE_CLASSES = {
   declined: 'bg-gray-100 text-gray-600',
   withdrawn: 'bg-gray-100 text-gray-600',
   graduated: 'bg-emerald-50 text-emerald-700',
+  dropped_out: 'bg-red-50 text-red-700',
+  removed: 'bg-red-50 text-red-700',
+  admin_withdrawn: 'bg-gray-100 text-gray-600',
   hold: 'bg-blue-50 text-blue-700',
 } as const satisfies Record<MentorshipMenteeApplicationHistoryStatus, string>;
 

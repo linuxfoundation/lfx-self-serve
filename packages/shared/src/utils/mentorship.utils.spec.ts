@@ -1387,13 +1387,17 @@ describe('program detail helpers', () => {
 
     // An application under review is decided.
     expect(labelsFor('pending')).toEqual(['Contact Mentee', 'Accept', 'Decline', 'Withdraw']);
-    // Only an accepted mentee is given tasks or graduated.
-    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'Decline', 'Withdraw']);
+    // Only an accepted mentee is given tasks, and is either graduated or has their mentorship ended without graduating.
+    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'End without graduating']);
     // A declined or withdrawn application can be re-opened, back to review.
     expect(labelsFor('declined')).toEqual(['Contact Mentee', 'Re-open']);
     expect(labelsFor('withdrawn')).toEqual(['Contact Mentee', 'Re-open']);
     // A graduation can be undone, back to accepted.
     expect(labelsFor('graduated')).toEqual(['Contact Mentee', 'Undo graduation']);
+    // So can a mentorship ended without graduating.
+    for (const status of ['dropped_out', 'removed', 'admin_withdrawn'] as const) {
+      expect(labelsFor(status)).toEqual(['Contact Mentee', 'Undo']);
+    }
   });
 
   it('builds the Contact Mentee mailto: link, and none for an address not safe to put in one', () => {

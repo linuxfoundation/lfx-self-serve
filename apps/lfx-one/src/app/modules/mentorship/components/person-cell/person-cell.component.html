@@ -18,12 +18,16 @@
       <span class="max-w-full block truncate text-sm font-medium text-blue-600" [title]="name()">{{ name() }}</span>
     }
     @if (noteLabel(); as label) {
+      <!-- data-dd-privacy="mask": the reviewer note is private (it holds the reasons a mentorship ended); keep it out of
+           Session Replay. data-dd-action-name: RUM names click actions from element text regardless of the mask. -->
       <button
         type="button"
         class="max-w-full block truncate text-xs text-gray-500 text-left transition-colors hover:text-blue-600"
         [title]="hasNote() ? label : 'Add a reviewer note for ' + name()"
         [attr.aria-label]="(hasNote() ? 'Edit' : 'Add') + ' reviewer note for ' + name()"
         (click)="noteClick.emit()"
+        data-dd-privacy="mask"
+        data-dd-action-name="Reviewer note"
         [attr.data-testid]="noteTestId()">
         {{ label }}
       </button>
