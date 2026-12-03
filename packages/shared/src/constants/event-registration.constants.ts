@@ -17,8 +17,21 @@ export const REGISTRATION_SETUP_OPERATION = 'get_registration_setup';
 /** File name of the LF-wide registration template inside `apps/lfx-one/content/registration`. */
 export const REGISTRATION_TEMPLATE_FILE = 'registration-template.json';
 
-/** How an answer to a question may be reused. `profile` fills from the LFX profile, `event-only` is remembered for this event, `never` is asked every time. */
-export const REGISTRATION_QUESTION_REUSE_MODES = ['profile', 'event-only', 'never'] as const;
+/** Whether the register page shows a matched question. `hide` questions are never returned by registration setup (D3). */
+export const REGISTRATION_QUESTION_VISIBILITIES = ['show', 'hide'] as const;
+
+/**
+ * Where the answer comes from (D4): `profile` is the LFX profile, `remembered` is saved from the person's last LF registration
+ * (profile Events section, #6592), `derived` is worked out by LFX (attendance, interests, LF-wide email preferences), `ask` is
+ * event specific and asked fresh.
+ */
+export const REGISTRATION_QUESTION_SOURCES = ['profile', 'remembered', 'derived', 'ask'] as const;
+
+/** Page group a question is rendered under. */
+export const REGISTRATION_QUESTION_GROUPS = ['about-you', 'private', 'event', 'agreements'] as const;
+
+/** Cvent question type LFX cannot render natively; a shown question of this type hands the registration to Cvent (D3). */
+export const CVENT_FILE_UPLOAD_QUESTION_TYPE = 'FileUpload';
 
 /** The all-zero id Cvent gives the default registration type of every event; it is never offered. */
 export const CVENT_DEFAULT_REGISTRATION_TYPE_ID = '00000000-0000-0000-0000-000000000000';

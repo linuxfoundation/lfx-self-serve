@@ -1,9 +1,547 @@
 {
   "questions": {
-    "dietary": { "profileField": "dietary", "required": false, "reuse": "profile" },
-    "accessibility": { "profileField": "accessibility", "required": false, "reuse": "profile", "sensitive": true },
-    "tshirt": { "profileField": "tshirtSize", "required": false, "reuse": "profile" },
-    "coc": { "profileField": null, "required": true, "reuse": "never" }
+    "name": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 10,
+      "group": "about-you",
+      "label": "Name",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "email": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 20,
+      "group": "about-you",
+      "label": "Email",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "job-title": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 30,
+      "group": "about-you",
+      "label": "Job title",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "company": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 40,
+      "group": "about-you",
+      "label": "Company",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "work-address": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 50,
+      "group": "about-you",
+      "label": "Work address",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "region": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 60,
+      "group": "about-you",
+      "label": "Region",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "linkedin": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 70,
+      "group": "about-you",
+      "label": "LinkedIn",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "github": {
+      "visibility": "show",
+      "source": "profile",
+      "required": false,
+      "order": 80,
+      "group": "about-you",
+      "label": "GitHub username",
+      "match": {
+        "codes": ["GitHub"],
+        "textExact": [],
+        "textContains": ["github handle"]
+      }
+    },
+    "industry": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 90,
+      "group": "about-you",
+      "label": "Industry",
+      "match": {
+        "codes": [],
+        "textExact": ["industry"],
+        "textContains": []
+      }
+    },
+    "persona": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 100,
+      "group": "about-you",
+      "label": "I consider myself",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["i primarily consider myself", "job function", "what type of developer", "what type of it operations"]
+      }
+    },
+    "organization-type": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 110,
+      "group": "about-you",
+      "label": "Company type",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["my employer is"]
+      }
+    },
+    "shirt-size": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 120,
+      "group": "private",
+      "label": "Shirt size",
+      "match": {
+        "codes": ["Shirt Information"],
+        "textExact": ["shirt size"],
+        "textContains": []
+      }
+    },
+    "dietary": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 130,
+      "group": "private",
+      "label": "Dietary needs",
+      "sensitive": true,
+      "match": {
+        "codes": ["Dietary Needs Information"],
+        "textExact": [],
+        "textContains": ["dietary restrictions"]
+      }
+    },
+    "accessibility": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 140,
+      "group": "private",
+      "label": "Accessibility needs",
+      "sensitive": true,
+      "match": {
+        "codes": ["ADA Question"],
+        "textExact": [],
+        "textContains": ["do you have a disability"]
+      }
+    },
+    "accessibility-details": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 150,
+      "group": "private",
+      "label": "Accessibility details",
+      "sensitive": true,
+      "match": {
+        "codes": ["ADA Question - Additional Deta"],
+        "textExact": [],
+        "textContains": ["ada question additional details", "please provide additional details here"]
+      }
+    },
+    "emergency-contact-name": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 160,
+      "group": "private",
+      "label": "Emergency contact name",
+      "sensitive": true,
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["emergency contact name"]
+      }
+    },
+    "emergency-contact-phone": {
+      "visibility": "show",
+      "source": "remembered",
+      "required": false,
+      "order": 170,
+      "group": "private",
+      "label": "Emergency contact phone",
+      "sensitive": true,
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["emergency contact phone"]
+      }
+    },
+    "past-attendance": {
+      "visibility": "show",
+      "source": "derived",
+      "required": false,
+      "order": 180,
+      "group": "event",
+      "label": "Events you have attended",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["how many kubecon", "how many maintainer summits", "is this your first openssf event", "which openssf event have you attended"]
+      }
+    },
+    "interest-areas": {
+      "visibility": "show",
+      "source": "derived",
+      "required": false,
+      "order": 190,
+      "group": "event",
+      "label": "Areas of interest",
+      "match": {
+        "codes": [],
+        "textExact": ["areas of interest"],
+        "textContains": ["which areas are you most interested in"]
+      }
+    },
+    "attending-for": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 200,
+      "group": "event",
+      "label": "What you are attending for",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["what conferences are you primarily attending for"]
+      }
+    },
+    "individual-attestation": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 205,
+      "group": "event",
+      "label": "Why you are registering as an individual",
+      "showForTypes": ["Individual"],
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["individual registration type is for registrants"]
+      }
+    },
+    "colocated-events": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 210,
+      "group": "event",
+      "label": "Co-located events",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["co located events you are most interested"]
+      }
+    },
+    "projects": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 220,
+      "group": "event",
+      "label": "Open source projects",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["open source projects are you currently involved", "what cncf project", "which cncf project"]
+      }
+    },
+    "registration-vat": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 230,
+      "group": "event",
+      "label": "VAT number for your receipt",
+      "match": {
+        "codes": ["VATNUMBER"],
+        "textExact": ["registration vat number"],
+        "textContains": []
+      }
+    },
+    "social-events": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 240,
+      "group": "event",
+      "label": "Social events",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["booth crawl", "ai community bash"]
+      }
+    },
+    "cc-email": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 250,
+      "group": "event",
+      "label": "Also send my receipt to",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "refund-policy": {
+      "visibility": "show",
+      "source": "ask",
+      "required": true,
+      "order": 260,
+      "group": "agreements",
+      "label": "Refund policy",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["basic refund policy"]
+      },
+      "legalTextRef": "legal/refund-policy"
+    },
+    "terms-code-of-conduct": {
+      "visibility": "show",
+      "source": "ask",
+      "required": true,
+      "order": 270,
+      "group": "agreements",
+      "label": "Terms and code of conduct",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["code of conduct"]
+      },
+      "legalTextRef": "legal/terms-code-of-conduct"
+    },
+    "media-communications": {
+      "visibility": "show",
+      "source": "derived",
+      "required": false,
+      "order": 280,
+      "group": "agreements",
+      "label": "Media communications",
+      "match": {
+        "codes": ["Media Communications"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "lf-training-consent": {
+      "visibility": "show",
+      "source": "derived",
+      "required": false,
+      "order": 290,
+      "group": "agreements",
+      "label": "LF and training offers",
+      "match": {
+        "codes": [],
+        "textExact": ["lf or training consent"],
+        "textContains": []
+      }
+    },
+    "event-app-consent": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 300,
+      "group": "agreements",
+      "label": "Event app",
+      "match": {
+        "codes": ["Event App Consent"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "sponsor-communications": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 310,
+      "group": "agreements",
+      "label": "Sponsor communications",
+      "match": {
+        "codes": ["Sponsor Communications"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "academic-consent": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 320,
+      "group": "agreements",
+      "label": "Academic registration",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["academic consent", "academic upload consent"]
+      },
+      "legalTextRef": "legal/academic-consent",
+      "handoff": true
+    },
+    "academic-id-upload": {
+      "visibility": "show",
+      "source": "ask",
+      "required": false,
+      "order": 330,
+      "group": "agreements",
+      "label": "Academic ID",
+      "match": {
+        "codes": [],
+        "textExact": [],
+        "textContains": ["academic id upload", "institution issued id", "documentation showing"]
+      },
+      "handoff": true
+    },
+    "cancellation-reason": {
+      "visibility": "hide",
+      "source": "ask",
+      "required": false,
+      "order": 340,
+      "group": "event",
+      "label": "Reason for cancellation",
+      "match": {
+        "codes": ["Reason for cancellation"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "cancellation-vat": {
+      "visibility": "hide",
+      "source": "ask",
+      "required": false,
+      "order": 350,
+      "group": "event",
+      "label": "Cancellation VAT number",
+      "match": {
+        "codes": ["VATNUMBER2"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "speaker-phone-country-code": {
+      "visibility": "hide",
+      "source": "ask",
+      "required": false,
+      "order": 360,
+      "group": "event",
+      "label": "Speaker phone country code",
+      "match": {
+        "codes": ["Speaker Phone Country Code"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "speaker-phone-number": {
+      "visibility": "hide",
+      "source": "ask",
+      "required": false,
+      "order": 370,
+      "group": "event",
+      "label": "Speaker phone number",
+      "match": {
+        "codes": ["Speaker Phone Number"],
+        "textExact": [],
+        "textContains": []
+      }
+    },
+    "placeholder-test": {
+      "visibility": "hide",
+      "source": "ask",
+      "required": false,
+      "order": 380,
+      "group": "event",
+      "label": "Test",
+      "match": {
+        "codes": [],
+        "textExact": ["test"],
+        "textContains": []
+      }
+    }
   },
-  "unmapped": { "required": false, "reuse": "event-only" }
+  "unmapped": {
+    "visibility": "show",
+    "required": false,
+    "source": "ask"
+  },
+  "registrationTypes": {
+    "public": ["Attendee", "Corporate", "Individual", "Academic", "Government", "Day Pass", "Request an Invitation"],
+    "internal": [
+      "VENDEVSTFF",
+      "LF Staff",
+      "SCHOLARATT",
+      "SCHOLARSPKR",
+      "EVENTSTFF",
+      "PROJECTSTAFF",
+      "VENDORSTFF",
+      "Speaker",
+      "Keynote Speaker",
+      "Sponsor",
+      "Media",
+      "CNCF Staff",
+      "POSTERSPKR",
+      "Child Care"
+    ],
+    "handoff": ["Academic"]
+  }
 }

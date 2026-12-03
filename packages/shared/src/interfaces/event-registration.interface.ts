@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { REGISTRATION_QUESTION_REUSE_MODES } from '../constants/event-registration.constants';
+import { REGISTRATION_QUESTION_GROUPS, REGISTRATION_QUESTION_SOURCES, REGISTRATION_QUESTION_VISIBILITIES } from '../constants/event-registration.constants';
 import { RateLimiter } from './rate-limiter.interface';
 
 // ---- Cvent read side (#6527). Field names follow the live responses recorded in #6525. ----
@@ -122,28 +122,72 @@ export interface RegistrationFlagReader {
 
 // ---- Question template (#6526) ----
 
-export type RegistrationQuestionReuse = (typeof REGISTRATION_QUESTION_REUSE_MODES)[number];
+export type RegistrationQuestionVisibility = (typeof REGISTRATION_QUESTION_VISIBILITIES)[number];
+export type RegistrationQuestionSource = (typeof REGISTRATION_QUESTION_SOURCES)[number];
+export type RegistrationQuestionGroup = (typeof REGISTRATION_QUESTION_GROUPS)[number];
 
-/** Template rule for one LFX question key. */
+/**
+ * How a template key finds its Cvent question. Codes are tried first, across every key, then text; a question that matches
+ * neither is unmatched. Text is compared normalized (lower case, punctuation and merge tags reduced to single spaces).
+ */
+export interface RegistrationTemplateMatch {
+  /** Cvent question codes, compared case-insensitively and exactly. */
+  codes: string[];
+  /** The normalized question text must equal one of these. */
+  textExact: string[];
+  /** The normalized question text must contain one of these. */
+  textContains: string[];
+}
+
+/** Template rule for one LFX question key (D2). */
 export interface RegistrationTemplateQuestion {
-  /** LFX profile field that pre-fills the answer, or null. */
-  profileField: string | null;
+  visibility: RegistrationQuestionVisibility;
+  source: RegistrationQuestionSource;
+  /** Whether the question must be answered. The Cvent API has no required flag, so this is the only source (D5); only the two agreements set it. */
   required: boolean;
-  reuse: RegistrationQuestionReuse;
-  /** Sensitive answers (for example accessibility needs) are never pre-filled into logs or analytics. */
+  order: number;
+  group: RegistrationQuestionGroup;
+  /** LFX wording shown instead of Cvent's. */
+  label: string;
+  /** Shared with the event only when the person ticks it for that event (dietary, accessibility, emergency contact). */
   sensitive?: boolean;
+  match: RegistrationTemplateMatch;
+  /** Placeholder for the LF legal text of a consent (never inline legal text). Only agreements carry one. */
+  legalTextRef?: string;
+  /** The question cannot be completed natively (for example an upload); registration types listed under `registrationTypes.handoff` go to Cvent. */
+  handoff?: boolean;
+  /** Registration type names or codes (matched like public types) the question is shown for; absent means every type. */
+  showForTypes?: string[];
 }
 
-/** Rule for a question the event's question map does not cover. */
+/** Rule for a Cvent question no template key matches. */
 export interface RegistrationTemplateUnmapped {
+  visibility: RegistrationQuestionVisibility;
   required: boolean;
-  reuse: RegistrationQuestionReuse;
+  source: RegistrationQuestionSource;
 }
+
+/**
+ * Registration type names or codes (D6). A `public` entry matches a type's name or code, case-insensitively and ignoring a
+ * parenthetical, when it equals the entry or starts with the entry and a space ("Day Pass Thursday" matches "Day Pass"). An
+ * `internal` entry matches as whole words anywhere in the name or code ("Attendee Speaker" matches "Speaker"), so a restricted
+ * type is never offered because it begins with a public word. `internal` wins over `public`; a type in neither list is never
+ * offered by the template.
+ */
+export interface RegistrationTemplateTypes {
+  public: string[];
+  internal: string[];
+  /** Public types whose registration continues on Cvent when the event carries a handoff question (Academic proof). */
+  handoff: string[];
+}
+
+export type RegistrationTypeClass = 'public' | 'internal' | 'unlisted';
 
 /** `apps/lfx-one/content/registration/registration-template.json`: one LF-wide file, keyed by LFX question key. */
 export interface RegistrationTemplate {
   questions: Record<string, RegistrationTemplateQuestion>;
   unmapped: RegistrationTemplateUnmapped;
+  registrationTypes: RegistrationTemplateTypes;
 }
 
 export interface RegistrationTemplateValidationResult {
@@ -161,9 +205,9 @@ export interface EventRegistrationConfigEntry {
   testersOnly?: boolean;
   /** Required for every native event: the warehouse carries no Cvent event id. */
   cventEventId?: string;
-  /** Registration types offered natively, matched case-insensitively on Cvent `code` or `name`. */
+  /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */
   registrationTypes: string[];
-  /** Cvent question id -> template question key. */
+  /** Per-event exceptions: Cvent question id -> template question key, tried before template matching. */
   questions: Record<string, string>;
 }
 
@@ -185,6 +229,8 @@ export interface RegistrationTicket {
   currency: string | null;
   /** True only when the price is exactly 0: Phase 1 completes natively only for these (D4). */
   isFree: boolean;
+  /** True when this type continues on Cvent because the event asks a question LFX cannot render (Academic proof). */
+  handoff: boolean;
 }
 
 export interface RegistrationQuestion {
@@ -194,12 +240,26 @@ export interface RegistrationQuestion {
   text: string;
   type: string;
   choices: CventQuestionChoice[];
-  /** Template question key, or null when the event's question map does not cover this question. */
+  /** Template question key, or null when no key matched and the `unmapped` default applies. */
   key: string | null;
+  /** LFX wording from the template; the Cvent text when unmatched. */
+  label: string;
   required: boolean;
-  reuse: RegistrationQuestionReuse;
-  profileField: string | null;
+  source: RegistrationQuestionSource;
+  group: RegistrationQuestionGroup | null;
+  order: number | null;
   sensitive: boolean;
+  legalTextRef: string | null;
+  /** True when LFX cannot render the question natively (the template says so, or Cvent says FileUpload). */
+  handoff: boolean;
+  /** Registration types (names or codes) the question applies to; empty means every type. */
+  showForTypes: string[];
+}
+
+/** Which tickets continue on Cvent: the Academic types only (`academic`), or every ticket (`all`, an upload LFX does not know). */
+export interface HandoffScope {
+  academic: boolean;
+  all: boolean;
 }
 
 export interface RegistrationSetup {

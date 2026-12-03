@@ -15,12 +15,15 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/event-registration.constants')),
   SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
 }));
-vi.mock('@lfx-one/shared/server', async () => vi.importActual('../../../../../packages/shared/src/server/registration-template-schema.utils'));
+vi.mock('@lfx-one/shared/server', async () => ({
+  ...(await vi.importActual<object>('../../../../../packages/shared/src/server/registration-template-schema.utils')),
+  ...(await vi.importActual<object>('../../../../../packages/shared/src/server/registration-template-match.utils')),
+}));
 // The real Cvent and LaunchDarkly services pull Angular through the shared utils barrel; every dependency is injected here.
 vi.mock('./cvent.service', () => ({ CventService: class {} }));
 vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({}) } }));
 
-import type { CventReadResult, RegistrationTemplate } from '@lfx-one/shared/interfaces';
+import type { CventReadResult, RegistrationTemplate, RegistrationTemplateQuestion } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { loadRegistrationTemplate, RegistrationSetupService } from './registration-setup.service';
@@ -50,21 +53,73 @@ interface Fee {
 }
 const fees = (items: Fee[], unreadable: { productId: string | null }[] = []) => ok({ items, unreadable });
 
+const rule = (overrides: Partial<RegistrationTemplateQuestion> & Pick<RegistrationTemplateQuestion, 'label' | 'order'>): RegistrationTemplateQuestion => ({
+  visibility: 'show',
+  source: 'ask',
+  required: false,
+  group: 'event',
+  match: { codes: [], textExact: [], textContains: [] },
+  ...overrides,
+});
+
 const template: RegistrationTemplate = {
   questions: {
-    dietary: { profileField: 'dietary', required: false, reuse: 'profile' },
-    accessibility: { profileField: 'accessibility', required: false, reuse: 'profile', sensitive: true },
-    coc: { profileField: null, required: true, reuse: 'never' },
+    dietary: rule({
+      label: 'Dietary needs',
+      order: 20,
+      group: 'private',
+      source: 'remembered',
+      sensitive: true,
+      match: { codes: ['Dietary Needs Information'], textExact: [], textContains: [] },
+    }),
+    accessibility: rule({
+      label: 'Accessibility needs',
+      order: 10,
+      group: 'private',
+      source: 'remembered',
+      sensitive: true,
+      match: { codes: ['ADA Question'], textExact: [], textContains: ['do you have a disability'] },
+    }),
+    'refund-policy': rule({
+      label: 'Refund policy',
+      order: 30,
+      group: 'agreements',
+      required: true,
+      legalTextRef: 'legal/refund-policy',
+      match: { codes: [], textExact: [], textContains: ['basic refund policy'] },
+    }),
+    'academic-id-upload': rule({
+      label: 'Academic ID',
+      order: 40,
+      group: 'agreements',
+      handoff: true,
+      match: { codes: [], textExact: [], textContains: ['academic id upload'] },
+    }),
+    'individual-attestation': rule({
+      label: 'Why you are registering as an individual',
+      order: 35,
+      group: 'event',
+      showForTypes: ['Individual'],
+      match: { codes: [], textExact: [], textContains: ['individual registration type is for registrants'] },
+    }),
+    'cancellation-reason': rule({
+      label: 'Reason for cancellation',
+      order: 50,
+      visibility: 'hide',
+      match: { codes: ['Reason for cancellation'], textExact: [], textContains: [] },
+    }),
+    'placeholder-test': rule({ label: 'Test', order: 60, visibility: 'hide', match: { codes: [], textExact: ['test'], textContains: [] } }),
   },
-  unmapped: { required: false, reuse: 'event-only' },
+  unmapped: { visibility: 'show', required: false, source: 'ask' },
+  registrationTypes: { public: ['Attendee', 'Academic', 'Day Pass'], internal: ['Speaker', 'LF Staff'], handoff: ['Academic'] },
 };
 
 const baseConfig = () => ({
   enabled: true,
   testersOnly: true,
   cventEventId: EVENT_ID,
-  registrationTypes: ['Attendee'],
-  questions: { [Q_DIET]: 'dietary' } as Record<string, string>,
+  registrationTypes: [] as string[],
+  questions: {} as Record<string, string>,
 });
 
 function makeService(options: {
@@ -183,6 +238,7 @@ describe('RegistrationSetupService.getSetup', () => {
           price: 0,
           currency: 'USD',
           isFree: true,
+          handoff: false,
         },
       ]);
       expect(result.setup.cventEventId).toBe(EVENT_ID);
@@ -219,12 +275,15 @@ describe('RegistrationSetupService.getSetup', () => {
             { id: '00000000-0000-0000-0000-000000000000', name: 'Attendee', code: 'Attendee', pathId: PATH, openForRegistration: true },
           ]),
         },
+        config: { [SLUG]: { ...baseConfig(), registrationTypes: ['Attendee'] } },
       });
       expect(await service.getSetup(req, SLUG)).toEqual({ status: 'unavailable', reason: 'no_tickets' });
     });
 
-    it('does not offer a configured type that has no registration path', async () => {
-      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), registrationTypes: ['Speaker'] } } });
+    it('does not offer a public type that has no registration path', async () => {
+      const { service } = makeService({
+        cvent: { getRegistrationTypes: ok([{ id: ATTENDEE_TYPE, name: 'Attendee', code: 'Attendee', pathId: null, openForRegistration: true }]) },
+      });
       expect(await service.getSetup(req, SLUG)).toEqual({ status: 'unavailable', reason: 'no_tickets' });
     });
 
@@ -235,8 +294,11 @@ describe('RegistrationSetupService.getSetup', () => {
       expect(await service.getSetup(req, SLUG)).toEqual({ status: 'unavailable', reason: 'no_tickets' });
     });
 
-    it('is unavailable (no_tickets) when no configured type exists on the event', async () => {
-      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), registrationTypes: ['Nonexistent'] } } });
+    it('is unavailable (no_tickets) when the event has no public type and the exception names none that exists', async () => {
+      const { service } = makeService({
+        cvent: { getRegistrationTypes: ok([{ id: 'sp1', name: 'Speaker', code: 'Speaker', pathId: PATH, openForRegistration: true }]) },
+        config: { [SLUG]: { ...baseConfig(), registrationTypes: ['Nonexistent'] } },
+      });
       expect(await service.getSetup(req, SLUG)).toEqual({ status: 'unavailable', reason: 'no_tickets' });
     });
 
@@ -244,6 +306,105 @@ describe('RegistrationSetupService.getSetup', () => {
       const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), registrationTypes: ['Attendee', 'attendee'] } } });
       const result = await service.getSetup(req, SLUG);
       expect(result.status === 'ready' && result.setup.tickets).toHaveLength(1);
+    });
+
+    describe('public and internal types', () => {
+      const types = ok([
+        { id: ATTENDEE_TYPE, name: 'Attendee', code: 'Attendee', pathId: PATH, openForRegistration: true },
+        { id: 'corp', name: 'Corporate (Tax Exempt)', code: 'Corporate (Tax Exempt)', pathId: PATH, openForRegistration: true },
+        { id: 'day', name: 'Day Pass Thursday', code: 'Day Pass Thursday', pathId: PATH, openForRegistration: true },
+        { id: 'staff', name: 'LF Staff', code: 'LF Staff', pathId: PATH, openForRegistration: true },
+        { id: 'spk', name: 'Speaker', code: 'Speaker', pathId: PATH, openForRegistration: true },
+        { id: 'vip', name: 'VIP', code: 'VIP', pathId: PATH, openForRegistration: true },
+      ]);
+
+      it('offers the template public types and never the internal or unlisted ones', async () => {
+        const { service } = makeService({ cvent: { getRegistrationTypes: types } });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.map((t) => t.registrationTypeId)).toEqual([ATTENDEE_TYPE, 'day']);
+      });
+
+      it('offers an internal or unlisted type only when the event lists it as an exception', async () => {
+        const { service } = makeService({
+          cvent: { getRegistrationTypes: types },
+          config: { [SLUG]: { ...baseConfig(), registrationTypes: ['VIP', 'speaker'] } },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.map((t) => t.registrationTypeId)).toEqual([ATTENDEE_TYPE, 'day', 'spk', 'vip']);
+      });
+
+      it('matches an exception on code or name, case-insensitively', async () => {
+        const { service } = makeService({
+          cvent: { getRegistrationTypes: ok([{ id: 'x1', name: 'Early Bird', code: 'EB', pathId: PATH, openForRegistration: true }]) },
+          config: { [SLUG]: { ...baseConfig(), registrationTypes: ['EARLY BIRD'] } },
+        });
+        const named = await service.getSetup(req, SLUG);
+        expect(named.status === 'ready' && named.setup.tickets.map((t) => t.registrationTypeId)).toEqual(['x1']);
+      });
+    });
+
+    describe('handoff', () => {
+      const academic = ok([
+        { id: ATTENDEE_TYPE, name: 'Attendee', code: 'Attendee', pathId: PATH, openForRegistration: true },
+        { id: 'acad', name: 'Academic (Tax Exempt)', code: 'Academic (Tax Exempt)', pathId: PATH, openForRegistration: true },
+      ]);
+      const upload = { id: 'q-up', code: null, text: 'Academic ID Upload', type: 'FileUpload', choices: [] };
+
+      it('marks the Academic type as handoff when the event asks an upload question, and leaves other types native', async () => {
+        const { service } = makeService({ cvent: { getRegistrationTypes: academic, getQuestions: ok([upload]) } });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.map((t) => [t.registrationTypeId, t.handoff])).toEqual([
+          [ATTENDEE_TYPE, false],
+          ['acad', true],
+        ]);
+        expect(result.status === 'ready' && result.setup.questions[0]).toMatchObject({ key: 'academic-id-upload', handoff: true });
+      });
+
+      it('does not mark a type as handoff when the event has no upload question', async () => {
+        const { service } = makeService({ cvent: { getRegistrationTypes: academic } });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.every((t) => !t.handoff)).toBe(true);
+      });
+
+      it('treats any FileUpload question as a handoff question even when no template key matches it', async () => {
+        const { service } = makeService({
+          cvent: {
+            getRegistrationTypes: academic,
+            getQuestions: ok([{ id: 'q-x', code: null, text: 'Upload your badge photo', type: 'FileUpload', choices: [] }]),
+          },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.questions[0]).toMatchObject({ key: null, handoff: true });
+        expect(result.status === 'ready' && result.setup.tickets.find((t) => t.registrationTypeId === 'acad')?.handoff).toBe(true);
+      });
+
+      it('hands off every ticket for an upload no template key knows, even on an Attendee-only event', async () => {
+        const { service } = makeService({
+          cvent: {
+            getRegistrationTypes: ok([{ id: ATTENDEE_TYPE, name: 'Attendee', code: 'Attendee', pathId: PATH, openForRegistration: true }]),
+            getQuestions: ok([{ id: 'q-x', code: null, text: 'Upload your badge photo', type: 'FileUpload', choices: [] }]),
+          },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.map((t) => [t.registrationTypeId, t.handoff])).toEqual([[ATTENDEE_TYPE, true]]);
+      });
+
+      it('hands off only the Academic type for the known Academic proof', async () => {
+        const { service } = makeService({ cvent: { getRegistrationTypes: academic, getQuestions: ok([upload]) } });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.filter((t) => t.handoff).map((t) => t.registrationTypeId)).toEqual(['acad']);
+      });
+
+      it('hands off every ticket when an unknown upload sits beside the Academic proof', async () => {
+        const { service } = makeService({
+          cvent: {
+            getRegistrationTypes: academic,
+            getQuestions: ok([upload, { id: 'q-x', code: null, text: 'Upload your badge photo', type: 'FileUpload', choices: [] }]),
+          },
+        });
+        const result = await service.getSetup(req, SLUG);
+        expect(result.status === 'ready' && result.setup.tickets.every((t) => t.handoff)).toBe(true);
+      });
     });
 
     it('never defaults a missing price to free: no matching fee item leaves the price null', async () => {
@@ -340,42 +501,130 @@ describe('RegistrationSetupService.getSetup', () => {
   });
 
   describe('questions', () => {
-    it('uses the template rule for a mapped question and the unmapped default for the rest', async () => {
-      const { service } = makeService({});
+    const q = (id: string, text: string, code: string | null = null, type = 'SingleChoice') => ({ id, code, text, type, choices: [] });
+
+    it('matches by code first and by text second, and gives unmatched questions the unmapped default', async () => {
+      const { service } = makeService({
+        cvent: {
+          getQuestions: ok([
+            q(Q_DIET, 'Dietary Restrictions', 'Dietary Needs Information'),
+            q('q-text', 'Do you have a disability that we should be mindful of?'),
+            q(Q_ZIP, 'Zip Code', null, 'OpenEndedTextOneLine'),
+          ]),
+        },
+      });
       const result = await service.getSetup(req, SLUG);
       expect(result.status).toBe('ready');
       if (result.status !== 'ready') return;
-      const [diet, zip] = result.setup.questions;
-      expect(diet).toMatchObject({ id: Q_DIET, key: 'dietary', required: false, reuse: 'profile', profileField: 'dietary', sensitive: false });
-      expect(diet.choices).toEqual([{ id: 'c1', text: 'Vegan' }]);
-      expect(zip).toMatchObject({ id: Q_ZIP, code: null, key: null, required: false, reuse: 'event-only', profileField: null, sensitive: false });
+      expect(result.setup.questions.map((x) => [x.id, x.key])).toEqual([
+        ['q-text', 'accessibility'],
+        [Q_DIET, 'dietary'],
+        [Q_ZIP, null],
+      ]);
+      expect(result.setup.questions[2]).toMatchObject({
+        label: 'Zip Code',
+        required: false,
+        source: 'ask',
+        group: null,
+        order: null,
+        sensitive: false,
+        handoff: false,
+        showForTypes: [],
+      });
     });
 
-    it('carries the template required flag and sensitive marker', async () => {
-      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_DIET]: 'accessibility', [Q_ZIP]: 'coc' } } } });
+    it('lets a code win over text that another key would match', async () => {
+      const { service } = makeService({ cvent: { getQuestions: ok([q('q1', 'Do you have a disability? Dietary', 'Dietary Needs Information')]) } });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.questions[0].key).toBe('dietary');
+    });
+
+    it('never returns a hidden question, matched by code or by exact text', async () => {
+      const { service } = makeService({
+        cvent: {
+          getQuestions: ok([q('q-cancel', 'Why are you cancelling?', 'Reason for cancellation'), q('q-test', 'Test'), q('q-latest', 'The latest news')]),
+        },
+      });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.questions.map((x) => x.id)).toEqual(['q-latest']);
+    });
+
+    it('drops unmatched questions when the template hides the unmapped default', async () => {
+      const hidden = { ...template, unmapped: { visibility: 'hide' as const, required: false, source: 'ask' as const } };
+      const { service } = makeService({ template: hidden, cvent: { getQuestions: ok([q('q-1', 'Something new')]) } });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.questions).toEqual([]);
+    });
+
+    it('carries wording, group, order, source, required, sensitive and the legal text reference from the template', async () => {
+      const { service } = makeService({
+        cvent: {
+          getQuestions: ok([
+            q('q-refund', 'Please note: {[E-CUSTOM TAG:4.3 BASIC REFUND POLICY]}'),
+            q(Q_DIET, 'Dietary Restrictions', 'Dietary Needs Information'),
+          ]),
+        },
+      });
       const result = await service.getSetup(req, SLUG);
       expect(result.status === 'ready' && result.setup.questions).toMatchObject([
-        { key: 'accessibility', sensitive: true, profileField: 'accessibility' },
-        { key: 'coc', required: true, reuse: 'never' },
+        { key: 'dietary', label: 'Dietary needs', group: 'private', order: 20, source: 'remembered', required: false, sensitive: true, legalTextRef: null },
+        {
+          key: 'refund-policy',
+          label: 'Refund policy',
+          group: 'agreements',
+          order: 30,
+          source: 'ask',
+          required: true,
+          sensitive: false,
+          legalTextRef: 'legal/refund-policy',
+        },
       ]);
     });
 
-    it('treats a question mapped to a template key that does not exist as unmapped', async () => {
-      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_DIET]: 'nope' } } } });
+    it('carries the registration types a question is limited to', async () => {
+      const { service } = makeService({
+        cvent: {
+          getQuestions: ok([
+            {
+              id: 'q-ind',
+              code: null,
+              text: 'The Individual Registration type is for registrants who are not funded by a company.',
+              type: 'SingleChoice',
+              choices: [],
+            },
+            { id: 'q-zip', code: null, text: 'Zip Code', type: 'OpenEndedTextOneLine', choices: [] },
+          ]),
+        },
+      });
       const result = await service.getSetup(req, SLUG);
-      expect(result.status === 'ready' && result.setup.questions[0]).toMatchObject({ key: null, required: false, reuse: 'event-only' });
+      expect(result.status === 'ready' && result.setup.questions.map((x) => [x.key, x.showForTypes])).toEqual([
+        ['individual-attestation', ['Individual']],
+        [null, []],
+      ]);
     });
 
-    it('matches question ids and template keys case-insensitively', async () => {
-      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_DIET.toUpperCase()]: 'DIETARY' } } } });
+    it('defaults to optional for everything the template does not mark required', async () => {
+      const { service } = makeService({});
       const result = await service.getSetup(req, SLUG);
-      expect(result.status === 'ready' && result.setup.questions[0]).toMatchObject({ key: 'DIETARY', profileField: 'dietary' });
+      expect(result.status === 'ready' && result.setup.questions.map((x) => x.required)).toEqual([false, false]);
+    });
+
+    it('lets the event question map override matching, case-insensitively', async () => {
+      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_ZIP.toUpperCase()]: 'DIETARY' } } } });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.questions.find((x) => x.id === Q_ZIP)).toMatchObject({ key: 'dietary', label: 'Dietary needs' });
+    });
+
+    it('falls back to template matching when the question map names a key that does not exist', async () => {
+      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_DIET]: 'nope' } } } });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status === 'ready' && result.setup.questions.find((x) => x.id === Q_DIET)?.key).toBe('dietary');
     });
 
     it('ignores a mapped id that Cvent does not return', async () => {
-      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_GHOST]: 'coc' } } } });
+      const { service } = makeService({ config: { [SLUG]: { ...baseConfig(), questions: { [Q_GHOST]: 'refund-policy' } } } });
       const result = await service.getSetup(req, SLUG);
-      expect(result.status === 'ready' && result.setup.questions.every((q) => q.key === null)).toBe(true);
+      expect(result.status === 'ready' && result.setup.questions.every((x) => x.key !== 'refund-policy')).toBe(true);
     });
   });
 });

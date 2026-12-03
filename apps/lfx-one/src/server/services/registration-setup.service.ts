@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   CVENT_DEFAULT_REGISTRATION_TYPE_ID,
+  CVENT_FILE_UPLOAD_QUESTION_TYPE,
   EVENT_REGISTRATION_CONFIG_FLAG,
   EVENT_REGISTRATION_FLAG,
   REGISTRATION_SETUP_OPERATION,
@@ -22,15 +23,22 @@ import {
   CventRegistrationType,
   EventRegistrationConfigEntry,
   EventRegistrationConfigFlag,
+  HandoffScope,
   RegistrationFlagReader,
   RegistrationQuestion,
   RegistrationSetupDeps,
   RegistrationSetupResult,
   RegistrationTemplate,
-  RegistrationTemplateQuestion,
   RegistrationTicket,
 } from '@lfx-one/shared/interfaces';
-import { parseEventRegistrationConfigEntry, validateRegistrationTemplate } from '@lfx-one/shared/server';
+import {
+  classifyRegistrationType,
+  findTemplateQuestion,
+  isHandoffRegistrationType,
+  matchRegistrationQuestion,
+  parseEventRegistrationConfigEntry,
+  validateRegistrationTemplate,
+} from '@lfx-one/shared/server';
 import { Request } from 'express';
 
 import { CventService } from './cvent.service';
@@ -89,13 +97,11 @@ export class RegistrationSetupService {
   private readonly cvent: CventReader;
   private readonly flags: RegistrationFlagReader;
   private readonly template: RegistrationTemplate | null;
-  private readonly templateQuestions: Map<string, RegistrationTemplateQuestion>;
 
   public constructor(deps: RegistrationSetupDeps = {}) {
     this.cvent = deps.cvent ?? new CventService();
     this.flags = deps.flags ?? LaunchDarklyServerService.getInstance();
     this.template = deps.template === undefined ? loadRegistrationTemplate() : deps.template;
-    this.templateQuestions = new Map(Object.entries(this.template?.questions ?? {}).map(([key, rule]) => [key.toLowerCase(), rule]));
   }
 
   public async getSetup(req: Request, slug: string): Promise<RegistrationSetupResult> {
@@ -131,7 +137,8 @@ export class RegistrationSetupService {
       return { status: 'disabled', reason: 'event_off' };
     }
 
-    if (!this.template) {
+    const template = this.template;
+    if (!template) {
       return { status: 'unavailable', reason: 'template_invalid' };
     }
     if (!entry.cventEventId) {
@@ -155,7 +162,14 @@ export class RegistrationSetupService {
     if (feeItems.status === 'unavailable') return { status: 'unavailable', reason: feeItems.reason };
     if (questions.status === 'unavailable') return { status: 'unavailable', reason: questions.reason };
 
-    const tickets = this.buildTickets(req, slug, entry, registrationTypes.data, admissionItems.data, feeItems.data);
+    const builtQuestions = this.buildQuestions(req, slug, entry, questions.data, template);
+    // A question the template knows hands off only the Academic types (its proof); any other upload hands off every ticket.
+    const handoffQuestions = builtQuestions.filter((question) => question.handoff);
+    const handoffScope: HandoffScope = {
+      academic: handoffQuestions.length > 0,
+      all: handoffQuestions.some((question) => !(question.key && findTemplateQuestion(template, question.key)?.handoff === true)),
+    };
+    const tickets = this.buildTickets(req, slug, entry, registrationTypes.data, admissionItems.data, feeItems.data, template, handoffScope);
     if (tickets.length === 0) {
       return { status: 'unavailable', reason: 'no_tickets' };
     }
@@ -167,19 +181,26 @@ export class RegistrationSetupService {
         cventEventId: eventId,
         event: event.data,
         tickets,
-        questions: this.buildQuestions(req, slug, entry, questions.data, this.template),
+        questions: builtQuestions,
       },
     };
   }
 
-  /** One ticket per configured registration type that exists, can register (has a path) and is open; the all-zero default type is never offered. */
+  /**
+   * One ticket per registration type the template lists as public, plus the event's own exceptions (`entry.registrationTypes`),
+   * that exists, can register (has a path) and is open. Internal and unlisted types are offered only as an exception; the
+   * all-zero default type is never offered. A public handoff type (Academic) continues on Cvent when the event asks the Academic
+   * proof; every ticket does when the event asks any other question LFX cannot render (an unknown upload).
+   */
   private buildTickets(
     req: Request,
     slug: string,
     entry: EventRegistrationConfigEntry,
     types: CventRegistrationType[],
     admissionItems: CventAdmissionItem[],
-    feeItems: CventFeeItems
+    feeItems: CventFeeItems,
+    template: RegistrationTemplate,
+    handoffScope: HandoffScope
   ): RegistrationTicket[] {
     // Cvent links no admission item to a registration type, so only a lone item is unambiguous.
     const admissionItem = admissionItems.length === 1 ? admissionItems[0] : null;
@@ -188,6 +209,29 @@ export class RegistrationSetupService {
 
     const tickets: RegistrationTicket[] = [];
     const seen = new Set<string>();
+    const offer = (type: CventRegistrationType, pathId: string): void => {
+      const key = type.id.toLowerCase();
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+
+      tickets.push({
+        registrationTypeId: type.id,
+        registrationTypeCode: type.code,
+        registrationTypeName: type.name,
+        pathId,
+        admissionItemId: admissionItem?.id ?? null,
+        admissionItemName: admissionItem?.name ?? null,
+        price: fee ? fee.amount : null,
+        currency: fee ? fee.currency : null,
+        isFree: fee !== null && fee.amount === 0,
+        handoff: handoffScope.all || (handoffScope.academic && isHandoffRegistrationType(type, template)),
+      });
+    };
+
+    // Validate the event's exceptions first (so a bad one logs a warning), then offer exceptions and public types in Cvent order.
+    const exceptions = new Set<string>();
     for (const wanted of entry.registrationTypes) {
       const needle = wanted.trim().toLowerCase();
       const type = offerable.find((candidate) => candidate.code.toLowerCase() === needle || candidate.name.toLowerCase() === needle);
@@ -202,28 +246,25 @@ export class RegistrationSetupService {
         });
         continue;
       }
-      const key = type.id.toLowerCase();
-      if (seen.has(key)) {
+      exceptions.add(type.id.toLowerCase());
+    }
+
+    for (const type of offerable) {
+      if (!type.pathId || !type.openForRegistration) {
         continue;
       }
-      seen.add(key);
-
-      tickets.push({
-        registrationTypeId: type.id,
-        registrationTypeCode: type.code,
-        registrationTypeName: type.name,
-        pathId: type.pathId,
-        admissionItemId: admissionItem?.id ?? null,
-        admissionItemName: admissionItem?.name ?? null,
-        price: fee ? fee.amount : null,
-        currency: fee ? fee.currency : null,
-        isFree: fee !== null && fee.amount === 0,
-      });
+      if (exceptions.has(type.id.toLowerCase()) || classifyRegistrationType(type, template) === 'public') {
+        offer(type, type.pathId);
+      }
     }
     return tickets;
   }
 
-  /** A mapped question takes its template rule; every other question takes the `unmapped` default (optional, event-only). */
+  /**
+   * Each question takes the rule of the template key it matches (the event's `questions` map first, then code, then text), is
+   * dropped when that rule hides it, and otherwise carries the rule's wording, source, order and flags. A question no key matches
+   * takes the `unmapped` default. Shown questions are returned in template order, unmatched ones last in Cvent order.
+   */
   private buildQuestions(
     req: Request,
     slug: string,
@@ -231,31 +272,47 @@ export class RegistrationSetupService {
     questions: CventQuestion[],
     template: RegistrationTemplate
   ): RegistrationQuestion[] {
-    const keyByQuestionId = new Map(Object.entries(entry.questions).map(([id, key]) => [id.toLowerCase(), key]));
-
-    return questions.map((question) => {
-      const mappedKey = keyByQuestionId.get(question.id.toLowerCase());
-      const rule = mappedKey ? this.templateQuestions.get(mappedKey.toLowerCase()) : undefined;
-      if (mappedKey && !rule) {
-        logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Question map names a template key that does not exist; using the unmapped default', {
+    for (const [questionId, key] of Object.entries(entry.questions)) {
+      if (!findTemplateQuestion(template, key)) {
+        logger.warning(req, REGISTRATION_SETUP_OPERATION, 'Question map names a template key that does not exist; template matching applies', {
           slug,
-          template_key: mappedKey,
+          question_id: questionId,
+          template_key: key,
         });
       }
+    }
 
-      return {
+    const built: RegistrationQuestion[] = [];
+    for (const question of questions) {
+      const key = matchRegistrationQuestion(question, template, entry.questions);
+      const rule = key ? template.questions[key] : undefined;
+      if (rule ? rule.visibility === 'hide' : template.unmapped.visibility === 'hide') {
+        continue;
+      }
+
+      built.push({
         id: question.id,
         code: question.code,
         text: question.text,
         type: question.type,
         choices: question.choices,
-        key: rule && mappedKey ? mappedKey : null,
+        key,
+        label: rule ? rule.label : question.text,
         required: rule ? rule.required : template.unmapped.required,
-        reuse: rule ? rule.reuse : template.unmapped.reuse,
-        profileField: rule ? rule.profileField : null,
+        source: rule ? rule.source : template.unmapped.source,
+        group: rule ? rule.group : null,
+        order: rule ? rule.order : null,
         sensitive: rule?.sensitive === true,
-      };
-    });
+        legalTextRef: rule?.legalTextRef ?? null,
+        handoff: rule?.handoff === true || question.type === CVENT_FILE_UPLOAD_QUESTION_TYPE,
+        showForTypes: rule?.showForTypes ?? [],
+      });
+    }
+
+    return built
+      .map((question, index) => ({ question, index }))
+      .sort((a, b) => (a.question.order ?? Number.MAX_SAFE_INTEGER) - (b.question.order ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
+      .map(({ question }) => question);
   }
 }
 
