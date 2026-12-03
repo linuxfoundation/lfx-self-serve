@@ -393,7 +393,7 @@ describe('VoteBallotInlineComponent — Majority rules note (#6484)', () => {
     expect(el?.textContent).toContain('How this vote is decided');
     expect(lines).toEqual([
       'This vote counts only if 50% or more of eligible voters take part.',
-      'The leading option wins with 60% or more of the votes cast for an option.',
+      'The option with more votes than every other option wins if it receives 60% or more of the votes cast for an option. Tied leaders do not produce a winner.',
       'Abstaining counts toward turnout but not toward any option.',
     ]);
     expect(el?.classList).toContain('text-xs');

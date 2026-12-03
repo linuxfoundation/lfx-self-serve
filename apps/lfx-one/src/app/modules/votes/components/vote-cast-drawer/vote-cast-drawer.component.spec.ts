@@ -392,7 +392,7 @@ describe('VoteCastDrawerComponent — Majority rules note (#6484)', () => {
     expect(note?.textContent).toContain('How this vote is decided');
     expect(noteLines()).toEqual([
       'This vote counts only if 50% or more of eligible voters take part.',
-      'The leading option wins with 60% or more of the votes cast for an option.',
+      'The option with more votes than every other option wins if it receives 60% or more of the votes cast for an option. Tied leaders do not produce a winner.',
       'Abstaining counts toward turnout but not toward any option.',
     ]);
     expect(note!.compareDocumentPosition(el('vote-cast-question-q1')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -403,7 +403,10 @@ describe('VoteCastDrawerComponent — Majority rules note (#6484)', () => {
 
     await openWithoutListVote();
 
-    expect(noteLines()).toEqual(['No minimum turnout: the vote counts however many eligible voters take part.', 'The option with the most votes wins.']);
+    expect(noteLines()).toEqual([
+      'No minimum turnout: the vote counts however many eligible voters take part.',
+      'The option with more votes than every other option wins. Tied leaders do not produce a winner.',
+    ]);
   });
 
   it.each([PollType.GENERIC, PollType.CONDORCET_IRV])('shows no note on a %s ballot', async (pollType) => {
@@ -436,6 +439,76 @@ describe('VoteCastDrawerComponent — Majority rules note (#6484)', () => {
     expect(el('vote-cast-ballot-final')).toBeTruthy();
     expect(el('vote-cast-question-q1')).toBeTruthy();
     expect(noteLines()).toHaveLength(3);
+  });
+
+  it('hides unconfirmed rules after a failed fetch and reopening, then shows recovered details', async () => {
+    const first = new Subject<Vote>();
+    const reopened = new Subject<Vote>();
+    const recovered = new Subject<Vote>();
+    await setup(vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(reopened).mockReturnValueOnce(recovered));
+    const listVote: Vote = { ...VOTE, poll_type: PollType.MAJORITY };
+    fixture.componentRef.setInput('voteId', listVote.uid);
+    fixture.componentRef.setInput('listVote', listVote);
+    fixture.componentInstance.visible.set(true);
+    await fixture.whenStable();
+    expect(el('vote-cast-majority-rules')).toBeNull();
+
+    first.error(new Error('500'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance['vote']()?.poll_type).toBe(PollType.MAJORITY);
+    expect(el('vote-cast-question-q1')).toBeTruthy();
+    expect(el('vote-cast-majority-rules')).toBeNull();
+
+    fixture.componentInstance.visible.set(false);
+    await fixture.whenStable();
+    fixture.componentInstance.visible.set(true);
+    await fixture.whenStable();
+    expect(el('vote-cast-majority-rules')).toBeNull();
+    reopened.error(new Error('500'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance['vote']()?.poll_type).toBe(PollType.MAJORITY);
+    expect(el('vote-cast-majority-rules')).toBeNull();
+
+    fixture.componentInstance.visible.set(false);
+    await fixture.whenStable();
+    fixture.componentInstance.visible.set(true);
+    await fixture.whenStable();
+    expect(el('vote-cast-majority-rules')).toBeNull();
+    recovered.next(MAJORITY_VOTE);
+    recovered.complete();
+    await fixture.whenStable();
+    expect(noteLines()[0]).toContain('50% or more');
+    expect(noteLines()).toHaveLength(3);
+  });
+
+  it('keeps confirmed rules during a failed refresh but does not confirm a different vote', async () => {
+    const refresh = new Subject<Vote>();
+    const otherDetail = new Subject<Vote>();
+    await setup(vi.fn().mockReturnValueOnce(of(MAJORITY_VOTE)).mockReturnValueOnce(refresh).mockReturnValueOnce(otherDetail));
+    fixture.componentRef.setInput('voteId', MAJORITY_VOTE.uid);
+    fixture.componentRef.setInput('listVote', MAJORITY_VOTE);
+    fixture.componentInstance.visible.set(true);
+    await fixture.whenStable();
+    expect(noteLines()).toHaveLength(3);
+
+    fixture.componentInstance.visible.set(false);
+    await fixture.whenStable();
+    fixture.componentInstance.visible.set(true);
+    await fixture.whenStable();
+    expect(noteLines()).toHaveLength(3);
+    refresh.error(new Error('500'));
+    await fixture.whenStable();
+    expect(noteLines()[0]).toContain('50% or more');
+
+    const otherVote: Vote = { ...VOTE, uid: 'other-majority', poll_type: PollType.MAJORITY };
+    fixture.componentRef.setInput('voteId', otherVote.uid);
+    fixture.componentRef.setInput('listVote', otherVote);
+    await fixture.whenStable();
+    expect(el('vote-cast-majority-rules')).toBeNull();
+    otherDetail.error(new Error('500'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance['vote']()?.poll_type).toBe(PollType.MAJORITY);
+    expect(el('vote-cast-majority-rules')).toBeNull();
   });
 });
 

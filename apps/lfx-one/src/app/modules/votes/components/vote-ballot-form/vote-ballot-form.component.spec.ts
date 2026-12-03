@@ -666,7 +666,7 @@ describe('VoteBallotFormComponent (#4363)', () => {
       expect(note?.textContent).toContain('How this vote is decided');
       expect(noteLines()).toEqual([
         'This vote counts only if 50% or more of eligible voters take part.',
-        'The leading option wins with 60% or more of the votes cast for an option.',
+        'The option with more votes than every other option wins if it receives 60% or more of the votes cast for an option. Tied leaders do not produce a winner.',
         'Abstaining counts toward turnout but not toward any option.',
       ]);
       expect(note!.compareDocumentPosition(byId('vote-link-question-q1')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -675,7 +675,10 @@ describe('VoteBallotFormComponent (#4363)', () => {
     it.each([true, false])('renders known no-rules defaults with abstaining %s', async (allowAbstain) => {
       await render(baseBallot({ poll_type: 'majority', majority_rules_available: true, allow_abstain: allowAbstain }));
 
-      const expected = ['No minimum turnout: the vote counts however many eligible voters take part.', 'The option with the most votes wins.'];
+      const expected = [
+        'No minimum turnout: the vote counts however many eligible voters take part.',
+        'The option with more votes than every other option wins. Tied leaders do not produce a winner.',
+      ];
       if (allowAbstain) expected.push('Abstaining counts toward turnout but not toward any option.');
 
       expect(noteLines()).toEqual(expected);

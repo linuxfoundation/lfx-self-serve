@@ -63,8 +63,8 @@ export function describeMajorityBallotRules(rules: VoteMajorityRules, allowAbsta
       ? 'No minimum turnout: the vote counts however many eligible voters take part.'
       : `This vote counts only if ${rules.quorumPercentage}% or more of eligible voters take part.`,
     rules.winningThresholdPercentage === null
-      ? 'The option with the most votes wins.'
-      : `The leading option wins with ${rules.winningThresholdPercentage}% or more of the votes cast for an option.`,
+      ? 'The option with more votes than every other option wins. Tied leaders do not produce a winner.'
+      : `The option with more votes than every other option wins if it receives ${rules.winningThresholdPercentage}% or more of the votes cast for an option. Tied leaders do not produce a winner.`,
   ];
   if (allowAbstain) lines.push('Abstaining counts toward turnout but not toward any option.');
   return lines;

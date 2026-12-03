@@ -160,6 +160,8 @@ export class VoteCastDrawerComponent {
   protected readonly submitting = signal<boolean>(false);
   protected readonly loadingBallot = signal<boolean>(false);
   protected readonly ballotError = signal<boolean>(false);
+  // A settled list-row fallback can preserve the ballot, but cannot confirm saved Majority rules.
+  private readonly confirmedDetailVoteId = signal<string | null>(null);
   private readonly changeBlockedFor = signal<ReadonlySet<string>>(new Set());
   // Reactive dependency for submitDisabled — rebuildForm uses { emitEvent: false }, so statusChanges is silent.
   private readonly formVersion = signal<number>(0);
@@ -202,8 +204,10 @@ export class VoteCastDrawerComponent {
   protected readonly isRankedPoll: Signal<boolean> = this.initIsRankedPoll();
   protected readonly questions: Signal<PollQuestion[]> = this.initQuestions();
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.vote()?.allow_abstain);
-  /** Majority rules note above the questions (#6484); the unconfirmed list-row fallback carries no poll_type, so it waits for the detail fetch. */
-  protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() => toMajorityBallotRules(this.vote()));
+  /** Explain Majority rules only after a successful detail fetch, including when a cached fallback is reused (#6484). */
+  protected readonly majorityRules: Signal<VoteMajorityRules | null> = computed(() =>
+    this.confirmedDetailVoteId() === this.voteId() ? toMajorityBallotRules(this.vote()) : null
+  );
   protected readonly submitDisabled: Signal<boolean> = this.initSubmitDisabled();
   protected readonly impersonating = this.userService.impersonating;
   protected readonly ballotPrivacyRestricted = computed(() => this.impersonating() && this.vote()?.pseudo_anonymity !== false);
@@ -475,12 +479,15 @@ export class VoteCastDrawerComponent {
             prevDeadlineKey = null;
             lastVoteId = null;
             lastVote = null;
+            this.confirmedDetailVoteId.set(null);
             return of(null);
           }
           if (!visible) {
             this.loadingVote.set(false);
             return EMPTY;
           }
+
+          if (lastVoteId !== id) this.confirmedDetailVoteId.set(null);
 
           const deadlineKey = `${listVote?.end_time ?? ''}|${listVote?.end_time_timezone ?? ''}`;
           const selectionChanged = prevId !== null && prevId !== id;
@@ -520,6 +527,7 @@ export class VoteCastDrawerComponent {
             tap((v) => {
               lastVoteId = id;
               lastVote = v;
+              this.confirmedDetailVoteId.set(id);
             }),
             catchError(() => {
               const resolvedFallback = lastResolved ? fallback : listFallback;

@@ -4,7 +4,7 @@ description: How to find, edit, delete, cancel, vote on, and send reminders for 
 audience: [all]
 product_area: Votes
 tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 intercom_collection: Votes
 ---
 
@@ -97,7 +97,7 @@ You vote from the **Me** lens, where **Votes** lists the votes you are invited t
 
 The same notice appears when you vote elsewhere. In Pending Actions on your dashboard it sits above the **Submit** button and, when the vote allows abstaining, the **Abstain** checkbox. On a personalized ballot link it sits above **Submit Vote** at the bottom of the page.
 
-On a Majority vote, a **How this vote is decided** note above the questions explains the vote's rules before you submit. It states the quorum, such as **This vote counts only if 50% or more of eligible voters take part.**, or **No minimum turnout: the vote counts however many eligible voters take part.** when none is set. It states the winning threshold, such as **The leading option wins with 50% or more of the votes cast for an option.**, or **The option with the most votes wins.** when none is set. When the vote allows abstaining, it adds **Abstaining counts toward turnout but not toward any option.** The note also appears under the question in Pending Actions on your dashboard, when you review your ballot, and in **Your ballot** on the vote's page. A personalized ballot link doesn't show it yet. Plurality and ranked-choice ballots have no note.
+On a Majority vote, a **How this vote is decided** note above the questions explains the vote's rules before you submit. In the drawer, it appears only after the vote's details have loaded successfully; if the first detail request fails, the note stays hidden rather than guessing the saved rules. It states the quorum, such as **This vote counts only if 50% or more of eligible voters take part.**, or **No minimum turnout: the vote counts however many eligible voters take part.** when none is set. It states the winning threshold, such as **The option with more votes than every other option wins if it receives 50% or more of the votes cast for an option. Tied leaders do not produce a winner.**, or **The option with more votes than every other option wins. Tied leaders do not produce a winner.** when none is set. When the vote allows abstaining, it adds **Abstaining counts toward turnout but not toward any option.** The note also appears under the question in Pending Actions on your dashboard, when you review your ballot, and in **Your ballot** on the vote's page. A personalized ballot link doesn't show it yet. Plurality and ranked-choice ballots have no note.
 
 If you are the last invited member who hasn't responded, submitting ends the vote. Before your first ballot is recorded, a **Submitting will end this vote** dialog asks you to confirm. Select **Submit and end vote** to submit your ballot and end the vote, or **Go back** to return to your ballot without submitting. You can't change your choices, comments or abstention afterward. The dialog appears whether or not the vote allows changes. It works the same in the ballot drawer, in Pending Actions on your dashboard, and on a personalized ballot link. Changing a ballot you already submitted never shows it. If the check can't be completed, your ballot is submitted without the dialog.
 

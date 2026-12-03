@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { VoteMajorityRulesNoteComponent } from './vote-majority-rules-note.component';
 
 const QUORUM_50 = 'This vote counts only if 50% or more of eligible voters take part.';
-const THRESHOLD_60 = 'The leading option wins with 60% or more of the votes cast for an option.';
+const THRESHOLD_60 =
+  'The option with more votes than every other option wins if it receives 60% or more of the votes cast for an option. Tied leaders do not produce a winner.';
 const ABSTAIN = 'Abstaining counts toward turnout but not toward any option.';
 
 describe('VoteMajorityRulesNoteComponent (#6484)', () => {
@@ -46,7 +47,10 @@ describe('VoteMajorityRulesNoteComponent (#6484)', () => {
   it('describes a vote with no quorum and no threshold, without the abstention line when abstaining is off', () => {
     const note = render({ quorumPercentage: null, winningThresholdPercentage: null });
 
-    expect(lines(note)).toEqual(['No minimum turnout: the vote counts however many eligible voters take part.', 'The option with the most votes wins.']);
+    expect(lines(note)).toEqual([
+      'No minimum turnout: the vote counts however many eligible voters take part.',
+      'The option with more votes than every other option wins. Tied leaders do not produce a winner.',
+    ]);
   });
 
   it('uses the compact size and a custom test id', () => {

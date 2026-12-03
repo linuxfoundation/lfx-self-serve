@@ -94,22 +94,38 @@ describe('describeMajorityBallotRules (#6484)', () => {
       true,
       [
         'This vote counts only if 50% or more of eligible voters take part.',
-        'The leading option wins with 60% or more of the votes cast for an option.',
+        'The option with more votes than every other option wins if it receives 60% or more of the votes cast for an option. Tied leaders do not produce a winner.',
         'Abstaining counts toward turnout but not toward any option.',
       ],
     ],
-    [25, null, false, ['This vote counts only if 25% or more of eligible voters take part.', 'The option with the most votes wins.']],
+    [
+      25,
+      null,
+      false,
+      [
+        'This vote counts only if 25% or more of eligible voters take part.',
+        'The option with more votes than every other option wins. Tied leaders do not produce a winner.',
+      ],
+    ],
     [
       null,
       75,
       true,
       [
         'No minimum turnout: the vote counts however many eligible voters take part.',
-        'The leading option wins with 75% or more of the votes cast for an option.',
+        'The option with more votes than every other option wins if it receives 75% or more of the votes cast for an option. Tied leaders do not produce a winner.',
         'Abstaining counts toward turnout but not toward any option.',
       ],
     ],
-    [null, null, false, ['No minimum turnout: the vote counts however many eligible voters take part.', 'The option with the most votes wins.']],
+    [
+      null,
+      null,
+      false,
+      [
+        'No minimum turnout: the vote counts however many eligible voters take part.',
+        'The option with more votes than every other option wins. Tied leaders do not produce a winner.',
+      ],
+    ],
   ])('quorum %j, threshold %j, abstain %j', (quorumPercentage, winningThresholdPercentage, allowAbstain, expected) => {
     expect(describeMajorityBallotRules({ quorumPercentage, winningThresholdPercentage }, allowAbstain)).toEqual(expected);
   });
