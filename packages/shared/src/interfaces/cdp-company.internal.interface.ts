@@ -74,6 +74,7 @@ export interface CdpCompanyProjectsRow {
 /** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */
 export interface CdpCompanyContributionsRow {
   PROJECT_ID: string | null;
+  PROJECT_SLUG: string | null;
   PROJECT_NAME: string | null;
   REPOSITORY_PATH: string | null;
   SOURCE: string | null;
@@ -142,4 +143,16 @@ export interface CdpCompanyCachedProjectRow {
   projectName: string;
   contributors: number;
   activities: number;
+}
+
+/** One cached contributions row: unfiltered, with the slug the per-caller viewer check needs. */
+export interface CdpCompanyCachedContributionRow {
+  projectSlug: string;
+  projectName: string;
+  repositoryPath: string | null;
+  source: string | null;
+  contributors: number;
+  codeActivities: number;
+  commits: number;
+  lastActivityDate: string | null;
 }

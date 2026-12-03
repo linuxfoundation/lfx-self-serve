@@ -17,6 +17,7 @@ import type {
   B2bOrgIndexedDoc,
   CdpAudienceAnswer,
   CdpCompanyAddressableRow,
+  CdpCompanyCachedContributionRow,
   CdpCompanyCachedProfile,
   CdpCompanyCachedProjectRow,
   CdpCompanyContributionsRow,
@@ -185,26 +186,8 @@ export class CdpCompanyService {
       }
       case 'projects':
         return this.readProjects(req, cdpId);
-      case 'contributions': {
-        const rows = await this.cachedRows<CdpCompanyContributionsRow>(
-          cdpId,
-          'contributions',
-          'CDP_COMPANY_CONTRIBUTIONS',
-          'project_name, repository_path, source, contributors, code_activities, commits, last_activity_date',
-          'ORDER BY code_activities DESC, project_name, repository_path'
-        );
-        return okSection({
-          rows: rows.map((row) => ({
-            projectName: row.PROJECT_NAME?.trim() ?? '',
-            repositoryPath: row.REPOSITORY_PATH?.trim() || null,
-            source: row.SOURCE?.trim() || null,
-            contributors: Number(row.CONTRIBUTORS ?? 0),
-            codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
-            commits: Number(row.COMMITS ?? 0),
-            lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
-          })),
-        });
-      }
+      case 'contributions':
+        return this.readContributions(req, cdpId);
       case 'events': {
         const rows = await this.cachedRows<CdpCompanyEventsRow>(
           cdpId,
@@ -302,6 +285,65 @@ export class CdpCompanyService {
 
     return okSection({
       rows: rows.filter((row) => viewable.has(row.projectSlug)).map(({ projectName, contributors, activities }) => ({ projectName, contributors, activities })),
+    });
+  }
+
+  /**
+   * Contributions rows for LF projects the caller passes `project#viewer` on, checked in one strict batch per
+   * request after the shared cache, exactly as the Projects section does. An authorizer failure answers 503
+   * `SECTION_COULD_NOT_VERIFY`; the project slug never reaches the wire.
+   */
+  private async readContributions(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
+    const rows = await valkeyService.withCache<CdpCompanyCachedContributionRow[]>(
+      buildCdpCompanyCacheKey(cdpId, 'contributions'),
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const raw = await this.readTable<CdpCompanyContributionsRow>(
+          'CDP_COMPANY_CONTRIBUTIONS',
+          'project_slug, project_name, repository_path, source, contributors, code_activities, commits, last_activity_date',
+          cdpId,
+          'ORDER BY code_activities DESC, project_name, repository_path'
+        );
+        return raw.flatMap((row) =>
+          row.PROJECT_SLUG
+            ? [
+                {
+                  projectSlug: row.PROJECT_SLUG,
+                  projectName: row.PROJECT_NAME?.trim() || row.PROJECT_SLUG,
+                  repositoryPath: row.REPOSITORY_PATH?.trim() || null,
+                  source: row.SOURCE?.trim() || null,
+                  contributors: Number(row.CONTRIBUTORS ?? 0),
+                  codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
+                  commits: Number(row.COMMITS ?? 0),
+                  lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
+                },
+              ]
+            : []
+        );
+      },
+      (value) => Array.isArray(value)
+    );
+
+    let viewable: Set<string>;
+    try {
+      viewable = await this.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.projectSlug))]);
+    } catch (error) {
+      logger.warning(req, 'get_cdp_company_section', 'Contributions viewer check failed; CDP Contributions cannot be verified', { err: error });
+      return refused(503, CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, 'could_not_verify');
+    }
+
+    return okSection({
+      rows: rows
+        .filter((row) => viewable.has(row.projectSlug))
+        .map(({ projectName, repositoryPath, source, contributors, codeActivities, commits, lastActivityDate }) => ({
+          projectName,
+          repositoryPath,
+          source,
+          contributors,
+          codeActivities,
+          commits,
+          lastActivityDate,
+        })),
     });
   }
 
