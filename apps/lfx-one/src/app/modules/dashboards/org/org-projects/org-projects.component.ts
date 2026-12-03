@@ -34,7 +34,6 @@ import {
   ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL,
   ORG_PROJECTS_PAGE_DESCRIPTION,
   ORG_PROJECTS_PAGE_SIZE_OPTIONS,
-  ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP,
   ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION,
   ORG_PROJECTS_SEARCH_MIN_LENGTH,
   ORG_SCOPE_PROJECTS_NOTE,
@@ -155,7 +154,6 @@ export class OrgProjectsComponent {
   protected readonly pageSizeOptions = [...ORG_PROJECTS_PAGE_SIZE_OPTIONS];
   /** Label for metrics a "no activity yet" row cannot report (influence, trend). */
   protected readonly metricUnavailableLabel = ORG_PROJECTS_METRIC_UNAVAILABLE_LABEL;
-  protected readonly rollUpDisabledTooltip = ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP;
   protected readonly teamMembersOptions: OrgTeamMembersOption[] = [...ORG_TEAM_MEMBERS_OPTIONS];
   protected readonly teamMembersLabel = ORG_TEAM_MEMBERS_LABEL;
   protected readonly teamMembersTooltip = ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP;
@@ -300,9 +298,6 @@ export class OrgProjectsComponent {
   protected readonly selectedWorkspaceId = computed<OrgProjectsWorkspaceId>(() => this.initSelectedWorkspaceId());
   private readonly selectedWorkspace = computed<OrgProjectsWorkspace | null>(() => this.workspaces().find((w) => w.id === this.selectedWorkspaceId()) ?? null);
   protected readonly selectedWorkspaceName = computed<string>(() => this.selectedWorkspace()?.name ?? '');
-  protected readonly workspaceControlAriaLabel = computed(() =>
-    this.isRollUp() ? `${this.selectedWorkspaceName()}. ${ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP}` : null
-  );
   private readonly workspacesResponse = this.initWorkspaces();
   private readonly response: Signal<OrgLensProjectsResponse | null> = this.initResponse();
   protected readonly maintainerRolesUnavailable = computed<boolean>(() => this.response()?.maintainerRolesUnavailable === true);
@@ -1157,7 +1152,6 @@ export class OrgProjectsComponent {
 
   private initAddProjectDisabledReason(): string | undefined {
     if (!this.hasCompany()) return 'Select a company first';
-    if (this.isRollUp()) return ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP;
     if (!this.canManageWorkspaces()) return 'You have view-only access to this company';
     if (this.loading()) return 'Projects are still loading';
     if (this.error()) return 'Resolve the loading error first';

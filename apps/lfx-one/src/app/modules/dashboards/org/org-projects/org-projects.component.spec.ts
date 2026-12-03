@@ -14,7 +14,6 @@ import {
   ORG_LENS_ROLL_UP_PAGES,
   ORG_LENS_URL_ROOT,
   ORG_PROJECTS_CONTRIBUTORS_TOOLTIP,
-  ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP,
   ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION,
   ORG_SCOPE_PROJECTS_NOTE,
   ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP,
@@ -974,16 +973,26 @@ describe('OrgProjectsComponent — family roll-up', () => {
     expect(contributors?.getAttribute('aria-label')).toBe(`View 1 contributor for Alpha (${CLOUD.name})`);
   });
 
-  it('disables, without hiding, the workspace picker and Add Project, saying they work once a single company is selected', async () => {
+  it('hides the workspace picker and Add Project in a roll-up', async () => {
     await open('/');
 
-    const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-trigger"]');
-    expect(trigger?.disabled).toBe(true);
-    expect(trigger?.textContent).toContain(DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
-    expect(el().querySelector('[data-testid="org-projects-workspace-control"]')?.getAttribute('aria-label')).toContain(ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP);
-    expect(has('org-projects-add-project')).toBe(true);
+    expect(has('org-projects-workspace-trigger')).toBe(false);
+    expect(has('org-projects-add-project')).toBe(false);
+    expect(has('org-projects-export-csv')).toBe(true);
+    expect(el().querySelector('[data-test="org-projects-company-filter"]')).not.toBeNull();
     expect(component['canAddProjects']()).toBe(false);
-    expect(component['addProjectDisabledReason']()).toBe(ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP);
+  });
+
+  it('shows an enabled workspace picker and Add Project on a single company page', async () => {
+    isRollUp.set(false);
+    selectedAccount.set({ uid: CLOUD.accountId, accountName: CLOUD.name });
+    await open('/');
+    await settle();
+
+    const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-trigger"]');
+    expect(trigger?.disabled).toBe(false);
+    expect(trigger?.textContent).toContain(DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(has('org-projects-add-project')).toBe(true);
   });
 
   it('breaks sort ties by project name, then company name, and sorts Company A to Z on the first click', async () => {
