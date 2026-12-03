@@ -20,7 +20,7 @@ tags:
     roll-up,
     company-family,
   ]
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 intercom_collection: Company
 ---
 
@@ -156,7 +156,7 @@ For a company family, **Company scope** applies to each company and still change
 - Under **Insights company**, the hover text on **Company scope** names each company in the family that has no LFX Insights page, such as **Acme has no LFX Insights page, so it counts all its related companies.** It names up to three companies. When there are more, it says **Companies with no LFX Insights page count all their related companies.**
 - When none of the family's companies has an LFX Insights page with code activity in the past two years, **Company scope** stays on **All related companies**. Its info icon says **None of these companies has an LFX Insights page with code activity in the past two years; counts include every related company.**
 
-Workspaces belong to one company, so for a company family the workspace menu and **Add Project** are shown but unavailable. Their hover text is **Available once you select a single company.** To manage a workspace or add a project, pick one company in the company selector.
+Workspaces belong to one company, so for a company family the workspace menu is shown but unavailable, with the hover text **Available once you select a single company.**, and the page has no **Add Project**. To manage a workspace or add a project, pick one company in the company selector.
 
 For a company family, **Export to CSV** has the columns **Project**, **Company**, **Health Score**, **Technical Influence**, **Ecosystem Influence**, **Influence Trend (1y) %**, and **Our Contributors**. Every row names its company, and there is no **Our Participants** column.
 
@@ -184,7 +184,7 @@ When you cannot edit the company, **Add Project** is unavailable and its hover t
 
 **Add Project** is also unavailable while projects load, with the hover text **Projects are still loading**, and after a load error, with **Resolve the loading error first**.
 
-For a company family, **Add Project** and the workspace menu are unavailable for everyone, with the hover text **Available once you select a single company.**, and rows have no actions menu. Pick one company in the company selector to manage its workspaces. See [What does the Projects page show for a company family?](#what-does-the-projects-page-show-for-a-company-family).
+For a company family, the page has no **Add Project**, the workspace menu is unavailable for everyone with the hover text **Available once you select a single company.**, and rows have no actions menu. Pick one company in the company selector to manage its workspaces. See [What does the Projects page show for a company family?](#what-does-the-projects-page-show-for-a-company-family).
 
 ## How do I add a project to a workspace?
 

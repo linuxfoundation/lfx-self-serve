@@ -974,16 +974,31 @@ describe('OrgProjectsComponent — family roll-up', () => {
     expect(contributors?.getAttribute('aria-label')).toBe(`View 1 contributor for Alpha (${CLOUD.name})`);
   });
 
-  it('disables, without hiding, the workspace picker and Add Project, saying they work once a single company is selected', async () => {
+  it('keeps the workspace picker visible but disabled in a roll-up, saying it works once a single company is selected', async () => {
     await open('/');
 
     const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-trigger"]');
     expect(trigger?.disabled).toBe(true);
     expect(trigger?.textContent).toContain(DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
     expect(el().querySelector('[data-testid="org-projects-workspace-control"]')?.getAttribute('aria-label')).toContain(ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP);
-    expect(has('org-projects-add-project')).toBe(true);
+  });
+
+  it('hides Add Project in a roll-up', async () => {
+    await open('/');
+
+    expect(has('org-projects-add-project')).toBe(false);
+    expect(has('org-projects-export-csv')).toBe(true);
     expect(component['canAddProjects']()).toBe(false);
-    expect(component['addProjectDisabledReason']()).toBe(ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP);
+  });
+
+  it('shows Add Project and an enabled workspace picker on a single company page', async () => {
+    isRollUp.set(false);
+    selectedAccount.set({ uid: CLOUD.accountId, accountName: CLOUD.name });
+    await open('/');
+    await settle();
+
+    expect(has('org-projects-add-project')).toBe(true);
+    expect(el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-trigger"]')?.disabled).toBe(false);
   });
 
   it('breaks sort ties by project name, then company name, and sorts Company A to Z on the first click', async () => {

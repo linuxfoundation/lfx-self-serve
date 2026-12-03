@@ -1157,7 +1157,6 @@ export class OrgProjectsComponent {
 
   private initAddProjectDisabledReason(): string | undefined {
     if (!this.hasCompany()) return 'Select a company first';
-    if (this.isRollUp()) return ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP;
     if (!this.canManageWorkspaces()) return 'You have view-only access to this company';
     if (this.loading()) return 'Projects are still loading';
     if (this.error()) return 'Resolve the loading error first';

@@ -134,15 +134,17 @@
             [tooltip]="totalRecords() === 0 ? 'No rows to export' : undefined"
             (onClick)="exportCsv()"
             data-testid="org-projects-export-csv" />
-          <lfx-button
-            label="Add Project"
-            icon="fa-light fa-plus"
-            severity="primary"
-            size="small"
-            [disabled]="!canAddProjects()"
-            [tooltip]="addProjectDisabledReason()"
-            (onClick)="openAddProjects()"
-            data-testid="org-projects-add-project" />
+          @if (!isRollUp()) {
+            <lfx-button
+              label="Add Project"
+              icon="fa-light fa-plus"
+              severity="primary"
+              size="small"
+              [disabled]="!canAddProjects()"
+              [tooltip]="addProjectDisabledReason()"
+              (onClick)="openAddProjects()"
+              data-testid="org-projects-add-project" />
+          }
         </div>
       </div>
       <!-- Secondary filters, behind "More filters" (lfx-self-serve#4735) -->
