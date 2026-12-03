@@ -215,6 +215,17 @@ describe('EventsService.getEventLinksBySlug', () => {
     expect(snowflakeMocks.execute.mock.calls[0][1]).toEqual(['%/my-event-2027']);
   });
 
+  it('returns null when many rows for page A hide an older row for page B', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        ...Array.from({ length: 25 }, () => ({ EVENT_URL: 'https://events.example.org/a/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/a' })),
+        { EVENT_URL: 'https://other.example.org/b/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/b' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+    expect(snowflakeMocks.execute.mock.calls[0][0]).not.toContain('LIMIT');
+  });
+
   it('matches on the URL path, not the raw string: query and fragment are cut before the suffix match', async () => {
     snowflakeMocks.execute.mockResolvedValue({
       rows: [

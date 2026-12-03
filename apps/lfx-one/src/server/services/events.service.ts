@@ -1093,8 +1093,8 @@ export class EventsService {
       WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
         AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
       ORDER BY EVENT_START_DATE DESC
-      LIMIT 20
     `;
+    // No LIMIT: uniqueness is judged across every row sharing the slug, so repeated rows for one page cannot hide another page.
     try {
       const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`]);
       const matches = result.rows.filter((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
