@@ -200,6 +200,8 @@ export interface RegistrationTemplateValidationResult {
 
 /** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
 export interface EventRegistrationConfigEntry {
+  /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
+  slug?: string;
   enabled: boolean;
   /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
   testersOnly?: boolean;

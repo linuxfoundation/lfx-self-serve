@@ -12,6 +12,7 @@ import {
   REGISTRATION_QUESTION_SOURCES,
   REGISTRATION_QUESTION_VISIBILITIES,
 } from '../constants/event-registration.constants';
+import { SHARE_KIT_SLUG_PATTERN } from '../constants/share-kit.constants';
 import { EventRegistrationConfigEntry, RegistrationTemplate, RegistrationTemplateValidationResult } from '../interfaces/event-registration.interface';
 import { normalizeRegistrationText } from './registration-template-match.utils';
 
@@ -183,6 +184,7 @@ export function validateRegistrationTemplate(raw: unknown): RegistrationTemplate
 
 // Not strict: the flag may carry keys this reader does not use (`memberCodes`, parked with #6555).
 const eventRegistrationConfigEntrySchema = z.object({
+  slug: z.string().regex(SHARE_KIT_SLUG_PATTERN).optional(),
   enabled: z.boolean(),
   testersOnly: z.boolean().optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),

@@ -3,7 +3,7 @@
 
 import { REGISTRATION_RESOLVE_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { isCventHost, mergeRegistrationTracking, toSafeHttpsUrl } from '@lfx-one/shared/utils';
-import { EventRegistration, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
+import { EventRegistration, NativeRegistrationStatus, RegistrationModeSource, RegistrationResolverInput } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { SetupBackedRegistrationModeSource } from './registration-mode-source.service';
@@ -15,8 +15,19 @@ import { SetupBackedRegistrationModeSource } from './registration-mode-source.se
 export class RegistrationModeResolver {
   public constructor(private readonly source: RegistrationModeSource = new SetupBackedRegistrationModeSource()) {}
 
-  public async resolve(req: Request, input: RegistrationResolverInput, incoming?: URLSearchParams | string | null): Promise<EventRegistration> {
-    const status = input.slug ? await this.source.getNativeStatus(req, input.slug) : 'off';
+  /** The native check alone, for callers that decide whether to look anything else up. */
+  public async getNativeStatus(req: Request, slug: string): Promise<NativeRegistrationStatus> {
+    return this.source.getNativeStatus(req, slug);
+  }
+
+  /** `knownStatus` skips asking the source again when the caller already has the answer for `input.slug`. */
+  public async resolve(
+    req: Request,
+    input: RegistrationResolverInput,
+    incoming?: URLSearchParams | string | null,
+    knownStatus?: NativeRegistrationStatus
+  ): Promise<EventRegistration> {
+    const status = knownStatus ?? (input.slug ? await this.source.getNativeStatus(req, input.slug) : 'off');
     return this.decide(status, input, incoming);
   }
 

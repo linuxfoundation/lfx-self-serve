@@ -175,6 +175,18 @@ describe('RegistrationSetupService.getSetup', () => {
       expect(await service.getSetup(req, SLUG)).toEqual({ status: 'disabled', reason: 'not_configured' });
     });
 
+    it('finds the entry whose slug field matches when its flag key is something else', async () => {
+      const { service, cvent } = makeService({ config: { 'cvent-test-entry': { ...baseConfig(), slug: SLUG } } });
+      const result = await service.getSetup(req, SLUG);
+      expect(result.status).toBe('ready');
+      expect(cvent.getEvent).toHaveBeenCalledWith(req, EVENT_ID);
+    });
+
+    it('does not match a slug field that names a different event', async () => {
+      const { service } = makeService({ config: { 'cvent-test-entry': { ...baseConfig(), slug: 'some-other-event' } } });
+      expect(await service.getSetup(req, SLUG)).toEqual({ status: 'disabled', reason: 'not_configured' });
+    });
+
     it('does not read inherited keys of the config as a slug entry', async () => {
       const { service } = makeService({ config: {} });
       expect(await service.getSetup(req, 'constructor')).toEqual({ status: 'disabled', reason: 'not_configured' });

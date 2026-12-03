@@ -14,7 +14,7 @@ import { getRegistrationModeResolver, RegistrationModeResolver } from '../servic
  * and click ids kept; none goes to the events page.
  */
 export function createEventsRegisterHandler(
-  deps: { resolver?: Pick<RegistrationModeResolver, 'resolve'>; events?: Pick<EventsService, 'getEventLinksBySlug'> } = {}
+  deps: { resolver?: Pick<RegistrationModeResolver, 'resolve' | 'getNativeStatus'>; events?: Pick<EventsService, 'getEventLinksBySlug'> } = {}
 ) {
   const resolver = deps.resolver ?? getRegistrationModeResolver();
   const events = deps.events ?? new EventsService();
@@ -27,14 +27,23 @@ export function createEventsRegisterHandler(
     }
 
     try {
-      const links = await events.getEventLinksBySlug(req, slug);
-      const incoming = new URL(req.originalUrl, 'http://localhost').searchParams;
-      const registration = await resolver.resolve(req, { slug, eventUrl: links?.eventUrl ?? null, registrationUrl: links?.registrationUrl ?? null }, incoming);
-
-      if (registration.mode === 'native' || registration.mode === 'mixed') {
+      // The registration config answers first: an entry for this slug (by key or by its `slug` field) that resolves native or mixed needs
+      // no warehouse lookup. Anything else falls back to the Snowflake lookup for the Cvent / other link.
+      const status = await resolver.getNativeStatus(req, slug);
+      if (status === 'native' || status === 'mixed') {
         next();
         return;
       }
+
+      const links = await events.getEventLinksBySlug(req, slug);
+      const incoming = new URL(req.originalUrl, 'http://localhost').searchParams;
+      const registration = await resolver.resolve(
+        req,
+        { slug, eventUrl: links?.eventUrl ?? null, registrationUrl: links?.registrationUrl ?? null },
+        incoming,
+        status
+      );
+
       res.redirect(302, registration.url ?? EVENTS_REGISTER_FALLBACK_PATH);
     } catch (error) {
       logger.warning(req, 'events_register_redirect', 'Register deep link failed, sending to the events page', {
