@@ -130,7 +130,7 @@ export function buildVoteResultsQuestions(results: VoteResultsResponse | null, i
     const choicePosition = (choiceId: string): number => choiceById.get(choiceId)?.index ?? choices.length;
     const choiceVotes = [...(pollResult.generic_choice_votes || [])].sort((a, b) => choicePosition(a.choice_id) - choicePosition(b.choice_id));
 
-    // Per-question choice-vote sum — drives the question model's totalVotes (zero-state detection), not percentages.
+    // Per-question choice-vote sum — drives totalVotes for zero-state detection and the Majority percentage base (#6485).
     const totalVotes = choiceVotes.reduce((sum, cv) => sum + cv.vote_count, 0);
 
     // Build options with vote counts from the results API

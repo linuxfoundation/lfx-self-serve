@@ -1162,7 +1162,7 @@ export interface VoteResultsQuestion {
   question: string;
   /** Processed options with vote counts and percentages */
   options: VoteResultsOption[];
-  /** Total votes cast for this question */
+  /** Sum of option votes for this question (abstentions excluded) */
   totalVotes: number;
   /** Majority winning threshold for the bar marker (#6485); null or absent when none */
   thresholdPercent?: number | null;

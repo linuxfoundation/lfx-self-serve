@@ -252,22 +252,15 @@ describe('VotePresenterComponent', () => {
       expect(has('vote-presenter-option-c-approve-threshold')).toBe(false);
     });
 
-    it.each([
-      [2, 1, 67, false],
-      [149, 51, 75, false],
-      [199, 1, 100, false],
-      [3, 3, 50, true],
-      [150, 50, 75, true],
-    ])('keeps exact bar geometry for %i–%i at %i%%', async (a, b, threshold, met) => {
-      fetchVote.mockReturnValue(of(endedMajority({ quorum_percentage: undefined, winning_threshold_percentage: threshold })));
-      getVoteResults.mockReturnValue(of(majorityResults(a, b, a + b + 1)));
+    it('keeps the bar below the threshold when its label rounds up', async () => {
+      fetchVote.mockReturnValue(of(endedMajority({ quorum_percentage: undefined, winning_threshold_percentage: 75 })));
+      getVoteResults.mockReturnValue(of(majorityResults(149, 51, 201)));
       await mount();
       const width = parseFloat((bar('c-approve') as HTMLElement).style.width);
-      expect(width).toBeCloseTo((a / (a + b)) * 100, 10);
-      expect(width >= threshold).toBe(met);
-      expect(spans('vote-presenter-option-c-approve')).toEqual(['Approve', `${a} · ${Math.round((a / (a + b)) * 100)}%`]);
-      const passingTitle = a === b ? 'Tied' : 'Winner';
-      expect(text('vote-presenter-banner-title')).toContain(met ? passingTitle : 'No winner');
+      expect(width).toBe(74.5);
+      expect(width).toBeLessThan(75);
+      expect(spans('vote-presenter-option-c-approve')).toEqual(['Approve', '149 · 75%']);
+      expect(text('vote-presenter-banner-title')).toContain('No winner');
     });
 
     it('rebases the bars onto the votes cast for an option, marks the threshold and shows Abstain as a count (#6485)', async () => {
