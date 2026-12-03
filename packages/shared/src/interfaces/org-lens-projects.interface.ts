@@ -228,7 +228,15 @@ export interface OrgProjectsWorkspacesResponse {
 }
 
 /** Sortable Projects-table column keys (`?sort=`). */
-export type OrgProjectsSortField = 'name' | 'health' | 'technicalInfluence' | 'ecosystemInfluence' | 'influenceTrend' | 'contributors' | 'participants';
+export type OrgProjectsSortField =
+  | 'name'
+  | 'health'
+  | 'technicalInfluence'
+  | 'ecosystemInfluence'
+  | 'influenceTrend'
+  | 'contributors'
+  | 'participants'
+  | 'company';
 
 /** Sort direction (`?dir=`). */
 export type SortDirection = 'asc' | 'desc';
@@ -299,6 +307,12 @@ export interface OrgProjectsTableRow extends OrgLensProject {
   contributorsAriaLabel: string;
   /** Plain-text, count-correlated label for the Participants count link (screen readers / keyboard focus). */
   participantsAriaLabel: string;
+}
+
+export interface OrgProjectsLinkedRow extends OrgProjectsTableRow {
+  projectLink: string[];
+  projectLinkAriaLabel: string;
+  rowKey: string;
 }
 
 export interface OrgLensProjectRow {

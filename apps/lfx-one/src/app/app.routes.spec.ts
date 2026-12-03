@@ -286,7 +286,6 @@ describe('Org Lens roll-up routes', () => {
     expect(gates(children).map((gate) => gate.path)).toEqual([
       'overview',
       'memberships/:foundationSlug',
-      'projects',
       'projects/:projectSlug',
       'roi',
       'people',

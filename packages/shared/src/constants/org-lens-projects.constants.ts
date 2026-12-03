@@ -19,6 +19,10 @@ export const DEFAULT_ORG_PROJECTS_WORKSPACE_NAME = 'All Projects with Activities
 export const ORG_PROJECTS_ALL_FOUNDATIONS_FILTER = 'all';
 export const ORG_PROJECTS_COMPANY_QUERY_PARAM = 'company';
 
+export const ORG_PROJECTS_PAGE_DESCRIPTION = 'The open source projects your company influences, contributes to, and depends on.';
+export const ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION = 'The open source projects your companies influence, contribute to, and depend on.';
+export const ORG_PROJECTS_ROLL_UP_DISABLED_TOOLTIP = 'Available once you select a single company.';
+
 // Every company starts with only the default workspace; users add/rename/delete their own on top.
 export const DEFAULT_ORG_PROJECTS_WORKSPACES: ReadonlyArray<OrgProjectsWorkspace> = [
   { id: DEFAULT_ORG_PROJECTS_WORKSPACE_ID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: [] },
@@ -159,6 +163,7 @@ export const VALID_ORG_PROJECTS_SORT_FIELDS = new Set<OrgProjectsSortField>([
   'influenceTrend',
   'contributors',
   'participants',
+  'company',
 ]);
 
 export const DEFAULT_LFX_ONE_PLATINUM_SCHEMA = 'ANALYTICS.PLATINUM_LFX_ONE';
