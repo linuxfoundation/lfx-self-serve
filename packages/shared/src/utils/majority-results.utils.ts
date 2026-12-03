@@ -80,7 +80,12 @@ export function buildMajorityLeaderLines(questions: VoteResultsQuestion[], outco
     const names = question.options.filter((option) => option.isLeading).map((option) => option.text);
     if (!outcome || outcome.leaderVotes === 0 || names.length === 0) return;
 
-    const clause = outcome.threshold === null ? 'most votes wins' : `needs ${outcome.threshold}% or more`;
+    const optionVotes = question.options.reduce((sum, option) => sum + option.voteCount, 0);
+    // A rounded share can equal the threshold while the exact ratio still falls short (e.g. 2/3 against 67%).
+    const roundedAcrossThreshold =
+      outcome.threshold !== null && outcome.leaderShare >= outcome.threshold && outcome.leaderVotes * 100 < outcome.threshold * optionVotes;
+    const pending = roundedAcrossThreshold ? ', not met yet' : '';
+    const clause = outcome.threshold === null ? 'most votes wins' : `needs ${outcome.threshold}% or more${pending}`;
     const standing = names.length > 1 ? `${joinNames(names)} are tied at` : `${names[0]} leads with`;
     const prefix = questions.length > 1 ? `Q${index + 1}: ` : '';
     lines.push(`${prefix}${standing} ${outcome.leaderShare}% of votes cast for an option (${clause})`);

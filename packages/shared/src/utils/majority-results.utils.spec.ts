@@ -115,6 +115,30 @@ describe('buildMajorityLeaderLines (#6486)', () => {
       ['Approve leads with 63% of votes cast for an option (needs 50% or more)'],
     ],
     [
+      'a share rounded up to an unmet custom threshold',
+      [results({ A: 2, B: 1 }, 3, 10)],
+      67,
+      ['A leads with 67% of votes cast for an option (needs 67% or more, not met yet)'],
+    ],
+    [
+      'a share rounded up to an unmet threshold with abstentions excluded',
+      [results({ A: 149, B: 51 }, 210, 220, 10)],
+      75,
+      ['A leads with 75% of votes cast for an option (needs 75% or more, not met yet)'],
+    ],
+    [
+      'an incomplete share rounded up to a 100% threshold',
+      [results({ A: 199, B: 1 }, 200, 200)],
+      100,
+      ['A leads with 100% of votes cast for an option (needs 100% or more, not met yet)'],
+    ],
+    [
+      'a share that meets the threshold exactly',
+      [results({ A: 67, B: 33 }, 100, 100)],
+      67,
+      ['A leads with 67% of votes cast for an option (needs 67% or more)'],
+    ],
+    [
       'a single leader with no threshold',
       [results({ Approve: 5, Reject: 3 }, 8, 10)],
       null,
