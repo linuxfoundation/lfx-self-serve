@@ -6,7 +6,7 @@
   <!-- Sticky page header; its negative margins cancel the padding above so it spans the page -->
   <div
     #header
-    class="sticky z-[8] -mx-[20px] -mb-[8px] -mt-[28px] flex items-center justify-between gap-[20px] bg-white px-[20px] pb-[12px] pt-[28px] max-[640px]:flex-wrap max-[640px]:gap-y-[8px] min-[641px]:-mx-[40px] min-[641px]:items-start min-[641px]:px-[40px]"
+    class="sticky z-[8] -mx-[20px] -mb-[8px] -mt-[28px] flex items-center justify-between gap-[20px] bg-white px-[20px] pb-[12px] pt-[28px] min-[641px]:-mx-[40px] min-[641px]:items-start min-[641px]:px-[40px]"
     [style.top.px]="stickyTop()"
     data-testid="groups-redesign-header">
     <span
@@ -14,7 +14,7 @@
       [class.opacity-0]="!scrolled() || toolbarStuck()"
       aria-hidden="true"
       data-testid="groups-redesign-header-fade"></span>
-    <div class="flex min-w-0 flex-col gap-[4px]">
+    <div class="flex min-w-0 flex-1 flex-col gap-[4px] min-[641px]:flex-initial">
       <h1 #heading tabindex="-1" class="font-display text-[24px] font-light leading-[1.2] text-gray-900 outline-none" data-testid="groups-redesign-title">
         Groups
       </h1>
@@ -23,14 +23,27 @@
         Groups you are a member of across all foundations and projects.
       </p>
     </div>
-    <!-- At 640px and below the actions join the header's wrapping row: Create Group stays by the title, the drawer buttons stack under it. -->
-    <div class="flex flex-none items-center gap-[12px] max-[640px]:contents" data-testid="groups-redesign-header-actions">
+    <!-- At 640px and below each action is an icon button, on the title's row. -->
+    <div class="flex flex-none items-center gap-[8px] min-[641px]:gap-[12px]" data-testid="groups-redesign-header-actions">
       <lfx-group-applications [fallbackFocus]="heading" />
       <lfx-group-invitations [fallbackFocus]="heading" />
       @if (hasGroups()) {
-        <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-plus" (click)="createGroup()" data-testid="groups-redesign-create">
+        <lfx-ui-button
+          class="max-[640px]:hidden"
+          variant="tertiary-accent"
+          icon="fa-light fa-plus"
+          (click)="createGroup()"
+          data-testid="groups-redesign-create">
           Create Group
         </lfx-ui-button>
+        <lfx-ui-button
+          class="min-[641px]:hidden"
+          variant="secondary-accent"
+          icon="fa-light fa-plus"
+          iconOnly
+          ariaLabel="Create Group"
+          (click)="createGroup()"
+          data-testid="groups-redesign-create-icon" />
       }
     </div>
   </div>

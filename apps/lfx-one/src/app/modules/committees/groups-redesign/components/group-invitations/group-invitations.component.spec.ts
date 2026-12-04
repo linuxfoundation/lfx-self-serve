@@ -148,6 +148,21 @@ describe('GroupInvitationsComponent', () => {
     await render([]);
 
     expect(trigger()).toBeNull();
+    expect(byTestId('groups-redesign-invitations-icon-button')).toBeNull();
+  });
+
+  it('gives phones an icon button with a corner count that opens the same drawer', async () => {
+    await render([invitation('a'), invitation('b')]);
+    const button = byTestId('groups-redesign-invitations-icon-button');
+
+    expect(button?.className).toContain('min-[641px]:hidden');
+    expect(byTestId('groups-redesign-invitations-button')?.className).toContain('max-[640px]:hidden');
+    expect(button?.querySelector('button')?.getAttribute('aria-label')).toBe('Invitations (2)');
+    expect(text(byTestId('groups-redesign-invitations-icon-count'))).toBe('2');
+    button?.querySelector('button')?.click();
+    await fixture.whenStable();
+
+    expect(openDrawer).toHaveBeenCalledWith(expect.any(TemplateRef), { width: 640, describedBy: true });
   });
 
   it('counts the open invitations and opens a 640px drawer with the count waiting', async () => {
