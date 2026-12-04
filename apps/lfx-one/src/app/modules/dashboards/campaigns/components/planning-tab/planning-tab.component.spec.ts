@@ -504,6 +504,29 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
     });
 
+    it('still offers the edition that just ran to a post-event send when the url lookup answers after generation (#6654)', async () => {
+      fixture.componentRef.setInput('emailStage', 'Post-Event');
+      fixture.detectChanges();
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating;
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2026' } },
+        briefId: 'brief-2026',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()?.eventDetails.dates).toBe('March 23-26, 2026');
+    });
+
     it('moves the edition key, and drops the old edition offer, when the dates are corrected on the review step (#6654)', async () => {
       campaignService.loadBrief.mockImplementation((slug: string) =>
         of(

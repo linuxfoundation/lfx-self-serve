@@ -1546,6 +1546,7 @@ export class PlanningTabComponent implements OnInit {
     this.step.set('input');
     this.statusMessages.set([]);
     this.eventDetails.set(null);
+    this.generatedEdition = null;
     this.isEditingEmailBrief.set(false);
     this.copyBuffer.set('');
     this.structuredCopy.set(null);
@@ -3234,13 +3235,18 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * Whether a loaded brief names an edition year other than the brief generated for this same URL.
-   * A URL typed since then is another event, and its lookup is applied as usual.
+   * Whether a loaded brief names an edition year other than the generated draft on the page, for this
+   * same URL. A URL typed since then is another event, and a discarded draft decides nothing, so both
+   * apply the lookup as usual. Never for a Post-Event send, whose edition is the one that just ran,
+   * whatever year the event page has moved on to.
    */
   private isOtherEdition(result: CampaignBriefLoadResult | null): boolean {
+    const edition = this.generatedEdition;
     if (
-      this.generatedEdition === null ||
-      this.generatedEdition.urlSlug !== this.currentSlug ||
+      edition === null ||
+      edition.urlSlug !== this.currentSlug ||
+      this.eventDetails()?.slug !== edition.slug ||
+      this.emailStage() === 'Post-Event' ||
       result === null ||
       result.status !== 'loaded' ||
       result.brief === null
@@ -3248,7 +3254,7 @@ export class PlanningTabComponent implements OnInit {
       return false;
     }
     const offered = campaignEventEditionYear(result.brief.eventDetails);
-    const generated = campaignEventEditionYear(this.generatedEdition.details);
+    const generated = campaignEventEditionYear(edition.details);
     return offered !== null && generated !== null && offered !== generated;
   }
 
