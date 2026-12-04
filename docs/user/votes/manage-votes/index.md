@@ -4,7 +4,7 @@ description: How to find, edit, delete, cancel, vote on, and send reminders for 
 audience: [all]
 product_area: Votes
 tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
-last_updated: 2026-12-02
+last_updated: 2026-12-04
 intercom_collection: Votes
 ---
 
@@ -90,7 +90,7 @@ Once a vote has ended, whether it was closed early, ended because everyone voted
 You vote from the **Me** lens, where **Votes** lists the votes you are invited to. You can also open a vote's page, for example from a reminder email, and select **Cast vote**.
 
 1. Find the active vote. Its button reads **Vote** if you haven't voted yet. Select **Vote**, or select the vote's name. A drawer opens with the vote's details and questions. The description keeps its paragraphs, line breaks, and lists, subject to the [description formatting rules](../create-vote/#description-formatting) for mixed placeholders and HTML. On a small screen a long description scrolls inside its own box so the ballot stays in view.
-2. Answer each question. Single-selection questions use radio buttons to pick one option. Multiple-selection questions use checkboxes, so select all that apply. For ranked-choice questions, drag an option from anywhere on its card (on a touchscreen, press and hold it briefly first) or use the arrow buttons to put the options in your preferred order, with your first choice at the top.
+2. Answer each question. Single-selection questions use radio buttons to pick one option. Multiple-selection questions use checkboxes, so select all that apply. For ranked-choice questions, drag an option from anywhere on its card (on a touchscreen, press and hold it briefly first) or use the arrow buttons to put the options in your preferred order, with your first choice at the top. On a Meek STV vote, a note above the questions says how many seats are being filled, for example **3 seats are being filled. Rank the options you want elected.** A personalized ballot link shows the same note.
 3. If the vote has comment questions, optionally answer them under **Additional Comments (Optional)**. Each comment can be up to 5,000 characters.
 4. If the vote allows abstaining, you can select **Abstain from this vote** instead. An abstention is recorded as a non-vote and overrides your choices, though any comments are still submitted.
 5. Select **Submit Vote** at the bottom of the drawer. If the vote doesn't allow changes, a notice at the top of the ballot, before the vote's description, says **Once you submit, your vote can't be changed.** The **Submit Vote** button stays pinned to the bottom of the drawer.
