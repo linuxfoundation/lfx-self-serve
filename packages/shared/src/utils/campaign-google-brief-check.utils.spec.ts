@@ -7,12 +7,26 @@ import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
   fitGoogleDescription,
+  googleBriefEventFacts,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
   hasDateOutsideEvent,
   isPlaceAndDateOnlyHeadline,
   parseGoogleEventDayRange,
 } from './campaign-google-brief-check.utils';
+
+describe('googleBriefEventFacts', () => {
+  it('reads either record shape and turns anything not a string into an empty string', () => {
+    expect(googleBriefEventFacts({ name: 'KubeCon Japan', dates: 1, city: null, country_code: 'JP' })).toEqual({
+      name: 'KubeCon Japan',
+      dates: '',
+      city: '',
+      countryCode: 'JP',
+    });
+    expect(googleBriefEventFacts({ countryCode: 'DE' })).toEqual({ name: '', dates: '', city: '', countryCode: 'DE' });
+    expect(googleBriefEventFacts(undefined)).toEqual({ name: '', dates: '', city: '', countryCode: '' });
+  });
+});
 
 describe('fitGoogleDescription (B2)', () => {
   it.each([
@@ -66,6 +80,10 @@ describe('parseGoogleEventDayRange', () => {
     expect(range).toMatchObject({ start: 1230, end: 1302, wraps: true });
     expect(hasDateOutsideEvent('Kick off the year Jan 1', range!)).toBe(false);
     expect(hasDateOutsideEvent('Back on Jan 5', range!)).toBe(true);
+  });
+
+  it('reads the earliest and latest day, not the first and last written', () => {
+    expect(parseGoogleEventDayRange('June 23–25, 2026 (co-located events June 22)')).toMatchObject({ start: 622, end: 625, wraps: false });
   });
 
   it.each([[''], ['4 weeks, self-paced'], [null], ['2027']])('returns null for %s', (dates) => {

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { GoogleBriefEventFacts, GoogleEventDayRange } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
 
 /**
@@ -13,13 +14,20 @@ import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
  * strings, so the BFF's `truncateAdCopy` applies them and they are tested without it.
  */
 
-/** What the checks know about the event: the scraped (or saved) name, human-readable dates and city. */
-export interface GoogleBriefEventFacts {
-  name?: string | null;
-  dates?: string | null;
-  city?: string | null;
-  /** ISO 3166-1 alpha-2, when known: its English name counts as a place, like the city. */
-  countryCode?: string | null;
+/**
+ * The checks' facts from an event record of either shape: the scraped one (`country_code`) or the saved
+ * brief's (`countryCode`). Anything that is not a string becomes '', so a malformed request body cannot
+ * make a check throw and take the rest of the copy fitting down with it.
+ */
+export function googleBriefEventFacts(details: unknown): GoogleBriefEventFacts {
+  const record = details !== null && typeof details === 'object' ? (details as Record<string, unknown>) : {};
+  const text = (...keys: string[]): string => {
+    for (const key of keys) {
+      if (typeof record[key] === 'string') return record[key] as string;
+    }
+    return '';
+  };
+  return { name: text('name'), dates: text('dates'), city: text('city'), countryCode: text('countryCode', 'country_code') };
 }
 
 type CharWidth = (char: string) => number;
@@ -116,35 +124,30 @@ function dateMentions(text: string): DateMention[] {
   return mentions.sort((a, b) => a.index - b.index);
 }
 
-/** The event's days as comparable keys (month × 100 + day), with a range over New Year kept in order. */
-export interface GoogleEventDayRange {
-  start: number;
-  end: number;
-  startMonth: number;
-  wraps: boolean;
+/** A month-and-day key; in a range over New Year, the first half of the year sorts after December. */
+function dayKey(month: number, day: number, wraps: boolean): number {
+  return month * 100 + day + (wraps && month < 7 ? 1200 : 0);
 }
 
 /**
- * Read the event's first and last day from its human-readable dates ("August 25–26, 2026", "25-26
- * August 2026", "Sep 30 – Oct 2, 2026"). The year is not read: ad copy rarely carries one, and a
- * wrong year is not what B10 saw. Returns `null` when the dates hold no month and day, as a course's
- * "4 weeks" does, so no line is judged against a guess.
+ * Read the event's earliest and latest day from its human-readable dates ("August 25–26, 2026", "25-26
+ * August 2026", "Sep 30 – Oct 2, 2026", "June 23–25 (co-located events June 22)"). The year is not
+ * read: ad copy rarely carries one, and a wrong year is not what B10 saw. An event never runs for half
+ * a year, so days more than six months apart mean the range crosses New Year. Returns `null` when the
+ * dates hold no month and day, as a course's "4 weeks" does, so no line is judged against a guess.
  */
 export function parseGoogleEventDayRange(dates: string | null | undefined): GoogleEventDayRange | null {
-  const mentions = dateMentions(dates ?? '');
+  const mentions = dateMentions(typeof dates === 'string' ? dates : '');
   if (mentions.length === 0) return null;
-  const first = mentions[0];
-  const last = mentions[mentions.length - 1];
-  const start = first.month * 100 + first.first;
-  let end = last.month * 100 + last.last;
-  const wraps = end < start;
-  if (wraps) end += 1200;
-  return { start, end, startMonth: first.month, wraps };
+  const keys = (wraps: boolean): number[] => mentions.flatMap((m) => [dayKey(m.month, m.first, wraps), dayKey(m.month, m.last, wraps)]);
+  const plain = keys(false);
+  const wraps = Math.max(...plain) - Math.min(...plain) > 600;
+  const all = keys(wraps);
+  return { start: Math.min(...all), end: Math.max(...all), wraps };
 }
 
 function insideRange(month: number, day: number, range: GoogleEventDayRange): boolean {
-  let key = month * 100 + day;
-  if (range.wraps && month < range.startMonth) key += 1200;
+  const key = dayKey(month, day, range.wraps);
   return key >= range.start && key <= range.end;
 }
 
@@ -233,7 +236,7 @@ function nameParts(name: string): { full: string; noYear: string; head: string; 
  * starts the name is enough by itself: "Register now for ArgoCon" names "ArgoCon Europe 2027".
  */
 export function googleHeadlineNamesEvent(line: string, name: string | null | undefined): boolean {
-  if (!name || name.trim() === '') return false;
+  if (typeof name !== 'string' || name.trim() === '') return false;
   const { head } = nameParts(name);
   const text = ` ${words(line)} `;
   const brand = head.split(' ')[0] ?? '';
@@ -252,7 +255,7 @@ export function googleHeadlineNamesEvent(line: string, name: string | null | und
  * "KubeCon + CloudNativeCon Europe 2027"), then the leading part alone. `''` when even that does not fit.
  */
 export function googleEventNameHeadline(name: string | null | undefined, maxWidth: number, charWidth: CharWidth = (char) => char.length): string {
-  if (!name || name.trim() === '') return '';
+  if (typeof name !== 'string' || name.trim() === '') return '';
   const { full, noYear, head, year, segments } = nameParts(name);
   const qualifier = segments.length > 1 ? segments[segments.length - 1].split(' ').slice(1).join(' ') : '';
   const compact = [head, qualifier].filter((part) => part !== '').join(' ');
@@ -278,7 +281,7 @@ function countryName(code: string | null | undefined): string {
  * event's city or country, a month, a number or a joining word. Such a headline tells someone who is
  * not searching for the event nothing about it.
  */
-export function isPlaceAndDateOnlyHeadline(line: string, event: GoogleBriefEventFacts): boolean {
+export function isPlaceAndDateOnlyHeadline(line: string, event: Partial<GoogleBriefEventFacts>): boolean {
   const place = new Set(
     words(`${event.city ?? ''} ${countryName(event.countryCode)}`)
       .split(' ')
@@ -310,7 +313,7 @@ export function isPlaceAndDateOnlyHeadline(line: string, event: GoogleBriefEvent
 export function checkDemandGenHeadlines(
   headlines: readonly string[],
   searchHeadlines: readonly string[],
-  event: GoogleBriefEventFacts,
+  event: Partial<GoogleBriefEventFacts>,
   limits: { max: number; maxWidth: number; charWidth?: CharWidth }
 ): string[] {
   const charWidth = limits.charWidth ?? ((char: string) => char.length);
