@@ -78,7 +78,7 @@ export class NextMeetingCardComponent {
   public readonly joinable = input(false);
   /** Join link built for the viewer; null falls back to the meeting page. */
   public readonly joinUrl = input<string | null>(null);
-  /** The organizer's host key while the date is joinable; null shows no host key. */
+  /** The viewer's host key while the date is joinable; null shows no host key. */
   public readonly hostKey = input<string | null>(null);
   /** The copy folded into the centre: once its grid sits the cards side by side, a Host key button beside Join replaces the full section. */
   public readonly folded = input(false, { transform: booleanAttribute });
