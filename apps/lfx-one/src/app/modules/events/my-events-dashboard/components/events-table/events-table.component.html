@@ -146,6 +146,17 @@
       @if (!isPastEvents()) {
         <td>
           <div class="flex justify-end">
+            @if (walletPassEnabled() && event.isRegistered && passSlugs().get(event.id)) {
+              <lfx-button
+                label="Your pass"
+                icon="fa-light fa-ticket"
+                severity="primary"
+                [outlined]="true"
+                size="small"
+                styleClass="whitespace-nowrap w-[112px]"
+                (onClick)="$event.stopPropagation(); openPass(event)"
+                [attr.data-testid]="'event-pass-button-' + event.id" />
+            }
             @if (!event.isRegistered && registerTargets().get(event.id)) {
               <lfx-button
                 label="Register"
@@ -178,3 +189,7 @@
     </tr>
   </ng-template>
 </lfx-table>
+
+@if (walletPassEnabled()) {
+  <lfx-wallet-pass-drawer [(visible)]="passDrawerVisible" [slug]="passDrawerSlug()" [eventName]="passDrawerEventName()" />
+}

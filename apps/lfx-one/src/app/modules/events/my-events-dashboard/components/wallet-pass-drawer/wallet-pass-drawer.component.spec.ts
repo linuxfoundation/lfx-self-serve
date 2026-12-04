@@ -1,0 +1,127 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import type { MyPassResponse } from '@lfx-one/shared/interfaces';
+import { EventsService } from '@services/events.service';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { WalletPassDrawerComponent } from './wallet-pass-drawer.component';
+
+const PASS: MyPassResponse = {
+  status: 'Accepted',
+  confirmationNumber: 'CONF-12345',
+  eventName: 'Test Summit 2027',
+  startDate: '2027-03-01T09:00:00.000Z',
+  endDate: '2027-03-03T17:00:00.000Z',
+  venue: 'Test Hall, Test City',
+  ticketName: 'General Admission',
+  passUrls: { apple: '/api/events/test-summit/my-pass/apple?token=t', google: 'https://pay.google.com/gp/v/save/jwt' },
+};
+
+async function open(getMyPass: ReturnType<typeof vi.fn>): Promise<ComponentFixture<WalletPassDrawerComponent>> {
+  await TestBed.configureTestingModule({
+    imports: [WalletPassDrawerComponent],
+    providers: [provideNoopAnimations(), { provide: EventsService, useValue: { getMyPass } }],
+  }).compileComponents();
+
+  const fixture = TestBed.createComponent(WalletPassDrawerComponent);
+  fixture.detectChanges();
+  fixture.componentRef.setInput('slug', 'test-summit');
+  fixture.componentRef.setInput('eventName', 'Test Summit 2027');
+  fixture.componentRef.setInput('visible', true);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  fixture.detectChanges();
+  return fixture;
+}
+
+const q = (testId: string) => document.body.querySelector(`[data-testid="${testId}"]`);
+
+describe('WalletPassDrawerComponent', () => {
+  it('reads the pass for the event slug when opened, and shows the QR with the confirmation number only', async () => {
+    const getMyPass = vi.fn(() => of(PASS));
+    await open(getMyPass);
+
+    expect(getMyPass).toHaveBeenCalledOnce();
+    expect(getMyPass).toHaveBeenCalledWith('test-summit');
+    expect(q('wallet-pass-confirmation')?.textContent?.trim()).toBe('CONF-12345');
+    expect(document.body.querySelector('lfx-qr-code')).not.toBeNull();
+  });
+
+  it('offers Add to Apple Wallet and Add to Google Wallet when both URLs exist', async () => {
+    await open(vi.fn(() => of(PASS)));
+
+    expect(q('wallet-pass-privacy-note')?.textContent?.trim()).toBe('Adding to Apple or Google Wallet shares your name and ticket with them.');
+    expect(q('wallet-pass-apple')).not.toBeNull();
+    const google = q('wallet-pass-google');
+    expect(google?.getAttribute('href')).toBe(PASS.passUrls.google);
+    expect(google?.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('asks for a fresh Apple URL on tap instead of using the one on screen, then downloads it', async () => {
+    const fresh = { ...PASS, passUrls: { ...PASS.passUrls, apple: '/api/events/test-summit/my-pass/apple?token=fresh' } };
+    const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));
+    const fixture = await open(getMyPass);
+    const navigate = vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
+
+    (q('wallet-pass-apple') as HTMLButtonElement).click();
+
+    expect(getMyPass).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/apple?token=fresh');
+  });
+
+  it('shows the unavailable message when the fresh Apple URL cannot be read', async () => {
+    const getMyPass = vi
+      .fn()
+      .mockReturnValueOnce(of(PASS))
+      .mockReturnValueOnce(throwError(() => new Error('404')));
+    const fixture = await open(getMyPass);
+
+    (q('wallet-pass-apple') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(q('wallet-pass-unavailable')).not.toBeNull();
+  });
+
+  it('keeps showing the pass while the drawer closes, with no unavailable flash', async () => {
+    const fixture = await open(vi.fn(() => of(PASS)));
+
+    fixture.componentRef.setInput('visible', false);
+    fixture.detectChanges();
+
+    expect(q('wallet-pass-unavailable')).toBeNull();
+  });
+
+  it('hides a platform button whose URL is null and keeps the in-app QR', async () => {
+    await open(vi.fn(() => of({ ...PASS, passUrls: { apple: null, google: null } })));
+    expect(q('wallet-pass-privacy-note')).toBeNull();
+
+    expect(q('wallet-pass-apple')).toBeNull();
+    expect(q('wallet-pass-google')).toBeNull();
+    expect(q('wallet-pass-confirmation')).not.toBeNull();
+  });
+
+  it('shows the unavailable message when the read fails (e.g. 404)', async () => {
+    await open(vi.fn(() => throwError(() => new Error('404'))));
+
+    expect(q('wallet-pass-unavailable')).not.toBeNull();
+    expect(q('wallet-pass-confirmation')).toBeNull();
+  });
+
+  it('does not read anything while closed', async () => {
+    const getMyPass = vi.fn(() => of(PASS));
+    await TestBed.configureTestingModule({
+      imports: [WalletPassDrawerComponent],
+      providers: [provideNoopAnimations(), { provide: EventsService, useValue: { getMyPass } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WalletPassDrawerComponent);
+    fixture.componentRef.setInput('slug', 'test-summit');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getMyPass).not.toHaveBeenCalled();
+  });
+});

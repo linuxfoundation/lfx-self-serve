@@ -183,6 +183,25 @@ export function redactGatewazeProxyCredentials(url: string, base?: string): stri
   }
 }
 
+const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/apple\/?$/i;
+
+/**
+ * Returns `url` with the wallet pass download `token` query param replaced by a marker, or unchanged when the path is not the Apple
+ * pass download or the param is absent. The token is short-lived and bound to the signed-in user (#6561), but it never belongs in a log.
+ */
+export function redactWalletPassToken(url: string, base?: string): string {
+  try {
+    const parsed = new URL(url, base);
+    if (!WALLET_PASS_DOWNLOAD_PATH_PATTERN.test(parsed.pathname) || !parsed.searchParams.has(INVITE_TOKEN_QUERY_PARAM)) {
+      return url;
+    }
+    parsed.searchParams.set(INVITE_TOKEN_QUERY_PARAM, CREDENTIAL_REDACTION_MARKER);
+    return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  } catch {
+    return url.split('?')[0];
+  }
+}
+
 /**
  * Returns a request URL fit for a server log: the invite `token`, any meeting passcode and the
  * Gatewaze proxies' credential params replaced by a marker. Meeting join links (and the legacy `?password=` API calls) carry the passcode in the
@@ -190,5 +209,5 @@ export function redactGatewazeProxyCredentials(url: string, base?: string): stri
  * {@link redactInviteToken} alone.
  */
 export function redactLoggedUrl(url: string, base: string): string {
-  return redactGatewazeProxyCredentials(redactMeetingPassword(redactInviteToken(url, base), base), base);
+  return redactGatewazeProxyCredentials(redactMeetingPassword(redactWalletPassToken(redactInviteToken(url, base), base), base), base);
 }

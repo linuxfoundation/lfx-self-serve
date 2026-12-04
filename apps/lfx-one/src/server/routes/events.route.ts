@@ -4,9 +4,11 @@
 import { Router } from 'express';
 
 import { EventsController } from '../controllers/events.controller';
+import { WalletPassController } from '../controllers/wallet-pass.controller';
 
 const router = Router();
 const eventsController = new EventsController();
+const walletPassController = new WalletPassController();
 
 router.get('/', (req, res, next) => eventsController.getMyEvents(req, res, next));
 router.get('/all', (req, res, next) => eventsController.getEvents(req, res, next));
@@ -20,4 +22,7 @@ router.post('/travel-fund-applications', (req, res, next) => eventsController.su
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
+router.get('/:slug/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
+router.get('/:slug/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
+
 export default router;
