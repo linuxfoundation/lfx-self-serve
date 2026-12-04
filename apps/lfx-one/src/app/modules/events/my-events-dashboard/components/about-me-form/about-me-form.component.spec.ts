@@ -186,7 +186,22 @@ describe('AboutMeFormComponent (render)', () => {
     expect(reason?.id).toBe('about-me-scholarship-reason-input');
     expect(root.querySelector('label[for="about-me-scholarship-reason-input"]')).not.toBeNull();
     expect(root.querySelector('#about-me-is-cncf-ambassador-label')?.textContent).toContain('Are you a CNCF Ambassador?');
+    expect(root.querySelector('#org-search-company-input')).not.toBeNull();
+    expect(root.querySelector('label[for="org-search-company-input"]')?.textContent).toContain('Student / Independent');
     expect(root.querySelector('[data-testid="about-me-is-cncf-ambassador"] [aria-labelledby="about-me-is-cncf-ambassador-label"]')).not.toBeNull();
+  });
+
+  it('keeps the financial-need answers out of Session Replay', async () => {
+    const fixture = await mount(AboutMeFormComponent, { isCncfEvent: true });
+    fixture.componentInstance.form.controls.canReceiveFunds.setValue('partial_assistance');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    for (const id of ['about-me-company-pay-description', 'about-me-scholarship-reason']) {
+      const host = root.querySelector(`[data-testid="${id}"]`);
+      expect(host?.getAttribute('data-dd-privacy'), id).toBe('mask');
+      expect(host?.getAttribute('data-dd-action-name'), id).toBeTruthy();
+    }
   });
 
   it('asks for the partial funding description only for Partial Assistance', async () => {

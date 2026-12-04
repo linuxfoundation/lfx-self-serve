@@ -105,7 +105,11 @@
       <label for="about-me-company-pay-description-input" class="text-sm font-medium text-gray-700"
         >If you checked Partial Assistance above, please explain what the company will or will not pay for</label
       >
+      <!-- data-dd-privacy="mask": may hold financial-need details; keep it out of Session Replay even if never submitted.
+           data-dd-action-name: RUM names actions from element text regardless of the mask. -->
       <lfx-textarea
+        data-dd-privacy="mask"
+        data-dd-action-name="Partial funding description"
         [form]="form"
         control="companyPayDescription"
         inputId="about-me-company-pay-description-input"
@@ -123,7 +127,11 @@
         event &amp; location
         <span class="text-red-500">*</span>
       </label>
+      <!-- data-dd-privacy="mask": may hold financial-need details; keep it out of Session Replay even if never submitted.
+           data-dd-action-name: RUM names actions from element text regardless of the mask. -->
       <lfx-textarea
+        data-dd-privacy="mask"
+        data-dd-action-name="Scholarship reason"
         [form]="form"
         control="scholarshipReason"
         inputId="about-me-scholarship-reason-input"
