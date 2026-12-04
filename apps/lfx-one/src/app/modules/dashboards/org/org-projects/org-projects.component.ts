@@ -402,6 +402,14 @@ export class OrgProjectsComponent {
           this.filterForm.controls.employees.setValue([]);
         }
       });
+    // A CDP company's page shows the Employees control disabled: it lists people, which the page never carries.
+    toObservable(this.isCdp)
+      .pipe(takeUntilDestroyed())
+      .subscribe((cdp) => {
+        const employees = this.filterForm.controls.employees;
+        if (cdp) employees.disable({ emitEvent: false });
+        else employees.enable({ emitEvent: false });
+      });
     // Filter changes (foundation / employees) write through to the URL and reset to page 1.
     this.filterForm.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
       if (this.resettingFilters || this.syncingCompanyFromUrl) return;

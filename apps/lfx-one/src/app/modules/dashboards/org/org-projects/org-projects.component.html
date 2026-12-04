@@ -98,8 +98,13 @@
               styleClass="w-full"
               data-testid="org-projects-foundation-filter" />
           </div>
-          @if (!hidesEmployees()) {
-            <div class="w-full sm:w-56">
+          <!-- The Employees filter lists people, which a CDP company's Projects page never carries (DR-071): the control keeps the account page's layout, disabled. -->
+          @if (!isEmployeeView()) {
+            <div
+              class="w-full sm:w-56"
+              [pTooltip]="isCdp() ? 'Not available for CDP companies' : ''"
+              tooltipPosition="top"
+              data-testid="org-projects-employee-filter-wrapper">
               <lfx-multi-select
                 [form]="filterForm"
                 control="employees"

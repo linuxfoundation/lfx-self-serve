@@ -1275,14 +1275,13 @@ describe('OrgProjectsComponent — CDP company', () => {
     expect(has('org-projects-row-bravo')).toBe(true);
   });
 
-  it('has no workspace control, Add Project, row menu, Employees filter or More filters', async () => {
+  it('has no workspace control, Add Project, row menu or More filters', async () => {
     await open('/');
 
     for (const testid of [
       'org-projects-workspace-trigger',
       'org-projects-add-project',
       'org-projects-row-menu-alpha',
-      'org-projects-employee-filter',
       'org-projects-more-filters-toggle',
       'org-projects-more-filters',
     ]) {
@@ -1293,6 +1292,17 @@ describe('OrgProjectsComponent — CDP company', () => {
     for (const dataTest of ['org-projects-company-filter', 'org-projects-org-scope-filter', 'org-projects-team-members-filter']) {
       expect(el().querySelector(`[data-test="${dataTest}"]`), dataTest).toBeNull();
     }
+  });
+
+  it('shows the Employees filter disabled, with its reason, and never filters by it', async () => {
+    await open('/');
+
+    expect(has('org-projects-employee-filter')).toBe(true);
+    expect(
+      el().querySelector('[data-testid="org-projects-employee-filter"] .p-disabled, [data-testid="org-projects-employee-filter"] [aria-disabled="true"]')
+    ).not.toBeNull();
+    expect(has('org-projects-row-alpha')).toBe(true);
+    expect(has('org-projects-row-bravo')).toBe(true);
   });
 
   it('renders project names, contributors and participants as plain text, with the counts', async () => {
