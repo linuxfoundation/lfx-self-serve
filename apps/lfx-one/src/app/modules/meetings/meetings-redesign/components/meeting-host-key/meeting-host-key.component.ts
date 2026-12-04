@@ -8,14 +8,12 @@ import {
   booleanAttribute,
   ChangeDetectionStrategy,
   Component,
-  computed,
   ElementRef,
   inject,
   Injector,
   input,
   linkedSignal,
   signal,
-  Signal,
   viewChild,
 } from '@angular/core';
 import { UiButtonSize } from '@lfx-one/shared/interfaces';
@@ -58,7 +56,6 @@ export class MeetingHostKeyComponent {
     this.hostKey();
     return false;
   });
-  protected readonly toggleLabel: Signal<string> = computed(() => (this.revealed() ? 'Hide host key' : 'Show host key'));
   /** Escape hides the compact tooltip until the pointer or focus leaves. */
   protected readonly tooltipDismissed = signal(false);
   protected readonly tooltipId = inject(_IdGenerator).getId('meeting-host-key-tip-');

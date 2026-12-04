@@ -43,8 +43,8 @@
         size="small"
         iconOnly
         [icon]="revealed() ? 'fa-light fa-eye-slash' : 'fa-light fa-eye'"
-        [ariaLabel]="toggleLabel()"
-        [attr.title]="toggleLabel()"
+        ariaLabel="Show host key"
+        lfxUiTooltip="Show host key"
         [ariaPressed]="revealed()"
         (click)="toggle($event)"
         data-dd-action-name="Host key toggle"
@@ -55,10 +55,11 @@
         iconOnly
         icon="fa-light fa-copy"
         ariaLabel="Copy host key"
-        title="Copy host key"
+        lfxUiTooltip="Copy host key"
         (click)="copy($event)"
         data-dd-action-name="Copy host key"
         data-testid="meeting-host-key-copy" />
+      <span class="sr-only" aria-live="polite" data-testid="meeting-host-key-announce">{{ revealed() ? 'Host key ' + hostKey() : '' }}</span>
     </div>
   </div>
   <p class="m-0 text-[12px] leading-[18px] text-gray-700">Enter this key in Zoom to claim host privileges:</p>

@@ -62,20 +62,31 @@ describe('MeetingHostKeyComponent', () => {
       expect(button('meeting-host-key-toggle').getAttribute('aria-label')).toBe('Show host key');
       expect(find('meeting-host-key-toggle')?.querySelector('i')?.classList).toContain('fa-eye');
       expect(find('meeting-host-key-steps')?.querySelectorAll('li').length).toBe(3);
+      expect(find('meeting-host-key-announce')?.getAttribute('aria-live')).toBe('polite');
+      expect(find('meeting-host-key-announce')?.textContent?.trim()).toBe('');
     });
 
-    it('shows the key with an eye-slash icon, and masks it again when another key arrives', async () => {
+    it('shows and announces the key with an eye-slash icon under the same label, and masks it again when another key arrives', async () => {
       await click('meeting-host-key-toggle');
 
       expect(find('meeting-host-key-value')?.textContent?.trim()).toBe('482193');
+      expect(find('meeting-host-key-announce')?.textContent?.trim()).toBe('Host key 482193');
       expect(button('meeting-host-key-toggle').getAttribute('aria-pressed')).toBe('true');
-      expect(button('meeting-host-key-toggle').getAttribute('aria-label')).toBe('Hide host key');
+      expect(button('meeting-host-key-toggle').getAttribute('aria-label')).toBe('Show host key');
       expect(find('meeting-host-key-toggle')?.querySelector('i')?.classList).toContain('fa-eye-slash');
 
       fixture.componentRef.setInput('hostKey', '551208');
       await fixture.whenStable();
 
       expect(find('meeting-host-key-value')?.textContent?.trim()).toBe('******');
+      expect(find('meeting-host-key-announce')?.textContent?.trim()).toBe('');
+    });
+
+    it('labels its buttons with the uikit tooltip rather than a native title', () => {
+      for (const testId of ['meeting-host-key-toggle', 'meeting-host-key-copy']) {
+        expect(find(testId)?.hasAttribute('title')).toBe(false);
+        expect(button(testId).hasAttribute('title')).toBe(false);
+      }
     });
 
     it('copies the real key while hidden, without reaching a clickable parent', async () => {

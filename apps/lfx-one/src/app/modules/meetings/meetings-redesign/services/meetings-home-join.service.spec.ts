@@ -7,7 +7,7 @@ import { Router } from '@angular/router';
 import { Meeting, MeetingHomeRow } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeJoinService } from './meetings-home-join.service';
@@ -87,6 +87,36 @@ describe('MeetingsHomeJoinService', () => {
     TestBed.tick();
     expect(hostKey()).toBe(key);
     expect(getMeetingDetail).toHaveBeenCalledTimes(fetches ? 1 : 0);
+  });
+
+  it("never offers the previous meeting's host key while the next one loads", () => {
+    const first = new Subject<Partial<Meeting>>();
+    const second = new Subject<Partial<Meeting>>();
+    getMeetingDetail.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const row = signal(buildRow(5, { organizer: true }));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(row, signal(true), now));
+    TestBed.tick();
+    first.next(KEY);
+    expect(hostKey()).toBe('482193');
+
+    row.set(buildRow(5, { id: 'm-2', organizer: true }));
+    TestBed.tick();
+    expect(getMeetingDetail).toHaveBeenLastCalledWith('m-2', { skipCache: true });
+    expect(hostKey()).toBeNull();
+
+    second.next({ can_view_host_key: true, host_key: '551208' });
+    expect(hostKey()).toBe('551208');
+  });
+
+  it('falls back to no host key, and logs, when the request fails', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    getMeetingDetail.mockReturnValue(throwError(() => new Error('upstream down')));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(buildRow(5, { organizer: true })), signal(true), now));
+    TestBed.tick();
+
+    expect(hostKey()).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith('Failed to load the meeting host key:', 'm-1', expect.any(Error));
+    consoleError.mockRestore();
   });
 
   it('drops the host key once the clock passes the scheduled end', () => {
