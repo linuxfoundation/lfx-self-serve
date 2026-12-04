@@ -3,7 +3,7 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DialogRef } from '@angular/cdk/dialog';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
@@ -21,7 +21,7 @@ import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { committeeJoinErrorMessage, committeeLeaveErrorMessage } from '@shared/utils/http-error.utils';
 import { DialogService } from 'primeng/dynamicdialog';
-import { take } from 'rxjs';
+import { forkJoin, switchMap, take } from 'rxjs';
 
 import { AddMemberDialogComponent } from '../../../components/add-member-dialog/add-member-dialog.component';
 
@@ -57,6 +57,8 @@ export class GroupActionsComponent {
 
   protected readonly leaving = signal(false);
   protected readonly joining = signal(false);
+  /** Loading the members and invites the add-member dialog checks new emails against. */
+  protected readonly preparingAdd = signal(false);
   protected readonly deleting = signal(false);
   /** The name typed in the delete confirmation. */
   protected readonly deleteName = signal('');
@@ -143,17 +145,36 @@ export class GroupActionsComponent {
   }
 
   protected addMember(): void {
+    if (this.preparingAdd()) return;
     const group = this.group();
-    const ref = this.dialogService.open(AddMemberDialogComponent, {
-      header: 'Add Member',
-      width: '540px',
-      modal: true,
-      closable: true,
-      data: { committee: group, mode: 'direct-add' },
-    });
-    ref?.onClose.pipe(take(1)).subscribe((added: number | undefined) => {
-      if (typeof added === 'number' && added > 0) this.store.refreshUntilTotal(group.uid, (group.total_members ?? 0) + added);
-    });
+    const params = new HttpParams().set('require_complete', 'true');
+    this.preparingAdd.set(true);
+    forkJoin({
+      members: this.committeeService.getCommitteeMembers(group.uid, params),
+      invites: this.committeeService.getCommitteeInvites(group.uid, params),
+    })
+      .pipe(
+        switchMap(({ members, invites }) => {
+          this.preparingAdd.set(false);
+          const ref = this.dialogService.open(AddMemberDialogComponent, {
+            header: 'Add Member',
+            width: '540px',
+            modal: true,
+            closable: true,
+            data: { committee: group, existingMembers: members, existingInvites: invites, mode: 'direct-add' },
+          });
+          return ref ? ref.onClose.pipe(take(1)) : [];
+        })
+      )
+      .subscribe({
+        next: (added: number | undefined) => {
+          if (typeof added === 'number' && added > 0) this.store.refreshUntilTotal(group.uid, (group.total_members ?? 0) + added);
+        },
+        error: () => {
+          this.preparingAdd.set(false);
+          this.toast.show({ variant: 'error', message: 'Unable to Add Member', description: "Couldn't load the group's members. Please try again." });
+        },
+      });
   }
 
   protected confirmDelete(): void {

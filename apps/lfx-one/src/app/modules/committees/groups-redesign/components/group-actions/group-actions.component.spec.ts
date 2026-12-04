@@ -10,7 +10,7 @@ import { GroupsPageGroup, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupsHomeStore } from '../../services/groups-home.store';
@@ -73,7 +73,13 @@ describe('GroupActionsComponent', () => {
       providers: [
         {
           provide: CommitteeService,
-          useValue: { leaveCommittee: vi.fn(() => leave$), joinCommittee: vi.fn(() => join$), deleteCommittee: vi.fn(() => delete$) },
+          useValue: {
+            leaveCommittee: vi.fn(() => leave$),
+            joinCommittee: vi.fn(() => join$),
+            deleteCommittee: vi.fn(() => delete$),
+            getCommitteeMembers: vi.fn(() => of([{ email: 'member@example.org' }])),
+            getCommitteeInvites: vi.fn(() => of([])),
+          },
         },
         { provide: GroupsHomeStore, useValue: store },
         { provide: Router, useValue: { navigate } },
@@ -214,7 +220,12 @@ describe('GroupActionsComponent', () => {
 
     await openMenu(fixture);
     byTestId('group-actions-add-member')?.click();
-    expect(openDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ data: expect.objectContaining({ mode: 'direct-add' }) }));
+    expect(openDialog).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        data: expect.objectContaining({ mode: 'direct-add', existingMembers: [{ email: 'member@example.org' }], existingInvites: [] }),
+      })
+    );
     added$.next(2);
     expect(store['refreshUntilTotal']).toHaveBeenCalledWith('g1', 14);
   });

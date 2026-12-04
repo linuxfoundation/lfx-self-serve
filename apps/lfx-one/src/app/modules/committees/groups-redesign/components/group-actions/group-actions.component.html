@@ -11,7 +11,7 @@
     [ariaLabel]="'More actions for ' + group().name"
     [menu]="actionsMenu"
     menuAlign="end"
-    [loading]="leaving() || joining()"
+    [loading]="leaving() || joining() || preparingAdd()"
     data-testid="group-actions-trigger" />
 }
 
@@ -84,8 +84,7 @@
       [label]="'Type ' + group().name + ' to confirm'"
       autocomplete="off"
       [disabled]="deleting()"
-      [value]="deleteName()"
-      (valueChange)="deleteName.set($event)"
+      [(value)]="deleteName"
       data-testid="group-delete-name" />
     <ng-container modalActions>
       <lfx-ui-button variant="secondary" [disabled]="deleting()" (click)="ref.close()" data-testid="group-delete-cancel">Cancel</lfx-ui-button>
