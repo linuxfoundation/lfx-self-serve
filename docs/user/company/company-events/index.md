@@ -20,7 +20,7 @@ tags:
     roll-up,
     company-family,
   ]
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 intercom_collection: Company
 ---
 
@@ -43,7 +43,7 @@ Job titles are shown only for the company's current employees on the roster, as 
 
 ## Events page
 
-Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcoming Events**, **Past Events** and **Total Events**, follow the filters below, except search, status and the tab you are on.
+Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcoming Events**, **Past Events** and **Total Events**, follow the filters below, except search, status and the tab you are on. **Discover Events** in the page header opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab, where you can browse other Linux Foundation events.
 
 | Filter                    | What it does                                                                                                                                                                                    |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
