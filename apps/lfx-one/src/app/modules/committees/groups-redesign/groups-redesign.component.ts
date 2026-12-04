@@ -41,7 +41,7 @@ import { GroupsHomeStore } from './services/groups-home.store';
 
 /**
  * Redesigned Home / Me lens groups page (#5823).
- * @description Sticky header with Create Group, the metrics row, sticky type tabs and the group card grid, shown 20 at a
+ * @description Sticky header with Create Group, sticky type tabs and the group card grid, shown 20 at a
  * time as the page scrolls. Rendered by `GroupsEntryComponent` behind `GROUPS_REDESIGN_FLAG`. The host cancels
  * `main-layout`'s content padding so the design's gutters start at the page edge; the window scrolls.
  */

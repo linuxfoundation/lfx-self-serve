@@ -5,8 +5,8 @@
  * Redesigned Me lens Groups page (#5823), behind GROUPS_REDESIGN_FLAG.
  *
  * Coverage:
- *   - With no groups, the empty state shows and the metrics and toolbar don't.
- *   - With groups, the cards, metrics and type tabs show.
+ *   - With no groups, the empty state shows and the toolbar doesn't.
+ *   - With groups, the cards and type tabs show, with no metrics row.
  *   - A search with no match shows no results, and Reset filters brings the cards back.
  *
  * Prerequisites:
@@ -47,15 +47,14 @@ test.describe('Groups redesign', () => {
     await gotoGroups(page, []);
 
     await expect(page.getByTestId('groups-redesign-empty')).toContainText('No groups yet', { timeout: PAGE_LOAD_TIMEOUT });
-    await expect(page.getByTestId('groups-redesign-metrics')).toHaveCount(0);
     await expect(page.getByTestId('groups-redesign-toolbar')).toHaveCount(0);
   });
 
-  test('shows the cards, metrics and type tabs', async ({ page }) => {
+  test('shows the cards and type tabs, with no metrics row', async ({ page }) => {
     await gotoGroups(page, buildMyCommittees());
 
     await expect(page.getByTestId('groups-home-card')).toHaveCount(2, { timeout: PAGE_LOAD_TIMEOUT });
-    await expect(page.getByTestId('groups-redesign-metric').first()).toContainText('Total Groups');
+    await expect(page.getByTestId('groups-redesign-metrics')).toHaveCount(0);
     await expect(page.getByRole('tab', { name: /Working Groups/ })).toBeVisible();
   });
 

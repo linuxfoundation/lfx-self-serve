@@ -16,6 +16,7 @@
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-actions-menu">
     @if (group().public) {
       <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyLink()" data-testid="group-actions-copy-link">Copy group link</lfx-ui-menu-item>
+      <lfx-ui-menu-separator />
     }
     <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="confirmLeave()" data-testid="group-actions-leave">Leave group</lfx-ui-menu-item>
   </lfx-ui-menu>

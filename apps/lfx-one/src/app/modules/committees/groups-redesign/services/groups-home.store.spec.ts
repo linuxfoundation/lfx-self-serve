@@ -4,9 +4,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
-import { GroupsEngagementStats, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
+import { MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { Observable, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,9 +17,6 @@ const group = (uid: string, category: string, extra: Partial<MyCommittee> = {}):
 
 describe('GroupsHomeStore', () => {
   let groups$: Observable<MyCommittee[]>;
-  let stats: GroupsEngagementStats | null;
-  let statsFlag: ReturnType<typeof signal<boolean>>;
-  let getGroupsEngagementStats: ReturnType<typeof vi.fn>;
   let getGroups: ReturnType<typeof vi.fn>;
   let summaries: ReturnType<typeof signal<ReadonlyMap<string, MemberImportRunSummary>>>;
   let settlements: Subject<MemberImportSettlement>;
@@ -30,12 +26,11 @@ describe('GroupsHomeStore', () => {
     TestBed.configureTestingModule({
       providers: [
         GroupsHomeStore,
-        { provide: CommitteeService, useValue: { getMyCommitteesOrError: getGroups, getGroupsEngagementStats } },
+        { provide: CommitteeService, useValue: { getMyCommitteesOrError: getGroups } },
         {
           provide: CommitteeMemberImportService,
           useValue: { viewerSubject: owner, getSummary: (uid: string) => summaries().get(uid), settlements$: settlements },
         },
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => statsFlag } },
       ],
     });
     const store = TestBed.inject(GroupsHomeStore);
@@ -45,9 +40,6 @@ describe('GroupsHomeStore', () => {
 
   beforeEach(() => {
     groups$ = of([]);
-    stats = null;
-    statsFlag = signal(false);
-    getGroupsEngagementStats = vi.fn(() => of(stats));
     getGroups = vi.fn(() => groups$);
     summaries = signal<ReadonlyMap<string, MemberImportRunSummary>>(new Map());
     settlements = new Subject();
@@ -271,54 +263,6 @@ describe('GroupsHomeStore', () => {
     expect(store.filteredGroups().map((g) => g.uid)).toEqual(['a']);
   });
 
-  it('computes the metrics over every group, and shows a dash while active members are unknown', () => {
-    groups$ = of([group('a', 'Board', { public: true, enable_voting: true }), group('b', 'Working Group', { public: true }), group('c', 'Working Group')]);
-    const store = create();
-    store.setTab('governing-board');
-
-    expect(store.metrics().map((m) => [m.label, m.value])).toEqual([
-      ['Total Groups', '3'],
-      ['Public Groups', '2'],
-      ['Voting Enabled Groups', '1'],
-      ['Active Members', '—'],
-    ]);
-    expect(getGroupsEngagementStats).not.toHaveBeenCalled();
-  });
-
-  it('shows the unique active members and their freshness once the engagement flag is on', () => {
-    stats = { active_members: 1204, source: 'live', computed_at: new Date().toISOString() } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-
-    expect(store.metrics()[3]).toEqual(expect.objectContaining({ value: '1,204', subLine: expect.stringMatching(/^Updated /) }));
-  });
-
-  it('marks sample data and a count that covers only some groups', () => {
-    stats = { active_members: 7, source: 'mock', computed_at: new Date().toISOString(), coverage: { covered: 2, total: 3 } } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-
-    expect(store.metrics()[3].subLine).toBe('Sample data · across 2 of 3 groups');
-  });
-
-  it('shows a dash and Unavailable when the stats have no active members', () => {
-    stats = { active_members: null, source: 'live', computed_at: new Date().toISOString() } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-
-    expect(store.metrics()[3]).toEqual(expect.objectContaining({ value: '—', subLine: 'Unavailable' }));
-  });
-
-  it('goes back to a dash when the engagement flag turns off', () => {
-    stats = { active_members: 12, source: 'live', computed_at: new Date().toISOString() } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-    expect(store.metrics()[3].value).toBe('12');
-
-    statsFlag.set(false);
-    expect(store.metrics()[3]).toEqual(expect.objectContaining({ value: '—', subLine: undefined }));
-  });
-
   it('shows 20 groups at a time and starts over on a new tab', () => {
     groups$ = of([...Array.from({ length: 45 }, (_, i) => group(`w${String(i).padStart(2, '0')}`, 'Working Group')), group('b', 'Board')]);
     const store = create();
@@ -360,14 +304,13 @@ describe('GroupsHomeStore', () => {
     localStorage.removeItem(GROUPS_VIEW_MODE_STORAGE_KEY);
   });
 
-  it('drops a group the viewer left from the list, tab counts and metrics', () => {
+  it('drops a group the viewer left from the list and tab counts', () => {
     groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
     const store = create();
 
     store.removeGroup('a');
     expect(store.groups().map((g) => g.uid)).toEqual(['b']);
     expect(store.classCounts()['governing-board']).toBe(0);
-    expect(store.metrics()[0].value).toBe('1');
   });
 
   it('shows a left group again once the viewer rejoins it', () => {

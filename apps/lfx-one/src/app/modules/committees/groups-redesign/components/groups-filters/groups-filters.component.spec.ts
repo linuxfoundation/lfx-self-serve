@@ -72,18 +72,18 @@ describe('GroupsFiltersComponent', () => {
     expect(await optionLabels('groups-home-filters-voting')).toEqual(['All voting', 'Voting Enabled (2)', 'Voting Disabled (5)']);
   });
 
-  it('applies the draft only on Apply, which is disabled until the draft changes', async () => {
+  it('applies each change at once and keeps the popover open, with no Apply button', async () => {
     await render();
-    expect(button('groups-home-filters-apply').disabled).toBe(true);
+    expect(byTestId('groups-home-filters-apply')).toBeNull();
+    expect(byTestId('groups-home-filters-footer')).toBeNull();
 
     await pick('groups-home-filters-scope', 'Synthetic Project');
-    await pick('groups-home-filters-voting', 'Voting Enabled (2)');
-    expect(emitted).toEqual([]);
+    expect(emitted).toEqual([{ scope: 'prj', voting: null }]);
 
-    button('groups-home-filters-apply').click();
-    await settle();
-    expect(emitted).toEqual([{ scope: 'prj', voting: 'enabled' }]);
-    expect(byTestId('groups-home-filters-panel')).toBeNull();
+    await pick('groups-home-filters-voting', 'Voting Enabled (2)');
+    expect(emitted.at(-1)).toEqual({ scope: 'prj', voting: 'enabled' });
+    expect(byTestId('groups-home-filters-panel')).not.toBeNull();
+    expect(byTestId('groups-home-filters-reset')).not.toBeNull();
   });
 
   it('counts the applied filters on the button', async () => {
@@ -92,13 +92,12 @@ describe('GroupsFiltersComponent', () => {
     expect(byTestId('groups-home-filters-count')?.textContent?.trim()).toBe('2');
   });
 
-  it('clears only the draft on Reset Filters', async () => {
-    await render({ scope: 'prj', voting: null });
+  it('clears every filter on Reset Filters and closes the popover', async () => {
+    await render({ scope: 'prj', voting: 'disabled' });
 
     button('groups-home-filters-reset').click();
     await settle();
-    expect(emitted).toEqual([]);
-    expect(byTestId('groups-home-filters-reset')).toBeNull();
-    expect(button('groups-home-filters-apply').disabled).toBe(false);
+    expect(emitted).toEqual([GROUPS_HOME_DEFAULT_FILTERS]);
+    expect(byTestId('groups-home-filters-panel')).toBeNull();
   });
 });

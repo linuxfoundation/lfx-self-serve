@@ -96,17 +96,6 @@ export interface GroupsHomeFilterChip {
   label: string;
 }
 
-/** One figure in the redesigned Groups page metrics row. */
-export interface GroupsHomeMetric {
-  label: string;
-  /** Font Awesome class string. */
-  icon: string;
-  /** Formatted value, or `—` when unknown. */
-  value: string;
-  /** Note under the value, such as how fresh it is, "Sample data", or that it covers only some groups. */
-  subLine?: string;
-}
-
 /** One row of the redesigned Groups page table: the group plus what its cells show. */
 export interface GroupsTableRow extends Record<string, unknown> {
   uid: string;

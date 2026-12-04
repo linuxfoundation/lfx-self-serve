@@ -78,28 +78,6 @@
       </lfx-ui-button>
     </lfx-ui-empty-state>
   } @else {
-    <!-- Metrics: 4 columns, 2 below 680px, stacked below 340px; the 1px gaps draw the rules between cells -->
-    <div class="@container/metrics border-y border-gray-200">
-      <dl class="grid grid-cols-1 gap-px bg-gray-200 @[340px]/metrics:grid-cols-2 @[680px]/metrics:grid-cols-4" data-testid="groups-redesign-metrics">
-        @for (metric of store.metrics(); track metric.label) {
-          <div
-            class="flex flex-col gap-[6px] bg-white py-[18px] pl-0 pr-[16px] @[340px]/metrics:even:pl-[20px] @[680px]/metrics:pl-[16px] @[680px]/metrics:even:pl-[16px] @[680px]/metrics:first:pl-0"
-            data-testid="groups-redesign-metric">
-            <dt class="flex items-center gap-[6px] text-[12px] font-medium leading-[16px] text-gray-500">
-              <i class="text-[12px]" [class]="metric.icon" aria-hidden="true"></i>
-              {{ metric.label }}
-            </dt>
-            <dd class="text-[28px] font-light leading-[1.1] tracking-[-.01em] text-gray-900 min-[641px]:text-[34px]" data-testid="groups-redesign-metric-value">
-              {{ metric.value }}
-            </dd>
-            @if (metric.subLine) {
-              <dd class="text-[12px] leading-[16px] text-gray-500" data-testid="groups-redesign-metric-note">{{ metric.subLine }}</dd>
-            }
-          </div>
-        }
-      </dl>
-    </div>
-
     <!-- Sticky toolbar; the fade moves here from the header once it is stuck -->
     <div #toolbar class="sticky z-[7] -mb-[8px] bg-white pb-[12px]" [style.top.px]="stickyTop() + headerHeight()" data-testid="groups-redesign-toolbar">
       <span
