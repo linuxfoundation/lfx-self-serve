@@ -20,7 +20,7 @@ tags:
     roll-up,
     company-family,
   ]
-last_updated: 2026-11-23
+last_updated: 2026-12-03
 intercom_collection: Company
 ---
 
@@ -51,6 +51,8 @@ Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcom
 | **Foundation**            | Events of one foundation. The default is **All Foundations**; the list offers the foundations that have events under the current **Show**.                                                      |
 | **Count**                 | **All** (default, registered or attended), **Registered** or **Attended**. It is disabled on the Upcoming tab, where registrations are always counted.                                          |
 | **Show**                  | **My org's activity** (default): events where the company has registrants, a submitted speaker or a sponsorship. **All foundation events** also lists events with no activity from the company. |
+
+Each tab lists events with **Event Name** (opens the event's page in a new tab), **Foundation**, **Date**, **Location**, **Event Attendees**, **Event Speakers** (_Accepted / Submitted_), and **Event Sponsor** (Yes or No). Sort by **Event Name**, **Date** or **Location**. On the **Upcoming** tab an **Action** column offers **Register** (the event's registration page) or **View** (the event's page). Narrow the list with **Search events...** and the status filter: **All Statuses**, **Registered**, **Speaker Submitted**, **Speaker Accepted**, or **Event Sponsor**.
 
 The **Event Attendees** column header and cells explain what the number counts when you point at them. Select an attendee count to open the people behind it.
 
