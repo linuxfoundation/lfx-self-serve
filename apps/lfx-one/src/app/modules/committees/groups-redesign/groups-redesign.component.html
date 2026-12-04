@@ -202,7 +202,7 @@
       <div class="grid grid-cols-[repeat(auto-fill,minmax(max(220px,calc((100%_-_32px)/3)),1fr))] gap-[16px]" data-testid="groups-redesign-grid">
         @for (group of store.visibleGroups(); track group.uid) {
           <lfx-group-card [group]="group" [linkState]="linkState()" [projectScope]="projectScope">
-            <lfx-group-actions group-card-menu size="small" [group]="group" />
+            <lfx-group-actions group-card-menu size="small" [group]="group" [linkState]="linkState()" />
           </lfx-group-card>
         }
       </div>
