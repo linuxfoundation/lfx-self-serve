@@ -22,6 +22,7 @@ vi.mock('@lfx-one/shared/interfaces', async (importOriginal) => importOriginal()
 // The utils barrel and meeting.utils pull in Angular, so load the pure modules and stub the VTT parser tested at its source.
 vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/meeting-export-document.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/meeting-export.utils')),
   ...(await import('../../../../../packages/shared/src/utils/past-meeting-summary.utils')),
   parseTranscriptVtt: (vtt: string | null | undefined) => (vtt ? [{ timestamp: '00:00:01', speaker: 'Zoë Ñúñez', text: 'Hello' }] : []),
 }));
