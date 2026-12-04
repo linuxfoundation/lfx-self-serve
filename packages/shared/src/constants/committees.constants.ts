@@ -802,7 +802,10 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
 export const GROUPS_HOME_PAGE_SIZE = 20;
 
 /** No filters applied on the redesigned Groups page. */
-export const GROUPS_HOME_DEFAULT_FILTERS: GroupsHomeFilters = { scope: null, voting: null };
+export const GROUPS_HOME_DEFAULT_FILTERS: GroupsHomeFilters = { scope: null, voting: null, joinMode: null };
+
+/** Join mode filter options on the redesigned project and foundation Groups pages, in order. */
+export const GROUPS_JOIN_MODE_FILTER_ORDER: JoinMode[] = ['open', 'application', 'invite_only', 'closed'];
 
 /** Width of the redesigned Groups page Filters popover above phone width, in px. */
 export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;

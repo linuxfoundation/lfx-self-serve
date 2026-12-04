@@ -8,12 +8,14 @@
  *   - With no groups, the empty state shows and the toolbar doesn't.
  *   - With groups, the cards and type tabs show, with no metrics row.
  *   - A search with no match shows no results, and Reset filters brings the cards back.
+ *   - The project page shows its own empty state, without invitations or applications.
  *
  * Prerequisites:
  *   - Dev server reachable at the Playwright baseURL (default http://localhost:4200)
  *   - apps/lfx-one/.env populated with TEST_USERNAME / TEST_PASSWORD
  */
 
+import { FEATURE_FLAG_OVERRIDE_STORAGE_KEY, GROUPS_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import type { MyCommittee } from '@lfx-one/shared/interfaces';
 import { expect, Page, test } from '@playwright/test';
 
@@ -56,6 +58,27 @@ test.describe('Groups redesign', () => {
     await expect(page.getByTestId('groups-home-card')).toHaveCount(2, { timeout: PAGE_LOAD_TIMEOUT });
     await expect(page.getByTestId('groups-redesign-metrics')).toHaveCount(0);
     await expect(page.getByRole('tab', { name: /Working Groups/ })).toBeVisible();
+  });
+
+  test('shows the project empty state on the project page', async ({ page, baseURL }) => {
+    test.skip(!AUTH_CREDS_PRESENT, 'TEST_USERNAME / TEST_PASSWORD not configured — see global-setup.ts');
+    await stubGroupsRedesignFlag(page, true);
+    // The server picks the project page before the browser runs, from the override cookie outside production.
+    await page.context().addCookies([
+      {
+        name: FEATURE_FLAG_OVERRIDE_STORAGE_KEY,
+        value: encodeURIComponent(JSON.stringify({ [GROUPS_REDESIGN_FLAG]: true })),
+        url: baseURL ?? 'http://localhost:4200',
+      },
+    ]);
+    await page.route(/\/api\/committees(\/my-committees)?(\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.goto('/project/groups', { waitUntil: 'domcontentloaded' });
+    await expect(page).not.toHaveURL(/auth0\.com/);
+
+    await expect(page.getByTestId('groups-redesign-empty')).toContainText(/This (project|foundation) has no groups set up yet\./, {
+      timeout: PAGE_LOAD_TIMEOUT,
+    });
+    await expect(page.locator('lfx-group-invitations')).toHaveCount(0);
   });
 
   test('shows no results for a search, and Reset filters clears it', async ({ page }) => {

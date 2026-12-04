@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, model, Signal, signal, viewChild } from '@angular/core';
-import { GROUPS_HOME_DEFAULT_FILTERS, GROUPS_HOME_FILTERS_PANEL_WIDTH, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
+import { GROUPS_HOME_DEFAULT_FILTERS, GROUPS_HOME_FILTERS_PANEL_WIDTH, GROUPS_JOIN_MODE_FILTER_ORDER, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
 import { FilterOption, GroupsHomeFilters, GroupsHomeVotingCounts, UiFocusable } from '@lfx-one/shared/interfaces';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -29,6 +29,8 @@ export class GroupsFiltersComponent implements UiFocusable {
   /** Foundations, then projects. */
   public readonly scopeOptions = input.required<FilterOption<string>[]>();
   public readonly votingCounts = input.required<GroupsHomeVotingCounts>();
+  /** Join mode options on a project or foundation page, which shows them instead of the foundation or project. */
+  public readonly joinModeOptions = input<FilterOption<string>[] | null>(null);
   /** Applied filters; emits on every change in the popover. */
   public readonly filters = model.required<GroupsHomeFilters>();
 
@@ -51,6 +53,10 @@ export class GroupsFiltersComponent implements UiFocusable {
 
   protected setVoting(value: string | null): void {
     this.filters.update((filters) => ({ ...filters, voting: value === 'enabled' || value === 'disabled' ? value : null }));
+  }
+
+  protected setJoinMode(value: string | null): void {
+    this.filters.update((filters) => ({ ...filters, joinMode: GROUPS_JOIN_MODE_FILTER_ORDER.find((mode) => mode === value) ?? null }));
   }
 
   protected reset(close: () => void): void {

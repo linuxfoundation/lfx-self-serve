@@ -3,10 +3,13 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute } from '@angular/router';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
-import { MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
+import { CommitteeMemberRole } from '@lfx-one/shared/enums';
+import { Committee, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { Observable, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,12 +24,21 @@ describe('GroupsHomeStore', () => {
   let summaries: ReturnType<typeof signal<ReadonlyMap<string, MemberImportRunSummary>>>;
   let settlements: Subject<MemberImportSettlement>;
   let owner: ReturnType<typeof signal<string | null>>;
+  let contextUid: ReturnType<typeof signal<string>>;
+  let isFoundation: ReturnType<typeof signal<boolean>>;
+  let getProjectGroups: ReturnType<typeof vi.fn>;
+  let getMine: ReturnType<typeof vi.fn>;
 
-  const create = (): GroupsHomeStore => {
+  const create = (lens?: 'project' | 'foundation'): GroupsHomeStore => {
     TestBed.configureTestingModule({
       providers: [
         GroupsHomeStore,
-        { provide: CommitteeService, useValue: { getMyCommitteesOrError: getGroups } },
+        {
+          provide: CommitteeService,
+          useValue: { getMyCommitteesOrError: getGroups, getCommitteesByProjectOrThrow: getProjectGroups, getMyCommittees: getMine },
+        },
+        { provide: ActivatedRoute, useValue: { snapshot: { pathFromRoot: [{ data: {} }, { data: lens ? { lens } : {} }] } } },
+        { provide: ProjectContextService, useValue: { activeContextUid: contextUid, isFoundationContext: isFoundation } },
         {
           provide: CommitteeMemberImportService,
           useValue: { viewerSubject: owner, getSummary: (uid: string) => summaries().get(uid), settlements$: settlements },
@@ -44,6 +56,10 @@ describe('GroupsHomeStore', () => {
     summaries = signal<ReadonlyMap<string, MemberImportRunSummary>>(new Map());
     settlements = new Subject();
     owner = signal<string | null>('synthetic-manager');
+    contextUid = signal('prj');
+    isFoundation = signal(false);
+    getProjectGroups = vi.fn(() => of([]));
+    getMine = vi.fn(() => of([]));
   });
 
   afterEach(() => {
@@ -326,7 +342,7 @@ describe('GroupsHomeStore', () => {
     groups$ = of([group('a', 'Board', { project_uid: 'fdn', is_foundation: true }), group('b', 'Working Group', { project_uid: 'prj' })]);
     const store = create();
     store.setTab('governing-board');
-    store.setFilters({ scope: 'fdn', voting: null });
+    store.setFilters({ scope: 'fdn', voting: null, joinMode: null });
 
     store.removeGroup('a');
     expect(store.tab()).toBe('all');
@@ -365,9 +381,9 @@ describe('GroupsHomeStore', () => {
       groups$ = of(scoped());
       const store = create();
 
-      store.setFilters({ scope: 'fdn', voting: null });
+      store.setFilters({ scope: 'fdn', voting: null, joinMode: null });
       expect(uids(store)).toEqual(['p', 'f']);
-      store.setFilters({ scope: 'prj', voting: null });
+      store.setFilters({ scope: 'prj', voting: null, joinMode: null });
       expect(uids(store)).toEqual(['p']);
     });
 
@@ -387,7 +403,7 @@ describe('GroupsHomeStore', () => {
       store.setTab('working-group');
 
       expect(store.votingCounts()).toEqual({ enabled: 2, disabled: 1 });
-      store.setFilters({ scope: null, voting: 'enabled' });
+      store.setFilters({ scope: null, voting: 'enabled', joinMode: null });
       expect(uids(store)).toEqual(['o']);
     });
 
@@ -396,7 +412,7 @@ describe('GroupsHomeStore', () => {
       const store = create();
 
       expect(store.votingCounts()).toEqual({ enabled: 0, disabled: 1 });
-      store.setFilters({ scope: null, voting: 'disabled' });
+      store.setFilters({ scope: null, voting: 'disabled', joinMode: null });
       expect(uids(store)).toEqual(['n']);
     });
 
@@ -404,12 +420,12 @@ describe('GroupsHomeStore', () => {
       groups$ = of(scoped());
       const store = create();
 
-      store.setFilters({ scope: 'fdn', voting: 'disabled' });
+      store.setFilters({ scope: 'fdn', voting: 'disabled', joinMode: null });
       expect(store.filterChips()).toEqual([
         { key: 'scope', prefix: 'Foundation:', label: 'Synthetic Foundation' },
         { key: 'voting', prefix: 'Voting:', label: 'Disabled' },
       ]);
-      store.setFilters({ scope: 'prj', voting: null });
+      store.setFilters({ scope: 'prj', voting: null, joinMode: null });
       expect(store.filterChips()).toEqual([{ key: 'scope', prefix: 'Project:', label: 'Synthetic Project' }]);
 
       store.clearFilter('scope');
@@ -421,12 +437,96 @@ describe('GroupsHomeStore', () => {
       const store = create();
       store.setSearch('nothing matches');
       store.setTab('governing-board');
-      store.setFilters({ scope: 'prj', voting: 'enabled' });
+      store.setFilters({ scope: 'prj', voting: 'enabled', joinMode: null });
       expect(uids(store)).toEqual([]);
 
       store.resetFilters();
       expect(store.tab()).toBe('all');
       expect(uids(store)).toHaveLength(3);
+    });
+  });
+
+  describe('on a project or foundation page', () => {
+    const projectGroup = (uid: string, extra: Partial<Committee> = {}): Committee =>
+      ({ uid, name: `Group ${uid}`, category: 'Working Group', public: true, enable_voting: false, total_members: 3, ...extra }) as Committee;
+
+    it("lists every group of the project, with the viewer's role on their own", () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('b'), projectGroup('a')]));
+      getMine.mockReturnValue(of([group('a', 'Working Group', { my_role: CommitteeMemberRole.CHAIR, my_member_uid: 'm-1' })]));
+      const store = create('project');
+
+      expect(store.scope).toBe('project');
+      expect(getProjectGroups).toHaveBeenCalledWith('prj');
+      expect(getMine).toHaveBeenCalledWith('prj');
+      expect(getGroups).not.toHaveBeenCalled();
+      expect(store.groups().map((g) => [g.uid, g.my_role, g.my_member_uid])).toEqual([
+        ['a', CommitteeMemberRole.CHAIR, 'm-1'],
+        ['b', undefined, undefined],
+      ]);
+    });
+
+    it("reads a foundation's memberships by foundation", () => {
+      isFoundation.set(true);
+      create('foundation');
+
+      expect(getMine).toHaveBeenCalledWith(undefined, 'prj');
+    });
+
+    it('counts join modes in order, only those in use, before the tab, and filters and chips them', () => {
+      getProjectGroups.mockReturnValue(
+        of([
+          projectGroup('a', { join_mode: 'closed' }),
+          projectGroup('b', { join_mode: 'open', category: 'Board' }),
+          projectGroup('c'),
+          projectGroup('d', { join_mode: 'open' }),
+        ])
+      );
+      const store = create('project');
+      store.setTab('working-group');
+
+      expect(store.joinModeOptions()).toEqual([
+        { value: 'open', label: 'Open (2)' },
+        { value: 'invite_only', label: 'Invite Only (1)' },
+        { value: 'closed', label: 'Closed (1)' },
+      ]);
+      store.setFilters({ scope: null, voting: null, joinMode: 'invite_only' });
+      expect(store.filteredGroups().map((g) => g.uid)).toEqual(['c']);
+      expect(store.filterChips()).toEqual([{ key: 'joinMode', prefix: 'Join mode:', label: 'Invite Only' }]);
+    });
+
+    it('keeps a group the viewer left, without their role', () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('a')]));
+      getMine.mockReturnValue(of([group('a', 'Working Group')]));
+      const store = create('project');
+
+      store.removeGroup('a');
+      expect(store.groups().map((g) => [g.uid, g.my_role])).toEqual([['a', undefined]]);
+    });
+
+    it('loads again and starts over when the active context changes', () => {
+      const store = create('project');
+      store.setSearch('docs');
+
+      contextUid.set('other');
+      TestBed.tick();
+
+      expect(getProjectGroups).toHaveBeenLastCalledWith('other');
+      expect(store.search()).toBe('');
+    });
+
+    it('loads a new context as a normal load even after a refresh, so a failure shows', () => {
+      const store = create('project');
+      store.refresh();
+      TestBed.tick();
+      const next = new Subject<Committee[]>();
+      getProjectGroups.mockReturnValue(next);
+
+      contextUid.set('other');
+      TestBed.tick();
+      expect(store.loading()).toBe(true);
+
+      next.error(new Error('offline'));
+      expect(store.failed()).toBe(true);
     });
   });
 });

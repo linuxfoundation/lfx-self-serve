@@ -1,24 +1,33 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<lfx-ui-button
-  variant="tertiary"
-  icon="fa-light fa-ellipsis"
-  iconOnly
-  [size]="size()"
-  [ariaLabel]="'More actions for ' + group().name"
-  [menu]="actionsMenu"
-  menuAlign="end"
-  [loading]="leaving()"
-  data-testid="group-actions-trigger" />
+<!-- On a project page a private group the viewer is not a member of has no actions. -->
+@if (group().public || group().my_role) {
+  <lfx-ui-button
+    variant="tertiary"
+    icon="fa-light fa-ellipsis"
+    iconOnly
+    [size]="size()"
+    [ariaLabel]="'More actions for ' + group().name"
+    [menu]="actionsMenu"
+    menuAlign="end"
+    [loading]="leaving()"
+    data-testid="group-actions-trigger" />
+}
 
 <ng-template #actionsMenu>
   <lfx-ui-menu ariaLabel="Group actions" data-testid="group-actions-menu">
     @if (group().public) {
       <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyLink()" data-testid="group-actions-copy-link">Copy group link</lfx-ui-menu-item>
-      <lfx-ui-menu-separator />
     }
-    <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="confirmLeave()" data-testid="group-actions-leave">Leave group</lfx-ui-menu-item>
+    @if (group().my_role) {
+      @if (group().public) {
+        <lfx-ui-menu-separator />
+      }
+      <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="confirmLeave()" data-testid="group-actions-leave"
+        >Leave group</lfx-ui-menu-item
+      >
+    }
   </lfx-ui-menu>
 </ng-template>
 

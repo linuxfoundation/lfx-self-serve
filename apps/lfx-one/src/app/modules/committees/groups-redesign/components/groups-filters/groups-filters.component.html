@@ -24,19 +24,21 @@
   <!-- Exact px design values: 344px panel (full width on phones), 6px body padding; rem undershoots at the 14px root. -->
   <div class="flex flex-col" data-testid="groups-home-filters-panel">
     <div class="flex flex-col gap-[2px] p-[6px]">
-      <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
-        <lfx-ui-select
-          label="Foundation/Project"
-          size="small"
-          [value]="filters().scope ?? ''"
-          (valueChange)="setScope($event)"
-          data-testid="groups-home-filters-scope">
-          <lfx-ui-option value="" label="All foundations and projects" />
-          @for (option of scopeOptions(); track option.value) {
-            <lfx-ui-option [value]="option.value" [label]="option.label" />
-          }
-        </lfx-ui-select>
-      </div>
+      @if (!joinModeOptions()) {
+        <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+          <lfx-ui-select
+            label="Foundation/Project"
+            size="small"
+            [value]="filters().scope ?? ''"
+            (valueChange)="setScope($event)"
+            data-testid="groups-home-filters-scope">
+            <lfx-ui-option value="" label="All foundations and projects" />
+            @for (option of scopeOptions(); track option.value) {
+              <lfx-ui-option [value]="option.value" [label]="option.label" />
+            }
+          </lfx-ui-select>
+        </div>
+      }
       <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
         <lfx-ui-select
           label="Voting capability"
@@ -49,6 +51,21 @@
           <lfx-ui-option value="disabled" [label]="'Voting Disabled (' + votingCounts().disabled + ')'" />
         </lfx-ui-select>
       </div>
+      @if (joinModeOptions(); as joinModeOptions) {
+        <div class="pb-[8px] pl-[10px] pr-[4px] pt-[6px]">
+          <lfx-ui-select
+            label="Join mode"
+            size="small"
+            [value]="filters().joinMode ?? ''"
+            (valueChange)="setJoinMode($event)"
+            data-testid="groups-home-filters-join-mode">
+            <lfx-ui-option value="" label="All Join Modes" />
+            @for (option of joinModeOptions; track option.value) {
+              <lfx-ui-option [value]="option.value" [label]="option.label" />
+            }
+          </lfx-ui-select>
+        </div>
+      }
     </div>
     @if (appliedCount()) {
       <div class="flex items-center gap-[8px] border-t border-gray-200 bg-gray-50 px-[12px] py-[10px]" data-testid="groups-home-filters-footer">

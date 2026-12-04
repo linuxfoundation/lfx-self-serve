@@ -4,7 +4,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
-import { GroupChannel, MyCommittee } from '@lfx-one/shared/interfaces';
+import { GroupChannel, GroupsPageGroup } from '@lfx-one/shared/interfaces';
 import { getGroupChannels, isModifiedClick } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 
@@ -19,7 +19,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 export class GroupChannelsComponent {
   private readonly router = inject(Router);
 
-  public readonly group = input.required<MyCommittee>();
+  public readonly group = input.required<GroupsPageGroup>();
 
   protected readonly channels: Signal<GroupChannel[]> = computed(() => getGroupChannels(this.group()));
 

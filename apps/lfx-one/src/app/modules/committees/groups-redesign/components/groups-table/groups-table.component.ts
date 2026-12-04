@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
-import { GroupsTableRow, MemberImportTableStatus, MyCommittee, UiTableColumn } from '@lfx-one/shared/interfaces';
+import { GroupsPageGroup, GroupsTableRow, MemberImportTableStatus, UiTableColumn } from '@lfx-one/shared/interfaces';
 import { getGroupCommands } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
@@ -44,7 +44,7 @@ export class GroupsTableComponent {
   private readonly importService = inject(CommitteeMemberImportService);
   private readonly importDialogService = inject(CommitteeMemberImportDialogService);
 
-  public readonly groups = input.required<MyCommittee[]>();
+  public readonly groups = input.required<GroupsPageGroup[]>();
 
   protected readonly columns: UiTableColumn[] = [
     { key: 'name', header: 'Group' },
@@ -116,7 +116,9 @@ export class GroupsTableComponent {
       this.groups().map((group) => {
         const behavioralClass = group.behavioralClass ?? 'other';
         const display = group.classDisplay ?? BEHAVIORAL_CLASS_CONFIG[behavioralClass];
-        const role = group.my_role && group.my_role !== CommitteeMemberRole.NONE ? group.my_role : 'Member';
+        // No role for a group the viewer is not a member of, on a project page.
+        let role = '';
+        if (group.my_role) role = group.my_role === CommitteeMemberRole.NONE ? 'Member' : group.my_role;
         return {
           uid: group.uid,
           group,
