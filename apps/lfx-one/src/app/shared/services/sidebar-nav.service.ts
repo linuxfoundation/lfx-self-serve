@@ -330,11 +330,13 @@ export class SidebarNavService {
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },
+      // ROI Metrics keeps its B2B place — after Company Engagement, above the org-admin divider — but
+      // greyed: a CDP company has no modelled portfolio to show.
+      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
       { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
       sectionItem('profile'),
     ];
-    // ROI Metrics closes the menu, greyed: a CDP company has no modelled portfolio to show.
-    return [...items, off(CDP_COMPANY_OFF_NAV_ITEMS.roi)];
+    return items;
   });
 
   private readonly visibleOrgLensItems = computed((): SidebarMenuItem[] => {

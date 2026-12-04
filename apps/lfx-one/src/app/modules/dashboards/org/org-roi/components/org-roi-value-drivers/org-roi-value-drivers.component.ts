@@ -53,9 +53,18 @@ export class OrgRoiValueDriversComponent {
   /** Half-range of the axis: the longest bar in either direction, so the plot is always filled (#6682). */
   protected readonly axisBound: Signal<number> = computed(() => valueDriverAxisBound(this.valueDrivers()?.rows ?? []));
 
+  /** Axis tick precision: whole percent once the bound is large enough for the half-steps to stay distinct. */
+  protected readonly tickDigits: Signal<number> = computed(() => valueDriverTickDigits(this.axisBound()));
+
+  /**
+   * Bar labels keep a decimal whatever the axis does — a bar is read as a figure, not placed against a tick —
+   * but follow the axis up when a tiny bound needs more places, so the two never contradict each other.
+   */
+  protected readonly barDigits: Signal<number> = computed(() => Math.max(1, this.tickDigits()));
+
   protected readonly bars: Signal<OrgLensRoiValueDriverPositionedBar[]> = computed(() => {
     const bound = this.axisBound();
-    return buildValueDriverBars(this.valueDrivers()?.rows ?? []).map((bar) => {
+    return buildValueDriverBars(this.valueDrivers()?.rows ?? [], this.barDigits()).map((bar) => {
       const widthPct = (Math.min(Math.abs(bar.pctDeviation), bound) / bound) * 50;
       const labelInside = widthPct > ORG_LENS_ROI_VALUE_DRIVERS_LABEL_INSIDE_PCT;
       const positive = bar.pctDeviation >= 0;
@@ -69,7 +78,7 @@ export class OrgRoiValueDriversComponent {
 
   protected readonly ticks: Signal<{ position: number; label: string }[]> = computed(() => {
     const bound = this.axisBound();
-    const digits = valueDriverTickDigits(bound);
+    const digits = this.tickDigits();
     return [-bound, -bound / 2, 0, bound / 2, bound].map((value, index) => ({
       position: index * 25,
       label: value === 0 ? this.copy.axisCenter : formatSignedPercent(value, digits),

@@ -18,9 +18,10 @@ import {
   MENTORSHIP_ENABLED_FLAG,
   ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
-import { Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyNavContext, Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
@@ -46,6 +47,8 @@ describe('SidebarNavService', () => {
   const lfStaff = signal(false);
   const impersonating = signal(false);
   const orgSegment = signal<string | null>(null);
+  // Null off CDP routes, which is every test but the CDP navigation one.
+  const cdpContext = signal<CdpCompanyNavContext | null>(null);
   const akritesEnabled = signal(false);
   const formationEnabled = signal(false);
   const activeProjectStage = signal<string | null>(null);
@@ -105,6 +108,7 @@ describe('SidebarNavService', () => {
     lfStaff.set(false);
     impersonating.set(false);
     orgSegment.set(null);
+    cdpContext.set(null);
     akritesEnabled.set(false);
     formationEnabled.set(false);
     activeProjectStage.set(null);
@@ -151,6 +155,7 @@ describe('SidebarNavService', () => {
           },
         },
         { provide: LensService, useValue: { activeLens, menuLens: computed(() => menuLensPreview() ?? activeLens()) } },
+        { provide: CdpCompanyContextService, useValue: { context: cdpContext } },
         {
           provide: PersonaService,
           useValue: {
@@ -938,6 +943,25 @@ describe('SidebarNavService', () => {
       impersonating.set(true);
 
       expect(findByLink(TestBed.inject(SidebarNavService).sidebarItems(), ROI_LINK)).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
+    });
+
+    it('keeps that place on a CDP company page, greyed rather than linked', () => {
+      cdpContext.set({
+        cdpId: 'cdp-0001',
+        settled: true,
+        page: {
+          state: 'ok',
+          company: { cdpId: 'cdp-0001', name: 'Acme Motors' },
+          sections: [{ key: 'overview', state: 'on' }],
+        },
+      } as CdpCompanyNavContext);
+
+      const items = TestBed.inject(SidebarNavService).sidebarItems();
+      const itemLabels = labels(items);
+
+      expect(itemLabels.indexOf('ROI Metrics')).toBe(itemLabels.indexOf('Company Engagement') + 1);
+      expect(itemLabels.indexOf('ROI Metrics')).toBe(itemLabels.indexOf('EasyCLA') - 1);
+      expect(items.find((item) => item.label === 'ROI Metrics')).toEqual(expect.objectContaining({ disabled: true, testId: 'sidebar-cdp-off-roi' }));
     });
   });
 

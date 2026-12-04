@@ -97,6 +97,34 @@ The same overlap needs a positive signal, because the client never stores author
 
 The page and its counts and charts stay. **No card panel opens in the all employee view**: the Technical Influence cards (maintainers, contributors, commits, pull requests, average merge time) and every Ecosystem Influence card keep their numbers and charts but open nothing, and a card added later is blocked by default. `blockEmployeeView` guards `/lens/projects/:projectSlug/cards/:cardKey` and `.../cards/:cardKey/roster`, and the paths are also off the allow-list (`ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS`), so the roster and drawer reads answer 403. `blockEmployeeView` also guards `.../leaderboard/ecosystem/organizations/:organizationId`; the technical leaderboard row panel (company scores, no people) still opens. The Projects page's contributors count links to the project detail page without the card parameter, and a `?card=` deep link opens nothing. Every project detail response goes through `redactForEmployeeView`, whose shared strip also replaces an address embedded in a commit message, so no email address leaves the API. The client greys out every card and the ecosystem leaderboard rows (`canOpenCard`, `canOpenLeaderboardDetail`). A future update will rewrite these panels under different access models.
 
+## ROI Metrics (#6682)
+
+**Shown, unredacted.** The page opened to every caller the Company Lens admits when its LF-staff gate was
+removed, and the employee view was deliberately included rather than carved out. The product owner's
+requirement was "the ROI Metrics lens available to the employees for that specific company; company A
+employees only see company A ROI stuff; nothing LF Staff only", and the alternative — leaving ROI off
+`ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS` — would have shown an employee a nav item whose every endpoint
+answered 403.
+
+Why it needs no redaction: all eight ROI payloads are modelled, company-level money figures — investment,
+return, ROI, BCR, per-project rows, value-driver percentages — derived from public contribution activity
+priced at rates identical for every company. There are no person-level rows, no names and no email
+addresses, so `redactForEmployeeView` has nothing to remove; the sweep records the controller as
+`counts-only` and the register as `counts`.
+
+Why one company's employees cannot read another's: the per-company scoping is the lens gate's, not the
+allow-list's. The allow-list only says which paths exist in the employee view; `assertOrgLensRead` still
+answers for the `:orgUid` in the address, and the employee-view qualification matches the caller's own
+verified domain against one company. An employee of company A asking for company B's `:orgUid` is refused
+there, exactly as any other caller without a grant on B would be.
+
+To revise this later, remove the `roi` slot from `ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS`
+(`org-lens-view-mode.constants.ts`), add `roi` to `ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES` with
+`orgLensFullViewOnlyGuard()` on the route, and move the eight register rows from `counts` to `blocked`.
+`middleware/employee-view-allowed-paths.roi.spec.ts` and the register cross-check in
+`helpers/org-lens-employee-view-personal-data.spec.ts` pin the current answer, so a half-done change fails
+in CI rather than drifting.
+
 ## Hidden pages
 
 | Page (segment)                                                | Story | Client                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Server (`blockEmployeeView` unless noted)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |

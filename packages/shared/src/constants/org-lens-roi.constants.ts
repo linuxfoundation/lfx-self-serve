@@ -149,9 +149,10 @@ export const ORG_LENS_ROI_DONUT_REMAINDER_COLOR = lfxColors.gray[400];
 
 /**
  * The in-app synopsis of the contribution ROI model, shown in the disclosure under the KPI cards.
- * It is the page's only explanation of what the model does while the staff ROI documentation is
- * unpublished, so keep every claim here true to the model methodology (lf-dbt, docs/lfx_roi) rather
- * than simplifying it into something stronger than the model supports.
+ * It is what a reader gets without leaving the page — the Help Center's ROI section (linked beside it
+ * through `ORG_LENS_ROI_DOCS_URL`) carries the full account — so keep every claim here true to the
+ * model methodology (lf-dbt, docs/lfx_roi) rather than simplifying it into something stronger than
+ * the model supports.
  *
  * `investment` carries the page's standing privacy commitment — rates identical for every
  * company, no pay data — which is asserted by e2e. Do not weaken it.
@@ -187,7 +188,7 @@ export const ORG_LENS_ROI_KPI_EXPLANATION = {
   totalReturn:
     'The modelled economic value your company received back from the projects it contributed to, estimated from the wider project ecosystem rather than measured from your own systems.',
   profit:
-    'Total return less investment — what the modelled return is worth after the modelled cost of earning it. Negative for a project that returned less than it cost, which is a real and reasonably common outcome rather than a data problem.',
+    'Total return less investment — what the modelled return is worth after the modelled cost of earning it. Both sides are model estimates, so read it as a modelled difference rather than an accounting result.',
   roi: 'Net return divided by investment, shown as a percentage. 100% means you got back your investment again on top of it. Blank when there is no investment to divide by.',
   bcr: 'Total return divided by investment. A benefit-cost ratio of 5× means every dollar of modelled investment is associated with five dollars of modelled return. Always exactly one more than ROI.',
 } as const;
