@@ -9,12 +9,13 @@ import { AuthenticationError, ResourceNotFoundError } from '../errors';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { signWalletPassToken } from '../utils/wallet-pass-token.util';
 
-const { getRealEmail, logger } = vi.hoisted(() => ({
+const { getRealEmail, isImpersonating, logger } = vi.hoisted(() => ({
   getRealEmail: vi.fn<(req: unknown) => string | null>(),
+  isImpersonating: vi.fn<(req: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
-vi.mock('../utils/auth-helper', () => ({ getRealEmail }));
+vi.mock('../utils/auth-helper', () => ({ getRealEmail, isImpersonating }));
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
@@ -59,6 +60,7 @@ describe('WalletPassController', () => {
     process.env['PCC_AUTH0_SECRET'] = 'test-session-secret';
     getRealEmail.mockReset();
     getRealEmail.mockReturnValue(JANE);
+    isImpersonating.mockReturnValue(false);
     vi.clearAllMocks();
   });
 
@@ -105,6 +107,14 @@ describe('WalletPassController', () => {
 
     it.each([[[]], [['other-event']], ['not-an-array'], [null]])('404s when the event is not in the enabled list (%j)', async (slugs) => {
       const { controller, lookup } = build({ slugs });
+      const { next } = await run(controller.getMyPass.bind(controller), {});
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
+    });
+
+    it('404s while staff are impersonating, and never reaches the flags or the lookup', async () => {
+      isImpersonating.mockReturnValue(true);
+      const { controller, lookup } = build();
       const { next } = await run(controller.getMyPass.bind(controller), {});
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
       expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();

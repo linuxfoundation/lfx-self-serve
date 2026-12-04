@@ -36,13 +36,21 @@ describe('wallet pass token', () => {
   it('rejects tampered, malformed and non-string tokens', () => {
     const token = signWalletPassToken('jane@acme.example', 'evt-one', now);
     const [body, sig] = token.split('.');
-    const forged = Buffer.from(JSON.stringify({ sub: 'bob@acme.example', slug: 'evt-one', exp: now + 1e9 })).toString('base64url');
-    expect(verifyWalletPassToken(`${forged}.${sig}`, 'bob@acme.example', 'evt-one', now)).toBe(false);
+    const forged = Buffer.from(JSON.stringify({ slug: 'evt-one', exp: now + 1e9 })).toString('base64url');
+    expect(verifyWalletPassToken(`${forged}.${sig}`, 'jane@acme.example', 'evt-one', now)).toBe(false);
     expect(verifyWalletPassToken(`${body}.x${sig}`, 'jane@acme.example', 'evt-one', now)).toBe(false);
     expect(verifyWalletPassToken(`${token}.extra`, 'jane@acme.example', 'evt-one', now)).toBe(false);
     expect(verifyWalletPassToken(undefined, 'jane@acme.example', 'evt-one', now)).toBe(false);
     expect(verifyWalletPassToken('', 'jane@acme.example', 'evt-one', now)).toBe(false);
     expect(verifyWalletPassToken('a'.repeat(5000), 'jane@acme.example', 'evt-one', now)).toBe(false);
+  });
+
+  it('carries no email in the token', () => {
+    const token = signWalletPassToken('jane@acme.example', 'evt-one', now);
+    const decoded = Buffer.from(token.split('.')[0], 'base64url').toString('utf8');
+    expect(decoded).not.toContain('jane');
+    expect(decoded).not.toContain('@');
+    expect(token).not.toContain('jane');
   });
 
   it('rejects tokens signed under another secret', () => {

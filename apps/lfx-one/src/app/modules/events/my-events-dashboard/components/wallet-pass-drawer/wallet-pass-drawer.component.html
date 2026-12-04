@@ -14,7 +14,7 @@
       </div>
       <div class="flex flex-col gap-0.5 min-w-0">
         <h2 class="text-base font-semibold text-gray-900 truncate" data-testid="wallet-pass-drawer-title">Your pass</h2>
-        <p class="text-sm text-gray-500 truncate" data-testid="wallet-pass-drawer-subtitle">{{ eventName() }}</p>
+        <p class="text-sm text-gray-500 break-words" data-testid="wallet-pass-drawer-subtitle">{{ eventName() }}</p>
       </div>
     </div>
   </ng-template>
@@ -49,14 +49,15 @@
             </dl>
 
             <div class="flex flex-col gap-2">
-              @if (current.passUrls.apple; as appleUrl) {
-                <a
-                  [href]="appleUrl"
+              @if (current.passUrls.apple) {
+                <button
+                  type="button"
+                  (click)="addToAppleWallet()"
                   class="flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   data-testid="wallet-pass-apple">
                   <i class="fa-brands fa-apple" aria-hidden="true"></i>
                   Add to Apple Wallet
-                </a>
+                </button>
               }
               @if (current.passUrls.google; as googleUrl) {
                 <a

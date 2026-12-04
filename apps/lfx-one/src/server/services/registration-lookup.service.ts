@@ -19,7 +19,7 @@ export class UnconfiguredRegistrationLookup implements RegistrationLookup {
   }
 }
 
-/** Dev-only fixed registration for local screenshots; refuses to exist in production. */
+/** Fixed registration for local development. Only `getRegistrationLookup` selects it, and never in production. */
 export class DevRegistrationLookup implements RegistrationLookup {
   public async findAcceptedRegistration(slug: string): Promise<WalletPassRegistration | null> {
     return {

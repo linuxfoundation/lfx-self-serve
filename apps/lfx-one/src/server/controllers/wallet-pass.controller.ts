@@ -10,7 +10,7 @@ import { LaunchDarklyServerService } from '../services/launchdarkly-server.servi
 import { logger } from '../services/logger.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
 import { WalletPassService } from '../services/wallet-pass.service';
-import { getRealEmail } from '../utils/auth-helper';
+import { getRealEmail, isImpersonating } from '../utils/auth-helper';
 import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass-token.util';
 
 interface WalletPassFlags {
@@ -94,6 +94,11 @@ export class WalletPassController {
     const email = getRealEmail(req);
     if (!email) {
       throw new AuthenticationError('User authentication required', { operation });
+    }
+
+    // While staff impersonate someone, an impersonated view must never show anyone's pass, and the flag is evaluated for the target.
+    if (isImpersonating(req)) {
+      throw new ResourceNotFoundError('Pass', undefined, { operation, service: 'wallet_pass', path: req.path });
     }
 
     const slug = (req.params['slug'] ?? '').toLowerCase();
