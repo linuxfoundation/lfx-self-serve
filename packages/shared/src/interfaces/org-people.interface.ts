@@ -6,7 +6,7 @@ import type { OrgAccessBadgeState } from './org-lens-access.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
 import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgKeyContactRole, OrgKeyContactRolePillVm } from './org-people-key-contacts.interface';
-import type { OrgLensRollUpCoverage } from './org-selector.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
 
 /** Tab identifier for the Org People page tab strip. */
 export type PeopleTabId = 'all' | 'board' | 'committee' | 'contacts' | 'contributors' | 'events' | 'training' | 'access';
@@ -185,6 +185,8 @@ export interface OrgAllEmployeeRow {
    * listed only under the filter's `all`.
    */
   companyEmailStatus?: OrgAllEmployeeCompanyEmailStatus;
+  /** Roll-up only: the company this row belongs to. A person at two companies of the family has one row per company. */
+  organization?: OrgLensRowOrganization;
 }
 
 /** A row's company-email status (see {@link OrgAllEmployeeRow.companyEmailStatus}). */
@@ -263,6 +265,20 @@ export interface OrgAllEmployeesResponse {
    * Absent when there are none.
    */
   unclassifiedUsernames?: string[];
+  /** Roll-up off-roster read only: {@link unclassifiedUsernames} per company, keyed by account id, so they are matched within their own company. */
+  unclassifiedUsernamesByAccount?: Record<string, string[]>;
+  /** Roll-up only: every company of the family the caller can read, for the Company filter. */
+  organizations?: OrgLensRowOrganization[];
+  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+/** The companies one roll-up All Employees read serves (`members`) and offers in its Company filter (`organizations`). */
+export interface OrgPeopleFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
 }
 
 // Detail (chevron expand) ----------------------------------------------------
