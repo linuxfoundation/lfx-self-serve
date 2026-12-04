@@ -77,6 +77,7 @@ export class MeetingsHomeJoinService {
     const id = computed(() => {
       const current = row();
       // Join stays open after the scheduled end; the host key does not.
+      // shortcut: any signed-in viewer fetches the detail. revisit: when the feed marks the viewer a meeting host.
       return current && this.userService.authenticated() && joinable() && !hasMeetingHomeRowEnded(current, now()) ? current.meeting.id : null;
     });
     return toSignal(

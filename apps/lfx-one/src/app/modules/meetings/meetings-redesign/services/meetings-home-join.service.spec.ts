@@ -26,9 +26,11 @@ describe('MeetingsHomeJoinService', () => {
   let getMeetingDetail: ReturnType<typeof vi.fn>;
   const now = signal(new Date());
   const identity = signal<{ name: string; email: string } | null>(null);
+  const authenticated = signal(true);
 
   beforeEach(() => {
     identity.set({ name: 'Real Viewer', email: 'real@example.test' });
+    authenticated.set(true);
     navigate = vi.fn().mockResolvedValue(true);
     open = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/1' }));
@@ -40,7 +42,7 @@ describe('MeetingsHomeJoinService', () => {
         { provide: MeetingService, useValue: { getPublicMeetingJoinUrl, getMeetingDetail } },
         {
           provide: UserService,
-          useValue: { authenticated: signal(true), meetingJoinIdentity: identity },
+          useValue: { authenticated, meetingJoinIdentity: identity },
         },
       ],
     });
@@ -88,6 +90,14 @@ describe('MeetingsHomeJoinService', () => {
     TestBed.tick();
     expect(hostKey()).toBe(key);
     expect(getMeetingDetail).toHaveBeenCalledTimes(fetches ? 1 : 0);
+  });
+
+  it('fetches no host key for a signed-out visitor', () => {
+    authenticated.set(false);
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(buildRow(5)), signal(true), now));
+    TestBed.tick();
+    expect(hostKey()).toBeNull();
+    expect(getMeetingDetail).not.toHaveBeenCalled();
   });
 
   it("never offers the previous meeting's host key while the next one loads", () => {
