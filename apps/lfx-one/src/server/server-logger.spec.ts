@@ -201,4 +201,16 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/company/0014100000Te02DAAR/overview')).utm).toBeUndefined();
     expect(reqSerializer(req('/company/0014100000Te02DAAR/overview?utm_source=myorg-banner')).utm).toEqual({ source: 'myorg-banner' });
   });
+
+  it('redacts a credential carried inside a UTM tag, as it does for the logged URL', () => {
+    const req = (originalUrl: string) =>
+      ({ method: 'GET', originalUrl, headers: {}, socket: { remoteAddress: '10.0.0.1' } }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const passcode = reqSerializer(req('/company/0014100000Te02DAAR/overview?utm_source=myorg-banner&utm_content=%2Fmeetings%2Fm-1%3Fpassword%3DSUPER_SECRET'));
+    expect(passcode.utm).toEqual({ source: 'myorg-banner', content: '/meetings/m-1?password=redacted' });
+    expect(JSON.stringify(passcode)).not.toContain('SUPER_SECRET');
+
+    const invite = reqSerializer(req('/company/0014100000Te02DAAR/overview?utm_campaign=%2Finvite%3Ftoken%3DSUPER_SECRET'));
+    expect(invite.utm).toEqual({ campaign: '/invite?token=redacted' });
+  });
 });
