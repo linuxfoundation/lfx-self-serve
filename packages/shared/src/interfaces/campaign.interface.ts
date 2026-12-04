@@ -1,6 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Signal } from '@angular/core';
+import type { Observable } from 'rxjs';
+
 import type {
   ACCOUNT_MONITOR_CONFLICT_REASONS,
   CAMPAIGN_BIDDING_PLATFORMS,
@@ -17,6 +20,7 @@ import type {
   GOOGLE_ADS_AUDIENCE_READ_TYPES,
   GOOGLE_ADS_DEMAND_GEN_DEVICES,
   GOOGLE_ADS_GENDERS,
+  GOOGLE_ADS_GEO_TARGET_TYPES,
   GOOGLE_ADS_INCOME_RANGES,
   GOOGLE_ADS_OBSERVED_DEMOGRAPHICS,
   GOOGLE_ADS_PARENTAL_STATUSES,
@@ -24,8 +28,11 @@ import type {
   GOOGLE_ADS_SCHEDULE_DAYS,
   GOOGLE_ADS_SCHEDULE_MINUTES,
   GOOGLE_BIDDING_STRATEGIES,
+  GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_CAMPAIGN_CHANNELS,
   GOOGLE_CHANNELS_WITH_CREATIVE,
+  GOOGLE_USER_LIST_TYPE_FILTER_ALL,
+  GOOGLE_USER_LIST_TYPE_GROUPS,
   LINKEDIN_AD_FORMAT_CHOICES,
   LINKEDIN_AD_FORMATS,
   LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS,
@@ -121,6 +128,31 @@ export type CampaignType = 'search' | 'demand-gen' | 'performance-max' | 'video'
 
 export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
 
+/** One ticked Google channel's share of the daily budget when several are created together. */
+export interface GoogleChannelBudgetShare {
+  channel: GoogleCampaignChannel;
+  /** Whole percent of the daily budget, 1–99 when there are two or more channels. */
+  pct: number;
+  /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
+  budgetUsd: number;
+}
+
+/** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
+export interface GoogleChannelCreateOutcome {
+  outcome: CampaignJobOutcome;
+  /** How the outcome's errors are prefixed, e.g. "Display campaign". */
+  label: string;
+  /** False only when the create was refused before any job started. */
+  started: boolean;
+}
+
+/** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
+export interface GoogleChannelBudgetSplit {
+  shares: GoogleChannelBudgetShare[];
+  /** Null when every share is usable; otherwise one sentence naming what to fix. */
+  error: string | null;
+}
+
 /**
  * How a Google campaign bids, named in the Google Ads UI's own vocabulary.
  *
@@ -130,6 +162,36 @@ export type GoogleCampaignChannel = (typeof GOOGLE_CAMPAIGN_CHANNELS)[number];
  * anywhere it can be typed.
  */
 export type GoogleBiddingStrategy = (typeof GOOGLE_BIDDING_STRATEGIES)[number];
+
+/** Who a brief's Google targeting recommends reaching (#6560): new people, known people, or both. */
+export type GoogleBriefAudienceApproach = (typeof GOOGLE_BRIEF_AUDIENCE_APPROACHES)[number];
+
+/** One country a brief's Google targeting recommends (#6560): the ISO 3166-1 alpha-2 code and its display name. */
+export interface GoogleBriefLocation {
+  code: string;
+  name: string;
+}
+
+/** The audience a brief's Google targeting recommends (#6560), read from `google_search.recommended_audience`. */
+export interface GoogleBriefAudience {
+  /** `null` when the model gave no approach or one outside `GOOGLE_BRIEF_AUDIENCE_APPROACHES`. */
+  approach: GoogleBriefAudienceApproach | null;
+  /** Short descriptions of audience segment types usable in Google Ads, e.g. "Customer list: past attendees". */
+  segments: string[];
+  rationale: string;
+}
+
+/**
+ * What the Plan tab's Targeting block shows for a Google brief (#6560): where it targets, who it targets and what
+ * creative assets it needs. Read from the brief's Google Search copy, so a saved brief carries it with the rest.
+ */
+export interface GoogleBriefTargeting {
+  locations: GoogleBriefLocation[];
+  /** `null` when the brief recommends no audience. */
+  audience: GoogleBriefAudience | null;
+  /** `''` when the brief has no assets note. */
+  assetsNote: string;
+}
 
 export type DateRangeOption = 7 | 14 | 30;
 
@@ -913,6 +975,15 @@ export interface CampaignEventDetails {
   sponsorshipUrl: string;
   heroImageUrl?: string;
   sponsors?: CampaignEventSponsor[];
+  /**
+   * The event page the brief was planned from: the one picked or pasted on the Plan tab.
+   *
+   * Kept beside `registrationUrl` because the two differ. `registrationUrl` is the page's
+   * call-to-action link, often a registration vendor's site or empty, while the Audience tab needs
+   * the event page itself to draft from and to find that page's visitors. Absent on a brief saved
+   * before this field existed; the Audience tab then falls back to `registrationUrl`.
+   */
+  eventPageUrl?: string;
   /** Newsletter surface only: the brand and issue the brief was planned for. */
   newsletterBrand?: string;
   newsletterIssue?: string;
@@ -1339,6 +1410,11 @@ export interface CampaignImplementationDraft {
    */
   budgetUsd: number;
   searchBudgetPct: number;
+  /**
+   * Each ticked Google type's share of the daily budget, as typed (whole percent; blank takes the even share).
+   * Optional: drafts saved before multi-type creates have none.
+   */
+  googleChannelBudgetPcts?: Partial<Record<GoogleCampaignChannel, string>>;
   startDate: string;
   endDate: string;
   includeSearch: boolean;
@@ -1921,6 +1997,17 @@ export interface CampaignImplementationDraft {
    */
   googleExcludedGeoTargets?: string[];
   /**
+   * Display labels for {@link googleExcludedGeoTargets}, by id — Google's name, recorded when a place
+   * was PICKED from the location search (#6554). Display only, as {@link googlePostalGeoLabels} is.
+   */
+  googleExcludedGeoLabels?: Record<string, string>;
+  /**
+   * Who the Google locations reach, as the operator picked it (#6557). Held while the deployment does not
+   * send it (`CampaignListResult.googleGeoTargetTypeEnabled`), as the lists above are; absent restores
+   * the default, `presence`.
+   */
+  googleGeoTargetType?: GoogleAdsGeoTargetType;
+  /**
    * The first Search ad's display paths and the second and third ads, as the operator left them.
    * Held and restored on the same rule as {@link googleAdSchedules}, so they are kept, not sent,
    * while a channel other than Search is selected.
@@ -2023,6 +2110,12 @@ export interface CampaignImplementationDraft {
   googleTargetRoas?: string;
   googleCpcBid?: string;
   googleConversionActions?: string;
+  /**
+   * Whether an events brief still waits to pick its Events - Purchase conversion action (#6522) when the account's list
+   * loads: true until the pick is tried or the operator edits the box. Saved so that leaving Implement while the list
+   * loads does not read the untouched empty box as the operator's answer. Absent on drafts saved before #6522.
+   */
+  googleEventConversionSeedPending?: boolean;
   /**
    * The Display placement exclusions box verbatim, one domain per line, unsplit and untrimmed, kept
    * whichever channel is picked. Absent leaves the form alone.
@@ -4938,9 +5031,16 @@ export interface GoogleAdsGeoTargetSearchResult {
   truncated: boolean;
 }
 
+/** One excluded-location chip (#6554): the entry the request carries, and the text the chip shows. */
+export interface GoogleGeoChipView {
+  id: string;
+  label: string;
+}
+
 /**
- * One row of the Implement tab's location picker: a suggestion plus `disabled`, set when its id is
- * already a postal-code target, so the row is listed but cannot be picked twice.
+ * One row of a Google location picker on the Implement tab: a suggestion plus `disabled`, set when
+ * the row cannot be picked again — in the targeted-locations picker because its id is already a
+ * postal-code target, in the excluded-locations picker because it is already excluded.
  */
 export interface GoogleAdsGeoTargetOption extends GoogleAdsGeoTargetSuggestion {
   disabled: boolean;
@@ -4956,6 +5056,18 @@ export interface GoogleAdsGeoTargetSearchState {
   truncated: boolean;
   failed: boolean;
   pending: boolean;
+}
+
+/** Inputs for `createGoogleGeoSearchState`, the debounced search both Google location pickers share (#6554). */
+export interface GoogleGeoSearchOptions {
+  /** The picker's latest query text, already trimmed and cut to upstream's length. */
+  query: Signal<string>;
+  /** The active project; blank means no search. */
+  projectSlug: Signal<string>;
+  /** Whether the picker is offered at all. */
+  available: Signal<boolean>;
+  /** Runs one search for the project and query. */
+  search: (projectSlug: string, query: string) => Observable<GoogleAdsGeoTargetSearchResult>;
 }
 
 /**
@@ -5019,6 +5131,37 @@ export interface GoogleUserListPickerOption extends GoogleAdsUserListOption {
   label: string;
 }
 
+/** One of the audience segment picker's type filter groups (#6558): an `id` of `GOOGLE_USER_LIST_TYPE_GROUPS`. */
+export type GoogleUserListTypeGroup = (typeof GOOGLE_USER_LIST_TYPE_GROUPS)[number]['id'];
+
+/** The type filter's value: one group, or `all`. A view choice only: it is never drafted or sent. */
+export type GoogleUserListTypeFilter = GoogleUserListTypeGroup | (typeof GOOGLE_USER_LIST_TYPE_FILTER_ALL)['value'];
+
+/**
+ * What the type filter reads of a list: its Google UserListType. Optional, because the Display pickers' entries
+ * (#6591) carry it only for user lists; one without it falls under "other".
+ */
+export interface GoogleTypedUserList {
+  readonly type?: string;
+}
+
+/** One row of the type filter's select. */
+export interface GoogleUserListTypeFilterOption {
+  value: GoogleUserListTypeFilter;
+  label: string;
+}
+
+/**
+ * One user list picker's type filter, worked out from its unpicked lists and the value chosen (#6591): the
+ * select's rows (empty, and the filter hidden, while the lists hold one group), the value that applies, and
+ * the lists of that group, the rows the picker offers.
+ */
+export interface GoogleUserListTypeFilterView<T> {
+  options: GoogleUserListTypeFilterOption[];
+  inEffect: GoogleUserListTypeFilter;
+  lists: T[];
+}
+
 /** The user list read: the account it came from, its lists sorted by name, and whether more exist than were returned. */
 export interface GoogleAdsUserListsResult {
   accountId: string;
@@ -5052,6 +5195,11 @@ export interface GoogleAdsAudienceOption {
   id: string;
   name: string;
   description: string | null;
+  /**
+   * Google's UserListType, verbatim, on a user list the Display user list pickers offer (#6591), so they can be
+   * filtered by list type. Absent on the audience read's entries, which have no list type.
+   */
+  type?: string;
 }
 
 /** The read type of `GET /api/campaigns/google/audiences`: one of `GOOGLE_ADS_AUDIENCE_READ_TYPES` (#5262). */
@@ -6173,6 +6321,9 @@ export type GoogleAdsAgeRange = keyof typeof GOOGLE_ADS_AGE_RANGE_MAP;
  */
 export type GoogleAdsGender = (typeof GOOGLE_ADS_GENDERS)[number];
 
+/** Who a Google campaign's targeted locations reach. Derived from {@link GOOGLE_ADS_GEO_TARGET_TYPES}. */
+export type GoogleAdsGeoTargetType = (typeof GOOGLE_ADS_GEO_TARGET_TYPES)[number];
+
 /** A household income range the Implementation tab offers. Derived from {@link GOOGLE_ADS_INCOME_RANGES}. */
 export type GoogleAdsIncomeRange = (typeof GOOGLE_ADS_INCOME_RANGES)[number];
 
@@ -6345,6 +6496,13 @@ export interface GoogleExclusionOptionView {
 export interface GoogleDemographicFieldRefusal {
   field: string;
   message: string;
+}
+
+/** One demographic exclusion list the Implement tab shows, named as its Unknown warning names it (#6542). */
+export interface GoogleExcludedDemographicList {
+  label: string;
+  /** As the list holds them: a restored draft can carry a non-string entry, which the warning skips. */
+  values: readonly unknown[];
 }
 
 /** The exclusion lists a targeted or observed demographic is compared with, as the request carries them. */
@@ -6553,6 +6711,14 @@ export interface CampaignCreateRequest {
    * says. The two are compared by RESOLVED id, so `US` in one list and `2840` in the other clash.
    */
   excludedGeoTargets?: string[];
+  /**
+   * Who the targeted locations reach (`googleAdsConfig.geoTargetType`, campaign-service #700): one of
+   * {@link GOOGLE_ADS_GEO_TARGET_TYPES}. Omitted means `presence`, so the Implement tab sends only
+   * `presence-or-interest`. Accepted on every Google channel. Only while
+   * `CampaignListResult.googleGeoTargetTypeEnabled`: the create route refuses it otherwise, never dropping
+   * it, and refuses any other value by name (`googleGeoTargetTypeRefusal`).
+   */
+  geoTargetType?: GoogleAdsGeoTargetType;
   /**
    * Websites a Display campaign must never appear on, as bare domains (`example.com`), attached
    * upstream as campaign-level negative placement criteria (campaign-service v1.0.31,
@@ -8597,6 +8763,16 @@ export interface CampaignServiceHubSpotCampaigns {
   capped: boolean;
 }
 
+/**
+ * The UTM lookup's HubSpot searches (#6505): the event's own search, whose answer decides what was
+ * found and whether Create is offered, and the campaigns a broad search found that name the event,
+ * offered as extra choices only.
+ */
+export interface CampaignServiceHubSpotEventSearch {
+  payload: CampaignServiceHubSpotCampaigns;
+  related: CampaignServiceHubSpotCampaign[];
+}
+
 export interface HubSpotUtmLookupResult {
   found: boolean;
   hs_utm: string | null;
@@ -8628,6 +8804,12 @@ export interface HubSpotUtmLookupResult {
    * (narrow the term vs check the name), and one flag could not say both.
    */
   inconclusive: boolean;
+}
+
+/** A HubSpot UTM token the operator typed (#6552): the token to use, or why it cannot be used. */
+export interface HubSpotUtmTokenInput {
+  token: string | null;
+  error: string | null;
 }
 
 export interface HubSpotUtmCreateResult {
@@ -9538,6 +9720,13 @@ export interface CampaignListResult {
    * `REDDIT_SUBCOUNTRY_GEO_ENABLED`. Optional, so a BFF that predates it reads as unanswered.
    */
   redditSubCountryGeoEnabled?: boolean;
+  /**
+   * Whether a Google create may carry `geoTargetType` (#6557): the campaign-service create path AND
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service accepts
+   * the field (linuxfoundation/lfx-v2-campaign-service#700). The Implement tab offers the choice
+   * only on an explicit yes. Optional, so a BFF that predates it reads as unanswered.
+   */
+  googleGeoTargetTypeEnabled?: boolean;
   /**
    * Whether campaign-service resolves a Reddit create's `subreddits` and `interests` before creating anything (#6108 row 4):
    * the campaign-service create path AND `LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_TARGETING_RESOLUTION`, which follows
@@ -10990,6 +11179,17 @@ export interface AudienceDiscoveredList {
   hubspotUrl: string;
 }
 
+/** The three sections the review grid sorts its signals into. */
+export type AudienceSignalGroupId = 'event' | 'opt_ins' | 'other';
+
+/** One section of the review grid: a heading over the signals that belong together. */
+export interface AudienceSignalGroup {
+  id: AudienceSignalGroupId;
+  label: string;
+  description: string;
+  signals: readonly AudienceSignal[];
+}
+
 /** One bucket in the review grid: a signal plus the lists classified into it. */
 export interface AudienceCardBucket {
   signal: AudienceSignal;
@@ -11270,6 +11470,8 @@ export interface AudienceComposeMasterRequest {
   excludeListIds?: string[];
   /** Edition (event name with year) whose current registrants the master also excludes. */
   currentRegistrantsEvent?: string;
+  /** Further editions (e.g. a co-located event) whose current registrants the master also excludes, one list each. */
+  currentRegistrantsEvents?: string[];
   /**
    * Attach the composed master to this brief, as its built send audience.
    *
@@ -11428,6 +11630,8 @@ export interface AudienceAttachExistingRequestBase {
    * `<edition> - Current Registrants` list campaign-service finds or creates by name.
    */
   currentRegistrantsEvent?: string;
+  /** Further editions (e.g. a co-located event) whose current registrants the send also suppresses, one list each. */
+  currentRegistrantsEvents?: string[];
   /** Human-readable note recorded on the audience row; upstream derives one when omitted. */
   inclusionSummary?: string;
 }
@@ -11733,7 +11937,7 @@ export interface AudienceStandingExpansion {
 }
 
 /** An action that starts the Audience tab over and so waits for the operator to confirm it. */
-export type AudienceStartOverAction = 'discover' | 'draft';
+export type AudienceStartOverAction = 'discover' | 'draft' | 'pick';
 
 /** The suppression grid's standard-entry toggle: tick or untick these standard row keys together. */
 export interface AudienceStandardSuppressionToggle {
@@ -11887,6 +12091,46 @@ export interface AudienceBuilderCapabilities {
  * or `unconfirmed` (it may exist; search before creating again).
  */
 export type AudienceCustomCreateOutcome = { kind: 'created'; list: AudienceComposedList } | { kind: 'unconfirmed'; name: string };
+
+/** One upcoming Linux Foundation event, as the events site lists it, for the event picker. */
+export interface CampaignUpcomingEvent {
+  /** The events site's id for the event. */
+  id: string;
+  /** Name as the events site lists it. It carries no year. */
+  name: string;
+  /** The event's page. */
+  url: string;
+  /** First and last day, `YYYY-MM-DD`; absent when the site lists no date. */
+  startDate?: string;
+  endDate?: string;
+  /** Absent for a virtual event. */
+  city?: string;
+  country?: string;
+  virtual: boolean;
+}
+
+/** The upcoming events, soonest first. */
+export interface CampaignUpcomingEventsResult {
+  events: CampaignUpcomingEvent[];
+  /** True when the events site could not be re-read and an earlier copy is returned. */
+  stale: boolean;
+}
+
+/** How the Plan tab takes the event page: picked from the upcoming events, or typed as a URL. */
+export type CampaignEventEntryMode = 'pick' | 'url';
+
+/** Where the event picker's read of the upcoming events stands. */
+export interface CampaignUpcomingEventsState {
+  status: 'loading' | 'loaded' | 'failed';
+  events: CampaignUpcomingEvent[];
+  stale: boolean;
+}
+
+/** One row of the event picker: the event's page and the text shown and searched. */
+export interface CampaignUpcomingEventOption {
+  url: string;
+  label: string;
+}
 
 /** A brand that has sent at least one HubSpot newsletter, for the newsletter brand picker. */
 export interface AudienceNewsletterBrand {

@@ -394,7 +394,8 @@ describe('MeetingComposerModalComponent (through the host, meetings-redesign on)
       expect(query('meeting-composer-mobile-section')).not.toBeNull();
       expect(button('meeting-composer-save')).not.toBeNull();
       expect(button('meeting-composer-next')).toBeNull();
-      expect(text('meeting-composer-scope-single')).toContain('One-time meeting');
+      expect(text('meeting-composer-scope-badge')).toBe('One-time meeting');
+      expect(query('meeting-composer-scope-badge')?.querySelector('i.fa-pen')).not.toBeNull();
       expect(text('meeting-composer-scope-single')).toContain('Weekly sync');
     });
 

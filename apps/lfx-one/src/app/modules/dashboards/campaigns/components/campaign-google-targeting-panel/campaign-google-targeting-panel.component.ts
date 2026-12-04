@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, model, Signal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, linkedSignal, model, Signal, WritableSignal } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import {
   GOOGLE_ADS_DEMAND_GEN_DEVICES,
@@ -30,7 +30,13 @@ import type {
   GoogleDeviceBidMode,
   GoogleDeviceBidRowView,
 } from '@lfx-one/shared/interfaces';
-import { googleBidAdjustmentPercent, googleBidAdjustmentRangeText, googleBidModifierFromPercent, joinAsSentenceList } from '@lfx-one/shared/utils';
+import {
+  googleBidAdjustmentPercent,
+  googleBidAdjustmentRangeText,
+  googleBidModifierFromPercent,
+  googleOptionalSectionOpen,
+  joinAsSentenceList,
+} from '@lfx-one/shared/utils';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 
@@ -119,6 +125,16 @@ export class CampaignGoogleTargetingPanelComponent {
   protected readonly devicesDescribedBy: Signal<string> = computed(() =>
     this.devicesError() === null ? 'google-devices-hint' : 'google-devices-hint google-devices-error'
   );
+  /**
+   * Whether the ad schedule's windows are shown (#6545, Google Ads review I5): collapsed by default, since most event
+   * campaigns serve all day. It opens when a window appears (a restored draft) and otherwise keeps whatever the operator
+   * last chose; the `<details>` toggle writes the operator's choice back, so the binding and the page never disagree.
+   * Rule in `googleOptionalSectionOpen`.
+   */
+  protected readonly scheduleOpen: WritableSignal<boolean> = linkedSignal<boolean, boolean>({
+    source: computed(() => this.adSchedules().length > 0),
+    computation: (hasWindow, previous) => googleOptionalSectionOpen(hasWindow, previous?.value ?? false),
+  });
 
   /**
    * Adds a window that overlaps none already listed: {@link freeSlot}. Each of the first seven clicks
@@ -130,6 +146,11 @@ export class CampaignGoogleTargetingPanelComponent {
     const { slot } = this.freeSlot();
     if (this.scheduleFull() || slot === null) return;
     this.adSchedules.update((list) => [...list, slot]);
+  }
+
+  /** Keep the ad schedule's open state as the browser reports it, whether the operator or the binding opened it. */
+  protected onScheduleToggle(event: Event): void {
+    this.scheduleOpen.set((event.target as HTMLDetailsElement).open);
   }
 
   protected removeAdSchedule(index: number): void {

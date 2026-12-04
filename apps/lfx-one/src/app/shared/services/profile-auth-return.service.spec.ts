@@ -56,6 +56,15 @@ describe('ProfileAuthReturnService', () => {
     expect(navigateByUrl).toHaveBeenCalledWith('/account/identities#top', { replaceUrl: true });
   });
 
+  it('asks for Remove photo again after a removal that needed authorization, saving nothing else', () => {
+    sessionStorage.setItem(PENDING_PROFILE_SAVE_KEY, JSON.stringify({ savedAt: Date.now(), avatarRemovalPending: true }));
+
+    listen({ success: 'profile_token_obtained' });
+
+    expect(add).toHaveBeenCalledWith({ severity: 'info', summary: 'Authorization complete', detail: 'Select Remove photo again to remove your photo.' });
+    expect(updateUserProfile).not.toHaveBeenCalled();
+  });
+
   it('discards a stash older than ten minutes without saving it', () => {
     stash(Date.now() - 11 * 60 * 1000);
 

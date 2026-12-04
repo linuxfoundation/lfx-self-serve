@@ -4,7 +4,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
+import { MeetingVisibility, MeetingVisibilityKind } from '@lfx-one/shared/enums';
 import {
   Meeting,
   MeetingDashboardView,
@@ -14,8 +14,10 @@ import {
   MeetingHomeRowOrganizer,
   MeetingHomeRowProject,
   MeetingHomeRowType,
+  MeetingRegisterDialogData,
   MeetingVisibilityInfo,
   PastMeeting,
+  PublicMeetingRegistrationResponse,
 } from '@lfx-one/shared/interfaces';
 import {
   getMeetingGroupNames,
@@ -26,14 +28,17 @@ import {
   getMeetingHomeRowType,
   getMeetingRecurrenceLabel,
   getMeetingRecurrenceTooltip,
+  getMeetingSeriesUid,
   getMeetingVisibilityBadges,
   getMeetingWhenParts,
 } from '@lfx-one/shared/utils';
+import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
-import { Observable, switchMap } from 'rxjs';
+import { Observable, switchMap, take } from 'rxjs';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
@@ -42,6 +47,7 @@ import { MeetingsHomeJoinService } from '../../services/meetings-home-join.servi
 import { MeetingsHomeResizeService } from '../../services/meetings-home-resize.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingDateTileComponent } from '../meeting-date-tile/meeting-date-tile.component';
+import { MeetingDetailsRegisterModalComponent } from '../meeting-details-drawer/register/meeting-details-register-modal.component';
 import { MeetingHomeActionsComponent } from '../meeting-home-actions/meeting-home-actions.component';
 import { MeetingHomeAttendancePopupComponent } from '../meeting-home-attendance-popup/meeting-home-attendance-popup.component';
 import { MeetingHomeArtifactsComponent } from '../meeting-home-artifacts/meeting-home-artifacts.component';
@@ -74,6 +80,8 @@ export class MeetingHomeRowComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly userService = inject(UserService);
+  private readonly meetingService = inject(MeetingService);
+  private readonly modal = inject(UiModalService);
   private readonly resize = inject(MeetingsHomeResizeService);
   private readonly store = inject(MeetingsHomeStore);
   private readonly joinService = inject(MeetingsHomeJoinService);
@@ -88,7 +96,7 @@ export class MeetingHomeRowComponent {
 
   protected readonly titleTruncated = signal(false);
   protected readonly projectTruncated = signal(false);
-  /** A Past row of a date that ended but is still in its join buffer: it keeps the upcoming row's RSVP, Join and menu. */
+  /** A Past row of a date that ended but is still in its join buffer: it keeps the upcoming row's Join and menu, but takes no RSVP. */
   protected readonly live: Signal<boolean> = computed(() => this.view() === 'past' && this.row().inJoinBuffer === true);
   protected readonly rowView: Signal<MeetingDashboardView> = computed(() => (this.live() ? 'upcoming' : this.view()));
   protected readonly past: Signal<boolean> = computed(() => this.rowView() === 'past');
@@ -114,6 +122,8 @@ export class MeetingHomeRowComponent {
   /** Upcoming dates inside their join window get a Join button, as the Next meeting card does. */
   protected readonly joinable: Signal<boolean> = this.joinService.joinable(this.upcomingRow, this.store.now);
   protected readonly joinUrl: Signal<string | null> = this.joinService.joinUrl(this.upcomingRow, this.joinable);
+  /** Register replaces the RSVP in a project's list on a public, unrestricted date the viewer is not invited to, as in the drawer. */
+  protected readonly canRegister: Signal<boolean> = this.initCanRegister();
 
   public constructor() {
     this.initTruncation();
@@ -133,6 +143,26 @@ export class MeetingHomeRowComponent {
     this.details.open(this.row(), 'row');
   }
 
+  /** Opens Register for Meeting with this row as its context; a success marks the series invited until the feed lists it. */
+  protected register(): void {
+    const row = this.row();
+    const data: MeetingRegisterDialogData = { meetingId: getMeetingSeriesUid(row.meeting), meetingTitle: row.title, user: this.userService.user(), row };
+    // Not dismissible mid-request, so a registration that succeeds always reaches the list.
+    const ref = this.modal.open<PublicMeetingRegistrationResponse, MeetingRegisterDialogData, MeetingDetailsRegisterModalComponent>(
+      MeetingDetailsRegisterModalComponent,
+      { data },
+      { closePredicate: (_result, _config, dialog) => !(dialog instanceof MeetingDetailsRegisterModalComponent && dialog.submitting()) }
+    );
+    const stopClosingOnDestroy = this.destroyRef.onDestroy(() => ref.close());
+    ref.closed.pipe(take(1)).subscribe((registrant) => {
+      stopClosingOnDestroy();
+      if (!registrant) return;
+      this.meetingService.clearRemovedRegistration(row.meeting.id);
+      this.store.markSelfInvited(row.meeting.id, registrant.uid ? [registrant.uid] : []);
+      this.userService.refreshUserMeetings();
+    });
+  }
+
   protected join(): void {
     if (this.joinable()) this.joinService.join(this.row().meeting, this.joinUrl());
   }
@@ -149,6 +179,23 @@ export class MeetingHomeRowComponent {
     return computed(() => {
       const meeting: Meeting | PastMeeting = this.row().meeting;
       return this.past() && 'user_attended' in meeting && meeting.user_attended === true;
+    });
+  }
+
+  private initCanRegister(): Signal<boolean> {
+    return computed(() => {
+      const { meeting } = this.row();
+      const invited = !!meeting.invited && !this.meetingService.removedRegistrationMeetingIds().has(meeting.id);
+      return (
+        this.feed?.scope === 'project' &&
+        this.view() === 'upcoming' &&
+        !this.joinable() &&
+        this.userService.authenticated() &&
+        !meeting.organizer &&
+        !invited &&
+        !meeting.restricted &&
+        meeting.visibility === MeetingVisibility.PUBLIC
+      );
     });
   }
 

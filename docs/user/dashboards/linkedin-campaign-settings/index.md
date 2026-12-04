@@ -28,7 +28,7 @@ tags:
     images,
     implement,
   ]
-last_updated: 2026-11-26
+last_updated: 2026-12-02
 intercom_collection: Dashboards
 ---
 
@@ -39,6 +39,8 @@ When you create a LinkedIn campaign from the **Campaigns** page in the Foundatio
 1. Open **Campaigns** in the Foundation lens and choose **Paid Marketing**.
 2. Open the **Implement** tab for a brief that includes LinkedIn Ads.
 3. In the **LinkedIn Sponsored Content** section, scroll to **Ad variants**. The heading shows how many variants there are, out of the most you can have.
+
+Each ad's link carries the brief's HubSpot UTM token, set on the **Plan** tab. If the lookup there misses the campaign, you can type the token yourself (see [HubSpot UTM token](../google-campaign-settings/#hubspot-utm-token)).
 
 ## Ad account
 

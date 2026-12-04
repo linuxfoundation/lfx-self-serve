@@ -624,6 +624,9 @@ export interface RegistrantEmailExtraction {
   skippedNoEmail: number;
 }
 
+/** Whether a guest's attendance is required or optional */
+export type MeetingGuestAttendance = 'required' | 'optional';
+
 /**
  * Meeting registrant information from microproxy service
  * @description Individual registrant/guest for a meeting
@@ -641,6 +644,8 @@ export interface MeetingRegistrant {
   last_name: string;
   /** Whether this registrant has host access */
   host: boolean;
+  /** `optional` for an optional guest; absent means required */
+  attendance?: MeetingGuestAttendance;
   /** Registrant's job title */
   job_title: string | null;
   /** Registrant's organization name */
@@ -798,6 +803,8 @@ export interface CreateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
+  /** `optional` for an optional guest; omitted means required */
+  attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string;
   /** User's organization */
@@ -857,6 +864,8 @@ export interface UpdateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
+  /** `optional` for an optional guest; omitted on update keeps the stored value */
+  attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string | null;
   /** User's organization */

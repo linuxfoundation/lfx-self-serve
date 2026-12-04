@@ -2032,8 +2032,11 @@ describe('PlanningTabComponent delivery-type mode', () => {
     const priv = fixture.componentInstance as unknown as {
       hsUtm: { set(v: string | null): void; (): string | null };
       step: { set(v: string): void; (): string };
+      hsUtmChosenByOperator: boolean;
+      handleSSEEvent(e: { type: string; data: unknown }): void;
     };
     priv.hsUtm.set('kubecon-eu-2026-utm');
+    priv.hsUtmChosenByOperator = true;
     priv.step.set('review');
 
     fixture.componentRef.setInput('emailStage', 'Final Countdown');
@@ -2041,6 +2044,9 @@ describe('PlanningTabComponent delivery-type mode', () => {
 
     expect(priv.step(), 'the draft should still be discarded').toBe('input');
     expect(priv.hsUtm(), 'the stage-change reset cleared the HubSpot utm').toBe('kubecon-eu-2026-utm');
+    // The operator's choice survives too (#6552): the next generation's own answer does not replace it.
+    priv.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: 'someone-elses-token' } });
+    expect(priv.hsUtm(), 'a generation replaced the token the operator chose').toBe('kubecon-eu-2026-utm');
   });
 
   it('looks a saved brief up in email mode, scoped to the email surface', async () => {
@@ -2095,6 +2101,30 @@ describe('PlanningTabComponent delivery-type mode', () => {
     (fixture.componentInstance as unknown as { step: { set(v: string): void } }).step.set('review');
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-refine-brief-btn"]')).not.toBeNull();
+  });
+
+  // Wiring only (#6560): the rules live in campaign-brief-targeting.utils.spec.ts and the block's rows in its own spec.
+  it('shows the Google targeting block for a brief whose Google copy has targeting, and hides it otherwise', async () => {
+    await build('paid-marketing');
+    const priv = fixture.componentInstance as unknown as { step: { set(v: string): void }; structuredCopy: { set(v: Record<string, unknown> | null): void } };
+    const block = (): HTMLElement | null => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-brief-targeting"]');
+    priv.step.set('review');
+    priv.structuredCopy.set({
+      google_search: {
+        headlines: ['Register now'],
+        recommended_geos: ['ES'],
+        recommended_audience: { approach: 'prospecting', segments: ['In-market: Cloud'] },
+      },
+    });
+    fixture.detectChanges();
+
+    expect(block()?.textContent).toContain('Spain');
+    expect(block()?.textContent).toContain('In-market: Cloud');
+
+    priv.structuredCopy.set({ google_search: { headlines: ['Register now'] } });
+    fixture.detectChanges();
+
+    expect(block()).toBeNull();
   });
 
   /**
@@ -5031,6 +5061,52 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
 
     expect(instance()['hsUtm']()).toBe('kubecon-na-2026');
     expect(instance()['hsNotFound']()).toBe(false);
+  });
+
+  /**
+   * A lookup that misses (#6552) offers the token as typed. A refused entry shows why and sets no
+   * token; an accepted one becomes the brief's token, shown where a looked-up token is.
+   */
+  it('takes a typed token after a missed lookup, and refuses one with a space', () => {
+    runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: true, inconclusive: true });
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"] input') as HTMLInputElement;
+    const use = el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement;
+
+    input.value = 'kubecon eu';
+    input.dispatchEvent(new Event('input'));
+    use.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-testid="planning-hubspot-manual-error"]')?.textContent).toContain('no spaces');
+    expect(instance()['hsUtm']()).toBeNull();
+
+    input.value = ' kubecon-eu-2027 ';
+    input.dispatchEvent(new Event('input'));
+    use.click();
+    fixture.detectChanges();
+    expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
+    expect((el.querySelector('[data-testid="planning-hubspot-utm-value"]') as HTMLInputElement).value).toBe('kubecon-eu-2027');
+    expect(el.querySelector('[data-testid="planning-hubspot-manual"]')).toBeNull();
+  });
+
+  /**
+   * A token the operator typed is not replaced when the brief generation reports its own HubSpot
+   * answer (#6552): that answer comes from the lookup that missed, so Proceed would save it instead.
+   */
+  it('keeps a typed token when the generation reports a different one', () => {
+    runLookup({ found: false, hs_utm: null, campaign_name: '', all_matches: [], capped: false, inconclusive: false });
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector('[data-testid="planning-hubspot-manual-input"] input') as HTMLInputElement;
+    input.value = 'kubecon-eu-2027';
+    input.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-testid="planning-hubspot-manual-use-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { handleSSEEvent(e: { type: string; data: unknown }): void }).handleSSEEvent({
+      type: 'hubspot_utm',
+      data: { hsUtm: 'someone-elses-token' },
+    });
+    expect(instance()['hsUtm']()).toBe('kubecon-eu-2027');
   });
 });
 

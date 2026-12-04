@@ -1,0 +1,116 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<lfx-account-card [heading]="copy.heading" testId="account-work-history">
+  @if (loaded() && !isEmpty()) {
+    <!-- A disabled button drops its tooltip, so the reason it's off sits on a focusable wrapper. -->
+    <span
+      accountCardActions
+      class="inline-flex"
+      [attr.tabindex]="impersonating() ? 0 : null"
+      [lfxUiTooltip]="impersonating() ? copy.impersonating : ''"
+      data-testid="account-work-history-add-wrapper">
+      <lfx-ui-button
+        variant="tertiary-accent"
+        size="small"
+        icon="fa-light fa-plus"
+        [disabled]="impersonating()"
+        (click)="onAdd()"
+        data-testid="account-work-history-add">
+        {{ copy.addButton }}
+      </lfx-ui-button>
+    </span>
+  }
+
+  @if (!loaded()) {
+    <div class="flex flex-col gap-[12px]" aria-hidden="true" data-testid="account-work-history-loading">
+      @for (row of [1, 2, 3]; track row) {
+        <lfx-ui-skeleton width="100%" height="40px" />
+      }
+    </div>
+  } @else if (isEmpty()) {
+    <lfx-ui-empty-state
+      size="small"
+      icon="fa-light fa-briefcase"
+      [heading]="copy.emptyTitle"
+      [description]="copy.emptyText"
+      data-testid="account-work-history-empty">
+      <span
+        empty-state-action
+        class="inline-flex"
+        [attr.tabindex]="impersonating() ? 0 : null"
+        [lfxUiTooltip]="impersonating() ? copy.impersonating : ''"
+        data-testid="account-work-history-empty-add-wrapper">
+        <lfx-ui-button
+          variant="secondary-accent"
+          icon="fa-light fa-plus"
+          [disabled]="impersonating()"
+          (click)="onAdd()"
+          data-testid="account-work-history-empty-add">
+          {{ copy.addButton }}
+        </lfx-ui-button>
+      </span>
+    </lfx-ui-empty-state>
+  } @else {
+    <lfx-ui-note variant="info" size="small" fill data-testid="account-work-history-note">{{ copy.note }}</lfx-ui-note>
+    <!-- Narrow screens scroll the table sideways from 560px. Rows keep 10px above and below when a cell's text wraps. -->
+    <lfx-ui-table
+      class="[&_table]:min-w-[560px] [&_tbody_td]:py-[10px]"
+      [label]="copy.heading"
+      rowKey="id"
+      [columns]="columns"
+      [rows]="tableRows()"
+      data-testid="account-work-history-table">
+      <ng-template lfxUiTableCell="company" let-row>
+        <span class="flex min-w-0 flex-row items-center gap-[12px]" [attr.data-testid]="'account-work-history-company-' + row.entry.id">
+          <span class="grid h-[28px] w-[28px] flex-none place-items-center overflow-hidden rounded-ui-xs bg-ui-background-100 shadow-small" aria-hidden="true">
+            @if (row.entry.organization === 'Independent') {
+              <i class="fa-light fa-user text-[12px] text-ui-neutral-500"></i>
+            } @else if (row.entry.organizationLogo) {
+              <img [src]="row.entry.organizationLogo" alt="" loading="lazy" class="size-[18px] object-contain" />
+            } @else {
+              <i class="fa-light fa-building text-[12px] text-ui-neutral-500"></i>
+            }
+          </span>
+          <span class="min-w-0 font-medium text-ui-neutral-900">{{ row.entry.organization }}</span>
+        </span>
+      </ng-template>
+      <ng-template lfxUiTableCell="jobTitle" let-row>
+        {{ row.entry.jobTitle }}
+      </ng-template>
+      <ng-template lfxUiTableCell="dates" let-row>
+        <span class="whitespace-nowrap" [attr.data-testid]="'account-work-history-dates-' + row.entry.id"
+          >{{ row.entry.startDate }} – {{ row.entry.endDate || copy.present }}</span
+        >
+      </ng-template>
+      <ng-template lfxUiTableCell="actions" let-row>
+        <span class="inline-flex" [attr.tabindex]="impersonating() ? 0 : null" [lfxUiTooltip]="impersonating() ? copy.impersonating : ''">
+          <lfx-ui-button
+            variant="tertiary"
+            icon="fa-light fa-ellipsis"
+            iconOnly
+            [disabled]="impersonating()"
+            [ariaLabel]="copy.actionsFor + ' ' + row.entry.organization"
+            [menu]="rowMenu"
+            menuAlign="end"
+            [attr.data-testid]="'account-work-history-menu-' + row.entry.id" />
+        </span>
+        <ng-template #rowMenu>
+          <lfx-ui-menu [ariaLabel]="copy.workActions">
+            <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="onEdit(row.entry)" [attr.data-testid]="'account-work-history-edit-' + row.entry.id">
+              Edit
+            </lfx-ui-menu-item>
+            <lfx-ui-menu-item
+              variant="danger"
+              icon="fa-light fa-trash"
+              (triggered)="onDelete(row.entry)"
+              [attr.data-testid]="'account-work-history-delete-' + row.entry.id">
+              Delete
+            </lfx-ui-menu-item>
+          </lfx-ui-menu>
+        </ng-template>
+      </ng-template>
+    </lfx-ui-table>
+  }
+</lfx-account-card>

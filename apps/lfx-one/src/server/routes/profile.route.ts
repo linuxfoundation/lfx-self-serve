@@ -79,6 +79,9 @@ router.post(
   (req: Request, res: Response, next: NextFunction) => profileController.uploadProfilePicture(req, res, next)
 );
 
+// DELETE /api/profile/picture - Remove the profile picture: clears user_metadata.picture and deletes the uploaded object.
+router.delete('/picture', blockDuringImpersonation, (req, res, next) => profileController.deleteProfilePicture(req, res, next));
+
 // Public-profile visibility (LFXV2-2629) — master IsPublic flag + section-level `visibility` preference
 
 // GET /api/profile/visibility - Resolve the current user's public-profile visibility

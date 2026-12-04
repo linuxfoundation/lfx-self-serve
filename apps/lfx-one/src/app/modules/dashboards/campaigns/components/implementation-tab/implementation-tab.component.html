@@ -147,6 +147,10 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-targeting-withheld-live">
   {{ googleTargetingWithheldMessage() }}
 </div>
+<!-- Excluding Unknown in a shown demographic list (#6542), announced on the same terms. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-unknown-exclusion-warning-live">
+  {{ googleUnknownExclusionWarning() }}
+</div>
 <!-- Search partners, display paths, further ads and negatives held off Search, announced likewise. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-search-ads-withheld-live">
   {{ googleSearchAdsWithheldMessage() }}
@@ -265,6 +269,10 @@
 <!-- Postal-code and radius targets held back by the same capability. Same region shape; see the visible block. -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-locations-capability-live">
   {{ googleLocationsCapabilityMessage() }}
+</div>
+<!-- A held "Presence or interest" the request cannot carry (#6557), announced on the same terms; see the visible notice. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-geo-target-type-held-live">
+  {{ googleGeoTargetTypeHeldWarning() }}
 </div>
 
 <!-- Nothing renders in the 'off' state — see briefPersistence. -->
@@ -447,10 +455,12 @@
       <!-- Campaign Details -->
       <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-details-section">
         <h3 class="mb-4 text-sm font-semibold text-gray-900">Campaign Details</h3>
-        @if (campaignName()) {
-          <div class="mb-4 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
-            <span class="text-xs font-medium text-gray-500">Campaign Name: </span>
-            <span class="font-mono text-xs text-gray-700">{{ campaignName() }}</span>
+        @if (campaignNames().length > 0) {
+          <div class="mb-4 flex flex-col gap-1 rounded-md border border-gray-200 bg-gray-50 px-3 py-2" data-testid="implementation-campaign-names">
+            <span class="text-xs font-medium text-gray-500">{{ campaignNames().length > 1 ? 'Campaign names' : 'Campaign name' }}</span>
+            @for (name of campaignNames(); track name) {
+              <span class="font-mono text-xs text-gray-700">{{ name }}</span>
+            }
           </div>
         }
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -580,8 +590,7 @@
                 type="checkbox"
                 formControlName="includeSearch"
                 data-testid="implementation-include-search"
-                (change)="onGoogleChannelPicked('search', $event)"
-                [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                 class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
               Search Campaign
             </label>
@@ -593,8 +602,7 @@
                 <input
                   type="checkbox"
                   formControlName="includeDemandGen"
-                  (change)="onGoogleChannelPicked('demand-gen', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                   data-testid="implementation-include-demand-gen" />
                 Demand Gen Campaign
@@ -610,8 +618,7 @@
                 <input
                   type="checkbox"
                   formControlName="includePerformanceMax"
-                  (change)="onGoogleChannelPicked('performance-max', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   data-testid="implementation-include-performance-max"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 Performance Max Campaign
@@ -646,25 +653,52 @@
                 <input
                   type="checkbox"
                   formControlName="includeDisplay"
-                  (change)="onGoogleChannelPicked('display', $event)"
-                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-single-note' : null"
+                  [attr.aria-describedby]="googleChannelNoteShown() ? 'implementation-google-channel-note' : null"
                   data-testid="implementation-include-display"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 Display Campaign
               </label>
             }
           </div>
-          <!-- #4755. The campaign-service road creates one Google type per create, so the row above is
-               an exclusive choice there; say so, since checkboxes alone read as "tick several". -->
-          <!-- Only where there is a choice to make: with Search the sole box offered, "choose one" says nothing.
-               The id is each type checkbox's `aria-describedby`, gated on the same signal. -->
+          <!-- Only where there is more than one type to tick. The id is each type checkbox's
+               `aria-describedby`, gated on the same signal. -->
           @if (googleChannelNoteShown()) {
-            <p id="implementation-google-channel-single-note" class="mt-2 text-xs text-gray-500" data-testid="implementation-google-channel-single-note">
-              Each Google campaign type is created on its own, so choose one.
+            <p id="implementation-google-channel-note" class="mt-2 text-xs text-gray-500" data-testid="implementation-google-channel-note">
+              Each ticked type is created as its own Google campaign, with its share of the daily budget.
             </p>
           }
-          @if (googleChannelConflict(); as conflict) {
-            <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-channel-conflict">{{ conflict }}</p>
+          <!-- The daily budget's split across the ticked types, one whole-percent box per type
+               (`googleChannelBudgetSplit`). Untouched boxes show the even split. -->
+          @if (googleChannelSplit(); as split) {
+            <fieldset class="mt-3 flex flex-col gap-2" data-testid="implementation-google-channel-split">
+              <legend class="text-xs font-medium text-gray-700">Daily budget split</legend>
+              <div class="flex flex-wrap gap-4">
+                @for (share of split.shares; track share.channel) {
+                  <label class="flex items-center gap-2 text-sm text-gray-700">
+                    {{ googleChannelLabels[share.channel] }}
+                    <!-- `lfx-input-text` over `googleChannelPctForm`, as frontend-checklist 14.1 requires; text, so a
+                         half-typed share is not blanked. `input` bubbles from the wrapper's own field. -->
+                    <lfx-input-text
+                      [form]="googleChannelPctForm"
+                      [control]="share.channel"
+                      [inputId]="'implementation-google-channel-pct-' + share.channel"
+                      type="text"
+                      size="small"
+                      inputmode="numeric"
+                      styleClass="!w-16 !text-xs"
+                      [placeholder]="'' + share.pct"
+                      [invalid]="split.error !== null"
+                      [ariaLabel]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
+                      [dataTest]="'implementation-google-channel-pct-' + share.channel"
+                      (input)="onGoogleChannelPctInput()" />
+                    <span class="text-xs text-gray-500">% · ${{ share.budgetUsd | number: '1.2-2' }}/day</span>
+                  </label>
+                }
+              </div>
+              @if (split.error; as error) {
+                <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-channel-split-error">{{ error }}</p>
+              }
+            </fieldset>
           }
           @if (googleSearchKeywordsError(); as error) {
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-search-keywords-error">{{ error }}</p>
@@ -1058,6 +1092,14 @@
               }
             </div>
           }
+
+          <!-- Who these locations reach (#6557): only while this deployment sends it
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE), on every Google channel. -->
+          @if (googleGeoTargetTypeAvailable()) {
+            <div class="mt-4 border-t border-gray-100 pt-4">
+              <lfx-campaign-google-geo-target-type [value]="googleGeoTargetType()" (valueChange)="onGoogleGeoTargetTypeChange($event)" />
+            </div>
+          }
         </div>
       }
 
@@ -1100,6 +1142,26 @@
                 data-testid="implementation-google-locations-capability-remove" />
             </div>
           }
+        </div>
+      }
+
+      <!--
+        "Presence or interest" held while the request cannot carry it (#6557): the control is hidden then,
+        and leaving the choice out would create a presence-only campaign, so Create waits until the
+        capability is confirmed or the operator switches to Presence.
+      -->
+      @if (showGoogleSection() && googleGeoTargetTypeHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-geo-target-type-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Use Presence"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleGeoTargetTypeChange('presence')"
+            data-testid="implementation-google-geo-target-type-use-presence" />
         </div>
       }
 
@@ -1219,6 +1281,10 @@
           (excludedGendersChange)="onGoogleExcludedGendersChange($event)"
           [excludedGeoTargets]="googleExcludedGeoTargets()"
           (excludedGeoTargetsChange)="onGoogleExcludedGeoTargetsChange($event)"
+          [excludedGeoLabels]="googleExcludedGeoLabels()"
+          (excludedGeoLabelsChange)="onGoogleExcludedGeoLabelsChange($event)"
+          [geoSearchAvailable]="googleGeoSearchEnabled() === true"
+          [projectSlug]="activeFoundationSlug()"
           [demographicsError]="googleDemographicExclusionsError()"
           [excludedGeosError]="googleExcludedGeoTargetsError()" />
       }
@@ -1243,6 +1309,12 @@
           [displayDemographics]="googleDisplayDemographics()"
           (displayDemographicsChange)="onGoogleDisplayDemographicsChange($event)"
           [error]="googleAdGroupDemographicsError()" />
+      }
+      <!-- Excluding Unknown removes everyone Google could not classify, often most of the audience (#6542, review I7). -->
+      @if (googleUnknownExclusionWarning(); as warning) {
+        <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-unknown-exclusion-warning">
+          <i class="fa-light fa-triangle-exclamation mr-1.5" aria-hidden="true"></i>{{ warning }}
+        </p>
       }
       @if (googleTargetingWithheldMessage(); as warning) {
         <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-targeting-withheld">
@@ -1309,16 +1381,31 @@
           @switch (googleUserListPicker().status) {
             @case ('loaded') {
               @if (googleUserListPickerOptions().length > 0 && !googleAudienceSegmentsFull()) {
+                <!-- The type filter (#6558), only while the lists hold more than one kind. It narrows the rows below and nothing else. -->
+                @if (googleUserListTypeOptions().length > 0) {
+                  <div class="mb-3">
+                    <lfx-ui-select
+                      label="List type"
+                      size="small"
+                      [value]="googleUserListTypeInEffect()"
+                      (valueChange)="onGoogleUserListTypeFilterChange($event)"
+                      data-testid="implementation-google-user-list-type-filter">
+                      @for (option of googleUserListTypeOptions(); track option.value) {
+                        <lfx-ui-option [value]="option.value" [label]="option.label" />
+                      }
+                    </lfx-ui-select>
+                  </div>
+                }
                 <div class="mb-3">
                   <lfx-ui-combobox
                     #googleUserListCombobox
                     label="Pick a user list"
                     placeholder="Search this account's user lists"
-                    emptyText="No user list matches"
+                    [emptyText]="googleUserListPickerEmptyText()"
                     size="small"
                     (valueChange)="onGoogleUserListPicked($event)"
                     data-testid="implementation-google-user-list-picker">
-                    @for (list of googleUserListPickerOptions(); track list.resourceName) {
+                    @for (list of googleUserListOptionsOfType(); track list.resourceName) {
                       <lfx-ui-option [value]="list.resourceName" [label]="list.label" />
                     }
                   </lfx-ui-combobox>
@@ -2064,508 +2151,520 @@
       }
 
       <!--
-        Google Ads: call extensions.
-
-        Gated on `googleAssetExtensionsAvailable`, Search alone, not the callouts' gate —
-        `validateAssetPlan` refuses call extensions on every channel but Search, Performance Max included. Typed, as the snippets are. Both boxes are required:
-        Google interprets a number against its country and has no default to pick.
-
-        One message line for the sub-form rather than one per refusal: the refusals come from the
-        shared judge the BFF also refuses by, already as sentences, so the line says exactly what the
-        create would be refused for.
+        Call extensions, promotions and prices in one collapsed block (#6539, Google Ads review I13): event campaigns
+        have no phone number and rarely run promotions or prices, so the three sub-forms sit out of the way. The block
+        opens by itself when one of them already holds an entry (a restored draft), so nothing the create sends is
+        hidden. The block's gate is the Search-only one the three sections each had; their requests and drafts are unchanged.
       -->
       @if (googleAssetExtensionsAvailable()) {
-        <div
-          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
-          data-testid="implementation-google-call-extensions-section"
-          role="group"
-          aria-labelledby="google-call-extensions-heading">
-          <p id="google-call-extensions-heading" class="block text-xs font-medium text-gray-700">
-            Google Call Extensions ({{ googleCallExtensions().length }}/{{ googleMaxCallExtensions }})
-          </p>
-          @if (googleCallExtensions().length > 0) {
-            <div class="flex flex-col gap-2">
-              @for (call of googleCallExtensions(); track call.countryCode + call.phoneNumber; let i = $index) {
-                <div class="flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2">
-                  <span class="break-words text-xs font-medium text-blue-700">{{ call.phoneNumber }} ({{ call.countryCode }})</span>
-                  <button
-                    type="button"
-                    (click)="removeGoogleCallExtension(i)"
-                    class="text-blue-600 hover:text-blue-800"
-                    [attr.aria-label]="'Remove ' + call.phoneNumber"
-                    [attr.data-testid]="'implementation-google-call-extension-remove-' + i">
-                    <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
-                  </button>
-                </div>
-              }
-            </div>
-          } @else {
-            <span class="text-xs text-gray-500" data-testid="implementation-google-call-extensions-empty">
-              No call extensions added — this campaign is created without a phone number.
-            </span>
-          }
-          @if (!googleCallExtensionsFull()) {
-            <div class="flex flex-col gap-2">
-              <lfx-input-text
-                [form]="googleCallExtensionForm"
-                control="countryCode"
-                inputId="google-call-country"
-                ariaLabel="Call extension country code"
-                type="text"
-                size="small"
-                placeholder="Country code (e.g. US)"
-                [invalid]="!!googleCallExtensionDraftError()"
-                [describedBy]="googleCallExtensionDraftError() ? 'google-call-extension-error' : null"
-                class="block"
-                data-testid="implementation-google-call-country" />
-              <lfx-input-text
-                [form]="googleCallExtensionForm"
-                control="phoneNumber"
-                type="tel"
-                size="small"
-                placeholder="Phone number"
-                ariaLabel="Call extension phone number"
-                [invalid]="!!googleCallExtensionDraftError()"
-                [describedBy]="googleCallExtensionDraftError() ? 'google-call-extension-error' : null"
-                class="block"
-                data-testid="implementation-google-call-number" />
-              <button
-                type="button"
-                (click)="onGoogleCallExtensionAdd()"
-                [disabled]="googleCallExtensionAddDisabled()"
-                class="self-start rounded-md border border-dashed border-blue-300 px-3 py-1.5 text-xs text-blue-600 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
-                data-testid="implementation-google-call-extension-add">
-                + Add call extension
-              </button>
-            </div>
-          } @else {
-            <span class="text-xs text-gray-500" data-testid="implementation-google-call-extensions-full">
-              Maximum of {{ googleMaxCallExtensions }} call extensions reached — remove one to add another.
-            </span>
-          }
-          @if (googleCallExtensionDraftError(); as error) {
-            <p id="google-call-extension-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-call-extension-error">
-              {{ error }}
-            </p>
-          }
-        </div>
-      }
+        <details
+          data-testid="implementation-google-rarely-used-extensions"
+          [open]="googleRarelyUsedExtensionsOpen()"
+          (toggle)="onGoogleRarelyUsedExtensionsToggle($event)">
+          <summary class="cursor-pointer rounded-lg border border-gray-200 bg-white p-5 text-xs font-medium text-gray-700 hover:text-gray-900">
+            Call, promotion and price extensions (optional)
+          </summary>
+          <div class="mt-3 flex flex-col gap-3">
+            <!--
+            Google Ads: call extensions.
 
-      <!--
-        Google Ads: promotion extensions.
+            Gated on `googleAssetExtensionsAvailable`, Search alone, not the callouts' gate —
+            `validateAssetPlan` refuses call extensions on every channel but Search, Performance Max included. Typed, as the snippets are. Both boxes are required:
+            Google interprets a number against its country and has no default to pick.
 
-        Same gate as the call extensions. Google's two oneofs are each ONE select here rather than two boxes, so the form
-        cannot express what upstream refuses: exactly one discount (percentage or money), and at most
-        one condition (a coupon code or a minimum order). The currency box appears only while a money
-        field is in use, the one case upstream reads it.
-      -->
-      @if (googleAssetExtensionsAvailable()) {
-        <div
-          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
-          data-testid="implementation-google-promotions-section"
-          role="group"
-          aria-labelledby="google-promotions-heading">
-          <p id="google-promotions-heading" class="block text-xs font-medium text-gray-700">
-            Google Promotions ({{ googlePromotions().length }}/{{ googleMaxPromotions }})
-          </p>
-          @if (googlePromotions().length > 0) {
-            <div class="flex flex-col gap-2">
-              @for (promotion of googlePromotionRows(); track promotion.key; let i = $index) {
-                <div class="flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2">
-                  <div class="flex min-w-0 flex-col gap-0.5">
-                    <span class="break-words text-xs font-medium text-blue-700">{{ promotion.label }}</span>
-                    <span class="break-words text-[10px] text-blue-700">{{ promotion.detail }}</span>
-                    <span class="break-all text-[10px] text-blue-700">{{ promotion.finalUrl }}</span>
-                  </div>
-                  <button
-                    type="button"
-                    (click)="removeGooglePromotion(i)"
-                    class="text-blue-600 hover:text-blue-800"
-                    [attr.aria-label]="'Remove ' + promotion.label"
-                    [attr.data-testid]="'implementation-google-promotion-remove-' + i">
-                    <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
-                  </button>
+            One message line for the sub-form rather than one per refusal: the refusals come from the
+            shared judge the BFF also refuses by, already as sentences, so the line says exactly what the
+            create would be refused for.
+          -->
+            <div
+              class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+              data-testid="implementation-google-call-extensions-section"
+              role="group"
+              aria-labelledby="google-call-extensions-heading">
+              <p id="google-call-extensions-heading" class="block text-xs font-medium text-gray-700">
+                Google Call Extensions ({{ googleCallExtensions().length }}/{{ googleMaxCallExtensions }})
+              </p>
+              @if (googleCallExtensions().length > 0) {
+                <div class="flex flex-col gap-2">
+                  @for (call of googleCallExtensions(); track call.countryCode + call.phoneNumber; let i = $index) {
+                    <div class="flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2">
+                      <span class="break-words text-xs font-medium text-blue-700">{{ call.phoneNumber }} ({{ call.countryCode }})</span>
+                      <button
+                        type="button"
+                        (click)="removeGoogleCallExtension(i)"
+                        class="text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove ' + call.phoneNumber"
+                        [attr.data-testid]="'implementation-google-call-extension-remove-' + i">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  }
                 </div>
+              } @else {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-call-extensions-empty">
+                  No call extensions added — this campaign is created without a phone number.
+                </span>
               }
-            </div>
-          } @else {
-            <span class="text-xs text-gray-500" data-testid="implementation-google-promotions-empty">
-              No promotions added — this campaign is created without promotion extensions.
-            </span>
-          }
-          @if (!googlePromotionsFull()) {
-            <div class="flex flex-col gap-2">
-              <lfx-input-text
-                [form]="googlePromotionForm"
-                control="promotionTarget"
-                inputId="google-promotion-target"
-                ariaLabel="Promotion target"
-                type="text"
-                size="small"
-                placeholder="What is on sale (e.g. Conference passes)"
-                [invalid]="!!googlePromotionDraftError()"
-                [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                class="block"
-                data-testid="implementation-google-promotion-target" />
-              <div class="flex gap-2">
-                <lfx-select
-                  [form]="googlePromotionForm"
-                  control="discountKind"
-                  [options]="googlePromotionDiscountOptions"
-                  size="small"
-                  ariaLabel="Promotion discount kind"
-                  data-testid="implementation-google-promotion-discount-kind" />
-                <lfx-input-text
-                  [form]="googlePromotionForm"
-                  control="discount"
-                  inputmode="decimal"
-                  type="text"
-                  size="small"
-                  placeholder="Discount"
-                  ariaLabel="Promotion discount"
-                  [invalid]="!!googlePromotionDraftError()"
-                  [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                  class="block min-w-0 flex-1"
-                  data-testid="implementation-google-promotion-discount" />
-              </div>
-              <div class="flex gap-2">
-                <lfx-select
-                  [form]="googlePromotionForm"
-                  control="eligibilityKind"
-                  [options]="googlePromotionConditionOptions"
-                  size="small"
-                  ariaLabel="Promotion condition"
-                  data-testid="implementation-google-promotion-eligibility-kind" />
-                @if (googlePromotionDraft().eligibilityKind === 'code') {
+              @if (!googleCallExtensionsFull()) {
+                <div class="flex flex-col gap-2">
                   <lfx-input-text
-                    [form]="googlePromotionForm"
-                    control="promotionCode"
+                    [form]="googleCallExtensionForm"
+                    control="countryCode"
+                    inputId="google-call-country"
+                    ariaLabel="Call extension country code"
                     type="text"
                     size="small"
-                    placeholder="Promotion code"
-                    ariaLabel="Promotion code"
-                    [invalid]="!!googlePromotionDraftError()"
-                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                    class="block min-w-0 flex-1"
-                    data-testid="implementation-google-promotion-code" />
-                } @else if (googlePromotionDraft().eligibilityKind === 'ordersOver') {
-                  <lfx-input-text
-                    [form]="googlePromotionForm"
-                    control="ordersOverAmount"
-                    inputmode="decimal"
-                    type="text"
-                    size="small"
-                    placeholder="Minimum order amount"
-                    ariaLabel="Promotion minimum order amount"
-                    [invalid]="!!googlePromotionDraftError()"
-                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                    class="block min-w-0 flex-1"
-                    data-testid="implementation-google-promotion-orders-over" />
-                }
-              </div>
-              @if (googlePromotionNeedsCurrency()) {
-                <lfx-input-text
-                  [form]="googlePromotionForm"
-                  control="currencyCode"
-                  type="text"
-                  size="small"
-                  placeholder="Currency (e.g. USD)"
-                  ariaLabel="Promotion currency code"
-                  [invalid]="!!googlePromotionDraftError()"
-                  [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                  class="block"
-                  data-testid="implementation-google-promotion-currency" />
-              }
-              <lfx-input-text
-                [form]="googlePromotionForm"
-                control="finalUrl"
-                type="url"
-                size="small"
-                placeholder="Destination URL"
-                ariaLabel="Promotion destination URL"
-                [invalid]="!!googlePromotionDraftError()"
-                [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                class="block"
-                data-testid="implementation-google-promotion-url" />
-              <div class="flex gap-2">
-                <lfx-input-text
-                  [form]="googlePromotionForm"
-                  control="occasion"
-                  type="text"
-                  size="small"
-                  placeholder="Occasion (optional, e.g. BLACK_FRIDAY)"
-                  ariaLabel="Promotion occasion"
-                  [invalid]="!!googlePromotionDraftError()"
-                  [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                  class="block min-w-0 flex-1"
-                  data-testid="implementation-google-promotion-occasion" />
-                <lfx-input-text
-                  [form]="googlePromotionForm"
-                  control="languageCode"
-                  type="text"
-                  size="small"
-                  placeholder="Language (optional, e.g. en)"
-                  ariaLabel="Promotion language code"
-                  [invalid]="!!googlePromotionDraftError()"
-                  [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                  class="block min-w-0 flex-1"
-                  data-testid="implementation-google-promotion-language" />
-              </div>
-              <!-- Two independent windows, as upstream judges them: when the ad shows, and when the offer can be redeemed.
-                   Each picker sits in a visible label, since four identical date boxes say nothing on their own. -->
-              <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-1 text-[10px] text-gray-600">
-                  Shows from
-                  <lfx-input-text
-                    [form]="googlePromotionForm"
-                    control="startDate"
-                    type="date"
-                    size="small"
-                    [invalid]="!!googlePromotionDraftError()"
-                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                    placeholder="Country code (e.g. US)"
+                    [invalid]="!!googleCallExtensionDraftError()"
+                    [describedBy]="googleCallExtensionDraftError() ? 'google-call-extension-error' : null"
                     class="block"
-                    data-testid="implementation-google-promotion-start" />
-                </label>
-                <label class="flex flex-col gap-1 text-[10px] text-gray-600">
-                  Shows until
+                    data-testid="implementation-google-call-country" />
                   <lfx-input-text
-                    [form]="googlePromotionForm"
-                    control="endDate"
-                    type="date"
+                    [form]="googleCallExtensionForm"
+                    control="phoneNumber"
+                    type="tel"
                     size="small"
-                    [invalid]="!!googlePromotionDraftError()"
-                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                    placeholder="Phone number"
+                    ariaLabel="Call extension phone number"
+                    [invalid]="!!googleCallExtensionDraftError()"
+                    [describedBy]="googleCallExtensionDraftError() ? 'google-call-extension-error' : null"
                     class="block"
-                    data-testid="implementation-google-promotion-end" />
-                </label>
-                <label class="flex flex-col gap-1 text-[10px] text-gray-600">
-                  Redeemable from
-                  <lfx-input-text
-                    [form]="googlePromotionForm"
-                    control="redemptionStartDate"
-                    type="date"
-                    size="small"
-                    [invalid]="!!googlePromotionDraftError()"
-                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                    class="block"
-                    data-testid="implementation-google-promotion-redemption-start" />
-                </label>
-                <label class="flex flex-col gap-1 text-[10px] text-gray-600">
-                  Redeemable until
-                  <lfx-input-text
-                    [form]="googlePromotionForm"
-                    control="redemptionEndDate"
-                    type="date"
-                    size="small"
-                    [invalid]="!!googlePromotionDraftError()"
-                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
-                    class="block"
-                    data-testid="implementation-google-promotion-redemption-end" />
-                </label>
-              </div>
-              <button
-                type="button"
-                (click)="onGooglePromotionAdd()"
-                [disabled]="googlePromotionAddDisabled()"
-                class="self-start rounded-md border border-dashed border-blue-300 px-3 py-1.5 text-xs text-blue-600 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
-                data-testid="implementation-google-promotion-add">
-                + Add promotion
-              </button>
-            </div>
-          } @else {
-            <span class="text-xs text-gray-500" data-testid="implementation-google-promotions-full">
-              Maximum of {{ googleMaxPromotions }} promotions reached — remove one to add another.
-            </span>
-          }
-          @if (googlePromotionDraftError(); as error) {
-            <p id="google-promotion-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-promotion-error">
-              {{ error }}
-            </p>
-          }
-        </div>
-      }
-
-      <!--
-        Google Ads: price extensions.
-
-        Same gate as the call extensions. A table of rows, so the sub-form holds Google's minimum of three rows from the
-        start and lets the operator grow it to eight; the remove-row control disappears at three and
-        the add-row control at eight, so no table the form can build is refused for its size. One
-        currency box for the table, copied onto each row's `currencyCode` on the wire.
-      -->
-      @if (googleAssetExtensionsAvailable()) {
-        <div
-          class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
-          data-testid="implementation-google-prices-section"
-          role="group"
-          aria-labelledby="google-prices-heading">
-          <p id="google-prices-heading" class="block text-xs font-medium text-gray-700">
-            Google Price Extensions ({{ googlePrices().length }}/{{ googleMaxPrices }})
-          </p>
-          @if (googlePrices().length > 0) {
-            <div class="flex flex-col gap-2">
-              @for (price of googlePriceRows(); track price.key; let i = $index) {
-                <div class="flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2">
-                  <div class="flex min-w-0 flex-col gap-0.5">
-                    <span class="break-words text-xs font-medium text-blue-700">{{ price.label }}</span>
-                    <span class="break-words text-[10px] text-blue-700">{{ price.detail }}</span>
-                  </div>
+                    data-testid="implementation-google-call-number" />
                   <button
                     type="button"
-                    (click)="removeGooglePrice(i)"
-                    class="text-blue-600 hover:text-blue-800"
-                    [attr.aria-label]="'Remove price extension ' + (i + 1)"
-                    [attr.data-testid]="'implementation-google-price-remove-' + i">
-                    <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                    (click)="onGoogleCallExtensionAdd()"
+                    [disabled]="googleCallExtensionAddDisabled()"
+                    class="self-start rounded-md border border-dashed border-blue-300 px-3 py-1.5 text-xs text-blue-600 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
+                    data-testid="implementation-google-call-extension-add">
+                    + Add call extension
                   </button>
                 </div>
+              } @else {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-call-extensions-full">
+                  Maximum of {{ googleMaxCallExtensions }} call extensions reached — remove one to add another.
+                </span>
+              }
+              @if (googleCallExtensionDraftError(); as error) {
+                <p id="google-call-extension-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-call-extension-error">
+                  {{ error }}
+                </p>
               }
             </div>
-          } @else {
-            <span class="text-xs text-gray-500" data-testid="implementation-google-prices-empty">
-              No price extensions added — this campaign is created without them.
-            </span>
-          }
-          @if (!googlePricesFull()) {
-            <div class="flex flex-col gap-2">
-              <div class="flex flex-wrap gap-2">
-                <lfx-select
-                  [form]="googlePriceForm"
-                  control="type"
-                  inputId="google-price-type"
-                  ariaLabel="Price type"
-                  [options]="googlePriceTypeOptions"
-                  size="small"
-                  data-testid="implementation-google-price-type" />
-                <lfx-select
-                  [form]="googlePriceForm"
-                  control="priceQualifier"
-                  [options]="googlePriceQualifierOptions"
-                  size="small"
-                  ariaLabel="Price qualifier"
-                  data-testid="implementation-google-price-qualifier" />
-                <lfx-input-text
-                  [form]="googlePriceForm"
-                  control="languageCode"
-                  type="text"
-                  size="small"
-                  placeholder="Language (e.g. en)"
-                  ariaLabel="Price extension language code"
-                  [invalid]="!!googlePriceDraftError()"
-                  [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
-                  class="block w-28"
-                  data-testid="implementation-google-price-language" />
-                <lfx-input-text
-                  [form]="googlePriceForm"
-                  control="currencyCode"
-                  type="text"
-                  size="small"
-                  placeholder="Currency (e.g. USD)"
-                  ariaLabel="Price extension currency code"
-                  [invalid]="!!googlePriceDraftError()"
-                  [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
-                  class="block w-28"
-                  data-testid="implementation-google-price-currency" />
-              </div>
-              @for (row of googlePriceRowForms(); track row; let r = $index) {
-                <div class="flex flex-col gap-2 rounded-md border border-gray-100 p-2" [attr.data-testid]="'implementation-google-price-row-' + r">
+
+            <!--
+            Google Ads: promotion extensions.
+
+            Same gate as the call extensions. Google's two oneofs are each ONE select here rather than two boxes, so the form
+            cannot express what upstream refuses: exactly one discount (percentage or money), and at most
+            one condition (a coupon code or a minimum order). The currency box appears only while a money
+            field is in use, the one case upstream reads it.
+          -->
+            <div
+              class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+              data-testid="implementation-google-promotions-section"
+              role="group"
+              aria-labelledby="google-promotions-heading">
+              <p id="google-promotions-heading" class="block text-xs font-medium text-gray-700">
+                Google Promotions ({{ googlePromotions().length }}/{{ googleMaxPromotions }})
+              </p>
+              @if (googlePromotions().length > 0) {
+                <div class="flex flex-col gap-2">
+                  @for (promotion of googlePromotionRows(); track promotion.key; let i = $index) {
+                    <div class="flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2">
+                      <div class="flex min-w-0 flex-col gap-0.5">
+                        <span class="break-words text-xs font-medium text-blue-700">{{ promotion.label }}</span>
+                        <span class="break-words text-[10px] text-blue-700">{{ promotion.detail }}</span>
+                        <span class="break-all text-[10px] text-blue-700">{{ promotion.finalUrl }}</span>
+                      </div>
+                      <button
+                        type="button"
+                        (click)="removeGooglePromotion(i)"
+                        class="text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove ' + promotion.label"
+                        [attr.data-testid]="'implementation-google-promotion-remove-' + i">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-promotions-empty">
+                  No promotions added — this campaign is created without promotion extensions.
+                </span>
+              }
+              @if (!googlePromotionsFull()) {
+                <div class="flex flex-col gap-2">
+                  <lfx-input-text
+                    [form]="googlePromotionForm"
+                    control="promotionTarget"
+                    inputId="google-promotion-target"
+                    ariaLabel="Promotion target"
+                    type="text"
+                    size="small"
+                    placeholder="What is on sale (e.g. Conference passes)"
+                    [invalid]="!!googlePromotionDraftError()"
+                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                    class="block"
+                    data-testid="implementation-google-promotion-target" />
                   <div class="flex gap-2">
-                    <lfx-input-text
-                      [form]="row"
-                      control="header"
-                      type="text"
+                    <lfx-select
+                      [form]="googlePromotionForm"
+                      control="discountKind"
+                      [options]="googlePromotionDiscountOptions"
                       size="small"
-                      placeholder="Header"
-                      [ariaLabel]="'Price row ' + (r + 1) + ' header'"
-                      [invalid]="!!googlePriceDraftError()"
-                      [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
-                      class="block min-w-0 flex-1"
-                      [attr.data-testid]="'implementation-google-price-row-header-' + r" />
+                      ariaLabel="Promotion discount kind"
+                      data-testid="implementation-google-promotion-discount-kind" />
                     <lfx-input-text
-                      [form]="row"
-                      control="amount"
+                      [form]="googlePromotionForm"
+                      control="discount"
                       inputmode="decimal"
                       type="text"
                       size="small"
-                      placeholder="Price"
-                      [ariaLabel]="'Price row ' + (r + 1) + ' price'"
-                      [invalid]="!!googlePriceDraftError()"
-                      [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
-                      class="block w-24"
-                      [attr.data-testid]="'implementation-google-price-row-amount-' + r" />
+                      placeholder="Discount"
+                      ariaLabel="Promotion discount"
+                      [invalid]="!!googlePromotionDraftError()"
+                      [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                      class="block min-w-0 flex-1"
+                      data-testid="implementation-google-promotion-discount" />
+                  </div>
+                  <div class="flex gap-2">
                     <lfx-select
-                      [form]="row"
-                      control="unit"
-                      [options]="googlePriceUnitOptions"
+                      [form]="googlePromotionForm"
+                      control="eligibilityKind"
+                      [options]="googlePromotionConditionOptions"
                       size="small"
-                      [ariaLabel]="'Price row ' + (r + 1) + ' unit'"
-                      [attr.data-testid]="'implementation-google-price-row-unit-' + r" />
-                    @if (googlePriceDraft().offerings.length > googleMinPriceRows) {
-                      <button
-                        type="button"
-                        (click)="removeGooglePriceRow(r)"
-                        class="text-gray-500 hover:text-gray-700"
-                        [attr.aria-label]="'Remove price row ' + (r + 1)"
-                        [attr.data-testid]="'implementation-google-price-row-remove-' + r">
-                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
-                      </button>
+                      ariaLabel="Promotion condition"
+                      data-testid="implementation-google-promotion-eligibility-kind" />
+                    @if (googlePromotionDraft().eligibilityKind === 'code') {
+                      <lfx-input-text
+                        [form]="googlePromotionForm"
+                        control="promotionCode"
+                        type="text"
+                        size="small"
+                        placeholder="Promotion code"
+                        ariaLabel="Promotion code"
+                        [invalid]="!!googlePromotionDraftError()"
+                        [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                        class="block min-w-0 flex-1"
+                        data-testid="implementation-google-promotion-code" />
+                    } @else if (googlePromotionDraft().eligibilityKind === 'ordersOver') {
+                      <lfx-input-text
+                        [form]="googlePromotionForm"
+                        control="ordersOverAmount"
+                        inputmode="decimal"
+                        type="text"
+                        size="small"
+                        placeholder="Minimum order amount"
+                        ariaLabel="Promotion minimum order amount"
+                        [invalid]="!!googlePromotionDraftError()"
+                        [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                        class="block min-w-0 flex-1"
+                        data-testid="implementation-google-promotion-orders-over" />
                     }
                   </div>
+                  @if (googlePromotionNeedsCurrency()) {
+                    <lfx-input-text
+                      [form]="googlePromotionForm"
+                      control="currencyCode"
+                      type="text"
+                      size="small"
+                      placeholder="Currency (e.g. USD)"
+                      ariaLabel="Promotion currency code"
+                      [invalid]="!!googlePromotionDraftError()"
+                      [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                      class="block"
+                      data-testid="implementation-google-promotion-currency" />
+                  }
                   <lfx-input-text
-                    [form]="row"
-                    control="description"
-                    type="text"
-                    size="small"
-                    placeholder="Description"
-                    [ariaLabel]="'Price row ' + (r + 1) + ' description'"
-                    [invalid]="!!googlePriceDraftError()"
-                    [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
-                    class="block"
-                    [attr.data-testid]="'implementation-google-price-row-description-' + r" />
-                  <lfx-input-text
-                    [form]="row"
+                    [form]="googlePromotionForm"
                     control="finalUrl"
                     type="url"
                     size="small"
                     placeholder="Destination URL"
-                    [ariaLabel]="'Price row ' + (r + 1) + ' destination URL'"
-                    [invalid]="!!googlePriceDraftError()"
-                    [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                    ariaLabel="Promotion destination URL"
+                    [invalid]="!!googlePromotionDraftError()"
+                    [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
                     class="block"
-                    [attr.data-testid]="'implementation-google-price-row-url-' + r" />
-                </div>
-              }
-              <div class="flex gap-2">
-                @if (googlePriceDraft().offerings.length < googleMaxPriceRows) {
+                    data-testid="implementation-google-promotion-url" />
+                  <div class="flex gap-2">
+                    <lfx-input-text
+                      [form]="googlePromotionForm"
+                      control="occasion"
+                      type="text"
+                      size="small"
+                      placeholder="Occasion (optional, e.g. BLACK_FRIDAY)"
+                      ariaLabel="Promotion occasion"
+                      [invalid]="!!googlePromotionDraftError()"
+                      [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                      class="block min-w-0 flex-1"
+                      data-testid="implementation-google-promotion-occasion" />
+                    <lfx-input-text
+                      [form]="googlePromotionForm"
+                      control="languageCode"
+                      type="text"
+                      size="small"
+                      placeholder="Language (optional, e.g. en)"
+                      ariaLabel="Promotion language code"
+                      [invalid]="!!googlePromotionDraftError()"
+                      [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                      class="block min-w-0 flex-1"
+                      data-testid="implementation-google-promotion-language" />
+                  </div>
+                  <!-- Two independent windows, as upstream judges them: when the ad shows, and when the offer can be redeemed.
+                     Each picker sits in a visible label, since four identical date boxes say nothing on their own. -->
+                  <div class="grid grid-cols-2 gap-2">
+                    <label class="flex flex-col gap-1 text-[10px] text-gray-600">
+                      Shows from
+                      <lfx-input-text
+                        [form]="googlePromotionForm"
+                        control="startDate"
+                        type="date"
+                        size="small"
+                        [invalid]="!!googlePromotionDraftError()"
+                        [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                        class="block"
+                        data-testid="implementation-google-promotion-start" />
+                    </label>
+                    <label class="flex flex-col gap-1 text-[10px] text-gray-600">
+                      Shows until
+                      <lfx-input-text
+                        [form]="googlePromotionForm"
+                        control="endDate"
+                        type="date"
+                        size="small"
+                        [invalid]="!!googlePromotionDraftError()"
+                        [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                        class="block"
+                        data-testid="implementation-google-promotion-end" />
+                    </label>
+                    <label class="flex flex-col gap-1 text-[10px] text-gray-600">
+                      Redeemable from
+                      <lfx-input-text
+                        [form]="googlePromotionForm"
+                        control="redemptionStartDate"
+                        type="date"
+                        size="small"
+                        [invalid]="!!googlePromotionDraftError()"
+                        [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                        class="block"
+                        data-testid="implementation-google-promotion-redemption-start" />
+                    </label>
+                    <label class="flex flex-col gap-1 text-[10px] text-gray-600">
+                      Redeemable until
+                      <lfx-input-text
+                        [form]="googlePromotionForm"
+                        control="redemptionEndDate"
+                        type="date"
+                        size="small"
+                        [invalid]="!!googlePromotionDraftError()"
+                        [describedBy]="googlePromotionDraftError() ? 'google-promotion-error' : null"
+                        class="block"
+                        data-testid="implementation-google-promotion-redemption-end" />
+                    </label>
+                  </div>
                   <button
                     type="button"
-                    (click)="addGooglePriceRow()"
-                    class="rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-xs text-gray-600"
-                    data-testid="implementation-google-price-row-add">
-                    + Add row
+                    (click)="onGooglePromotionAdd()"
+                    [disabled]="googlePromotionAddDisabled()"
+                    class="self-start rounded-md border border-dashed border-blue-300 px-3 py-1.5 text-xs text-blue-600 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
+                    data-testid="implementation-google-promotion-add">
+                    + Add promotion
                   </button>
-                }
-                <button
-                  type="button"
-                  (click)="onGooglePriceAdd()"
-                  [disabled]="googlePriceAddDisabled()"
-                  class="rounded-md border border-dashed border-blue-300 px-3 py-1.5 text-xs text-blue-600 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
-                  data-testid="implementation-google-price-add">
-                  + Add price extension
-                </button>
-              </div>
+                </div>
+              } @else {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-promotions-full">
+                  Maximum of {{ googleMaxPromotions }} promotions reached — remove one to add another.
+                </span>
+              }
+              @if (googlePromotionDraftError(); as error) {
+                <p id="google-promotion-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-promotion-error">
+                  {{ error }}
+                </p>
+              }
             </div>
-          } @else {
-            <span class="text-xs text-gray-500" data-testid="implementation-google-prices-full">
-              Maximum of {{ googleMaxPrices }} price extensions reached — remove one to add another.
-            </span>
-          }
-          @if (googlePriceDraftError(); as error) {
-            <p id="google-price-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-price-error">
-              {{ error }}
-            </p>
-          }
-        </div>
+
+            <!--
+            Google Ads: price extensions.
+
+            Same gate as the call extensions. A table of rows, so the sub-form holds Google's minimum of three rows from the
+            start and lets the operator grow it to eight; the remove-row control disappears at three and
+            the add-row control at eight, so no table the form can build is refused for its size. One
+            currency box for the table, copied onto each row's `currencyCode` on the wire.
+          -->
+            <div
+              class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5"
+              data-testid="implementation-google-prices-section"
+              role="group"
+              aria-labelledby="google-prices-heading">
+              <p id="google-prices-heading" class="block text-xs font-medium text-gray-700">
+                Google Price Extensions ({{ googlePrices().length }}/{{ googleMaxPrices }})
+              </p>
+              @if (googlePrices().length > 0) {
+                <div class="flex flex-col gap-2">
+                  @for (price of googlePriceRows(); track price.key; let i = $index) {
+                    <div class="flex items-start justify-between gap-2 rounded-md bg-blue-50 px-3 py-2">
+                      <div class="flex min-w-0 flex-col gap-0.5">
+                        <span class="break-words text-xs font-medium text-blue-700">{{ price.label }}</span>
+                        <span class="break-words text-[10px] text-blue-700">{{ price.detail }}</span>
+                      </div>
+                      <button
+                        type="button"
+                        (click)="removeGooglePrice(i)"
+                        class="text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove price extension ' + (i + 1)"
+                        [attr.data-testid]="'implementation-google-price-remove-' + i">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-prices-empty">
+                  No price extensions added — this campaign is created without them.
+                </span>
+              }
+              @if (!googlePricesFull()) {
+                <div class="flex flex-col gap-2">
+                  <div class="flex flex-wrap gap-2">
+                    <lfx-select
+                      [form]="googlePriceForm"
+                      control="type"
+                      inputId="google-price-type"
+                      ariaLabel="Price type"
+                      [options]="googlePriceTypeOptions"
+                      size="small"
+                      data-testid="implementation-google-price-type" />
+                    <lfx-select
+                      [form]="googlePriceForm"
+                      control="priceQualifier"
+                      [options]="googlePriceQualifierOptions"
+                      size="small"
+                      ariaLabel="Price qualifier"
+                      data-testid="implementation-google-price-qualifier" />
+                    <lfx-input-text
+                      [form]="googlePriceForm"
+                      control="languageCode"
+                      type="text"
+                      size="small"
+                      placeholder="Language (e.g. en)"
+                      ariaLabel="Price extension language code"
+                      [invalid]="!!googlePriceDraftError()"
+                      [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                      class="block w-28"
+                      data-testid="implementation-google-price-language" />
+                    <lfx-input-text
+                      [form]="googlePriceForm"
+                      control="currencyCode"
+                      type="text"
+                      size="small"
+                      placeholder="Currency (e.g. USD)"
+                      ariaLabel="Price extension currency code"
+                      [invalid]="!!googlePriceDraftError()"
+                      [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                      class="block w-28"
+                      data-testid="implementation-google-price-currency" />
+                  </div>
+                  @for (row of googlePriceRowForms(); track row; let r = $index) {
+                    <div class="flex flex-col gap-2 rounded-md border border-gray-100 p-2" [attr.data-testid]="'implementation-google-price-row-' + r">
+                      <div class="flex gap-2">
+                        <lfx-input-text
+                          [form]="row"
+                          control="header"
+                          type="text"
+                          size="small"
+                          placeholder="Header"
+                          [ariaLabel]="'Price row ' + (r + 1) + ' header'"
+                          [invalid]="!!googlePriceDraftError()"
+                          [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                          class="block min-w-0 flex-1"
+                          [attr.data-testid]="'implementation-google-price-row-header-' + r" />
+                        <lfx-input-text
+                          [form]="row"
+                          control="amount"
+                          inputmode="decimal"
+                          type="text"
+                          size="small"
+                          placeholder="Price"
+                          [ariaLabel]="'Price row ' + (r + 1) + ' price'"
+                          [invalid]="!!googlePriceDraftError()"
+                          [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                          class="block w-24"
+                          [attr.data-testid]="'implementation-google-price-row-amount-' + r" />
+                        <lfx-select
+                          [form]="row"
+                          control="unit"
+                          [options]="googlePriceUnitOptions"
+                          size="small"
+                          [ariaLabel]="'Price row ' + (r + 1) + ' unit'"
+                          [attr.data-testid]="'implementation-google-price-row-unit-' + r" />
+                        @if (googlePriceDraft().offerings.length > googleMinPriceRows) {
+                          <button
+                            type="button"
+                            (click)="removeGooglePriceRow(r)"
+                            class="text-gray-500 hover:text-gray-700"
+                            [attr.aria-label]="'Remove price row ' + (r + 1)"
+                            [attr.data-testid]="'implementation-google-price-row-remove-' + r">
+                            <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                          </button>
+                        }
+                      </div>
+                      <lfx-input-text
+                        [form]="row"
+                        control="description"
+                        type="text"
+                        size="small"
+                        placeholder="Description"
+                        [ariaLabel]="'Price row ' + (r + 1) + ' description'"
+                        [invalid]="!!googlePriceDraftError()"
+                        [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                        class="block"
+                        [attr.data-testid]="'implementation-google-price-row-description-' + r" />
+                      <lfx-input-text
+                        [form]="row"
+                        control="finalUrl"
+                        type="url"
+                        size="small"
+                        placeholder="Destination URL"
+                        [ariaLabel]="'Price row ' + (r + 1) + ' destination URL'"
+                        [invalid]="!!googlePriceDraftError()"
+                        [describedBy]="googlePriceDraftError() ? 'google-price-error' : null"
+                        class="block"
+                        [attr.data-testid]="'implementation-google-price-row-url-' + r" />
+                    </div>
+                  }
+                  <div class="flex gap-2">
+                    @if (googlePriceDraft().offerings.length < googleMaxPriceRows) {
+                      <button
+                        type="button"
+                        (click)="addGooglePriceRow()"
+                        class="rounded-md border border-dashed border-gray-300 px-3 py-1.5 text-xs text-gray-600"
+                        data-testid="implementation-google-price-row-add">
+                        + Add row
+                      </button>
+                    }
+                    <button
+                      type="button"
+                      (click)="onGooglePriceAdd()"
+                      [disabled]="googlePriceAddDisabled()"
+                      class="rounded-md border border-dashed border-blue-300 px-3 py-1.5 text-xs text-blue-600 disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
+                      data-testid="implementation-google-price-add">
+                      + Add price extension
+                    </button>
+                  </div>
+                </div>
+              } @else {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-prices-full">
+                  Maximum of {{ googleMaxPrices }} price extensions reached — remove one to add another.
+                </span>
+              }
+              @if (googlePriceDraftError(); as error) {
+                <p id="google-price-error" role="alert" class="text-xs text-red-600" data-testid="implementation-google-price-error">
+                  {{ error }}
+                </p>
+              }
+            </div>
+          </div>
+        </details>
       }
 
       <!--
@@ -2717,7 +2816,9 @@
       @if (searchCopyApplies()) {
         <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-headlines-section">
           <div class="mb-3 flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-gray-900">Headlines</h3>
+            <h3 class="text-sm font-semibold text-gray-900" data-testid="implementation-headlines-heading">
+              {{ googleSharedAdCopyLabel() ? googleSharedAdCopyLabel() + ' ad headlines' : 'Headlines' }}
+            </h3>
             <lfx-button
               label="Add"
               icon="fa-light fa-plus"
@@ -2755,7 +2856,9 @@
         <!-- Google Ads: Descriptions -->
         <div class="rounded-lg border border-gray-200 bg-white p-5" data-testid="implementation-descriptions-section">
           <div class="mb-3 flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-gray-900">Descriptions</h3>
+            <h3 class="text-sm font-semibold text-gray-900" data-testid="implementation-descriptions-heading">
+              {{ googleSharedAdCopyLabel() ? googleSharedAdCopyLabel() + ' ad descriptions' : 'Descriptions' }}
+            </h3>
             <lfx-button
               label="Add"
               icon="fa-light fa-plus"
@@ -3387,15 +3490,29 @@
             @if (displayAudiencesAvailable()) {
               @let picker = displayAudiencePickers()[kind];
               @if (picker.status === 'loaded' && picker.audiences.length > 0) {
+                @let typeView = displayAudienceTypeViews()[id];
+                <!-- A user list picker's type filter (#6591), only while its lists still to pick hold more than one kind. It narrows the rows below and nothing else. -->
+                @if (typeView && typeView.options.length > 0) {
+                  <lfx-ui-select
+                    label="List type"
+                    size="small"
+                    [value]="typeView.inEffect"
+                    (valueChange)="onDisplayUserListTypeFilterChange(id, $event)"
+                    [attr.data-testid]="'implementation-display-user-list-type-filter-' + id">
+                    @for (option of typeView.options; track option.value) {
+                      <lfx-ui-option [value]="option.value" [label]="option.label" />
+                    }
+                  </lfx-ui-select>
+                }
                 <lfx-ui-combobox
                   #displayAudienceCombobox
                   [label]="addLabel"
                   placeholder="Search by name"
-                  emptyText="Nothing matches"
+                  [emptyText]="typeView?.emptyText ?? 'Nothing matches'"
                   size="small"
                   (valueChange)="onDisplayAudiencePicked(list, $event, displayAudienceCombobox)"
                   [attr.data-testid]="'implementation-display-audience-picker-' + id">
-                  @for (option of displayAudienceUnpicked()[id] ?? []; track option.resourceName) {
+                  @for (option of typeView?.lists ?? []; track option.resourceName) {
                     <lfx-ui-option [value]="option.resourceName" [label]="option.name" />
                   }
                 </lfx-ui-combobox>
@@ -5674,6 +5791,10 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
               <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
+              <!-- Reddit's $5 daily minimum for the flight (cs#703): a warning, since campaign-service refuses the create itself. -->
+              @if (redditBudgetFloorWarning(); as floorWarning) {
+                <p class="text-xs text-amber-700" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
+              }
               <!-- Budget type, placements, devices and expansion (#6108 row 5), each only on its explicit yes;
                    every control starts on campaign-service's default, which the request leaves out. -->
               <lfx-reddit-delivery
@@ -6544,7 +6665,7 @@
             [applyResult]="googleSuggestedApplyResult()"
             [applySeq]="googleSuggestedApplySeq()"
             [formFilled]="googleFormFilledSlots()"
-            [excludedGroups]="googleSlotGroupsNotSent"
+            [excludedGroups]="googleSlotGroupsNotShown()"
             (applySuggested)="onApplySuggestedGoogleImages($event)" />
         </div>
       }
@@ -6653,7 +6774,12 @@
             ariaLabel="Create campaign"
             data-testid="implementation-submit-btn" />
           @if (errors().length > 0) {
-            <p #createMessage role="alert" class="text-sm text-red-600" data-testid="implementation-submit-error">{{ errors()[0] }}</p>
+            <!-- Every error, not only the first: a multi-type create that is refused before any job starts names each type. -->
+            <p #createMessage role="alert" class="flex flex-col gap-1 text-sm text-red-600" data-testid="implementation-submit-error">
+              @for (err of errors(); track $index) {
+                <span>{{ err }}</span>
+              }
+            </p>
           }
         </div>
         @if (createBlockedReason(); as reason) {
@@ -6841,13 +6967,14 @@
             sentences campaign-service #208 added, which render as `nothing-created`. The
             classification and the reasoning live in `platformOutcomes`.
           -->
-          @for (pr of platformOutcomes(); track pr.platform) {
+          <!-- Tracked by platform AND slot variant: a multi-type Google create returns one Google row per type. -->
+          @for (pr of platformOutcomes(); track pr.platform + '|' + (pr.variant ?? 'default')) {
             @let outcome = pr.outcome;
             <div
               class="rounded-md border bg-white p-3"
               [class.border-green-200]="outcome === 'created'"
               [class.border-amber-200]="outcome !== 'created'"
-              [attr.data-testid]="'implementation-platform-result-' + pr.platform">
+              [attr.data-testid]="'implementation-platform-result-' + pr.platform + (pr.variant && pr.variant !== 'default' ? '-' + pr.variant : '')">
               <div class="flex items-center gap-2">
                 @switch (outcome) {
                   @case ('created') {
@@ -6865,6 +6992,9 @@
                 }
                 <p class="text-sm font-medium text-gray-900">
                   {{ pr.platform }}
+                  @if (pr.platform === 'google-ads' && pr.variant) {
+                    ({{ googleVariantLabels[pr.variant] ?? pr.variant }})
+                  }
                   <!--
                     The icon is aria-hidden and the colour is not announced, so without this the
                     row reads as a bare platform name. `error` is optional on the wire, so it

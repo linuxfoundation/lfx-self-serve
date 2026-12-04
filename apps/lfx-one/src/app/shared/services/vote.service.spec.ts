@@ -10,7 +10,7 @@ import {
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_SPECULATIVE_DELETE_RETRY_DELAY_MS,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteSort } from '@lfx-one/shared/enums';
 import { defer, finalize, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -160,7 +160,17 @@ describe('VoteService', () => {
     expect(options.params.get('page_token')).toBe('offset:25');
     expect(options.params.get('name')).toBe('Board');
     expect(options.params.getAll('filters')).toEqual(['status:active', 'committee_name:Synthetic Board']);
+    expect(options.params.has('sort')).toBe(false);
     expect(next).toHaveBeenCalledWith(result);
+  });
+
+  it.each([undefined, VoteSort.CLOSING_LATEST])('sends the sort param only when one is given: %s', (sort) => {
+    http.get.mockReturnValue(of({ data: [] }));
+
+    service.getVotesByProjectPaginated('synthetic-project', 10, undefined, undefined, undefined, undefined, sort).subscribe();
+
+    const [, options] = http.get.mock.calls[0];
+    expect(options.params.get('sort')).toBe(sort ?? null);
   });
 
   it.each([true, false])('requests the opt-in envelope and preserves personal-feed completeness: %s', (complete) => {

@@ -80,6 +80,22 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(canSubmit()).toBe(false);
   });
 
+  it('warns under the budget when it is below Reddit’s $5 daily minimum for the flight', () => {
+    // The rule is table-tested in campaign-reddit-form.utils.spec.ts; this pins the wiring: budget and form dates in, warning out.
+    const warning = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="implementation-reddit-budget-floor-warning"]');
+    const form = (fixture.componentInstance as unknown as { campaignForm: { controls: Record<string, { setValue(v: unknown): void }> } }).campaignForm;
+    setup(150);
+    form.controls['startDate'].setValue('2099-08-01');
+    form.controls['endDate'].setValue('2099-08-31');
+    fixture.detectChanges();
+    expect(warning()).toBeNull();
+    setup(50);
+    form.controls['startDate'].setValue('2099-08-01');
+    form.controls['endDate'].setValue('2099-08-31');
+    fixture.detectChanges();
+    expect(warning()?.textContent).toContain("over this 30-day flight that's $150.00");
+  });
+
   it('renders the reddit config section when reddit is selected', () => {
     setup(500);
 
