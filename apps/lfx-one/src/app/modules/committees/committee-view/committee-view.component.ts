@@ -12,6 +12,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 import { ButtonComponent } from '@components/button/button.component';
+import { MessageComponent } from '@components/message/message.component';
 import { CardComponent } from '@components/card/card.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { RouteLoadingComponent } from '@components/loading/route-loading.component';
@@ -47,6 +48,7 @@ import {
 import {
   COMMITTEE_BACK_PATHS,
   COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW,
+  COMMITTEE_MEMBER_DATA_ISSUES_FLAG,
   COMMITTEE_VALID_TABS,
   VOTE_INVITATION_COUNT_REFRESH_MS,
   WG_ENGAGEMENT_METRICS_FLAG,
@@ -98,6 +100,7 @@ import {
   merge,
   Observable,
   of,
+  startWith,
   switchMap,
   take,
   tap,
@@ -163,6 +166,7 @@ function buildTooltipHtml(title: string, bullets: string[]): string {
   imports: [
     ButtonComponent,
     CardComponent,
+    MessageComponent,
     TagComponent,
     RouteLoadingComponent,
     ToastMessageComponent,
@@ -338,6 +342,16 @@ export class CommitteeViewComponent {
   // -- Computed / toSignal --
   public committee: Signal<Committee | null> = this.initializeCommittee();
   public members: Signal<CommitteeMember[]> = this.initializeMembers();
+  /** Feature flag: member data-issue UI (ops#2098). Defaults false; off means no banner, tags, filter or count request. */
+  public readonly memberDataIssuesEnabled: Signal<boolean> = this.featureFlagService.getBooleanFlag(COMMITTEE_MEMBER_DATA_ISSUES_FLAG, false);
+  /** Members committee-service flags with a data issue (ops#2098); writers only, 0 until the backend ships. */
+  public memberDataIssueCount: Signal<number> = this.initializeMemberDataIssueCount();
+  /** Set by the data-issue banner link; the Members tab applies its "Needs attention" filter and clears it. */
+  public applyNeedsAttentionFilter = signal(false);
+  public memberDataIssueBannerText: Signal<string> = computed(() => {
+    const count = this.memberDataIssueCount();
+    return `${count === 1 ? '1 member needs' : `${count} members need`} attention — their details don't meet this group's rules.`;
+  });
   // Pending invites share the members refresh trigger so adding/revoking refreshes both.
   public invites: Signal<CommitteeInvite[]> = this.initializeInvites();
   public applications: Signal<CommitteeJoinApplication[]> = this.initializeApplications();
@@ -879,6 +893,12 @@ export class CommitteeViewComponent {
     // — otherwise role-gated UI (CTAs, banners, tabs) keeps a stale `my_role` until the
     // user navigates away and back. Cheap: the committee GET is a single round-trip.
     this.refreshCommittee(options);
+  }
+
+  /** Data-issue banner link: open the Members tab with its "Needs attention" filter applied. */
+  public showMembersNeedingAttention(): void {
+    this.activeTab.set('members');
+    this.applyNeedsAttentionFilter.set(true);
   }
 
   public retryMembers(): void {
@@ -1649,6 +1669,20 @@ export class CommitteeViewComponent {
         })
       ),
       { initialValue: [] }
+    );
+  }
+
+  private initializeMemberDataIssueCount(): Signal<number> {
+    return toSignal(
+      combineLatest([toObservable(this.committee), toObservable(this.membersRefresh), toObservable(this.memberDataIssuesEnabled)]).pipe(
+        // startWith(0) clears the previous group's count while the new one loads, since this view is reused across /groups/:id.
+        switchMap(([committee, , enabled]) =>
+          enabled && committee?.uid && canManageCommitteeMembers(committee)
+            ? this.committeeService.getCommitteeMemberDataIssueCount(committee.uid).pipe(startWith(0))
+            : of(0)
+        )
+      ),
+      { initialValue: 0 }
     );
   }
 

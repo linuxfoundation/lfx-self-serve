@@ -16,6 +16,7 @@ const { getEffectiveEmailMock, committeeSvc } = vi.hoisted(() => ({
     getCommittees: vi.fn(),
     getCommitteeById: vi.fn(),
     getCommitteeMembers: vi.fn(),
+    getCommitteeMemberDataIssueCount: vi.fn(),
     getCommitteeMemberById: vi.fn(),
     resolveCommitteeUid: vi.fn((_req: unknown, id: string) => Promise.resolve(id)),
     getCommitteeSettings: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('@lfx-one/shared/utils', () => ({
   isFileTypeAllowed: vi.fn(() => true),
   isUuid: (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value),
+  canManageCommitteeMembers: (committee: { writer?: boolean } | null | undefined) => !!committee?.writer,
   canViewCommitteeRoster: (committee: { member_visibility?: string; writer?: boolean; auditor?: boolean } | null | undefined) =>
     !!committee && (committee.member_visibility === 'basic_profile' || !!committee.writer || committee.auditor === true),
 }));
@@ -507,6 +509,47 @@ describe('CommitteeController roster reads — member_visibility', () => {
       expect(committeeSvc.getCommitteeById).toHaveBeenCalledWith(req, COMMITTEE_ID, expect.objectContaining({ includeAuditor: true }));
       expect(committeeSvc.getCommitteeMembers).toHaveBeenCalledWith(req, COMMITTEE_ID, req.query);
       expect(res.json).toHaveBeenCalledWith(ROSTER);
+    });
+  });
+
+  describe('getCommitteeMemberDataIssueCount', () => {
+    it('returns the data-issue count to a writer', async () => {
+      committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: true });
+      committeeSvc.getCommitteeMemberDataIssueCount.mockResolvedValue(3);
+      const req = buildMemberReq();
+      const res = { json: vi.fn() };
+      const next = vi.fn();
+
+      await controller.getCommitteeMemberDataIssueCount(req, res as any, next);
+
+      expect(committeeSvc.getCommitteeMemberDataIssueCount).toHaveBeenCalledWith(req, COMMITTEE_ID);
+      expect(res.json).toHaveBeenCalledWith({ count: 3 });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('returns 0 to a non-writer without querying data issues', async () => {
+      committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, writer: false, member_visibility: 'basic_profile' });
+      const req = buildMemberReq();
+      const res = { json: vi.fn() };
+      const next = vi.fn();
+
+      await controller.getCommitteeMemberDataIssueCount(req, res as any, next);
+
+      expect(committeeSvc.getCommitteeMemberDataIssueCount).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({ count: 0 });
+    });
+
+    it('propagates a committee lookup failure', async () => {
+      const failure = new Error('upstream 403');
+      committeeSvc.getCommitteeById.mockRejectedValue(failure);
+      const req = buildMemberReq();
+      const res = { json: vi.fn() };
+      const next = vi.fn();
+
+      await controller.getCommitteeMemberDataIssueCount(req, res as any, next);
+
+      expect(next).toHaveBeenCalledWith(failure);
+      expect(res.json).not.toHaveBeenCalled();
     });
   });
 

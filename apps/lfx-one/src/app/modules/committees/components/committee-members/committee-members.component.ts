@@ -23,8 +23,11 @@ import {
   COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS,
   COMMITTEE_INVITE_EXPIRY_TICK_MS,
   COMMITTEE_LABEL,
+  COMMITTEE_MEMBER_DATA_ISSUE_LABELS,
+  COMMITTEE_MEMBER_DATA_ISSUES,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
   MEMBER_IMPORT_RECONCILE_MAX_ATTEMPTS,
+  NEEDS_ATTENTION_FILTER_VALUE,
   NO_VOTING_STATUS_LABEL,
 } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
@@ -35,6 +38,7 @@ import {
   CommitteeInvite,
   CommitteeJoinApplication,
   CommitteeMember,
+  CommitteeMemberDataIssueView,
   CommitteeMemberEngagement,
   CommitteeMemberEngagementRowView,
   CommitteeMemberFilterChip,
@@ -57,6 +61,7 @@ import {
   formatCommitteeEngagementFreshness,
   formatCommitteeEngagementMeetings,
   formatInviteExpiry,
+  getCommitteeMemberDataIssues,
   isCommitteeEngagementRowAtRisk,
   isInviteExpired,
   isLfStaffNonVotingSeat,
@@ -168,8 +173,13 @@ export class CommitteeMembersComponent implements OnInit {
   public engagement = input<CommitteeEngagementResponse | null>(null);
   public engagementLoading = input<boolean>(false);
   public engagementWindow = input<CommitteeEngagementWindow>(COMMITTEE_ENGAGEMENT_DEFAULT_WINDOW);
+  /** Set by the committee-page data-issue banner: apply the "Needs attention" filter, then emit `needsAttentionFilterApplied`. */
+  public readonly applyNeedsAttentionFilter = input<boolean>(false);
+  /** `committee-member-data-issues` flag (ops#2098): off hides data-issue tags and the data-issue filter. */
+  public readonly dataIssuesEnabled = input<boolean>(false);
 
   public readonly refresh = output<void>();
+  public readonly needsAttentionFilterApplied = output<void>();
   public readonly retryMembers = output<void>();
   public readonly engagementWindowChange = output<CommitteeEngagementWindow>();
 
@@ -213,6 +223,11 @@ export class CommitteeMembersComponent implements OnInit {
   // Neutral label for legacy members with no recorded voting status (GH-1831).
   public readonly noVotingStatusLabel = NO_VOTING_STATUS_LABEL;
   public readonly engagementWindowOptions = COMMITTEE_ENGAGEMENT_WINDOW_OPTIONS;
+  public readonly dataIssueOptions: { label: string; value: string | null }[] = [
+    { label: 'All Members', value: null },
+    { label: 'Needs attention', value: NEEDS_ATTENTION_FILTER_VALUE },
+    ...COMMITTEE_MEMBER_DATA_ISSUES.map((issue) => ({ label: COMMITTEE_MEMBER_DATA_ISSUE_LABELS[issue], value: issue })),
+  ];
 
   // Computed signals — inline per component-organization.md
   // Driven by the API's effective `writer` flag, which already reflects access inherited
@@ -298,6 +313,23 @@ export class CommitteeMembersComponent implements OnInit {
   // UID-keyed engagement row view for the Members table cells — precomputed here (not called as
   // template methods) per docs/reviews/frontend-checklist.md rule 4, "no template functions".
   public readonly memberEngagementRows: Signal<Map<string, CommitteeMemberEngagementRowView>> = this.initMemberEngagementRows();
+  // Data issues committee-service reports (ops#2098), keyed by member uid. Managers only — they are
+  // the ones who can fix them. Empty until committee-service ships `data_issues`.
+  public readonly memberDataIssues: Signal<Map<string, CommitteeMemberDataIssueView[]>> = computed(() => {
+    const byUid = new Map<string, CommitteeMemberDataIssueView[]>();
+    if (!this.dataIssuesEnabled() || !this.canManageMembers()) return byUid;
+    for (const member of this.members()) {
+      const issues = getCommitteeMemberDataIssues(member);
+      if (issues.length > 0) {
+        byUid.set(
+          member.uid,
+          issues.map((issue) => ({ issue, label: COMMITTEE_MEMBER_DATA_ISSUE_LABELS[issue] }))
+        );
+      }
+    }
+    return byUid;
+  });
+  public readonly hasDataIssues: Signal<boolean> = computed(() => this.memberDataIssues().size > 0);
 
   // Complex computed signals — use private init functions
   public readonly chipConfig: Signal<CommitteeMemberFilterChipConfig[]> = this.initChipConfig();
@@ -323,6 +355,7 @@ export class CommitteeMembersComponent implements OnInit {
   public roleFilter: Signal<string | null>;
   public votingStatusFilter: Signal<string | null>;
   public organizationFilter: Signal<string | null>;
+  public dataIssueFilter: Signal<string | null>;
   public filteredMembers: Signal<CommitteeMember[]>;
   public roleOptions: Signal<{ label: string; value: string | null }[]>;
   public votingStatusOptions: Signal<{ label: string; value: string | null }[]>;
@@ -335,6 +368,7 @@ export class CommitteeMembersComponent implements OnInit {
     this.roleFilter = this.initializeRoleFilter();
     this.votingStatusFilter = this.initializeVotingStatusFilter();
     this.organizationFilter = this.initializeOrganizationFilter();
+    this.dataIssueFilter = this.initializeDataIssueFilter();
     this.roleOptions = this.initializeRoleOptions();
     this.votingStatusOptions = this.initializeVotingStatusOptions();
     this.organizationOptions = this.initializeOrganizationOptions();
@@ -352,6 +386,7 @@ export class CommitteeMembersComponent implements OnInit {
     });
 
     this.initImportSettlementRefresh();
+    this.initNeedsAttentionFilterRequest();
   }
 
   public ngOnInit(): void {
@@ -405,7 +440,7 @@ export class CommitteeMembersComponent implements OnInit {
 
   public selectChip(chip: CommitteeMemberFilterChip): void {
     this.memberFilterChip.set(chip);
-    this.filterForm.patchValue({ role: null, votingStatus: null, organization: null });
+    this.filterForm.patchValue({ role: null, votingStatus: null, organization: null, dataIssue: null });
   }
 
   public onEngagementWindowChange(windowId: string): void {
@@ -735,6 +770,7 @@ export class CommitteeMembersComponent implements OnInit {
           memberId: member.uid,
           member: member,
           committee: this.committee(),
+          dataIssuesEnabled: this.dataIssuesEnabled(),
           onCancel: () => {
             // Dialog will close itself
           },
@@ -1096,6 +1132,7 @@ export class CommitteeMembersComponent implements OnInit {
       role: new FormControl(null),
       votingStatus: new FormControl(null),
       organization: new FormControl(null),
+      dataIssue: new FormControl(null),
     });
   }
 
@@ -1113,6 +1150,28 @@ export class CommitteeMembersComponent implements OnInit {
 
   private initializeOrganizationFilter(): Signal<string | null> {
     return toSignal(this.filterForm.get('organization')!.valueChanges.pipe(startWith(null), distinctUntilChanged()), { initialValue: null });
+  }
+
+  /** The selected data-issue filter, or null while the flag is off or the viewer can't manage members, so the roster never empties. */
+  private initializeDataIssueFilter(): Signal<string | null> {
+    const selected = toSignal(this.filterForm.get('dataIssue')!.valueChanges.pipe(startWith(null), distinctUntilChanged()), { initialValue: null });
+    return computed(() => (this.dataIssuesEnabled() && this.canManageMembers() ? selected() : null));
+  }
+
+  /** The committee-page banner asks for the "Needs attention" filter; apply it on the All tab and acknowledge. */
+  private initNeedsAttentionFilterRequest(): void {
+    toObservable(this.applyNeedsAttentionFilter)
+      .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.dataIssuesEnabled()) {
+          this.needsAttentionFilterApplied.emit();
+          return;
+        }
+        this.memberFilterChip.set('all');
+        this.activeTab.set('all');
+        this.filterForm.patchValue({ search: '', role: null, votingStatus: null, organization: null, dataIssue: NEEDS_ATTENTION_FILTER_VALUE });
+        this.needsAttentionFilterApplied.emit();
+      });
   }
 
   private initializeMemberActionMenuItems(member?: CommitteeMember): MenuItem[] {
@@ -1242,6 +1301,16 @@ export class CommitteeMembersComponent implements OnInit {
       const organizationFilter = this.organizationFilter();
       if (organizationFilter) {
         filtered = filtered.filter((member) => member.organization?.name === organizationFilter);
+      }
+
+      // Apply data-issue filter ("Needs attention" matches any issue)
+      const dataIssueFilter = this.dataIssueFilter();
+      if (dataIssueFilter) {
+        const issuesByUid = this.memberDataIssues();
+        filtered = filtered.filter((member) => {
+          const issues = issuesByUid.get(member.uid) ?? [];
+          return dataIssueFilter === NEEDS_ATTENTION_FILTER_VALUE ? issues.length > 0 : issues.some(({ issue }) => issue === dataIssueFilter);
+        });
       }
 
       return filtered;
@@ -1374,8 +1443,8 @@ export class CommitteeMembersComponent implements OnInit {
           if (roleFilter && invite.role !== roleFilter) {
             return false;
           }
-          // voting-status and org filters have no invite equivalent — hide invites when either is active
-          if (this.votingStatusFilter() || this.organizationFilter()) {
+          // voting-status, org and data-issue filters have no invite equivalent — hide invites when any is active
+          if (this.votingStatusFilter() || this.organizationFilter() || this.dataIssueFilter()) {
             return false;
           }
           if (searchTerm && !invite.invitee_email?.toLowerCase().includes(searchTerm)) {

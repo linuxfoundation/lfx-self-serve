@@ -11,6 +11,14 @@ export const WG_ENGAGEMENT_METRICS_FLAG = 'wg-engagement-metrics';
  */
 export const CF_ORG_DONATIONS_FLAG = 'cf-org-donations';
 /**
+ * Dark-launch gate for the committee member data-issue UI (lfx-self-serve-ops#2098): the group page's data-issue
+ * banner and its count request, the Members tab's warning tags and "Needs attention" filter, and the issue list in
+ * the Edit Member dialog. Default false. **UI-only**: the BFF count endpoint stays open, and the writer check is the
+ * authorization boundary. Target it per user or for all users in LaunchDarkly. The settings-save warning about
+ * non-compliant members is intentionally not gated.
+ */
+export const COMMITTEE_MEMBER_DATA_ISSUES_FLAG = 'committee-member-data-issues';
+/**
  * Dark-launch gate for the Projects and Foundation lens **Mentorship Programs** sidebar entries (lfx-mentorship#398).
  * Default false. **Sidebar only**: the `/project/mentorship` and `/foundation/mentorship` routes stay reachable by URL, the
  * BFF stays open, and the gateway's `mentorship_program_creator` check on the project (its writers, or its mentorship

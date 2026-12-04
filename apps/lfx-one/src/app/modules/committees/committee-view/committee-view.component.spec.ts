@@ -6,7 +6,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
-import { VOTE_INVITATION_COUNT_REFRESH_MS, PROFILE_GROUP_LINK_STATE } from '@lfx-one/shared/constants';
+import { COMMITTEE_MEMBER_DATA_ISSUES_FLAG, VOTE_INVITATION_COUNT_REFRESH_MS, PROFILE_GROUP_LINK_STATE } from '@lfx-one/shared/constants';
 import { PollStatus } from '@lfx-one/shared/enums';
 import type { Committee, CommitteeMember, CommitteeTab, Meeting, Vote } from '@lfx-one/shared/interfaces';
 import { getGroupCommands } from '@lfx-one/shared/utils';
@@ -26,7 +26,7 @@ import { DocumentService } from '@services/document.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, EMPTY, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, EMPTY, NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeViewComponent } from './committee-view.component';
@@ -39,6 +39,8 @@ describe('CommitteeViewComponent', () => {
   let composer: MeetingComposerService;
   let getMeetingsByCommittee: ReturnType<typeof vi.fn>;
   let getCommitteeMembers: ReturnType<typeof vi.fn>;
+  let getCommitteeMemberDataIssueCount: ReturnType<typeof vi.fn>;
+  let enabledFlags: Set<string>;
   let currentCommittee: Committee;
   let getCommittee: ReturnType<typeof vi.fn>;
   let routeParams: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
@@ -56,6 +58,8 @@ describe('CommitteeViewComponent', () => {
   beforeEach(() => {
     getMeetingsByCommittee = vi.fn(() => of([meeting]));
     getCommitteeMembers = vi.fn(() => of([]));
+    getCommitteeMemberDataIssueCount = vi.fn(() => of(0));
+    enabledFlags = new Set();
     currentCommittee = committee;
     getCommittee = vi.fn(() => of(currentCommittee));
     routeParams = new BehaviorSubject(convertToParamMap({ id: committee.uid }));
@@ -88,6 +92,7 @@ describe('CommitteeViewComponent', () => {
             getCommittee,
             fetchCommittee: vi.fn(() => of(currentCommittee)),
             getCommitteeMembers,
+            getCommitteeMemberDataIssueCount,
             getCommitteeInvites: vi.fn(() => of([])),
             getCommitteeApplications: vi.fn(() => of([])),
             getMyApplication: vi.fn(() => of(null)),
@@ -132,7 +137,7 @@ describe('CommitteeViewComponent', () => {
           useValue: { pendingCommitteeUids: signal(new Set<string>()), markPending: vi.fn(), clearPending: vi.fn() },
         },
         { provide: InvitationAcceptFlowService, useValue: { resolveCurrentEmployer: vi.fn(() => of(null)) } },
-        { provide: FeatureFlagService, useValue: { providerReady: signal(true), getBooleanFlag: () => signal(false) } },
+        { provide: FeatureFlagService, useValue: { providerReady: signal(true), getBooleanFlag: (key: string) => signal(enabledFlags.has(key)) } },
       ],
     });
 
@@ -326,6 +331,83 @@ describe('CommitteeViewComponent', () => {
 
       const membersTab = component.tabConfig.find((t) => t.key === 'members');
       expect(membersTab?.badge?.()).toBe(5);
+    });
+  });
+
+  describe('member data-issue banner (ops#2098)', () => {
+    beforeEach(() => {
+      enabledFlags.add(COMMITTEE_MEMBER_DATA_ISSUES_FLAG);
+    });
+
+    it('never asks for the count, and shows no banner, while the flag is off', () => {
+      enabledFlags.clear();
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
+
+      const component = createComponent();
+      flush();
+
+      expect(getCommitteeMemberDataIssueCount).not.toHaveBeenCalled();
+      expect(component.memberDataIssueCount()).toBe(0);
+      expect(component.memberDataIssuesEnabled()).toBe(false);
+    });
+
+    it('loads the data-issue count for a writer and words the banner', () => {
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
+
+      const component = createComponent();
+      flush();
+
+      expect(getCommitteeMemberDataIssueCount).toHaveBeenCalledWith(committee.uid);
+      expect(component.memberDataIssueCount()).toBe(3);
+      expect(component.memberDataIssueBannerText()).toBe("3 members need attention — their details don't meet this group's rules.");
+    });
+
+    it('clears the previous count while a new count request is in flight', () => {
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(3));
+
+      const component = createComponent();
+      flush();
+      expect(component.memberDataIssueCount()).toBe(3);
+
+      getCommitteeMemberDataIssueCount.mockReturnValue(NEVER);
+      component.membersRefresh.update((n) => n + 1);
+      flush();
+
+      expect(component.memberDataIssueCount()).toBe(0);
+    });
+
+    it('uses the singular for one member', () => {
+      currentCommittee = { ...committee, writer: true } as unknown as Committee;
+      getCommitteeMemberDataIssueCount.mockReturnValue(of(1));
+
+      const component = createComponent();
+      flush();
+
+      expect(component.memberDataIssueBannerText()).toMatch(/^1 member needs attention/);
+    });
+
+    it('never asks for the count for a non-writer', () => {
+      currentCommittee = { ...committee, writer: false, member_visibility: 'basic_profile' } as unknown as Committee;
+
+      const component = createComponent();
+      flush();
+
+      expect(getCommitteeMemberDataIssueCount).not.toHaveBeenCalled();
+      expect(component.memberDataIssueCount()).toBe(0);
+    });
+
+    it('opens the Members tab with the Needs attention filter requested', () => {
+      currentCommittee = { ...committee, writer: true, member_visibility: 'basic_profile' } as unknown as Committee;
+      const component = createComponent();
+      flush();
+
+      component.showMembersNeedingAttention();
+
+      expect(component.activeTab()).toBe('members');
+      expect(component.applyNeedsAttentionFilter()).toBe(true);
     });
   });
 

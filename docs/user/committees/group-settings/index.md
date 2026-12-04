@@ -4,7 +4,7 @@ description: How managers change a group's name, type, join mode, visibility, ma
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, settings, join-mode, mailing-lists, sso, delete]
-last_updated: 2026-11-24
+last_updated: 2026-11-30
 intercom_collection: Committees
 ---
 
@@ -76,6 +76,8 @@ Toggle each feature, then **Save Changes**:
 - **Members Can View Social Listening**: lets the board's members view [Social Listening](../../social-listening/) for the whole foundation. Shown for Board groups only. Off by default. Applies to the foundation's own board, not its projects' groups.
 
 With **Business Email Required** or **Enable Voting** on, members who join must give a company name and website.
+
+Turning on **Business Email Required** or **Enable Voting** doesn't remove existing members who don't meet the new rule. When you select **Save Changes**, a dialog tells you how many current members are missing a member company or, with voting, a voting status. Select **Save Anyway** to save, then update those members from the **Members** tab. If the member list hasn't loaded, the dialog says current members couldn't be checked instead of giving a count. If you're also changing the group type, both notices appear in the same confirmation.
 
 ## Delete a group
 

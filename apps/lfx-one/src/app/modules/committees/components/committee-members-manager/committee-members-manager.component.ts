@@ -12,7 +12,7 @@ import { CardComponent } from '@components/card/card.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
 import { FullNamePipe } from '@pipes/full-name.pipe';
-import { COMMITTEE_LABEL, NO_VOTING_STATUS_LABEL } from '@lfx-one/shared/constants';
+import { COMMITTEE_LABEL, COMMITTEE_MEMBER_DATA_ISSUES_FLAG, NO_VOTING_STATUS_LABEL } from '@lfx-one/shared/constants';
 import { CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import {
   Committee,
@@ -27,8 +27,9 @@ import {
   SucceededMemberOperations,
   StagedCommitteeMemberRequest,
 } from '@lfx-one/shared/interfaces';
-import { buildSelfMemberRequest, generateTempId, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
+import { buildSelfMemberRequest, generateTempId, getStagedMemberDataIssues, selfMemberNeedsDetails } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -66,6 +67,9 @@ export class CommitteeMembersManagerComponent implements OnInit {
   private readonly dialogService = inject(DialogService);
   private readonly userService = inject(UserService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly featureFlagService = inject(FeatureFlagService);
+  // Feature flag: member data-issue list in the Edit Member dialog (ops#2098), same gate as the Members tab.
+  private readonly dataIssuesEnabled = this.featureFlagService.getBooleanFlag(COMMITTEE_MEMBER_DATA_ISSUES_FLAG, false);
 
   // Input signals
   public committeeId = input.required<string | null>();
@@ -400,6 +404,7 @@ export class CommitteeMembersManagerComponent implements OnInit {
         wizardMode: true, // Don't call API, return data instead
         member: member,
         committee: effectiveCommittee,
+        dataIssuesEnabled: this.dataIssuesEnabled(),
       },
     }) as DynamicDialogRef;
 
@@ -597,8 +602,12 @@ export class CommitteeMembersManagerComponent implements OnInit {
 
   private handleEditMemberResult(originalMember: CommitteeMemberWithState, memberData: CreateCommitteeMemberRequest): void {
     // Build updated CommitteeMember object from the form data
+    const fields = this.memberFieldsFromRequest(memberData);
+    // Same rule as reconcilePendingMemberState(), judged against the saved member (ops#2098).
+    const saved = originalMember.originalData;
     const updatedMemberData: CommitteeMember = {
-      ...this.memberFieldsFromRequest(memberData),
+      ...fields,
+      data_issues: saved ? getStagedMemberDataIssues(saved, fields) : undefined,
       uid: originalMember.uid,
       committee_uid: originalMember.committee_uid,
       committee_name: originalMember.committee_name,
@@ -768,9 +777,12 @@ export class CommitteeMembersManagerComponent implements OnInit {
       if (!changes) {
         return member;
       }
+      const fields = this.memberFieldsFromRequest(changes);
       return {
         ...member,
-        ...this.memberFieldsFromRequest(changes),
+        ...fields,
+        // Keep only the server-reported issues whose fields the staged edit left unchanged (ops#2098).
+        data_issues: getStagedMemberDataIssues(member, fields),
         updated_at: new Date().toISOString(),
         state: 'modified' as CommitteeMemberState,
       };

@@ -28,6 +28,8 @@ router.delete('/:id', (req, res, next) => committeeController.deleteCommittee(re
 
 // Committee member routes - now using committee controller
 router.get('/:id/members', (req, res, next) => committeeController.getCommitteeMembers(req, res, next));
+// Members with data issues committee-service reports (ops#2098) — powers the committee-page banner
+router.get('/:id/members/data-issues/count', (req, res, next) => committeeController.getCommitteeMemberDataIssueCount(req, res, next));
 router.get('/:id/members/:memberId', (req, res, next) => committeeController.getCommitteeMemberById(req, res, next));
 router.post('/:id/members', (req, res, next) => committeeController.createCommitteeMember(req, res, next));
 router.post('/:id/members/bulk', (req, res, next) => committeeController.bulkCreateCommitteeMembers(req, res, next));
