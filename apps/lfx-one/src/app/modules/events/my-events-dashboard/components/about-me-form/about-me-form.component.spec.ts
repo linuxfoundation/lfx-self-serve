@@ -1,0 +1,174 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Component, signal, Type } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { EventsService } from '@app/shared/services/events.service';
+import { UserService } from '@app/shared/services/user.service';
+import { MessageService } from 'primeng/api';
+import { of } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AboutMeFormComponent } from './about-me-form.component';
+
+/** Validators and resets only: no DOM, so the template isn't compiled for these tests. */
+@Component({ selector: 'lfx-about-me-form-state-only', template: '' })
+class StateOnlyAboutMeFormComponent extends AboutMeFormComponent {}
+
+interface EventInputs {
+  eventId?: string;
+  isCncfEvent?: boolean;
+  isPytorchEvent?: boolean;
+}
+
+async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs: EventInputs = {}): Promise<ComponentFixture<T>> {
+  await TestBed.configureTestingModule({
+    imports: [component],
+    providers: [
+      provideNoopAnimations(),
+      { provide: UserService, useValue: { user: signal(null) } },
+      { provide: EventsService, useValue: { searchOrganizations: vi.fn(() => of({ data: [] })) } },
+      { provide: MessageService, useValue: { add: vi.fn() } },
+    ],
+  }).compileComponents();
+
+  const fixture = TestBed.createComponent(component);
+  setInputs(fixture, { eventId: 'evt-1', ...inputs });
+  return fixture;
+}
+
+function setInputs(fixture: ComponentFixture<AboutMeFormComponent>, inputs: EventInputs): void {
+  for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+  fixture.detectChanges();
+}
+
+function testIds(fixture: ComponentFixture<AboutMeFormComponent>): string[] {
+  return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid]')).map((el) => el.getAttribute('data-testid') ?? '');
+}
+
+const CNCF_ONLY_IDS = [
+  'about-me-scholarship-reason',
+  'about-me-received-travel-funding-last-12-months',
+  'about-me-is-active-kubernetes-maintainer',
+  'about-me-is-cncf-ambassador',
+  'about-me-is-active-cncf-project-maintainer',
+  'about-me-contributed-cncf-projects-list',
+  'about-me-travel-from-country-visa-note',
+];
+const NON_CNCF_IDS = ['about-me-open-source-involvement', 'about-me-attending-for-company'];
+const PYTORCH_ID = 'about-me-is-active-pytorch-contributor-or-maintainer';
+
+describe('AboutMeFormComponent (state)', () => {
+  it("defaults the funding answer to 'no_funding'", async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+
+    expect(form.form.controls.canReceiveFunds.value).toBe('no_funding');
+  });
+
+  it('requires the CNCF questions only for a CNCF event, and drops the generic ones it hides', async () => {
+    const fixture = await mount(StateOnlyAboutMeFormComponent, { isCncfEvent: true });
+    const controls = fixture.componentInstance.form.controls;
+
+    for (const control of [
+      controls.scholarshipReason,
+      controls.receivedTravelFundingLast12Months,
+      controls.isActiveKubernetesMaintainer,
+      controls.isCncfAmbassador,
+      controls.isActiveCncfProjectMaintainer,
+    ]) {
+      expect(control.hasError('required')).toBe(true);
+    }
+    expect(controls.openSourceInvolvement.valid).toBe(true);
+    expect(controls.attendingForCompany.valid).toBe(true);
+    expect(controls.isActivePytorchContributorOrMaintainer.valid).toBe(true);
+
+    setInputs(fixture, { isCncfEvent: false });
+
+    expect(controls.scholarshipReason.valid).toBe(true);
+    expect(controls.isCncfAmbassador.valid).toBe(true);
+    expect(controls.openSourceInvolvement.hasError('required')).toBe(true);
+    expect(controls.attendingForCompany.hasError('required')).toBe(true);
+  });
+
+  it('enforces the CNCF length limits', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { isCncfEvent: true });
+
+    form.form.controls.scholarshipReason.setValue('a'.repeat(751));
+    form.form.controls.contributedCncfProjectsList.setValue('a'.repeat(1001));
+
+    expect(form.form.controls.scholarshipReason.hasError('maxlength')).toBe(true);
+    expect(form.form.controls.contributedCncfProjectsList.hasError('maxlength')).toBe(true);
+  });
+
+  it('requires the PyTorch question only for a PyTorch event', async () => {
+    const fixture = await mount(StateOnlyAboutMeFormComponent, { isPytorchEvent: true });
+    const control = fixture.componentInstance.form.controls.isActivePytorchContributorOrMaintainer;
+
+    expect(control.hasError('required')).toBe(true);
+
+    setInputs(fixture, { isPytorchEvent: false });
+
+    expect(control.valid).toBe(true);
+  });
+
+  it('resets the project answers and the funding answer when the event changes', async () => {
+    const fixture = await mount(StateOnlyAboutMeFormComponent, { isCncfEvent: true });
+    const form = fixture.componentInstance.form;
+    form.patchValue({
+      canReceiveFunds: 'yes',
+      companyPayDescription: 'Hotel only',
+      scholarshipReason: 'Reason',
+      isCncfAmbassador: 'yes',
+      contributedCncfProjectsList: 'Example Project',
+      openSourceInvolvement: 'Kept',
+    });
+
+    setInputs(fixture, { eventId: 'evt-2', isCncfEvent: false });
+
+    expect(form.getRawValue()).toMatchObject({
+      canReceiveFunds: 'no_funding',
+      companyPayDescription: '',
+      scholarshipReason: '',
+      isCncfAmbassador: '',
+      contributedCncfProjectsList: '',
+      openSourceInvolvement: 'Kept',
+    });
+  });
+});
+
+describe('AboutMeFormComponent (render)', () => {
+  it('shows the CNCF questions and hides the generic ones it replaces', async () => {
+    const ids = testIds(await mount(AboutMeFormComponent, { isCncfEvent: true }));
+
+    expect(ids).toEqual(expect.arrayContaining(CNCF_ONLY_IDS));
+    for (const id of [...NON_CNCF_IDS, PYTORCH_ID]) expect(ids).not.toContain(id);
+  });
+
+  it('shows the PyTorch question alongside the generic ones', async () => {
+    const ids = testIds(await mount(AboutMeFormComponent, { isPytorchEvent: true }));
+
+    expect(ids).toEqual(expect.arrayContaining([...NON_CNCF_IDS, PYTORCH_ID]));
+    for (const id of CNCF_ONLY_IDS) expect(ids).not.toContain(id);
+  });
+
+  it('shows no project-specific question for any other event', async () => {
+    const ids = testIds(await mount(AboutMeFormComponent));
+
+    expect(ids).toEqual(expect.arrayContaining(NON_CNCF_IDS));
+    for (const id of [...CNCF_ONLY_IDS, PYTORCH_ID]) expect(ids).not.toContain(id);
+  });
+
+  it('asks for the partial funding description only for Partial Assistance', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    expect(testIds(fixture)).not.toContain('about-me-company-pay-description');
+
+    fixture.componentInstance.form.controls.canReceiveFunds.setValue('partial_assistance');
+    fixture.detectChanges();
+    expect(testIds(fixture)).toContain('about-me-company-pay-description');
+
+    fixture.componentInstance.form.controls.canReceiveFunds.setValue('no_funding');
+    fixture.detectChanges();
+    expect(testIds(fixture)).not.toContain('about-me-company-pay-description');
+  });
+});
