@@ -598,6 +598,31 @@ describe('GroupsHomeStore', () => {
       expect(store.groups().map((g) => [g.total_members, g.my_role])).toEqual([[3, undefined]]);
     });
 
+    it('waits for the server count plus the added members, not the count shown after a leave', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 })]));
+      const store = create('project');
+      store.removeGroup('a');
+      expect(store.groups()[0].total_members).toBe(2);
+
+      store.refreshAfterAdd('a', 1);
+      TestBed.tick();
+      const calls = getProjectGroups.mock.calls.length;
+      for (let i = 0; i < 3; i++) {
+        vi.advanceTimersByTime(400);
+        TestBed.tick();
+      }
+      // Still polling at 3: the shown count of 2 plus 1 would have stopped after the first poll.
+      expect(getProjectGroups.mock.calls.length).toBe(calls + 3);
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 4 })]));
+      vi.advanceTimersByTime(400);
+      TestBed.tick();
+      const settled = getProjectGroups.mock.calls.length;
+      vi.advanceTimersByTime(4000);
+      expect(getProjectGroups.mock.calls.length).toBe(settled);
+    });
+
     it('loads again and starts over when the active context changes', () => {
       getProjectGroups.mockReturnValue(of(Array.from({ length: 30 }, (_, i) => projectGroup(String(i).padStart(2, '0')))));
       const store = create('project');

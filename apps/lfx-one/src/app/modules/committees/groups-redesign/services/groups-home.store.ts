@@ -196,9 +196,10 @@ export class GroupsHomeStore {
       .subscribe(() => this.refresh());
   }
 
-  /** Refreshes the groups until the group's member count reaches `target`, after members were added. */
-  public refreshUntilTotal(uid: string, target: number): void {
-    this.reconcileImportedTotals(new Map([[uid, target]]))
+  /** Refreshes the groups until the group's server-side member count includes `added` new members. */
+  public refreshAfterAdd(uid: string, added: number): void {
+    const total = this.loadedGroups().find((group) => group.uid === uid)?.total_members ?? 0;
+    this.reconcileImportedTotals(new Map([[uid, total + added]]))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe();
   }

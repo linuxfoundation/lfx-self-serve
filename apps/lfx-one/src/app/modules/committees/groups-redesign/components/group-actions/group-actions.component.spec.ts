@@ -3,14 +3,16 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
-import { GroupsPageGroup, MyCommittee } from '@lfx-one/shared/interfaces';
+import { Committee, GroupsPageGroup, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupsHomeStore } from '../../services/groups-home.store';
@@ -34,7 +36,8 @@ describe('GroupActionsComponent', () => {
   let delete$: Subject<void>;
   let added$: Subject<number | undefined>;
   let removeGroup: ReturnType<typeof vi.fn>;
-  let store: Record<string, ReturnType<typeof vi.fn>>;
+  let store: Record<string, unknown>;
+  let canWrite: ReturnType<typeof signal<boolean>>;
   let navigate: ReturnType<typeof vi.fn>;
   let openDialog: ReturnType<typeof vi.fn>;
   let show: ReturnType<typeof vi.fn>;
@@ -64,7 +67,8 @@ describe('GroupActionsComponent', () => {
     delete$ = new Subject();
     added$ = new Subject();
     removeGroup = vi.fn();
-    store = { removeGroup, deleteGroup: vi.fn(), refreshAfterJoin: vi.fn(), refreshUntilTotal: vi.fn() };
+    store = { scope: 'project', removeGroup, deleteGroup: vi.fn(), refreshAfterJoin: vi.fn(), refreshAfterAdd: vi.fn() };
+    canWrite = signal(true);
     navigate = vi.fn(() => Promise.resolve(true));
     openDialog = vi.fn(() => ({ onClose: added$ }));
     show = vi.fn();
@@ -79,11 +83,13 @@ describe('GroupActionsComponent', () => {
             deleteCommittee: vi.fn(() => delete$),
             getCommitteeMembers: vi.fn(() => of([{ email: 'member@example.org' }])),
             getCommitteeInvites: vi.fn(() => of([])),
+            getCommitteeDetail: vi.fn(() => of({ uid: 'g1', name: 'Docs WG' })),
           },
         },
         { provide: GroupsHomeStore, useValue: store },
         { provide: Router, useValue: { navigate } },
         { provide: DialogService, useValue: { open: openDialog } },
+        { provide: ProjectContextService, useValue: { canWrite } },
         { provide: UiToastService, useValue: { show } },
         { provide: Clipboard, useValue: { copy } },
       ],
@@ -185,6 +191,22 @@ describe('GroupActionsComponent', () => {
     expect(byTestId('group-actions-delete')?.className).toContain('text-ui-danger-700');
   });
 
+  it('hides Edit from a group writer who cannot write to the project, where the edit route would deny them', async () => {
+    canWrite.set(false);
+    const fixture = await render(group({ writer: true }));
+    await openMenu(fixture);
+    expect(byTestId('group-actions-edit')).toBeNull();
+    expect(byTestId('group-actions-add-member')).not.toBeNull();
+    expect(byTestId('group-actions-delete')).not.toBeNull();
+  });
+
+  it('hides Edit on the Me lens', async () => {
+    store['scope'] = 'me';
+    const fixture = await render(group({ writer: true }));
+    await openMenu(fixture);
+    expect(byTestId('group-actions-edit')).toBeNull();
+  });
+
   it('offers Join on an open group to a non-member, and a divider before Delete for a manager who is not a member', async () => {
     const fixture = await render({ ...group({ public: false, join_mode: 'open', writer: true }), my_role: undefined });
     await openMenu(fixture);
@@ -201,14 +223,35 @@ describe('GroupActionsComponent', () => {
 
     expect(show).toHaveBeenCalledWith({ variant: 'dark', message: "You've joined Docs WG" });
     expect(store['refreshAfterJoin']).toHaveBeenCalledWith('g1');
+    await openMenu(fixture);
+    expect(byTestId('group-actions-join')).toBeNull();
   });
 
-  it('opens the group page to join a group that asks for a company', async () => {
-    const fixture = await render({ ...group({ join_mode: 'open', business_email_required: true, project_slug: 'prj' }), my_role: undefined });
+  it('shows the error and keeps Join when joining fails', async () => {
+    const fixture = await render({ ...group({ join_mode: 'open' }), my_role: undefined });
+    await openMenu(fixture);
+    byTestId('group-actions-join')?.click();
+    join$.error(new HttpErrorResponse({ status: 409 }));
+    await fixture.whenStable();
+
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Unable to Join' }));
+    expect(store['refreshAfterJoin']).not.toHaveBeenCalled();
+    expect(byTestId('group-actions-trigger')?.querySelector('button')?.getAttribute('aria-busy')).not.toBe('true');
+    await openMenu(fixture);
+    expect(byTestId('group-actions-join')).not.toBeNull();
+  });
+
+  it('opens the group page, with the list state for Back, to join a group whose settings ask for a company', async () => {
+    vi.mocked(TestBed.inject(CommitteeService).getCommitteeDetail).mockReturnValue(of({ uid: 'g1', business_email_required: true } as Committee));
+    const linkState = { backLabel: 'Groups', backLens: 'project', backProject: 'prj' };
+    const fixture = TestBed.createComponent(GroupActionsComponent);
+    fixture.componentRef.setInput('group', { ...group({ join_mode: 'open', project_slug: 'prj' }), my_role: undefined });
+    fixture.componentRef.setInput('linkState', linkState);
+    await fixture.whenStable();
     await openMenu(fixture);
     byTestId('group-actions-join')?.click();
 
-    expect(navigate).toHaveBeenCalledWith(['/groups', 'g1'], { queryParams: { project: 'prj' } });
+    expect(navigate).toHaveBeenCalledWith(['/groups', 'g1'], { queryParams: { project: 'prj' }, state: linkState });
     expect(TestBed.inject(CommitteeService).joinCommittee).not.toHaveBeenCalled();
   });
 
@@ -216,18 +259,51 @@ describe('GroupActionsComponent', () => {
     const fixture = await render(group({ writer: true }));
     await openMenu(fixture);
     byTestId('group-actions-edit')?.click();
-    expect(navigate).toHaveBeenCalledWith(['/groups', 'g1', 'edit'], { queryParams: {} });
+    expect(navigate).toHaveBeenCalledWith(['/groups', 'g1', 'edit'], { queryParams: {}, state: { backLabel: 'Groups', fromMeLens: true } });
 
     await openMenu(fixture);
     byTestId('group-actions-add-member')?.click();
     expect(openDialog).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        data: expect.objectContaining({ mode: 'direct-add', existingMembers: [{ email: 'member@example.org' }], existingInvites: [] }),
+        data: expect.objectContaining({
+          committee: { uid: 'g1', name: 'Docs WG' },
+          mode: 'direct-add',
+          existingMembers: [{ email: 'member@example.org' }],
+          existingInvites: [],
+        }),
       })
     );
     added$.next(2);
-    expect(store['refreshUntilTotal']).toHaveBeenCalledWith('g1', 14);
+    expect(store['refreshAfterAdd']).toHaveBeenCalledWith('g1', 2);
+  });
+
+  it('shows an error and opens no dialog when the members fail to load', async () => {
+    vi.mocked(TestBed.inject(CommitteeService).getCommitteeMembers).mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })) as never);
+    const fixture = await render(group({ writer: true }));
+    await openMenu(fixture);
+    byTestId('group-actions-add-member')?.click();
+    await fixture.whenStable();
+
+    expect(openDialog).not.toHaveBeenCalled();
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Unable to Add Member' }));
+    await openMenu(fixture);
+    byTestId('group-actions-add-member')?.click();
+    expect(TestBed.inject(CommitteeService).getCommitteeMembers).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens nothing and refreshes nothing once the menu is gone', async () => {
+    const members$ = new Subject<{ email: string }[]>();
+    vi.mocked(TestBed.inject(CommitteeService).getCommitteeMembers).mockReturnValue(members$ as never);
+    const fixture = await render(group({ writer: true }));
+    await openMenu(fixture);
+    byTestId('group-actions-add-member')?.click();
+    fixture.destroy();
+    members$.next([]);
+    members$.complete();
+
+    expect(openDialog).not.toHaveBeenCalled();
+    expect(store['refreshAfterAdd']).not.toHaveBeenCalled();
   });
 
   it('deletes only once the exact name is typed, then drops the group from the list', async () => {
