@@ -236,13 +236,19 @@ export interface MeetingEditScopeDialogData {
   origin?: MeetingDialogOrigin;
 }
 
-/** What the meetings home delete dialogs open with: the recurring scope picker, and the delete or cancel confirmation. */
+/** What the meetings home delete or cancel confirmation opens with. */
 export interface MeetingDeleteDialogData {
   row: MeetingHomeRow;
-  /** Picker: the date it opens on. Confirmation: the date to cancel; null deletes the whole meeting. */
+  /** The date to cancel; null deletes the whole meeting. */
   occurrence: MeetingOccurrence | null;
   /** Defaults to `page`. */
   origin?: MeetingDialogOrigin;
+}
+
+/** What the delete or cancel confirmation closes with once the request succeeded. */
+export interface MeetingDeleteDialogResult {
+  /** A reason went out in the cancellation email to guests. */
+  withReason: boolean;
 }
 
 /** What a meetings home dialog exports. */
