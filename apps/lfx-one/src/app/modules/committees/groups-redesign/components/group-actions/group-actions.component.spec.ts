@@ -73,7 +73,20 @@ describe('GroupActionsComponent', () => {
 
     await openMenu(fixture);
     expect(byTestId('group-actions-copy-link')).toBeNull();
+    expect(byTestId('ui-menu-separator')).toBeNull();
     expect(text(byTestId('group-actions-leave'))).toBe('Leave group');
+  });
+
+  it('puts a divider between Copy group link and Leave group', async () => {
+    const fixture = await render(group());
+    await openMenu(fixture);
+
+    const items = Array.from(byTestId('group-actions-menu')?.querySelectorAll('[data-testid]') ?? []).map((el) => el.getAttribute('data-testid'));
+    expect(items.filter((id) => id !== null && /copy-link|separator|leave/.test(id))).toEqual([
+      'group-actions-copy-link',
+      'ui-menu-separator',
+      'group-actions-leave',
+    ]);
   });
 
   it("copies the group's vanity link", async () => {

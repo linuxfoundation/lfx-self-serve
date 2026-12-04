@@ -4,7 +4,7 @@
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. Focusable so keyboard users get the tooltip. -->
 <span
   class="relative z-[1] flex h-[20px] w-[20px] flex-none items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-  [class]="isPublic() ? 'text-emerald-600' : 'bg-gray-900 text-white'"
+  [class]="isPublic() ? 'text-blue-600' : 'bg-gray-900 text-white'"
   tabindex="0"
   role="img"
   [attr.aria-label]="isPublic() ? 'Public' : 'Private'"

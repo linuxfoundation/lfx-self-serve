@@ -10,7 +10,6 @@ import { CommitteeMemberImportDialogService } from '@services/committee-member-i
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { CreateArtifactDialogService } from '@services/create-artifact-dialog.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { InvitationAcceptFlowService } from '@services/invitation-accept-flow.service';
 import { InvitationService } from '@services/invitation.service';
 import { UserService } from '@services/user.service';
@@ -68,7 +67,7 @@ describe('GroupsRedesignComponent', () => {
     );
     TestBed.configureTestingModule({
       providers: [
-        { provide: CommitteeService, useValue: { getMyCommitteesOrError: () => groups$, getGroupsEngagementStats: vi.fn(), getMyApplications: () => of([]) } },
+        { provide: CommitteeService, useValue: { getMyCommitteesOrError: () => groups$, getMyApplications: () => of([]) } },
         { provide: CommitteeMemberImportService, useValue: { viewerSubject: signal('synthetic-manager'), getSummary: () => undefined, settlements$: EMPTY } },
         { provide: CommitteeMemberImportDialogService, useValue: { accessByUid: signal(new Map()), probeAccess: () => EMPTY, openRun: vi.fn() } },
         {
@@ -76,7 +75,6 @@ describe('GroupsRedesignComponent', () => {
           useValue: { pendingInvitations: signal([]), resolvedInviteUids: signal(new Set()), loadPendingInvitations: () => of([]) },
         },
         { provide: InvitationAcceptFlowService, useValue: {} },
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
         { provide: UserService, useValue: { impersonating: signal(false) } },
         { provide: CreateArtifactDialogService, useValue: { open: openCreateDialog } },
         provideRouter([]),
@@ -86,20 +84,18 @@ describe('GroupsRedesignComponent', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows skeleton cards and no metrics or tabs while loading', async () => {
+  it('shows skeleton cards and no tabs while loading', async () => {
     const fixture = await render();
 
     expect(one(fixture, 'groups-redesign-loading')).not.toBeNull();
-    expect(one(fixture, 'groups-redesign-metrics')).toBeNull();
     expect(one(fixture, 'groups-redesign-tabs')).toBeNull();
     expect(one(fixture, 'groups-redesign-create')).toBeNull();
   });
 
-  it('shows the empty state with Create Group, and hides the metrics, toolbar and header button, without groups', async () => {
+  it('shows the empty state with Create Group, and hides the toolbar and header button, without groups', async () => {
     const fixture = await render([]);
 
     expect(text(one(fixture, 'groups-redesign-empty'))).toContain('No groups yet');
-    expect(one(fixture, 'groups-redesign-metrics')).toBeNull();
     expect(one(fixture, 'groups-redesign-toolbar')).toBeNull();
     expect(one(fixture, 'groups-redesign-create')).toBeNull();
 
@@ -124,10 +120,10 @@ describe('GroupsRedesignComponent', () => {
     expect(openCreateDialog).toHaveBeenCalledWith('group');
   });
 
-  it('shows the four metrics', async () => {
-    const fixture = await render([group('a', 'Board', { enable_voting: true }), group('b', 'Working Group', { public: false })]);
+  it('has no metrics row', async () => {
+    const fixture = await render([group('a', 'Board')]);
 
-    expect(all(fixture, 'groups-redesign-metric').map(text)).toEqual(['Total Groups 2', 'Public Groups 1', 'Voting Enabled Groups 1', 'Active Members —']);
+    expect(one(fixture, 'groups-redesign-metrics')).toBeNull();
   });
 
   it('shows All plus a tab for each type the viewer has, with counts', async () => {

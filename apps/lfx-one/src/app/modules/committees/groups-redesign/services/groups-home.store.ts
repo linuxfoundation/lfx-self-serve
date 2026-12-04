@@ -12,37 +12,32 @@ import {
   GROUPS_VIEW_MODE_STORAGE_KEY,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
   MEMBER_IMPORT_RECONCILE_MAX_ATTEMPTS,
-  WG_ENGAGEMENT_METRICS_FLAG,
 } from '@lfx-one/shared/constants';
 import {
   FilterOption,
   GroupBehavioralClass,
   GroupsHomeFilterChip,
   GroupsHomeFilters,
-  GroupsHomeMetric,
   GroupsHomeTab,
   GroupsHomeVotingCounts,
   GroupsViewMode,
   MyCommittee,
   MemberImportRunSummary,
-  StatCardItem,
 } from '@lfx-one/shared/interfaces';
-import { buildEngagementStatCards, getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { catchError, EMPTY, exhaustMap, filter, finalize, first, map, merge, Observable, of, switchMap, take, tap, timer } from 'rxjs';
 
 /**
  * State of the Me lens groups page, provided by the page component.
  * @description Loads the viewer's groups once, sorted A–Z with their type resolved, then narrows them by foundation or
  * project, search, type tab and voting, in that order, and shows {@link GROUPS_HOME_PAGE_SIZE} groups at a time.
- * Metrics and tab counts cover every group. The card or list view is kept in local storage, like the existing groups page.
+ * Tab counts cover every group. The card or list view is kept in local storage, like the existing groups page.
  */
 @Injectable()
 export class GroupsHomeStore {
   private readonly committeeService = inject(CommitteeService);
-  private readonly featureFlagService = inject(FeatureFlagService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly importService = inject(CommitteeMemberImportService);
 
@@ -76,10 +71,6 @@ export class GroupsHomeStore {
   });
   /** Groups per behavioral class, over every group. */
   public readonly classCounts: Signal<Record<GroupBehavioralClass, number>> = this.initClassCounts();
-  private readonly engagementEnabled: Signal<boolean> = this.featureFlagService.getBooleanFlag(WG_ENGAGEMENT_METRICS_FLAG, false);
-  /** Unique people active across the viewer's groups, with its freshness, sample-data or coverage note; `null` while the flag is off or the stats load. */
-  private readonly activeMembers: Signal<StatCardItem | null> = this.initActiveMembers();
-  public readonly metrics: Signal<GroupsHomeMetric[]> = this.initMetrics();
   /** Foundations A–Z, then projects A–Z, from every group. */
   public readonly scopeOptions: Signal<FilterOption<string>[]> = this.initScopeOptions();
   /** Groups matching the foundation or project and the search, before the tab and voting. */
@@ -123,7 +114,7 @@ export class GroupsHomeStore {
     }
   }
 
-  /** Drops a group the viewer has just left from the list, tabs and metrics. */
+  /** Drops a group the viewer has just left from the list and tabs. */
   public removeGroup(uid: string): void {
     this.leftUidsState.update((left) => new Set(left).add(uid));
     // A tab or scope with no groups left disappears, so the list falls back to every group.
@@ -284,39 +275,6 @@ export class GroupsHomeStore {
       const counts = Object.fromEntries(Object.keys(BEHAVIORAL_CLASS_CONFIG).map((key) => [key, 0])) as Record<GroupBehavioralClass, number>;
       for (const group of this.groups()) counts[group.behavioralClass ?? 'other']++;
       return counts;
-    });
-  }
-
-  /** Fetched once the engagement metrics flag first turns on; shown only while it stays on. */
-  private initActiveMembers(): Signal<StatCardItem | null> {
-    const stats = toSignal(
-      toObservable(this.engagementEnabled).pipe(
-        filter((enabled) => enabled),
-        take(1),
-        switchMap(() => this.committeeService.getGroupsEngagementStats()),
-        map((value) => buildEngagementStatCards(value, false)[0])
-      ),
-      { initialValue: null }
-    );
-    return computed(() => (this.engagementEnabled() ? stats() : null));
-  }
-
-  private initMetrics(): Signal<GroupsHomeMetric[]> {
-    return computed(() => {
-      const groups = this.groups();
-      const activeMembers = this.activeMembers();
-      const format = (value: number): string => value.toLocaleString('en-US');
-      return [
-        { label: 'Total Groups', icon: 'fa-light fa-users-rectangle', value: format(groups.length) },
-        { label: 'Public Groups', icon: 'fa-light fa-globe', value: format(groups.filter((group) => group.public).length) },
-        { label: 'Voting Enabled Groups', icon: 'fa-light fa-check-to-slot', value: format(groups.filter((group) => group.enable_voting === true).length) },
-        {
-          label: 'Active Members',
-          icon: 'fa-light fa-user-group',
-          value: typeof activeMembers?.value === 'number' ? format(activeMembers.value) : '—',
-          subLine: activeMembers?.subLine,
-        },
-      ];
     });
   }
 

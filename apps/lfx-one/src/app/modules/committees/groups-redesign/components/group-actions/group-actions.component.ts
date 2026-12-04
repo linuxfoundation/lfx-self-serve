@@ -12,6 +12,7 @@ import { getMeetingHomeRowProject } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
@@ -24,7 +25,7 @@ import { GroupsHomeStore } from '../../services/groups-home.store';
 /** The "…" menu of a group on the Groups page: Copy group link for a public group, and Leave group behind a confirmation. */
 @Component({
   selector: 'lfx-group-actions',
-  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiModalComponent, MeetingProjectLogoComponent],
+  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiModalComponent, MeetingProjectLogoComponent],
   templateUrl: './group-actions.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
