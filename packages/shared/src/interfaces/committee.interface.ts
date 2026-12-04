@@ -8,7 +8,7 @@ import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { GroupsIOMailingList } from './mailing-list.interface';
 import type { MeetingAttachment } from './meeting-attachment.interface';
 import type { UserSearchResult } from './search.interface';
-import type { UiTone } from './uikit.interface';
+import type { UiChoiceboxIconTone, UiTone } from './uikit.interface';
 
 /** Outcome of checking committee-scoped write access in candidate order. */
 export interface CommitteeWriterProbeResult {
@@ -1478,4 +1478,39 @@ export interface CommitteeCategoryInfo {
   description: string;
   examples: string;
   color: string;
+}
+
+/** Step of the Create Group composer. */
+export type GroupComposerStepId = 'type' | 'basic' | 'settings' | 'members';
+
+/** One step of the Create Group composer: rail label and icon, then the section title and description. */
+export interface GroupComposerStep {
+  id: GroupComposerStepId;
+  label: string;
+  icon: string;
+  title: string;
+  description: string;
+}
+
+/** Rail state of one composer step. */
+export interface GroupComposerRailRow {
+  step: GroupComposerStep;
+  active: boolean;
+  /** Visited and valid; never set on the active row. */
+  complete: boolean;
+  /** Visited but invalid; never set on the active row. */
+  needsAttention: boolean;
+  /** False while an earlier step is invalid. */
+  reachable: boolean;
+}
+
+/** One tile of the composer's group type list, built from the committee category constants. */
+export interface GroupTypeOption {
+  value: string;
+  label: string;
+  description: string;
+  examples: string;
+  icon: string;
+  checkedIcon: string;
+  tone: UiChoiceboxIconTone;
 }
