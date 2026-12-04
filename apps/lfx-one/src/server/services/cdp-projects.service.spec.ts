@@ -137,7 +137,7 @@ describe('CdpProjectsService', () => {
     await service.getProjects(req, COMPANY);
 
     const [sql, binds, options] = execute.mock.calls[0];
-    expect(sql).toMatch(/FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?\s+ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC\s+LIMIT 50\s*$/);
+    expect(sql).toMatch(/FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?\s+ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC\s+LIMIT 50\s*$/);
     expect(sql).not.toMatch(/\b(ACCOUNT_ID|MEMBER_ID|PARTICIPANT_(ID|NAME|AVATAR_URL)|MAINTAINER_(NAME|AVATAR_URL))\b/);
     expect(binds).toEqual([CDP_ID]);
     expect(options).toEqual({ expectMissingObject: 'CDP_PROJECTS' });

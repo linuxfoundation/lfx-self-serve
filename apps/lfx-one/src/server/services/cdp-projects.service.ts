@@ -86,7 +86,7 @@ export class CdpProjectsService {
         PARTICIPANTS_COUNT
       FROM ${resolveLfxOnePlatinumSchema()}.${TABLE}
       WHERE CDP_ID = ?
-      ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC
+      ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
       LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
     `;
     const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null }>(
