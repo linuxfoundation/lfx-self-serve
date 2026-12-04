@@ -17,6 +17,7 @@ import {
   GetUpcomingCountriesResponse,
   MyEventOrganizationsResponse,
   MyEventsResponse,
+  MyPassResponse,
   OrgEventAttendeesDrawerResponse,
   OrgEventFoundationsResponse,
   OrgEventSpeakersResponse,
@@ -38,6 +39,11 @@ import { Observable } from 'rxjs';
 })
 export class EventsService {
   private readonly http = inject(HttpClient);
+
+  /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
+  public getMyPass(slug: string): Observable<MyPassResponse> {
+    return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`);
+  }
 
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
     let httpParams = new HttpParams();
