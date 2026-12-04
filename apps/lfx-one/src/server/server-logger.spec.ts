@@ -184,4 +184,21 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/invite?token=SUPER_SECRET')).url).toBe('/invite?token=redacted');
     expect(reqSerializer(req('/meetings/m-1?tab=a')).url).toBe('/meetings/m-1?tab=a');
   });
+
+  it('emits the UTM tags of a landing URL as plain fields', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const tagged = reqSerializer(
+      req('/company/0014100000Te02DAAR/overview?utm_source=myorg-banner&utm_content=home&utm_medium=referral&utm_campaign=myorg-to-lens-2026q4')
+    );
+    expect(tagged.utm).toEqual({
+      source: 'myorg-banner',
+      medium: 'referral',
+      campaign: 'myorg-to-lens-2026q4',
+      content: 'home',
+    });
+
+    expect(reqSerializer(req('/company/0014100000Te02DAAR/overview')).utm).toBeUndefined();
+    expect(reqSerializer(req('/company/0014100000Te02DAAR/overview?utm_source=myorg-banner')).utm).toEqual({ source: 'myorg-banner' });
+  });
 });

@@ -17,7 +17,35 @@ import { SERVICE_NAME } from './server-tracer';
  * Only emits known-safe fields — prevents accidental leakage of
  * authorization headers, cookies, API keys, or other sensitive data.
  */
+/**
+ * The UTM tags a landing URL carries, as plain fields. Read from the raw URL, never the redacted
+ * one, so a tag is not lost to credential redaction; only these four values are ever emitted.
+ */
+const UTM_LOG_KEYS = ['source', 'medium', 'campaign', 'content'] as const;
+
+function readUtmTags(rawUrl: string): Record<string, string> | undefined {
+  let params: URLSearchParams;
+  try {
+    params = new URL(rawUrl, 'http://localhost').searchParams;
+  } catch {
+    return undefined;
+  }
+
+  const tags: Record<string, string> = {};
+  for (const key of UTM_LOG_KEYS) {
+    const value = params.get(`utm_${key}`);
+    if (value) {
+      tags[key] = value;
+    }
+  }
+
+  return Object.keys(tags).length > 0 ? tags : undefined;
+}
+
 export function reqSerializer(req: IncomingMessage & { id?: string; originalUrl?: string; ip?: string }) {
+  const rawUrl = req.originalUrl || req.url || '';
+  const utm = readUtmTags(rawUrl);
+
   return {
     id: req.id,
     method: req.method,
@@ -26,6 +54,8 @@ export function reqSerializer(req: IncomingMessage & { id?: string; originalUrl?
     url: redactLoggedUrl(req.originalUrl || req.url || '', 'http://localhost'),
     remoteAddress: req.ip || req.socket?.remoteAddress,
     userAgent: req.headers['user-agent'],
+    // Absent when the request carried no UTM tag, so an untagged arrival stays distinguishable.
+    ...(utm ? { utm } : {}),
   };
 }
 
