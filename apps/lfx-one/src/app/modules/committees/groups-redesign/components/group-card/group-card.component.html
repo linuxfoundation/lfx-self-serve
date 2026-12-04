@@ -21,7 +21,7 @@
       class="rounded-[4px] text-gray-900 no-underline after:absolute after:inset-0 after:rounded-[16px] after:content-[''] hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
       [routerLink]="commands()"
       [queryParams]="queryParams()"
-      [state]="linkState"
+      [state]="linkState()"
       [lfxUiTooltip]="group().name"
       [lfxUiTooltipDisabled]="!nameTruncated()"
       data-testid="groups-home-card-name"
@@ -39,7 +39,7 @@
       <i slot="icon" class="fa-light fa-user-group" aria-hidden="true"></i>
       {{ group().total_members }}<span class="sr-only"> members</span>
     </lfx-ui-badge>
-    <lfx-group-channels [group]="group()" />
+    <lfx-group-channels [group]="group()" [linkState]="linkState()" />
     @if (group().enable_voting) {
       <span class="ml-auto flex items-center gap-[6px] text-[12px] font-medium leading-[16px] text-gray-700" data-testid="groups-home-card-voting">
         <i class="fa-solid fa-check-to-slot text-[14px] text-emerald-600" aria-hidden="true"></i>

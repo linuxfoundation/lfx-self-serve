@@ -80,6 +80,8 @@ export interface GroupsHomeFilters {
   /** A foundation's or project's uid; a foundation also matches its projects' groups. */
   scope: string | null;
   voting: 'enabled' | 'disabled' | null;
+  /** Project and foundation pages only; a group with no join mode counts as invite only. */
+  joinMode: JoinMode | null;
 }
 
 /** Groups with voting enabled and disabled, for the Voting capability filter options. */
@@ -96,15 +98,21 @@ export interface GroupsHomeFilterChip {
   label: string;
 }
 
+/** A group on the redesigned Groups page; `my_role` and `my_member_uid` are set only when the viewer is a member. */
+export interface GroupsPageGroup extends Committee {
+  my_role?: MyCommittee['my_role'];
+  my_member_uid?: string;
+}
+
 /** One row of the redesigned Groups page table: the group plus what its cells show. */
 export interface GroupsTableRow extends Record<string, unknown> {
   uid: string;
-  group: MyCommittee;
+  group: GroupsPageGroup;
   /** The group's own type, such as "Technical Advisory Committee"; the class label when it has none. */
   typeLabel: string;
   typeIcon: string;
   typeTone: UiTone;
-  /** The viewer's role, `Member` when they have none. */
+  /** The viewer's role, `Member` when they have none; empty when they are not a member. */
   role: string;
   members: string;
   commands: string[];

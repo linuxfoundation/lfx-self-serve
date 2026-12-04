@@ -16,9 +16,17 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUPS_HOME_PAGE_SIZE, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
-import { GroupBehavioralClass, GroupsHomeTab, UiTabItem } from '@lfx-one/shared/interfaces';
+import { Router } from '@angular/router';
+import {
+  BEHAVIORAL_CLASS_CONFIG,
+  BEHAVIORAL_CLASS_TONE,
+  GROUPS_HOME_LINK_STATE,
+  GROUPS_HOME_PAGE_SIZE,
+  IMPERSONATION_BANNER_HEIGHT_PX,
+} from '@lfx-one/shared/constants';
+import { GroupBehavioralClass, GroupLinkState, GroupsHomeTab, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CreateArtifactDialogService } from '@services/create-artifact-dialog.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
@@ -40,7 +48,7 @@ import { GroupsTableComponent } from './components/groups-table/groups-table.com
 import { GroupsHomeStore } from './services/groups-home.store';
 
 /**
- * Redesigned Home / Me lens groups page (#5823).
+ * Redesigned groups page (#5823): the Me lens list, or every group of the active project or foundation.
  * @description Sticky header with Create Group, sticky type tabs and the group card grid, shown 20 at a
  * time as the page scrolls. Rendered by `GroupsEntryComponent` behind `GROUPS_REDESIGN_FLAG`. The host cancels
  * `main-layout`'s content padding so the design's gutters start at the page edge; the window scrolls.
@@ -79,7 +87,22 @@ export class GroupsRedesignComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly userService = inject(UserService);
   private readonly createArtifactDialog = inject(CreateArtifactDialogService);
+  private readonly router = inject(Router);
+  private readonly projectContext = inject(ProjectContextService);
   protected readonly store = inject(GroupsHomeStore);
+  protected readonly projectScope = this.store.scope === 'project';
+  /** Anyone may create a group from the Me lens; a project page needs write access to the project. */
+  protected readonly canCreate: Signal<boolean> = computed(() => !this.projectScope || this.projectContext.canWrite());
+  protected readonly contextKind: Signal<'foundation' | 'project'> = computed(() => (this.projectContext.isFoundationContext() ? 'foundation' : 'project'));
+  /** Me lens links restore the Me lens on Back; project page links return to this lens and context. */
+  protected readonly linkState: Signal<GroupLinkState | typeof GROUPS_HOME_LINK_STATE> = computed(() => {
+    const backProject = this.projectContext.activeContext()?.slug;
+    if (!this.projectScope || !backProject) return GROUPS_HOME_LINK_STATE;
+    return { backLabel: 'Groups', backPath: '/groups', fromMeLens: false, backLens: this.contextKind(), backProject };
+  });
+  protected readonly emptyDescription: Signal<string> = computed(() =>
+    this.projectScope ? `This ${this.contextKind()} has no groups set up yet.` : "Groups you're a member of will appear here."
+  );
 
   private readonly header = viewChild<ElementRef<HTMLElement>>('header');
   private readonly toolbar = viewChild<ElementRef<HTMLElement>>('toolbar');
@@ -134,6 +157,12 @@ export class GroupsRedesignComponent {
   }
 
   protected createGroup(): void {
+    // The project page creates in the active context, on its own tier.
+    if (this.projectScope) {
+      const slug = this.projectContext.activeContext()?.slug;
+      void this.router.navigate([`/${this.contextKind()}/groups/create`], slug ? { queryParams: { project: slug } } : undefined);
+      return;
+    }
     this.createArtifactDialog.open('group');
   }
 

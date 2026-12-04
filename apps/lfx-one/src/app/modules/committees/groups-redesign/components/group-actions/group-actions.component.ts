@@ -7,7 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, TemplateRef, viewChild } from '@angular/core';
 import { environment } from '@environments/environment';
 import { BEHAVIORAL_CLASS_CONFIG } from '@lfx-one/shared/constants';
-import { MeetingHomeRowProject, MyCommittee } from '@lfx-one/shared/interfaces';
+import { GroupsPageGroup, MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
 import { getMeetingHomeRowProject } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -39,7 +39,7 @@ export class GroupActionsComponent {
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
   private dialogRef: DialogRef | null = null;
 
-  public readonly group = input.required<MyCommittee>();
+  public readonly group = input.required<GroupsPageGroup>();
   /** `small` (28px) on cards, `default` (32px) in the table. */
   public readonly size = input<'small' | 'default'>('default');
 

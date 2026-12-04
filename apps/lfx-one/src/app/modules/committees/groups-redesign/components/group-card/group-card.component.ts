@@ -4,7 +4,7 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
-import { BehavioralClassDisplayConfig, MyCommittee } from '@lfx-one/shared/interfaces';
+import { BehavioralClassDisplayConfig, GroupLinkState, GroupsPageGroup } from '@lfx-one/shared/interfaces';
 import { getGroupCommands } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
@@ -29,7 +29,9 @@ export class GroupCardComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly name = viewChild.required<ElementRef<HTMLElement>>('name');
 
-  public readonly group = input.required<MyCommittee>();
+  public readonly group = input.required<GroupsPageGroup>();
+  /** Navigation state for the group link, so the group page's Back returns to this list. */
+  public readonly linkState = input<GroupLinkState | typeof GROUPS_HOME_LINK_STATE>(GROUPS_HOME_LINK_STATE);
 
   protected readonly classDisplay: Signal<BehavioralClassDisplayConfig> = computed(
     () => this.group().classDisplay ?? BEHAVIORAL_CLASS_CONFIG[this.group().behavioralClass ?? 'other']
@@ -41,7 +43,6 @@ export class GroupCardComponent {
     const slug = this.group().project_slug;
     return slug ? { project: slug } : null;
   });
-  protected readonly linkState = GROUPS_HOME_LINK_STATE;
   /** True while the name is cut off, so its tooltip shows the full name. */
   protected readonly nameTruncated = signal(false);
 

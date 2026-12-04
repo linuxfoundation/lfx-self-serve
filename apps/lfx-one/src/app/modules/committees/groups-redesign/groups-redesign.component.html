@@ -20,14 +20,20 @@
       </h1>
       <!-- Hidden at 640px and below, per the design. -->
       <p class="hidden max-w-[820px] text-[12px] leading-[1.5] text-gray-500 min-[641px]:block" data-testid="groups-redesign-description">
-        Groups you are a member of across all foundations and projects.
+        @if (projectScope) {
+          Manage groups and governance for your {{ contextKind() }}.
+        } @else {
+          Groups you are a member of across all foundations and projects.
+        }
       </p>
     </div>
     <!-- At 640px and below each action is an icon button, on the title's row. -->
     <div class="flex flex-none items-center gap-[8px] min-[641px]:gap-[12px]" data-testid="groups-redesign-header-actions">
-      <lfx-group-applications [fallbackFocus]="heading" />
-      <lfx-group-invitations [fallbackFocus]="heading" />
-      @if (hasGroups()) {
+      @if (!projectScope) {
+        <lfx-group-applications [fallbackFocus]="heading" />
+        <lfx-group-invitations [fallbackFocus]="heading" />
+      }
+      @if (hasGroups() && canCreate()) {
         <lfx-ui-button
           class="max-[640px]:hidden"
           variant="tertiary-accent"
@@ -78,17 +84,19 @@
       class="mt-[16px]"
       icon="fa-light fa-users-between-lines"
       heading="No groups yet"
-      description="Groups you're a member of will appear here."
+      [description]="emptyDescription()"
       data-testid="groups-redesign-empty">
-      <lfx-ui-button
-        empty-state-action
-        variant="secondary-accent"
-        size="large"
-        icon="fa-light fa-plus"
-        (click)="createGroup()"
-        data-testid="groups-redesign-empty-create">
-        Create Group
-      </lfx-ui-button>
+      @if (canCreate()) {
+        <lfx-ui-button
+          empty-state-action
+          variant="secondary-accent"
+          size="large"
+          icon="fa-light fa-plus"
+          (click)="createGroup()"
+          data-testid="groups-redesign-empty-create">
+          Create Group
+        </lfx-ui-button>
+      }
     </lfx-ui-empty-state>
   } @else {
     <!-- Sticky toolbar; the fade moves here from the header once it is stuck -->
@@ -130,6 +138,7 @@
           class="w-full min-[641px]:w-auto"
           [scopeOptions]="store.scopeOptions()"
           [votingCounts]="store.votingCounts()"
+          [joinModeOptions]="projectScope ? store.joinModeOptions() : null"
           [filters]="store.filters()"
           (filtersChange)="store.setFilters($event)" />
       </div>
@@ -187,12 +196,12 @@
       Showing {{ store.visibleGroups().length }} of {{ store.filteredGroups().length }} groups
     </p>
     @if (store.view() === 'list') {
-      <lfx-groups-table [groups]="store.visibleGroups()" />
+      <lfx-groups-table [groups]="store.visibleGroups()" [linkState]="linkState()" />
     } @else {
       <!-- At most 3 columns, then 2 and 1 as the width falls below 3 and 2 times 220px -->
       <div class="grid grid-cols-[repeat(auto-fill,minmax(max(220px,calc((100%_-_32px)/3)),1fr))] gap-[16px]" data-testid="groups-redesign-grid">
         @for (group of store.visibleGroups(); track group.uid) {
-          <lfx-group-card [group]="group">
+          <lfx-group-card [group]="group" [linkState]="linkState()">
             <lfx-group-actions group-card-menu size="small" [group]="group" />
           </lfx-group-card>
         }
