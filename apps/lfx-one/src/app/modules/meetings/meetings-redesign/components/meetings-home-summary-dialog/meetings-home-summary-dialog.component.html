@@ -28,7 +28,7 @@
         lfxUiTooltipSide="bottom"
         (click)="copy()"
         data-testid="meetings-home-dialog-summary-copy" />
-      <lfx-meeting-download-menu [formats]="exportFormats" (selected)="download($event)" />
+      <lfx-meeting-download-menu [formats]="exportFormats" [busy]="exporting()" (selected)="download($event)" />
       <span class="mx-[4px] h-[20px] w-px bg-gray-200" aria-hidden="true"></span>
     </span>
   }

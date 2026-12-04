@@ -20,3 +20,6 @@ export const MEETING_EXPORT_PDF_LAYOUT = { margin: 56, titleSize: 15, bodySize: 
 
 /** Meta line colour in the PDF and DOCX files (Tailwind gray-500). */
 export const MEETING_EXPORT_META_COLOR = '#6b7280';
+
+/** How long a server-generated download may take before its button shows a spinner, in ms. */
+export const MEETING_EXPORT_BUSY_DELAY_MS = 300;

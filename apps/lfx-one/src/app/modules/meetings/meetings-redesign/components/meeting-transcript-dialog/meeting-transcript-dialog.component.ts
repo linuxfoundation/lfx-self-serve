@@ -11,6 +11,7 @@ import {
   formatMeetingWhenFull,
   getTranscriptSpeakerPhoto,
   getTranscriptSpeakerPhotos,
+  isMeetingExportServerFormat,
   parseTranscriptVtt,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
@@ -52,6 +53,8 @@ export class MeetingTranscriptDialogComponent {
   protected readonly origin = this.data.origin ?? 'page';
   protected readonly exportFormats = MEETING_TRANSCRIPT_EXPORT_FORMATS;
   private readonly reload = signal(0);
+  /** A server-generated file is on its way; the Download button shows a spinner. */
+  protected readonly exporting = signal(false);
   /** Undefined while loading, `'error'` after a failed load. */
   protected readonly cues: Signal<TranscriptCue[] | 'error' | undefined> = this.initCues();
   private readonly speakerPhotos: Signal<Map<string, string>> = this.initSpeakerPhotos();
@@ -67,6 +70,10 @@ export class MeetingTranscriptDialogComponent {
   protected download(option: MeetingExportFormatOption): void {
     const cues = this.exportCues();
     if (!cues) return;
+    if (isMeetingExportServerFormat(option.format)) {
+      this.exporter.downloadGenerated(this.row, 'transcript', option, this.data.pastMeetingId, this.exporting);
+      return;
+    }
     this.exporter.download(this.row, 'transcript', option, () => buildMeetingTranscriptText(this.row.title, formatMeetingWhenFull(this.row), cues));
   }
 
