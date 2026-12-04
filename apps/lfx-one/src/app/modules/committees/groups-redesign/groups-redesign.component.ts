@@ -159,7 +159,7 @@ export class GroupsRedesignComponent {
       const types = (Object.keys(BEHAVIORAL_CLASS_CONFIG) as GroupBehavioralClass[])
         .filter((type) => counts[type] > 0)
         .map((type) => ({ value: type, label: BEHAVIORAL_CLASS_CONFIG[type].label, count: counts[type], dotTone: BEHAVIORAL_CLASS_TONE[type] }));
-      return [{ value: 'all', label: 'All', count: this.store.groups().length }, ...types];
+      return [{ value: 'all', label: 'All', selectLabel: 'All types', count: this.store.groups().length }, ...types];
     });
   }
 

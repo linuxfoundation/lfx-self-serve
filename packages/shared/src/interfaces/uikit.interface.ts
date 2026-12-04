@@ -11,6 +11,8 @@ export interface UiTabItem {
   label: string;
   /** Optional count shown after the label. */
   count?: number;
+  /** Text the collapsed select's trigger shows instead of the label and count while this tab is chosen, such as `All types`. */
+  selectLabel?: string;
   /** Spoken form of the count, announced as "label, countLabel" (for example `102 meetings`). Use it when the bare number is not enough. */
   countLabel?: string;
   /** Font Awesome class string for an icon before the label, 14px (13px in small default tabs), for example `fa-brands fa-github`. */

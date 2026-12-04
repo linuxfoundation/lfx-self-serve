@@ -120,6 +120,25 @@ describe('GroupsRedesignComponent', () => {
     expect(openCreateDialog).toHaveBeenCalledWith('group');
   });
 
+  it('swaps Create Group for a labelled accent icon button on phones', async () => {
+    const fixture = await render([group('a', 'Board')]);
+    const icon = one(fixture, 'groups-redesign-create-icon');
+
+    expect(one(fixture, 'groups-redesign-create')?.className).toContain('max-[640px]:hidden');
+    expect(icon?.className).toContain('min-[641px]:hidden');
+    expect(icon?.querySelector('button')?.getAttribute('aria-label')).toBe('Create Group');
+    expect(icon?.querySelector('button')?.className).toContain('text-ui-accent-500');
+    icon?.querySelector('button')?.click();
+    expect(openCreateDialog).toHaveBeenCalledWith('group');
+  });
+
+  it('labels the All tab All types in the collapsed type select', async () => {
+    const fixture = await render([group('a', 'Board')]);
+    const tabs = (fixture.componentInstance as unknown as { tabs: () => { value: string; selectLabel?: string }[] }).tabs();
+
+    expect(tabs.find((tab) => tab.value === 'all')?.selectLabel).toBe('All types');
+  });
+
   it('has no metrics row', async () => {
     const fixture = await render([group('a', 'Board')]);
 
