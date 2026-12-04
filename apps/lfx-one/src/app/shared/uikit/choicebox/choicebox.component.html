@@ -28,7 +28,13 @@
 
 <ng-template #control>
   <!-- At the start, a 2px top margin centres the 16px control on the 20px title line; at the end the tile centres it. -->
-  <span class="relative inline-flex shrink-0" [class.mt-[2px]]="!controlAtEnd()">
+  <span
+    class="inline-flex shrink-0"
+    [class.relative]="!stacked()"
+    [class.mt-[2px]]="!controlAtEnd()"
+    [class.absolute]="stacked()"
+    [class.right-[14px]]="stacked()"
+    [class.top-[14px]]="stacked()">
     <input
       [type]="group.type()"
       [class]="controlClasses()"

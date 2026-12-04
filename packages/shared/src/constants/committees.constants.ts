@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { CommitteeMemberVisibility } from '../enums/committee.enum';
 import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type {
   BehavioralClassDisplayConfig,
@@ -8,6 +9,7 @@ import type {
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupComposerChoice,
   GroupComposerStep,
   GroupsHomeFilters,
   GroupTypeOption,
@@ -302,6 +304,59 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
 
 /** URL rule of the composer's website field. */
 export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/;
+
+/** Join mode tiles of the composer's Settings step. */
+export const GROUP_JOIN_MODE_CHOICES: GroupComposerChoice<JoinMode>[] = [
+  { value: 'open', label: 'Open', description: 'Anyone can join', icon: 'fa-light fa-door-open', checkedIcon: 'fa-solid fa-door-open', tone: 'success' },
+  {
+    value: 'invite_only',
+    label: 'Invite only',
+    description: 'Members send invites',
+    icon: 'fa-light fa-envelope',
+    checkedIcon: 'fa-solid fa-envelope',
+    tone: 'accent',
+  },
+  {
+    value: 'application',
+    label: 'Apply & review',
+    description: 'People apply, managers review',
+    icon: 'fa-light fa-file-pen',
+    checkedIcon: 'fa-solid fa-file-pen',
+    tone: 'warning',
+  },
+  { value: 'closed', label: 'Closed', description: 'Only admins add members', icon: 'fa-light fa-lock', checkedIcon: 'fa-solid fa-lock', tone: 'neutral' },
+];
+
+/** Member profile visibility tiles of the composer's Settings step. */
+export const GROUP_MEMBER_VISIBILITY_CHOICES: GroupComposerChoice<CommitteeMemberVisibility>[] = [
+  {
+    value: CommitteeMemberVisibility.HIDDEN,
+    label: 'Hidden',
+    description: 'Members can’t see each other’s profiles',
+    icon: 'fa-light fa-eye-slash',
+    checkedIcon: 'fa-solid fa-eye-slash',
+    tone: 'neutral',
+  },
+  {
+    value: CommitteeMemberVisibility.BASIC_PROFILE,
+    label: 'Basic profile',
+    description: 'Name, photo and company are visible to members',
+    icon: 'fa-light fa-id-badge',
+    checkedIcon: 'fa-solid fa-id-badge',
+    tone: 'accent',
+  },
+];
+
+/** Tile colour of each group feature toggle in the composer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
+export const GROUP_FEATURE_TONES: Record<string, UiTone> = {
+  business_email_required: 'accent',
+  enable_voting: 'success',
+  is_audit_enabled: 'feature',
+  public: 'accent',
+  sso_group_enabled: 'warning',
+  show_meeting_attendees: 'accent',
+  members_can_view_social_listening: 'feature',
+};
 
 /**
  * Committee category value used to identify newsletter-eligible groups

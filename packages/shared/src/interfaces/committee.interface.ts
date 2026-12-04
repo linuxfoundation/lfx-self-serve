@@ -527,6 +527,8 @@ export interface Committee {
   sso_group_name?: string;
   /** Committee website URL */
   website?: string | null;
+  /** Repository URL of the group */
+  repository?: string | null;
   /** Whether committee membership requires review */
   requires_review?: boolean;
   /** Timestamp when committee was created */
@@ -856,6 +858,10 @@ export interface CommitteeCreateData {
   sso_group_name?: string;
   /** Committee website URL */
   website?: string | null;
+  /** Repository URL of the group */
+  repository?: string | null;
+  /** Chat channel URL of the group */
+  chat_channel?: string | null;
   /** Associated project UID */
   project_uid?: string;
   /** How users can join this group */
@@ -1513,4 +1519,28 @@ export interface GroupTypeOption {
   icon: string;
   checkedIcon: string;
   tone: UiChoiceboxIconTone;
+}
+
+/** Radio tile of the composer's Settings step (join mode, member visibility). */
+export interface GroupComposerChoice<T extends string = string> {
+  value: T;
+  label: string;
+  description: string;
+  icon: string;
+  checkedIcon: string;
+  tone: UiChoiceboxIconTone;
+}
+
+/** Feature toggle row of the composer's Settings step, with its tile styled for the current state. */
+export interface GroupFeatureRow {
+  feature: CommitteeSettingsFeature;
+  on: boolean;
+  icon: string;
+  tileClass: string;
+}
+
+/** Prefix icon and hint of a link field in the composer, from the platform its URL names. */
+export interface GroupLinkHint {
+  icon: string;
+  hint: string;
 }

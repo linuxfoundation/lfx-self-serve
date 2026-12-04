@@ -112,7 +112,7 @@
               <p class="m-0 text-[12px] leading-[16px] text-gray-500">{{ activeStep().description }}</p>
             </div>
 
-            <!-- Settings and Add members get their own step components; until then they are empty. -->
+            <!-- Add members gets its own step component; until then it is empty. -->
             @switch (activeStep().id) {
               @case ('type') {
                 <lfx-group-type-step [control]="form.controls.category" />
@@ -123,6 +123,9 @@
                   [parentOptions]="parentOptions()"
                   [parentLoadFailed]="parentLoadFailed()"
                   (retryParents)="onRetryParents()" />
+              }
+              @case ('settings') {
+                <lfx-group-settings-step [form]="form" [category]="value().category ?? null" [mailingLists]="mailingLists()" />
               }
             }
           </div>
@@ -176,7 +179,13 @@
           [name]="value().name ?? ''"
           [description]="value().description ?? ''"
           [parent]="parentName()"
-          [basicVisited]="visited().has('basic')" />
+          [basicVisited]="visited().has('basic')"
+          [settingsVisited]="visited().has('settings')"
+          [joinMode]="value().join_mode ?? 'invite_only'"
+          [isPublic]="!!value().public"
+          [voting]="!!value().enable_voting"
+          [chat]="value().chat_channel ?? ''"
+          [mailingLists]="value().mailing_list_uid ? 1 : 0" />
       </aside>
     </div>
   </div>
