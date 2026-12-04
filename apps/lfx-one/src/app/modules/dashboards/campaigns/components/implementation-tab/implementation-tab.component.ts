@@ -471,6 +471,7 @@ import {
   campaignBiddingPayload,
   campaignFlightDays,
   campaignLabelColumns,
+  campaignReusedCampaignNote,
   compactMetaAudienceTargeting,
   copyMetaAudienceTargeting,
   defaultCampaignBiddingDraft,
@@ -842,10 +843,12 @@ type PlatformResultRow = CampaignPlatformResult & {
   nextStep: string | null;
   /** The Google Ads UI link for a Google row with an upstream campaign id (`googleAdsCampaignUrl`), else `''`. */
   platformUrl: string;
+  /** For a `reused` row, when the campaign was first created and that this page's settings did not reach it (#6654); else `''`. */
+  reusedNote: string;
 };
 
 /** See `ImplementationTabComponent.platformOutcomes` for why `ok` alone is not the test. */
-function toPlatformResultRow(result: CampaignPlatformResult): PlatformResultRow {
+function toPlatformResultRow(result: CampaignPlatformResult, campaigns: CampaignIndexDoc[] | null): PlatformResultRow {
   const failure = result.error ? describeCampaignDispatchFailure(result.error) : null;
   const displayError = failure?.message ?? result.error ?? null;
   // Pre-create rows only: an id-bearing row has a campaign upstream, and "create again" there is
@@ -854,13 +857,14 @@ function toPlatformResultRow(result: CampaignPlatformResult): PlatformResultRow 
   // A created or orphaned Google row both have a real campaign upstream, so both get the link (#1614):
   // an orphan is the one most in need of being found in the account.
   const platformUrl = result.platform === 'google-ads' ? googleAdsCampaignUrl(result.campaignId) : '';
+  const reusedNote = result.reused === true ? campaignReusedCampaignNote(result.platform, result.campaignId, campaigns) : '';
   if (result.ok) {
-    return { ...result, outcome: 'created', displayError, nextStep, platformUrl };
+    return { ...result, outcome: 'created', displayError, nextStep, platformUrl, reusedNote };
   }
   if (result.campaignId) {
-    return { ...result, outcome: 'orphaned', displayError, nextStep, platformUrl };
+    return { ...result, outcome: 'orphaned', displayError, nextStep, platformUrl, reusedNote };
   }
-  return { ...result, outcome: failure?.nothingCreated ? 'nothing-created' : 'unconfirmed', displayError, nextStep, platformUrl };
+  return { ...result, outcome: failure?.nothingCreated ? 'nothing-created' : 'unconfirmed', displayError, nextStep, platformUrl, reusedNote };
 }
 
 /**
@@ -2304,7 +2308,10 @@ export class ImplementationTabComponent implements OnInit {
    * upstream text, so a match cannot downgrade a real campaign to "nothing was sent". An id-bearing
    * row stays `orphaned` whatever its message says.
    */
-  protected readonly platformOutcomes = computed<PlatformResultRow[]>(() => this.platformResults().map(toPlatformResultRow));
+  protected readonly platformOutcomes = computed<PlatformResultRow[]>(() => {
+    const campaigns = this.briefCampaigns();
+    return this.platformResults().map((result) => toPlatformResultRow(result, campaigns));
+  });
 
   /**
    * Whether ANY platform has a campaign upstream — an orphan counts, per the reasoning above.
