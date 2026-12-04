@@ -8,6 +8,9 @@ const YEAR_IN_TEXT = /\b(20\d{2})\b/;
 /** A year as a whole slug segment: `kubecon-europe-2027`, `open-source-summit-2027-japan`. */
 const YEAR_IN_SLUG = /(?:^|-)(20\d{2})(?:-|$)/;
 
+/** How long after an edition starts its Post-Event send is still planned for it: half the yearly cycle. */
+const POST_EVENT_EDITION_WINDOW_DAYS = 183;
+
 /**
  * The year of the event edition a brief is about, or `null` when nothing names one.
  *
@@ -55,16 +58,21 @@ export function campaignEditionBriefSlug(slug: string, year: number | null): str
  * edition planned in December 2026. Read from the brief's start date (`campaignEventStartDate`).
  * When its dates name no full day, a year before `now`'s counts as earlier. A brief that names no
  * year at all is not skipped.
+ *
+ * A Post-Event send (thank-you, recordings) is planned after its edition has started, so for it
+ * only an edition that started more than {@link POST_EVENT_EDITION_WINDOW_DAYS} days ago is earlier:
+ * the one that just ran stays on offer, and last year's, about twelve months back, does not. With no
+ * full day, a year before last counts as earlier.
  */
-export function campaignBriefIsEarlierEdition(saved: CampaignBriefEditionFacts, now: Date): boolean {
+export function campaignBriefIsEarlierEdition(saved: CampaignBriefEditionFacts, now: Date, postEvent = false): boolean {
   const start = campaignEventStartDate(saved.dates);
   if (start !== null) {
+    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (postEvent ? POST_EVENT_EDITION_WINDOW_DAYS : 0));
     const pad = (value: number): string => String(value).padStart(2, '0');
-    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    return start < today;
+    return start < `${cutoff.getFullYear()}-${pad(cutoff.getMonth() + 1)}-${pad(cutoff.getDate())}`;
   }
   const year = campaignEventEditionYear(saved);
-  return year !== null && year < now.getFullYear();
+  return year !== null && year < now.getFullYear() - (postEvent ? 1 : 0);
 }
 
 /**

@@ -855,7 +855,7 @@ function toPlatformResultRow(result: CampaignPlatformResult, campaigns: Campaign
   // A created or orphaned Google row both have a real campaign upstream, so both get the link (#1614):
   // an orphan is the one most in need of being found in the account.
   const platformUrl = result.platform === 'google-ads' ? googleAdsCampaignUrl(result.campaignId) : '';
-  const reusedNote = result.reused === true ? campaignReusedCampaignNote(result.campaignId, campaigns) : '';
+  const reusedNote = result.reused === true ? campaignReusedCampaignNote(result.platform, result.campaignId, campaigns) : '';
   if (result.ok) {
     return { ...result, outcome: 'created', displayError, nextStep, platformUrl, reusedNote };
   }

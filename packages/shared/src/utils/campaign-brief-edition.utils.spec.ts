@@ -65,6 +65,13 @@ describe('campaignBriefIsEarlierEdition', () => {
     expect(campaignBriefIsEarlierEdition(facts({ dates: 'Spring 2026' }), december2026)).toBe(false);
     expect(campaignBriefIsEarlierEdition(facts({ dates: 'TBA', name: 'KubeCon' }), december2026)).toBe(false);
   });
+
+  it("keeps the edition that just ran on offer for a Post-Event send, but not last year's", () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'November 10-13, 2026' }), december2026, true)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'November 12-15, 2025' }), december2026, true)).toBe(true);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Fall 2025' }), new Date(2026, 0, 10), true)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Fall 2024' }), new Date(2026, 0, 10), true)).toBe(true);
+  });
 });
 
 describe('campaignGeneratedBriefSlug', () => {

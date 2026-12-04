@@ -2383,6 +2383,7 @@ export class PlanningTabComponent implements OnInit {
       audience: (this.emailEditForm.controls.audience.value ?? '').trim(),
       registrationUrl: (this.emailEditForm.controls.registrationUrl.value ?? '').trim(),
     });
+    this.rekeyEditedEdition(d.slug);
     // The lookup reads the planning form, so it follows the edit or it asks under the old slug.
     // The URL first and silently: the source text's change is what re-runs the lookup, on both.
     if (this.isSurvey()) {
@@ -3066,6 +3067,11 @@ export class PlanningTabComponent implements OnInit {
    * takes its place, being the one Proceed would be refused over. Skipped when the offer is
    * already for the generated slug, in existing-brief mode, and for a survey (see `findSavedBrief`).
    *
+   * When the key carries an edition year and nothing is stored under it, the year-less slug the page
+   * gave is asked next (#6654): a brief saved there before edition years, for this same edition,
+   * takes the key back so the save meets it. That covers a page slug that differs from the URL's,
+   * and a URL lookup that failed or had not answered when generation finished.
+   *
    * Only a found or unreadable brief is applied. A miss or a failed request leaves the page as it
    * is: the save runs its own lookup on this slug and refuses an unowned brief either way, so a
    * warning here would add nothing.
@@ -3073,14 +3079,18 @@ export class PlanningTabComponent implements OnInit {
   private lookUpGeneratedSlug(): void {
     const generatedSlug = this.eventDetails()?.slug ?? '';
     const urlSlug = this.currentSlug;
-    if (
-      this.isSurvey() ||
-      this.isNewsletter() ||
-      generatedSlug.trim() === '' ||
-      generatedSlug === urlSlug ||
-      this.offerIsFor(generatedSlug) ||
-      this.editingExistingBrief()
-    ) {
+    if (this.isSurvey() || this.isNewsletter() || generatedSlug.trim() === '' || this.editingExistingBrief()) {
+      return;
+    }
+    // The year-less slug the page gave, when the key is its edition slug (#6654). A brief saved under
+    // it before edition years is this edition's when its dates say so, and the save must meet it
+    // rather than file a second one. The URL lookup may not have asked for it (the page's slug can
+    // differ from the URL's), or may have failed or not answered yet, so it is asked here too.
+    const edition = this.generatedEdition;
+    const baseSlug = edition !== null && edition.slug === generatedSlug ? edition.details.slug : generatedSlug;
+    const lookUpKey = generatedSlug !== urlSlug && !this.offerIsFor(generatedSlug);
+    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug);
+    if (!lookUpKey && !lookUpBase) {
       return;
     }
     const project = this.activeFoundationSlug();
@@ -3088,18 +3098,26 @@ export class PlanningTabComponent implements OnInit {
     const stage = this.emailStage();
     const token = this.savedBriefRefreshToken();
     const generation = this.generateGeneration;
-    this.campaignService
-      .loadBrief(generatedSlug, project, delivery, stage)
+    const now = new Date();
+    const load = (slug: string): Observable<CampaignBriefLoadResult | null> =>
+      this.campaignService.loadBrief(slug, project, delivery, stage).pipe(catchError(() => of(null)));
+    (lookUpKey ? load(generatedSlug) : of(null))
       .pipe(
-        catchError(() => of(null)),
+        switchMap((keyResult) =>
+          (keyResult !== null && keyResult.status !== 'none') || !lookUpBase
+            ? of({ result: keyResult, slug: generatedSlug })
+            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipEarlierEdition(result, now), slug: baseSlug })))
+        ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((result) => {
+      .subscribe(({ result, slug }) => {
         // Dropped once the page has moved on (a new generation, another event, foundation or send),
-        // or once an offer for this same slug has gone up in the meantime.
+        // once the key has changed since the request went out (a late URL lookup re-keyed it, or an
+        // edit did), or once an offer for this same slug has gone up in the meantime.
         const moved =
-          this.offerIsFor(generatedSlug) ||
+          this.offerIsFor(slug) ||
           generation !== this.generateGeneration ||
+          this.eventDetails()?.slug !== generatedSlug ||
           urlSlug !== this.currentSlug ||
           project !== this.activeFoundationSlug() ||
           delivery !== this.deliveryType() ||
@@ -3107,7 +3125,19 @@ export class PlanningTabComponent implements OnInit {
         if (moved || result === null || result.status === 'none') {
           return;
         }
-        this.applySavedBrief(result, token, generatedSlug);
+        if (slug !== generatedSlug) {
+          // Only a readable brief for this same edition takes the key back; any other stays where
+          // it is, and the edition key collides with nothing.
+          if (edition === null || result.status !== 'loaded' || result.brief === null) {
+            return;
+          }
+          if (campaignGeneratedBriefSlug(edition.details, result.brief.eventDetails) !== slug) {
+            return;
+          }
+          this.generatedEdition = { ...edition, slug };
+          this.eventDetails.update((current) => (current === null ? current : { ...current, slug }));
+        }
+        this.applySavedBrief(result, token, slug);
         this.generatedSlugOffer.set({ readAt: token });
       });
   }
@@ -3149,6 +3179,27 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
+   * Re-derive a generated brief's edition key after its dates or name were corrected on the review
+   * step (#6654): a 2026 date corrected to 2027 would otherwise keep the `-2026` key and meet the
+   * wrong edition's brief. Only a key `withEditionSlug` set and nobody has changed since, never in
+   * existing-brief mode, and then the save key is looked up again.
+   */
+  private rekeyEditedEdition(previousSlug: string): void {
+    const edition = this.generatedEdition;
+    const current = this.eventDetails();
+    if (edition === null || current === null || previousSlug !== edition.slug || this.editingExistingBrief()) {
+      return;
+    }
+    const details = { ...edition.details, dates: current.dates, name: current.name };
+    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
+    this.generatedEdition = { details, slug };
+    if (slug !== current.slug) {
+      this.eventDetails.set({ ...current, slug });
+      this.lookUpGeneratedSlug();
+    }
+  }
+
+  /**
    * A loaded brief for an edition that has already started, reported as a miss (#6654). The URL
    * lookup runs before generation and cannot know the edition being planned, but one that has
    * already happened cannot be it, and offering it to edit filed this edition's campaigns on it.
@@ -3158,7 +3209,8 @@ export class PlanningTabComponent implements OnInit {
     if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
       return result;
     }
-    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, now)) {
+    // A Post-Event send is planned once its edition has started, so that edition stays on offer.
+    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, now, this.emailStage() === 'Post-Event')) {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
