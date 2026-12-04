@@ -3,6 +3,7 @@
 
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
 import { MyCommittee } from '@lfx-one/shared/interfaces';
@@ -13,6 +14,7 @@ import { CreateArtifactDialogService } from '@services/create-artifact-dialog.se
 import { InvitationAcceptFlowService } from '@services/invitation-accept-flow.service';
 import { InvitationService } from '@services/invitation.service';
 import { UserService } from '@services/user.service';
+import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { EMPTY, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -132,24 +134,18 @@ describe('GroupsRedesignComponent', () => {
     expect(openCreateDialog).toHaveBeenCalledWith('group');
   });
 
-  it('labels the All tab All types in the collapsed type select', async () => {
-    const fixture = await render([group('a', 'Board')]);
-    const tabs = (fixture.componentInstance as unknown as { tabs: () => { value: string; selectLabel?: string }[] }).tabs();
-
-    expect(tabs.find((tab) => tab.value === 'all')?.selectLabel).toBe('All types');
-  });
-
   it('has no metrics row', async () => {
     const fixture = await render([group('a', 'Board')]);
 
     expect(one(fixture, 'groups-redesign-metrics')).toBeNull();
   });
 
-  it('shows All plus a tab for each type the viewer has, with counts', async () => {
+  it('shows All plus a tab for each type the viewer has, with counts, and labels All "All types" when collapsed', async () => {
     const fixture = await render([group('a', 'Board'), group('b', 'Working Group'), group('c', 'Working Group')]);
     const tabs = Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('[role="tab"]')).map(text);
 
     expect(tabs).toEqual(['All3', 'Boards1', 'Working Groups2']);
+    expect(fixture.debugElement.query(By.directive(UiTabsComponent)).componentInstance.tabs()[0].selectLabel).toBe('All types');
   });
 
   it('filters the cards by the selected tab', async () => {
