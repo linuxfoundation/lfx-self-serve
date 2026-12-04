@@ -46,8 +46,11 @@ export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
 /** Pages a CDP company can offer, in navigation order. `overview` is the Company Lens Overview; the others are counts-only sections. */
 export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
-/** The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview, which reads the Overview endpoints. */
-export const CDP_COMPANY_DATA_SECTION_KEYS = ['projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
+/**
+ * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview and Projects, which
+ * read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
+ */
+export const CDP_COMPANY_DATA_SECTION_KEYS = ['contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
 /** Sections behind the `OrgLensCdpMeetingsGroups` server flag. */
 export const CDP_COMPANY_STAFF_SECTION_KEYS = ['meetings', 'groups'] as const;
@@ -73,7 +76,7 @@ export const CDP_COMPANY_SEARCH_UNAVAILABLE_MESSAGE = 'CDP search unavailable';
 /** The org selector's empty B2B list while a CDP group shows below it, scoped so it never contradicts CDP rows. */
 export const CDP_COMPANY_SEARCH_NO_ACCOUNT_MATCH_MESSAGE = 'No companies with a company account found';
 
-/** `res.locals` key under which the Overview key resolver stores the CDP company an Overview read is for (`CdpOverviewCompany`). */
+/** `res.locals` key under which the CDP key resolver stores the CDP company an Overview or Projects read is for (`CdpOverviewCompany`). */
 export const CDP_OVERVIEW_COMPANY_LOCALS_KEY = 'cdpOverviewCompany';
 
 /** `res.locals` key under which a CDP page or section handler records its `cdp_company_view` outcome before responding. */

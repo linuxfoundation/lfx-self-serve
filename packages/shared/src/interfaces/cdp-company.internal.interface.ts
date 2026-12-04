@@ -7,6 +7,7 @@
 
 import type { CdpCompanyErrorCode, CdpCompanyItem } from './cdp-company.interface';
 import type { OrgLensFoundationsRawRow } from './company-overview-foundations.internal.interface';
+import type { OrgLensProjectRow } from './org-lens-projects.interface';
 
 /**
  * The strict CDP audience answer for one request: `in` (an LF staff member) admits the caller to every CDP
@@ -16,7 +17,7 @@ export interface CdpAudienceAnswer {
   status: 'in' | 'out' | 'unverifiable';
 }
 
-/** The CDP company an Overview read is for, as the Overview key resolver stores it after the audience and page checks. */
+/** The CDP company an Overview or Projects read is for, as the CDP key resolver stores it after the audience and page checks. */
 export interface CdpOverviewCompany {
   cdpId: string;
   name: string;
@@ -66,12 +67,14 @@ export interface CdpCompanyRedirectRow {
   TARGET_ID: string | null;
 }
 
-/** One `CDP_COMPANY_PROJECTS` row. The slug keys the per-row `project#viewer` check and never reaches the wire. */
-export interface CdpCompanyProjectsRow {
-  PROJECT_SLUG: string | null;
-  PROJECT_NAME: string | null;
-  CONTRIBUTORS: number | null;
-  ACTIVITIES: number | null;
+/**
+ * One `CDP_PROJECTS` row (lfx-self-serve#6610): the columns of an `ORG_LENS_PROJECTS` row, keyed by the CDP id instead
+ * of the account, plus the company's contributor and participant counts per project. Counts and labels only: the table
+ * has no person column. The slug keys the per-row `project#viewer` check.
+ */
+export interface CdpProjectsRow extends Omit<OrgLensProjectRow, 'ACCOUNT_ID'> {
+  CONTRIBUTORS_COUNT: number | null;
+  PARTICIPANTS_COUNT: number | null;
 }
 
 /** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */
@@ -136,14 +139,6 @@ export interface CdpCompanyCachedProfile {
   /** Exactly 1 contributor in the last 730 days, published by the warehouse: served like a searchable company. */
   isSmallGroup: boolean;
   hasActivity730d: boolean;
-}
-
-/** Cached Projects rows, slugs kept for the per-caller `project#viewer` filter applied after the cache. */
-export interface CdpCompanyCachedProjectRow {
-  projectSlug: string;
-  projectName: string;
-  contributors: number;
-  activities: number;
 }
 
 /** One cached contributions row: unfiltered, with the slug the per-caller viewer check needs. */

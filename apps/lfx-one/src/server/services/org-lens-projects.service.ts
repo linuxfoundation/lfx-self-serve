@@ -10,8 +10,6 @@ import {
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
   HEALTH_SCORE_LABELS,
   ORG_PROJECTS_MEMBER_SERVICE_BULK_ADD_CHUNK_SIZE,
-  ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG,
-  ORG_PROJECTS_OUTSIDE_LF_WIRE_SLUG,
   ORG_PROJECTS_SEARCH_MAX_RESULTS,
   ORG_PROJECTS_SEARCH_MIN_LENGTH,
   ORG_PROJECTS_SEARCH_PRELOAD_LIMIT,
@@ -21,29 +19,17 @@ import {
   ORG_LENS_PROJECT_ROW_COLUMNS,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
-import {
-  dedupeByKey,
-  fromColumnar,
-  hasExactColumns,
-  isColumnarAbsent,
-  isColumnarTable,
-  normalizeHealthScoreCategoryV2,
-  toColumnar,
-  tupleKey,
-} from '@lfx-one/shared/utils';
+import { dedupeByKey, fromColumnar, hasExactColumns, isColumnarAbsent, isColumnarTable, toColumnar, tupleKey } from '@lfx-one/shared/utils';
 import type {
   CacheCodec,
   CompactOrgLensFamilyProjectsCache,
   CompactOrgLensProjectRow,
   CompactOrgLensProjectsCache,
-  InfluenceBand,
-  InfluenceTrendDirection,
   OrgFamilyProjectMaintainerRoleRow,
   OrgLensFamilyProjectPersonRow,
   OrgLensProject,
   OrgLensProjectPersonRow,
   OrgLensProjectRow,
-  OrgLensProjectFoundation,
   OrgLensProjectPerson,
   OrgLensProjectSearchResponse,
   OrgLensProjectsFamilyScope,
@@ -65,6 +51,12 @@ import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
+import {
+  latestOrgLensProjectsTimestamp,
+  mapOrgLensProjectFoundation,
+  mapOrgLensProjectRow,
+  ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
+} from '../helpers/org-lens-project-row.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
 import { groupAccountsByOrgScope, orgLensAccountSetSignature, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
@@ -77,33 +69,7 @@ import { withOrgCompactCache } from './valkey.service';
 export class OrgLensProjectsService {
   private static readonly memberServiceWriteHeaders = { 'X-Sync': 'true' };
   private static readonly projectRowColumnsSql = `
-  ACCOUNT_ID,
-  PROJECT_ID,
-  PROJECT_SLUG,
-  PROJECT_NAME,
-  PROJECT_LOGO_URL,
-  FOUNDATION_ID,
-  FOUNDATION_SLUG,
-  FOUNDATION_NAME,
-  FOUNDATION_LOGO_URL,
-  TECHNICAL_INFLUENCE,
-  ECOSYSTEM_INFLUENCE,
-  INFLUENCE_SCORE,
-  PRIOR_YEAR_SCORE,
-  DELTA_PCT,
-  TECHNICAL_DELTA_PCT,
-  ECOSYSTEM_DELTA_PCT,
-  TREND_DIRECTION,
-  COMBINED_SCORE_SERIES,
-  DBT_RUN_AT,
-  HEALTH_SCORE_CATEGORY_V2,
-  COVERED_CATEGORY_COUNT_V2,
-  HEALTH_MAX_SCORE_V2,
-  HEALTH_OVERALL_SCORE_V2,
-  HEALTH_MAINTAINER_V2,
-  HEALTH_SECURITY_V2,
-  HEALTH_DEVELOPMENT_V2,
-  DESCRIPTION`;
+  ACCOUNT_ID,${ORG_LENS_PROJECT_ROW_COLUMNS_SQL}`;
   private readonly snowflakeService = SnowflakeService.getInstance();
   private readonly microserviceProxy = new MicroserviceProxyService();
 
@@ -283,7 +249,7 @@ export class OrgLensProjectsService {
         slug: row.PROJECT_SLUG,
         name: row.PROJECT_NAME,
         logoUrl: row.PROJECT_LOGO_URL ?? '',
-        foundation: this.mapFoundation(row),
+        foundation: mapOrgLensProjectFoundation(row),
       })),
       // Any returned row we dropped means the query matched a project that's already in the workspace.
       hasMatchesAlreadyInWorkspace: result.rows.length > addable.length,
@@ -561,7 +527,7 @@ export class OrgLensProjectsService {
       response: {
         orgSlug: this.slugify(orgName) || accountId,
         orgName: orgName || 'Your company',
-        dataUpdatedAt: this.latestTimestamp(projectRows) ?? new Date().toISOString(),
+        dataUpdatedAt: latestOrgLensProjectsTimestamp(projectRows) ?? new Date().toISOString(),
         projects: [
           ...projectRows.map((row) => this.mapProject(row, people.value, maintainerRows ?? [])),
           ...noActivityRows.map((row) => this.mapNoActivityProject(row, maintainerRows ?? [])),
@@ -679,7 +645,7 @@ export class OrgLensProjectsService {
     return {
       orgSlug: '',
       orgName: '',
-      dataUpdatedAt: this.latestTimestamp(projectRows) ?? new Date().toISOString(),
+      dataUpdatedAt: latestOrgLensProjectsTimestamp(projectRows) ?? new Date().toISOString(),
       projects: projectRows.map((row) => ({
         ...this.mapProject(row, contributorsOf.get(row.ACCOUNT_ID) ?? [], maintainersOf.get(row.ACCOUNT_ID) ?? []),
         organization: organizationOf.get(row.ACCOUNT_ID)!,
@@ -806,44 +772,7 @@ export class OrgLensProjectsService {
   private mapProject(row: OrgLensProjectRow, peopleRows: OrgLensProjectPersonRow[], maintainerRows: OrgProjectMaintainerRoleRow[]): OrgLensProject {
     const people = peopleRows.filter((person) => person.PROJECT_SLUG === row.PROJECT_SLUG);
     const slug = row.PROJECT_SLUG.toLowerCase();
-    const category = normalizeHealthScoreCategoryV2(row.HEALTH_SCORE_CATEGORY_V2);
-    if (row.HEALTH_SCORE_CATEGORY_V2 != null && !category) {
-      logger.warning(undefined, 'map_org_project_health', 'Unrecognized warehouse health_score_category_v2; treating as unavailable', {
-        slug: row.PROJECT_SLUG,
-        category: row.HEALTH_SCORE_CATEGORY_V2,
-      });
-    }
-    // Availability rule: see OrgLensProject.health. When unavailable every health field is null so the badge,
-    // popup, accessible name and CSV can never disagree.
-    const available = category != null && row.HEALTH_OVERALL_SCORE_V2 != null;
-    return {
-      slug: row.PROJECT_SLUG,
-      name: row.PROJECT_NAME,
-      logoUrl: row.PROJECT_LOGO_URL ?? '',
-      foundation: this.mapFoundation(row),
-      health: available ? category : 'unavailable',
-      // Sourced straight from the same warehouse snapshot row as the label — never recomputed. Covered
-      // breakdowns render off their own null-ness (missing → `-/N`), matching the Insights breakdown port.
-      healthOverallScore: available ? row.HEALTH_OVERALL_SCORE_V2 : null,
-      healthMaxScore: available ? (row.HEALTH_MAX_SCORE_V2 ?? null) : null,
-      healthCoveredCategoryCount: available ? (row.COVERED_CATEGORY_COUNT_V2 ?? null) : null,
-      healthMaintainer: available ? (row.HEALTH_MAINTAINER_V2 ?? null) : null,
-      healthSecurity: available ? (row.HEALTH_SECURITY_V2 ?? null) : null,
-      healthDevelopment: available ? (row.HEALTH_DEVELOPMENT_V2 ?? null) : null,
-      // These 'silent'/'non-lf' fallbacks are only user-visible for real (activity) rows. For no-activity rows the
-      // UI shows "Unavailable" and compareInfluenceAvailability sinks them past measured rows, so the fallback band
-      // is never compared against a measured one — it only affects the (tied) ordering of two no-activity rows.
-      technicalInfluence: this.mapInfluence(row.TECHNICAL_INFLUENCE, 'silent'),
-      ecosystemInfluence: this.mapInfluence(row.ECOSYSTEM_INFLUENCE, 'non-lf'),
-      influenceScore: this.round1(row.INFLUENCE_SCORE ?? 0),
-      priorYearScore: this.round1(row.PRIOR_YEAR_SCORE ?? 0),
-      trend: {
-        deltaPct: this.round1(row.DELTA_PCT ?? 0),
-        technicalDeltaPct: this.round1(row.TECHNICAL_DELTA_PCT ?? 0),
-        ecosystemDeltaPct: this.round1(row.ECOSYSTEM_DELTA_PCT ?? 0),
-        direction: this.mapTrendDirection(row.TREND_DIRECTION),
-        series: this.parseNumberArray(row.COMBINED_SCORE_SERIES),
-      },
+    return mapOrgLensProjectRow(row, {
       maintainers: maintainerRows
         .filter((maintainer) => maintainer.INSIGHTS_PROJECT_SLUG === slug)
         .map((maintainer) => ({
@@ -853,26 +782,7 @@ export class OrgLensProjectsService {
         })),
       contributors: this.mapPeople(people, 'contributor'),
       participants: this.mapPeople(people, 'participant'),
-      // Wire-contract placeholders until warehouse supplies commits1y / changeDriver.
-      commits1y: 0,
-      changeDriver: { label: 'Not calculated yet', direction: 'flat' },
-      description: row.DESCRIPTION ?? `${row.PROJECT_NAME} is an open source project in the ${this.mapFoundation(row).name} ecosystem.`,
-      // Real org-scoped row (org-dashboard parity): every metric is genuine, including participating
-      // projects with activity_count = 0. mapNoActivityProject overrides this for its fallback rows.
-      metricsState: 'full',
-    };
-  }
-
-  private mapFoundation(
-    row: Pick<OrgLensProjectRow, 'FOUNDATION_SLUG' | 'FOUNDATION_ID' | 'FOUNDATION_NAME' | 'FOUNDATION_LOGO_URL'>
-  ): OrgLensProjectFoundation {
-    const rawSlug = row.FOUNDATION_SLUG ?? row.FOUNDATION_ID ?? ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG;
-    const slug = rawSlug === ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG ? ORG_PROJECTS_OUTSIDE_LF_WIRE_SLUG : rawSlug;
-    return {
-      slug,
-      name: row.FOUNDATION_NAME ?? 'Outside LF',
-      logoUrl: row.FOUNDATION_LOGO_URL ?? '',
-    };
+    });
   }
 
   private mapPeople(rows: OrgLensProjectPersonRow[], role: OrgLensProjectPersonRow['INVOLVEMENT_ROLE']): OrgLensProjectPerson[] {
@@ -883,23 +793,6 @@ export class OrgLensProjectsService {
         name: row.PARTICIPANT_NAME ?? row.PARTICIPANT_ID,
         avatarUrl: row.PARTICIPANT_AVATAR_URL ?? '',
       }));
-  }
-
-  private mapInfluence(value: string | null, fallback: InfluenceBand): InfluenceBand {
-    switch (value) {
-      case 'leading':
-      case 'contributing':
-      case 'participating':
-      case 'silent':
-      case 'non-lf':
-        return value;
-      default:
-        return fallback;
-    }
-  }
-
-  private mapTrendDirection(value: string | null): InfluenceTrendDirection {
-    return value === 'up' || value === 'down' || value === 'flat' ? value : 'flat';
   }
 
   private async fetchWorkspaceMetadata(req: Request, accountId: string): Promise<OrgProjectsWorkspace[]> {
@@ -1219,41 +1112,6 @@ export class OrgLensProjectsService {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
-  }
-
-  private round1(value: number): number {
-    return Math.round(value * 10) / 10;
-  }
-
-  private parseNumberArray(value: unknown): number[] {
-    if (Array.isArray(value)) {
-      return value
-        .map(Number)
-        .filter(Number.isFinite)
-        .map((item) => this.round1(item));
-    }
-    if (typeof value === 'string') {
-      try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed)
-          ? parsed
-              .map(Number)
-              .filter(Number.isFinite)
-              .map((item) => this.round1(item))
-          : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  }
-
-  private latestTimestamp(rows: OrgLensProjectRow[]): string | null {
-    const timestamps = rows
-      .map((row) => (row.DBT_RUN_AT instanceof Date ? row.DBT_RUN_AT.toISOString() : row.DBT_RUN_AT))
-      .filter((value): value is string => typeof value === 'string' && value.length > 0)
-      .sort();
-    return timestamps.at(-1) ?? null;
   }
 
   private paramSignature(parts: readonly (string | number | boolean | null)[]): string {
