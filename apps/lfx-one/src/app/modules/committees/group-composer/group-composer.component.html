@@ -118,7 +118,11 @@
                 <lfx-group-type-step [control]="form.controls.category" />
               }
               @case ('basic') {
-                <lfx-group-basic-info-step [form]="form" [parentOptions]="parentOptions()" />
+                <lfx-group-basic-info-step
+                  [form]="form"
+                  [parentOptions]="parentOptions()"
+                  [parentLoadFailed]="parentLoadFailed()"
+                  (retryParents)="onRetryParents()" />
               }
             }
           </div>

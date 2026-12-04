@@ -24,7 +24,7 @@ import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { PrimeNG } from 'primeng/config';
 import { ZIndexUtils } from 'primeng/utils';
-import { filter, map, switchMap, take } from 'rxjs';
+import { catchError, filter, map, of, switchMap, take } from 'rxjs';
 
 import { GroupComposerDiscardDialogComponent } from './group-composer-discard-dialog.component';
 import { GroupComposerPreviewComponent } from './group-composer-preview.component';
@@ -57,12 +57,18 @@ export class GroupComposerComponent {
     // Empty means top-level.
     parent_uid: new FormControl(''),
     description: new FormControl(''),
-    website: new FormControl('', Validators.pattern(GROUP_WEBSITE_PATTERN)),
+    // Checked without surrounding spaces, which the step trims on blur.
+    website: new FormControl('', (control) => {
+      const value = ((control.value as string | null) ?? '').trim();
+      return !value || GROUP_WEBSITE_PATTERN.test(value) ? null : { pattern: true };
+    }),
   });
 
   protected readonly activeIndex = signal(0);
   protected readonly visited = signal<ReadonlySet<GroupComposerStepId>>(new Set([GROUP_COMPOSER_STEPS[0].id]));
   protected readonly discardOpen = signal(false);
+  protected readonly parentLoadFailed = signal(false);
+  private readonly parentAttempt = signal(0);
 
   // Form state isn't a signal; its event stream makes everything read from it below reactive.
   private readonly formEvent = toSignal(this.form.events);
@@ -123,6 +129,10 @@ export class GroupComposerComponent {
     if (!row.active && row.reachable) {
       this.goTo(index);
     }
+  }
+
+  protected onRetryParents(): void {
+    this.parentAttempt.update((attempt) => attempt + 1);
   }
 
   /** Cancel, X and Escape close through here, asking first when anything has been entered. */
@@ -210,11 +220,21 @@ export class GroupComposerComponent {
   }
 
   private initParentOptions(): Signal<ParentCommitteeOption[]> {
+    const request = computed(() => ({ project: this.composer.project(), attempt: this.parentAttempt() }));
     const committees = toSignal(
-      toObservable(this.composer.project).pipe(
-        filter((project) => !!project),
-        switchMap((project) => this.committeeService.getCommitteesByProject(project!.uid)),
-        map((list) => buildParentCommitteeOptions(list, null, 'group').filter((option) => option.value !== null))
+      toObservable(request).pipe(
+        filter(({ project }) => !!project),
+        switchMap(({ project }) => {
+          this.parentLoadFailed.set(false);
+          return this.committeeService.getCommitteesByProjectOrThrow(project!.uid).pipe(
+            map((list) => buildParentCommitteeOptions(list, null, 'group').filter((option) => option.value !== null)),
+            catchError((error: unknown) => {
+              console.error('Failed to load parent groups for the group composer', error);
+              this.parentLoadFailed.set(true);
+              return of([] as ParentCommitteeOption[]);
+            })
+          );
+        })
       ),
       { initialValue: [] as ParentCommitteeOption[] }
     );

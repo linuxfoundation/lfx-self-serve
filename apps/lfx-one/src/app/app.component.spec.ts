@@ -20,6 +20,7 @@ import { MessageService } from 'primeng/api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppComponent } from './app.component';
+import { GroupComposerService } from './modules/committees/group-composer/group-composer.service';
 import { MeetingComposerService } from './modules/meetings/meeting-composer/meeting-composer.service';
 
 /**
@@ -77,6 +78,7 @@ describe('AppComponent', () => {
         { provide: ProjectContextService, useValue: { canWrite, selectedFoundation: signal(null), selectedProject: signal(null) } },
         { provide: PersonaService, useValue: { currentPersona } },
         { provide: MeetingComposerService, useValue: { isOpen: composerOpen } },
+        { provide: GroupComposerService, useValue: { isOpen: signal(false) } },
         {
           provide: UserService,
           useValue: {

@@ -5,7 +5,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import type { Committee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
-import { of } from 'rxjs';
+import { LensService } from '@services/lens.service';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupComposerComponent } from './group-composer.component';
@@ -14,6 +15,8 @@ import { GroupComposerService } from './group-composer.service';
 describe('GroupComposerComponent', () => {
   let fixture: ComponentFixture<GroupComposerComponent>;
   let composer: GroupComposerService;
+  let getCommittees: ReturnType<typeof vi.fn>;
+  let clearContextLens: ReturnType<typeof vi.fn>;
 
   const committees = [
     { uid: 'tsc', name: 'TSC' },
@@ -32,9 +35,23 @@ describe('GroupComposerComponent', () => {
     await flush();
   };
 
+  const goToBasicInfo = async (): Promise<void> => {
+    await pickType('Board');
+    button('group-composer-next')?.click();
+    await flush();
+  };
+  const field = (testId: string): HTMLInputElement => query(testId)?.querySelector('input, textarea') as HTMLInputElement;
+  const fieldError = (testId: string): string => query(testId)?.querySelector('[data-testid$="-error"]')?.textContent?.trim() ?? '';
+
   beforeEach(async () => {
+    getCommittees = vi.fn(() => of(committees));
+    clearContextLens = vi.fn();
     TestBed.configureTestingModule({
-      providers: [provideNoopAnimations(), { provide: CommitteeService, useValue: { getCommitteesByProject: vi.fn(() => of(committees)) } }],
+      providers: [
+        provideNoopAnimations(),
+        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: getCommittees } },
+        { provide: LensService, useValue: { clearContextLens } },
+      ],
     });
     composer = TestBed.inject(GroupComposerService);
     composer.open({ uid: 'project-1', name: 'Acme', slug: 'acme' });
@@ -76,21 +93,64 @@ describe('GroupComposerComponent', () => {
     expect(button('group-composer-next')?.disabled).toBe(true);
   });
 
-  it('shows the name and website errors once the fields are left invalid', async () => {
-    await pickType('Board');
-    button('group-composer-next')?.click();
+  it('shows each field error when that field is left, even after another field was touched', async () => {
+    await goToBasicInfo();
+    field('group-composer-description').dispatchEvent(new Event('blur'));
+    await flush();
+    field('group-composer-name').dispatchEvent(new Event('blur'));
     await flush();
 
-    const name = query('group-composer-name')?.querySelector('input') as HTMLInputElement;
-    name.dispatchEvent(new Event('blur'));
-    const website = query('group-composer-website')?.querySelector('input') as HTMLInputElement;
-    website.value = 'not a url';
+    expect(fieldError('group-composer-name')).toBe('Group name is required');
+
+    field('group-composer-website').value = 'not a url';
+    field('group-composer-website').dispatchEvent(new Event('input'));
+    field('group-composer-website').dispatchEvent(new Event('blur'));
+    await flush();
+
+    expect(fieldError('group-composer-website')).toBe('Please enter a valid URL');
+  });
+
+  it('accepts a pasted website with surrounding spaces and stores it trimmed', async () => {
+    await goToBasicInfo();
+    field('group-composer-name').value = 'Docs WG';
+    field('group-composer-name').dispatchEvent(new Event('input'));
+    const website = field('group-composer-website');
+    website.value = '  https://example.org  ';
     website.dispatchEvent(new Event('input'));
+    website.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     website.dispatchEvent(new Event('blur'));
     await flush();
 
-    expect(query('group-composer-name')?.querySelector('[data-testid="ui-input-error"]')?.textContent?.trim()).toBe('Group name is required');
-    expect(query('group-composer-website')?.querySelector('[data-testid="ui-input-error"]')?.textContent?.trim()).toBe('Please enter a valid URL');
+    expect(fieldError('group-composer-website')).toBe('');
+    expect(button('group-composer-next')?.disabled).toBe(false);
+    expect(fixture.componentInstance['form'].controls.website.value).toBe('https://example.org');
+  });
+
+  it('shows a load error on the parent group and retries without losing the form', async () => {
+    getCommittees.mockReturnValueOnce(throwError(() => new Error('offline')));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    composer.close();
+    composer.open({ uid: 'project-2', name: 'Beta', slug: 'beta' });
+    await goToBasicInfo();
+    field('group-composer-name').value = 'Docs WG';
+    field('group-composer-name').dispatchEvent(new Event('input'));
+    await flush();
+
+    expect(fieldError('group-composer-parent')).toBe('Couldn’t load this project’s groups.');
+
+    button('group-composer-parent-retry')?.click();
+    await flush();
+
+    expect(query('group-composer-parent-retry')).toBeNull();
+    expect(fixture.componentInstance['parentOptions']().map((option) => option.value)).toEqual([null, 'tsc']);
+    expect(field('group-composer-name').value).toBe('Docs WG');
+  });
+
+  it('ends the picker lens override when it closes', async () => {
+    button('group-composer-cancel')?.click();
+    await flush();
+
+    expect(clearContextLens).toHaveBeenCalled();
   });
 
   it('closes without asking when nothing was entered', async () => {
