@@ -3,6 +3,7 @@
 
 import type { MeetingExportKind, TranscriptCue } from '../interfaces';
 import { slugifyEventName } from './event.utils';
+import { formatTranscriptCueLine } from './meeting-export-document.utils';
 
 /** `sanitizeFilename()` length limit, counted after the NFD normalization it applies. */
 const MAX_EXPORT_FILENAME_LENGTH = 255;
@@ -31,7 +32,7 @@ export function getMeetingExportFilename(startTime: string, meetingTitle: string
 /** Plain-text transcript: the title in capitals, the meta line, a blank line, then `[HH:MM:SS] Speaker: text` per cue. */
 export function buildMeetingTranscriptText(meetingTitle: string, meta: string, cues: readonly TranscriptCue[]): string {
   const header = [getMeetingExportTitle(meetingTitle, 'transcript').toUpperCase(), ...(meta ? [meta] : []), ''];
-  const lines = cues.map((cue) => `[${cue.timestamp}] ${cue.speaker ? `${cue.speaker}: ` : ''}${cue.text}`);
+  const lines = cues.map(formatTranscriptCueLine);
   return `${[...header, ...lines].join('\n')}\n`;
 }
 

@@ -1,29 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MEETING_EXPORT_FALLBACK_SLUG, MEETING_EXPORT_META_MAX_LENGTH, MEETING_EXPORT_SERVER_FORMATS, MEETING_EXPORT_TITLE_SUFFIX } from '../constants';
-import type { MeetingExportBlock, MeetingExportDocumentKind, MeetingExportServerFormat, TranscriptCue } from '../interfaces';
-import { slugify } from './string.utils';
-
-/** `{title} — Transcript` or `{title} — AI Summary`. */
-export function getMeetingExportDocumentTitle(title: string, kind: MeetingExportDocumentKind): string {
-  return `${title} — ${MEETING_EXPORT_TITLE_SUFFIX[kind]}`;
-}
-
-/**
- * `{YYYY-MM-DD}_{title-slug}_{kind}.{ext}`, dated in the meeting's own timezone (UTC when it is missing or unknown).
- * @param startTime - Start of the occurrence, as an ISO timestamp
- */
-export function buildMeetingExportFileName(
-  title: string,
-  startTime: string,
-  timeZone: string | null | undefined,
-  kind: MeetingExportDocumentKind,
-  ext: string
-): string {
-  const slug = slugify(title) || MEETING_EXPORT_FALLBACK_SLUG;
-  return `${formatDateKey(new Date(startTime), timeZone)}_${slug}_${kind}.${ext}`;
-}
+import { MEETING_EXPORT_META_MAX_LENGTH, MEETING_EXPORT_SERVER_FORMATS } from '../constants';
+import type { MeetingExportBlock, MeetingExportServerFormat, TranscriptCue } from '../interfaces';
 
 /** `[HH:MM:SS] Speaker: text`, or `[HH:MM:SS] text` when the cue names no speaker. */
 export function formatTranscriptCueLine(cue: TranscriptCue): string {
@@ -40,12 +19,13 @@ export function summaryMarkdownToBlocks(markdown: string): MeetingExportBlock[] 
     const line = rawLine.trim();
     if (!line) continue;
 
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
-    const bullet = /^[-*]\s+(.*)$/.exec(line);
+    // Match only the marker and slice the rest, so no pattern backtracks over long whitespace runs.
+    const heading = /^#{1,6}\s/.exec(line);
+    const bullet = /^[-*]\s/.exec(line);
     if (heading) {
-      pushBlock(blocks, 'heading', heading[1]);
+      pushBlock(blocks, 'heading', line.slice(heading[0].length));
     } else if (bullet) {
-      pushBlock(blocks, 'bullet', bullet[1]);
+      pushBlock(blocks, 'bullet', line.slice(bullet[0].length));
     } else {
       pushBlock(blocks, 'paragraph', line);
     }
@@ -70,13 +50,4 @@ export function isMeetingExportServerFormat(value: unknown): value is MeetingExp
 function pushBlock(blocks: MeetingExportBlock[], type: MeetingExportBlock['type'], text: string): void {
   const plain = text.replaceAll('**', '').replaceAll('__', '').replaceAll('`', '').trim();
   if (plain) blocks.push({ type, text: plain });
-}
-
-function formatDateKey(date: Date, timeZone: string | null | undefined): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
-  } catch {
-    // An unknown IANA zone throws a RangeError.
-    return date.toISOString().slice(0, 10);
-  }
 }

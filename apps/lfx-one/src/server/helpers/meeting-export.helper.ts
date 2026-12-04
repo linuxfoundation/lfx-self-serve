@@ -4,7 +4,7 @@
 import { MEETING_EXPORT_META_COLOR, MEETING_EXPORT_PDF_LAYOUT } from '@lfx-one/shared/constants';
 import { MeetingExportDocument } from '@lfx-one/shared/interfaces';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import PDFDocument from 'pdfkit';
 
@@ -21,7 +21,7 @@ function loadNotoFonts(): { regular: Buffer; bold: Buffer } {
   return notoFonts;
 }
 
-// shortcut: renders in-process (~0.7s for 20k cues). revisit: when exports of the 5 MB transcript cap stall the BFF.
+// shortcut: renders in-process, ~0.7s for 20k cues; MeetingService caps transcripts at 5 MB. revisit: if exports stall the BFF.
 /** US Letter PDF: bold title, meta line, then the blocks with wrapping and automatic page breaks. */
 export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<Buffer> {
   return new Promise((resolve, reject) => {

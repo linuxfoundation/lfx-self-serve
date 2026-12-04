@@ -1,9 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-/** What a server-generated meeting export holds. */
-export type MeetingExportDocumentKind = 'transcript' | 'summary';
-
 /** Formats the BFF generates; TXT and MD are built in the browser. */
 export type MeetingExportServerFormat = 'docx' | 'pdf';
 

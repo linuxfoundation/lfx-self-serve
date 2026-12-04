@@ -3,34 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildMeetingExportFileName,
-  formatTranscriptCueLine,
-  getMeetingExportDocumentTitle,
-  isMeetingExportServerFormat,
-  sanitizeMeetingExportMeta,
-  summaryMarkdownToBlocks,
-} from './meeting-export-document.utils';
-
-describe('buildMeetingExportFileName', () => {
-  it.each([
-    ['TSC Weekly Sync', '2026-09-25T15:00:00Z', 'America/New_York', 'transcript', 'pdf', '2026-09-25_tsc-weekly-sync_transcript.pdf'],
-    ['TSC Weekly Sync', '2026-09-25T15:00:00Z', 'UTC', 'summary', 'md', '2026-09-25_tsc-weekly-sync_summary.md'],
-    // 02:00 UTC is still the previous day in Los Angeles.
-    ['  --Board: Q3 review!! ', '2026-09-26T02:00:00Z', 'America/Los_Angeles', 'summary', 'docx', '2026-09-25_board-q3-review_summary.docx'],
-    ['会议', '2026-09-25T15:00:00Z', null, 'transcript', 'txt', '2026-09-25_meeting_transcript.txt'],
-    ['Sync', '2026-09-25T23:30:00Z', 'Not/AZone', 'transcript', 'pdf', '2026-09-25_sync_transcript.pdf'],
-  ] as const)('names %s as %s', (title, start, zone, kind, ext, expected) => {
-    expect(buildMeetingExportFileName(title, start, zone, kind, ext)).toBe(expected);
-  });
-});
-
-describe('getMeetingExportDocumentTitle', () => {
-  it('suffixes the kind', () => {
-    expect(getMeetingExportDocumentTitle('Sync', 'transcript')).toBe('Sync — Transcript');
-    expect(getMeetingExportDocumentTitle('Sync', 'summary')).toBe('Sync — AI Summary');
-  });
-});
+import { formatTranscriptCueLine, isMeetingExportServerFormat, sanitizeMeetingExportMeta, summaryMarkdownToBlocks } from './meeting-export-document.utils';
 
 describe('formatTranscriptCueLine', () => {
   it('prints the speaker when there is one', () => {
@@ -60,6 +33,14 @@ describe('summaryMarkdownToBlocks', () => {
       { type: 'heading', text: 'Next' },
       { type: 'paragraph', text: '1. numbered stays a paragraph' },
     ]);
+  });
+
+  it('handles a long run of tabs after a marker in linear time', () => {
+    const line = `#${'\t'.repeat(50_000)}a\rb`;
+    const started = Date.now();
+    expect(summaryMarkdownToBlocks(line)).toEqual([{ type: 'heading', text: 'a\rb' }]);
+    expect(summaryMarkdownToBlocks(`*${'\t'.repeat(50_000)}x`)).toEqual([{ type: 'bullet', text: 'x' }]);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it('drops blocks left empty and keeps markers without a following space as text', () => {

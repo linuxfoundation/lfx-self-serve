@@ -1,11 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MeetingExportBlock, MeetingExportDocumentKind, MeetingExportServerFormat, PastMeeting } from '@lfx-one/shared/interfaces';
+import { MeetingExportBlock, MeetingExportKind, MeetingExportServerFormat, PastMeeting } from '@lfx-one/shared/interfaces';
 import {
-  buildMeetingExportFileName,
   formatTranscriptCueLine,
-  getMeetingExportDocumentTitle,
+  getMeetingExportFilename,
+  getMeetingExportTitle,
   getPastMeetingSummaryContent,
   isPastMeetingSummaryAwaitingApproval,
   parseTranscriptVtt,
@@ -31,7 +31,7 @@ export class MeetingExportService {
   public async buildExportFile(
     req: Request,
     uid: string,
-    kind: MeetingExportDocumentKind,
+    kind: MeetingExportKind,
     format: MeetingExportServerFormat,
     meta: string
   ): Promise<{ file: Buffer; fileName: string }> {
@@ -43,15 +43,10 @@ export class MeetingExportService {
     }
 
     logger.debug(req, `export_past_meeting_${kind}`, 'Rendering export file', { past_meeting_id: uid, format, block_count: blocks.length });
-    const content = { title: getMeetingExportDocumentTitle(pastMeeting.title, kind), meta, blocks };
+    const content = { title: getMeetingExportTitle(pastMeeting.title, kind), meta, blocks };
     const file = format === 'pdf' ? await renderMeetingExportPdf(content) : await renderMeetingExportDocx(content);
-    const fileName = buildMeetingExportFileName(
-      pastMeeting.title,
-      pastMeeting.scheduled_start_time || pastMeeting.start_time,
-      pastMeeting.timezone,
-      kind,
-      format
-    );
+    // The browser names the saved file itself; this name is for direct requests and leaves the date out when it is unknown.
+    const fileName = getMeetingExportFilename(pastMeeting.scheduled_start_time || pastMeeting.start_time, pastMeeting.title, kind, format);
     return { file, fileName };
   }
 
