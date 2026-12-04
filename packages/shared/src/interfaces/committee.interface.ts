@@ -7,6 +7,7 @@ import type { MailingListSyncMode } from '../enums/mailing-list.enum';
 import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { GroupsIOMailingList } from './mailing-list.interface';
 import type { MeetingAttachment } from './meeting-attachment.interface';
+import type { StagedCommitteeMemberRequest } from './member.interface';
 import type { UserSearchResult } from './search.interface';
 import type { UiChoiceboxIconTone, UiTone } from './uikit.interface';
 
@@ -854,8 +855,8 @@ export interface CommitteeCreateData {
   category: string;
   /** Optional committee description */
   description?: string;
-  /** Parent committee UID for hierarchical structure */
-  parent_uid?: string;
+  /** Parent committee UID for hierarchical structure; `null` for a top-level group */
+  parent_uid?: string | null;
   /** Require business email for membership */
   business_email_required?: boolean;
   /** Enable voting functionality */
@@ -886,6 +887,11 @@ export interface CommitteeCreateData {
   show_meeting_attendees?: boolean;
   /** Whether the group's members can view the foundation's Social Listening */
   members_can_view_social_listening?: boolean;
+}
+
+/** Create request body: the create data plus the calendar visibility the app sends with it. */
+export interface CommitteeCreateRequest extends CommitteeCreateData {
+  calendar?: { public: boolean };
 }
 
 /**
@@ -1557,4 +1563,18 @@ export interface GroupFeatureRow {
 export interface GroupLinkHint {
   icon: string;
   hint: string;
+}
+
+/** Row of the Create Group composer's members list. */
+export interface GroupMemberRow {
+  member: StagedCommitteeMemberRequest;
+  email: string;
+  name: string;
+  initials: string;
+  subline: string;
+  isSelf: boolean;
+  /** What the group's settings still need from this member, such as a company. */
+  missing: string[];
+  /** Missing a name or a company, which only the member form can add. */
+  needsDetails: boolean;
 }

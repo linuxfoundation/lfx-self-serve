@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, output, Signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, input, output, Signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import {
   COMMITTEE_SETTINGS_FEATURES,
+  GROUP_CHAT_CHANNEL_MAX_LENGTH,
   GROUP_FEATURE_TONES,
   GROUP_JOIN_MODE_CHOICES,
   GROUP_MEMBER_VISIBILITY_CHOICES,
@@ -42,6 +43,8 @@ import { switchMap } from 'rxjs';
   templateUrl: './group-settings-step.component.html',
 })
 export class GroupSettingsStepComponent {
+  private readonly injector = inject(Injector);
+
   public readonly form = input.required<FormGroup>();
   /** Chosen group type; Board-only features are hidden for other types. */
   public readonly category = input<string | null>(null);
@@ -49,10 +52,16 @@ export class GroupSettingsStepComponent {
   public readonly mailingLists = input<GroupsIOMailingList[]>([]);
   /** True when the project's mailing lists could not be loaded. */
   public readonly mailingListsLoadFailed = input(false);
+  /** True while the project's mailing lists are loading. */
+  public readonly mailingListsLoading = input(false);
 
   public readonly retryMailingLists = output<void>();
 
+  private readonly addListButton = viewChild('addListButton', { read: UiButtonComponent });
+  private readonly removeListButton = viewChild('removeListButton', { read: UiButtonComponent });
+
   protected readonly joinModes = GROUP_JOIN_MODE_CHOICES;
+  protected readonly chatMaxLength = GROUP_CHAT_CHANNEL_MAX_LENGTH;
   protected readonly visibilities = GROUP_MEMBER_VISIBILITY_CHOICES;
   protected readonly phone: Signal<boolean> = injectIsMobileViewport(PHONE_MEDIA_QUERY);
 
@@ -79,6 +88,8 @@ export class GroupSettingsStepComponent {
     const control = this.form().controls['mailing_list_uid'];
     control.setValue(uid);
     control.markAsDirty();
+    // The button that had focus is replaced, so focus moves to its counterpart once it renders.
+    afterNextRender(() => (uid ? this.removeListButton() : this.addListButton())?.focus(), { injector: this.injector });
   }
 
   /** Stores a link without the spaces a paste can bring along. */

@@ -302,6 +302,12 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
   },
 ];
 
+/** Upstream limit on a group's name (and the display name derived from it). */
+export const GROUP_NAME_MAX_LENGTH = 100;
+
+/** Upstream limit on a group's chat channel URL. */
+export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
+
 /** URL shape of the composer's link fields; the scheme matches in any case. */
 export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/i;
 
@@ -464,6 +470,33 @@ export const MEETING_TO_COMMITTEE_VOTING_STATUS: Record<MeetingAllowedVotingStat
  * (LFXV2-2075); it persists only as a legacy value on pre-existing members.
  */
 export const MEMBER_FORM_VOTING_STATUSES = VOTING_STATUSES_WITHOUT_NONE;
+
+/** Role select of the Create Group composer's members list; the empty value is no role. */
+export const GROUP_COMPOSER_ROLE_OPTIONS: { label: string; value: string }[] = [
+  { label: 'No role', value: '' },
+  ...[
+    CommitteeMemberRole.CHAIR,
+    CommitteeMemberRole.VICE_CHAIR,
+    CommitteeMemberRole.SECRETARY,
+    CommitteeMemberRole.TREASURER,
+    CommitteeMemberRole.DIRECTOR,
+    CommitteeMemberRole.LEAD,
+    CommitteeMemberRole.DEVELOPER_SEAT,
+    CommitteeMemberRole.TAC_TOC_REPRESENTATIVE,
+    CommitteeMemberRole.LF_STAFF,
+  ].map((role) => ({ label: role, value: role })),
+];
+
+/** Voting status select of the Create Group composer's members list; the empty value is no voting status. */
+export const GROUP_COMPOSER_VOTING_OPTIONS: { label: string; value: string }[] = [
+  { label: 'No voting status', value: '' },
+  ...[
+    CommitteeMemberVotingStatus.VOTING_REP,
+    CommitteeMemberVotingStatus.ALTERNATE_VOTING_REP,
+    CommitteeMemberVotingStatus.OBSERVER,
+    CommitteeMemberVotingStatus.EMERITUS,
+  ].map((status) => ({ label: status, value: status })),
+];
 
 /**
  * Available appointment sources for committee members

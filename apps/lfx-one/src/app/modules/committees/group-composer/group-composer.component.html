@@ -19,6 +19,7 @@
       icon="fa-light fa-xmark"
       ariaLabel="Close"
       iconOnly
+      [disabled]="submitting()"
       data-testid="group-composer-close"
       (click)="onClose()" />
 
@@ -26,6 +27,7 @@
       <nav
         class="hidden w-[300px] shrink-0 flex-col gap-[20px] overflow-y-auto border-r border-gray-200 bg-gray-50 px-[16px] pb-[20px] pt-[24px] min-[973px]:flex"
         aria-label="Composer steps"
+        [inert]="submitting()"
         data-testid="group-composer-rail">
         <div class="flex min-w-0 flex-col gap-[10px] px-[10px] pb-[4px]">
           @if (composer.project(); as project) {
@@ -103,7 +105,11 @@
           </span>
         </div>
 
-        <div #scroll class="min-h-0 flex-1 overflow-y-auto px-[40px] pb-[72px] max-[972px]:px-[20px] max-[972px]:pb-[48px]" data-testid="group-composer-body">
+        <div
+          #scroll
+          class="min-h-0 flex-1 overflow-y-auto px-[40px] pb-[72px] max-[972px]:px-[20px] max-[972px]:pb-[48px]"
+          [inert]="submitting()"
+          data-testid="group-composer-body">
           <div class="mx-auto flex w-full max-w-[760px] flex-col gap-[28px]">
             <div
               class="sticky top-0 z-[6] -mx-[40px] -mb-[8px] flex flex-col gap-[4px] bg-white px-[40px] pb-[8px] pt-[28px] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[20px] after:bg-gradient-to-b after:from-white after:to-transparent after:content-[''] max-[972px]:static max-[972px]:-mx-[20px] max-[972px]:mb-0 max-[972px]:px-[20px] max-[972px]:pb-[12px] max-[972px]:pt-[16px] max-[972px]:after:hidden"
@@ -112,7 +118,6 @@
               <p class="m-0 text-[12px] leading-[16px] text-gray-500">{{ activeStep().description }}</p>
             </div>
 
-            <!-- Add members gets its own step component; until then it is empty. -->
             @switch (activeStep().id) {
               @case ('type') {
                 <lfx-group-type-step [control]="form.controls.category" />
@@ -130,7 +135,16 @@
                   [category]="value().category ?? null"
                   [mailingLists]="mailingLists()"
                   [mailingListsLoadFailed]="mailingListsLoadFailed()"
+                  [mailingListsLoading]="mailingListsLoading()"
                   (retryMailingLists)="onRetryMailingLists()" />
+              }
+              @case ('members') {
+                <lfx-group-members-step
+                  [members]="members()"
+                  (membersChange)="onMembersChange($event)"
+                  [groupName]="value().name ?? ''"
+                  [voting]="!!value().enable_voting"
+                  [businessEmailRequired]="!!value().business_email_required" />
               }
             }
           </div>
@@ -140,7 +154,9 @@
         <div
           class="flex flex-wrap items-center justify-between gap-[12px] border-t border-gray-200 bg-white px-[max(40px,calc((100%-760px)/2))] py-[14px] max-[972px]:px-[24px] max-[640px]:px-[20px] max-[640px]:py-[12px]"
           data-testid="group-composer-footer">
-          <lfx-ui-button variant="secondary" [size]="footerButtonSize()" data-testid="group-composer-cancel" (click)="onClose()">Cancel</lfx-ui-button>
+          <lfx-ui-button variant="secondary" [size]="footerButtonSize()" [disabled]="submitting()" data-testid="group-composer-cancel" (click)="onClose()"
+            >Cancel</lfx-ui-button
+          >
 
           <div class="ml-auto flex flex-wrap items-center justify-end gap-[8px]">
             @if (activeIndex() > 0) {
@@ -151,6 +167,7 @@
                 [iconOnly]="phone()"
                 [ariaLabel]="phone() ? 'Back' : ''"
                 [lfxUiTooltip]="phone() ? 'Back' : ''"
+                [disabled]="submitting()"
                 data-testid="group-composer-back"
                 (click)="onBack()">
                 @if (!phone()) {
@@ -159,8 +176,14 @@
               </lfx-ui-button>
             }
             @if (isLastStep()) {
-              <!-- shortcut: Create stays disabled until submit is wired. revisit: when the Add members step lands. -->
-              <lfx-ui-button [size]="footerButtonSize()" [disabled]="true" data-testid="group-composer-create">Create Group</lfx-ui-button>
+              <lfx-ui-button
+                [size]="footerButtonSize()"
+                [disabled]="!canSubmit()"
+                [loading]="submitting()"
+                data-testid="group-composer-create"
+                (click)="onCreate()">
+                {{ submitting() ? 'Creating…' : 'Create Group' }}
+              </lfx-ui-button>
             } @else {
               <lfx-ui-button
                 [size]="footerButtonSize()"
@@ -190,7 +213,8 @@
           [isPublic]="!!value().public"
           [voting]="!!value().enable_voting"
           [chat]="value().chat_channel ?? ''"
-          [mailingLists]="value().mailing_list_uid ? 1 : 0" />
+          [mailingLists]="value().mailing_list_uid ? 1 : 0"
+          [members]="members()" />
       </aside>
     </div>
   </div>

@@ -3,6 +3,7 @@
 
 import { Component, computed, input, output, Signal } from '@angular/core';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { GROUP_NAME_MAX_LENGTH } from '@lfx-one/shared/constants';
 import type { ParentCommitteeOption } from '@lfx-one/shared/interfaces';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
@@ -26,6 +27,8 @@ export class GroupBasicInfoStepComponent {
   public readonly parentLoadFailed = input(false);
 
   public readonly retryParents = output<void>();
+
+  protected readonly nameMaxLength = GROUP_NAME_MAX_LENGTH;
 
   private readonly nameInvalid = touchedInvalidSignal(this.form, 'name');
   private readonly websiteInvalid = touchedInvalidSignal(this.form, 'website');

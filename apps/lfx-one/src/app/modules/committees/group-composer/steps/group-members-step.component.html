@@ -1,0 +1,117 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact px from the design throughout: the 14px root shrinks the rem scale. -->
+<div class="flex flex-col gap-[20px]" data-testid="group-composer-members-step">
+  <div class="flex flex-col gap-[8px]">
+    <div class="flex flex-wrap items-center justify-between gap-[8px]">
+      <label for="group-composer-people" class="text-[14px] font-medium leading-[20px] text-gray-900">Add people</label>
+      <div class="flex items-center gap-[4px]">
+        <lfx-ui-button variant="tertiary-accent" size="small" icon="fa-light fa-user-plus" data-testid="group-composer-add-manually" (click)="onAddManually()"
+          >Add manually</lfx-ui-button
+        >
+        <lfx-ui-button variant="tertiary-accent" size="small" icon="fa-light fa-file-csv" data-testid="group-composer-import" (click)="onImport()"
+          >Import (CSV)</lfx-ui-button
+        >
+      </div>
+    </div>
+    <lfx-composer-guests-input
+      inputId="group-composer-people"
+      ariaLabel="Search people or paste emails"
+      addLabel="Add members"
+      addedLabel="Added"
+      placeholderText="Search people or paste emails..."
+      manualLabel="Add manually"
+      [invitedEmails]="emails()"
+      (guestsAdd)="onGuestsAdd($event)"
+      (manualEntry)="onAddManually()" />
+  </div>
+
+  <section
+    class="flex min-h-[240px] flex-col rounded-ui-md ring-1 ring-gray-200"
+    aria-labelledby="group-composer-members-title"
+    data-testid="group-composer-members">
+    <div class="flex min-h-[48px] items-center justify-between gap-[8px] border-b border-gray-200 px-[16px]">
+      <h4 id="group-composer-members-title" class="m-0 text-[14px] font-medium leading-[20px] text-gray-900">Members ({{ rows().length }})</h4>
+      @if (canAddSelf()) {
+        <lfx-ui-button variant="tertiary-accent" size="small" icon="fa-light fa-user-check" data-testid="group-composer-add-myself" (click)="onAddMyself()"
+          >Add myself</lfx-ui-button
+        >
+      }
+    </div>
+
+    @if (rows().length) {
+      <ul class="m-0 flex list-none flex-col p-0">
+        @for (row of rows(); track row.email) {
+          <li
+            class="flex items-center gap-[12px] border-b border-gray-100 px-[16px] py-[10px] last:border-b-0 max-[972px]:flex-wrap"
+            [attr.data-testid]="'group-composer-member-' + row.email">
+            <lfx-ui-avatar decorative [size]="32" [name]="row.name" [initials]="row.initials" />
+            <div class="flex min-w-0 flex-1 flex-col gap-[2px]">
+              <span class="flex min-w-0 items-center gap-[6px]">
+                <span class="truncate text-[13px] font-medium leading-[18px] text-gray-900" [title]="row.name">{{ row.name }}</span>
+                @if (row.isSelf) {
+                  <lfx-ui-badge size="sm">You</lfx-ui-badge>
+                }
+              </span>
+              <span class="truncate text-[12px] leading-[16px] text-gray-500" [title]="row.subline">{{ row.subline }}</span>
+              @if (row.missing.length) {
+                <span class="flex flex-wrap items-center gap-x-[8px] text-[12px] leading-[16px] text-red-700" data-testid="group-composer-member-missing">
+                  <span>Needs {{ row.missing.join(', ') }}</span>
+                  @if (row.needsDetails) {
+                    <lfx-ui-button variant="tertiary-accent" size="small" data-testid="group-composer-member-details" (click)="onAddManually(row)"
+                      >Add details</lfx-ui-button
+                    >
+                  }
+                </span>
+              }
+            </div>
+            <div class="flex items-center gap-[8px] max-[972px]:w-full max-[972px]:pl-[44px]">
+              <lfx-ui-select
+                class="w-[150px]"
+                size="small"
+                [ariaLabel]="'Role for ' + row.name"
+                [value]="row.member.role?.name ?? ''"
+                (valueChange)="onRoleChange(row, $event)"
+                data-testid="group-composer-member-role">
+                @for (option of roleOptions; track option.value) {
+                  <lfx-ui-option [value]="option.value" [label]="option.label" />
+                }
+              </lfx-ui-select>
+              @if (voting()) {
+                <lfx-ui-select
+                  class="w-[150px]"
+                  size="small"
+                  [ariaLabel]="'Voting status for ' + row.name"
+                  [value]="row.member.voting?.status ?? ''"
+                  (valueChange)="onVotingChange(row, $event)"
+                  data-testid="group-composer-member-voting">
+                  @for (option of votingOptions; track option.value) {
+                    <lfx-ui-option [value]="option.value" [label]="option.label" />
+                  }
+                </lfx-ui-select>
+              }
+              <lfx-ui-button
+                variant="tertiary"
+                size="small"
+                icon="fa-light fa-xmark"
+                iconOnly
+                [ariaLabel]="'Remove ' + row.name"
+                data-testid="group-composer-member-remove"
+                (click)="onRemove(row)" />
+            </div>
+          </li>
+        }
+      </ul>
+    } @else {
+      <lfx-ui-empty-state
+        class="m-auto py-[24px]"
+        size="small"
+        icon="fa-light fa-user-group"
+        heading="No members yet"
+        description="Search for people, paste emails, add someone manually, or import a CSV."
+        [headingLevel]="5"
+        data-testid="group-composer-members-empty" />
+    }
+  </section>
+</div>
