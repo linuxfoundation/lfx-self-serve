@@ -8,11 +8,13 @@ import type {
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupComposerStep,
   GroupsHomeFilters,
+  GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
-import type { UiTone } from '../interfaces/uikit.interface';
+import type { UiChoiceboxIconTone, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
 
@@ -242,6 +244,64 @@ export const COMMITTEE_CATEGORIES = [
   { label: 'Working Group', value: 'Working Group' },
   { label: 'Other', value: 'Other' },
 ];
+
+// The category colours are lfxColors 500 steps; each maps to the library tone of the same hue.
+const COMMITTEE_CATEGORY_TONES: Record<string, UiChoiceboxIconTone> = {
+  [lfxColors.violet[500]]: 'feature',
+  [lfxColors.red[500]]: 'danger',
+  [lfxColors.blue[500]]: 'accent',
+  [lfxColors.amber[500]]: 'warning',
+  [lfxColors.emerald[500]]: 'success',
+};
+
+/** Group type tiles of the Create Group composer, in category order. */
+export const GROUP_TYPE_OPTIONS: GroupTypeOption[] = COMMITTEE_CATEGORIES.map(({ label, value }) => {
+  const config = COMMITTEE_CATEGORY_CONFIGS[value];
+  return {
+    value,
+    label,
+    description: config.description,
+    examples: config.examples,
+    icon: config.icon,
+    checkedIcon: config.icon.replace('fa-light', 'fa-solid'),
+    tone: COMMITTEE_CATEGORY_TONES[config.color] ?? 'neutral',
+  };
+});
+
+/** Steps of the Create Group composer, in order. */
+export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
+  {
+    id: 'type',
+    label: 'Group type',
+    icon: 'fa-light fa-shapes',
+    title: 'Select group type',
+    description: 'Choose the type that best describes your group. This helps organize and identify your group within the project.',
+  },
+  {
+    id: 'basic',
+    label: 'Basic information',
+    icon: 'fa-light fa-circle-info',
+    title: 'Basic information',
+    description: 'Name the group and tell people what it’s for.',
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: 'fa-light fa-sliders',
+    title: 'Settings',
+    description: 'Decide who can join, what members can see, and which features are on.',
+  },
+  {
+    id: 'members',
+    label: 'Add members',
+    icon: 'fa-light fa-user-plus',
+    title: 'Add members',
+    description: 'Invite the people who belong in this group. You can always add more later.',
+  },
+];
+
+/** URL rule of the composer's website field. */
+export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/;
 
 /**
  * Committee category value used to identify newsletter-eligible groups

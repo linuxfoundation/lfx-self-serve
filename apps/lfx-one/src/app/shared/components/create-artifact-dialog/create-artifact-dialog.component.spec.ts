@@ -1,10 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { CreatePickerCommitteeNode, CreatePickerNode, CreatePickerProjectNode } from '@lfx-one/shared/interfaces';
+import { GroupComposerService } from '@app/modules/committees/group-composer/group-composer.service';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -38,6 +41,8 @@ describe('CreateArtifactDialogComponent — create surface', () => {
   let setContextLens: ReturnType<typeof vi.fn>;
   let setProject: ReturnType<typeof vi.fn>;
   let setFoundation: ReturnType<typeof vi.fn>;
+  let groupComposerOpen: ReturnType<typeof vi.fn>;
+  const groupsRedesign = signal(false);
 
   /** Mounts the dialog for one artifact type with an empty template — these cases drive `onContinue` directly. */
   async function mount(type: string): Promise<CreateArtifactDialogComponent> {
@@ -49,6 +54,8 @@ describe('CreateArtifactDialogComponent — create surface', () => {
         { provide: ProjectContextService, useValue: { setProject, setFoundation } },
         { provide: LensService, useValue: { setContextLens } },
         { provide: MeetingComposerService, useValue: { open: composerOpen } },
+        { provide: GroupComposerService, useValue: { open: groupComposerOpen } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => groupsRedesign } },
       ],
     });
     // Empty template: the picker it hosts fetches its own tree and has its own spec. These cases
@@ -74,6 +81,8 @@ describe('CreateArtifactDialogComponent — create surface', () => {
     setContextLens = vi.fn();
     setProject = vi.fn();
     setFoundation = vi.fn();
+    groupComposerOpen = vi.fn();
+    groupsRedesign.set(false);
   });
 
   it('opens the composer in place for a project-scoped meeting pick', async () => {
@@ -125,5 +134,25 @@ describe('CreateArtifactDialogComponent — create surface', () => {
     // Only meetings have an in-place composer: a vote pick must still reach `/votes/create`.
     expect(composerOpen).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith(['/votes/create'], { queryParams: { project: 'acme' } });
+  });
+
+  it('opens the group composer in place for a group pick behind groups-redesign', async () => {
+    groupsRedesign.set(true);
+    const component = await mount('group');
+
+    confirm(component, PROJECT);
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(groupComposerOpen).toHaveBeenCalledWith({ uid: 'project-1', name: 'Acme', slug: 'acme' });
+    expect(close).toHaveBeenCalledWith(true);
+  });
+
+  it('keeps the group wizard route with groups-redesign off', async () => {
+    const component = await mount('group');
+
+    confirm(component, PROJECT);
+
+    expect(groupComposerOpen).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/groups/create'], { queryParams: { project: 'acme' } });
   });
 });

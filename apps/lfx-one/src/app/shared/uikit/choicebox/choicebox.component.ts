@@ -4,7 +4,7 @@
 import { _IdGenerator } from '@angular/cdk/a11y';
 import { NgTemplateOutlet } from '@angular/common';
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
-import { UiChoiceboxControlPosition, UiChoiceboxIconTone } from '@lfx-one/shared/interfaces';
+import { UiChoiceboxControlPosition, UiChoiceboxIconShape, UiChoiceboxIconTone } from '@lfx-one/shared/interfaces';
 
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 import { UiChoiceboxGroupComponent } from './choicebox-group.component';
@@ -13,7 +13,7 @@ import { UiChoiceboxGroupComponent } from './choicebox-group.component';
  * One tile of an `lfx-ui-choicebox-group`: a native radio or checkbox (the group's `type`) with a title and a description.
  * The whole tile is the label, so one click or focus target. Put an `lfx-ui-badge` inside to show it after the title.
  * An `icon` adds a round chip before the title: neutral at rest, filled with `iconTone` and white ink once chosen.
- * It must sit inside the group, which owns the `type`, the shared `name` and the chosen value.
+ * Other projected content goes under the description. It must sit inside the group, which owns the `type`, the shared `name` and the chosen value.
  */
 @Component({
   selector: 'lfx-ui-choicebox',
@@ -49,6 +49,8 @@ export class UiChoiceboxComponent {
   public readonly checkedIcon = input<string>('');
   /** Chip fill once the tile is chosen. */
   public readonly iconTone = input<UiChoiceboxIconTone>('accent');
+  /** `square` gives the chip 8px corners instead of a circle. */
+  public readonly iconShape = input<UiChoiceboxIconShape>('round');
   /** `end` puts the radio or checkbox after the text and centres the tile's content vertically. */
   public readonly controlPosition = input<UiChoiceboxControlPosition>('start');
 
@@ -167,15 +169,16 @@ export class UiChoiceboxComponent {
 
   private initChipClasses(): Signal<string> {
     return computed(() => {
-      // Exact px, not rem: 14px root. 32px round chip with a 13px glyph.
-      const base =
-        'grid h-[32px] w-[32px] shrink-0 place-items-center rounded-ui-full text-[13px] transition-colors duration-ui-base ease-ui-standard motion-reduce:transition-none';
+      // Exact px, not rem: 14px root. 32px chip with a 13px glyph.
+      const shape = this.iconShape() === 'square' ? 'rounded-[8px]' : 'rounded-ui-full';
+      const base = `grid h-[32px] w-[32px] shrink-0 place-items-center ${shape} text-[13px] transition-colors duration-ui-base ease-ui-standard motion-reduce:transition-none`;
       if (!this.isChecked() || this.isDisabled()) return `${base} bg-ui-neutral-100 text-ui-neutral-600`;
       const fills: Record<UiChoiceboxIconTone, string> = {
         accent: 'bg-ui-accent-500',
         success: 'bg-ui-success-500',
         warning: 'bg-ui-warning-500',
         danger: 'bg-ui-danger-600',
+        feature: 'bg-ui-feature-500',
         neutral: 'bg-ui-neutral-600',
       };
       return `${base} ${fills[this.iconTone()]} text-ui-white`;

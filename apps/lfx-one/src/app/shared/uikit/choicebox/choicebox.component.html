@@ -16,6 +16,7 @@
     @if (description()) {
       <span [id]="descriptionId" class="copy-13 text-ui-neutral-600" data-testid="ui-choicebox-description">{{ description() }}</span>
     }
+    <ng-content />
   </span>
   @if (controlAtEnd()) {
     <ng-container *ngTemplateOutlet="control" />

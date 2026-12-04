@@ -304,7 +304,10 @@ export type UiChoiceboxType = 'radio' | 'checkbox';
 export type UiChoiceboxColumns = 1 | 2 | 3;
 
 /** Fill of a uikit choicebox's icon chip once the tile is chosen; the chip is neutral until then. */
-export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'feature' | 'neutral';
+
+/** Shape of a uikit choicebox's icon chip: `round`, or a `square` tile with 8px corners. */
+export type UiChoiceboxIconShape = 'round' | 'square';
 
 /** Which side of a uikit choicebox tile holds its radio or checkbox. */
 export type UiChoiceboxControlPosition = 'start' | 'end';
