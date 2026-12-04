@@ -201,17 +201,18 @@ function scopeSelector(selector, compoundRootSelectors) {
 /**
  * Rewrites animation names in shorthand and longhand declarations.
  *
- * One pass over the value's `[\w-]` runs, each looked up in the name set. A whole run must equal
- * the name, so `enter` doesn't rewrite `enter-from` or `fadeenter`. Names are compared as plain
- * strings, never compiled into a pattern: they come from the upstream stylesheet, and a name like
- * `a.c` must not match `abc`. The pass is linear in the value however many names there are.
+ * One pass over the value's runs of identifier characters (`[\w-]` and any non-ASCII character, as
+ * CSS allows in a name), each looked up in the name set. A whole run must equal the name, so `enter`
+ * doesn't rewrite `enter-from` or `fadeenter`. Names are compared as plain strings, never compiled
+ * into a pattern: they come from the upstream stylesheet, and a name like `a.c` must not match
+ * `abc`. The pass is linear in the value however many names there are.
  */
 function renameAnimations(value, keyframeNames) {
   if (!value || keyframeNames.size === 0) {
     return value;
   }
 
-  return value.replace(/[\w-]+/g, (token) => (keyframeNames.has(token) ? `${NAME_PREFIX}${token}` : token));
+  return value.replace(/[\w\u0080-￿-]+/g, (token) => (keyframeNames.has(token) ? `${NAME_PREFIX}${token}` : token));
 }
 
 export function containCss(css) {

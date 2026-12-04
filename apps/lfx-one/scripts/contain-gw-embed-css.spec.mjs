@@ -138,7 +138,13 @@ describe('containCss', () => {
     expect(css).toContain('animation: abc 1s');
   });
 
-  it('renames references in time linear in the declaration, whatever the keyframe names hold', () => {
+  it('renames a reference to a keyframe name with non-ASCII characters', () => {
+    const { css } = containCss('@keyframes fade-é { to { opacity: 1 } } .x { animation: fade-é 1s; }');
+
+    expect(css).toContain(`animation: ${NAME_PREFIX}fade-é 1s`);
+  });
+
+  it('leaves a long declaration alone when keyframe names hold pattern syntax', () => {
     const subject = 'a'.repeat(10_000);
     const { css } = containCss(`@keyframes (a*)*b { to { opacity: 1 } } @keyframes a[ { } .x { animation: ${subject} 1s; }`);
 
