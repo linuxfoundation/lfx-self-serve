@@ -45,8 +45,14 @@ export class MeetingExportService {
     logger.debug(req, `export_past_meeting_${kind}`, 'Rendering export file', { past_meeting_id: uid, format, block_count: blocks.length });
     const content = { title: getMeetingExportTitle(pastMeeting.title, kind), meta, blocks };
     const file = format === 'pdf' ? await renderMeetingExportPdf(content) : await renderMeetingExportDocx(content);
-    // The browser names the saved file itself; this name is for direct requests and leaves the date out when it is unknown.
-    const fileName = getMeetingExportFilename(pastMeeting.scheduled_start_time || pastMeeting.start_time, pastMeeting.title, kind, format);
+    // Dated in the meeting's own time zone; UTC when the zone is unknown.
+    const fileName = getMeetingExportFilename(
+      pastMeeting.scheduled_start_time || pastMeeting.start_time,
+      pastMeeting.title,
+      kind,
+      format,
+      pastMeeting.timezone
+    );
     return { file, fileName };
   }
 
