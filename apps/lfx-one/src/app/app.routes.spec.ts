@@ -34,7 +34,6 @@ import { meetupsLensGuard } from './shared/guards/meetups-lens.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { newsletterAccessGuard } from './shared/guards/newsletter-access.guard';
-import { orgLensLfStaffOnlyGuard } from './shared/guards/org-lens-lf-staff-only.guard';
 import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
@@ -309,7 +308,7 @@ describe('Org Lens roll-up routes', () => {
       const page = children[children.indexOf(gate) + 1];
       expect(gate.canMatch).toEqual([...(page.canMatch ?? []), orgRollUpUnavailablePageGuard]);
     }
-    expect(gates(children).find((gate) => gate.path === 'roi')?.canMatch).toEqual([orgLensLfStaffOnlyGuard, orgRollUpUnavailablePageGuard]);
+    expect(gates(children).find((gate) => gate.path === 'roi')?.canMatch).toEqual([orgRollUpUnavailablePageGuard]);
   });
 
   it('lazy-loads the unavailable page for every address under a gated page', async () => {

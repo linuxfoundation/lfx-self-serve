@@ -47,7 +47,6 @@ import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-o
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { orgSegmentMatchGuard } from './shared/guards/org-segment-match.guard';
 import { cfOrgDonationsTabGuard } from './shared/guards/org-lens-flag.guard';
-import { orgLensLfStaffOnlyGuard } from './shared/guards/org-lens-lf-staff-only.guard';
 import { akritesEnabledGuard } from './shared/guards/akrites-enabled.guard';
 import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
@@ -193,10 +192,9 @@ function orgLensPageRoutes(): Routes {
       loadComponent: () => import('./modules/dashboards/org/org-project-detail/org-project-detail.component').then((m) => m.OrgProjectDetailComponent),
     },
     {
-      // Componentless parent, so the LF-staff-only guard is declared once and the project detail child is matched by it
-      // rather than by a second guard of its own. A looser copy would be a way into the page for callers who are not staff.
+      // Componentless parent, so the page and its project detail child share one `data` block and one
+      // place to declare any future match guard, rather than each child restating it.
       path: 'roi',
-      canMatch: [orgLensLfStaffOnlyGuard],
       data: {
         lens: 'org',
         title: 'ROI Metrics',
@@ -298,8 +296,8 @@ function withRollUpUnavailablePages(pages: Routes): Routes {
       : [
           {
             path: page.path,
-            // The page's own match guards first: a page this caller may not match (`roi` is staff-only) must not
-            // be revealed by its roll-up stand-in.
+            // The page's own match guards first: a page this caller may not match must not be revealed
+            // by its roll-up stand-in.
             canMatch: [...(page.canMatch ?? []), orgRollUpUnavailablePageGuard],
             data: page.data,
             children: [{ path: '**', loadComponent: loadOrgRollUpUnavailablePage }],
