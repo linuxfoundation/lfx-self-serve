@@ -5,6 +5,7 @@ import { Component, signal, Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
+import { SelectComponent } from '@components/select/select.component';
 import { UserService } from '@app/shared/services/user.service';
 import { MessageService } from 'primeng/api';
 import { of } from 'rxjs';
@@ -197,10 +198,20 @@ describe('AboutMeFormComponent (render)', () => {
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
 
-    for (const id of ['about-me-company-pay-description', 'about-me-scholarship-reason']) {
+    for (const id of [
+      'about-me-company-pay-description',
+      'about-me-scholarship-reason',
+      'about-me-can-receive-funds',
+      'about-me-received-travel-funding-last-12-months',
+    ]) {
       const host = root.querySelector(`[data-testid="${id}"]`);
       expect(host?.getAttribute('data-dd-privacy'), id).toBe('mask');
       expect(host?.getAttribute('data-dd-action-name'), id).toBeTruthy();
+    }
+    // The dropdown panels render in <body>, outside the masked hosts, so they carry Datadog's mask class themselves.
+    for (const id of ['about-me-can-receive-funds', 'about-me-received-travel-funding-last-12-months']) {
+      const select = fixture.debugElement.query((el) => el.attributes['data-testid'] === id).componentInstance as SelectComponent;
+      expect(select.panelStyleClass(), id).toBe('dd-privacy-mask');
     }
   });
 
