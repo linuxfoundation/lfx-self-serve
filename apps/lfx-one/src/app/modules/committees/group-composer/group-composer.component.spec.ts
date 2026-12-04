@@ -76,6 +76,23 @@ describe('GroupComposerComponent', () => {
     expect(button('group-composer-next')?.disabled).toBe(true);
   });
 
+  it('shows the name and website errors once the fields are left invalid', async () => {
+    await pickType('Board');
+    button('group-composer-next')?.click();
+    await flush();
+
+    const name = query('group-composer-name')?.querySelector('input') as HTMLInputElement;
+    name.dispatchEvent(new Event('blur'));
+    const website = query('group-composer-website')?.querySelector('input') as HTMLInputElement;
+    website.value = 'not a url';
+    website.dispatchEvent(new Event('input'));
+    website.dispatchEvent(new Event('blur'));
+    await flush();
+
+    expect(query('group-composer-name')?.querySelector('[data-testid="ui-input-error"]')?.textContent?.trim()).toBe('Group name is required');
+    expect(query('group-composer-website')?.querySelector('[data-testid="ui-input-error"]')?.textContent?.trim()).toBe('Please enter a valid URL');
+  });
+
   it('closes without asking when nothing was entered', async () => {
     button('group-composer-cancel')?.click();
     await flush();

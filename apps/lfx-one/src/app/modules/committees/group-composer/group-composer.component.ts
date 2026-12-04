@@ -9,7 +9,6 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, GROUP_WEBSITE_PATTERN, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
 import type {
-  Committee,
   GroupComposerRailRow,
   GroupComposerStep,
   GroupComposerStepId,
@@ -25,7 +24,7 @@ import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { PrimeNG } from 'primeng/config';
 import { ZIndexUtils } from 'primeng/utils';
-import { catchError, filter, map, of, switchMap, take } from 'rxjs';
+import { filter, map, switchMap, take } from 'rxjs';
 
 import { GroupComposerDiscardDialogComponent } from './group-composer-discard-dialog.component';
 import { GroupComposerPreviewComponent } from './group-composer-preview.component';
@@ -195,14 +194,15 @@ export class GroupComposerComponent {
 
       return this.steps.map((step, index) => {
         const isActive = index === active;
+        const reachable = isActive || index <= limit;
         const valid = this.isStepValid(step.id);
         const seen = visited.has(step.id);
 
         return {
           step,
           active: isActive,
-          reachable: isActive || index <= limit,
-          complete: !isActive && seen && valid,
+          reachable,
+          complete: !isActive && reachable && seen && valid,
           needsAttention: !isActive && seen && !valid,
         };
       });
@@ -213,7 +213,7 @@ export class GroupComposerComponent {
     const committees = toSignal(
       toObservable(this.composer.project).pipe(
         filter((project) => !!project),
-        switchMap((project) => this.committeeService.getCommitteesByProject(project!.uid).pipe(catchError(() => of([] as Committee[])))),
+        switchMap((project) => this.committeeService.getCommitteesByProject(project!.uid)),
         map((list) => buildParentCommitteeOptions(list, null, 'group').filter((option) => option.value !== null))
       ),
       { initialValue: [] as ParentCommitteeOption[] }

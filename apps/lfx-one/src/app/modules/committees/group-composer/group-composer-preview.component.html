@@ -53,7 +53,7 @@
         <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
           ><i class="fa-light fa-sitemap"></i
         ></span>
-        <span class="truncate" data-testid="group-composer-preview-parent">{{ parent() ? 'Sub-group of ' + parent() : 'Top-level group' }}</span>
+        <span class="min-w-0 break-words" data-testid="group-composer-preview-parent">{{ parent() ? 'Sub-group of ' + parent() : 'Top-level group' }}</span>
       } @else {
         <span class="block h-[8px] w-[50%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
         <span class="sr-only">Parent group not set</span>
