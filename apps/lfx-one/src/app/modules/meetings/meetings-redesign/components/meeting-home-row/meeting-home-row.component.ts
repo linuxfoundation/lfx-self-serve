@@ -49,6 +49,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingDateTileComponent } from '../meeting-date-tile/meeting-date-tile.component';
 import { MeetingDetailsRegisterModalComponent } from '../meeting-details-drawer/register/meeting-details-register-modal.component';
 import { MeetingHomeActionsComponent } from '../meeting-home-actions/meeting-home-actions.component';
+import { MeetingHostKeyComponent } from '../meeting-host-key/meeting-host-key.component';
 import { MeetingHomeAttendancePopupComponent } from '../meeting-home-attendance-popup/meeting-home-attendance-popup.component';
 import { MeetingHomeArtifactsComponent } from '../meeting-home-artifacts/meeting-home-artifacts.component';
 import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-project-logo.component';
@@ -65,6 +66,7 @@ import { MeetingRsvpControlsComponent } from '../meeting-rsvp-controls/meeting-r
     MeetingHomeActionsComponent,
     MeetingHomeArtifactsComponent,
     MeetingHomeAttendancePopupComponent,
+    MeetingHostKeyComponent,
     MeetingProjectLogoComponent,
     MeetingRsvpControlsComponent,
     UiAvatarComponent,
@@ -122,6 +124,13 @@ export class MeetingHomeRowComponent {
   /** Upcoming dates inside their join window get a Join button, as the Next meeting card does. */
   protected readonly joinable: Signal<boolean> = this.joinService.joinable(this.upcomingRow, this.store.now);
   protected readonly joinUrl: Signal<string | null> = this.joinService.joinUrl(this.upcomingRow, this.joinable);
+  /** The organizer's host key while the date is joinable and not over; null shows no Host key button. */
+  protected readonly hostKey: Signal<string | null> = this.joinService.hostKey(this.upcomingRow, this.joinable, this.store.now);
+  /** At 480px or less attendance shares the last line with Join, and Host key when shown, so it keeps clear of them. */
+  protected readonly attendancePadding: Signal<string> = computed(() => {
+    if (!this.joinable()) return '';
+    return this.hostKey() ? 'pr-[170px] @[481px]:pr-0' : 'pr-[80px] @[481px]:pr-0';
+  });
   /** Register replaces the RSVP in a project's list on a public, unrestricted date the viewer is not invited to, as in the drawer. */
   protected readonly canRegister: Signal<boolean> = this.initCanRegister();
 

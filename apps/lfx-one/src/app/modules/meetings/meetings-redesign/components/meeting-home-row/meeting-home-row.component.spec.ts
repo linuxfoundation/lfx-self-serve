@@ -79,6 +79,7 @@ describe('MeetingHomeRowComponent', () => {
   let open: ReturnType<typeof vi.fn>;
   let openDetails: ReturnType<typeof vi.fn>;
   let getPublicMeetingJoinUrl: ReturnType<typeof vi.fn>;
+  let getMeetingDetail: ReturnType<typeof vi.fn>;
   let modalOpen: ReturnType<typeof vi.fn>;
   let modalClosed: Subject<{ uid?: string } | undefined>;
   let markSelfInvited: ReturnType<typeof vi.fn>;
@@ -108,6 +109,7 @@ describe('MeetingHomeRowComponent', () => {
     open = vi.fn();
     openDetails = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/123' }));
+    getMeetingDetail = vi.fn(() => of({ id: '123', organizer: true, can_view_host_key: true, host_key: '482193' }));
     modalClosed = new Subject();
     modalOpen = vi.fn(() => ({ closed: modalClosed, close: vi.fn() }));
     markSelfInvited = vi.fn();
@@ -139,7 +141,7 @@ describe('MeetingHomeRowComponent', () => {
         { provide: MeetingOwnInviteResendService, useValue: { isResendingOwn: () => false } },
         {
           provide: MeetingService,
-          useValue: { removedRegistrationMeetingIds: signal(new Set<string>()), getPublicMeetingJoinUrl, clearRemovedRegistration },
+          useValue: { removedRegistrationMeetingIds: signal(new Set<string>()), getPublicMeetingJoinUrl, getMeetingDetail, clearRemovedRegistration },
         },
         { provide: UiModalService, useValue: { open: modalOpen } },
         { provide: MeetingRsvpService, useValue: { submittingMeetingIds: signal(new Set<string>()) } },
@@ -565,15 +567,34 @@ describe('MeetingHomeRowComponent', () => {
       expect(join?.querySelector('button')?.getAttribute('aria-label')).toBe('Join Series title');
       expect(join?.querySelector('button')?.className).toContain('h-ui-xsmall');
       // At 480px or less Join sits right on the row's last line, above the attendance cell it shares.
-      expect(join?.className).toContain('row-start-3');
-      expect(join?.className).toContain('z-[1]');
-      expect(join?.className).toContain('justify-self-end');
+      expect(join?.parentElement?.className).toContain('row-start-3');
+      expect(join?.parentElement?.className).toContain('z-[1]');
+      expect(join?.parentElement?.className).toContain('justify-self-end');
       expect(getPublicMeetingJoinUrl).toHaveBeenCalledWith('123', 'secret', { email: 'real@example.test' });
       join?.querySelector('button')?.click();
 
       expect(open).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/zoom\.example\.test\/j\/123\?uname=Real%20Viewer/), '_blank', 'noopener,noreferrer');
       expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('replaces the RSVP with Join, with Host key just before it for the organizer', async () => {
+      const fixture = await render(buildRow(buildMeeting({ organizer: true }), { startTime: soon() }));
+      const join = query(fixture, 'meetings-home-row-join');
+
+      expect(fixture.nativeElement.querySelector('lfx-meeting-rsvp-controls')).toBeNull();
+      expect(getMeetingDetail).toHaveBeenCalledWith('123', { skipCache: true });
+      expect(join?.previousElementSibling?.getAttribute('data-testid')).toBe('meetings-home-row-host-key');
+      query(fixture, 'meetings-home-row-host-key')?.querySelector('button')?.click();
+      expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('fetches no host key for anyone but the organizer, nor outside the join window', async () => {
+      const guest = await render(buildRow(buildMeeting(), { startTime: soon() }));
+      await render(buildRow(buildMeeting({ organizer: true })));
+
+      expect(query(guest, 'meetings-home-row-host-key')).toBeNull();
+      expect(getMeetingDetail).not.toHaveBeenCalled();
     });
 
     it('falls back to the meeting page with the password when the join link fails to load', async () => {
@@ -683,6 +704,15 @@ describe('MeetingHomeRowComponent', () => {
         expect(query(fixture, 'meetings-home-row-artifacts')).toBeNull();
         expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toContain('password=secret');
         expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.view()).toBe('upcoming');
+      });
+
+      it('shows no Host key to the organizer once the scheduled end has passed', async () => {
+        const row = buildRow(buildMeeting({ organizer: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-host-key')).toBeNull();
+        expect(getMeetingDetail).not.toHaveBeenCalled();
       });
 
       it("shows the past row's Recording and AI Summary beside Join", async () => {
