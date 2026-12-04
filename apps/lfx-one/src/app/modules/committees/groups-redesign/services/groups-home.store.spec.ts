@@ -38,7 +38,14 @@ describe('GroupsHomeStore', () => {
           useValue: { getMyCommitteesOrError: getGroups, getCommitteesByProjectOrThrow: getProjectGroups, getMyCommittees: getMine },
         },
         { provide: ActivatedRoute, useValue: { snapshot: { pathFromRoot: [{ data: {} }, { data: lens ? { lens } : {} }] } } },
-        { provide: ProjectContextService, useValue: { activeContextUid: contextUid, isFoundationContext: isFoundation } },
+        {
+          provide: ProjectContextService,
+          useValue: {
+            activeContextUid: contextUid,
+            activeContext: () => ({ uid: contextUid(), slug: 'synthetic-prj', name: 'Synthetic Project' }),
+            isFoundationContext: isFoundation,
+          },
+        },
         {
           provide: CommitteeMemberImportService,
           useValue: { viewerSubject: owner, getSummary: (uid: string) => summaries().get(uid), settlements$: settlements },
@@ -462,6 +469,17 @@ describe('GroupsHomeStore', () => {
       expect(store.groups().map((g) => [g.uid, g.my_role, g.my_member_uid])).toEqual([
         ['a', CommitteeMemberRole.CHAIR, 'm-1'],
         ['b', undefined, undefined],
+      ]);
+    });
+
+    it('fills a row without tier or project metadata from the requested context', () => {
+      isFoundation.set(true);
+      getProjectGroups.mockReturnValue(of([projectGroup('a'), projectGroup('b', { is_foundation: false, project_slug: 'own', project_name: 'Own' })]));
+      const store = create('foundation');
+
+      expect(store.groups().map((g) => [g.uid, g.is_foundation, g.project_slug, g.project_name])).toEqual([
+        ['a', true, 'synthetic-prj', 'Synthetic Project'],
+        ['b', false, 'own', 'Own'],
       ]);
     });
 

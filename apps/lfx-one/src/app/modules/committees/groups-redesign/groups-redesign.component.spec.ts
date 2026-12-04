@@ -6,7 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
+import { GROUPS_HOME_LINK_STATE, GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
 import { MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
@@ -20,6 +20,7 @@ import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { EMPTY, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GroupCardComponent } from './components/group-card/group-card.component';
 import { GroupsRedesignComponent } from './groups-redesign.component';
 import { GroupsHomeStore } from './services/groups-home.store';
 
@@ -84,7 +85,15 @@ describe('GroupsRedesignComponent', () => {
             getMyApplications: () => of([]),
           },
         },
-        { provide: ProjectContextService, useValue: { activeContextUid: signal('synthetic-project'), isFoundationContext: isFoundation, canWrite } },
+        {
+          provide: ProjectContextService,
+          useValue: {
+            activeContextUid: signal('synthetic-project'),
+            activeContext: signal({ uid: 'synthetic-project', slug: 'synthetic-slug', name: 'Synthetic Project' }),
+            isFoundationContext: isFoundation,
+            canWrite,
+          },
+        },
         { provide: CommitteeMemberImportService, useValue: { viewerSubject: signal('synthetic-manager'), getSummary: () => undefined, settlements$: EMPTY } },
         { provide: CommitteeMemberImportDialogService, useValue: { accessByUid: signal(new Map()), probeAccess: () => EMPTY, openRun: vi.fn() } },
         {
@@ -130,8 +139,9 @@ describe('GroupsRedesignComponent', () => {
     expect(one(fixture, 'groups-redesign-create')).toBeNull();
   });
 
-  it('opens the create dialog for a group from the header', async () => {
+  it('opens the create dialog from the header, and links cards back to the Me lens', async () => {
     const fixture = await render([group('a', 'Board')]);
+    expect(fixture.debugElement.query(By.directive(GroupCardComponent)).componentInstance.linkState()).toEqual(GROUPS_HOME_LINK_STATE);
 
     one(fixture, 'groups-redesign-create')?.querySelector('button')?.click();
     expect(openCreateDialog).toHaveBeenCalledWith('group');
@@ -257,8 +267,21 @@ describe('GroupsRedesignComponent', () => {
 
       find(fixture, '[data-testid="groups-redesign-create"] button')?.click();
 
-      expect(navigate).toHaveBeenCalledWith(['/groups/create']);
+      expect(navigate).toHaveBeenCalledWith(['/project/groups/create'], { queryParams: { project: 'synthetic-slug' } });
       expect(openCreateDialog).not.toHaveBeenCalled();
+    });
+
+    it('links cards back to this lens and context, and the Me lens back to Me', async () => {
+      isFoundation.set(true);
+      const fixture = await renderLens([group('a', 'Board')]);
+
+      expect(fixture.debugElement.query(By.directive(GroupCardComponent)).componentInstance.linkState()).toEqual({
+        backLabel: 'Groups',
+        backPath: '/groups',
+        fromMeLens: false,
+        backLens: 'foundation',
+        backProject: 'synthetic-slug',
+      });
     });
 
     it('names the foundation in the empty state, without Create for a viewer who cannot write', async () => {

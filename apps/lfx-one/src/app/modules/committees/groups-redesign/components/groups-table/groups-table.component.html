@@ -20,7 +20,7 @@
           class="truncate font-medium text-gray-900 no-underline hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           [routerLink]="item.commands"
           [queryParams]="item.queryParams"
-          [state]="linkState"
+          [state]="linkState()"
           [attr.title]="item.group.name"
           data-testid="groups-table-name"
           >{{ item.group.name }}</a

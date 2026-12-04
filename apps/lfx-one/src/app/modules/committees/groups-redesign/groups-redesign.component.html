@@ -196,12 +196,12 @@
       Showing {{ store.visibleGroups().length }} of {{ store.filteredGroups().length }} groups
     </p>
     @if (store.view() === 'list') {
-      <lfx-groups-table [groups]="store.visibleGroups()" />
+      <lfx-groups-table [groups]="store.visibleGroups()" [linkState]="linkState()" />
     } @else {
       <!-- At most 3 columns, then 2 and 1 as the width falls below 3 and 2 times 220px -->
       <div class="grid grid-cols-[repeat(auto-fill,minmax(max(220px,calc((100%_-_32px)/3)),1fr))] gap-[16px]" data-testid="groups-redesign-grid">
         @for (group of store.visibleGroups(); track group.uid) {
-          <lfx-group-card [group]="group">
+          <lfx-group-card [group]="group" [linkState]="linkState()">
             <lfx-group-actions group-card-menu size="small" [group]="group" />
           </lfx-group-card>
         }

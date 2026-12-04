@@ -6,7 +6,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
-import { GroupsPageGroup, GroupsTableRow, MemberImportTableStatus, UiTableColumn } from '@lfx-one/shared/interfaces';
+import { GroupLinkState, GroupsPageGroup, GroupsTableRow, MemberImportTableStatus, UiTableColumn } from '@lfx-one/shared/interfaces';
 import { getGroupCommands } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
@@ -45,6 +45,8 @@ export class GroupsTableComponent {
   private readonly importDialogService = inject(CommitteeMemberImportDialogService);
 
   public readonly groups = input.required<GroupsPageGroup[]>();
+  /** Navigation state for the group links, so the group page's Back returns to this list. */
+  public readonly linkState = input<GroupLinkState | typeof GROUPS_HOME_LINK_STATE>(GROUPS_HOME_LINK_STATE);
 
   protected readonly columns: UiTableColumn[] = [
     { key: 'name', header: 'Group' },
@@ -55,7 +57,6 @@ export class GroupsTableComponent {
     { key: 'voting', header: 'Voting' },
     { key: 'actions', header: '', align: 'end' },
   ];
-  protected readonly linkState = GROUPS_HOME_LINK_STATE;
   protected readonly rows: Signal<GroupsTableRow[]> = this.initRows();
   protected readonly importStatusByUid: Signal<ReadonlyMap<string, MemberImportTableStatus>> = this.initImportStatusByUid();
 
@@ -70,7 +71,7 @@ export class GroupsTableComponent {
 
   protected openGroup(row: Record<string, unknown>): void {
     const { commands, queryParams } = row as GroupsTableRow;
-    void this.router.navigate(commands, { queryParams, state: this.linkState });
+    void this.router.navigate(commands, { queryParams, state: this.linkState() });
   }
 
   private initImportStatusByUid(): Signal<ReadonlyMap<string, MemberImportTableStatus>> {

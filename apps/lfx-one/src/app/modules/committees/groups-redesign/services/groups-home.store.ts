@@ -201,16 +201,23 @@ export class GroupsHomeStore {
     if (this.scope === 'me') return this.committeeService.getMyCommitteesOrError();
     const uid = this.projectContext.activeContextUid();
     if (!uid) return of([]);
+    const context = this.projectContext.activeContext();
+    const isFoundation = this.projectContext.isFoundationContext();
     // A foundation's memberships carry its projects' uids, so they are fetched by foundation; a failed read lists no roles.
-    const mine$ = this.projectContext.isFoundationContext()
-      ? this.committeeService.getMyCommittees(undefined, uid)
-      : this.committeeService.getMyCommittees(uid);
+    const mine$ = isFoundation ? this.committeeService.getMyCommittees(undefined, uid) : this.committeeService.getMyCommittees(uid);
     return forkJoin([this.committeeService.getCommitteesByProjectOrThrow(uid), mine$]).pipe(
       map(([groups, mine]) => {
         const roles = new Map(mine.map((group) => [group.uid, group]));
         return groups.map((group) => {
           const own = roles.get(group.uid);
-          return own ? { ...group, my_role: own.my_role, my_member_uid: own.my_member_uid } : group;
+          // Indexed rows lack `is_foundation` and may lack project metadata; every row belongs to the requested context.
+          const scoped: GroupsPageGroup = {
+            ...group,
+            is_foundation: group.is_foundation ?? isFoundation,
+            project_slug: group.project_slug ?? context?.slug,
+            project_name: group.project_name || context?.name,
+          };
+          return own ? { ...scoped, my_role: own.my_role, my_member_uid: own.my_member_uid } : scoped;
         });
       })
     );

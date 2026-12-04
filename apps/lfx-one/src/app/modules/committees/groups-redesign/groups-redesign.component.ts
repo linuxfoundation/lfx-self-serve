@@ -17,8 +17,14 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { BEHAVIORAL_CLASS_CONFIG, BEHAVIORAL_CLASS_TONE, GROUPS_HOME_PAGE_SIZE, IMPERSONATION_BANNER_HEIGHT_PX } from '@lfx-one/shared/constants';
-import { GroupBehavioralClass, GroupsHomeTab, UiTabItem } from '@lfx-one/shared/interfaces';
+import {
+  BEHAVIORAL_CLASS_CONFIG,
+  BEHAVIORAL_CLASS_TONE,
+  GROUPS_HOME_LINK_STATE,
+  GROUPS_HOME_PAGE_SIZE,
+  IMPERSONATION_BANNER_HEIGHT_PX,
+} from '@lfx-one/shared/constants';
+import { GroupBehavioralClass, GroupLinkState, GroupsHomeTab, UiTabItem } from '@lfx-one/shared/interfaces';
 import { CreateArtifactDialogService } from '@services/create-artifact-dialog.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -88,6 +94,12 @@ export class GroupsRedesignComponent {
   /** Anyone may create a group from the Me lens; a project page needs write access to the project. */
   protected readonly canCreate: Signal<boolean> = computed(() => !this.projectScope || this.projectContext.canWrite());
   protected readonly contextKind: Signal<'foundation' | 'project'> = computed(() => (this.projectContext.isFoundationContext() ? 'foundation' : 'project'));
+  /** Me lens links restore the Me lens on Back; project page links return to this lens and context. */
+  protected readonly linkState: Signal<GroupLinkState | typeof GROUPS_HOME_LINK_STATE> = computed(() => {
+    const backProject = this.projectContext.activeContext()?.slug;
+    if (!this.projectScope || !backProject) return GROUPS_HOME_LINK_STATE;
+    return { backLabel: 'Groups', backPath: '/groups', fromMeLens: false, backLens: this.contextKind(), backProject };
+  });
   protected readonly emptyDescription: Signal<string> = computed(() =>
     this.projectScope ? `This ${this.contextKind()} has no groups set up yet.` : "Groups you're a member of will appear here."
   );
@@ -145,9 +157,10 @@ export class GroupsRedesignComponent {
   }
 
   protected createGroup(): void {
-    // The project page creates in the active project, like the existing page.
+    // The project page creates in the active context, on its own tier.
     if (this.projectScope) {
-      void this.router.navigate(['/groups/create']);
+      const slug = this.projectContext.activeContext()?.slug;
+      void this.router.navigate([`/${this.contextKind()}/groups/create`], slug ? { queryParams: { project: slug } } : undefined);
       return;
     }
     this.createArtifactDialog.open('group');

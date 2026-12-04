@@ -21,7 +21,7 @@
       class="rounded-[4px] text-gray-900 no-underline after:absolute after:inset-0 after:rounded-[16px] after:content-[''] hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
       [routerLink]="commands()"
       [queryParams]="queryParams()"
-      [state]="linkState"
+      [state]="linkState()"
       [lfxUiTooltip]="group().name"
       [lfxUiTooltipDisabled]="!nameTruncated()"
       data-testid="groups-home-card-name"

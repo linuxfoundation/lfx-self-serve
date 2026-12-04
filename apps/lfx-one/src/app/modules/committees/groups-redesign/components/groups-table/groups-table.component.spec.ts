@@ -95,6 +95,16 @@ describe('GroupsTableComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="groups-table-name"]')?.getAttribute('href')).toBe('/project/groups/a?project=synthetic-proj');
   });
 
+  it('sends the list state it is given, so Back returns to a project page', async () => {
+    const fixture = await render([group('a')]);
+    const state = { backLabel: 'Groups', backPath: '/groups', fromMeLens: false, backLens: 'project' as const, backProject: 'synthetic-proj' };
+    fixture.componentRef.setInput('linkState', state);
+    await fixture.whenStable();
+
+    rows(fixture)[0].click();
+    expect(navigate).toHaveBeenCalledWith(['/', 'project', 'groups', 'a'], { queryParams: { project: 'synthetic-proj' }, state });
+  });
+
   it.each(['importing', 'paused', 'stopping', 'settled'] as const)(
     'shows authorized %s status beneath the unchanged count and reopens without row navigation',
     async (phase) => {
