@@ -264,6 +264,23 @@ export class OrgPeopleDirectoryService {
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
     orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
   ): Promise<OrgAllEmployeesResponse> {
+    return (await this.readLive(req, accountId, range, requestedFilters, teamMembers, orgScope)).response;
+  }
+
+  /**
+   * {@link getLive}, and whether the company's stored roster was read. `complete` is `false` when the roster was served from
+   * the live sources only (the stored roster or organization scope read failed) or its former employees could not be read:
+   * a family roll-up refuses such a company rather than listing it partially. A cache hit is always complete, since an
+   * incomplete roster is never stored.
+   */
+  public async readLive(
+    req: Request,
+    accountId: string,
+    range: OrgLensTimeRange | null,
+    requestedFilters: OrgCommitFilters,
+    teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
+  ): Promise<{ response: OrgAllEmployeesResponse; complete: boolean }> {
     const filters = range ? requestedFilters : ORG_UNRANGED_ROSTER_FILTERS;
     const username = getEffectiveUsername(req) ?? '';
     // The organization scope picks which code counts the stored rows carry and who is listed for code alone
@@ -277,9 +294,9 @@ export class OrgPeopleDirectoryService {
           return null;
         })
       : 'all';
-    const [directory, teamMemberKeys] = await Promise.all([
+    const [live, teamMemberKeys] = await Promise.all([
       scope === null
-        ? this.computeLive(req, accountId, range, filters.projectScope, null).then((live) => live.directory)
+        ? this.computeLive(req, accountId, range, filters.projectScope, null)
         : this.getCachedLive(req, accountId, username, range, filters.projectScope, scope),
       // A failed team-member read never takes the live roster down with it (the merge itself degrades source by
       // source): it serves everyone, says so, and the client does not keep the answer.
@@ -288,7 +305,7 @@ export class OrgPeopleDirectoryService {
         return { excluded: null, unavailable: true };
       }),
     ]);
-    return toWireResponse(directory, filters, teamMemberKeys);
+    return { response: toWireResponse(live.directory, filters, teamMemberKeys), complete: live.complete };
   }
 
   private async getCachedLive(
@@ -298,7 +315,7 @@ export class OrgPeopleDirectoryService {
     range: OrgLensTimeRange | null,
     projectScope: OrgProjectScope,
     orgScope: OrgScopeFilter
-  ): Promise<OrgAllEmployeesCountedResponse> {
+  ): Promise<{ directory: OrgAllEmployeesCountedResponse; complete: boolean }> {
     const namespace = orgPeopleDirectoryNamespace(range, projectScope, orgScope);
     // Same effective principal (impersonation honoured) + org the cache key is built from, and
     // fail-closed on the same terms: an unsafe/blank username is never coalesced, because one
@@ -306,23 +323,24 @@ export class OrgPeopleDirectoryService {
     // other caller that arrived without a resolvable identity. The Team members filter removes team
     // members' code after the cached merge, so one directory entry serves both picks; the unranged roster (the
     // assignment pickers' read) lists everyone, like the commit filters it is not scoped by.
-    const entry = await coalescePerUserOrgFetch(namespace, username, accountId, (isCurrent) => {
-      let complete = true;
-      return withPerUserCache<CompactOrgPeopleDirectoryEntry>(
+    const { entry, complete } = await coalescePerUserOrgFetch(namespace, username, accountId, async (isCurrent) => {
+      let computedComplete = true;
+      const stored = await withPerUserCache<CompactOrgPeopleDirectoryEntry>(
         namespace,
         username,
         accountId,
         VALKEY_CACHE.ORG_LENS_PERUSER_TTL_SECONDS,
         async () => {
           const live = await this.computeLive(req, accountId, range, projectScope, orgScope);
-          complete = live.complete;
+          computedComplete = live.complete;
           return toCompactDirectory(live.directory);
         },
         isCompactDirectoryEntry,
-        () => complete && isCurrent()
+        () => computedComplete && isCurrent()
       );
+      return { entry: stored, complete: computedComplete };
     });
-    return fromCompactDirectory(entry);
+    return { directory: fromCompactDirectory(entry), complete };
   }
 
   /** `orgScope` `null`: the scope could not be resolved, so the stored roster is not read and the result is incomplete. */
