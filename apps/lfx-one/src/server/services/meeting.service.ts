@@ -12,6 +12,12 @@ import {
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import { QueryServiceMeetingType } from '@lfx-one/shared/enums';
+// Deep import, not the '@lfx-one/shared/validators' barrel: that barrel re-exports Angular
+// ValidatorFns (e.g. meeting.validators.ts) that import '@angular/forms' at the top level. This
+// server bundle's own build doesn't choke on that (unlike a standalone Node/tsx runtime — see
+// development-rules.md's utils-barrel-avoidance rule), but there's no reason to pull Angular form
+// machinery into the BFF for one pure function, so this file only takes the deep path.
+import { recurrenceMatchesStartDate } from '@lfx-one/shared/validators/recurrence.validators';
 import {
   ApiRequestOptions,
   ApiResponse,
@@ -614,6 +620,10 @@ export class MeetingService {
    * Creates a new meeting with automatic organizer assignment
    */
   public async createMeeting(req: Request, meetingData: CreateMeetingRequest): Promise<Meeting> {
+    if (meetingData.recurrence?.type) {
+      this.validateRecurrenceMatchesStartDate(req, 'create_meeting', meetingData.start_time, meetingData.timezone, meetingData.recurrence);
+    }
+
     // Get the logged-in user's username to set as organizer
     const username = await getUsernameFromAuth(req);
 
@@ -691,6 +701,22 @@ export class MeetingService {
     // Add current user as organizer if username exists and not already included
     if (username) {
       organizersSet.add(username);
+    }
+
+    // `recurrence` omitted from the body (as opposed to explicitly nulled, which means "clear it")
+    // leaves the stored recurrence in place upstream — the request body is unvalidated, so a direct
+    // API caller changing only start_time this way must still be checked against what will actually
+    // end up stored, not just whatever this one request happened to resend.
+    const effectiveRecurrence = meetingData.recurrence === undefined ? existingMeeting.recurrence : meetingData.recurrence;
+    const effectiveStartTime = meetingData.start_time ?? existingMeeting.start_time;
+    // The composer resends the series' own stored start_time whenever the organizer hasn't touched
+    // the date (see meeting-composer-form.service.ts), including on a meeting whose stored start_time
+    // already predates this check (e.g. linuxfoundation/lfx-self-serve-ops#2143's own incident
+    // meetings) — this save isn't making that inconsistency any worse, so only a save that actually
+    // changes the date or the pattern needs to pass the check, not one that merely resends what's
+    // already live.
+    if (effectiveRecurrence?.type && !this.isRecurrencePatternUnchanged(existingMeeting, effectiveStartTime, effectiveRecurrence)) {
+      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', effectiveStartTime, meetingData.timezone ?? existingMeeting.timezone, effectiveRecurrence);
     }
 
     // Include organizers in the update payload
@@ -2831,6 +2857,52 @@ export class MeetingService {
     const candidates = [scopedToViewed, seriesWide, registrants].find((group) => group.length > 0) ?? registrants;
 
     return candidates.find((row) => row.type === 'direct') ?? candidates[0];
+  }
+
+  /**
+   * Whether `startTime`/`recurrence`'s pattern-relevant fields are identical to what's already
+   * stored on `existingMeeting` — i.e. this save isn't changing the date/pattern relationship at
+   * all, just resending it (see the `updateMeeting` call site for why that matters). Compares only
+   * the fields {@link recurrenceMatchesStartDate} itself reads, not the whole recurrence object (an
+   * end-condition change, say, doesn't affect whether the date is consistent).
+   */
+  private isRecurrencePatternUnchanged(existingMeeting: Meeting, startTime: string, recurrence: MeetingRecurrence): boolean {
+    const existing = existingMeeting.recurrence;
+    if (!existing || startTime !== existingMeeting.start_time) {
+      return false;
+    }
+    return (
+      recurrence.type === existing.type &&
+      recurrence.weekly_days === existing.weekly_days &&
+      recurrence.monthly_day === existing.monthly_day &&
+      recurrence.monthly_week === existing.monthly_week &&
+      recurrence.monthly_week_day === existing.monthly_week_day
+    );
+  }
+
+  /**
+   * Rejects a `start_time` inconsistent with the recurrence pattern (e.g. a `monthly_week`/
+   * `monthly_week_day` pattern that doesn't land on this date) — the BFF-side half of the shared
+   * validator also enforced client-side in the meeting composer (linuxfoundation/lfx-self-serve-ops#2143).
+   * A direct API caller (not just the composer form) must not be able to save this inconsistent state,
+   * which previously caused a meeting to resolve to two different dates across surfaces.
+   * @throws ServiceValidationError when `start_time` doesn't match `recurrence`.
+   */
+  private validateRecurrenceMatchesStartDate(req: Request, operation: string, startTime: string, timezone: string, recurrence: MeetingRecurrence): void {
+    if (recurrenceMatchesStartDate(new Date(startTime), timezone, recurrence)) {
+      return;
+    }
+
+    logger.warning(req, operation, 'Rejecting start_time inconsistent with recurrence pattern', {
+      start_time: startTime,
+      timezone,
+      recurrence_type: recurrence.type,
+    });
+    throw ServiceValidationError.forField(
+      'recurrence',
+      "This meeting's start date doesn't match its recurrence pattern (e.g. a different week of the month).",
+      { operation, service: 'meeting_service' }
+    );
   }
 
   /**
