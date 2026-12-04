@@ -966,6 +966,24 @@ by `apiErrorHandler`; the span is marked erroneous with `snowflake.value_convers
 stay untouched, and the HALF_OPEN probe slot is released so another query can probe recovery. Dirty table values can
 produce the same conversion error and are also exempted: a data fault is not evidence of a Snowflake outage.
 
+#### 8. Non-Scalar Bind Value
+
+```text
+Error: Snowflake bind at index N is not a scalar value   [400 SNOWFLAKE_INVALID_BIND]
+Cause: A bind was an array, object or undefined, typically a query parameter sent as `?slug[]=a` or `?slug[k]=a`
+       that a handler cast to string
+Solution:
+  1. Read query parameters with getStringQueryParam (helpers/validation.helper.ts) instead of
+     `req.query[...] as string`; it returns undefined for a non-string value, so the handler's own
+     required/format check answers with a field-specific 400
+```
+
+Binds must be string, number, boolean, `null` or `Date`, matching the `execute` signature. An array in the first
+position would switch snowflake-sdk to array binding, which Snowflake rejects as a compilation error. Like §6,
+`SnowflakeService.execute` rejects the statement before `checkCircuit`, so it never reaches Snowflake, never takes the
+HALF_OPEN probe slot, and never counts toward the circuit breaker. `errorBody` carries only the bind's index and type,
+never its value.
+
 ## 🎯 Best Practices
 
 ### Performance Optimization

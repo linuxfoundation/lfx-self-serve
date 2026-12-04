@@ -298,6 +298,66 @@ describe('SnowflakeService circuit breaker', () => {
     expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.CLOSED);
   });
 
+  describe('non-scalar binds', () => {
+    // Shapes a query parameter takes when it is repeated or sent with brackets, after a handler casts it to string.
+    const nonScalarBinds: [string, unknown[], number, string][] = [
+      ['an array in the first position', [['slug-a'], 'Voting Rep'], 0, 'array'],
+      ['an array in a later position', ['user@example.com', ['slug-a', 'slug-b']], 1, 'array'],
+      ['an object', [{ key: 'slug-a' }], 0, 'object'],
+      ['undefined', ['slug-a', undefined], 1, 'undefined'],
+    ];
+
+    it.each(nonScalarBinds)('rejects %s with a 400 before reaching Snowflake or the circuit breaker', async (_label, binds, index, type) => {
+      const use = vi.fn(querySuccess);
+      const { service } = serviceWithPool(use);
+
+      for (let i = 0; i < SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD * 2; i++) {
+        await expect(service.execute(`SELECT ${i}`, binds as never)).rejects.toMatchObject({
+          statusCode: 400,
+          code: 'SNOWFLAKE_INVALID_BIND',
+          errorBody: { bind_index: index, bind_type: type },
+        });
+      }
+
+      expect(use).not.toHaveBeenCalled();
+      expect(service.getCircuitStats()).toMatchObject({ state: SnowflakeCircuitState.CLOSED, consecutiveFailures: 0 });
+    });
+
+    it('keeps the bind value out of the error and the response body', async () => {
+      const { service } = serviceWithPool(vi.fn(querySuccess));
+
+      const thrown = await service.execute('SELECT 1', [['private-slug-value']] as never).catch((error: unknown) => error);
+
+      expect(thrown).toBeInstanceOf(MicroserviceError);
+      expect((thrown as MicroserviceError).message).not.toContain('private-slug-value');
+      expect(JSON.stringify((thrown as MicroserviceError).toResponse())).not.toContain('private-slug-value');
+    });
+
+    it('accepts every scalar bind type', async () => {
+      const use = vi.fn(querySuccess);
+      const { service } = serviceWithPool(use);
+
+      await expect(service.execute('SELECT ?, ?, ?, ?, ?', ['slug-a', 42, true, null, new Date('2026-01-01T00:00:00Z')])).resolves.toEqual({
+        rows: [],
+        metadata: [],
+      });
+      expect(use).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the HALF_OPEN probe slot free when a non-scalar bind is rejected', async () => {
+      const use = vi.fn(querySuccess);
+      const { service, internals } = serviceWithPool(use);
+      internals.circuitState = SnowflakeCircuitState.OPEN;
+      internals.lastFailureTime = Date.now() - SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_RESET_TIMEOUT_MS - 1;
+
+      await expect(service.execute('SELECT 1', [['slug-a'], 'Voting Rep'] as never)).rejects.toMatchObject({ code: 'SNOWFLAKE_INVALID_BIND' });
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+
+      await expect(service.execute('SELECT 2')).resolves.toEqual({ rows: [], metadata: [] });
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.CLOSED);
+    });
+  });
+
   it('serves the generic client message and no Snowflake text in the full response body', async () => {
     const { service } = serviceWithPool(vi.fn(missingObject));
 
