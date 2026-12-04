@@ -4,7 +4,6 @@
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
 import { GROUP_WEBSITE_PATTERN, MEMBER_FORM_VOTING_STATUSES } from '../constants/committees.constants';
-import { isValidUrl } from '../utils/url.utils';
 
 /**
  * Validator that rejects voting statuses outside the member form's accepted set.
@@ -37,6 +36,15 @@ export function acceptedMemberVotingStatus(): ValidatorFn {
 export function groupLinkUrl(): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
     const value = ((control.value as string | null) ?? '').trim();
-    return !value || (GROUP_WEBSITE_PATTERN.test(value) && isValidUrl(value)) ? null : { pattern: true };
+    return !value || (GROUP_WEBSITE_PATTERN.test(value) && parsesAsHttpUrl(value)) ? null : { pattern: true };
   };
+}
+
+// Rejects what the pattern lets through, such as a malformed port or a non-http(s) scheme.
+function parsesAsHttpUrl(value: string): boolean {
+  try {
+    return ['http:', 'https:'].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
 }

@@ -130,6 +130,7 @@
                   [category]="value().category ?? null"
                   [mailingLists]="mailingLists()"
                   [mailingListsLoadFailed]="mailingListsLoadFailed()"
+                  [mailingListsLoading]="mailingListsLoading()"
                   (retryMailingLists)="onRetryMailingLists()" />
               }
               @case ('members') {

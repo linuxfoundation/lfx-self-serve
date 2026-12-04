@@ -12,7 +12,7 @@ import { MailingListService } from '@services/mailing-list.service';
 import { SearchService } from '@services/search.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupComposerComponent } from './group-composer.component';
@@ -249,6 +249,31 @@ describe('GroupComposerComponent', () => {
     expect(repository.valid).toBe(true);
     repository.setValue('ftp://github.com/acme/repo');
     expect(repository.valid).toBe(false);
+  });
+
+  it('says the mailing lists are loading until the request answers', async () => {
+    const pending = new Subject<GroupsIOMailingList[]>();
+    getMailingLists.mockReturnValueOnce(pending);
+    composer.close();
+    composer.open({ uid: 'project-2', name: 'Beta', slug: 'beta' });
+    await openSettings('Board');
+
+    expect(query('group-composer-mailing-list-loading')).not.toBeNull();
+    expect(query('group-composer-mailing-list-empty')).toBeNull();
+
+    pending.next(lists);
+    pending.complete();
+    await flush();
+
+    expect(query('group-composer-mailing-list-loading')).toBeNull();
+    expect(query('group-composer-mailing-list-empty')).not.toBeNull();
+  });
+
+  it('accepts links on private hosts or with scheme-like text in the path', () => {
+    const { repository } = fixture.componentInstance['form'].controls;
+
+    repository.setValue('https://192.168.1.10/acme/repo?ref=data:main');
+    expect(repository.valid).toBe(true);
   });
 
   it('shows a mailing list load error and retries in place', async () => {

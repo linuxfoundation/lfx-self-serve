@@ -51,6 +51,8 @@ export class GroupSettingsStepComponent {
   public readonly mailingLists = input<GroupsIOMailingList[]>([]);
   /** True when the project's mailing lists could not be loaded. */
   public readonly mailingListsLoadFailed = input(false);
+  /** True while the project's mailing lists are loading. */
+  public readonly mailingListsLoading = input(false);
 
   public readonly retryMailingLists = output<void>();
 

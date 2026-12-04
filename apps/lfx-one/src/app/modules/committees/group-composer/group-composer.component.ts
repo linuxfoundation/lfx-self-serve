@@ -46,7 +46,7 @@ import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { PrimeNG } from 'primeng/config';
 import { ZIndexUtils } from 'primeng/utils';
 import { Router } from '@angular/router';
-import { catchError, concatMap, filter, from, map, Observable, of, reduce, switchMap, take } from 'rxjs';
+import { catchError, concatMap, filter, finalize, from, map, Observable, of, reduce, switchMap, take } from 'rxjs';
 
 import { GroupComposerDiscardDialogComponent } from './group-composer-discard-dialog.component';
 import { GroupComposerPreviewComponent } from './group-composer-preview.component';
@@ -120,6 +120,7 @@ export class GroupComposerComponent {
   protected readonly parentLoadFailed = signal(false);
   private readonly parentAttempt = signal(0);
   protected readonly mailingListsLoadFailed = signal(false);
+  protected readonly mailingListsLoading = signal(false);
   private readonly mailingListsAttempt = signal(0);
 
   // Form state isn't a signal; its event stream makes everything read from it below reactive.
@@ -441,13 +442,15 @@ export class GroupComposerComponent {
         filter(({ project }) => !!project),
         switchMap(({ project }) => {
           this.mailingListsLoadFailed.set(false);
+          this.mailingListsLoading.set(true);
           return this.mailingListService.getMailingListsByProject(project!.uid).pipe(
             map((lists) => lists.filter((list) => list.writer === true)),
             catchError((error: unknown) => {
               console.error('Failed to load project mailing lists', error);
               this.mailingListsLoadFailed.set(true);
               return of([] as GroupsIOMailingList[]);
-            })
+            }),
+            finalize(() => this.mailingListsLoading.set(false))
           );
         })
       ),
