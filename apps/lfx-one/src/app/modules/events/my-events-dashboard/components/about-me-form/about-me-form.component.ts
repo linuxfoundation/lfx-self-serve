@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, effect, inject, input, output, Signal, untracked } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, inject, input, output, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { UserService } from '@app/shared/services/user.service';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
@@ -21,7 +21,7 @@ import {
   YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
 import { TravelFundAboutMe } from '@lfx-one/shared/interfaces';
-import { map, startWith } from 'rxjs';
+import { combineLatest, map, startWith } from 'rxjs';
 import { OrgSearchFieldComponent } from '../org-search-field/org-search-field.component';
 
 @Component({
@@ -55,7 +55,7 @@ export class AboutMeFormComponent {
     scholarshipReason: [''],
     travelFromCountry: ['', Validators.required],
     accommodationNumberOfNights: ['', [Validators.required, Validators.min(0), Validators.max(4), Validators.pattern(WHOLE_NUMBER_PATTERN)]],
-    openSourceInvolvement: ['', Validators.required],
+    openSourceInvolvement: ['', [Validators.required, Validators.pattern(/\S/)]],
     isLgbtqia: [false],
     isWoman: [false],
     isPersonWithDisability: [false],
@@ -102,17 +102,14 @@ export class AboutMeFormComponent {
     });
 
     // Only the questions the event asks are required; hidden ones stop blocking Next.
-    effect(() => {
-      const isCncf = this.isCncfEvent();
-      const isPytorch = this.isPytorchEvent();
-      untracked(() => this.applyEventValidators(isCncf, isPytorch));
-    });
+    combineLatest([toObservable(this.isCncfEvent), toObservable(this.isPytorchEvent)])
+      .pipe(takeUntilDestroyed())
+      .subscribe(([isCncf, isPytorch]) => this.applyEventValidators(isCncf, isPytorch));
 
     // A CNCF-only answer (e.g. funding 'yes') must not carry over when the applicant picks another event.
-    effect(() => {
-      this.eventId();
-      untracked(() => this.resetProjectAnswers());
-    });
+    toObservable(this.eventId)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.resetProjectAnswers());
   }
 
   private initIsPartialFunding(): Signal<boolean> {
@@ -128,18 +125,19 @@ export class AboutMeFormComponent {
 
   private applyEventValidators(isCncf: boolean, isPytorch: boolean): void {
     const controls = this.form.controls;
+    // The server trims free text, so a whitespace-only answer must not pass here either.
+    const notBlank = Validators.pattern(/\S/);
     const cncfYesNo: ValidatorFn[] = isCncf ? [Validators.required] : [];
-    const notCncf: ValidatorFn[] = isCncf ? [] : [Validators.required];
 
-    this.setControlValidators(controls.scholarshipReason, isCncf ? [Validators.required, Validators.maxLength(this.scholarshipReasonMaxLength)] : []);
+    this.setControlValidators(controls.scholarshipReason, isCncf ? [Validators.required, notBlank, Validators.maxLength(this.scholarshipReasonMaxLength)] : []);
     this.setControlValidators(controls.contributedCncfProjectsList, isCncf ? [Validators.maxLength(this.cncfProjectsListMaxLength)] : []);
     this.setControlValidators(controls.receivedTravelFundingLast12Months, cncfYesNo);
     this.setControlValidators(controls.isActiveKubernetesMaintainer, cncfYesNo);
     this.setControlValidators(controls.isCncfAmbassador, cncfYesNo);
     this.setControlValidators(controls.isActiveCncfProjectMaintainer, cncfYesNo);
     this.setControlValidators(controls.isActivePytorchContributorOrMaintainer, isPytorch ? [Validators.required] : []);
-    this.setControlValidators(controls.openSourceInvolvement, notCncf);
-    this.setControlValidators(controls.attendingForCompany, notCncf);
+    this.setControlValidators(controls.openSourceInvolvement, isCncf ? [] : [Validators.required, notBlank]);
+    this.setControlValidators(controls.attendingForCompany, isCncf ? [] : [Validators.required]);
   }
 
   private setControlValidators(control: AbstractControl, validators: ValidatorFn[]): void {

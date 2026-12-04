@@ -66,7 +66,7 @@ On the **Expenses** step, a CNCF event reads: _Applicable expenses include airfa
 
 ### PyTorch events
 
-A PyTorch event asks every question above, plus:
+A PyTorch event asks every question in [About Me fields](#about-me-fields), plus:
 
 - **Are you an active PyTorch contributor or maintainer?** \* — Yes or No
 

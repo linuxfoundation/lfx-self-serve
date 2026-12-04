@@ -17,7 +17,7 @@ import { TravelFundTermsComponent } from '../travel-fund-terms/travel-fund-terms
 import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
-import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER } from '@lfx-one/shared/constants/events.constants';
+import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER } from '@lfx-one/shared/constants';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({

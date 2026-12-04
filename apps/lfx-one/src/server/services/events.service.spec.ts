@@ -1394,6 +1394,15 @@ describe('EventsService.submitTravelFundApplication', () => {
     ]);
   });
 
+  it('rejects non-string free-text answers with 422 instead of failing or forwarding them', async () => {
+    await expectValidationErrors(
+      cncfEvent,
+      { ...cncfAnswers, scholarshipReason: 42, contributedCncfProjectsList: ['a'.repeat(2000)], companyPayDescription: { a: 1 } },
+      ['scholarshipReason', 'contributedCNCFProjectsList', 'fundingFromOrgPartialDescription']
+    );
+    await expectValidationErrors(otherEvent, { openSourceInvolvement: 7 }, ['projectInvolvementDescription']);
+  });
+
   it('does not require the generic questions CNCF hides', async () => {
     const body = await submit(cncfEvent, {}, { ...cncfAnswers, openSourceInvolvement: '', attendingForCompany: '' });
 

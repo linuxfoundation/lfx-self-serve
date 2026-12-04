@@ -1507,20 +1507,27 @@ export class EventsService {
   private validateTravelFundProjectQuestions(aboutMe: TravelFundAboutMe, { isCNCFEvent, isPyTorchEvent }: TravelFundProjectFlags): string[] {
     const errors: string[] = [];
     const isYesNo = (value: string | undefined): boolean => YES_NO_OPTIONS.some((option) => option.value === value);
+    // The request body is untrusted JSON: a non-string would throw on trim() or slip past a length check as an array.
+    const isOptionalString = (value: unknown): boolean => value === undefined || typeof value === 'string';
+    const isFilledString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
     const fundingOptions = isCNCFEvent ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS;
 
     if (!fundingOptions.some((option) => option.value === aboutMe.canReceiveFunds)) errors.push('fundingTypeFromOrganization');
 
+    if (!isOptionalString(aboutMe.companyPayDescription)) errors.push('fundingFromOrgPartialDescription');
+
     if (isCNCFEvent) {
-      const scholarshipReason = aboutMe.scholarshipReason ?? '';
-      if (!scholarshipReason.trim() || scholarshipReason.length > TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH) errors.push('scholarshipReason');
+      const { scholarshipReason, contributedCncfProjectsList } = aboutMe;
+      if (!isFilledString(scholarshipReason) || scholarshipReason.length > TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH) errors.push('scholarshipReason');
       if (!isYesNo(aboutMe.receivedTravelFundingLast12Months)) errors.push('receivedTravelFundingLast12Months');
       if (!isYesNo(aboutMe.isActiveKubernetesMaintainer)) errors.push('isActiveKubernetesMaintainer');
       if (!isYesNo(aboutMe.isCncfAmbassador)) errors.push('isCNCFAmbassador');
       if (!isYesNo(aboutMe.isActiveCncfProjectMaintainer)) errors.push('isActiveCNCFProjectMaintainer');
-      if ((aboutMe.contributedCncfProjectsList ?? '').length > TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH) errors.push('contributedCNCFProjectsList');
+      if (!isOptionalString(contributedCncfProjectsList) || (contributedCncfProjectsList ?? '').length > TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH) {
+        errors.push('contributedCNCFProjectsList');
+      }
     } else {
-      if (!aboutMe.openSourceInvolvement?.trim()) errors.push('projectInvolvementDescription');
+      if (!isFilledString(aboutMe.openSourceInvolvement)) errors.push('projectInvolvementDescription');
       if (!isYesNo(aboutMe.attendingForCompany)) errors.push('attendingOnBehalfOfOrg');
     }
 

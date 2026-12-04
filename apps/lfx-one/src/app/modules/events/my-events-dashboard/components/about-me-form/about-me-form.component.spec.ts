@@ -91,6 +91,14 @@ describe('AboutMeFormComponent (state)', () => {
     expect(controls.attendingForCompany.hasError('required')).toBe(true);
   });
 
+  it('rejects a whitespace-only answer, which the server would reject', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { isCncfEvent: true });
+
+    form.form.controls.scholarshipReason.setValue('   ');
+
+    expect(form.form.controls.scholarshipReason.valid).toBe(false);
+  });
+
   it('enforces the CNCF length limits', async () => {
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { isCncfEvent: true });
 
