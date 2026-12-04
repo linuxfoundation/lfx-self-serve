@@ -50,6 +50,23 @@ export function campaignEditionBriefSlug(slug: string, year: number | null): str
 }
 
 /**
+ * A page slug with its edition year moved from `fromYear` to `toYear`, after the event's dates were
+ * corrected on the review step (#6654). A slug that names the old year as a segment
+ * (`kubecon-europe-2026`) would otherwise keep it, since {@link campaignEditionBriefSlug} leaves a
+ * year-bearing slug alone, and the brief would be saved over the earlier edition's. Unchanged when
+ * either year is unknown, they are the same, or the slug does not name `fromYear`.
+ */
+export function campaignEditedEditionSlug(slug: string, fromYear: number | null, toYear: number | null): string {
+  if (fromYear === null || toYear === null || fromYear === toYear) {
+    return slug;
+  }
+  return slug
+    .split('-')
+    .map((segment) => (segment === String(fromYear) ? String(toYear) : segment))
+    .join('-');
+}
+
+/**
  * Whether a stored brief is for an edition that has already started by `now`, so it cannot be the
  * one being planned.
  *

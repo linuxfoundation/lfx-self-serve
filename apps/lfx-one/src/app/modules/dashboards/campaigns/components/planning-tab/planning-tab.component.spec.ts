@@ -482,8 +482,20 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe');
     });
 
-    it('moves the edition key when the dates are corrected on the review step (#6654)', async () => {
-      campaignService.loadBrief.mockImplementation(() => of(none));
+    it('moves the edition key, and drops the old edition offer, when the dates are corrected on the review step (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe-2026'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+                briefId: 'brief-2026',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
       await typeEventUrl('https://events.example.com/kubecon-europe/');
 
       const component = fixture.componentInstance as unknown as Generating & {
@@ -492,9 +504,12 @@ describe('PlanningTabComponent brief read-back', () => {
         enterEmailEditMode(): void;
         saveEmailEdit(): void;
       };
-      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2026', slug: 'kubecon-europe' } });
+      // A page slug that already names the year: kept as it is, and offered under that key.
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2026', slug: 'kubecon-europe-2026' } });
       component.handleSSEEvent({ type: 'done', data: null });
+      await fixture.whenStable();
       expect(component.eventDetails()?.slug).toBe('kubecon-europe-2026');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2026');
 
       component.enterEmailEditMode();
       component.emailEditForm.controls['dates'].setValue('March 23-26, 2027');
@@ -503,6 +518,7 @@ describe('PlanningTabComponent brief read-back', () => {
 
       expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
       expect(campaignService.loadBrief.mock.calls.map(([slug]) => slug)).toContain('kubecon-europe-2027');
+      expect(savedBrief()).toBeNull();
     });
 
     it('looks the generated slug up when it differs from the url and offers what it finds on the review step', async () => {

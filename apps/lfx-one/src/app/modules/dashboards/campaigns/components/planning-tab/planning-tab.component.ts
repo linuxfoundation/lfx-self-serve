@@ -43,6 +43,8 @@ import {
 import {
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
+  campaignEditedEditionSlug,
+  campaignEventEditionYear,
   campaignGeneratedBriefSlug,
   campaignSurveySourceTextLength,
   campaignSurveySourceTextTooLong,
@@ -3048,7 +3050,7 @@ export class PlanningTabComponent implements OnInit {
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
-    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear());
+    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear(), stage === 'Post-Event');
     return candidates.reduce(
       (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
       lookup(slug)
@@ -3190,10 +3192,20 @@ export class PlanningTabComponent implements OnInit {
     if (edition === null || current === null || previousSlug !== edition.slug || this.editingExistingBrief()) {
       return;
     }
-    const details = { ...edition.details, dates: current.dates, name: current.name };
+    const edited = { ...edition.details, dates: current.dates, name: current.name };
+    // A page slug that names the old year moves with the correction (see `campaignEditedEditionSlug`).
+    const details = {
+      ...edited,
+      slug: campaignEditedEditionSlug(edition.details.slug, campaignEventEditionYear(edition.details), campaignEventEditionYear(edited)),
+    };
     const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
     this.generatedEdition = { details, slug };
     if (slug !== current.slug) {
+      // The brief offered under the old key is another edition's now: a miss on the new key must
+      // not leave it on screen for Restore to pin the save back onto.
+      if (this.offerIsFor(previousSlug)) {
+        this.applySavedBrief({ status: 'none', briefId: null, brief: null, etag: null, approved: false }, this.savedBriefRefreshToken(), slug);
+      }
       this.eventDetails.set({ ...current, slug });
       this.lookUpGeneratedSlug();
     }

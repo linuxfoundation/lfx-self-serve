@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
-import { campaignBriefIsEarlierEdition, campaignEditionBriefSlug, campaignEventEditionYear, campaignGeneratedBriefSlug } from './campaign-brief-edition.utils';
+import {
+  campaignBriefIsEarlierEdition,
+  campaignEditedEditionSlug,
+  campaignEditionBriefSlug,
+  campaignEventEditionYear,
+  campaignGeneratedBriefSlug,
+} from './campaign-brief-edition.utils';
 
 const facts = (overrides: Partial<CampaignBriefEditionFacts> = {}): CampaignBriefEditionFacts => ({
   dates: '',
@@ -44,6 +50,15 @@ describe('campaignEditionBriefSlug', () => {
     expect(campaignEditionBriefSlug('kubecon-europe-2027', 2027)).toBe('kubecon-europe-2027');
     expect(campaignEditionBriefSlug('open-source-summit-2027-japan', 2027)).toBe('open-source-summit-2027-japan');
     expect(campaignEditionBriefSlug('kubecon-europe', null)).toBe('kubecon-europe');
+  });
+});
+
+describe('campaignEditedEditionSlug', () => {
+  it('moves a year segment to the corrected year, and leaves anything else alone', () => {
+    expect(campaignEditedEditionSlug('kubecon-europe-2026', 2026, 2027)).toBe('kubecon-europe-2027');
+    expect(campaignEditedEditionSlug('kubecon-europe', 2026, 2027)).toBe('kubecon-europe');
+    expect(campaignEditedEditionSlug('kubecon-europe-2026', 2026, 2026)).toBe('kubecon-europe-2026');
+    expect(campaignEditedEditionSlug('kubecon-europe-2026', null, 2027)).toBe('kubecon-europe-2026');
   });
 });
 
