@@ -1120,6 +1120,8 @@ export interface VoteMajorityQuestionOutcome {
   reason: VoteMajorityNoWinnerReason | null;
   /** Option texts that won or tied; empty when there is no winner */
   winnerTexts: string[];
+  /** Leading option texts in ballot order, set for every outcome including no winner, so a missed threshold can name the leader (#6487) */
+  leaderTexts: string[];
   /** Votes for the leading option */
   leaderVotes: number;
   /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
@@ -1203,6 +1205,8 @@ export interface VoteOverviewOutcome {
   winnerTexts: string[];
   /** How the result was decided; null when there is nothing to explain */
   explanation: string | null;
+  /** Majority no-winner reason shown instead of "No winner could be determined"; unset for ranked outcomes (#6487) */
+  noWinnerText?: string | null;
   standings: VoteOverviewStanding[];
   hiddenCount: number;
 }

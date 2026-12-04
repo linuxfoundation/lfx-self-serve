@@ -77,11 +77,13 @@ export function buildMajorityQuestionOutcomes(results: VoteResultsResponse | nul
     const leaders = votes
       .filter((row) => leaderVotes > 0 && row.vote_count === leaderVotes)
       .sort((a, b) => (position.get(a.choice_id) ?? choices.length) - (position.get(b.choice_id) ?? choices.length));
+    const leaderTexts = leaders.map((row) => textById.get(row.choice_id) || row.choice_id);
     const outcome: VoteMajorityQuestionOutcome = {
       questionId: pollResult.question.question_id,
       result: 'none',
       reason: null,
       winnerTexts: [],
+      leaderTexts,
       leaderVotes,
       leaderShare: optionVotes > 0 ? Math.round((leaderVotes / optionVotes) * 100) : 0,
       threshold,
@@ -97,7 +99,7 @@ export function buildMajorityQuestionOutcomes(results: VoteResultsResponse | nul
     return {
       ...outcome,
       result: leaders.length > 1 ? 'tie' : 'winner',
-      winnerTexts: leaders.map((row) => textById.get(row.choice_id) || row.choice_id),
+      winnerTexts: leaderTexts,
     };
   });
 }
@@ -128,39 +130,76 @@ function votesLabel(count: number): string {
   return `${count} ${count === 1 ? 'vote' : 'votes'}`;
 }
 
-/** Why a closed Majority question has no winner, as the end of "No winner — …". */
-function noWinnerReason(outcome: VoteMajorityQuestionOutcome): string {
-  const thresholdText = `no option reached the ${outcome.threshold}% threshold`;
+/**
+ * The short detail line of a closed Majority question's winner or tie (#6487). It names its base, because the result bars
+ * show percentages of all responses while the threshold counts only the votes cast for an option.
+ * @param outcome - An outcome from {@link buildMajorityQuestionOutcomes}
+ * @returns e.g. "4 votes · 67% of votes cast for an option (needs 50% or more)"; `null` when there is no winner
+ */
+export function describeMajorityVerdictDetail(outcome: VoteMajorityQuestionOutcome): string | null {
+  if (outcome.result === 'none') return null;
+  const each = outcome.result === 'tie' ? ' each' : '';
+  const rule = outcome.threshold === null ? 'most votes wins' : `needs ${outcome.threshold}% or more`;
+  return `${votesLabel(outcome.leaderVotes)}${each} · ${outcome.leaderShare}% of votes cast for an option (${rule})`;
+}
+
+/**
+ * How close the leader came to a missed threshold (#6487). A rounded share that reaches the threshold reads "just under",
+ * so the sentence never says "led with 50%, below the 50% threshold".
+ */
+function describeMajorityShortfall(outcome: VoteMajorityQuestionOutcome): string {
+  const threshold = outcome.threshold;
+  const share = threshold !== null && outcome.leaderShare >= threshold ? `just under ${threshold}%` : `${outcome.leaderShare}%`;
+  const each = outcome.leaderTexts.length > 1 ? ' each' : '';
+  return `${joinNames(outcome.leaderTexts)} led with ${share}${each}, below the ${threshold}% threshold`;
+}
+
+/**
+ * The short reason a closed Majority question has no winner (#6487). A missed quorum is explained once for the whole vote
+ * by the quorum card, so each question only says "Quorum not met".
+ * @param outcome - An outcome from {@link buildMajorityQuestionOutcomes}
+ * @returns e.g. "Approve led with 48%, below the 50% threshold"; empty when there is no reason (a winner, a tie or an open vote)
+ */
+export function describeMajorityNoWinner(outcome: VoteMajorityQuestionOutcome): string {
   switch (outcome.reason) {
-    case 'quorum_not_met':
-      return 'the required quorum was not met.';
     case 'threshold_not_met':
-      return `${thresholdText}.`;
+      return describeMajorityShortfall(outcome);
     case 'quorum_and_threshold_not_met':
-      return `the required quorum was not met and ${thresholdText}.`;
-    case 'no_votes':
-      return 'no votes were cast for an option.';
+      return `${majorityNoWinnerLabel('quorum_not_met')} · ${describeMajorityShortfall(outcome)}`;
     default:
-      return 'no winner could be determined.';
+      return majorityNoWinnerLabel(outcome.reason);
   }
 }
 
 /**
- * The verdict sentence for a closed Majority question (#6392). It names its base, because the result bars show percentages
- * of all responses while the threshold counts only the votes cast for an option.
+ * The verdict line for a closed Majority question (#6392, reworded in #6487)
  * @param outcome - An outcome from {@link buildMajorityQuestionOutcomes}
- * @returns e.g. "A won with 4 votes (67% of votes cast for an option), meeting the 50% threshold."
+ * @returns e.g. "A won with 4 votes · 67% of votes cast for an option (needs 50% or more)" or
+ * "No winner — A led with 48%, below the 50% threshold"
  */
 export function describeMajorityOutcome(outcome: VoteMajorityQuestionOutcome): string {
-  const share = `${outcome.leaderShare}% of votes cast for an option`;
-  if (outcome.result === 'winner') {
-    const basis = outcome.threshold === null ? 'the most votes of any option' : `meeting the ${outcome.threshold}% threshold`;
-    return `${outcome.winnerTexts[0]} won with ${votesLabel(outcome.leaderVotes)} (${share}), ${basis}.`;
-  }
-  if (outcome.result === 'tie') {
-    return `${joinNames(outcome.winnerTexts)} are tied with ${votesLabel(outcome.leaderVotes)} each (${share}).`;
-  }
-  return `No winner — ${noWinnerReason(outcome)}`;
+  if (outcome.result === 'winner') return `${outcome.winnerTexts[0]} won with ${describeMajorityVerdictDetail(outcome)}`;
+  if (outcome.result === 'tie') return `${joinNames(outcome.winnerTexts)} tied with ${describeMajorityVerdictDetail(outcome)}`;
+  const reason = describeMajorityNoWinner(outcome);
+  return reason ? `No winner — ${reason}` : 'No winner';
+}
+
+/**
+ * The plain-language rules note at the top of a Majority vote's Results tab (#6487)
+ * @param rules - The vote's rules from {@link toMajorityRules}
+ * @returns e.g. "A Majority vote counts if at least 50% of eligible voters take part, and an option wins with 50% or more of
+ * the votes cast for an option."
+ */
+export function describeMajorityMethod(rules: VoteMajorityRules): string {
+  const turnout =
+    rules.quorumPercentage === null
+      ? 'There is no minimum turnout'
+      : `A Majority vote counts if at least ${rules.quorumPercentage}% of eligible voters take part`;
+  const winning =
+    rules.winningThresholdPercentage === null
+      ? 'the option with the most votes wins'
+      : `an option wins with ${rules.winningThresholdPercentage}% or more of the votes cast for an option`;
+  return `${turnout}, and ${winning}.`;
 }
 
 /**
@@ -184,9 +223,9 @@ export function majorityNoWinnerLabel(reason: VoteMajorityQuestionOutcome['reaso
 }
 
 /**
- * Builds the vote detail Overview outcome for a closed Majority question (#6392)
- * @description Supplies the names and label for the compact multi-question Overview. Explanation and standings are
- * empty because the compact variant does not render them; full verdicts appear on the Results tab.
+ * Builds the vote detail Overview outcome for a closed Majority question (#6392, #6487)
+ * @description Feeds both the full one-question banner and the compact multi-question lines. The explanation is the short
+ * winner or tie detail; a no-winner outcome carries its short reason in `noWinnerText` instead. Standings stay empty.
  * @param question - The question's view from `buildVoteResultsQuestions`
  * @param outcome - The question's outcome from {@link buildMajorityQuestionOutcomes}
  */
@@ -201,7 +240,8 @@ export function buildMajorityOverviewOutcome(question: VoteResultsQuestion, outc
     result: outcome.result,
     label,
     winnerTexts: outcome.result === 'none' ? [] : outcome.winnerTexts,
-    explanation: null,
+    explanation: describeMajorityVerdictDetail(outcome),
+    noWinnerText: outcome.result === 'none' ? describeMajorityNoWinner(outcome) : null,
     standings: [],
     hiddenCount: 0,
   };

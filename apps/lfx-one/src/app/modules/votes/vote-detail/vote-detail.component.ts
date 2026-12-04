@@ -72,6 +72,7 @@ import {
   computeMajorityQuorumStatus,
   computeParticipationSegments,
   computeVoteParticipationStats,
+  describeMajorityMethod,
   getRecentCommentResponses,
   isRankedPollType,
   mergeCommentResults,
@@ -338,6 +339,8 @@ export class VoteDetailComponent {
   /** Majority votes (#6392) are judged here against their quorum and winning threshold, because upstream computes no winner. */
   protected readonly isMajorityPoll: Signal<boolean> = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
   protected readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
+  /** Plain-language rules note at the top of a Majority vote's Results tab, from the vote's own quorum and threshold (#6487). */
+  protected readonly majorityMethodNote: Signal<string> = computed(() => describeMajorityMethod(this.majorityRules()));
   protected readonly majorityQuorum: Signal<VoteMajorityQuorumStatus> = computed(() => computeMajorityQuorumStatus(this.voteResults(), this.majorityRules()));
   /** A Majority verdict waits for ended status and released final totals: 100% turnout on an open vote declares nothing. */
   protected readonly showMajorityVerdict: Signal<boolean> = computed(
@@ -391,7 +394,7 @@ export class VoteDetailComponent {
       this.isMajorityPoll() ? this.showMajorityVerdict() : this.isVoteClosed()
     )
   );
-  /** Final ranked (#6124) or multi-question Majority (#6392) outcomes for the Overview results card by question id; empty until the vote has ended with final results. */
+  /** Final ranked (#6124) or closed Majority (#6392, #6487) outcomes for the Overview results card by question id; empty until the vote has ended with final results. */
   protected readonly overviewOutcomes: Signal<Map<string, VoteOverviewOutcome>> = this.initOverviewOutcomes();
   /** The lone generic question that renders as bars on the Overview results card; null for ranked and multi-question votes (#4769). */
   protected readonly overviewQuestion: Signal<VoteResultsQuestion | null> = computed(() => {
@@ -902,8 +905,6 @@ export class VoteDetailComponent {
     return computed(() => {
       const outcomes = new Map<string, VoteOverviewOutcome>();
       if (this.showMajorityVerdict()) {
-        // A one-question Majority vote shows its verdict under the bars, so it keeps the bar layout and the Abstain bar row.
-        if (this.overviewQuestion()) return outcomes;
         for (const question of this.questionsWithResults()) {
           const outcome = this.majorityOutcomes().get(question.questionId);
           if (outcome) outcomes.set(question.questionId, buildMajorityOverviewOutcome(question, outcome));
