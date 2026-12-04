@@ -900,7 +900,14 @@ describe('ImplementationTabComponent Google create capability gate (#6655)', () 
     } as unknown as CampaignBriefOutput);
     fixture.detectChanges();
 
-    const form = (fixture.componentInstance as unknown as Record<string, any>)['campaignForm'].getRawValue();
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    const form = c['campaignForm'].getRawValue();
     expect([form.includeSearch, form.includeDemandGen]).toEqual([true, true]);
+    // A Demand Gen box hidden until the read answers is not reported as "choose a campaign type".
+    c['campaignForm'].patchValue({ includeSearch: false });
+    fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'brief-1', message: null, approved: true });
+    fixture.componentRef.setInput('createCapabilityRead', 'pending');
+    fixture.detectChanges();
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the campaign type notice.');
   });
 });

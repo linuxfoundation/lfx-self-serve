@@ -2019,7 +2019,8 @@ export class ImplementationTabComponent implements OnInit {
     startDate: ['', [Validators.required]],
     endDate: ['', [Validators.required]],
     includeSearch: [true],
-    // Search only by default, so the untouched form creates one campaign. On the campaign-service
+    // Search only by default; a brief's planned channels are ticked when it is loaded
+    // (`googleBriefChannelSeed`, #6655). On the campaign-service
     // road any other ticked type is created as its own campaign (`dispatchMultiChannelCreate`),
     // because the BFF emits ONE `googleAdsConfig` with ONE `channel` per create.
     includeDemandGen: [false],
@@ -4901,6 +4902,9 @@ export class ImplementationTabComponent implements OnInit {
     if (!form.endDate.value) return 'Choose an End Date.';
 
     if (googleSelected) {
+      // The capability notice first (#6655): until it answers, the Demand Gen box a brief seeded is
+      // hidden, so "choose a campaign type" would send the operator to tick Search instead.
+      if (this.googleCreateCapabilityBlock() !== null) return 'Google Ads: resolve the campaign type notice.';
       const channels = this.selectedGoogleChannels();
       if (channels.length === 0) return 'Google Ads: choose a campaign type.';
       // Which combinations of Google channels may be submitted depends on WHICH CREATOR runs.
@@ -5129,19 +5133,13 @@ export class ImplementationTabComponent implements OnInit {
     // under that platform's control.
     if (this.biddingAvailable() && CAMPAIGN_BIDDING_CREATE_PLATFORMS.some((p) => platforms.includes(p) && this.biddingPayloads()[p] === null))
       return 'Fix the bidding choice of a selected platform.';
-    // Google waits for its create capability (#6655): unlike the extensions below, what it withholds
-    // changes the campaign itself (Search only, no bidding, languages or negatives), so a create now
-    // would not be the one the plan on screen asks for.
-    if (this.googleCreateCapabilityBlock() !== null) return 'Google Ads: resolve the campaign type notice.';
     // A retained Manual choice the deployment has not (yet) confirmed it can send: never dropped.
     if (this.biddingCapabilityBlock() !== null) return "Resolve the bidding notice: the Manual bidding choice can't be confirmed yet.";
-    // `googleExtensionsCapabilityBlock` is its sibling on the SAME capability read and is
-    // deliberately NOT a gate here. The difference is what the withholding costs. A withheld Manual
-    // bid changes what the campaign does — it would be created automatic and spend differently from
-    // the choice on screen — so that create waits for the answer. Withheld extensions and search
-    // themes cost only themselves: the campaign created is still the one that was asked for, and the
-    // lists stay in the brief for a later edit. Blocking a create on a stalled capability read for
-    // that is the worse failure, so the create goes ahead and the block says what was left out.
+    // `googleExtensionsCapabilityBlock` is its sibling on the SAME capability read and is not a gate
+    // of its own. While the read has not answered, the Google create gate above already holds every
+    // Google create (#6655). Once it answers `false`, withheld extensions and search themes cost only
+    // themselves: the campaign created is still the one asked for, and the lists stay in the brief,
+    // so the create goes ahead and the block says what was left out.
     // Likewise a retained Reddit image upload: never silently left out of the request.
     if (this.redditImageAssetBlock() !== null) return 'Reddit Ads: resolve the image notice.';
     if (this.metaImageAssetBlock() !== null) return 'Meta Ads: resolve the image notice.';

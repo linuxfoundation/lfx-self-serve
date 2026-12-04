@@ -10075,7 +10075,34 @@ export type CampaignBiddingDrafts = Partial<Record<CampaignBiddingPlatform, Camp
  */
 export type CampaignCapabilityReadState = 'unknown' | 'pending' | 'ready' | 'failed';
 
-/** Why Create is blocked for a retained Manual bidding choice the deployment cannot confirm (#3299). */
+/** The Google channels a brief's copy plans, as the Implement tab's channel boxes take them (#6655). */
+export interface GoogleBriefChannelSeed {
+  includeSearch: boolean;
+  includeDemandGen: boolean;
+}
+
+/** What `googleCreateCapabilityBlock` reads (#6655). */
+export interface GoogleCreateCapabilityFacts {
+  /** Google Ads is among the selected platforms. */
+  googleSelected: boolean;
+  /** The Google create capability (`googleCreativeEnabled`): `null` until a read has answered. */
+  googleCreativeEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /**
+   * Briefs are not persisted on this deployment (`off` with no brief id: the campaign-service cutover
+   * is dark). No read can run, and the legacy creator reads none of the settings the read unlocks.
+   */
+  persistenceOff: boolean;
+}
+
+/**
+ * Why Create is blocked while the create-capability read cannot confirm something the form would send:
+ * a retained Manual bidding choice (#3299), or any Google create at all while the read has not
+ * answered (`googleCreateCapabilityBlock`, #6655).
+ */
 export interface CampaignBiddingCapabilityBlock {
   /**
    * `pending`: a read is in flight. `failed`: a read failed, or none is out but there is a brief to
@@ -10091,11 +10118,9 @@ export interface CampaignBiddingCapabilityBlock {
  * create-capability answer is not an explicit yes. The kinds mean what they do on
  * `CampaignBiddingCapabilityBlock`: the same capability read answers both.
  *
- * Unlike that one this does not block Create, and the difference is deliberate. A withheld manual
- * bid changes what the campaign DOES — it would be created automatic, spending differently from
- * what was chosen — so the create waits for the answer. Withheld extensions cost only the
- * extensions: the campaign is still the one the operator asked for. Blocking a create on a stalled
- * capability read for that is worse than creating and saying so.
+ * It does not block Create itself. While the read has not answered, the Google create gate
+ * (`googleCreateCapabilityBlock`, #6655) already holds every Google create. Once it answers no,
+ * withheld extensions cost only the extensions, so the campaign is created and this says so.
  */
 export interface CampaignGoogleExtensionsCapabilityBlock {
   kind: 'pending' | 'failed' | 'unsaved' | 'unsupported';
@@ -10109,7 +10134,8 @@ export interface CampaignGoogleExtensionsCapabilityBlock {
  *
  * Unlike that block this one GATES Create: a withheld location list does not shrink the campaign, it
  * WIDENS it — the request falls back to the event country, so a 25-mile radius would become a
- * nationwide campaign. The operator retries the check or removes the targets explicitly.
+ * nationwide campaign. The operator retries the check, or removes the targets explicitly where that
+ * unblocks Create (not while the Google create gate, #6655, holds it too).
  */
 export interface CampaignGoogleLocationsCapabilityBlock {
   kind: 'pending' | 'failed' | 'unsaved' | 'unsupported';

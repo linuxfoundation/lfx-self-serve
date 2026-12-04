@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleBriefChannelSeed, googleCreateCapabilityBlock, GoogleCreateCapabilityFacts } from './campaign-google-create-gate.utils';
+import { GoogleCreateCapabilityFacts } from '../interfaces/campaign.interface';
+import { googleBriefChannelSeed, googleCreateCapabilityBlock } from './campaign-google-create-gate.utils';
 
 describe('googleBriefChannelSeed', () => {
   it.each([
