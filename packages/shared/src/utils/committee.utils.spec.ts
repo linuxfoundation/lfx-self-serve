@@ -33,6 +33,7 @@ import {
   getMissingCommitteeMemberRequirements,
   getGroupCommands,
   getGroupEditLink,
+  getGroupRoleLabel,
   getSelectableCommitteeCategories,
   groupCommitteesByFoundation,
   resolveCommitteeMemberPermission,
@@ -901,5 +902,16 @@ describe('canGroupGrantSocialListening', () => {
     expect(canGroupGrantSocialListening('Board')).toBe(true);
     expect(canGroupGrantSocialListening('Working Group')).toBe(false);
     expect(canGroupGrantSocialListening(undefined)).toBe(false);
+  });
+});
+
+describe('getGroupRoleLabel', () => {
+  it.each([
+    [CommitteeMemberRole.CHAIR, 'Chair'],
+    ['Member' as const, 'Member'],
+    [CommitteeMemberRole.NONE, 'Member'],
+    [undefined, ''],
+  ])('labels %s as "%s"', (role, label) => {
+    expect(getGroupRoleLabel(role)).toBe(label);
   });
 });

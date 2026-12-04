@@ -525,6 +525,25 @@ describe('GroupsHomeStore', () => {
       expect(store.groups().map((g) => [g.uid, g.my_role, g.mailing_lists])).toEqual([['a', undefined, undefined]]);
     });
 
+    it('counts the viewer out of a group they left until a fetch returns a changed count, never below 0', () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 }), projectGroup('b', { total_members: 0 })]));
+      const store = create('project');
+
+      store.removeGroup('a');
+      store.removeGroup('a');
+      store.removeGroup('b');
+      expect(store.groups().map((g) => g.total_members)).toEqual([2, 0]);
+
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups()[0].total_members).toBe(2);
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 2 })]));
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups()[0].total_members).toBe(2);
+    });
+
     it('loads again and starts over when the active context changes', () => {
       getProjectGroups.mockReturnValue(of(Array.from({ length: 30 }, (_, i) => projectGroup(String(i).padStart(2, '0')))));
       const store = create('project');

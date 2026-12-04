@@ -108,6 +108,12 @@ export interface GroupsPageGroup extends Committee {
 export interface GroupsTableRow extends Record<string, unknown> {
   uid: string;
   group: GroupsPageGroup;
+  /** The name up to and including its last space. */
+  nameLead: string;
+  /** The name's last word. */
+  nameLast: string;
+  /** The description without surrounding whitespace; empty when it has none. */
+  description: string;
   /** The group's own type, such as "Technical Advisory Committee"; the class label when it has none. */
   typeLabel: string;
   typeIcon: string;
