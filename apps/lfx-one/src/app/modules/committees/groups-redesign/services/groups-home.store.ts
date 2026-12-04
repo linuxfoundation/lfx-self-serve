@@ -217,7 +217,8 @@ export class GroupsHomeStore {
             project_slug: group.project_slug ?? context?.slug,
             project_name: group.project_name || context?.name,
           };
-          return own ? { ...scoped, my_role: own.my_role, my_member_uid: own.my_member_uid } : scoped;
+          // Only the viewer's own memberships carry mailing list refs; the scoped listing has the flag alone.
+          return own ? { ...scoped, my_role: own.my_role, my_member_uid: own.my_member_uid, mailing_lists: own.mailing_lists } : scoped;
         });
       })
     );
@@ -234,6 +235,7 @@ export class GroupsHomeStore {
           if (changed) {
             this.leftUidsState.set(new Set());
             this.resetFilters();
+            this.visibleCountState.set(GROUPS_HOME_PAGE_SIZE);
           }
           this.contextUid = uid;
           return silent && !changed;

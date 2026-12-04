@@ -459,7 +459,9 @@ describe('GroupsHomeStore', () => {
 
     it("lists every group of the project, with the viewer's role on their own", () => {
       getProjectGroups.mockReturnValue(of([projectGroup('b'), projectGroup('a')]));
-      getMine.mockReturnValue(of([group('a', 'Working Group', { my_role: CommitteeMemberRole.CHAIR, my_member_uid: 'm-1' })]));
+      getMine.mockReturnValue(
+        of([group('a', 'Working Group', { my_role: CommitteeMemberRole.CHAIR, my_member_uid: 'm-1', mailing_lists: [{ uid: 'ml-1', group_name: 'dev' }] })])
+      );
       const store = create('project');
 
       expect(store.scope).toBe('project');
@@ -470,6 +472,7 @@ describe('GroupsHomeStore', () => {
         ['a', CommitteeMemberRole.CHAIR, 'm-1'],
         ['b', undefined, undefined],
       ]);
+      expect(store.groups().map((g) => g.mailing_lists?.length ?? 0)).toEqual([1, 0]);
     });
 
     it('fills a row without tier or project metadata from the requested context', () => {
@@ -522,13 +525,25 @@ describe('GroupsHomeStore', () => {
     });
 
     it('loads again and starts over when the active context changes', () => {
+      getProjectGroups.mockReturnValue(of(Array.from({ length: 30 }, (_, i) => projectGroup(String(i).padStart(2, '0')))));
+      const store = create('project');
+      store.loadMore();
+      expect(store.visibleGroups()).toHaveLength(30);
+
+      contextUid.set('other');
+      TestBed.tick();
+
+      expect(getProjectGroups).toHaveBeenLastCalledWith('other');
+      expect(store.visibleGroups()).toHaveLength(20);
+    });
+
+    it('clears the search when the active context changes', () => {
       const store = create('project');
       store.setSearch('docs');
 
       contextUid.set('other');
       TestBed.tick();
 
-      expect(getProjectGroups).toHaveBeenLastCalledWith('other');
       expect(store.search()).toBe('');
     });
 
