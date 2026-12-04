@@ -1305,6 +1305,16 @@ describe('OrgProjectsComponent — CDP company', () => {
     expect(has('org-projects-row-bravo')).toBe(true);
   });
 
+  it('shows the default workspace selector disabled and offers no way to add a workspace', async () => {
+    await open('/');
+
+    const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-disabled"]');
+    expect(trigger?.disabled).toBe(true);
+    expect(trigger?.textContent).toContain('All Projects with Activities');
+    expect(has('org-projects-workspace-trigger')).toBe(false);
+    expect(has('org-projects-add-workspace')).toBe(false);
+  });
+
   it('renders project names, contributors and participants as plain text, with the counts', async () => {
     await open('/');
 
