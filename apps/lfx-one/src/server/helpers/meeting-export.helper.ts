@@ -10,22 +10,22 @@ import PDFDocument from 'pdfkit';
 
 import { resolvePdfTemplateDir } from './pdf-template.helper';
 
-let notoFonts: { regular: Buffer; bold: Buffer } | undefined;
+let interFonts: { regular: Buffer; bold: Buffer } | undefined;
 
-// Noto Sans (OFL) covers Latin, Greek and Cyrillic, so accented and non-Latin names keep their glyphs.
-function loadNotoFonts(): { regular: Buffer; bold: Buffer } {
-  if (!notoFonts) {
+// Inter (OFL), the app font, covers Latin, Greek and Cyrillic, so accented and non-Latin names keep their glyphs.
+function loadInterFonts(): { regular: Buffer; bold: Buffer } {
+  if (!interFonts) {
     const dir = join(resolvePdfTemplateDir('meeting-export'), 'fonts');
-    notoFonts = { regular: readFileSync(join(dir, 'NotoSans-Regular.ttf')), bold: readFileSync(join(dir, 'NotoSans-Bold.ttf')) };
+    interFonts = { regular: readFileSync(join(dir, 'Inter-Regular.ttf')), bold: readFileSync(join(dir, 'Inter-Bold.ttf')) };
   }
-  return notoFonts;
+  return interFonts;
 }
 
 // shortcut: renders in-process, ~0.7s for 20k cues; MeetingService caps transcripts at 5 MB. revisit: if exports stall the BFF.
 /** US Letter PDF: bold title, meta line, then the blocks with wrapping and automatic page breaks. */
 export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const fonts = loadNotoFonts();
+    const fonts = loadInterFonts();
     const { margin, titleSize, bodySize, bulletIndent } = MEETING_EXPORT_PDF_LAYOUT;
     const doc = new PDFDocument({ size: 'LETTER', margin, info: { Title: content.title } });
     const chunks: Buffer[] = [];

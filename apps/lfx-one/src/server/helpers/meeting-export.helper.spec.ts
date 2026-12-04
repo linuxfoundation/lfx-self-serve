@@ -43,14 +43,14 @@ function readZipEntry(zip: Buffer, name: string): string {
 }
 
 describe('renderMeetingExportPdf', () => {
-  it('produces a multi-page US Letter PDF with the embedded Noto Sans font', async () => {
+  it('produces a multi-page US Letter PDF with the embedded Inter font', async () => {
     const pdf = await renderMeetingExportPdf(CONTENT);
     const raw = pdf.toString('latin1');
 
     expect(raw.startsWith('%PDF-')).toBe(true);
     expect(raw).toContain('/MediaBox [0 0 612 792]');
-    expect(raw).toMatch(/\/FontName \/[A-Z]{6}\+NotoSans-Regular/);
-    expect(raw).toMatch(/\/FontName \/[A-Z]{6}\+NotoSans-Bold/);
+    expect(raw).toMatch(/\/FontName \/[A-Z]{6}\+Inter-Regular/);
+    expect(raw).toMatch(/\/FontName \/[A-Z]{6}\+Inter-Bold/);
     expect(Number(/\/Type \/Pages\s*\/Count (\d+)/.exec(raw)?.[1])).toBeGreaterThan(1);
   });
 });
