@@ -997,6 +997,8 @@ export interface VoteFormValue {
   winning_threshold_percentage: VoteMajorityRuleChoice;
   /** Organizer's own winning threshold, read when `winning_threshold_percentage` is `'custom'` */
   winning_threshold_percentage_custom: number | null;
+  /** Meek STV Seats to fill (#6630); sent only for Meek STV votes */
+  num_winners: number | null;
   /** Array of question form values */
   questions: QuestionFormValue[];
   /** Array of comment-prompt form values (optional, creator authoring only) */

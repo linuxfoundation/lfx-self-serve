@@ -12,7 +12,6 @@ import { MessageComponent } from '@components/message/message.component';
 import {
   COMMITTEE_LABEL,
   OPEN_VOTE_CONFIRMATION,
-  VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS,
   VOTE_COMMENT_PROMPT_MAX_LENGTH,
   VOTE_DEFAULT_CLOSE_TIME,
   VOTE_DEFAULT_ELIGIBLE_PARTICIPANTS,
@@ -21,6 +20,9 @@ import {
   VOTE_MAJORITY_DEFAULT_THRESHOLD,
   VOTE_MAJORITY_PERCENT_MAX,
   VOTE_MAJORITY_PERCENT_MIN,
+  VOTE_MEEK_STV_DEFAULT_SEATS,
+  VOTE_MEEK_STV_MAX_SEATS,
+  VOTE_MEEK_STV_MIN_SEATS,
   VOTE_QUESTION_MIN_LENGTH,
   VOTE_TITLE_MAX_LENGTH,
   VOTE_TOTAL_STEPS,
@@ -44,17 +46,20 @@ import {
   buildUpdateVoteRequest,
   buildVoteBasicsDefaults,
   countEligibleVoters,
+  eligibleVoterMinimum,
   getDefaultVoteCloseDate,
   getUserTimezone,
   isRankedPollType,
   mapVoteToCloneFormValue,
   mapVoteToFormValue,
   markFormControlsAsTouched,
+  meekStvSeatsOptionsMessage,
   parseVoteMethodParam,
 } from '@lfx-one/shared/utils';
 import {
   majorityRulesValidator,
   maxCodePointsValidator,
+  meekStvSeatsValidator,
   trimmedMinLength,
   trimmedRequired,
   validCommitteeReference,
@@ -149,10 +154,12 @@ export class VoteManageComponent {
   public readonly isLastStep: Signal<boolean> = this.initIsLastStep();
   public currentStep: Signal<number> = this.initCurrentStep();
   public readonly isDraftSavable: Signal<boolean> = this.initIsDraftSavable();
-  /** Eligible voters for a Condorcet IRV vote's group — fetched only while Condorcet IRV and a group are both selected. */
+  /** Eligible voters for a Condorcet IRV or Meek STV vote's group — fetched only while one of them and a group are both selected (#6630). */
   public readonly eligibleVoterCountState: Signal<VoteEligibleVoterCountState> = this.initEligibleVoterCountState();
-  /** False while a Condorcet IRV vote's eligible count is loading or below the minimum; a failed count never blocks. */
+  /** False while a Condorcet IRV or Meek STV vote's eligible count is loading or below its minimum; a failed count never blocks. */
   public readonly meetsVoterMinimum: Signal<boolean> = this.initMeetsVoterMinimum();
+  /** Step 2 warning naming the Meek STV questions that need more options than seats (#6630); null otherwise. */
+  public readonly seatsOptionsMessage: Signal<string | null> = this.initSeatsOptionsMessage();
   /** True while step 1's title / description still hold the group-based default seeded into this form (#6104). */
   public readonly prefilledTitle: Signal<boolean> = this.initPrefilledBasic('title');
   public readonly prefilledDescription: Signal<boolean> = this.initPrefilledBasic('description');
@@ -350,6 +357,7 @@ export class VoteManageComponent {
 
     // Edit mode moves freely between steps, so Step 1's voter-minimum gate alone can't stop an Open.
     if (!this.meetsVoterMinimum()) {
+      this.showMeekStvVoterMinimumToast();
       this.goToStep(1);
       return;
     }
@@ -648,6 +656,7 @@ export class VoteManageComponent {
       quorum_percentage_custom: formValue.quorum_percentage_custom,
       winning_threshold_percentage: formValue.winning_threshold_percentage,
       winning_threshold_percentage_custom: formValue.winning_threshold_percentage_custom,
+      num_winners: formValue.num_winners,
     });
 
     // Rebuild questions FormArray (Step 2)
@@ -711,6 +720,8 @@ export class VoteManageComponent {
         quorum_percentage_custom: new FormControl<number | null>(null),
         winning_threshold_percentage: new FormControl<VoteMajorityRuleChoice>(VOTE_MAJORITY_DEFAULT_THRESHOLD),
         winning_threshold_percentage_custom: new FormControl<number | null>(null),
+        // Meek STV Seats to fill (#6630) — kept while another method is chosen, sent only for Meek STV, checked by meekStvSeatsValidator.
+        num_winners: new FormControl<number | null>(VOTE_MEEK_STV_DEFAULT_SEATS),
 
         // Step 2: Vote Questions (array of questions)
         questions: new FormArray([this.createQuestionFormGroup()], [Validators.minLength(1)]),
@@ -718,7 +729,7 @@ export class VoteManageComponent {
         // Step 2: Comment Questions (array of optional comment prompts)
         commentPrompts: new FormArray([]),
       },
-      { validators: [voteDeadlineValidator(), majorityRulesValidator()] }
+      { validators: [voteDeadlineValidator(), majorityRulesValidator(), meekStvSeatsValidator()] }
     );
   }
 
@@ -768,7 +779,7 @@ export class VoteManageComponent {
   }
 
   /**
-   * Counts the eligible voters of a Condorcet IRV vote's group, mirroring ITX's recipient resolution.
+   * Counts the eligible voters of a Condorcet IRV or Meek STV vote's group (#6630), mirroring ITX's recipient resolution.
    * @description Keyed on the group alone so changing Eligible Participants recounts without a refetch;
    * `switchMap` drops a stale group's fetch. Reads raw form values, so a locked group still counts.
    */
@@ -776,7 +787,8 @@ export class VoteManageComponent {
     const idle: VoteEligibleVoterCountState = { status: 'idle', count: null };
     const rankedCommitteeUid = computed(() => {
       const value = this.formValue();
-      return value['poll_type'] === PollType.CONDORCET_IRV ? ((value['committee'] as CommitteeReference | null)?.uid ?? null) : null;
+      const needsCount = value['poll_type'] === PollType.CONDORCET_IRV || value['poll_type'] === PollType.MEEK_STV;
+      return needsCount ? ((value['committee'] as CommitteeReference | null)?.uid ?? null) : null;
     });
     const eligibility$ = toObservable(computed(() => (this.formValue()['eligible_participants'] as string) ?? ''));
 
@@ -802,7 +814,7 @@ export class VoteManageComponent {
               )
             ),
             catchError((error) => {
-              console.error('Failed to count eligible voters for a Condorcet IRV group', { committeeUid: uid, status: error?.status, message: error?.message });
+              console.error('Failed to count eligible voters for a ranked vote group', { committeeUid: uid, status: error?.status, message: error?.message });
               return of<VoteEligibleVoterCountState>({ status: 'error', count: null });
             }),
             startWith<VoteEligibleVoterCountState>({ status: 'loading', count: null })
@@ -815,11 +827,27 @@ export class VoteManageComponent {
 
   private initMeetsVoterMinimum(): Signal<boolean> {
     return computed(() => {
+      const value = this.formValue();
+      // 3 for Condorcet IRV, seats + 1 for Meek STV (#6630), none for other methods.
+      const minimum = eligibleVoterMinimum(value['poll_type'] as PollType, value['num_winners']);
+      if (minimum === null) {
+        return true;
+      }
       const { status, count } = this.eligibleVoterCountState();
       if (status === 'loading') {
         return false;
       }
-      return status !== 'loaded' || (count ?? 0) >= VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS;
+      return status !== 'loaded' || (count ?? 0) >= minimum;
+    });
+  }
+
+  private initSeatsOptionsMessage(): Signal<string | null> {
+    return computed(() => {
+      const value = this.formValue();
+      if (value['poll_type'] !== PollType.MEEK_STV) {
+        return null;
+      }
+      return meekStvSeatsOptionsMessage(value['num_winners'], this.form().errors?.['meekStvSeats']?.options);
     });
   }
 
@@ -1072,6 +1100,8 @@ export class VoteManageComponent {
         const deadlineValid = !form.errors?.['futureDateTime'] && !form.errors?.['nonexistentWallTime'];
         // Group-level majorityRulesValidator (#6303): a Custom quorum or threshold must be a whole number from 1 to 100.
         const majorityRulesValid = !form.errors?.['majorityRules'];
+        // Group-level meekStvSeatsValidator (#6630): Seats to fill must be a whole number from 2 to 10.
+        const seatsRangeValid = !form.errors?.['meekStvSeats']?.range;
         const minVotersValid = this.meetsVoterMinimum();
         return (
           titleValid &&
@@ -1082,6 +1112,7 @@ export class VoteManageComponent {
           timezoneValid &&
           deadlineValid &&
           majorityRulesValid &&
+          seatsRangeValid &&
           minVotersValid
         );
       }
@@ -1108,7 +1139,10 @@ export class VoteManageComponent {
         const commentPromptsArray = form.get('commentPrompts') as FormArray;
         const commentPromptsValid = commentPromptsArray.controls.every((commentPromptGroup) => !!(commentPromptGroup as FormGroup).get('prompt')?.valid);
 
-        return questionsValid && commentPromptsValid;
+        // Meek STV (#6630): every question needs more options than seats.
+        const seatsOptionsValid = !form.errors?.['meekStvSeats']?.options;
+
+        return questionsValid && commentPromptsValid && seatsOptionsValid;
       }
       case 3:
         return true; // Review step is always valid if we got here
@@ -1118,8 +1152,8 @@ export class VoteManageComponent {
   }
 
   /**
-   * Group errors render on step 1, which edit-mode navigation can bypass. Explain an invalid
-   * Majority rule or an expired deadline and return the organizer to the affected fields.
+   * Group errors render on step 1 or 2, which edit-mode navigation can bypass. Explain an invalid
+   * Majority rule, Meek STV seat count (#6630) or an expired deadline and return the organizer to the affected fields.
    */
   private handleInvalidSubmit(): void {
     this.markAllFormControlsAsTouched();
@@ -1137,7 +1171,36 @@ export class VoteManageComponent {
         detail: `A Custom quorum or winning threshold must be a whole number from ${VOTE_MAJORITY_PERCENT_MIN} to ${VOTE_MAJORITY_PERCENT_MAX} before opening the vote.`,
       });
       this.goToStep(1);
+    } else if (this.form().errors?.['meekStvSeats']?.range) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Cannot open vote',
+        detail: `Seats to fill must be a whole number from ${VOTE_MEEK_STV_MIN_SEATS} to ${VOTE_MEEK_STV_MAX_SEATS}.`,
+      });
+      this.goToStep(1);
+    } else if (this.form().errors?.['meekStvSeats']?.options) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'Cannot open vote',
+        detail: meekStvSeatsOptionsMessage(this.form().getRawValue().num_winners, this.form().errors?.['meekStvSeats']?.options) ?? undefined,
+      });
+      this.goToStep(2);
     }
+  }
+
+  /** Explains a Meek STV voter shortfall on Open (#6630); Condorcet IRV keeps its step 1 warning only. */
+  private showMeekStvVoterMinimumToast(): void {
+    const value = this.form().getRawValue();
+    const { status, count } = this.eligibleVoterCountState();
+    if (value.poll_type !== PollType.MEEK_STV || status !== 'loaded') {
+      return;
+    }
+    const group = this.committeeLabel.singular.toLowerCase();
+    this.messageService.add({
+      severity: 'warn',
+      summary: 'Cannot open vote',
+      detail: `Seats to fill must be lower than the ${count ?? 0} eligible voters in this ${group}. Lower Seats to fill or choose a ${group} with more voters.`,
+    });
   }
 
   private markAllFormControlsAsTouched(): void {
@@ -1346,8 +1409,8 @@ export class VoteManageComponent {
         // Same for the method lock: an edit whose vote loaded first would otherwise come out editable.
         this.applyMethodLock();
         if (!vote) return;
-        // The form can't represent a Meek STV method or pseudo-anonymity, so prefilling from such a source
-        // would silently submit a different kind of vote in its place. Condorcet IRV and Instant Runoff are
+        // The form can't represent pseudo-anonymity, so prefilling from such a source would silently submit a
+        // different kind of vote in its place. Every ranked method (Condorcet IRV, Instant Runoff and Meek STV, #6630) is
         // representable, but their clones stay blocked until ranked cloning is verified end to end. Updates are
         // only permitted while a vote is disabled, so once a published election has ballots coming in a
         // silently-wrong clone can't be corrected.

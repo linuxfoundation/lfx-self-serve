@@ -167,6 +167,33 @@
             }
           </div>
 
+          <!-- Meek STV Seats to fill (#6630): a whole number from 2 to 10, checked by meekStvSeatsValidator. -->
+          @if (isMeekStv()) {
+            @let showSeatsError = !!form().errors?.['meekStvSeats']?.range && !!form().get('num_winners')?.touched;
+            <div class="flex flex-col gap-1" data-testid="vote-basics-seats-block">
+              <label for="vote-seats" class="text-sm font-medium text-gray-700"> Seats to fill <span class="text-red-500">*</span> </label>
+              <lfx-input-text
+                [form]="form()"
+                control="num_winners"
+                type="number"
+                inputmode="numeric"
+                size="small"
+                inputId="vote-seats"
+                ariaLabel="Seats to fill"
+                [required]="true"
+                [invalid]="showSeatsError"
+                [describedBy]="showSeatsError ? 'vote-seats-hint vote-seats-error' : 'vote-seats-hint'"
+                data-testid="vote-basics-seats">
+              </lfx-input-text>
+              @if (showSeatsError) {
+                <p id="vote-seats-error" class="text-red-500 text-xs" data-testid="vote-basics-seats-error">
+                  Enter a whole number from {{ minSeats }} to {{ maxSeats }}.
+                </p>
+              }
+              <p id="vote-seats-hint" class="text-xs text-gray-400">How many options will be elected. From {{ minSeats }} to {{ maxSeats }}.</p>
+            </div>
+          }
+
           <!-- Majority rules (#6303): PCC's presets plus a Custom whole percentage from 1 to 100. -->
           @if (isMajority()) {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="vote-basics-majority-rules">

@@ -4,7 +4,7 @@
 import { ApplicationRef, ChangeDetectionStrategy, Component, PLATFORM_ID, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { FormArray, FormGroup } from '@angular/forms';
+import { FormArray, FormControl, FormGroup } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, NavigationEnd, Router } from '@angular/router';
 import { CommitteeMemberVotingStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
@@ -915,6 +915,7 @@ describe('VoteManageComponent', () => {
     // re-creation — pin it so a refactor of this subscribe can't silently drop it.
     it.each([
       ['a non-generic poll type', sourceVote({ poll_type: PollType.CONDORCET_IRV })],
+      ['a Meek STV source, now creatable but still a ranked clone (#6630)', sourceVote({ poll_type: PollType.MEEK_STV, num_winners: 3 })],
       ['a pseudo-anonymous source', sourceVote({ pseudo_anonymity: true })],
     ])('refuses to clone %s: warns and leaves the form blank and enabled', async (_label, unsupportedSource) => {
       fetchVote.mockReturnValue(of(unsupportedSource));
@@ -1486,7 +1487,7 @@ describe('VoteManageComponent', () => {
       ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
       ['majority', PollType.MAJORITY],
       ['generic', PollType.GENERIC],
-      ['meek_stv', PollType.GENERIC],
+      ['meek_stv', PollType.MEEK_STV],
       ['bogus', PollType.GENERIC],
     ])('seeds only enabled methods from ?poll_type=%s on create', async (param, expected) => {
       setQueryParams({ poll_type: param });
@@ -1593,7 +1594,7 @@ describe('VoteManageComponent', () => {
     });
 
     it.each(['onSubmit', 'onSaveAsDraft'] as const)('blocks unsupported methods at %s even if the form is set programmatically', async (action) => {
-      const fixture = await createFilled(PollType.MEEK_STV);
+      const fixture = await createFilled('ranked_pairs' as PollType);
 
       fixture.componentInstance[action]();
 
@@ -1610,7 +1611,10 @@ describe('VoteManageComponent', () => {
       expect(voteServiceMock.beginSpeculativeCreate).toHaveBeenCalledTimes(1);
       expect(capturedConfirmation).not.toBeNull();
 
-      fixture.componentInstance.form().get('poll_type')?.setValue(PollType.MEEK_STV);
+      fixture.componentInstance
+        .form()
+        .get('poll_type')
+        ?.setValue('ranked_pairs' as PollType);
       capturedConfirmation!.accept!();
 
       expect(voteServiceMock.confirmSpeculativeVote).not.toHaveBeenCalled();
@@ -1675,7 +1679,7 @@ describe('VoteManageComponent', () => {
 
       expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'error', count: null });
       expect(consoleError).toHaveBeenCalledWith(
-        'Failed to count eligible voters for a Condorcet IRV group',
+        'Failed to count eligible voters for a ranked vote group',
         expect.objectContaining({ committeeUid: COMMITTEE_UID, message: '503' })
       );
       consoleError.mockRestore();
@@ -1885,6 +1889,199 @@ describe('VoteManageComponent', () => {
         expect(request.quorum_percentage).toBe(25);
         expect('winning_threshold_percentage' in request).toBe(false);
         expect('poll_type' in request).toBe(false);
+      });
+    });
+
+    describe('Meek STV seats (#6630)', () => {
+      const createMeekStateOnly = async (options: string[] = ['Alice', 'Bob', 'Carol', 'Dan']) => {
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        const component = fixture.componentInstance;
+        fillValidForm(component, PollType.MEEK_STV);
+        const optionsArray = ((component.form().get('questions') as FormArray).at(0) as FormGroup).get('options') as FormArray;
+        optionsArray.clear();
+        options.forEach((option) => optionsArray.push(new FormControl(option, { nonNullable: true })));
+        component.form().updateValueAndValidity();
+        await TestBed.inject(ApplicationRef).whenStable();
+        return component;
+      };
+      const setSeats = async (component: VoteManageComponent, seats: number | null) => {
+        component.form().get('num_winners')?.setValue(seats);
+        await TestBed.inject(ApplicationRef).whenStable();
+      };
+      const meekVote = (overrides: Partial<Vote> = {}) =>
+        ({
+          ...rankedVote(),
+          name: 'Board election',
+          poll_type: PollType.MEEK_STV,
+          num_winners: 3,
+          poll_questions: [
+            {
+              question_id: 'q1',
+              prompt: 'Who should join the board?',
+              type: 'multiple_choice',
+              choices: ['Alice', 'Bob', 'Carol', 'Dan'].map((text, index) => ({ choice_id: `c${index}`, choice_text: text })),
+            },
+          ],
+          ...overrides,
+        }) as Vote;
+
+      beforeEach(() => getCommitteeMembers.mockReturnValue(of(members(5))));
+
+      it('defaults Seats to fill to 2 and keeps an entered count across a method switch', async () => {
+        const component = await createMeekStateOnly();
+        const form = component.form();
+        expect(form.get('num_winners')?.value).toBe(2);
+
+        await setSeats(component, 3);
+        form.get('poll_type')?.setValue(PollType.GENERIC);
+        form.get('poll_type')?.setValue(PollType.MEEK_STV);
+
+        expect(form.get('num_winners')?.value).toBe(3);
+      });
+
+      it('saves a Meek STV draft with its seat count', async () => {
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+        component.onSaveAsDraft();
+
+        expect(voteServiceMock.createVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MEEK_STV, num_winners: 3 }));
+      });
+
+      it('opens a Meek STV vote with its seat count after confirmation', async () => {
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+        component.onSubmit();
+        capturedConfirmation!.accept!();
+
+        expect(voteServiceMock.confirmSpeculativeVote).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MEEK_STV, num_winners: 3 }));
+      });
+
+      it('never sends a seat count after switching to another method', async () => {
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+        component.form().get('poll_type')?.setValue(PollType.CONDORCET_IRV);
+        component.onSaveAsDraft();
+
+        expect(voteServiceMock.createVote).toHaveBeenCalledTimes(1);
+        expect(voteServiceMock.createVote.mock.calls[0][0]).not.toHaveProperty('num_winners');
+      });
+
+      it('hydrates an edited draft and resends its seat count on update', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        const form = fixture.componentInstance.form();
+
+        expect(form.get('num_winners')?.value).toBe(3);
+        form.get('num_winners')?.setValue(2);
+        fixture.componentInstance.onSaveAsDraft();
+
+        const request = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(request.num_winners).toBe(2);
+        expect('poll_type' in request).toBe(false);
+      });
+
+      it.each([1, 11, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
+        const component = await createMeekStateOnly();
+        expect(component.canGoNext()).toBe(true);
+
+        await setSeats(component, seats);
+        expect(component.form().errors?.['meekStvSeats']).toEqual({ range: true });
+        expect(component.canGoNext()).toBe(false);
+
+        component.onSaveAsDraft();
+        expect(voteServiceMock.createVote).toHaveBeenCalledTimes(1);
+        expect(voteServiceMock.createVote.mock.calls[0][0]).toMatchObject({ poll_type: PollType.MEEK_STV });
+        expect(voteServiceMock.createVote.mock.calls[0][0]).not.toHaveProperty('num_winners');
+      });
+
+      it.each([
+        ['as many eligible voters as seats', () => of(members(3)), 'loaded', false],
+        ['one more eligible voter than seats', () => of(members(4)), 'loaded', true],
+        ['a failed member fetch', () => throwError(() => new Error('503')), 'error', true],
+        ['a pending member fetch', () => new Subject<CommitteeMember[]>().asObservable(), 'loading', false],
+      ])('Step 1 with 3 seats and %s', async (_label, response, status, valid) => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        getCommitteeMembers.mockImplementation(response);
+        const component = await createMeekStateOnly();
+        await setSeats(component, 3);
+
+        expect(component.eligibleVoterCountState().status).toBe(status);
+        expect(component.meetsVoterMinimum()).toBe(valid);
+        expect(component.canGoNext()).toBe(valid);
+        consoleError.mockRestore();
+      });
+
+      it('blocks step 2 and explains it when a question has no more options than seats', async () => {
+        const component = await createMeekStateOnly(['Alice', 'Bob', 'Carol']);
+        await setSeats(component, 3);
+        component.goToStep(2);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(component.form().errors?.['meekStvSeats']).toEqual({ options: [1] });
+        expect(component.seatsOptionsMessage()).toBe(
+          'Seats to fill is 3, so every question needs at least 4 options. Add options to question 1 or lower Seats to fill.'
+        );
+        expect(component.canGoNext()).toBe(false);
+
+        component.form().get('poll_type')?.setValue(PollType.CONDORCET_IRV);
+        await TestBed.inject(ApplicationRef).whenStable();
+        expect(component.seatsOptionsMessage()).toBeNull();
+      });
+
+      it.each([
+        ['an out-of-range seat count', { num_winners: 11 }, 'Seats to fill must be a whole number from 2 to 10.', 1],
+        [
+          'a question with too few options',
+          { num_winners: 4 },
+          'Seats to fill is 4, so every question needs at least 5 options. Add options to question 1 or lower Seats to fill.',
+          2,
+        ],
+      ])('refuses to open an edited draft with %s and returns to the step to fix', async (_label, change, detail, step) => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        const component = fixture.componentInstance;
+        component.goToStep(3);
+        vi.mocked(TestBed.inject(Router).navigate).mockClear();
+        component.form().patchValue(change);
+
+        component.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Cannot open vote', detail }));
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step }, queryParamsHandling: 'merge' });
+      });
+
+      it('explains a voter shortfall when an edited draft is opened', async () => {
+        getCommitteeMembers.mockReturnValue(of(members(3)));
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        fixture.componentInstance.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(messageAdd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            summary: 'Cannot open vote',
+            detail: 'Seats to fill must be lower than the 3 eligible voters in this group. Lower Seats to fill or choose a group with more voters.',
+          })
+        );
+      });
+
+      it('keeps the Condorcet IRV minimum at 3 and shows it no seat toast', async () => {
+        getCommitteeMembers.mockReturnValue(of(members(3)));
+        const fixture = await createFilled(PollType.CONDORCET_IRV);
+        fixture.componentInstance.form().get('num_winners')?.setValue(9);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(fixture.componentInstance.meetsVoterMinimum()).toBe(true);
+        expect(fixture.componentInstance.form().errors?.['meekStvSeats']).toBeUndefined();
       });
     });
   });

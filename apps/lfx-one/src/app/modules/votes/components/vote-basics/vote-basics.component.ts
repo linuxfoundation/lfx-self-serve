@@ -19,15 +19,16 @@ import {
   COMMITTEE_LABEL,
   VOTE_ALLOW_ABSTAIN_OPTIONS,
   VOTE_ALLOW_VOTE_CHANGE_OPTIONS,
-  VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS,
   VOTE_ELIGIBLE_PARTICIPANTS,
   VOTE_LABEL,
   VOTE_METHOD_LABELS,
+  VOTE_MEEK_STV_MAX_SEATS,
+  VOTE_MEEK_STV_MIN_SEATS,
   VOTE_METHOD_OPTIONS,
   VOTE_QUORUM_OPTIONS,
   VOTE_WINNING_THRESHOLD_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { buildTimezoneOptions, getTimezoneUtcOffsetString, parseTime12Hour, startOfTodayInTimezone } from '@lfx-one/shared/utils';
+import { buildTimezoneOptions, eligibleVoterMinimum, getTimezoneUtcOffsetString, parseTime12Hour, startOfTodayInTimezone } from '@lfx-one/shared/utils';
 
 @Component({
   selector: 'lfx-vote-basics',
@@ -73,6 +74,8 @@ export class VoteBasicsComponent {
   public readonly methodOptions = VOTE_METHOD_OPTIONS;
   public readonly quorumOptions = VOTE_QUORUM_OPTIONS;
   public readonly thresholdOptions = VOTE_WINNING_THRESHOLD_OPTIONS;
+  public readonly minSeats = VOTE_MEEK_STV_MIN_SEATS;
+  public readonly maxSeats = VOTE_MEEK_STV_MAX_SEATS;
   /** Includes an existing vote's method for display without offering it for new votes. */
   public readonly methodDisplayOptions: Signal<VoteMethodOption[]> = this.initMethodDisplayOptions();
   public readonly selectedMethodDescription: Signal<string> = this.initSelectedMethodDescription();
@@ -80,7 +83,9 @@ export class VoteBasicsComponent {
   public readonly isMajority: Signal<boolean> = computed(() => this.formValue()()['poll_type'] === PollType.MAJORITY);
   public readonly isQuorumCustom: Signal<boolean> = computed(() => this.formValue()()['quorum_percentage'] === 'custom');
   public readonly isThresholdCustom: Signal<boolean> = computed(() => this.formValue()()['winning_threshold_percentage'] === 'custom');
-  /** Set when Condorcet IRV's known eligible count is below the minimum — Next and Open Vote are blocked meanwhile. */
+  /** Meek STV votes (#6630) show the Seats to fill setting under the method. */
+  public readonly isMeekStv: Signal<boolean> = computed(() => this.formValue()()['poll_type'] === PollType.MEEK_STV);
+  /** Set when a Condorcet IRV or Meek STV vote's known eligible count is below its minimum — Next and Open Vote are blocked meanwhile. */
   public readonly minVotersWarning: Signal<string | null> = this.initMinVotersWarning();
   // Cosmetic floor only — the group-level voteDeadlineValidator does the real zone-aware future check.
   // Derived from the selected zone so a zone behind the browser (e.g. Honolulu vs Sydney) keeps its valid "today" selectable.
@@ -120,13 +125,17 @@ export class VoteBasicsComponent {
   private initMinVotersWarning(): Signal<string | null> {
     return computed(() => {
       const { status, count } = this.eligibleVoterCountState();
-      const belowMinimum =
-        this.formValue()()['poll_type'] === PollType.CONDORCET_IRV && status === 'loaded' && (count ?? 0) < VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS;
-      if (!belowMinimum) {
+      const value = this.formValue()();
+      const pollType = value['poll_type'] as PollType;
+      const minimum = eligibleVoterMinimum(pollType, value['num_winners']);
+      if (minimum === null || status !== 'loaded' || (count ?? 0) >= minimum) {
         return null;
       }
       const label = this.committeeLabel.singular.toLowerCase();
-      return `Condorcet IRV needs at least ${VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS} eligible voters. This ${label} has ${count ?? 0}.`;
+      if (pollType === PollType.MEEK_STV) {
+        return `Meek STV needs more eligible voters than seats. This ${label} has ${count ?? 0}; lower Seats to fill or choose another ${label}.`;
+      }
+      return `Condorcet IRV needs at least ${minimum} eligible voters. This ${label} has ${count ?? 0}.`;
     });
   }
 

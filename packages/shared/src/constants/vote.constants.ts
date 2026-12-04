@@ -287,7 +287,7 @@ export const VOTE_SORT_DEFAULT_BY_TAB: Readonly<Record<string, VoteSort>> = {
   disabled: VoteSort.CREATED_NEWEST,
 };
 
-/** Voting methods offered when creating a vote (#2921, #2936, #6303) — read by the Create Vote dropdown and the form's Voting Method select. */
+/** Voting methods offered when creating a vote (#2921, #2936, #6303, #6630) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
   {
     label: 'Plurality',
@@ -313,6 +313,13 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
     value: PollType.CONDORCET_IRV,
     icon: 'fa-light fa-list-ol',
     description: 'Voters rank the options. The winner beats every other option head-to-head; if none does, instant-runoff elimination decides.',
+  },
+  {
+    label: 'Meek STV',
+    value: PollType.MEEK_STV,
+    icon: 'fa-light fa-users-rectangle',
+    description:
+      'Voters rank the options to fill several seats. Each elected option keeps only the votes it needs, and the surplus moves to the voters’ next choices until every seat is filled.',
   },
 ];
 
@@ -347,6 +354,15 @@ export const VOTE_MAJORITY_PERCENT_MAX = 100;
 
 /** Fewest eligible voters a Condorcet IRV vote can be opened with — matches PCC's `minMembersValidator`. */
 export const VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS = 3;
+
+/** A new Meek STV vote fills two seats, matching the voting service's create default (#6630). */
+export const VOTE_MEEK_STV_DEFAULT_SEATS = 2;
+
+/** Fewest seats a Meek STV vote can fill — the voting service rejects fewer (#6630). */
+export const VOTE_MEEK_STV_MIN_SEATS = 2;
+
+/** Most seats a Meek STV vote can fill — the voting service's `num_winners` cap (#6630). */
+export const VOTE_MEEK_STV_MAX_SEATS = 10;
 
 /** Admin Mode ballot policy (#4331): only active impersonation is restricted, never an admin acting as themselves. */
 export const VOTE_IMPERSONATION_READ_ONLY_NOTICE = 'Ballots are read-only while impersonating another user. You cannot cast or change their vote.';

@@ -10,6 +10,7 @@ import { PollType } from '@lfx-one/shared/enums';
 import { CommitteeReference } from '@lfx-one/shared/interfaces';
 import {
   majorityRulesValidator,
+  meekStvSeatsValidator,
   trimmedMinLength,
   trimmedRequired,
   validCommitteeReference,
@@ -55,8 +56,9 @@ function buildForm(): FormGroup {
       quorum_percentage_custom: new FormControl<number | null>(null),
       winning_threshold_percentage: new FormControl<number | 'custom' | null>(50),
       winning_threshold_percentage_custom: new FormControl<number | null>(null),
+      num_winners: new FormControl<number | null>(2),
     },
-    { validators: [voteDeadlineValidator(), majorityRulesValidator()] }
+    { validators: [voteDeadlineValidator(), majorityRulesValidator(), meekStvSeatsValidator()] }
   );
 }
 
@@ -377,7 +379,7 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     expect(form.get('poll_type')?.value).toBe(PollType.CONDORCET_IRV);
   });
 
-  it('offers Plurality, Majority, Instant Runoff and Condorcet IRV, describing the selected one', async () => {
+  it('offers Plurality, Majority, Instant Runoff, Condorcet IRV and Meek STV, describing the selected one', async () => {
     await render(PollType.CONDORCET_IRV);
 
     expect(element('vote-method-select')).not.toBeNull();
@@ -386,9 +388,51 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
       ['Majority', PollType.MAJORITY],
       ['Instant Runoff', PollType.INSTANT_RUNOFF_VOTE],
       ['Condorcet IRV', PollType.CONDORCET_IRV],
+      ['Meek STV', PollType.MEEK_STV],
     ]);
     expect(element('vote-method-description')?.textContent).toContain('Voters rank the options.');
     expect(element('vote-method-locked')).toBeNull();
+  });
+
+  describe('Meek STV Seats to fill (#6630)', () => {
+    it.each([PollType.GENERIC, PollType.MAJORITY, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('hides Seats to fill for %s', async (pollType) => {
+      await render(pollType);
+
+      expect(element('vote-basics-seats')).toBeNull();
+    });
+
+    it('shows Seats to fill at 2 with its range, and flags an out-of-range value once touched', async () => {
+      await render(PollType.MEEK_STV);
+
+      const seatsInput = element('vote-basics-seats')?.querySelector('input');
+      expect(seatsInput?.getAttribute('type')).toBe('number');
+      expect(form.get('num_winners')?.value).toBe(2);
+      expect(element('vote-basics-seats-block')?.textContent).toContain('How many options will be elected. From 2 to 10.');
+      expect(element('vote-basics-seats-error')).toBeNull();
+
+      form.get('num_winners')?.setValue(11);
+      form.get('num_winners')?.markAsTouched();
+      await fixture.whenStable();
+
+      expect(element('vote-basics-seats-error')?.textContent?.trim()).toBe('Enter a whole number from 2 to 10.');
+      expect(seatsInput?.getAttribute('aria-invalid')).toBe('true');
+      expect(seatsInput?.getAttribute('aria-describedby')).toBe('vote-seats-hint vote-seats-error');
+
+      form.get('num_winners')?.setValue(10);
+      await fixture.whenStable();
+      expect(element('vote-basics-seats-error')).toBeNull();
+    });
+
+    it.each([
+      [3, { status: 'loaded', count: 3 }, 'Meek STV needs more eligible voters than seats. This group has 3; lower Seats to fill or choose another group.'],
+      [3, { status: 'loaded', count: 4 }, null],
+      [3, { status: 'loading', count: null }, null],
+    ])('with %s seats and %j shows warning %j', async (seats, state, warning) => {
+      form.get('num_winners')?.setValue(seats);
+      await render(PollType.MEEK_STV, { eligibleVoterCountState: state });
+
+      expect(element('vote-basics-min-voters-warning')?.textContent?.trim() ?? null).toBe(warning);
+    });
   });
 
   describe('Majority rules (#6303)', () => {
@@ -463,20 +507,15 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
   });
 
-  it.each([[PollType.MEEK_STV, 'Meek STV']])('shows the locked %s method even when it is not offered for creation', async (pollType, label) => {
+  it('keeps an existing Meek STV vote on its offered option, locked, in edit mode (#6630)', async () => {
     form.get('poll_type')?.disable();
-    await render(pollType, { isEditMode: true });
+    await render(PollType.MEEK_STV, { isEditMode: true });
 
-    expect(element('vote-method-select')?.textContent).toContain(label);
-    expect(element('vote-method-description')?.textContent?.trim()).not.toBe('');
+    expect(element('vote-method-select')?.textContent).toContain('Meek STV');
+    expect(element('vote-method-description')?.textContent).toContain('Voters rank the options to fill several seats.');
     expect(form.get('poll_type')?.disabled).toBe(true);
-    expect(form.get('poll_type')?.value).toBe(pollType);
-    expect(fixture.componentInstance.methodOptions.map((option) => option.value)).toEqual([
-      PollType.GENERIC,
-      PollType.MAJORITY,
-      PollType.INSTANT_RUNOFF_VOTE,
-      PollType.CONDORCET_IRV,
-    ]);
+    expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
+    expect(element('vote-basics-seats')).not.toBeNull();
   });
 
   it('keeps an existing Majority vote on its offered option in edit mode (#6303)', async () => {
