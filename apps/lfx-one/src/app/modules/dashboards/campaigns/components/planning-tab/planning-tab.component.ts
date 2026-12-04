@@ -42,6 +42,8 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
+  campaignBriefIsEarlierEdition,
+  campaignGeneratedBriefSlug,
   campaignSurveySourceTextLength,
   campaignSurveySourceTextTooLong,
   canonicalHttpUrl,
@@ -1743,8 +1745,9 @@ export class PlanningTabComponent implements OnInit {
     // Two things close most of that gap without changing the key. `findSavedBrief` retries a
     // miss with the year-suffixed slugs, and `lookUpGeneratedSlug` looks the generated slug up
     // once generation finishes, so the offer appears on the review step at the latest. The key
-    // stays the generated slug on purpose: a URL reused every year would otherwise put each
-    // edition on last year's row, campaigns included.
+    // stays the generated slug, with the edition year added (`withEditionSlug`, #6654), on purpose:
+    // a URL reused every year would otherwise put each edition on last year's row, campaigns
+    // included. For the same reason the lookup skips a brief dated in an earlier year.
     //
     // A miss no longer loses work either way. The save runs its own `findBrief` on the generated
     // slug and REFUSES a brief this page does not own (LFXV2-3200); it does not save over it. On
@@ -3028,13 +3031,14 @@ export class PlanningTabComponent implements OnInit {
    * `null` is a transport failure, as the subscription that applies this expects.
    */
   private findSavedBrief(slug: string, project: string, delivery: CampaignDeliveryType, stage: CampaignSendStage | ''): Observable<CampaignBriefLookupHit> {
+    const currentYear = new Date().getFullYear();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result, matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipEarlierEdition(result, currentYear), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
-    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, new Date().getFullYear());
+    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, currentYear);
     return candidates.reduce(
       (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
       lookup(slug)
@@ -3096,6 +3100,34 @@ export class PlanningTabComponent implements OnInit {
         this.applySavedBrief(result, token, generatedSlug);
         this.generatedSlugOffer.set({ readAt: token });
       });
+  }
+
+  /**
+   * The generated event details with the slug the brief will be saved under: the edition slug, or
+   * the key of the offered brief when that is a pre-edition brief for this same edition (#6654,
+   * see `campaignGeneratedBriefSlug`). A survey and a newsletter keep their own slug, which already
+   * names the issue.
+   */
+  private withEditionSlug(details: CampaignEventDetails): CampaignEventDetails {
+    if (this.isSurvey() || this.isNewsletter()) {
+      return details;
+    }
+    return { ...details, slug: campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null) };
+  }
+
+  /**
+   * A loaded brief for an edition held in an earlier year, reported as a miss (#6654). The URL lookup
+   * runs before generation and cannot know the edition, but last year's brief cannot be this one, and
+   * offering it to edit filed this year's campaigns on it. Event briefs only.
+   */
+  private skipEarlierEdition(result: CampaignBriefLoadResult, currentYear: number): CampaignBriefLoadResult {
+    if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
+      return result;
+    }
+    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, currentYear)) {
+      return result;
+    }
+    return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
   }
 
   /** Whether the brief on offer is the one stored under `slug` (the stored slug is the row's key). */
@@ -3649,7 +3681,7 @@ export class PlanningTabComponent implements OnInit {
         this.statusMessages.update((msgs) => [...msgs, event.data as string]);
         break;
       case 'event':
-        this.eventDetails.set(normalizeEventDetails(event.data));
+        this.eventDetails.set(this.withEditionSlug(normalizeEventDetails(event.data)));
         break;
       case 'copy_token':
         this.copyBuffer.update((buf) => buf + (event.data as string));

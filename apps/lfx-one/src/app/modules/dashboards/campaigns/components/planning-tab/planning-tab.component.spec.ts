@@ -64,6 +64,8 @@ describe('PlanningTabComponent brief read-back', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -312,7 +314,7 @@ describe('PlanningTabComponent brief read-back', () => {
   });
 
   describe('a brief stored under a year-suffixed slug (#5492)', () => {
-    const year = new Date().getFullYear();
+    const year = 2026; // The year the clock is pinned to (#6654): read at collection, before the pin.
     const loaded = (slug: string): CampaignBriefLoadResult => ({
       status: 'loaded',
       brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
@@ -368,6 +370,19 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()).toBeNull();
     });
 
+    it('skips a brief dated in an earlier year and keeps looking (#6654)', async () => {
+      const lastYears: CampaignBriefLoadResult = {
+        ...loaded('kubecon-cloudnativecon-europe'),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-cloudnativecon-europe', dates: `April 1-4, ${year - 1}` } },
+      } as CampaignBriefLoadResult;
+      campaignService.loadBrief.mockImplementation((slug: string) => of(slug === 'kubecon-cloudnativecon-europe' ? lastYears : none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+
+      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe', ...[2, 1, 0].map((n) => `kubecon-cloudnativecon-europe-${year + n}`)]);
+      expect(savedBrief()).toBeNull();
+    });
+
     it('reports a failed lookup as it is, without guessing further', async () => {
       campaignService.loadBrief.mockImplementation(() => throwError(() => new Error('upstream down')));
 
@@ -408,6 +423,16 @@ describe('PlanningTabComponent brief read-back', () => {
       component.handleSSEEvent({ type: 'done', data: null });
       fixture.detectChanges();
     }
+
+    it('keys a generated event brief with its edition year (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+    });
 
     it('looks the generated slug up when it differs from the url and offers what it finds on the review step', async () => {
       const generated = 'kubecon-europe-2031';
@@ -560,7 +585,7 @@ describe('PlanningTabComponent brief read-back', () => {
     });
 
     describe('a brief the year guess found under the generated slug', () => {
-      const year = new Date().getFullYear();
+      const year = 2026; // The year the clock is pinned to (#6654): read at collection, before the pin.
       const generated = `kubecon-europe-${year + 1}`;
 
       async function foundBeforeGenerating(result: CampaignBriefLoadResult): Promise<void> {
@@ -1404,6 +1429,8 @@ describe('PlanningTabComponent editing an existing brief', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -1889,6 +1916,8 @@ describe('PlanningTabComponent delivery-type mode', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
