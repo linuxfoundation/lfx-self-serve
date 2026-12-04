@@ -528,8 +528,8 @@ function splitImportedChallenge(description: string): { text: string; url: strin
 
 /**
  * Plain-text length of a rich-text field. Input over `MENTORSHIP_RICH_TEXT_RAW_MAX` returns its raw
- * length without stripping, so it still fails every `*_MAX` check but never reaches the quadratic
- * `stripHtml` loop (lfx-self-serve-ops#37).
+ * length without stripping, so it still fails every `*_MAX` check but never reaches `stripHtml`
+ * (lfx-self-serve-ops#37).
  */
 export function mentorshipDescriptionLength(html: string): number {
   if (isMentorshipRichTextOverRawMax(html)) return html.length;

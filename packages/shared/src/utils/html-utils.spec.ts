@@ -191,6 +191,25 @@ describe('stripHtml', () => {
     expect(stripHtml(undefined)).toBe('');
     expect(stripHtml('')).toBe('');
   });
+
+  it.each([
+    ['<a<b>c>text', 'text'],
+    ['<scr<b>ipt>x', 'x'],
+    ['<<p>x', '<x'],
+    ['<p>x</p>>', 'x>'],
+    ['a < b', 'a < b'],
+    ['a > b', 'a > b'],
+  ])('strips nested and partial tags in %j to %j', (input, expected) => {
+    expect(stripHtml(input)).toBe(expected);
+  });
+
+  // A nested run this long takes far longer than the timeout when each nesting level costs a full
+  // pass over the string; a single pass finishes in milliseconds.
+  it('handles a long run of nested brackets in one pass', { timeout: 5000 }, () => {
+    const depth = 200_000;
+    expect(stripHtml(`${'<'.repeat(depth)}${'>'.repeat(depth)}`)).toBe('');
+    expect(stripHtml(`text${'<'.repeat(depth)}`)).toBe(`text${'<'.repeat(depth)}`);
+  });
 });
 
 describe('htmlClipboardToText', () => {
