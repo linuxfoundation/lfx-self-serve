@@ -332,3 +332,4 @@ export * from './campaign-google-extensions.utils';
 export * from './travel-fund-profile.utils';
 export * from './formation-companies.utils';
 export * from './create-picker.utils';
+export * from './meeting-export-document.utils';
