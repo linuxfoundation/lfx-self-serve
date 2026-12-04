@@ -26,14 +26,14 @@ function loadNotoFonts(): { regular: Buffer; bold: Buffer } {
 export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const fonts = loadNotoFonts();
-    const { margin, titleSize, bodySize } = MEETING_EXPORT_PDF_LAYOUT;
+    const { margin, titleSize, bodySize, bulletIndent } = MEETING_EXPORT_PDF_LAYOUT;
     const doc = new PDFDocument({ size: 'LETTER', margin, info: { Title: content.title } });
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    // Explicit x and width: after a list PDFKit otherwise wraps the next text narrower.
+    // Every block passes its own x and width, so no block inherits the previous one's indent.
     const width = doc.page.width - margin * 2;
     doc.registerFont('Body', fonts.regular);
     doc.registerFont('Bold', fonts.bold);
@@ -48,7 +48,12 @@ export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<
       if (block.type === 'heading') {
         doc.moveDown(0.5).font('Bold').fontSize(bodySize).text(block.text, margin, doc.y, { width });
       } else if (block.type === 'bullet') {
-        doc.font('Body').fontSize(bodySize).list([block.text], { bulletRadius: 1.5, textIndent: 12, bulletIndent: 6 });
+        doc.font('Body').fontSize(bodySize);
+        // Break first so the bullet glyph never sits alone at the foot of a page.
+        if (doc.y + doc.currentLineHeight(true) > doc.page.maxY()) doc.addPage();
+        const top = doc.y;
+        doc.text('•', margin, top, { lineBreak: false });
+        doc.text(block.text, margin + bulletIndent, top, { width: width - bulletIndent, paragraphGap: 2 });
       } else {
         doc.font('Body').fontSize(bodySize).text(block.text, margin, doc.y, { width, paragraphGap: 2 });
       }
