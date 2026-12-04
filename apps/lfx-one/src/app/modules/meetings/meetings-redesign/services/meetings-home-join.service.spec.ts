@@ -78,8 +78,8 @@ describe('MeetingsHomeJoinService', () => {
   it.each<[string, MeetingHomeRow, boolean, Record<string, unknown>, string | null, boolean]>([
     ['for the organizer while joinable', buildRow(5, { organizer: true }), true, KEY, '482193', true],
     ['when the BFF withholds the key', buildRow(5, { organizer: true }), true, { can_view_host_key: false }, null, true],
-    ['when the fresh detail says the viewer is not the organizer', buildRow(5, { organizer: true }), true, { ...KEY, organizer: false }, null, true],
-    ['for anyone but the organizer', buildRow(5), true, KEY, null, false],
+    ['for a meeting host the feed does not mark as organizer', buildRow(5), true, { ...KEY, organizer: false }, '482193', true],
+    ['when the BFF withholds the key from a guest', buildRow(5), true, { organizer: false, can_view_host_key: false }, null, true],
     ['outside the join window', buildRow(5, { organizer: true }), false, KEY, null, false],
     ['after the scheduled end, in the join buffer', buildRow(-40, { organizer: true }), true, KEY, null, false],
   ])('reads the host key %s', (_label, row, joinable, detail, key, fetches) => {

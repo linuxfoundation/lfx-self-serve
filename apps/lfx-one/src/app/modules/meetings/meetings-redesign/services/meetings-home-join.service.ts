@@ -72,20 +72,20 @@ export class MeetingsHomeJoinService {
     );
   }
 
-  /** The organizer's host key while the date is joinable and not over, read fresh as it can rotate; null otherwise. Call it in an injection context. */
+  /** The viewer's host key, for organizers and meeting hosts, while the date is joinable and not over, read fresh as it can rotate; null otherwise. Call it in an injection context. */
   public hostKey(row: Signal<MeetingHomeRow | null>, joinable: Signal<boolean>, now: Signal<Date>): Signal<string | null> {
     const id = computed(() => {
       const current = row();
       // Join stays open after the scheduled end; the host key does not.
-      return current?.meeting.organizer === true && joinable() && !hasMeetingHomeRowEnded(current, now()) ? current.meeting.id : null;
+      return current && this.userService.authenticated() && joinable() && !hasMeetingHomeRowEnded(current, now()) ? current.meeting.id : null;
     });
     return toSignal(
       toObservable(id).pipe(
         switchMap((meetingId) => {
           if (!meetingId) return of(null);
           return this.meetingService.getMeetingDetail(meetingId, { skipCache: true }).pipe(
-            // The BFF also sends the key to co-hosts, and the feed's organizer flag can be stale, so the fresh detail decides.
-            map((detail) => (detail.organizer === true && isHostKeyVisible(detail) ? (detail.host_key ?? null) : null)),
+            // The feed can't tell a meeting host from a guest, so the fresh detail decides who gets the key.
+            map((detail) => (isHostKeyVisible(detail) ? (detail.host_key ?? null) : null)),
             catchError((error: unknown) => {
               console.error('Failed to load the meeting host key:', meetingId, error);
               return of(null);
