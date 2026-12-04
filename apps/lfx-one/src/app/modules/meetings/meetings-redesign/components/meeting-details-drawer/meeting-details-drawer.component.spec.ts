@@ -79,6 +79,7 @@ describe('MeetingDetailsDrawerComponent', () => {
   let copy: ReturnType<typeof vi.fn>;
   let edit: ReturnType<typeof vi.fn>;
   let cancelOccurrence: ReturnType<typeof vi.fn>;
+  let deleteMeeting: ReturnType<typeof vi.fn>;
   let requestClose: ReturnType<typeof vi.fn<() => void>>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
   let refreshUserPastMeetings: ReturnType<typeof vi.fn>;
@@ -97,7 +98,7 @@ describe('MeetingDetailsDrawerComponent', () => {
       providers: [
         { provide: MeetingsHomeStore, useValue: { now, selfInviteOf: () => undefined } },
         { provide: MeetingsHomeEditService, useValue: { edit } },
-        { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence } },
+        { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence, delete: deleteMeeting } },
       ],
     });
     const data: MeetingDetailsDrawerData = { row: value, tab, injector: page, open: vi.fn() };
@@ -120,6 +121,7 @@ describe('MeetingDetailsDrawerComponent', () => {
     copy = vi.fn().mockReturnValue(true);
     edit = vi.fn();
     cancelOccurrence = vi.fn(() => of(true));
+    deleteMeeting = vi.fn(() => of(true));
     requestClose = vi.fn<() => void>();
     refreshUserMeetings = vi.fn();
     refreshUserPastMeetings = vi.fn();
@@ -526,10 +528,12 @@ describe('MeetingDetailsDrawerComponent', () => {
 
         expect(menuItem('meeting-details-edit')).not.toBeNull();
         expect(menuItem('meeting-details-cancel-occurrence')?.textContent?.trim()).toBe('Cancel Occurrence');
+        expect(menuItem('meeting-details-cancel-occurrence')?.innerHTML).not.toContain('text-ui-danger-700');
+        expect(menuItem('meeting-details-delete')?.innerHTML).toContain('text-ui-danger-700');
         menuItem('meeting-details-cancel-occurrence')?.click();
         await settle();
 
-        expect(cancelOccurrence).toHaveBeenCalledWith(seriesRow, OCCURRENCE, 'drawer');
+        expect(cancelOccurrence).toHaveBeenCalledWith(seriesRow, OCCURRENCE, 'drawer', undefined);
         expect(requestClose).toHaveBeenCalledTimes(closes);
       });
 
@@ -553,6 +557,18 @@ describe('MeetingDetailsDrawerComponent', () => {
         await click('meeting-details-more');
 
         expect(menuItem('meeting-details-cancel-occurrence')).toBeNull();
+        expect(menuItem('meeting-details-delete')).not.toBeNull();
+      });
+
+      it('sits after a separator, above Delete Meeting', async () => {
+        await render(series());
+        await click('meeting-details-more');
+
+        const container = TestBed.inject(OverlayContainer).getContainerElement();
+        const items = [...container.querySelectorAll('lfx-ui-menu-item, lfx-ui-menu-separator')].map(
+          (item) => item.getAttribute('data-testid') ?? item.localName
+        );
+        expect(items.slice(-3)).toEqual(['ui-menu-separator', 'meeting-details-cancel-occurrence', 'meeting-details-delete']);
       });
 
       it('is not offered to an invitee', async () => {
@@ -564,6 +580,42 @@ describe('MeetingDetailsDrawerComponent', () => {
       it('is not offered once the date has ended', async () => {
         now.set(new Date('2026-11-06T12:00:00Z'));
         await render(series());
+
+        expect(find('meeting-details-more')).toBeNull();
+      });
+    });
+
+    describe('Delete Meeting', () => {
+      const menuItem = (testId: string): HTMLElement | null =>
+        TestBed.inject(OverlayContainer).getContainerElement().querySelector(`[data-testid="${testId}"]`);
+
+      it.each([
+        [true, 1],
+        [false, 0],
+      ])('deletes the meeting and closes only once it is deleted (%s)', async (deleted, closes) => {
+        deleteMeeting.mockReturnValue(of(deleted));
+        const organizerRow = row({ ...MEETING, organizer: true });
+        await render(organizerRow);
+        await click('meeting-details-more');
+
+        expect(menuItem('meeting-details-delete')?.textContent?.trim()).toBe('Delete Meeting');
+        menuItem('meeting-details-delete')?.click();
+        await settle();
+
+        expect(deleteMeeting).toHaveBeenCalledWith(organizerRow, 'drawer');
+        expect(requestClose).toHaveBeenCalledTimes(closes);
+      });
+
+      it('is offered without a project, where Edit Meeting is not', async () => {
+        await render(row({ ...MEETING, organizer: true, project_slug: undefined }));
+        await click('meeting-details-more');
+
+        expect(menuItem('meeting-details-edit')).toBeNull();
+        expect(menuItem('meeting-details-delete')).not.toBeNull();
+      });
+
+      it('is not offered to an invitee', async () => {
+        await render(row(MEETING));
 
         expect(find('meeting-details-more')).toBeNull();
       });

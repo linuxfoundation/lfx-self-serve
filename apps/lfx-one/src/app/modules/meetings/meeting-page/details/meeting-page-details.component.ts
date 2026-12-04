@@ -29,7 +29,7 @@ export abstract class MeetingPageRowHost {
 /**
  * The meeting details on the standalone page, for the host's row; the page re-creates it for each row it shows.
  * @description Provides what `MeetingDetailsBodyComponent` needs, with a page source: no dialog, no list behind it,
- * another date opens at its own `/meetings/...` URL, the ⋯ menu offers the project calendar, Join may open Zoom as the page loads, and after a cancel or an edit the page shows the date as it now stands at `?occurrence=`.
+ * another date opens at its own `/meetings/...` URL, the ⋯ menu offers the project calendar, Join may open Zoom as the page loads, and after a delete it goes to meetings home, and after a cancel or an edit the page shows the date as it now stands at `?occurrence=`.
  */
 @Component({
   selector: 'lfx-meeting-page-details',
@@ -128,6 +128,7 @@ function provideMeetingPageSource(): Provider {
         applySummaryChange: () => undefined,
         subscribeToCalendar: (meeting) => openProjectCalendar(dialogService, meeting),
         occurrenceCancelled: (meeting, occurrence) => showOccurrence(router, route, pageData, meeting.id, nextOccurrenceStart(meeting, occurrence)),
+        meetingDeleted: () => void router.navigateByUrl('/meetings'),
         claimJoinOnLoad: () => pageData.claimJoinOnLoad(),
         fullAccess: pageData.loadedViaPastMeetingId() ? pageData.pastMeetingFullAccess() : pageData.liveMeetingFullAccess(),
         guestJoinInPlace: true,

@@ -251,6 +251,12 @@ describe('MeetingPageDetailsComponent', () => {
     });
   });
 
+  it('goes to meetings home after the meeting is deleted', () => {
+    source().meetingDeleted?.();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/meetings');
+  });
+
   describe('after a date is cancelled', () => {
     it('shows the next active date of the series at ?occurrence=, without a history entry', () => {
       source().occurrenceCancelled?.(SERIES, SERIES.occurrences![1]);
