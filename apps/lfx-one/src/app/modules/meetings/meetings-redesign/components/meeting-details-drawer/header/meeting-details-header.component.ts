@@ -117,7 +117,7 @@ export class MeetingDetailsHeaderComponent {
     if (!occurrence) return;
     // The drawer closes on a date that no longer exists; a page moves on to another one.
     this.deleteService
-      .cancelOccurrence(this.context.shownRow(), occurrence, 'drawer')
+      .cancelOccurrence(this.context.shownRow(), occurrence, 'drawer', this.drawer ? undefined : 'Occurrence cancelled')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((cancelled) => {
         if (!cancelled) return;

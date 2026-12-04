@@ -169,8 +169,15 @@ describe('MeetingsHomeDeleteService', () => {
       confirmResult.next({ withReason: false });
 
       expect(results).toEqual([true]);
-      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Occurrence cancelled' });
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
       expect(userService.refreshUserMeetings).toHaveBeenCalled();
+    });
+
+    it("shows the caller's own cancelled copy", () => {
+      service.cancelOccurrence(row(SERIES, SECOND), SECOND, 'drawer', 'Occurrence cancelled').subscribe();
+      confirmResult.next({ withReason: false });
+
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Occurrence cancelled' });
     });
 
     it('reports a dismissed cancel as not cancelled', () => {

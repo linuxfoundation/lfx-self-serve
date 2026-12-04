@@ -533,7 +533,7 @@ describe('MeetingDetailsDrawerComponent', () => {
         menuItem('meeting-details-cancel-occurrence')?.click();
         await settle();
 
-        expect(cancelOccurrence).toHaveBeenCalledWith(seriesRow, OCCURRENCE, 'drawer');
+        expect(cancelOccurrence).toHaveBeenCalledWith(seriesRow, OCCURRENCE, 'drawer', undefined);
         expect(requestClose).toHaveBeenCalledTimes(closes);
       });
 

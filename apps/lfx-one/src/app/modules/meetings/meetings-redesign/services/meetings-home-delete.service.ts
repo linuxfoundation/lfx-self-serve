@@ -38,11 +38,16 @@ export class MeetingsHomeDeleteService {
   }
 
   /** Asks to cancel one date of a series; emits once whether it was cancelled. */
-  public cancelOccurrence(row: MeetingHomeRow, occurrence: MeetingOccurrence, origin?: MeetingDialogOrigin): Observable<boolean> {
-    return this.confirm(row, occurrence, origin);
+  public cancelOccurrence(row: MeetingHomeRow, occurrence: MeetingOccurrence, origin?: MeetingDialogOrigin, cancelledMessage?: string): Observable<boolean> {
+    return this.confirm(row, occurrence, origin, cancelledMessage);
   }
 
-  private confirm(row: MeetingHomeRow, occurrence: MeetingOccurrence | null, origin?: MeetingDialogOrigin): Observable<boolean> {
+  private confirm(
+    row: MeetingHomeRow,
+    occurrence: MeetingOccurrence | null,
+    origin?: MeetingDialogOrigin,
+    cancelledMessage = 'Meeting occurrence cancelled'
+  ): Observable<boolean> {
     const ref = this.track(
       this.modal.open<MeetingDeleteDialogResult, MeetingDeleteDialogData, MeetingDeleteModalComponent>(
         MeetingDeleteModalComponent,
@@ -55,8 +60,7 @@ export class MeetingsHomeDeleteService {
       if (!done) return;
       if (occurrence) {
         this.store?.removeOccurrence(row.meeting.id, occurrence.occurrence_id);
-        // The meeting page has no list, and says it in its own shorter words.
-        this.toast.show({ variant: 'dark', message: this.store ? 'Meeting occurrence cancelled' : 'Occurrence cancelled' });
+        this.toast.show({ variant: 'dark', message: cancelledMessage });
       } else {
         this.store?.removeMeeting(row.meeting.id);
         const description = done.withReason ? 'Your reason was included in the cancellation email to guests.' : undefined;
