@@ -19,9 +19,17 @@ describe('getMeetingExportFilename', () => {
     expect(getMeetingExportFilename(START, title, kind, extension)).toBe(expected);
   });
 
-  it('caps a long title slug at 80 characters without a trailing hyphen', () => {
-    const filename = getMeetingExportFilename(START, `${'a'.repeat(79)} ${'b'.repeat(10)}`, 'summary', 'md');
-    expect(filename).toBe(`2026-09-25_${'a'.repeat(79)}_summary.md`);
+  it('keeps the whole name within 255 units once NFD-normalized, suffix included', () => {
+    const filename = getMeetingExportFilename(START, 'ậ'.repeat(80), 'transcript', 'txt');
+
+    expect(filename).toBe(`2026-09-25_${'ậ'.repeat(76)}_transcript.txt`);
+    expect(filename.normalize('NFD').length).toBeLessThanOrEqual(255);
+  });
+
+  it('drops a hyphen left at the end of a cut slug', () => {
+    const filename = getMeetingExportFilename(START, `${'a'.repeat(228)} bc`, 'transcript', 'txt');
+
+    expect(filename).toBe(`2026-09-25_${'a'.repeat(228)}_transcript.txt`);
   });
 
   it('leaves the date out when the start time is unknown', () => {
@@ -61,5 +69,9 @@ describe('buildMeetingSummaryMarkdown', () => {
 
   it('skips an empty meta line', () => {
     expect(buildMeetingSummaryMarkdown('Sync', '', 'Notes')).toBe('# Sync — AI Summary\n\nNotes\n');
+  });
+
+  it('keeps the saved markdown as is, leading indentation included', () => {
+    expect(buildMeetingSummaryMarkdown('Sync', '', '    npm install\n    npm test')).toBe('# Sync — AI Summary\n\n    npm install\n    npm test\n');
   });
 });

@@ -4,8 +4,8 @@
 import type { MeetingExportKind, TranscriptCue } from '../interfaces';
 import { slugifyEventName } from './event.utils';
 
-/** Longest title slug in an export file name, in code points, so the name stays under OS limits. */
-const MAX_EXPORT_SLUG_LENGTH = 80;
+/** `sanitizeFilename()` length limit, counted after the NFD normalization it applies. */
+const MAX_EXPORT_FILENAME_LENGTH = 255;
 
 const EXPORT_TITLE_SUFFIX: Record<MeetingExportKind, string> = { transcript: 'Transcript', summary: 'AI Summary' };
 
@@ -23,8 +23,9 @@ export function getMeetingExportFilename(startTime: string, meetingTitle: string
   const date = Number.isNaN(start.getTime())
     ? ''
     : `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}_`;
-  const slug = Array.from(slugifyEventName(meetingTitle)).slice(0, MAX_EXPORT_SLUG_LENGTH).join('').replace(/-+$/, '');
-  return `${date}${slug || 'meeting'}_${kind}.${extension}`;
+  const suffix = `_${kind}.${extension}`;
+  const slug = truncateByNfdLength(slugifyEventName(meetingTitle), MAX_EXPORT_FILENAME_LENGTH - date.length - suffix.length).replace(/-+$/, '');
+  return `${date}${slug || 'meeting'}${suffix}`;
 }
 
 /** Plain-text transcript: the title in capitals, the meta line, a blank line, then `[HH:MM:SS] Speaker: text` per cue. */
@@ -37,5 +38,18 @@ export function buildMeetingTranscriptText(meetingTitle: string, meta: string, c
 /** Markdown summary: `# {title}`, the meta line in italics, then the saved summary markdown unchanged. */
 export function buildMeetingSummaryMarkdown(meetingTitle: string, meta: string, markdown: string): string {
   const header = [`# ${getMeetingExportTitle(meetingTitle, 'summary')}`, ...(meta ? [`_${meta}_`] : [])];
-  return `${[...header, markdown.trim()].join('\n\n')}\n`;
+  const body = [...header, markdown].join('\n\n');
+  return body.endsWith('\n') ? body : `${body}\n`;
+}
+
+/** Keeps whole code points of `text` while its NFD form fits `maxLength` UTF-16 units. */
+function truncateByNfdLength(text: string, maxLength: number): string {
+  let length = 0;
+  let result = '';
+  for (const char of text) {
+    length += char.normalize('NFD').length;
+    if (length > maxLength) break;
+    result += char;
+  }
+  return result;
 }
