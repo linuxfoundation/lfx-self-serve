@@ -382,6 +382,79 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
   });
 });
 
+describe('OrgLensProjectsService explicit edits of an empty default workspace (lfx-self-serve#6681)', () => {
+  const service = new OrgLensProjectsService();
+  const req = {} as Request;
+  const DEFAULT_WORKSPACE = { uid: 'ws-default', name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME };
+
+  /** One workspace store behind both services: bulk writes add slugs, a DELETE removes one, and the index reads it back. */
+  function mockWorkspaceStore(stored: string[]): void {
+    const projects = () => stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` }));
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          return { resources: query?.['type'] === 'org_workspace' ? [{ data: DEFAULT_WORKSPACE }] : projects().map((data) => ({ data })) };
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: projects() } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+  }
+
+  beforeEach(() => {
+    execute.mockReset();
+    proxyRequest.mockReset();
+  });
+
+  it('removes one project from the derived list a writer was shown, keeping the rest', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, 'envoy');
+
+    expect(stored).toEqual(['k8s', 'etcd']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'etcd']);
+  });
+
+  it('adds a project to the derived list a writer was shown instead of replacing it', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    const workspace = await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+    expect(stored).toEqual(['k8s', 'envoy', 'cilium']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'envoy', 'cilium']);
+  });
+
+  it('edits a default workspace that holds projects without deriving its list again', async () => {
+    const stored = ['k8s', 'envoy'];
+    mockWorkspaceStore(stored);
+
+    await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, 'envoy');
+
+    expect(stored).toEqual(['k8s']);
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
 describe('OrgLensProjectsService.getProjects compact cache (GH-1906)', () => {
   const service = new OrgLensProjectsService();
   const SLUGS = ['k8s', 'etcd', 'ghost'];

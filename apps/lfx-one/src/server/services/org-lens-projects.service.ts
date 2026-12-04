@@ -408,7 +408,44 @@ export class OrgLensProjectsService {
     );
   }
 
+  /**
+   * An explicit add. On an empty default workspace it first stores the list the caller was shown
+   * ({@link storeShownDefaultProjects}), so the add extends that list instead of replacing it.
+   */
   public async addProjectsToWorkspace(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
+    await this.storeShownDefaultProjects(req, accountId, workspaceId);
+    return this.bulkAddProjects(req, accountId, workspaceId, slugs);
+  }
+
+  /**
+   * An explicit remove. On an empty default workspace it first stores the list the caller was shown
+   * ({@link storeShownDefaultProjects}), so the remove takes one project off that list.
+   */
+  public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
+    await this.storeShownDefaultProjects(req, accountId, workspaceId);
+    const normalizedSlug = slug.trim().toLowerCase();
+    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, workspaceId, normalizedSlug);
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_MEMBER_SERVICE',
+      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectKey)}`,
+      'DELETE',
+      undefined,
+      undefined,
+      OrgLensProjectsService.memberServiceWriteHeaders
+    );
+
+    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, workspaceId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
+    const fallbackSlugs = memberServiceSlugs.filter((item) => item !== normalizedSlug);
+    return {
+      id: workspaceId,
+      name: '',
+      projectSlugs: fallbackSlugs.length > 0 ? fallbackSlugs : indexedSlugs,
+    };
+  }
+
+  private async bulkAddProjects(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
     const uniqueSlugs = [...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter(Boolean))];
     let latestResponse: unknown = null;
     let memberServiceSlugs: string[] = [];
@@ -501,28 +538,6 @@ export class OrgLensProjectsService {
     return {
       ...workspace,
       projectSlugs,
-    };
-  }
-
-  public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
-    const normalizedSlug = slug.trim().toLowerCase();
-    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, workspaceId, normalizedSlug);
-    await this.microserviceProxy.proxyRequest<void>(
-      req,
-      'LFX_V2_MEMBER_SERVICE',
-      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectKey)}`,
-      'DELETE',
-      undefined,
-      undefined,
-      OrgLensProjectsService.memberServiceWriteHeaders
-    );
-
-    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, workspaceId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
-    const fallbackSlugs = memberServiceSlugs.filter((item) => item !== normalizedSlug);
-    return {
-      id: workspaceId,
-      name: '',
-      projectSlugs: fallbackSlugs.length > 0 ? fallbackSlugs : indexedSlugs,
     };
   }
 
@@ -976,7 +991,7 @@ export class OrgLensProjectsService {
       if (!projectSlugs.length) {
         return workspace;
       }
-      return this.addProjectsToWorkspace(req, accountId, workspace.id, projectSlugs);
+      return this.bulkAddProjects(req, accountId, workspace.id, projectSlugs);
     } catch (error: unknown) {
       logger.warning(req, 'bootstrap_org_projects_workspace', 'Workspace bootstrap write failed', {
         org_uid: accountId,
@@ -989,7 +1004,7 @@ export class OrgLensProjectsService {
         if (!projectSlugs.length) {
           return { ...defaultWorkspace, projectSlugs: [] };
         }
-        return this.addProjectsToWorkspace(req, accountId, defaultWorkspace.id, projectSlugs);
+        return this.bulkAddProjects(req, accountId, defaultWorkspace.id, projectSlugs);
       }
       throw error;
     }
@@ -1029,7 +1044,7 @@ export class OrgLensProjectsService {
         return { ...workspace, projectSlugs: memberSlugs };
       }
 
-      const updated = await this.addProjectsToWorkspace(req, accountId, workspace.id, seedSlugs);
+      const updated = await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
       return { ...workspace, name: updated.name || workspace.name, projectSlugs: updated.projectSlugs };
     } catch (error: unknown) {
       logger.warning(
@@ -1049,6 +1064,24 @@ export class OrgLensProjectsService {
       } catch {
         return { ...workspace, projectSlugs: [] };
       }
+    }
+  }
+
+  /**
+   * A caller not on the company's admin list (`canEdit=false`) who can still write, such as a company-wide writer
+   * (`global_org_admin`, #3136), is shown the derived default list for a default workspace that holds no projects
+   * ({@link getWorkspaces}), and nothing is stored. Before that caller's explicit edit, store the list they were shown,
+   * as loading does for an editor ({@link ensureDefaultWorkspaceProjects}). A custom workspace, or a default that holds
+   * projects, is left as it is.
+   */
+  private async storeShownDefaultProjects(req: Request, accountId: string, workspaceId: string): Promise<void> {
+    const workspace = (await this.fetchWorkspaceMetadata(req, accountId)).find((item) => item.id === workspaceId);
+    if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
+      return;
+    }
+    const projectSlugs = await this.fetchWorkspaceProjectSlugs(req, workspaceId);
+    if (projectSlugs.length === 0) {
+      await this.ensureDefaultWorkspaceProjects(req, accountId, { ...workspace, projectSlugs });
     }
   }
 
