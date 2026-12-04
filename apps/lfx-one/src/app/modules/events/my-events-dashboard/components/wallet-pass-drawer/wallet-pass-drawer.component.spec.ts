@@ -54,10 +54,44 @@ describe('WalletPassDrawerComponent', () => {
   it('offers Add to Apple Wallet and Add to Google Wallet when both URLs exist', async () => {
     await open(vi.fn(() => of(PASS)));
 
-    expect(q('wallet-pass-apple')?.getAttribute('href')).toBe(PASS.passUrls.apple);
+    expect(q('wallet-pass-apple')).not.toBeNull();
     const google = q('wallet-pass-google');
     expect(google?.getAttribute('href')).toBe(PASS.passUrls.google);
     expect(google?.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('asks for a fresh Apple URL on tap instead of using the one on screen, then downloads it', async () => {
+    const fresh = { ...PASS, passUrls: { ...PASS.passUrls, apple: '/api/events/test-summit/my-pass/apple?token=fresh' } };
+    const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));
+    const fixture = await open(getMyPass);
+    const navigate = vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
+
+    (q('wallet-pass-apple') as HTMLButtonElement).click();
+
+    expect(getMyPass).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/apple?token=fresh');
+  });
+
+  it('shows the unavailable message when the fresh Apple URL cannot be read', async () => {
+    const getMyPass = vi
+      .fn()
+      .mockReturnValueOnce(of(PASS))
+      .mockReturnValueOnce(throwError(() => new Error('404')));
+    const fixture = await open(getMyPass);
+
+    (q('wallet-pass-apple') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(q('wallet-pass-unavailable')).not.toBeNull();
+  });
+
+  it('keeps showing the pass while the drawer closes, with no unavailable flash', async () => {
+    const fixture = await open(vi.fn(() => of(PASS)));
+
+    fixture.componentRef.setInput('visible', false);
+    fixture.detectChanges();
+
+    expect(q('wallet-pass-unavailable')).toBeNull();
   });
 
   it('hides a platform button whose URL is null and keeps the in-app QR', async () => {

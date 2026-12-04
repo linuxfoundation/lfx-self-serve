@@ -100,6 +100,7 @@ describe('WalletPassService', () => {
 
       const claims = JSON.parse(Buffer.from(payload, 'base64url').toString());
       expect(claims).toMatchObject({ iss: 'wallet@test.iam.example', aud: 'google', typ: 'savetowallet' });
+      expect(claims.exp - claims.iat).toBe(60 * 60);
 
       const ticket = claims.payload.eventTicketObjects[0];
       expect(ticket.barcode).toEqual({ type: 'QR_CODE', value: registration.confirmationNumber });

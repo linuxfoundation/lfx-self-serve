@@ -62,3 +62,19 @@ for (const width of [390, 430]) {
     await page.screenshot({ path: `test-results/wallet-pass-${width}.png`, fullPage: true });
   });
 }
+
+test('shows the unavailable message when the pass cannot be read', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: LENS_COOKIE_KEY, value: DEFAULT_LENS, domain: baseURL ? new URL(baseURL).hostname : 'localhost', path: '/' }]);
+  await pinFlag(page, WALLET_PASS_FLAG, true);
+
+  await page.route('**/api/events/test-summit/my-pass', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
+  await page.route('**/api/events?**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [EVENT], total: 1, offset: 0, pageSize: 10 }) })
+  );
+
+  await page.goto('/events', { waitUntil: 'domcontentloaded' });
+  await expect(page).not.toHaveURL(/auth0\.com/);
+
+  await page.getByTestId(`event-pass-button-${EVENT.id}`).click();
+  await expect(page.getByTestId('wallet-pass-unavailable')).toBeVisible();
+});

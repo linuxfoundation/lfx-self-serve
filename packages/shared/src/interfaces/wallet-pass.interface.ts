@@ -37,10 +37,8 @@ export interface MyPassResponse {
   passUrls: { apple: string | null; google: string | null };
 }
 
-/** The signed claims behind a short-lived Apple pass download URL. */
+/** The signed claims behind a short-lived Apple pass download URL. The user is bound into the MAC, not carried in the token. */
 export interface WalletPassTokenPayload {
-  /** Verified lowercase email the token was issued to. */
-  sub: string;
   slug: string;
   /** Epoch ms */
   exp: number;

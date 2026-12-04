@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { WALLET_PASS_ENV, WALLET_PASS_ORGANIZATION_NAME } from '@lfx-one/shared/constants';
+import { WALLET_PASS_ENV, WALLET_PASS_GOOGLE_LINK_TTL_SECONDS, WALLET_PASS_ORGANIZATION_NAME } from '@lfx-one/shared/constants';
 import { WalletPassRegistration, WalletPassSigningConfig } from '@lfx-one/shared/interfaces';
 import { createHash, createSign } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
@@ -61,7 +61,7 @@ export class WalletPassService {
       return null;
     }
 
-    const icon = solidPng(58, 20, 137);
+    const icon = solidPng(0, 20, 137);
     const pass = new PKPass(
       { 'icon.png': icon, 'icon@2x.png': icon },
       { wwdr: apple.wwdr, signerCert: apple.signerCert, signerKey: apple.signerKey, signerKeyPassphrase: apple.signerKeyPassphrase },
@@ -106,6 +106,7 @@ export class WalletPassService {
       aud: 'google',
       typ: 'savetowallet',
       iat: Math.floor(now / 1000),
+      exp: Math.floor(now / 1000) + WALLET_PASS_GOOGLE_LINK_TTL_SECONDS,
       origins: [],
       payload: {
         eventTicketClasses: [

@@ -23,15 +23,16 @@ function signingKey(): Buffer {
   return Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), Buffer.alloc(0), WALLET_PASS_SIGNING_KEY_INFO, 32));
 }
 
-function signature(body: string): string {
-  return createHmac('sha256', signingKey()).update(`${WALLET_PASS_TOKEN_PURPOSE}.${body}`).digest('base64url');
+// The email is bound into the MAC but never placed in the token, so the URL carries no PII.
+function signature(email: string, body: string): string {
+  return createHmac('sha256', signingKey()).update(`${WALLET_PASS_TOKEN_PURPOSE}.${email.toLowerCase()}.${body}`).digest('base64url');
 }
 
 /** Issues a token for `email` and `slug` valid for WALLET_PASS_TOKEN_TTL_MS. */
 export function signWalletPassToken(email: string, slug: string, now: number = Date.now()): string {
-  const payload: WalletPassTokenPayload = { sub: email.toLowerCase(), slug, exp: now + WALLET_PASS_TOKEN_TTL_MS };
+  const payload: WalletPassTokenPayload = { slug, exp: now + WALLET_PASS_TOKEN_TTL_MS };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  return `${body}.${signature(body)}`;
+  return `${body}.${signature(email, body)}`;
 }
 
 /** True only when the signature is valid, the token is unexpired, and it was issued to this exact user and event. */
@@ -40,12 +41,12 @@ export function verifyWalletPassToken(token: unknown, email: string, slug: strin
     return false;
   }
   const [body, sig, ...rest] = token.split('.');
-  if (!body || !sig || rest.length > 0 || !constantTimeEquals(sig, signature(body))) {
+  if (!body || !sig || rest.length > 0 || !constantTimeEquals(sig, signature(email, body))) {
     return false;
   }
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Partial<WalletPassTokenPayload>;
-    return payload.sub === email.toLowerCase() && payload.slug === slug && typeof payload.exp === 'number' && payload.exp > now;
+    return payload.slug === slug && typeof payload.exp === 'number' && payload.exp > now;
   } catch {
     return false;
   }

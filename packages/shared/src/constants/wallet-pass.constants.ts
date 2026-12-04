@@ -8,6 +8,8 @@ export const WALLET_PASS_EVENTS_FLAG = 'event-wallet-pass-events';
 
 export const WALLET_PASS_TOKEN_PURPOSE = 'wallet-pass-v1';
 export const WALLET_PASS_TOKEN_TTL_MS = 5 * 60 * 1000;
+/** The Save to Google Wallet link carries the check-in credential, so it expires. */
+export const WALLET_PASS_GOOGLE_LINK_TTL_SECONDS = 60 * 60;
 export const WALLET_PASS_SIGNING_KEY_INFO = 'lfx-one:wallet-pass:v1';
 export const WALLET_PASS_TOKEN_MAX_LENGTH = 1024;
 
