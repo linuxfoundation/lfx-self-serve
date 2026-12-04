@@ -103,6 +103,7 @@ import {
   BehaviorSubject,
   catchError,
   combineLatest,
+  concat,
   debounceTime,
   distinctUntilChanged,
   filter,
@@ -945,8 +946,12 @@ export class MeetingJoinComponent implements OnInit {
           approved: summary.approved,
           readOnly: false,
           // Reflect an edit or approval on the page's badge right away, however the dialog is dismissed.
-          onSummaryUpdated: (update: { content: string; approved: boolean }) =>
-            this.pastMeetingSummary.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } }),
+          // A save can finish after the dialog is dismissed and the page has moved to another meeting; only apply it
+          // while the page still shows the summary and past meeting the dialog was opened for.
+          onSummaryUpdated: (update: { content: string; approved: boolean }) => {
+            if (this.pastMeetingSummary()?.uid !== summary.uid || this.pastMeetingResourceId() !== pastMeetingUid) return;
+            this.pastMeetingSummary.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } });
+          },
         },
       });
       return;
@@ -1658,7 +1663,8 @@ export class MeetingJoinComponent implements OnInit {
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingSummary(id).pipe(catchError(() => of(null)));
+          // Emit null first so the previous meeting's summary is not offered for review while this one loads.
+          return concat(of(null), this.meetingService.getPastMeetingSummary(id).pipe(catchError(() => of(null))));
         })
       ),
       { initialValue: null }

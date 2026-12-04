@@ -2195,6 +2195,29 @@ describe('MeetingJoinComponent', () => {
       expect(summary.uid).toBe('sum-2');
       expect(summary.approved).toBe(false);
     });
+
+    it("ignores a late save from the first meeting once the second meeting's summary has loaded", async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+
+      getPublicPastMeeting.mockReturnValue(
+        of({ meeting: buildMeeting({ id: 'meeting-2', organizer: false, can_review_summary: true }), project: buildProject(), full_access: true })
+      );
+      getPastMeetingSummary.mockReturnValue(of({ ...PENDING_SUMMARY, uid: 'sum-2' }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      // Meeting 1's save resolves only now.
+      onSummaryUpdated({ content: 'Late notes for the first meeting', approved: true });
+
+      const summary = (
+        component as unknown as { pastMeetingSummary: () => { uid: string; approved: boolean; summary_data: { edited_content: string } } }
+      ).pastMeetingSummary();
+      expect(summary.uid).toBe('sum-2');
+      expect(summary.approved).toBe(false);
+      expect(summary.summary_data.edited_content).toBe('');
+    });
   });
 
   describe('mobile polish (#4860, #4861, #4863)', () => {
