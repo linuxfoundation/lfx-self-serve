@@ -1,12 +1,17 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter, Router } from '@angular/router';
 import type { Committee, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
 import { MailingListService } from '@services/mailing-list.service';
+import { SearchService } from '@services/search.service';
+import { UserService } from '@services/user.service';
+import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +24,10 @@ describe('GroupComposerComponent', () => {
   let getCommittees: ReturnType<typeof vi.fn>;
   let clearContextLens: ReturnType<typeof vi.fn>;
   let getMailingLists: ReturnType<typeof vi.fn>;
+  let createCommittee: ReturnType<typeof vi.fn>;
+  let bulkCreate: ReturnType<typeof vi.fn>;
+  let updateMailingList: ReturnType<typeof vi.fn>;
+  let toast: ReturnType<typeof vi.fn>;
 
   const committees = [
     { uid: 'tsc', name: 'TSC' },
@@ -61,6 +70,11 @@ describe('GroupComposerComponent', () => {
     await flush();
   };
 
+  const openMembers = async (): Promise<void> => {
+    await openSettings('Working Group');
+    button('group-composer-next')?.click();
+    await flush();
+  };
   const goToBasicInfo = async (): Promise<void> => {
     await pickType('Board');
     button('group-composer-next')?.click();
@@ -73,14 +87,27 @@ describe('GroupComposerComponent', () => {
     getCommittees = vi.fn(() => of(committees));
     getMailingLists = vi.fn(() => of(lists));
     clearContextLens = vi.fn();
+    createCommittee = vi.fn(() => of({ uid: 'new-group', name: 'Steering' }));
+    bulkCreate = vi.fn(() => of({ results: [], added: 1, skipped: 0, failed: 0 }));
+    updateMailingList = vi.fn(() => of({}));
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
-        { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: getCommittees } },
+        provideRouter([]),
+        {
+          provide: CommitteeService,
+          useValue: { getCommitteesByProjectOrThrow: getCommittees, createCommittee, bulkCreateCommitteeMembers: bulkCreate },
+        },
         { provide: LensService, useValue: { clearContextLens } },
-        { provide: MailingListService, useValue: { getMailingListsByProject: getMailingLists } },
+        {
+          provide: MailingListService,
+          useValue: { getMailingListsByProject: getMailingLists, getMailingList: vi.fn(() => of(lists[0])), updateMailingList },
+        },
+        { provide: SearchService, useValue: { searchUsers: vi.fn(() => of([])) } },
+        { provide: UserService, useValue: { user: signal({ email: 'ada@acme.example', given_name: 'Ada', family_name: 'Lovelace' }) } },
       ],
     });
+    toast = vi.spyOn(TestBed.inject(UiToastService), 'show') as unknown as ReturnType<typeof vi.fn>;
     composer = TestBed.inject(GroupComposerService);
     composer.open({ uid: 'project-1', name: 'Acme', slug: 'acme' });
     fixture = TestBed.createComponent(GroupComposerComponent);
@@ -280,5 +307,78 @@ describe('GroupComposerComponent', () => {
     await flush();
 
     expect(composer.isOpen()).toBe(false);
+  });
+
+  it('starts with the creator as Chair and offers Add myself once they are removed', async () => {
+    await openMembers();
+
+    expect(query('group-composer-members')?.textContent).toContain('Members (1)');
+    expect(query('group-composer-member-ada@acme.example')?.textContent).toContain('Ada Lovelace');
+    expect(fixture.componentInstance['members']()[0].role?.name).toBe('Chair');
+    expect(query('group-composer-add-myself')).toBeNull();
+    expect(query('group-composer-member-voting')).toBeNull();
+
+    button('group-composer-member-remove')?.click();
+    await flush();
+
+    expect(query('group-composer-members')?.textContent).toContain('Members (0)');
+    expect(query('group-composer-members-empty')?.textContent).toContain('No members yet');
+    expect(query('group-composer-add-myself')).not.toBeNull();
+  });
+
+  it('creates the group, links the list, adds the members, then opens the group', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await openMembers();
+    const form = fixture.componentInstance['form'];
+    form.patchValue({ chat_channel: 'https://acme.slack.com/archives/C1', repository: 'https://github.com/acme/repo', mailing_list_uid: 'ml-1' });
+    await flush();
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    const payload = createCommittee.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      name: 'Steering',
+      display_name: 'Steering',
+      category: 'Working Group',
+      parent_uid: null,
+      project_uid: 'project-1',
+      chat_channel: 'https://acme.slack.com/archives/C1',
+      repository: 'https://github.com/acme/repo',
+    });
+    expect(payload).not.toHaveProperty('mailing_list_uid');
+    expect(updateMailingList).toHaveBeenCalledWith('ml-1', expect.objectContaining({ committee_uid: 'new-group', sync_mode: 'manual' }));
+    expect(bulkCreate).toHaveBeenCalledWith('new-group', [{ email: 'ada@acme.example', first_name: 'Ada', last_name: 'Lovelace', role: { name: 'Chair' } }], {
+      skipNotification: true,
+    });
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Group created', description: '“Steering” · 1 member added' }));
+    expect(navigate).toHaveBeenCalledWith(['/groups', 'new-group']);
+    expect(composer.isOpen()).toBe(false);
+  });
+
+  it('stays open when the group can’t be created', async () => {
+    createCommittee.mockReturnValue(throwError(() => new Error('nope')));
+    await openMembers();
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Couldn’t create group' }));
+    expect(bulkCreate).not.toHaveBeenCalled();
+    expect(composer.isOpen()).toBe(true);
+    expect(button('group-composer-create')?.disabled).toBe(false);
+  });
+
+  it('blocks Create until voting members have a company, role and voting status', async () => {
+    await openMembers();
+    fixture.componentInstance['form'].controls.enable_voting.setValue(true);
+    await flush();
+
+    expect(query('group-composer-member-missing')?.textContent).toContain('company name and HTTPS website');
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect(createCommittee).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Member details required' }));
   });
 });

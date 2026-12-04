@@ -4,12 +4,15 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { Overlay } from '@angular/cdk/overlay';
 import { NgClass } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, type Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
-import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
-import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
+import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
+import { CommitteeMemberRole, CommitteeMemberVisibility, MailingListSyncMode } from '@lfx-one/shared/enums';
 import type {
+  Committee,
+  CommitteeCreateRequest,
   GroupComposerRailRow,
   GroupComposerStep,
   GroupComposerStepId,
@@ -17,24 +20,39 @@ import type {
   GroupTypeOption,
   JoinMode,
   ParentCommitteeOption,
+  StagedCommitteeMemberRequest,
   UiButtonSize,
 } from '@lfx-one/shared/interfaces';
-import { buildParentCommitteeOptions, canGroupGrantSocialListening } from '@lfx-one/shared/utils';
+import {
+  buildMailingListUpdatePayload,
+  buildParentCommitteeOptions,
+  buildStagedMemberBatches,
+  buildSelfMemberRequest,
+  canGroupGrantSocialListening,
+  getGroupCommands,
+  getGroupCreatedToast,
+  getMissingStagedMemberDetails,
+} from '@lfx-one/shared/utils';
 import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { MailingListService } from '@services/mailing-list.service';
+import { UserService } from '@services/user.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
+import { UiToastService } from '@shared/uikit/toast/toast.service';
+import { getHttpErrorDetail } from '@shared/utils/http-error.utils';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 import { PrimeNG } from 'primeng/config';
 import { ZIndexUtils } from 'primeng/utils';
-import { catchError, filter, map, of, switchMap, take } from 'rxjs';
+import { Router } from '@angular/router';
+import { catchError, concatMap, filter, from, map, Observable, of, reduce, switchMap, take } from 'rxjs';
 
 import { GroupComposerDiscardDialogComponent } from './group-composer-discard-dialog.component';
 import { GroupComposerPreviewComponent } from './group-composer-preview.component';
 import { GroupComposerService } from './group-composer.service';
 import { GroupBasicInfoStepComponent } from './steps/group-basic-info-step.component';
+import { GroupMembersStepComponent } from './steps/group-members-step.component';
 import { GroupSettingsStepComponent } from './steps/group-settings-step.component';
 import { GroupTypeStepComponent } from './steps/group-type-step.component';
 
@@ -50,6 +68,7 @@ import { GroupTypeStepComponent } from './steps/group-type-step.component';
     GroupTypeStepComponent,
     GroupBasicInfoStepComponent,
     GroupSettingsStepComponent,
+    GroupMembersStepComponent,
   ],
   templateUrl: './group-composer.component.html',
 })
@@ -60,6 +79,9 @@ export class GroupComposerComponent {
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
   private readonly modal = inject(UiModalService);
+  private readonly toast = inject(UiToastService);
+  private readonly router = inject(Router);
+  private readonly userService = inject(UserService);
 
   protected readonly composer = inject(GroupComposerService);
 
@@ -92,6 +114,9 @@ export class GroupComposerComponent {
   protected readonly activeIndex = signal(0);
   protected readonly visited = signal<ReadonlySet<GroupComposerStepId>>(new Set([GROUP_COMPOSER_STEPS[0].id]));
   protected readonly discardOpen = signal(false);
+  // The service doesn't add the creator, so they start on the list.
+  protected readonly members = signal<StagedCommitteeMemberRequest[]>(this.initialMembers());
+  protected readonly submitting = signal(false);
   protected readonly parentLoadFailed = signal(false);
   private readonly parentAttempt = signal(0);
   protected readonly mailingListsLoadFailed = signal(false);
@@ -103,6 +128,7 @@ export class GroupComposerComponent {
   protected readonly activeStep: Signal<GroupComposerStep> = computed(() => this.steps[this.activeIndex()]);
   protected readonly isLastStep: Signal<boolean> = computed(() => this.activeIndex() === this.steps.length - 1);
   protected readonly canProceed: Signal<boolean> = computed(() => this.isStepValid(this.activeStep().id));
+  protected readonly canSubmit: Signal<boolean> = computed(() => !this.submitting() && this.steps.every((step) => this.isStepValid(step.id)));
   protected readonly rows: Signal<GroupComposerRailRow[]> = this.initRows();
   protected readonly parentOptions: Signal<ParentCommitteeOption[]> = this.initParentOptions();
   protected readonly selectedType: Signal<GroupTypeOption | null> = this.initSelectedType();
@@ -166,6 +192,78 @@ export class GroupComposerComponent {
     }
   }
 
+  protected onMembersChange(members: StagedCommitteeMemberRequest[]): void {
+    this.members.set(members);
+    this.form.markAsDirty();
+  }
+
+  /** Creates the group, links the staged list, adds the staged members, then opens the group. */
+  protected onCreate(): void {
+    const project = this.composer.project();
+    if (!this.canSubmit() || !project) {
+      return;
+    }
+
+    const value = this.form.getRawValue();
+    const requirements = { enable_voting: !!value.enable_voting, business_email_required: !!value.business_email_required };
+    const incomplete = this.members()
+      .map((member) => ({ member, missing: getMissingStagedMemberDetails(member, requirements) }))
+      .find(({ missing }) => missing.length > 0);
+    if (incomplete) {
+      this.toast.show({
+        variant: 'error',
+        message: 'Member details required',
+        description: `Complete ${incomplete.member.email}: ${incomplete.missing.join(', ')}.`,
+      });
+      return;
+    }
+
+    const name = (value.name ?? '').trim();
+    const link = (url: string | null): string | null => url?.trim() || null;
+    const payload: CommitteeCreateRequest = {
+      name,
+      // Derived like the old wizard, which falls back to the name when no alias is set.
+      display_name: name,
+      category: value.category ?? '',
+      description: value.description?.trim() || undefined,
+      parent_uid: value.parent_uid || null,
+      website: link(value.website),
+      repository: link(value.repository),
+      chat_channel: link(value.chat_channel),
+      project_uid: project.uid,
+      join_mode: value.join_mode ?? undefined,
+      member_visibility: value.member_visibility ?? undefined,
+      business_email_required: !!value.business_email_required,
+      enable_voting: !!value.enable_voting,
+      is_audit_enabled: !!value.is_audit_enabled,
+      public: !!value.public,
+      calendar: { public: !!value.public },
+      sso_group_enabled: !!value.sso_group_enabled,
+      show_meeting_attendees: !!value.show_meeting_attendees,
+      members_can_view_social_listening: canGroupGrantSocialListening(value.category) && !!value.members_can_view_social_listening,
+    };
+    const members = this.members();
+
+    this.submitting.set(true);
+    this.committeeService
+      .createCommittee(payload)
+      .pipe(
+        switchMap((committee) =>
+          this.linkMailingList(committee.uid, value.mailing_list_uid).pipe(
+            switchMap((linked) => this.addMembers(committee.uid, members).pipe(map((failed) => ({ committee, linked, failed }))))
+          )
+        ),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: ({ committee, linked, failed }) => this.onCreated(committee, name, members.length, linked, failed),
+        error: (error: HttpErrorResponse) => {
+          this.submitting.set(false);
+          this.toast.show({ variant: 'error', message: 'Couldn’t create group', description: getHttpErrorDetail(error, 'Please try again.') });
+        },
+      });
+  }
+
   protected onRetryParents(): void {
     this.parentAttempt.update((attempt) => attempt + 1);
   }
@@ -176,7 +274,7 @@ export class GroupComposerComponent {
 
   /** Cancel, X and Escape close through here, asking first when anything has been entered. */
   protected onClose(): void {
-    if (this.discardOpen()) {
+    if (this.discardOpen() || this.submitting()) {
       return;
     }
 
@@ -233,6 +331,58 @@ export class GroupComposerComponent {
       default:
         return true;
     }
+  }
+
+  private initialMembers(): StagedCommitteeMemberRequest[] {
+    const self = buildSelfMemberRequest(this.userService.user());
+    return self ? [{ ...self, role: { name: CommitteeMemberRole.CHAIR }, createOptions: { skipNotification: true }, isSelfAddition: true }] : [];
+  }
+
+  private onCreated(committee: Committee, name: string, total: number, linked: boolean, failed: number): void {
+    this.toast.show(getGroupCreatedToast(name, total, linked, failed));
+    void this.router.navigate(getGroupCommands(committee) ?? ['/groups', committee.uid]).finally(() => this.composer.close());
+  }
+
+  /** Links the staged list to the new group; emits whether that worked. */
+  private linkMailingList(committeeUid: string, listUid: string | null): Observable<boolean> {
+    if (!listUid) {
+      return of(true);
+    }
+    return this.mailingListService.getMailingList(listUid, { skipCache: true }).pipe(
+      switchMap((list) =>
+        this.mailingListService.updateMailingList(
+          listUid,
+          // A new link starts manual, as linking from the group's settings does.
+          buildMailingListUpdatePayload(list, {
+            committee_uid: committeeUid,
+            sync_mode: MailingListSyncMode.MANUAL,
+            committee_filters: [],
+            committee_role_filters: [],
+          })
+        )
+      ),
+      map(() => true),
+      catchError((error: unknown) => {
+        console.error('Failed to link the mailing list to the new group', error);
+        return of(false);
+      })
+    );
+  }
+
+  /** Adds the staged members in bulk, one request per notification choice and chunk; emits how many failed. */
+  private addMembers(committeeUid: string, members: StagedCommitteeMemberRequest[]): Observable<number> {
+    return from(buildStagedMemberBatches(members, MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX)).pipe(
+      concatMap(({ skipNotification, rows }) =>
+        this.committeeService.bulkCreateCommitteeMembers(committeeUid, rows, { skipNotification }).pipe(
+          map((result) => result.failed),
+          catchError((error: unknown) => {
+            console.error('Failed to add members to the new group', error);
+            return of(rows.length);
+          })
+        )
+      ),
+      reduce((failed, count) => failed + count, 0)
+    );
   }
 
   private initRows(): Signal<GroupComposerRailRow[]> {

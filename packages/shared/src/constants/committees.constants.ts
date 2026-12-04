@@ -465,6 +465,33 @@ export const MEETING_TO_COMMITTEE_VOTING_STATUS: Record<MeetingAllowedVotingStat
  */
 export const MEMBER_FORM_VOTING_STATUSES = VOTING_STATUSES_WITHOUT_NONE;
 
+/** Role select of the Create Group composer's members list; the empty value is no role. */
+export const GROUP_COMPOSER_ROLE_OPTIONS: { label: string; value: string }[] = [
+  { label: 'No role', value: '' },
+  ...[
+    CommitteeMemberRole.CHAIR,
+    CommitteeMemberRole.VICE_CHAIR,
+    CommitteeMemberRole.SECRETARY,
+    CommitteeMemberRole.TREASURER,
+    CommitteeMemberRole.DIRECTOR,
+    CommitteeMemberRole.LEAD,
+    CommitteeMemberRole.DEVELOPER_SEAT,
+    CommitteeMemberRole.TAC_TOC_REPRESENTATIVE,
+    CommitteeMemberRole.LF_STAFF,
+  ].map((role) => ({ label: role, value: role })),
+];
+
+/** Voting status select of the Create Group composer's members list; the empty value is no voting status. */
+export const GROUP_COMPOSER_VOTING_OPTIONS: { label: string; value: string }[] = [
+  { label: 'No voting status', value: '' },
+  ...[
+    CommitteeMemberVotingStatus.VOTING_REP,
+    CommitteeMemberVotingStatus.ALTERNATE_VOTING_REP,
+    CommitteeMemberVotingStatus.OBSERVER,
+    CommitteeMemberVotingStatus.EMERITUS,
+  ].map((status) => ({ label: status, value: status })),
+];
+
 /**
  * Available appointment sources for committee members
  * @description Defines how a member was appointed to the committee

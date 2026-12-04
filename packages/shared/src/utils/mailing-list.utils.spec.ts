@@ -7,7 +7,7 @@ import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import { MailingListSyncMode } from '../enums/mailing-list.enum';
 import { MAILING_LIST_NAME_PATTERN } from '../constants/mailing-list.constants';
 import { GroupsIOMailingList } from '../interfaces/mailing-list.interface';
-import { getMailingListCommitteeSync, getMailingListGroupLinks, normalizeServicePrefix } from './mailing-list.utils';
+import { buildMailingListUpdatePayload, getMailingListCommitteeSync, getMailingListGroupLinks, normalizeServicePrefix } from './mailing-list.utils';
 
 describe('normalizeServicePrefix', () => {
   it.each([
@@ -124,5 +124,15 @@ describe('getMailingListGroupLinks', () => {
 
   it('returns nothing for a list with no linked groups', () => {
     expect(getMailingListGroupLinks({})).toEqual([]);
+  });
+});
+
+describe('buildMailingListUpdatePayload', () => {
+  it('keeps the list as it is and sets the given committee link', () => {
+    const ml = { uid: 'ml-1', group_name: 'dev', public: true, type: 'discussion_open', service_uid: 'svc-1', title: 'Dev' } as GroupsIOMailingList;
+
+    expect(
+      buildMailingListUpdatePayload(ml, { committee_uid: 'c-1', sync_mode: MailingListSyncMode.MANUAL, committee_filters: [], committee_role_filters: [] })
+    ).toMatchObject({ name: 'dev', public: true, service_id: 'svc-1', title: 'Dev', committee_uid: 'c-1', sync_mode: 'manual', committee_filters: [] });
   });
 });

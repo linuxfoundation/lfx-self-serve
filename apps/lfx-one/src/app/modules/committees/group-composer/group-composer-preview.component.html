@@ -101,4 +101,14 @@
       </li>
     }
   </ul>
+
+  @if (members().length) {
+    <div class="flex flex-col gap-[8px] border-t border-gray-100 pt-[10px]" data-testid="group-composer-preview-members">
+      <span class="text-[10px] font-semibold uppercase leading-[12px] tracking-[0.06em] text-gray-500">Members</span>
+      <div class="flex items-center gap-[8px]">
+        <lfx-ui-avatar-group [items]="avatars()" [size]="26" [limit]="5" />
+        <span class="text-[12px] leading-[16px] text-gray-600">{{ membersLabel() }}</span>
+      </div>
+    </div>
+  }
 </section>

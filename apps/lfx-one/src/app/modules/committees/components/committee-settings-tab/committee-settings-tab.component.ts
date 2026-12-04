@@ -26,7 +26,7 @@ import {
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
-import { canGroupGrantSocialListening, getMailingListCommitteeSync } from '@lfx-one/shared/utils';
+import { buildMailingListUpdatePayload, canGroupGrantSocialListening, getMailingListCommitteeSync } from '@lfx-one/shared/utils';
 import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -1308,22 +1308,12 @@ export class CommitteeSettingsTabComponent {
       committeeRoleFilters = [];
     }
 
-    return {
-      name: ml.group_name,
-      public: ml.public,
-      type: ml.type,
-      audience_access: ml.audience_access,
-      description: ml.description,
-      title: ml.title,
-      service_id: ml.service_uid,
+    return buildMailingListUpdatePayload(ml, {
       committee_uid: committeeUid,
-      subject_tag: ml.subject_tag,
-      writers: ml.writers,
-      auditors: ml.auditors,
       sync_mode: syncMode,
       committee_filters: committeeFilters,
       committee_role_filters: committeeRoleFilters,
-    };
+    });
   }
 
   // See associatedMailingLists' doc comment above for the pending-row invariant this enforces.
