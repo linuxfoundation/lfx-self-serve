@@ -84,7 +84,8 @@ export class MeetingsHomeJoinService {
         switchMap((meetingId) => {
           if (!meetingId) return of(null);
           return this.meetingService.getMeetingDetail(meetingId, { skipCache: true }).pipe(
-            map((detail) => (isHostKeyVisible(detail) ? (detail.host_key ?? null) : null)),
+            // The BFF also sends the key to co-hosts, and the feed's organizer flag can be stale, so the fresh detail decides.
+            map((detail) => (detail.organizer === true && isHostKeyVisible(detail) ? (detail.host_key ?? null) : null)),
             catchError((error: unknown) => {
               console.error('Failed to load the meeting host key:', meetingId, error);
               return of(null);

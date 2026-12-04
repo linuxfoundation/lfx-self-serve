@@ -32,7 +32,7 @@ describe('MeetingsHomeJoinService', () => {
     navigate = vi.fn().mockResolvedValue(true);
     open = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/1' }));
-    getMeetingDetail = vi.fn(() => of({ id: 'm-1', can_view_host_key: true, host_key: '482193' }));
+    getMeetingDetail = vi.fn(() => of({ id: 'm-1', organizer: true, can_view_host_key: true, host_key: '482193' }));
     vi.stubGlobal('open', open);
     TestBed.configureTestingModule({
       providers: [
@@ -74,10 +74,11 @@ describe('MeetingsHomeJoinService', () => {
     expect(failed()).toBeNull();
   });
 
-  const KEY = { can_view_host_key: true, host_key: '482193' };
+  const KEY = { organizer: true, can_view_host_key: true, host_key: '482193' };
   it.each<[string, MeetingHomeRow, boolean, Record<string, unknown>, string | null, boolean]>([
     ['for the organizer while joinable', buildRow(5, { organizer: true }), true, KEY, '482193', true],
     ['when the BFF withholds the key', buildRow(5, { organizer: true }), true, { can_view_host_key: false }, null, true],
+    ['when the fresh detail says the viewer is not the organizer', buildRow(5, { organizer: true }), true, { ...KEY, organizer: false }, null, true],
     ['for anyone but the organizer', buildRow(5), true, KEY, null, false],
     ['outside the join window', buildRow(5, { organizer: true }), false, KEY, null, false],
     ['after the scheduled end, in the join buffer', buildRow(-40, { organizer: true }), true, KEY, null, false],
@@ -104,7 +105,7 @@ describe('MeetingsHomeJoinService', () => {
     expect(getMeetingDetail).toHaveBeenLastCalledWith('m-2', { skipCache: true });
     expect(hostKey()).toBeNull();
 
-    second.next({ can_view_host_key: true, host_key: '551208' });
+    second.next({ ...KEY, host_key: '551208' });
     expect(hostKey()).toBe('551208');
   });
 

@@ -109,7 +109,7 @@ describe('MeetingHomeRowComponent', () => {
     open = vi.fn();
     openDetails = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/123' }));
-    getMeetingDetail = vi.fn(() => of({ id: '123', can_view_host_key: true, host_key: '482193' }));
+    getMeetingDetail = vi.fn(() => of({ id: '123', organizer: true, can_view_host_key: true, host_key: '482193' }));
     modalClosed = new Subject();
     modalOpen = vi.fn(() => ({ closed: modalClosed, close: vi.fn() }));
     markSelfInvited = vi.fn();
