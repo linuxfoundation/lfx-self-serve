@@ -27,3 +27,6 @@ export const MEETING_EXPORT_FILENAME_MAX_BYTES = 255;
 
 /** Exports one user may download per minute, per pod. */
 export const MEETING_EXPORT_RATE_LIMIT_MAX = 10;
+
+/** How long a server-generated download may take before its button shows a spinner, in ms. */
+export const MEETING_EXPORT_BUSY_DELAY_MS = 300;
