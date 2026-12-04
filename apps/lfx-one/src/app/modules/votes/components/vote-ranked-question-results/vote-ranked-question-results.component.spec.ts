@@ -35,6 +35,7 @@ function question(overrides: Partial<RankedQuestionView> = {}): RankedQuestionVi
     outcome: null,
     standings: [],
     irvRounds: null,
+    seatCount: null,
     ...overrides,
   };
 }
@@ -241,6 +242,48 @@ describe('VoteRankedQuestionResultsComponent', () => {
         const el = render(question({ outcome: outcome({ kind: 'meek_stv' }), standings: condorcetStandings, irvRounds: null }), 'creator', true);
         expect(el.querySelector('[data-testid="vote-irv-rounds"]')).toBeNull();
       });
+    });
+  });
+
+  describe('Meek STV seats (#6669)', () => {
+    const seatLine = (el: HTMLElement): HTMLElement | null => el.querySelector('[data-testid="vote-ranked-results-seats-q1"]');
+    const bannerText = (el: HTMLElement): string =>
+      (el.querySelector('[data-testid="vote-results-ranked-outcome-q1"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const meek = (seatCount: number | null): RankedQuestionView =>
+      question({ seatCount, outcome: outcome({ kind: 'meek_stv', winnerTexts: ['Candidate One', 'Candidate Two'] }), standings: condorcetStandings });
+
+    it.each([
+      ['live', false],
+      ['final', true],
+    ])('shows the seat count under the prompt while %s', (_label, showOutcome) => {
+      const el = render(question({ seatCount: 3 }), 'creator', showOutcome);
+
+      expect(text(seatLine(el))).toBe(squash('Filling 3 seats'));
+    });
+
+    it('shows no seat line without a seat count', () => {
+      const el = render(question(), 'creator', true);
+
+      expect(seatLine(el)).toBeNull();
+    });
+
+    it('names the seat count in the Meek STV banner', () => {
+      const el = render(meek(2), 'creator', true);
+
+      expect(bannerText(el)).toBe('Candidate One and Candidate Two were elected to fill 2 seats using Meek STV proportional counting.');
+    });
+
+    it('keeps the plain Meek STV banner without a seat count', () => {
+      const el = render(meek(null), 'creator', true);
+
+      expect(bannerText(el)).toBe('Candidate One and Candidate Two were elected using Meek STV proportional counting.');
+    });
+
+    it('shows voters the seat line without a test id', () => {
+      const el = render(question({ seatCount: 3 }), 'voter', true);
+
+      expect(text(el)).toContain(squash('Filling 3 seats'));
+      expect(seatLine(el)).toBeNull();
     });
   });
 

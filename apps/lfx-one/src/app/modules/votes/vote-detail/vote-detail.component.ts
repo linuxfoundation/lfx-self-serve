@@ -352,7 +352,9 @@ export class VoteDetailComponent {
   );
   /** Plurality tags follow the most votes; Majority tags follow the verdict, so a missed quorum or threshold shows no Winner. */
   protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = this.initQuestionsWithResults();
-  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type));
+  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
+    buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type, this.vote()?.num_winners)
+  );
   /** Ranked outcomes from main wait for ended status and released final totals. */
   protected readonly showRankedOutcome: Signal<boolean> = computed(() => this.isEnded() && this.isVoteClosed());
   /** Condorcet IRV gets its own results layout (#5969); other ranked methods retain main's outcome and standings. */

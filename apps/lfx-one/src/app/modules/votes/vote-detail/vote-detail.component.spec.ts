@@ -4033,6 +4033,14 @@ describe('VoteDetailComponent', () => {
       expect(squashed(testId(fixture, 'vote-overview-outcome-standing-choice-no'))).toContain('Not elected');
     });
 
+    it('names the stored seat count in the Meek STV Overview explanation (#6669)', async () => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.MEEK_STV, status: PollStatus.ENDED, num_winners: 2 })));
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults()));
+      const fixture = await setupOutcome();
+
+      expect(inner(fixture, 'question-1', 'explanation')).toBe('Elected to fill 2 seats using Meek STV proportional counting.');
+    });
+
     it('lists one compact line per question and keeps the text line for a question without an outcome', async () => {
       voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED })));
       const results = rankedFinalResults(['question-1', 'question-2']);

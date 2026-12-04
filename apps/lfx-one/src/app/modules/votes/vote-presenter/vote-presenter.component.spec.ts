@@ -732,6 +732,38 @@ describe('VotePresenterComponent', () => {
     expect(has('vote-presenter-abstain')).toBe(true);
   });
 
+  it.each([
+    [3, 'Filling 3 seats'],
+    [undefined, null],
+  ])('passes the Meek STV seat count %j to the ranked results (#6669)', async (numWinners, expected) => {
+    const choices = [
+      { choice_id: 'a', choice_text: 'Candidate A' },
+      { choice_id: 'b', choice_text: 'Candidate B' },
+      { choice_id: 'c', choice_text: 'Candidate C' },
+    ];
+    getVoteResults.mockReturnValue(
+      of({
+        num_recipients: 4,
+        num_votes_cast: 4,
+        num_abstained: 0,
+        comment_results: [],
+        poll_end_time: '2026-12-01T17:00:00Z',
+        poll_results: [
+          {
+            question: { question_id: 'q1', prompt: 'Elect the synthetic board', type: 'single_choice', choices },
+            ranked_choice_votes: choices.map(({ choice_id: choiceId }) => ({ choice_id: choiceId, rank_counts: [{ rank: 1, count: 1 }] })),
+            ranked_choice_winner_info: { poll_choices: choices.slice(0, 2) },
+          },
+        ],
+      } satisfies VoteResultsResponse)
+    );
+    fetchVote.mockReturnValue(of(baseVote({ status: PollStatus.ENDED, poll_type: PollType.MEEK_STV, num_winners: numWinners })));
+    await mount();
+    const seats: HTMLElement | null = fixture.nativeElement.querySelector('[data-testid="vote-ranked-results-seats-q1"]');
+    expect(has('vote-results-ranked-outcome-q1')).toBe(true);
+    expect(seats?.textContent?.trim() ?? null).toBe(expected);
+  });
+
   it('drops the previous vote when :id changes instead of showing it under the new link', async () => {
     const paramMap = new BehaviorSubject(convertToParamMap({ id: 'v1' }));
     TestBed.resetTestingModule();

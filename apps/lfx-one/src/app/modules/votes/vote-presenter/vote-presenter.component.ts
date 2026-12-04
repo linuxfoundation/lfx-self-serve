@@ -215,7 +215,9 @@ export class VotePresenterComponent {
     this.isMajority() ? buildMajorityQuestionOutcomes(this.results(), this.majorityRules(), true) : []
   );
   protected readonly questions: Signal<VoteResultsQuestion[]> = this.initQuestions();
-  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.results(), this.vote()?.poll_type));
+  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
+    buildRankedQuestionViews(this.results(), this.vote()?.poll_type, this.vote()?.num_winners)
+  );
   /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). A Majority question carries its winning threshold for the bar tick (#6485). */
   protected readonly tally: Signal<VotePresenterTallyQuestion[]> = computed(() =>
     this.questions().map((q) => ({

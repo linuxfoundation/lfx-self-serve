@@ -703,6 +703,8 @@ export interface VoteLinkBallot {
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
   pseudo_anonymity?: boolean;
+  /** Meek STV seats to fill (#6669); absent when no winner count is stored upstream */
+  num_winners?: number;
   poll_questions: PollQuestion[];
   poll_comment_prompts?: PollCommentPrompt[];
   ballot: VoteLinkBallotState;
@@ -1975,6 +1977,8 @@ export interface RankedQuestionView {
   standings: RankedStanding[];
   /** Round-by-round count for an instant-runoff outcome (`outcome.kind === 'irv'`) with round summaries; null otherwise */
   irvRounds: IrvRoundsView | null;
+  /** Seats a Meek STV question fills (#6669); null for other methods or when no count is stored */
+  seatCount: number | null;
 }
 
 /** A candidate in a Condorcet IRV question, in `question.choices` order (#5969). */
