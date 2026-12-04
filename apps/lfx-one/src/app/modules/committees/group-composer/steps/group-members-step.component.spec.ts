@@ -22,6 +22,9 @@ class StateOnlyMembersStep extends GroupMembersStepComponent {
   public guests(chips: ComposerGuestChip[]): void {
     this.onGuestsAdd(chips);
   }
+  public addManually(): void {
+    this.onAddManually();
+  }
   public details(index: number): void {
     this.onAddManually(this.rows()[index]);
   }
@@ -115,6 +118,18 @@ describe('GroupMembersStepComponent', () => {
     expect(step.members()[1]).toMatchObject({ organization: { name: 'Acme' }, createOptions: { skipNotification: true }, importSource: 'csv' });
   });
 
+  it('drops the directory username when a row’s address changes', () => {
+    step.guests([{ ...chip('grace@acme.example', 'Grace', 'Hopper'), username: 'ghopper' }]);
+    dialogResult = { email: 'grace@acme.example', first_name: 'Grace', last_name: 'Hopper', job_title: 'Admiral' };
+    step.details(1);
+    expect(step.members()[1]).toMatchObject({ username: 'ghopper', job_title: 'Admiral' });
+
+    dialogResult = { email: 'g.hopper@acme.example', first_name: 'Grace', last_name: 'Hopper' };
+    step.details(1);
+
+    expect(step.members()[1]).not.toHaveProperty('username');
+  });
+
   it('ends the creator’s silence once their address changes', () => {
     dialogResult = { email: 'ada.k@acme.example', first_name: 'Ada', last_name: 'King' };
 
@@ -122,6 +137,27 @@ describe('GroupMembersStepComponent', () => {
 
     expect(step.members()[0]).not.toHaveProperty('isSelfAddition');
     expect(step.members()[0]).not.toHaveProperty('createOptions');
+  });
+
+  it('keeps both rows when a manual add or an edit uses an address already listed', () => {
+    step.guests([chip('grace@acme.example', 'Grace', 'Hopper')]);
+    dialogResult = { email: 'GRACE@acme.example', first_name: 'G', last_name: 'H' };
+
+    step.addManually();
+    step.details(0);
+
+    expect(step.members().map((member) => [member.email, member.first_name])).toEqual([
+      ['ada@acme.example', 'Ada'],
+      ['grace@acme.example', 'Grace'],
+    ]);
+    expect(toast).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Already on the list' }));
+  });
+
+  it('does nothing when the dialog can’t open', () => {
+    open.mockReturnValue(null);
+
+    expect(() => step.addManually()).not.toThrow();
   });
 
   it('adds the new rows from a CSV import and reports how many', () => {

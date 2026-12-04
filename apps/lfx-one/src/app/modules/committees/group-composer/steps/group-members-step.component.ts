@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, model, Signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, model, Signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GROUP_COMPOSER_ROLE_OPTIONS, GROUP_COMPOSER_VOTING_OPTIONS } from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVotingStatus } from '@lfx-one/shared/enums';
 import type {
@@ -28,7 +29,7 @@ import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.com
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DialogService } from 'primeng/dynamicdialog';
 import { take } from 'rxjs';
 
 import { ComposerGuestsInputComponent } from '../../../meetings/meeting-composer/redesign/sections/composer-guests-input.component';
@@ -46,6 +47,7 @@ export class GroupMembersStepComponent {
   private readonly dialogService = inject(DialogService);
   private readonly userService = inject(UserService);
   private readonly toast = inject(UiToastService);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly members = model.required<StagedCommitteeMemberRequest[]>();
   public readonly groupName = input('');
@@ -97,26 +99,30 @@ export class GroupMembersStepComponent {
         // The form reads a member's fields, which a staged request shares.
         member: row ? (row.member as unknown as CommitteeMember) : undefined,
       },
-    }) as DynamicDialogRef;
+    });
 
-    ref.onClose.pipe(take(1)).subscribe((result: CreateCommitteeMemberRequest | undefined) => {
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: CreateCommitteeMemberRequest | undefined) => {
       if (!result) return;
       const email = result.email.trim().toLowerCase();
-      // Adding someone already listed updates their row.
-      const target = row?.member ?? this.members().find((member) => member.email.toLowerCase() === email);
-      if (!target) {
+      // Another row already has this address; keep both as they are.
+      if (this.members().some((member) => member !== row?.member && member.email.toLowerCase() === email)) {
+        this.toast.show({ variant: 'error', message: 'Already on the list', description: `${result.email.trim()} is already a member of this group.` });
+        return;
+      }
+      if (!row) {
         this.append([result]);
         return;
       }
-      const next: StagedCommitteeMemberRequest = { ...target, ...result };
-      // Self-add silence holds only while the address is still the creator's.
-      if (target.isSelfAddition && email !== target.email.toLowerCase()) {
-        delete next.createOptions;
-        delete next.isSelfAddition;
+      const next: StagedCommitteeMemberRequest = { ...row.member, ...result };
+      // A new address is a different person: drop the old directory username and the creator's silence.
+      if (email !== row.email) {
+        delete next.username;
+        if (row.member.isSelfAddition) {
+          delete next.createOptions;
+          delete next.isSelfAddition;
+        }
       }
-      this.members.update((members) =>
-        members.filter((member) => member === target || member.email.toLowerCase() !== email).map((member) => (member === target ? next : member))
-      );
+      this.members.update((members) => members.map((member) => (member === row.member ? next : member)));
     });
   }
 
@@ -138,7 +144,7 @@ export class GroupMembersStepComponent {
       data,
     });
 
-    ref?.onClose.pipe(take(1)).subscribe((imported: StagedCommitteeMemberRequest[] | undefined) => {
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((imported: StagedCommitteeMemberRequest[] | undefined) => {
       const added = this.append(imported ?? []);
       if (added) {
         this.toast.show({ variant: 'dark', message: `${added} member${added === 1 ? '' : 's'} imported` });
