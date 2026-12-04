@@ -74,17 +74,30 @@ describe('MeetingsHomeJoinService', () => {
     expect(failed()).toBeNull();
   });
 
-  it.each<[string, MeetingHomeRow, boolean, Record<string, unknown>, string | null]>([
-    ['for the organizer while joinable', buildRow(5, { organizer: true }), true, { can_view_host_key: true, host_key: '482193' }, '482193'],
-    ['when the BFF withholds the key', buildRow(5, { organizer: true }), true, { can_view_host_key: false }, null],
-    ['for anyone but the organizer', buildRow(5), true, { can_view_host_key: true, host_key: '482193' }, null],
-    ['outside the join window', buildRow(5, { organizer: true }), false, { can_view_host_key: true, host_key: '482193' }, null],
-  ])('reads the host key %s', (_label, row, joinable, detail, key) => {
+  const KEY = { can_view_host_key: true, host_key: '482193' };
+  it.each<[string, MeetingHomeRow, boolean, Record<string, unknown>, string | null, boolean]>([
+    ['for the organizer while joinable', buildRow(5, { organizer: true }), true, KEY, '482193', true],
+    ['when the BFF withholds the key', buildRow(5, { organizer: true }), true, { can_view_host_key: false }, null, true],
+    ['for anyone but the organizer', buildRow(5), true, KEY, null, false],
+    ['outside the join window', buildRow(5, { organizer: true }), false, KEY, null, false],
+    ['after the scheduled end, in the join buffer', buildRow(-40, { organizer: true }), true, KEY, null, false],
+  ])('reads the host key %s', (_label, row, joinable, detail, key, fetches) => {
     getMeetingDetail.mockReturnValue(of(detail));
-    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(row), signal(joinable)));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(row), signal(joinable), now));
     TestBed.tick();
     expect(hostKey()).toBe(key);
-    expect(getMeetingDetail).toHaveBeenCalledTimes(row.meeting.organizer && joinable ? 1 : 0);
+    expect(getMeetingDetail).toHaveBeenCalledTimes(fetches ? 1 : 0);
+  });
+
+  it('drops the host key once the clock passes the scheduled end', () => {
+    const clock = signal(new Date());
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(buildRow(-10, { organizer: true })), signal(true), clock));
+    TestBed.tick();
+    expect(hostKey()).toBe('482193');
+
+    clock.set(new Date(Date.now() + 30 * 60_000));
+    TestBed.tick();
+    expect(hostKey()).toBeNull();
   });
 
   it('keeps the reason and code of a failed join link, with a fallback message', () => {

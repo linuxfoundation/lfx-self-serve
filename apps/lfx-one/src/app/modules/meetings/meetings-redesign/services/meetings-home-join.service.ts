@@ -7,7 +7,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { NO_MEETING_JOIN_LINK } from '@lfx-one/shared/constants';
 import { Meeting, MeetingHomeRow, MeetingJoinLink } from '@lfx-one/shared/interfaces';
-import { buildJoinUrlWithParams, canJoinMeeting, isHostKeyVisible } from '@lfx-one/shared/utils';
+import { buildJoinUrlWithParams, canJoinMeeting, hasMeetingHomeRowEnded, isHostKeyVisible } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
@@ -72,11 +72,12 @@ export class MeetingsHomeJoinService {
     );
   }
 
-  /** The organizer's host key while the date is joinable, read fresh as it can rotate; null otherwise. Call it in an injection context. */
-  public hostKey(row: Signal<MeetingHomeRow | null>, joinable: Signal<boolean>): Signal<string | null> {
+  /** The organizer's host key while the date is joinable and not over, read fresh as it can rotate; null otherwise. Call it in an injection context. */
+  public hostKey(row: Signal<MeetingHomeRow | null>, joinable: Signal<boolean>, now: Signal<Date>): Signal<string | null> {
     const id = computed(() => {
       const current = row();
-      return current?.meeting.organizer === true && joinable() ? current.meeting.id : null;
+      // Join stays open after the scheduled end; the host key does not.
+      return current?.meeting.organizer === true && joinable() && !hasMeetingHomeRowEnded(current, now()) ? current.meeting.id : null;
     });
     return toSignal(
       toObservable(id).pipe(

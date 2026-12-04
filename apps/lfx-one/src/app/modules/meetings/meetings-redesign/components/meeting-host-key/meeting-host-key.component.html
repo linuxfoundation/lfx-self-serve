@@ -14,11 +14,11 @@
     data-testid="meeting-host-key-compact"
     >Host key</lfx-ui-button
   >
-  <!-- Opens on hover or keyboard focus only, so a mouse click does not keep it open. -->
+  <!-- Opens on hover or keyboard focus; a bridge over the 8px gap and a short fade-out let the pointer reach it. -->
   <span
     [id]="tooltipId"
     role="tooltip"
-    class="pointer-events-none invisible absolute bottom-[calc(100%+8px)] left-1/2 z-[60] flex w-[264px] -translate-x-1/2 translate-y-[2px] flex-col gap-[4px] whitespace-normal rounded-[10px] bg-gray-900 px-[12px] py-[10px] text-left font-inter text-[12px] font-normal leading-[17px] text-white opacity-0 shadow-tooltip transition duration-ui-fast ease-ui motion-reduce:transition-none group-hover/hk:visible group-hover/hk:translate-y-0 group-hover/hk:opacity-100 group-has-[button:focus-visible]/hk:visible group-has-[button:focus-visible]/hk:translate-y-0 group-has-[button:focus-visible]/hk:opacity-100"
+    class="invisible absolute before:absolute before:inset-x-0 before:top-full before:h-[8px] before:content-[''] bottom-[calc(100%+8px)] left-1/2 z-[60] flex w-[264px] -translate-x-1/2 translate-y-[2px] flex-col gap-[4px] whitespace-normal rounded-[10px] bg-gray-900 px-[12px] py-[10px] text-left font-inter text-[12px] font-normal leading-[17px] text-white opacity-0 shadow-tooltip transition-[opacity,transform,visibility] duration-ui-fast ease-ui motion-reduce:transition-none group-hover/hk:visible group-hover/hk:translate-y-0 group-hover/hk:opacity-100 group-has-[button:focus-visible]/hk:visible group-has-[button:focus-visible]/hk:translate-y-0 group-has-[button:focus-visible]/hk:opacity-100"
     [class.!invisible]="tooltipDismissed()"
     data-testid="meeting-host-key-tooltip">
     <b class="font-semibold">Copy host key</b>

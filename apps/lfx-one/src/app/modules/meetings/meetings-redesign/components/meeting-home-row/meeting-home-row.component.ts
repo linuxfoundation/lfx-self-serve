@@ -124,8 +124,8 @@ export class MeetingHomeRowComponent {
   /** Upcoming dates inside their join window get a Join button, as the Next meeting card does. */
   protected readonly joinable: Signal<boolean> = this.joinService.joinable(this.upcomingRow, this.store.now);
   protected readonly joinUrl: Signal<string | null> = this.joinService.joinUrl(this.upcomingRow, this.joinable);
-  /** The organizer's host key while the date is joinable; null shows no Host key button. */
-  protected readonly hostKey: Signal<string | null> = this.joinService.hostKey(this.upcomingRow, this.joinable);
+  /** The organizer's host key while the date is joinable and not over; null shows no Host key button. */
+  protected readonly hostKey: Signal<string | null> = this.joinService.hostKey(this.upcomingRow, this.joinable, this.store.now);
   /** At 480px or less attendance shares the last line with Join, and Host key when shown, so it keeps clear of them. */
   protected readonly attendancePadding: Signal<string> = computed(() => {
     if (!this.joinable()) return '';

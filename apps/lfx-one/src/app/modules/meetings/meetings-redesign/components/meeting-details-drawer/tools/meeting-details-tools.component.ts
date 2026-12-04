@@ -4,7 +4,13 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MeetingHomeAttendance, MeetingReconcileDialogData, PastMeetingParticipant, PastMeetingSummary } from '@lfx-one/shared/interfaces';
-import { getPastMeetingAttendance, isHostKeyVisible, isMeetingInviteResponsesEnabled, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import {
+  getPastMeetingAttendance,
+  hasMeetingHomeRowEnded,
+  isHostKeyVisible,
+  isMeetingInviteResponsesEnabled,
+  isPastMeetingCalendarRow,
+} from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
@@ -64,11 +70,13 @@ export class MeetingDetailsToolsComponent {
   protected readonly showRsvp: Signal<boolean> = computed(
     () => !this.ended() && (this.context.organizer() || (this.context.canViewGuests() && isMeetingInviteResponsesEnabled(this.context.meeting())))
   );
-  /** Organizers only, while Join shows; the BFF sends the key only to its audience inside its own window. */
+  /** Organizers only, while Join shows and before the scheduled end; the BFF sends the key only to its audience inside its own window. */
   protected readonly hostKey: Signal<string | null> = computed(() => {
     const meeting = this.context.meeting();
     const joinable = this.context.state() === 'soon' || this.context.state() === 'live';
-    if (!joinable || !this.context.signedIn() || !this.context.organizer() || !isHostKeyVisible(meeting)) return null;
+    // Join stays open after the scheduled end; the host key does not.
+    const over = hasMeetingHomeRowEnded(this.context.shownRow(), this.context.now());
+    if (!joinable || over || !this.context.signedIn() || !this.context.organizer() || !isHostKeyVisible(meeting)) return null;
     return meeting.host_key ?? null;
   });
   /** The ended date's participants; undefined while loading, null before the end or without access. */

@@ -250,7 +250,7 @@
         [joinable]="store.nextRowJoinable()"
         [joinUrl]="store.nextRowJoinUrl()"
         [hostKey]="store.nextRowHostKey()"
-        [compact]="scope === 'folded'">
+        [folded]="scope === 'folded'">
         <!-- Keyed by row, so a new Next meeting gets a fresh menu and closes the old one's dialog. -->
         @for (nextRow of nextRows(); track nextRow.key) {
           <lfx-meeting-home-actions next-meeting-card-menu [row]="nextRow" view="upcoming" />

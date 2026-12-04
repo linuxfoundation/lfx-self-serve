@@ -706,6 +706,15 @@ describe('MeetingHomeRowComponent', () => {
         expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.view()).toBe('upcoming');
       });
 
+      it('shows no Host key to the organizer once the scheduled end has passed', async () => {
+        const row = buildRow(buildMeeting({ organizer: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-host-key')).toBeNull();
+        expect(getMeetingDetail).not.toHaveBeenCalled();
+      });
+
       it("shows the past row's Recording and AI Summary beside Join", async () => {
         const record = buildMeeting({
           meeting_and_occurrence_id: '123-1',

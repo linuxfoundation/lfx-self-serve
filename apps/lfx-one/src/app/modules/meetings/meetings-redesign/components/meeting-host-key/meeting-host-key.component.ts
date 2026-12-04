@@ -37,6 +37,8 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
     '(pointerleave)': 'tooltipDismissed.set(false)',
     '(focusout)': 'tooltipDismissed.set(false)',
     '(keydown.escape)': 'tooltipDismissed.set(true)',
+    // The tooltip can be hovered, so a click on it must not open the card or row behind.
+    '(click)': '$event.stopPropagation()',
   },
 })
 export class MeetingHostKeyComponent {

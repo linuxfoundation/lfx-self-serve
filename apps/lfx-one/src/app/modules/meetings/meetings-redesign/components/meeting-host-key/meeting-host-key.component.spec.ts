@@ -110,6 +110,19 @@ describe('MeetingHostKeyComponent', () => {
       expect(tooltip?.textContent).toContain('Copy host key');
     });
 
+    it('stays reachable by the pointer, and a click on it does not reach a clickable parent', () => {
+      const tooltip = find('meeting-host-key-tooltip') as HTMLElement;
+      const parentClick = vi.fn();
+      document.addEventListener('click', parentClick);
+
+      tooltip.click();
+
+      expect(tooltip.classList).not.toContain('pointer-events-none');
+      expect(Array.from(tooltip.classList)).toEqual(expect.arrayContaining(['before:top-full', 'before:h-[8px]', 'group-hover/hk:visible']));
+      expect(parentClick).not.toHaveBeenCalled();
+      document.removeEventListener('click', parentClick);
+    });
+
     it('copies the key on click without reaching a clickable parent', async () => {
       const bubbled = await click('meeting-host-key-compact');
 

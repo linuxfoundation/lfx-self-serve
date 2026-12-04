@@ -35,6 +35,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 
 import { MeetingsFiltersComponent } from './components/meetings-filters/meetings-filters.component';
+import { NextMeetingCardComponent } from './components/next-meeting-card/next-meeting-card.component';
 import { PendingRsvpsComponent } from './components/pending-rsvps/pending-rsvps.component';
 import { MeetingsRedesignComponent } from './meetings-redesign.component';
 
@@ -432,6 +433,11 @@ describe('MeetingsRedesignComponent', () => {
     expect(folded?.parentElement?.classList).toContain('@container');
     expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('hidden');
     expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('min-[1025px]:overflow-x-hidden');
+    // Only the folded copy may swap the host key section for a button, at the same breakpoint as its grid.
+    const nextCard = (testId: string): NextMeetingCardComponent =>
+      fixture.debugElement.query(By.css(`[data-testid="${testId}"] lfx-next-meeting-card`)).componentInstance;
+    expect(nextCard('meetings-redesign-folded-next-meeting').folded()).toBe(true);
+    expect(nextCard('meetings-redesign-rail-next-meeting').folded()).toBe(false);
     expect(query(fixture, 'meetings-redesign-description')?.className).toContain('hidden text-[13px] text-gray-500 min-[1025px]:block');
   });
 

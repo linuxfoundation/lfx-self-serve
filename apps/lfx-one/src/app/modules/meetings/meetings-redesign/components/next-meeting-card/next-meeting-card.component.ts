@@ -80,8 +80,8 @@ export class NextMeetingCardComponent {
   public readonly joinUrl = input<string | null>(null);
   /** The organizer's host key while the date is joinable; null shows no host key. */
   public readonly hostKey = input<string | null>(null);
-  /** Side-by-side layout: a Host key button beside Join in place of the full section. */
-  public readonly compact = input(false, { transform: booleanAttribute });
+  /** The copy folded into the centre: once its grid sits the cards side by side, a Host key button beside Join replaces the full section. */
+  public readonly folded = input(false, { transform: booleanAttribute });
 
   protected readonly link: Signal<MeetingHomeRowLink | null> = this.fromRow((row) => getMeetingHomeRowLink(row, 'upcoming'));
   // Public needs no badge on the tile, as on the list rows.
