@@ -245,6 +245,25 @@ export interface MeetingDeleteDialogData {
   origin?: MeetingDialogOrigin;
 }
 
+/** What a meetings home dialog exports. */
+export type MeetingExportKind = 'transcript' | 'summary';
+
+/** File formats a meeting transcript or summary can be downloaded as. */
+export type MeetingExportFormat = 'txt' | 'md' | 'docx' | 'pdf';
+
+/** One item of a meeting dialog's Download menu. */
+export interface MeetingExportFormatOption {
+  format: MeetingExportFormat;
+  /** Menu label, e.g. "Plain text". */
+  label: string;
+  /** Font Awesome classes of the item's icon. */
+  icon: string;
+  /** Colour class of the icon, in the format's colour. */
+  iconClass: string;
+  /** MIME type of the generated file. */
+  mimeType: string;
+}
+
 /** A past meeting artifact a meetings home row loads on click, named for its error copy. */
 export interface MeetingHomeArtifact {
   /** Lower-case name in messages, e.g. "summary". */
