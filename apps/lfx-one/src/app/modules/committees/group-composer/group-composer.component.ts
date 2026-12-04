@@ -6,8 +6,8 @@ import { Overlay } from '@angular/cdk/overlay';
 import { NgClass } from '@angular/common';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, type Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { AbstractControl, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
-import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, GROUP_WEBSITE_PATTERN, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
+import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
 import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
 import type {
   GroupComposerRailRow,
@@ -19,7 +19,8 @@ import type {
   ParentCommitteeOption,
   UiButtonSize,
 } from '@lfx-one/shared/interfaces';
-import { buildParentCommitteeOptions, canGroupGrantSocialListening, isValidUrl } from '@lfx-one/shared/utils';
+import { buildParentCommitteeOptions, canGroupGrantSocialListening } from '@lfx-one/shared/utils';
+import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
@@ -72,11 +73,11 @@ export class GroupComposerComponent {
     // Empty means top-level.
     parent_uid: new FormControl(''),
     description: new FormControl(''),
-    website: new FormControl('', (control: AbstractControl) => this.validateTrimmedUrl(control)),
+    website: new FormControl('', groupLinkUrl()),
     join_mode: new FormControl<JoinMode>('invite_only'),
     member_visibility: new FormControl<CommitteeMemberVisibility>(CommitteeMemberVisibility.HIDDEN),
-    chat_channel: new FormControl('', (control: AbstractControl) => this.validateTrimmedUrl(control)),
-    repository: new FormControl('', (control: AbstractControl) => this.validateTrimmedUrl(control)),
+    chat_channel: new FormControl('', groupLinkUrl()),
+    repository: new FormControl('', groupLinkUrl()),
     // Staged here; linked to the group once it is created.
     mailing_list_uid: new FormControl<string | null>(null),
     business_email_required: new FormControl(false),
@@ -317,12 +318,5 @@ export class GroupComposerComponent {
       const uid = this.form.controls.parent_uid.value;
       return (uid && this.parentOptions().find((option) => option.value === uid)?.label) || '';
     });
-  }
-
-  // Checked without surrounding spaces, which the steps trim on blur.
-  private validateTrimmedUrl(control: AbstractControl): ValidationErrors | null {
-    const value = ((control.value as string | null) ?? '').trim();
-    // The parse rejects what the pattern lets through, such as a malformed port or a non-http(s) scheme.
-    return !value || (GROUP_WEBSITE_PATTERN.test(value) && isValidUrl(value)) ? null : { pattern: true };
   }
 }
