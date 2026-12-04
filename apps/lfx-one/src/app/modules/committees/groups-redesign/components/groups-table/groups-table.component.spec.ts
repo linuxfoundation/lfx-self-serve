@@ -9,6 +9,7 @@ import { MemberImportAccessState, MemberImportRunSummary, MyCommittee } from '@l
 import { CommitteeService } from '@services/committee.service';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
+import { DialogService } from 'primeng/dynamicdialog';
 import { EMPTY } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -57,6 +58,7 @@ describe('GroupsTableComponent', () => {
     openRun = vi.fn();
     TestBed.configureTestingModule({
       providers: [
+        DialogService,
         provideRouter([]),
         { provide: CommitteeService, useValue: {} },
         { provide: GroupsHomeStore, useValue: {} },

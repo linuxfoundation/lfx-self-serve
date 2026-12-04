@@ -5,27 +5,36 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, TemplateRef, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
 import { environment } from '@environments/environment';
 import { BEHAVIORAL_CLASS_CONFIG } from '@lfx-one/shared/constants';
 import { GroupsPageGroup, MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
-import { getMeetingHomeRowProject } from '@lfx-one/shared/utils';
+import { committeeRequiresOrganization, getGroupCommands, getGroupEditLink, getMeetingHomeRowProject } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
 import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
 import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { committeeLeaveErrorMessage } from '@shared/utils/http-error.utils';
+import { committeeJoinErrorMessage, committeeLeaveErrorMessage } from '@shared/utils/http-error.utils';
+import { DialogService } from 'primeng/dynamicdialog';
+import { take } from 'rxjs';
+
+import { AddMemberDialogComponent } from '../../../components/add-member-dialog/add-member-dialog.component';
 
 import { MeetingProjectLogoComponent } from '../../../../meetings/meetings-redesign/components/meeting-project-logo/meeting-project-logo.component';
 import { GroupsHomeStore } from '../../services/groups-home.store';
 
-/** The "…" menu of a group on the Groups page: Copy group link for a public group, and Leave group behind a confirmation. */
+/**
+ * The "…" menu of a group on the Groups page: Copy group link for a public group, Join group for an open one, Edit group,
+ * Add member and Delete group for a manager, and Leave group for a member. Leave and Delete ask for confirmation first.
+ */
 @Component({
   selector: 'lfx-group-actions',
-  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiModalComponent, MeetingProjectLogoComponent],
+  imports: [UiButtonComponent, UiInputComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiModalComponent, MeetingProjectLogoComponent],
   templateUrl: './group-actions.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
@@ -36,7 +45,10 @@ export class GroupActionsComponent {
   private readonly modal = inject(UiModalService);
   private readonly toast = inject(UiToastService);
   private readonly clipboard = inject(Clipboard);
+  private readonly router = inject(Router);
+  private readonly dialogService = inject(DialogService);
   private readonly leaveDialog = viewChild.required<TemplateRef<unknown>>('leaveDialog');
+  private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>('deleteDialog');
   private dialogRef: DialogRef | null = null;
 
   public readonly group = input.required<GroupsPageGroup>();
@@ -44,6 +56,14 @@ export class GroupActionsComponent {
   public readonly size = input<'small' | 'default'>('default');
 
   protected readonly leaving = signal(false);
+  protected readonly joining = signal(false);
+  protected readonly deleting = signal(false);
+  /** The name typed in the delete confirmation. */
+  protected readonly deleteName = signal('');
+  /** Committee writers manage the group: Edit, Add member and Delete. */
+  protected readonly canManage: Signal<boolean> = computed(() => !!this.group().writer);
+  protected readonly canJoin: Signal<boolean> = computed(() => !this.group().my_role && this.group().join_mode === 'open');
+  protected readonly deleteMatches: Signal<boolean> = computed(() => this.deleteName().trim() === this.group().name);
   protected readonly project: Signal<MeetingHomeRowProject | null> = computed(() => getMeetingHomeRowProject(this.group()));
   /** Type, member count and visibility under the group's name in the dialog. */
   protected readonly meta: Signal<string> = this.initMeta();
@@ -51,6 +71,7 @@ export class GroupActionsComponent {
   public constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.leaving.set(false);
+      this.deleting.set(false);
       this.dialogRef?.close();
     });
   }
@@ -90,6 +111,75 @@ export class GroupActionsComponent {
       error: (error: HttpErrorResponse) => {
         this.leaving.set(false);
         this.toast.show({ variant: 'error', message: 'Unable to Leave', description: committeeLeaveErrorMessage(error, group.name) });
+      },
+    });
+  }
+
+  /** Joins an open group at once; one that asks for a company opens the group page, where its join flow asks for it. */
+  protected join(): void {
+    const group = this.group();
+    if (committeeRequiresOrganization(group)) {
+      void this.router.navigate(getGroupCommands(group) ?? ['/groups', group.uid], { queryParams: group.project_slug ? { project: group.project_slug } : {} });
+      return;
+    }
+    if (this.joining()) return;
+    this.joining.set(true);
+    this.committeeService.joinCommittee(group.uid).subscribe({
+      next: () => {
+        this.joining.set(false);
+        this.toast.show({ variant: 'dark', message: `You've joined ${group.name}` });
+        this.store.refreshAfterJoin(group.uid);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.joining.set(false);
+        this.toast.show({ variant: 'error', message: 'Unable to Join', description: committeeJoinErrorMessage(error, group.name) });
+      },
+    });
+  }
+
+  protected edit(): void {
+    const { commands, queryParams } = getGroupEditLink(this.group());
+    void this.router.navigate(commands, { queryParams });
+  }
+
+  protected addMember(): void {
+    const group = this.group();
+    const ref = this.dialogService.open(AddMemberDialogComponent, {
+      header: 'Add Member',
+      width: '540px',
+      modal: true,
+      closable: true,
+      data: { committee: group, mode: 'direct-add' },
+    });
+    ref?.onClose.pipe(take(1)).subscribe((added: number | undefined) => {
+      if (typeof added === 'number' && added > 0) this.store.refreshUntilTotal(group.uid, (group.total_members ?? 0) + added);
+    });
+  }
+
+  protected confirmDelete(): void {
+    this.deleteName.set('');
+    this.dialogRef = this.modal.open(
+      this.deleteDialog(),
+      { role: 'alertdialog', describedBy: true, autoFocus: '[data-autofocus] input' },
+      { closePredicate: () => !this.deleting() }
+    );
+  }
+
+  protected delete(): void {
+    if (this.deleting() || !this.deleteMatches()) return;
+    const group = this.group();
+    const ref = this.dialogRef;
+    this.deleting.set(true);
+    this.committeeService.deleteCommittee(group.uid).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        ref?.close();
+        this.store.deleteGroup(group.uid);
+        this.toast.show({ variant: 'dark', message: 'Group deleted', description: `"${group.name}" and its data were permanently deleted.` });
+      },
+      error: () => {
+        this.deleting.set(false);
+        this.toast.show({ variant: 'error', message: 'Unable to Delete', description: 'Failed to delete group. Please try again.' });
       },
     });
   }

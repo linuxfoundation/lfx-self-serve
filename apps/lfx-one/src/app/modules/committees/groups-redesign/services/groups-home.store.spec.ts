@@ -28,6 +28,7 @@ describe('GroupsHomeStore', () => {
   let isFoundation: ReturnType<typeof signal<boolean>>;
   let getProjectGroups: ReturnType<typeof vi.fn>;
   let getMine: ReturnType<typeof vi.fn>;
+  let getMineUids: ReturnType<typeof vi.fn>;
 
   const create = (lens?: 'project' | 'foundation'): GroupsHomeStore => {
     TestBed.configureTestingModule({
@@ -35,7 +36,12 @@ describe('GroupsHomeStore', () => {
         GroupsHomeStore,
         {
           provide: CommitteeService,
-          useValue: { getMyCommitteesOrError: getGroups, getCommitteesByProjectOrThrow: getProjectGroups, getMyCommittees: getMine },
+          useValue: {
+            getMyCommitteesOrError: getGroups,
+            getCommitteesByProjectOrThrow: getProjectGroups,
+            getMyCommittees: getMine,
+            getMyCommitteeUids: getMineUids,
+          },
         },
         { provide: ActivatedRoute, useValue: { snapshot: { pathFromRoot: [{ data: {} }, { data: lens ? { lens } : {} }] } } },
         {
@@ -67,6 +73,7 @@ describe('GroupsHomeStore', () => {
     isFoundation = signal(false);
     getProjectGroups = vi.fn(() => of([]));
     getMine = vi.fn(() => of([]));
+    getMineUids = vi.fn(() => of([]));
   });
 
   afterEach(() => {
@@ -357,6 +364,37 @@ describe('GroupsHomeStore', () => {
     expect(store.filteredGroups().map((g) => g.uid)).toEqual(['b']);
   });
 
+  it('drops a deleted group from the list and tabs, and falls back when it empties the tab', () => {
+    groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
+    const store = create();
+    store.setTab('governing-board');
+
+    store.deleteGroup('a');
+    store.refresh();
+    TestBed.tick();
+    expect(store.groups().map((g) => g.uid)).toEqual(['b']);
+    expect(store.tab()).toBe('all');
+  });
+
+  it('refreshes after a join once the membership index lists the group', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    groups$ = of([group('a', 'Board')]);
+    const store = create();
+    store.removeGroup('a');
+    getMineUids.mockReturnValueOnce(of([])).mockReturnValue(of(['a']));
+
+    store.refreshAfterJoin('a');
+    expect(store.groups().map((g) => g.uid)).toEqual(['a']);
+    vi.advanceTimersByTime(400);
+    TestBed.tick();
+    expect(getGroups).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(400);
+    TestBed.tick();
+    expect(getGroups).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(4000);
+    expect(getMineUids).toHaveBeenCalledTimes(2);
+  });
+
   describe('search and filters', () => {
     const scoped = (): MyCommittee[] => [
       group('f', 'Board', { name: 'Foundation Board', project_uid: 'fdn', project_name: 'Synthetic Foundation', is_foundation: true, enable_voting: true }),
@@ -542,6 +580,22 @@ describe('GroupsHomeStore', () => {
       store.refresh();
       TestBed.tick();
       expect(store.groups()[0].total_members).toBe(2);
+    });
+
+    it('drops the saved count once a fetch changes it, so a later rejoin by someone else shows', () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 })]));
+      const store = create('project');
+      store.removeGroup('a');
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 2 })]));
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups()[0].total_members).toBe(2);
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 })]));
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups().map((g) => [g.total_members, g.my_role])).toEqual([[3, undefined]]);
     });
 
     it('loads again and starts over when the active context changes', () => {

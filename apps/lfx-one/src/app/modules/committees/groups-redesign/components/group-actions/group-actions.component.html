@@ -1,8 +1,8 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- On a project page a private group the viewer is not a member of has no actions. -->
-@if (group().public || group().my_role) {
+<!-- On a project page a private group the viewer neither belongs to nor manages has no actions. -->
+@if (group().public || group().my_role || canJoin() || canManage()) {
   <lfx-ui-button
     variant="tertiary"
     icon="fa-light fa-ellipsis"
@@ -11,7 +11,7 @@
     [ariaLabel]="'More actions for ' + group().name"
     [menu]="actionsMenu"
     menuAlign="end"
-    [loading]="leaving()"
+    [loading]="leaving() || joining()"
     data-testid="group-actions-trigger" />
 }
 
@@ -20,12 +20,27 @@
     @if (group().public) {
       <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyLink()" data-testid="group-actions-copy-link">Copy group link</lfx-ui-menu-item>
     }
+    @if (canJoin()) {
+      <lfx-ui-menu-item icon="fa-light fa-user-plus" (triggered)="join()" data-testid="group-actions-join">Join group</lfx-ui-menu-item>
+    }
+    @if (canManage()) {
+      <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="edit()" data-testid="group-actions-edit">Edit group</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-user-plus" (triggered)="addMember()" data-testid="group-actions-add-member">Add member</lfx-ui-menu-item>
+    }
     @if (group().my_role) {
-      @if (group().public) {
+      @if (group().public || canManage()) {
         <lfx-ui-menu-separator />
       }
       <lfx-ui-menu-item icon="fa-light fa-arrow-right-from-bracket" (triggered)="confirmLeave()" data-testid="group-actions-leave"
         >Leave group</lfx-ui-menu-item
+      >
+    }
+    @if (canManage()) {
+      @if (!group().my_role) {
+        <lfx-ui-menu-separator />
+      }
+      <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="confirmDelete()" data-testid="group-actions-delete"
+        >Delete group</lfx-ui-menu-item
       >
     }
   </lfx-ui-menu>
@@ -53,6 +68,35 @@
       <lfx-ui-button data-autofocus variant="secondary" [disabled]="leaving()" (click)="ref.close()" data-testid="group-leave-cancel">Cancel</lfx-ui-button>
       <lfx-ui-button variant="danger" icon="fa-light fa-arrow-right-from-bracket" [loading]="leaving()" (click)="leave()" data-testid="group-leave-confirm"
         >Leave Group</lfx-ui-button
+      >
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>
+
+<ng-template #deleteDialog let-ref="dialogRef">
+  <lfx-ui-modal heading="Delete Group" closable data-testid="group-delete-dialog">
+    <p [id]="ref.id + '-subtitle'" class="text-[14px] leading-[1.6] text-gray-700" data-testid="group-delete-message">
+      Are you sure you want to permanently delete <strong class="font-semibold text-gray-900">{{ group().name }}</strong
+      >? This will remove all associated meetings, votes, surveys, and member records. This action cannot be undone.
+    </p>
+    <lfx-ui-input
+      data-autofocus
+      [label]="'Type ' + group().name + ' to confirm'"
+      autocomplete="off"
+      [disabled]="deleting()"
+      [value]="deleteName()"
+      (valueChange)="deleteName.set($event)"
+      data-testid="group-delete-name" />
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" [disabled]="deleting()" (click)="ref.close()" data-testid="group-delete-cancel">Cancel</lfx-ui-button>
+      <lfx-ui-button
+        variant="danger"
+        icon="fa-light fa-trash"
+        [disabled]="!deleteMatches()"
+        [loading]="deleting()"
+        (click)="delete()"
+        data-testid="group-delete-confirm"
+        >Delete Group</lfx-ui-button
       >
     </ng-container>
   </lfx-ui-modal>
