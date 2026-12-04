@@ -218,9 +218,8 @@ export class SidebarNavService {
     if (this.menuRetryPending()) return true;
     // A scoped marketing grant can be the only thing that fills the menu; wait for its probe too.
     if (this.marketingPersonaSlug() !== this.marketingScopeSlug()) return true;
-    // A foundation writer grant can be what unlocks the foundation menu: wait for the fast path only.
-    // The idle-deferred sweep (inherited access) is too slow to hold the menu for; if it widens later,
-    // the menu simply fills in.
+    // A foundation writer grant can be what unlocks the foundation menu: wait for the writer-summary
+    // lookup, which already includes inherited and global-team grants (#6419).
     if (this.menuLens() === 'foundation' && !this.writerGrantsService.summaryResolved()) return true;
     // The auditor / root-writer probe can surface the Formations item on its own.
     if (this.menuLens() === 'foundation' && this.foundationAuditorProbePending()) return true;
