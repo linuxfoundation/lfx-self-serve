@@ -12,7 +12,7 @@ import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
-import { SEED_KEYWORD, stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
+import { SEED_KEYWORD, seedChannel, stubCreativeLibraryUpload, STATE_ONLY, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
 
 stubCreativeLibraryUpload();
 trackStateOnlyTests();
@@ -845,5 +845,69 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(c['createAnotherBlock']()).toBeNull();
       expect(c['withGoogleChannel']('display', () => c['createAnotherBlock']())).toBeNull();
     });
+  });
+});
+
+describe('ImplementationTabComponent Google create capability gate (#6655)', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [ImplementationTabComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        ProjectContextService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  // The rule itself is `googleCreateCapabilityBlock`'s; this checks that its answer reaches the
+  // notice, the Retry and Create.
+  it('holds Google Create with a Retry until the create capability answers', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(c['createBlockedReason']()).toBeNull();
+    fixture.componentRef.setInput('googleCreativeEnabled', null);
+    fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+    fixture.componentRef.setInput('createCapabilityRead', 'failed');
+    fixture.detectChanges();
+    const retried = vi.fn();
+    c['retryCreateCapabilities'].subscribe(retried);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-google-create-capability-failed"]')).not.toBeNull();
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the campaign type notice.');
+    (fixture.nativeElement.querySelector('[data-testid="implementation-google-create-capability-retry"] button') as HTMLButtonElement).click();
+    expect(retried).toHaveBeenCalledTimes(1);
+
+    fixture.componentRef.setInput('googleCreativeEnabled', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-google-create-capability-failed"]')).toBeNull();
+    expect(c['createBlockedReason']()).toBeNull();
+  });
+
+  it('opens with the Google channels the brief planned', STATE_ONLY, () => {
+    fixture.componentRef.setInput('briefData', {
+      eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', registrationUrl: 'https://example.com', countryCode: 'US' },
+      selectedPlatforms: ['google-ads'],
+      keywords: [SEED_KEYWORD],
+      structuredCopy: { google_search: { headlines: ['a'] }, google_display: { headlines: ['b'] } },
+    } as unknown as CampaignBriefOutput);
+    fixture.detectChanges();
+
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    const form = c['campaignForm'].getRawValue();
+    expect([form.includeSearch, form.includeDemandGen]).toEqual([true, true]);
+    // A Demand Gen box hidden until the read answers is not reported as "choose a campaign type".
+    c['campaignForm'].patchValue({ includeSearch: false });
+    fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'brief-1', message: null, approved: true });
+    fixture.componentRef.setInput('createCapabilityRead', 'pending');
+    fixture.detectChanges();
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the campaign type notice.');
   });
 });

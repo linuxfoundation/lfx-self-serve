@@ -206,6 +206,7 @@ export * from './campaign-linkedin-draft.utils';
 export * from './campaign-google-assets.utils';
 export * from './campaign-google-conversion-actions.utils';
 export * from './campaign-google-user-lists.utils';
+export * from './campaign-google-create-gate.utils';
 export * from './campaign-meta-audience-targeting.utils';
 export * from './campaign-meta-detailed-targeting.utils';
 export * from './campaign-meta-delivery.utils';

@@ -713,7 +713,9 @@ import {
   metaBasicsRefusal,
   metaBriefSeed,
   googleBriefBiddingSeed,
+  googleBriefChannelSeed,
   googleBriefGeoSeed,
+  googleCreateCapabilityBlock,
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
@@ -2017,7 +2019,8 @@ export class ImplementationTabComponent implements OnInit {
     startDate: ['', [Validators.required]],
     endDate: ['', [Validators.required]],
     includeSearch: [true],
-    // Search only by default, so the untouched form creates one campaign. On the campaign-service
+    // Search only by default; a brief's planned channels are ticked when it is loaded
+    // (`googleBriefChannelSeed`, #6655). On the campaign-service
     // road any other ticked type is created as its own campaign (`dispatchMultiChannelCreate`),
     // because the BFF emits ONE `googleAdsConfig` with ONE `channel` per create.
     includeDemandGen: [false],
@@ -4576,6 +4579,19 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly biddingCapabilityBlock: Signal<CampaignBiddingCapabilityBlock | null> = this.initBiddingCapabilityBlock();
   /** The always-mounted live region's text for `biddingCapabilityBlock`; `''` when nothing blocks. */
   protected readonly biddingCapabilityMessage = computed(() => this.biddingCapabilityBlock()?.message ?? '');
+  /** Why a Google create waits for the create-capability read (#6655), or `null`; rule in `googleCreateCapabilityBlock`. */
+  protected readonly googleCreateCapabilityBlock = computed<CampaignBiddingCapabilityBlock | null>(() => {
+    const persistence = this.briefPersistence();
+    return googleCreateCapabilityBlock({
+      googleSelected: this.showGoogleSection(),
+      googleCreativeEnabled: this.googleCreativeEnabled(),
+      read: this.createCapabilityRead(),
+      briefSaved: !!persistence.briefId,
+      persistenceOff: persistence.status === 'off' && persistence.briefId === null,
+    });
+  });
+  /** The always-mounted live region's text for `googleCreateCapabilityBlock`; `''` when nothing blocks. */
+  protected readonly googleCreateCapabilityMessage = computed(() => this.googleCreateCapabilityBlock()?.message ?? '');
 
   /**
    * Why Create is blocked for an uploaded Reddit image this tab still holds but cannot send, or
@@ -4886,6 +4902,9 @@ export class ImplementationTabComponent implements OnInit {
     if (!form.endDate.value) return 'Choose an End Date.';
 
     if (googleSelected) {
+      // The capability notice first (#6655): until it answers, the Demand Gen box a brief seeded is
+      // hidden, so "choose a campaign type" would send the operator to tick Search instead.
+      if (this.googleCreateCapabilityBlock() !== null) return 'Google Ads: resolve the campaign type notice.';
       const channels = this.selectedGoogleChannels();
       if (channels.length === 0) return 'Google Ads: choose a campaign type.';
       // Which combinations of Google channels may be submitted depends on WHICH CREATOR runs.
@@ -5116,13 +5135,11 @@ export class ImplementationTabComponent implements OnInit {
       return 'Fix the bidding choice of a selected platform.';
     // A retained Manual choice the deployment has not (yet) confirmed it can send: never dropped.
     if (this.biddingCapabilityBlock() !== null) return "Resolve the bidding notice: the Manual bidding choice can't be confirmed yet.";
-    // `googleExtensionsCapabilityBlock` is its sibling on the SAME capability read and is
-    // deliberately NOT a gate here. The difference is what the withholding costs. A withheld Manual
-    // bid changes what the campaign does — it would be created automatic and spend differently from
-    // the choice on screen — so that create waits for the answer. Withheld extensions and search
-    // themes cost only themselves: the campaign created is still the one that was asked for, and the
-    // lists stay in the brief for a later edit. Blocking a create on a stalled capability read for
-    // that is the worse failure, so the create goes ahead and the block says what was left out.
+    // `googleExtensionsCapabilityBlock` is its sibling on the SAME capability read and is not a gate
+    // of its own. While the read has not answered, the Google create gate above already holds every
+    // Google create (#6655). Once it answers `false`, withheld extensions and search themes cost only
+    // themselves: the campaign created is still the one asked for, and the lists stay in the brief,
+    // so the create goes ahead and the block says what was left out.
     // Likewise a retained Reddit image upload: never silently left out of the request.
     if (this.redditImageAssetBlock() !== null) return 'Reddit Ads: resolve the image notice.';
     if (this.metaImageAssetBlock() !== null) return 'Meta Ads: resolve the image notice.';
@@ -11820,6 +11837,9 @@ export class ImplementationTabComponent implements OnInit {
     // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
     // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.
     this.campaignForm.patchValue({ googleBiddingStrategy: googleBriefBiddingSeed(brief.programType) });
+    // The Google channels the brief planned (#6655), so a Search + Demand Gen plan does not open as
+    // Search only. `applyDraft` runs after this, so a saved draft's own boxes still win.
+    this.campaignForm.patchValue(googleBriefChannelSeed(brief.structuredCopy));
     this.googleEventConversionSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
@@ -13303,7 +13323,9 @@ export class ImplementationTabComponent implements OnInit {
    * capability gate is the thing being reported on — with ONE difference: this block gates Create.
    * A withheld extension list ships a campaign without extensions; a withheld location list ships a
    * campaign that falls back to the event country, so a radius around the venue would become the
-   * whole country. Retry the check, or remove the targets explicitly.
+   * whole country. Retry the check, or remove the targets explicitly. Removing them unblocks Create
+   * only where {@link googleCreateCapabilityBlock} does not hold it as well (#6655), so the way out
+   * is offered only there.
    *
    * Radius targets on a channel that refuses them (Demand Gen) are NOT counted: they are withheld
    * whatever the capability answers, and {@link googleProximityWithheldOn} already says so.
@@ -13335,15 +13357,16 @@ export class ImplementationTabComponent implements OnInit {
           message: `Checking whether the ${held} on this brief can be sent. Create waits for the check, because without them this campaign would target the whole event country.`,
         };
       }
+      const removable = this.googleCreateCapabilityBlock() === null;
       if (!this.briefPersistence().briefId) {
         return {
           kind: 'unsaved',
-          message: `Postal-code and radius support can't be checked until this brief is saved, so the ${held} on it cannot be sent yet. Save the brief, or remove them to create with country targeting.`,
+          message: `Postal-code and radius support can't be checked until this brief is saved, so the ${held} on it cannot be sent yet. ${removable ? 'Save the brief, or remove them to create with country targeting.' : 'Save the brief to send them.'}`,
         };
       }
       return {
         kind: 'failed',
-        message: `Could not confirm that the ${held} on this brief can be sent. Retry the check, or remove them to create with country targeting.`,
+        message: `Could not confirm that the ${held} on this brief can be sent. ${removable ? 'Retry the check, or remove them to create with country targeting.' : 'Retry the check.'}`,
       };
     });
   }
@@ -13589,10 +13612,9 @@ export class ImplementationTabComponent implements OnInit {
    * sets `googleCreativeEnabled` and `biddingEnabled` from one response, so `createCapabilityRead`
    * is that whole read's state and either block may report on it.
    *
-   * It differs from that sibling in one way on purpose: it does not block Create. A withheld manual
-   * bid would create the campaign automatic, spending differently from the choice on screen, so
-   * that one waits. Withheld extensions and search themes cost only themselves, and holding a demo's create
-   * hostage to a stalled capability read is worse than creating and saying what was left out.
+   * It does not block Create itself: while the read has not answered, {@link googleCreateCapabilityBlock}
+   * already holds every Google create (#6655), and once it answers `false` the extensions cost only
+   * themselves, so the campaign is created and this block says what was left out.
    *
    * Says nothing about the CHANNEL reason — {@link initGoogleCalloutsWithheldWarning} and its
    * twins own that, for each kind on every channel that does not take it, whatever the capability
@@ -13660,15 +13682,12 @@ export class ImplementationTabComponent implements OnInit {
       // foundation switch — is treated like a failure, for the reason the bidding block records:
       // nothing else will start the read.
       //
-      // This one names the counts too, for a reason specific to it: unlike the bidding block, this
-      // one does not gate Create. A create started while the check is in flight is allowed, and it
-      // ships no extensions — so "checking…" on its own would be the only message in this set that
-      // lets the operator lose the lists without having been told. Waiting costs nothing; creating
-      // now costs the lists, and the sentence has to say which.
+      // This one names the counts too, so the operator sees which lists the check decides. Create
+      // waits for it ({@link googleCreateCapabilityBlock}, #6655), so nothing is lost by waiting.
       if (this.createCapabilityRead() === 'pending') {
         return {
           kind: 'pending',
-          message: `Checking whether ${subject} can be sent. Creating the campaign before the check finishes sends it without the ${lost} on this brief.`,
+          message: `Checking whether ${subject} can be sent. Create waits for the check, which decides whether the ${lost} on this brief go out.`,
         };
       }
       if (!this.briefPersistence().briefId) {

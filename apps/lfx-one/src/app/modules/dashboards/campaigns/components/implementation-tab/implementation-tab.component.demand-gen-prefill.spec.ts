@@ -228,7 +228,8 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     fixture.componentRef.setInput('demandGenEnabled', true);
     fixture.componentRef.setInput('googleChannelsEnabled', true);
     fixture.componentRef.setInput('googleCreativeEnabled', true);
-    component()['campaignForm'].patchValue({ includeSearch: true });
+    // The brief plans Demand Gen too, so it opens with both channels (#6655); this test is about Search alone.
+    component()['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: false });
     fixture.detectChanges();
     const sections: { channel: string }[] = component()['googleCreativeSections']();
     expect(sections.map((section) => section.channel)).toEqual(['search']);

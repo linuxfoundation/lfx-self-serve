@@ -856,6 +856,8 @@ describe('ImplementationTabComponent create another campaign', () => {
     createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(NEVER);
     fixture = TestBed.createComponent(tabComponentUnderTest());
     fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true } as CampaignBriefPersistenceState);
+    // The create-capability read has answered (#6655); these tests are about the repeat create.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
     fixture.detectChanges();
     await fixture.whenStable();
     makeGoogleSearchValid();

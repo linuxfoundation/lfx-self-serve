@@ -581,6 +581,38 @@
             </div>
           }
 
+          <!-- Create waits for the Google create-capability read (#6655): without its answer the types
+               below hide Demand Gen and Performance Max, and the bidding, languages and negatives are left
+               out of the request, so a create would be a Search-only campaign unlike the plan. -->
+          <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-create-capability-live">
+            {{ googleCreateCapabilityMessage() }}
+          </div>
+          @if (googleCreateCapabilityBlock(); as block) {
+            <div
+              class="mt-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
+              [class.bg-gray-50]="block.kind === 'pending'"
+              [class.text-gray-700]="block.kind === 'pending'"
+              [class.bg-amber-50]="block.kind !== 'pending'"
+              [class.text-amber-800]="block.kind !== 'pending'"
+              [attr.data-testid]="'implementation-google-create-capability-' + block.kind">
+              <p class="flex items-center gap-2">
+                @if (block.kind === 'pending') {
+                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                }
+                {{ block.message }}
+              </p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-google-create-capability-retry" />
+              }
+            </div>
+          }
+
           <!-- Campaign Types -->
           <!-- `flex-wrap`: the row can now hold five channel checkboxes, which do not fit on one
                line at tablet width and below. -->
@@ -1133,13 +1165,16 @@
                   (onClick)="retryCreateCapabilities.emit()"
                   data-testid="implementation-google-locations-capability-retry" />
               }
-              <lfx-button
-                label="Remove them"
-                size="small"
-                severity="secondary"
-                [outlined]="true"
-                (onClick)="removeHeldGoogleLocationTargets()"
-                data-testid="implementation-google-locations-capability-remove" />
+              <!-- Only where removing them unblocks Create: the Google create gate (#6655) may hold it too. -->
+              @if (block.kind === 'unsupported' || googleCreateCapabilityBlock() === null) {
+                <lfx-button
+                  label="Remove them"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="removeHeldGoogleLocationTargets()"
+                  data-testid="implementation-google-locations-capability-remove" />
+              }
             </div>
           }
         </div>
