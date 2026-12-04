@@ -1,0 +1,53 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+/** An Accepted event registration, as the pass needs it. The confirmation number is the QR payload and nothing else goes in the QR. */
+export interface WalletPassRegistration {
+  confirmationNumber: string;
+  attendeeName: string;
+  ticketName: string;
+  status: 'Accepted';
+  eventName: string;
+  /** ISO 8601 */
+  startDate: string;
+  /** ISO 8601 */
+  endDate: string;
+  venue: string;
+}
+
+/**
+ * Proposed contract for the real registration lookup (lfx-v2-event-service endpoint or the platform Postgres; never the warehouse).
+ * `email` is the verified LFID email from the session, never a client value. Resolves `null` when the person has no Accepted
+ * registration for the event, and rejects when the source is unavailable.
+ */
+export interface RegistrationLookup {
+  findAcceptedRegistration(slug: string, verifiedEmail: string): Promise<WalletPassRegistration | null>;
+}
+
+/** `GET /api/events/:slug/my-pass` response. */
+export interface MyPassResponse {
+  status: 'Accepted';
+  confirmationNumber: string;
+  eventName: string;
+  startDate: string;
+  endDate: string;
+  venue: string;
+  ticketName: string;
+  /** A platform is null when its signing config is absent; the in-app QR is the fallback. */
+  passUrls: { apple: string | null; google: string | null };
+}
+
+/** The signed claims behind a short-lived Apple pass download URL. */
+export interface WalletPassTokenPayload {
+  /** Verified lowercase email the token was issued to. */
+  sub: string;
+  slug: string;
+  /** Epoch ms */
+  exp: number;
+}
+
+/** Signing material, read from config by name. Apple certificates are PEM text; the Google key is the service-account PEM. */
+export interface WalletPassSigningConfig {
+  apple: { passTypeIdentifier: string; teamIdentifier: string; wwdr: string; signerCert: string; signerKey: string; signerKeyPassphrase?: string } | null;
+  google: { issuerId: string; serviceAccountEmail: string; privateKey: string } | null;
+}

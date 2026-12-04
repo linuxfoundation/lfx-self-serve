@@ -1,0 +1,172 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import type { NextFunction, Request, Response } from 'express';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AuthenticationError, ResourceNotFoundError } from '../errors';
+import { WalletPassService } from '../services/wallet-pass.service';
+import { signWalletPassToken } from '../utils/wallet-pass-token.util';
+
+const { getEffectiveEmail, logger } = vi.hoisted(() => ({
+  getEffectiveEmail: vi.fn<(req: unknown) => string | null>(),
+  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}));
+
+vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail }));
+vi.mock('../services/logger.service', () => ({ logger }));
+vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
+
+import { WalletPassController } from './wallet-pass.controller';
+
+const JANE = 'jane@acme.example';
+const BOB = 'bob@acme.example';
+const SLUG = 'test-summit';
+
+const registration: WalletPassRegistration = {
+  confirmationNumber: 'CONF-12345',
+  attendeeName: 'Jane Doe',
+  ticketName: 'General Admission',
+  status: 'Accepted',
+  eventName: 'Test Summit 2027',
+  startDate: '2027-03-01T09:00:00.000Z',
+  endDate: '2027-03-03T17:00:00.000Z',
+  venue: 'Test Hall, Test City',
+};
+
+function build(options: { enabled?: boolean; slugs?: unknown; registrations?: Record<string, WalletPassRegistration | null> } = {}) {
+  const { enabled = true, slugs = [SLUG], registrations = { [JANE]: registration } } = options;
+  const lookup = { findAcceptedRegistration: vi.fn(async (_slug: string, email: string) => registrations[email] ?? null) };
+  const passes = {
+    isAppleConfigured: vi.fn(() => true),
+    buildGoogleSaveUrl: vi.fn(() => 'https://pay.google.com/gp/v/save/jwt'),
+    buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
+  } as unknown as WalletPassService;
+  const flags = { isFlagEnabled: vi.fn(async () => enabled), getJsonFlag: vi.fn(async () => slugs) } as never;
+  return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
+}
+
+function run(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>, params: { slug?: string; token?: unknown }) {
+  const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn() } as unknown as Response;
+  const next = vi.fn();
+  const req = { params: { slug: params.slug ?? SLUG }, query: params.token === undefined ? {} : { token: params.token }, path: '/x' } as unknown as Request;
+  return handler(req, res, next).then(() => ({ res, next: next as ReturnType<typeof vi.fn> }));
+}
+
+describe('WalletPassController', () => {
+  beforeEach(() => {
+    process.env['PCC_AUTH0_SECRET'] = 'test-session-secret';
+    getEffectiveEmail.mockReset();
+    getEffectiveEmail.mockReturnValue(JANE);
+    vi.clearAllMocks();
+  });
+
+  describe('GET my-pass', () => {
+    it('returns the pass for the signed-in registrant, with an Apple URL bound to them and a Google link', async () => {
+      const { controller } = build();
+      const { res, next } = await run(controller.getMyPass.bind(controller), {});
+
+      expect(next).not.toHaveBeenCalled();
+      const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(body).toMatchObject({ status: 'Accepted', confirmationNumber: 'CONF-12345', eventName: 'Test Summit 2027', ticketName: 'General Admission' });
+      expect(body.passUrls.apple).toMatch(new RegExp(`^/api/events/${SLUG}/my-pass/apple\\?token=`));
+      expect(body.passUrls.google).toBe('https://pay.google.com/gp/v/save/jwt');
+      expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    });
+
+    it('looks up by the verified session email only', async () => {
+      const { controller, lookup } = build();
+      await run(controller.getMyPass.bind(controller), {});
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE);
+    });
+
+    it('requires authentication', async () => {
+      getEffectiveEmail.mockReturnValue(null);
+      const { controller } = build();
+      const { next } = await run(controller.getMyPass.bind(controller), {});
+      expect(next.mock.calls[0][0]).toBeInstanceOf(AuthenticationError);
+    });
+
+    it("404s when the person is not registered (user B cannot see user A's pass)", async () => {
+      getEffectiveEmail.mockReturnValue(BOB);
+      const { controller } = build();
+      const { next, res } = await run(controller.getMyPass.bind(controller), {});
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(res.json).not.toHaveBeenCalled();
+    });
+
+    it('404s when the flag is off, and never reaches the lookup', async () => {
+      const { controller, lookup } = build({ enabled: false });
+      const { next } = await run(controller.getMyPass.bind(controller), {});
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
+    });
+
+    it.each([[[]], [['other-event']], ['not-an-array'], [null]])('404s when the event is not in the enabled list (%j)', async (slugs) => {
+      const { controller, lookup } = build({ slugs });
+      const { next } = await run(controller.getMyPass.bind(controller), {});
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
+    });
+
+    it('404s on a malformed slug', async () => {
+      const { controller, lookup } = build();
+      const { next } = await run(controller.getMyPass.bind(controller), { slug: '../etc/passwd' });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
+    });
+
+    it('omits a platform whose signing is not configured', async () => {
+      const { controller, passes } = build();
+      (passes.isAppleConfigured as ReturnType<typeof vi.fn>).mockReturnValue(false);
+      (passes.buildGoogleSaveUrl as ReturnType<typeof vi.fn>).mockReturnValue(null);
+      const { res } = await run(controller.getMyPass.bind(controller), {});
+      expect((res.json as ReturnType<typeof vi.fn>).mock.calls[0][0].passUrls).toEqual({ apple: null, google: null });
+    });
+
+    it('never logs the confirmation number or pass contents', async () => {
+      const { controller } = build();
+      await run(controller.getMyPass.bind(controller), {});
+      const logged = JSON.stringify([...logger.startOperation.mock.calls, ...logger.success.mock.calls, ...logger.error.mock.calls]);
+      expect(logged).not.toContain('CONF-12345');
+      expect(logged).not.toContain('Jane Doe');
+    });
+  });
+
+  describe('GET my-pass/apple', () => {
+    it('serves the .pkpass for a token issued to this user and event', async () => {
+      const { controller } = build();
+      const { res, next } = await run(controller.getApplePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next).not.toHaveBeenCalled();
+      expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/vnd.apple.pkpass');
+      expect(res.send).toHaveBeenCalledWith(Buffer.from('PKPASS'));
+    });
+
+    it('404s with no token, a forged token, an expired token, or a token issued for another event', async () => {
+      const { controller } = build();
+      const now = Date.now();
+      const cases: unknown[] = [undefined, 'garbage', signWalletPassToken(JANE, SLUG, now - 60 * 60 * 1000), signWalletPassToken(JANE, 'other-event')];
+      for (const token of cases) {
+        const { next, res } = await run(controller.getApplePass.bind(controller), { token });
+        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+        expect(res.send).not.toHaveBeenCalled();
+      }
+    });
+
+    it("404s when user B presents user A's token (URL tampering)", async () => {
+      getEffectiveEmail.mockReturnValue(BOB);
+      const { controller, passes } = build({ registrations: { [JANE]: registration, [BOB]: { ...registration, confirmationNumber: 'BOB-1' } } });
+      const { next, res } = await run(controller.getApplePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(res.send).not.toHaveBeenCalled();
+      expect(passes.buildApplePass).not.toHaveBeenCalled();
+    });
+
+    it('404s when the flag is turned off after the URL was issued', async () => {
+      const { controller } = build({ enabled: false });
+      const { next } = await run(controller.getApplePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+  });
+});
