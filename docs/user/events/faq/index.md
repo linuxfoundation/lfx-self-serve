@@ -59,7 +59,7 @@ Contact the event team using the contact information on the event's website. For
 
 ## Can I see my foundation's events?
 
-Yes, if you have access to a foundation in the Foundation lens. Select **Events** in the Foundation lens sidebar to see the foundation's upcoming, open-for-registration, and past events. See [Foundation Events](../foundation-events/).
+Yes, if you are a board member, LF staff, or have write access to the foundation. Select **Events** in the Foundation lens sidebar to see the foundation's upcoming, open-for-registration, and past events. People who reach the Foundation lens only through a marketing role see the marketing pages instead and don't have an **Events** item. See [Who can see it](../foundation-events/#who-can-see-it).
 
 ## Can I see my company's events?
 
