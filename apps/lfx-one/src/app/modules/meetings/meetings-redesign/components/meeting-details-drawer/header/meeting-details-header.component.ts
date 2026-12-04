@@ -62,15 +62,12 @@ export class MeetingDetailsHeaderComponent {
       !!this.context.meeting().project_slug &&
       !isPastMeetingCalendarRow(this.context.row().meeting)
   );
-  /** Organizer on an upcoming date of a series (the meeting page's rule); never a past row, as Edit. */
-  protected readonly canCancel: Signal<boolean> = computed(
-    () =>
-      this.context.organizer() &&
-      !!this.context.meeting().recurrence &&
-      this.context.state() !== 'ended' &&
-      !!this.context.occurrence() &&
-      !isPastMeetingCalendarRow(this.context.row().meeting)
+  /** Organizer on an upcoming date; never a past row, as Edit. */
+  protected readonly canDelete: Signal<boolean> = computed(
+    () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
   );
+  /** Delete's rule on a date of a series (the meeting page's rule). */
+  protected readonly canCancel: Signal<boolean> = computed(() => this.canDelete() && !!this.context.meeting().recurrence && !!this.context.occurrence());
 
   /** The page's project calendar feed, which lists public meetings only (the legacy page's rule). */
   protected readonly canSubscribe: Signal<boolean> = computed(
@@ -126,6 +123,17 @@ export class MeetingDetailsHeaderComponent {
         if (!cancelled) return;
         this.drawer?.requestClose();
         this.source.occurrenceCancelled?.(this.context.meeting(), occurrence);
+      });
+  }
+
+  protected deleteMeeting(): void {
+    this.deleteService
+      .delete(this.context.shownRow(), 'drawer')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((deleted) => {
+        if (!deleted) return;
+        this.drawer?.requestClose();
+        this.source.meetingDeleted?.();
       });
   }
 

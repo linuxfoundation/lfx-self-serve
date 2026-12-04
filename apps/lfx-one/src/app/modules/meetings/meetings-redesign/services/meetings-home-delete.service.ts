@@ -32,8 +32,9 @@ export class MeetingsHomeDeleteService {
     this.destroyRef.onDestroy(() => this.openDialogs.forEach((close) => close()));
   }
 
-  public delete(row: MeetingHomeRow): void {
-    this.confirm(row, null);
+  /** Asks to delete the whole meeting; emits once whether it was deleted. */
+  public delete(row: MeetingHomeRow, origin?: MeetingDialogOrigin): Observable<boolean> {
+    return this.confirm(row, null, origin);
   }
 
   /** Asks to cancel one date of a series; emits once whether it was cancelled. */
@@ -54,7 +55,8 @@ export class MeetingsHomeDeleteService {
       if (!done) return;
       if (occurrence) {
         this.store?.removeOccurrence(row.meeting.id, occurrence.occurrence_id);
-        this.toast.show({ variant: 'dark', message: 'Meeting occurrence cancelled' });
+        // The meeting page has no list, and says it in its own shorter words.
+        this.toast.show({ variant: 'dark', message: this.store ? 'Meeting occurrence cancelled' : 'Occurrence cancelled' });
       } else {
         this.store?.removeMeeting(row.meeting.id);
         const description = done.withReason ? 'Your reason was included in the cancellation email to guests.' : undefined;

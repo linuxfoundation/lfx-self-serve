@@ -108,14 +108,31 @@ describe('MeetingsHomeDeleteService', () => {
 
   describe('recurring', () => {
     it('confirms the series delete straight away, with no scope step', () => {
-      service.delete(row(SERIES, SECOND));
+      const results: boolean[] = [];
+      service.delete(row(SERIES, SECOND)).subscribe((deleted) => results.push(deleted));
 
       expect(modalOpen).toHaveBeenCalledTimes(1);
       expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({ row: row(SERIES, SECOND), occurrence: null });
       confirmResult.next({ withReason: false });
 
+      expect(results).toEqual([true]);
       expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
       expect(store.removeOccurrence).not.toHaveBeenCalled();
+    });
+
+    it('passes the origin through and reports a dismissed delete as not deleted', () => {
+      const results: boolean[] = [];
+      service.delete(row(SERIES, SECOND), 'drawer').subscribe((deleted) => results.push(deleted));
+
+      expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({
+        row: row(SERIES, SECOND),
+        occurrence: null,
+        origin: 'drawer',
+      });
+      confirmResult.next(undefined);
+
+      expect(results).toEqual([false]);
+      expect(store.removeMeeting).not.toHaveBeenCalled();
     });
 
     it('cancels a given date, removes only its row and reports whether it was cancelled', () => {
@@ -152,7 +169,7 @@ describe('MeetingsHomeDeleteService', () => {
       confirmResult.next({ withReason: false });
 
       expect(results).toEqual([true]);
-      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Occurrence cancelled' });
       expect(userService.refreshUserMeetings).toHaveBeenCalled();
     });
 
