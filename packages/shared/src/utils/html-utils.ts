@@ -276,8 +276,8 @@ export function plainTextToHtml(value: string | null | undefined): string {
 /**
  * Strips HTML-like tag sequences until none is left, in one linear pass. Each `>` closes the
  * nearest still-open `<` before it, and that span is removed along with any tags nested in it,
- * so `<a<b>c>` strips to '' and a fragment like `<scr<b>ipt>` cannot leave a tag behind. A `<`
- * that is never closed and a `>` with no open `<` stay as text.
+ * so `<a<b>c>` strips to '' and no tag is left behind. A `<` that is never closed and a `>` with
+ * no open `<` stay as text.
  *
  * This yields the same result as repeating `replace(/<[^<>]*>/g, '')` until the string stops
  * changing, without the repeat: that loop needs one full pass per nesting level, which makes a
@@ -390,7 +390,7 @@ export function firstHtmlImageUrl(html: string | null | undefined): string | nul
  * Pipeline order matters:
  *   1. Carry anchor href/text through encoded — the `text === href` bare-URL
  *      collapse stays correct under entity equivalence.
- *   2. Strip remaining tags in a stable loop.
+ *   2. Strip remaining tags.
  *   3. Decode entities exactly once at the end, so no character is
  *      double-unescaped.
  *
@@ -426,7 +426,7 @@ export function htmlClipboardToText(html: string | null | undefined): string {
   result = result.replace(/<br\s*\/?>/gi, '\n');
   result = result.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
 
-  // Strip remaining tags in a stable loop.
+  // Strip remaining tags.
   result = stripTagsToStable(result);
 
   // Decode entities exactly once.

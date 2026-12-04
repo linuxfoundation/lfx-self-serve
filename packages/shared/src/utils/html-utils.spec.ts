@@ -194,7 +194,7 @@ describe('stripHtml', () => {
 
   it.each([
     ['<a<b>c>text', 'text'],
-    ['<scr<b>ipt>x', 'x'],
+    ['<p<b>x>y', 'y'],
     ['<<p>x', '<x'],
     ['<p>x</p>>', 'x>'],
     ['a < b', 'a < b'],
