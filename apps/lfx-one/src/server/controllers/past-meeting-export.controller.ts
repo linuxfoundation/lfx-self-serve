@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { MEETING_EXPORT_CONTENT_TYPES } from '@lfx-one/shared/constants';
-import { MeetingExportDocumentKind } from '@lfx-one/shared/interfaces';
+import { MeetingExportKind } from '@lfx-one/shared/interfaces';
 import { isMeetingExportServerFormat, sanitizeMeetingExportMeta } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
@@ -26,7 +26,7 @@ export class PastMeetingExportController {
     await this.export(req, res, next, 'summary');
   }
 
-  private async export(req: Request, res: Response, next: NextFunction, kind: MeetingExportDocumentKind): Promise<void> {
+  private async export(req: Request, res: Response, next: NextFunction, kind: MeetingExportKind): Promise<void> {
     const { uid, format } = req.params;
     const operation = `export_past_meeting_${kind}`;
     const startTime = logger.startOperation(req, operation, { past_meeting_id: uid, format });

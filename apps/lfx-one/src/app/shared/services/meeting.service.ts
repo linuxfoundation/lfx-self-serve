@@ -39,7 +39,7 @@ import {
   MeetingAttachmentChangeInput,
   MeetingAttachmentChangesByMeeting,
   MeetingExportFile,
-  MeetingExportDocumentKind,
+  MeetingExportKind,
   MeetingExportServerFormat,
   MeetingJoinURL,
   MeetingProjectQueryOptions,
@@ -820,7 +820,7 @@ export class MeetingService {
   /** Downloads the transcript or summary as a server-generated file; `meta` is the dialog subtitle printed under the title. */
   public downloadPastMeetingExport(
     pastMeetingUid: string,
-    kind: MeetingExportDocumentKind,
+    kind: MeetingExportKind,
     format: MeetingExportServerFormat,
     meta: string
   ): Observable<MeetingExportFile> {
