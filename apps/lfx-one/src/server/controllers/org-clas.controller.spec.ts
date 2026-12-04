@@ -5,9 +5,10 @@ import '@angular/compiler';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getUsernameFromAuth, getEffectiveEmail } = vi.hoisted(() => ({
+const { getUsernameFromAuth, getEffectiveEmail, resolveOrgLensEdit } = vi.hoisted(() => ({
   getUsernameFromAuth: vi.fn<() => Promise<string | null>>(),
   getEffectiveEmail: vi.fn<() => string | null>(),
+  resolveOrgLensEdit: vi.fn(),
 }));
 const {
   listClaGroups,
@@ -21,6 +22,7 @@ const {
   updateEclaAutoCreate,
   checkAcs,
   getManagers,
+  claimInitialManager,
   addManager,
   removeManager,
   getContributorAcknowledgments,
@@ -42,6 +44,7 @@ const {
   updateEclaAutoCreate: vi.fn(),
   checkAcs: vi.fn(),
   getManagers: vi.fn(),
+  claimInitialManager: vi.fn(),
   addManager: vi.fn(),
   removeManager: vi.fn(),
   getContributorAcknowledgments: vi.fn(),
@@ -50,6 +53,7 @@ const {
 }));
 
 vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth, getEffectiveEmail }));
+vi.mock('../helpers/org-lens-edit-access.helper', () => ({ resolveOrgLensEdit }));
 vi.mock('../services/org-cla.service', () => ({
   OrgClaService: class {
     public listClaGroups = listClaGroups;
@@ -62,6 +66,7 @@ vi.mock('../services/org-cla.service', () => ({
     public updateApprovalList = updateApprovalList;
     public updateEclaAutoCreate = updateEclaAutoCreate;
     public getManagers = getManagers;
+    public claimInitialManager = claimInitialManager;
     public addManager = addManager;
     public removeManager = removeManager;
     public getContributorAcknowledgments = getContributorAcknowledgments;
@@ -95,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getUsernameFromAuth.mockResolvedValue('alice');
   getEffectiveEmail.mockReturnValue('contributor@example.org');
+  resolveOrgLensEdit.mockResolvedValue({ kind: 'allowed' });
 });
 
 describe('OrgClasController.listClaGroups', () => {
@@ -1309,6 +1315,53 @@ describe('OrgClasController.checkPermission', () => {
     expect(checkAcs).toHaveBeenCalledWith(expect.anything(), ORG, 'approval-list-update', PROJECT, undefined);
     expect(next).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ allowed: false });
+  });
+});
+
+describe('OrgClasController.claimInitialManager', () => {
+  const ORG_UID = '0014100000Te2ovAAB';
+  const SIGNATURE_ID = '0f9b8c7d-1234-4abc-89de-0123456789ab';
+
+  it('allows an org editor and returns 201 with the manager row', async () => {
+    resolveOrgLensEdit.mockResolvedValue({ kind: 'allowed' });
+    claimInitialManager.mockResolvedValue({ lfUsername: 'aporter', name: 'Ada Porter', email: 'aporter@example.org', isViewer: true });
+    const res = buildRes();
+
+    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, res, vi.fn());
+
+    expect(resolveOrgLensEdit).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'claim_org_cla_initial_manager');
+    expect(claimInitialManager).toHaveBeenCalledWith(expect.anything(), ORG_UID, SIGNATURE_ID);
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  it('refuses a non-editor with 403', async () => {
+    resolveOrgLensEdit.mockResolvedValue({ kind: 'denied' });
+    const next = vi.fn();
+
+    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, buildRes(), next);
+
+    expect(claimInitialManager).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 403 });
+  });
+
+  it('answers 503 when edit access is unverifiable', async () => {
+    resolveOrgLensEdit.mockResolvedValue({ kind: 'unverifiable', path: '/access-check' });
+    const next = vi.fn();
+
+    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, buildRes(), next);
+
+    expect(claimInitialManager).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 503, code: 'ROLE_GRANTS_UNAVAILABLE' });
+  });
+
+  it('requires a session email before calling upstream', async () => {
+    getEffectiveEmail.mockReturnValue(null);
+    const next = vi.fn();
+
+    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, buildRes(), next);
+
+    expect(claimInitialManager).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0]).toBeInstanceOf(AuthenticationError);
   });
 });
 

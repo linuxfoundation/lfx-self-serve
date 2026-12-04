@@ -735,6 +735,11 @@ export const ORG_CLA_MANAGERS_COPY = {
   loadFailed: 'Could not load the CLA Managers for this CLA.',
   retry: 'Try again',
   empty: 'This CLA has no CLA Managers yet.',
+  becomeAction: 'Become the CLA Manager',
+  becomeIntro:
+    "This CLA has no CLA Managers yet, and you can edit this company in LFX. As the first CLA Manager, you can maintain this agreement's approval list and add other CLA Managers.",
+  becomeSucceeded: 'You are now a CLA Manager for this CLA.',
+  becomeSucceededDetail: 'You appear on the CLA Manager list right away. Adding other CLA Managers can take up to 30 minutes while access updates.',
   lastManagerHint: 'A CLA must always have at least one CLA Manager.',
   addDialogTitle: 'Add CLA Manager',
   addDialogIntro: "Add someone as a CLA Manager for this CLA. They'll be able to maintain its approval list and manage contributor approvals.",
@@ -749,6 +754,13 @@ export const ORG_CLA_MANAGER_REMOVE_COPY = {
   self: 'You are removing yourself as a CLA Manager for this CLA. You will lose the ability to manage its approval list and add or remove other CLA Managers — this takes effect immediately.',
   other: (name: string): string => `${name} will no longer be able to manage this CLA's approval list or add other CLA Managers.`,
 } as const;
+
+/**
+ * After a first-CLA-Manager claim, how often and how many times the Managers panel asks ACS again for
+ * the Add and Remove grants. ACS can take a while to reflect the new manager.
+ */
+export const ORG_CLA_MANAGER_GRANT_RECHECK_INTERVAL_MS = 20_000;
+export const ORG_CLA_MANAGER_GRANT_RECHECK_ATTEMPTS = 6;
 
 /** Name-part bounds, matching what the CLA service accepts. */
 export const ORG_CLA_MANAGER_NAME_MIN = 2;

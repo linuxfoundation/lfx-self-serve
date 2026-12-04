@@ -95,6 +95,14 @@ describe('OrgLensClaService manager client', () => {
     expect(http.get).toHaveBeenCalledWith(managersBase);
   });
 
+  it('claimInitialManager POSTs no body to the encoded self route under managers', async () => {
+    const manager = { lfUsername: 'aporter', name: 'Ada Porter', email: 'ada.porter@example.org', isViewer: true };
+    http.post.mockReturnValue(of(manager));
+
+    await expect(firstValueFrom(service.claimInitialManager(ORG, SIGNATURE))).resolves.toEqual(manager);
+    expect(http.post).toHaveBeenCalledWith(`${managersBase}/self`, null);
+  });
+
   it('addManager POSTs the add payload to the managers BFF route', async () => {
     const request: OrgClaManagerAddRequest = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
     const manager = { lfUsername: 'aporter', name: 'Ada Porter', email: request.email };

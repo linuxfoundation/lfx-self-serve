@@ -94,7 +94,8 @@ import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-fea
 import { urlSchemeForLog } from '../helpers/validation.helper';
 import { claReturnUrl, toClaGroupOption, withoutUpstreamBody, withProducerRefusalMessage } from './cla.service';
 import { logger } from './logger.service';
-import { getEffectiveLfUsername, isImpersonating } from '../utils/auth-helper';
+import { generateM2MToken } from '../utils/m2m-token.util';
+import { getEffectiveEmail, getEffectiveLfUsername, isImpersonating } from '../utils/auth-helper';
 
 const SERVICE = 'org_cla_service';
 
@@ -1256,6 +1257,54 @@ export class OrgClaService {
         .filter((entry): entry is EasyClaCompanyClaManager => !!upstreamTrimmedString(entry?.lf_username))
         .map((entry) => ({ ...toOrgClaManager(entry), ...(isViewerUsername(entry.lf_username, viewerUsername) ? { isViewer: true as const } : {}) })),
     };
+  }
+
+  public async claimInitialManager(req: Request, orgUid: string, signatureId: string): Promise<OrgClaManager | null> {
+    const actingUsername = getEffectiveLfUsername(req);
+    const actingEmail = getEffectiveEmail(req);
+    if (!actingUsername?.trim() || !actingEmail?.trim()) {
+      throw new MicroserviceError('A verified LF identity is required to become the CLA manager', 400, 'ACTING_IDENTITY_REQUIRED', {
+        operation: 'org_cla_claim_initial_manager',
+        service: SERVICE,
+      });
+    }
+
+    const target = await this.resolveManagerTarget(req, orgUid, signatureId, 'org_cla_claim_initial_manager');
+    if (!target) return null;
+
+    requireSignedManagerTarget(target, 'org_cla_claim_initial_manager');
+    const projectSfid = requireProjectSfid(target, 'org_cla_claim_initial_manager');
+
+    const bearerToken = await generateM2MToken(req);
+    let created: EasyClaCompanyClaManager | null;
+    try {
+      created = await gatewayFetch<EasyClaCompanyClaManager>(
+        req,
+        `${claServiceBaseUrl(SERVICE)}/v4/company/${encodeURIComponent(target.companyId)}/project/${encodeURIComponent(projectSfid)}/cla-manager/self`,
+        {
+          operation: 'org_cla_claim_initial_manager',
+          service: SERVICE,
+          errorMessage: 'Failed to become the CLA manager',
+          errorCode: 'UPSTREAM_ERROR',
+          method: 'POST',
+          bearerToken,
+          body: { actingUsername, actingEmail },
+          redactResponseBodyFromLogs: true,
+        }
+      );
+    } catch (error) {
+      throw asManagerRefusal(error, 'org_cla_claim_initial_manager', 'Failed to become the CLA manager');
+    }
+
+    if (!created || !upstreamTrimmedString(created.lf_username)) {
+      throw new MicroserviceError('Failed to become the CLA manager: upstream returned no manager row', 502, 'UPSTREAM_INVALID_RESPONSE', {
+        operation: 'org_cla_claim_initial_manager',
+        service: SERVICE,
+      });
+    }
+
+    logger.debug(req, 'org_cla_claim_initial_manager', 'caller became a cla manager', { org_uid: orgUid, signature_id: signatureId });
+    return { ...toOrgClaManager(created), isViewer: true as const };
   }
 
   public async addManager(req: Request, orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Promise<OrgClaManager | null> {
