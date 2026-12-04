@@ -753,3 +753,9 @@ function resolveActiveMembersSubLine(stats: GroupsEngagementStats | null, baseSu
 export function canGroupGrantSocialListening(category: string | null | undefined): boolean {
   return !!category && SOCIAL_LISTENING_GROUP_CATEGORIES.includes(category);
 }
+
+/** The viewer's role label on the groups page: `Member` when they have no role, empty when they are not a member. */
+export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefined): string {
+  if (!role) return '';
+  return role === CommitteeMemberRole.NONE ? 'Member' : role;
+}

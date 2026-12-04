@@ -1,11 +1,24 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  Signal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BEHAVIORAL_CLASS_CONFIG, GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
 import { BehavioralClassDisplayConfig, GroupLinkState, GroupsPageGroup } from '@lfx-one/shared/interfaces';
-import { getGroupCommands } from '@lfx-one/shared/utils';
+import { getGroupCommands, getGroupRoleLabel } from '@lfx-one/shared/utils';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 
@@ -32,6 +45,11 @@ export class GroupCardComponent {
   public readonly group = input.required<GroupsPageGroup>();
   /** Navigation state for the group link, so the group page's Back returns to this list. */
   public readonly linkState = input<GroupLinkState | typeof GROUPS_HOME_LINK_STATE>(GROUPS_HOME_LINK_STATE);
+  /** A project or foundation page: no scope link; the viewer's role shows as a badge under the description. */
+  public readonly projectScope = input<boolean, unknown>(false, { transform: booleanAttribute });
+
+  /** The viewer's role, `Member` when they have none; empty when they are not a member. */
+  protected readonly role: Signal<string> = computed(() => getGroupRoleLabel(this.group().my_role));
 
   protected readonly classDisplay: Signal<BehavioralClassDisplayConfig> = computed(
     () => this.group().classDisplay ?? BEHAVIORAL_CLASS_CONFIG[this.group().behavioralClass ?? 'other']

@@ -29,9 +29,17 @@
     >
   </h3>
 
-  <lfx-group-scope-link class="-mt-[6px] self-start" logo [group]="group()" />
+  @if (!projectScope()) {
+    <lfx-group-scope-link class="-mt-[6px] self-start" logo [group]="group()" />
+  }
 
   <p class="line-clamp-2 min-h-[36px] text-[12px] leading-[1.5] text-gray-500" data-testid="groups-home-card-description">{{ group().description }}</p>
+
+  @if (projectScope() && role()) {
+    <div class="mt-[4px] flex flex-wrap gap-[6px]">
+      <lfx-ui-badge variant="line" size="sm" data-testid="groups-home-card-role">{{ role() }}</lfx-ui-badge>
+    </div>
+  }
 
   <div class="mt-auto flex flex-wrap items-center gap-[8px] border-t border-gray-100 pt-[12px]">
     <lfx-group-visibility [isPublic]="!!group().public" />
