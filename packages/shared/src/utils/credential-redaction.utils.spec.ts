@@ -10,6 +10,7 @@ import {
   redactLoggedUrl,
   redactMeetingPassword,
   redactMeetingPasswordInText,
+  redactWalletPassToken,
 } from './credential-redaction.utils';
 
 describe('redactInviteToken', () => {
@@ -199,6 +200,22 @@ describe('redactGatewazeProxyCredentials', () => {
   it('keeps an absolute URL absolute', () => {
     expect(redactGatewazeProxyCredentials('https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=S', 'https://app.example.test')).toBe(
       'https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted'
+    );
+  });
+});
+
+describe('redactWalletPassToken', () => {
+  it('redacts the token on the Apple pass download path only', () => {
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/apple?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass?token=keep', 'http://localhost')).toBe('/api/events/test-summit/my-pass?token=keep');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple', 'http://localhost')).toBe('/api/events/test-summit/my-pass/apple');
+  });
+
+  it('is applied by redactLoggedUrl', () => {
+    expect(redactLoggedUrl('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/apple?token=redacted'
     );
   });
 });

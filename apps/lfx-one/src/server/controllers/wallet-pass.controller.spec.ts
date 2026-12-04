@@ -9,12 +9,12 @@ import { AuthenticationError, ResourceNotFoundError } from '../errors';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { signWalletPassToken } from '../utils/wallet-pass-token.util';
 
-const { getEffectiveEmail, logger } = vi.hoisted(() => ({
-  getEffectiveEmail: vi.fn<(req: unknown) => string | null>(),
+const { getRealEmail, logger } = vi.hoisted(() => ({
+  getRealEmail: vi.fn<(req: unknown) => string | null>(),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
-vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail }));
+vi.mock('../utils/auth-helper', () => ({ getRealEmail }));
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
@@ -57,8 +57,8 @@ function run(handler: (req: Request, res: Response, next: NextFunction) => Promi
 describe('WalletPassController', () => {
   beforeEach(() => {
     process.env['PCC_AUTH0_SECRET'] = 'test-session-secret';
-    getEffectiveEmail.mockReset();
-    getEffectiveEmail.mockReturnValue(JANE);
+    getRealEmail.mockReset();
+    getRealEmail.mockReturnValue(JANE);
     vi.clearAllMocks();
   });
 
@@ -82,14 +82,14 @@ describe('WalletPassController', () => {
     });
 
     it('requires authentication', async () => {
-      getEffectiveEmail.mockReturnValue(null);
+      getRealEmail.mockReturnValue(null);
       const { controller } = build();
       const { next } = await run(controller.getMyPass.bind(controller), {});
       expect(next.mock.calls[0][0]).toBeInstanceOf(AuthenticationError);
     });
 
     it("404s when the person is not registered (user B cannot see user A's pass)", async () => {
-      getEffectiveEmail.mockReturnValue(BOB);
+      getRealEmail.mockReturnValue(BOB);
       const { controller } = build();
       const { next, res } = await run(controller.getMyPass.bind(controller), {});
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
@@ -155,7 +155,7 @@ describe('WalletPassController', () => {
     });
 
     it("404s when user B presents user A's token (URL tampering)", async () => {
-      getEffectiveEmail.mockReturnValue(BOB);
+      getRealEmail.mockReturnValue(BOB);
       const { controller, passes } = build({ registrations: { [JANE]: registration, [BOB]: { ...registration, confirmationNumber: 'BOB-1' } } });
       const { next, res } = await run(controller.getApplePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
