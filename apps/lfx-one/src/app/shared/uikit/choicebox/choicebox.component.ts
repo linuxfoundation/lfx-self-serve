@@ -4,7 +4,7 @@
 import { _IdGenerator } from '@angular/cdk/a11y';
 import { NgTemplateOutlet } from '@angular/common';
 import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
-import { UiChoiceboxControlPosition, UiChoiceboxIconShape, UiChoiceboxIconTone } from '@lfx-one/shared/interfaces';
+import { UiChoiceboxControlPosition, UiChoiceboxIconShape, UiChoiceboxIconTone, UiChoiceboxLayout } from '@lfx-one/shared/interfaces';
 
 import { UiTooltipDirective } from '../tooltip/tooltip.directive';
 import { UiChoiceboxGroupComponent } from './choicebox-group.component';
@@ -53,6 +53,8 @@ export class UiChoiceboxComponent {
   public readonly iconShape = input<UiChoiceboxIconShape>('round');
   /** `end` puts the radio or checkbox after the text and centres the tile's content vertically. */
   public readonly controlPosition = input<UiChoiceboxControlPosition>('start');
+  /** `stacked` puts the chip above the text and the control in the top-right corner; it ignores `controlPosition`. */
+  public readonly layout = input<UiChoiceboxLayout>('row');
 
   protected readonly titleId = this.ids.getId('lfx-ui-choicebox-title-');
   protected readonly descriptionId = this.ids.getId('lfx-ui-choicebox-description-');
@@ -69,7 +71,8 @@ export class UiChoiceboxComponent {
   protected readonly dotClasses: Signal<string> = this.initDotClasses();
   protected readonly shownIcon: Signal<string> = computed(() => (this.isChecked() && this.checkedIcon()) || this.icon());
   protected readonly chipClasses: Signal<string> = this.initChipClasses();
-  protected readonly controlAtEnd: Signal<boolean> = computed(() => this.controlPosition() === 'end');
+  protected readonly stacked: Signal<boolean> = computed(() => this.layout() === 'stacked');
+  protected readonly controlAtEnd: Signal<boolean> = computed(() => this.stacked() || this.controlPosition() === 'end');
 
   // A locked input is not natively disabled, so the click that would choose it is cancelled here.
   protected onClick(event: Event): void {
@@ -121,9 +124,10 @@ export class UiChoiceboxComponent {
   private initTileClasses(): Signal<string> {
     return computed(() => {
       // Exact px, not rem: 14px root. 12px gap and 12px/16px padding are library spacing-3 and spacing-4.
-      const align = this.controlAtEnd() ? 'items-center' : 'items-start';
+      // Stacked tiles use 14px top and bottom padding.
+      const align = this.stacked() ? 'flex-col items-start py-[14px]' : `${this.controlAtEnd() ? 'items-center' : 'items-start'} py-[12px]`;
       // Full height, so tiles sharing a row match the tallest, as the library's grid items do.
-      const base = `relative flex h-full ${align} gap-[12px] rounded-ui-md px-[16px] py-[12px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none`;
+      const base = `relative flex h-full ${align} gap-[12px] rounded-ui-md px-[16px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none`;
       const ring = this.isChecked() ? 'ring-ui-accent-500' : 'ring-ui-neutral-alpha-300';
       if (this.isDisabled()) return `${base} ${ring} cursor-not-allowed bg-ui-neutral-50`;
       if (this.isChecked()) return `${base} ${ring} cursor-pointer bg-ui-accent-50`;

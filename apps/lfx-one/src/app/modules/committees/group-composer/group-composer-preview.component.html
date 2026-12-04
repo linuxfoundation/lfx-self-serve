@@ -42,12 +42,39 @@
 
   <ul class="m-0 flex list-none flex-col gap-[7px] border-t border-gray-100 p-0 pt-[10px]">
     <!-- Join mode, visibility and voting: set on the Settings step. -->
-    @for (width of ['70%', '40%', '45%']; track $index) {
-      <li class="flex min-h-[20px] items-center gap-[10px]">
-        <span class="block h-[8px] rounded-[4px] bg-gray-100" [style.width]="width" aria-hidden="true"></span>
+    @if (settingsVisited()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
+          ><i [class]="joinModeChoice().icon"></i
+        ></span>
+        <span data-testid="group-composer-preview-join-mode">{{ joinModeChoice().label }}</span>
       </li>
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span
+          class="flex size-[16px] shrink-0 items-center justify-center text-[13px]"
+          [class]="isPublic() ? 'text-blue-600' : 'text-gray-500'"
+          aria-hidden="true"
+          ><i [class]="isPublic() ? 'fa-light fa-globe' : 'fa-light fa-lock'"></i
+        ></span>
+        <span data-testid="group-composer-preview-visibility">{{ isPublic() ? 'Public group' : 'Private group' }}</span>
+      </li>
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span
+          class="flex size-[16px] shrink-0 items-center justify-center text-[13px]"
+          [class]="voting() ? 'text-emerald-600' : 'text-gray-500'"
+          aria-hidden="true"
+          ><i [class]="voting() ? 'fa-solid fa-check-to-slot' : 'fa-light fa-check-to-slot'"></i
+        ></span>
+        <span data-testid="group-composer-preview-voting">{{ voting() ? 'Voting enabled' : 'Voting disabled' }}</span>
+      </li>
+    } @else {
+      @for (width of ['70%', '40%', '45%']; track $index) {
+        <li class="flex min-h-[20px] items-center gap-[10px]">
+          <span class="block h-[8px] rounded-[4px] bg-gray-100" [style.width]="width" aria-hidden="true"></span>
+        </li>
+      }
+      <li class="sr-only">Settings not set</li>
     }
-    <li class="sr-only">Settings not set</li>
     <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
       @if (basicVisited()) {
         <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
@@ -59,5 +86,19 @@
         <span class="sr-only">Parent group not set</span>
       }
     </li>
+    @if (settingsVisited() && chatLabel()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"><i [class]="chatIcon()"></i></span>
+        <span class="min-w-0 truncate" [title]="chatLabel()" data-testid="group-composer-preview-chat">{{ chatLabel() }}</span>
+      </li>
+    }
+    @if (settingsVisited() && mailingLists()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
+          ><i class="fa-light fa-envelope"></i
+        ></span>
+        <span data-testid="group-composer-preview-mailing-lists">{{ mailingListLabel() }}</span>
+      </li>
+    }
   </ul>
 </section>

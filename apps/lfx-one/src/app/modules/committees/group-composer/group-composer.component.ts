@@ -6,18 +6,22 @@ import { Overlay } from '@angular/cdk/overlay';
 import { NgClass } from '@angular/common';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, type Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { AbstractControl, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, GROUP_WEBSITE_PATTERN, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
+import { CommitteeMemberVisibility } from '@lfx-one/shared/enums';
 import type {
   GroupComposerRailRow,
   GroupComposerStep,
   GroupComposerStepId,
+  GroupsIOMailingList,
   GroupTypeOption,
+  JoinMode,
   ParentCommitteeOption,
   UiButtonSize,
 } from '@lfx-one/shared/interfaces';
-import { buildParentCommitteeOptions } from '@lfx-one/shared/utils';
+import { buildParentCommitteeOptions, canGroupGrantSocialListening, isValidUrl } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
@@ -30,16 +34,27 @@ import { GroupComposerDiscardDialogComponent } from './group-composer-discard-di
 import { GroupComposerPreviewComponent } from './group-composer-preview.component';
 import { GroupComposerService } from './group-composer.service';
 import { GroupBasicInfoStepComponent } from './steps/group-basic-info-step.component';
+import { GroupSettingsStepComponent } from './steps/group-settings-step.component';
 import { GroupTypeStepComponent } from './steps/group-type-step.component';
 
 /** Create Group composer behind `groups-redesign`: step rail, step form, footer and live preview over the page. */
 @Component({
   selector: 'lfx-group-composer',
-  imports: [A11yModule, NgClass, UiAvatarComponent, UiButtonComponent, GroupComposerPreviewComponent, GroupTypeStepComponent, GroupBasicInfoStepComponent],
+  imports: [
+    A11yModule,
+    NgClass,
+    UiAvatarComponent,
+    UiButtonComponent,
+    GroupComposerPreviewComponent,
+    GroupTypeStepComponent,
+    GroupBasicInfoStepComponent,
+    GroupSettingsStepComponent,
+  ],
   templateUrl: './group-composer.component.html',
 })
 export class GroupComposerComponent {
   private readonly committeeService = inject(CommitteeService);
+  private readonly mailingListService = inject(MailingListService);
   private readonly primeng = inject(PrimeNG);
   private readonly overlay = inject(Overlay);
   private readonly destroyRef = inject(DestroyRef);
@@ -57,11 +72,20 @@ export class GroupComposerComponent {
     // Empty means top-level.
     parent_uid: new FormControl(''),
     description: new FormControl(''),
-    // Checked without surrounding spaces, which the step trims on blur.
-    website: new FormControl('', (control) => {
-      const value = ((control.value as string | null) ?? '').trim();
-      return !value || GROUP_WEBSITE_PATTERN.test(value) ? null : { pattern: true };
-    }),
+    website: new FormControl('', (control: AbstractControl) => this.validateTrimmedUrl(control)),
+    join_mode: new FormControl<JoinMode>('invite_only'),
+    member_visibility: new FormControl<CommitteeMemberVisibility>(CommitteeMemberVisibility.HIDDEN),
+    chat_channel: new FormControl('', (control: AbstractControl) => this.validateTrimmedUrl(control)),
+    repository: new FormControl('', (control: AbstractControl) => this.validateTrimmedUrl(control)),
+    // Staged here; linked to the group once it is created.
+    mailing_list_uid: new FormControl<string | null>(null),
+    business_email_required: new FormControl(false),
+    enable_voting: new FormControl(false),
+    is_audit_enabled: new FormControl(false),
+    public: new FormControl(false),
+    sso_group_enabled: new FormControl(false),
+    show_meeting_attendees: new FormControl(false),
+    members_can_view_social_listening: new FormControl(false),
   });
 
   protected readonly activeIndex = signal(0);
@@ -69,6 +93,8 @@ export class GroupComposerComponent {
   protected readonly discardOpen = signal(false);
   protected readonly parentLoadFailed = signal(false);
   private readonly parentAttempt = signal(0);
+  protected readonly mailingListsLoadFailed = signal(false);
+  private readonly mailingListsAttempt = signal(0);
 
   // Form state isn't a signal; its event stream makes everything read from it below reactive.
   private readonly formEvent = toSignal(this.form.events);
@@ -80,6 +106,7 @@ export class GroupComposerComponent {
   protected readonly parentOptions: Signal<ParentCommitteeOption[]> = this.initParentOptions();
   protected readonly selectedType: Signal<GroupTypeOption | null> = this.initSelectedType();
   protected readonly parentName: Signal<string> = this.initParentName();
+  protected readonly mailingLists: Signal<GroupsIOMailingList[]> = this.initMailingLists();
   protected readonly phone: Signal<boolean> = injectIsMobileViewport(PHONE_MEDIA_QUERY);
   // Phones get smaller footer buttons so Cancel, Back and the primary action fit on one row.
   protected readonly footerButtonSize: Signal<UiButtonSize> = computed(() => (this.phone() ? 'default' : 'large'));
@@ -96,6 +123,13 @@ export class GroupComposerComponent {
         ZIndexUtils.clear(root);
         scrollBlock.disable();
       });
+    });
+
+    // Social Listening is Board only, so another type turns it off.
+    this.form.controls.category.valueChanges.pipe(takeUntilDestroyed()).subscribe((category) => {
+      if (!canGroupGrantSocialListening(category)) {
+        this.form.controls.members_can_view_social_listening.setValue(false);
+      }
     });
 
     // Each step starts at its top.
@@ -133,6 +167,10 @@ export class GroupComposerComponent {
 
   protected onRetryParents(): void {
     this.parentAttempt.update((attempt) => attempt + 1);
+  }
+
+  protected onRetryMailingLists(): void {
+    this.mailingListsAttempt.update((attempt) => attempt + 1);
   }
 
   /** Cancel, X and Escape close through here, asking first when anything has been entered. */
@@ -179,7 +217,7 @@ export class GroupComposerComponent {
     this.onClose();
   }
 
-  /** Settings and members have no required fields yet. */
+  /** Add members has no required fields yet. */
   private isStepValid(id: GroupComposerStepId): boolean {
     this.formEvent();
     const { category, name, website } = this.form.controls;
@@ -189,6 +227,8 @@ export class GroupComposerComponent {
         return category.valid;
       case 'basic':
         return name.valid && website.valid;
+      case 'settings':
+        return this.form.controls.chat_channel.valid && this.form.controls.repository.valid;
       default:
         return true;
     }
@@ -242,6 +282,28 @@ export class GroupComposerComponent {
     return computed(() => [{ label: 'No parent group', value: null }, ...committees()]);
   }
 
+  /** Project lists the user can link; linking updates the list, so it needs write access. */
+  private initMailingLists(): Signal<GroupsIOMailingList[]> {
+    const request = computed(() => ({ project: this.composer.project(), attempt: this.mailingListsAttempt() }));
+    return toSignal(
+      toObservable(request).pipe(
+        filter(({ project }) => !!project),
+        switchMap(({ project }) => {
+          this.mailingListsLoadFailed.set(false);
+          return this.mailingListService.getMailingListsByProject(project!.uid).pipe(
+            map((lists) => lists.filter((list) => list.writer === true)),
+            catchError((error: unknown) => {
+              console.error('Failed to load project mailing lists', error);
+              this.mailingListsLoadFailed.set(true);
+              return of([] as GroupsIOMailingList[]);
+            })
+          );
+        })
+      ),
+      { initialValue: [] as GroupsIOMailingList[] }
+    );
+  }
+
   private initSelectedType(): Signal<GroupTypeOption | null> {
     return computed(() => {
       this.formEvent();
@@ -255,5 +317,12 @@ export class GroupComposerComponent {
       const uid = this.form.controls.parent_uid.value;
       return (uid && this.parentOptions().find((option) => option.value === uid)?.label) || '';
     });
+  }
+
+  // Checked without surrounding spaces, which the steps trim on blur.
+  private validateTrimmedUrl(control: AbstractControl): ValidationErrors | null {
+    const value = ((control.value as string | null) ?? '').trim();
+    // The parse rejects what the pattern lets through, such as a malformed port or a non-http(s) scheme.
+    return !value || (GROUP_WEBSITE_PATTERN.test(value) && isValidUrl(value)) ? null : { pattern: true };
   }
 }
