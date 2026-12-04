@@ -80,9 +80,11 @@ export class GroupsHomeStore {
   public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
     if (!left.size) return this.loadedGroups();
-    // A project page keeps a group the viewer left, without their role.
+    // A project page keeps a group the viewer left, without their role or their member-only mailing lists.
     if (this.scope === 'project') {
-      return this.loadedGroups().map((group) => (left.has(group.uid) ? { ...group, my_role: undefined, my_member_uid: undefined } : group));
+      return this.loadedGroups().map((group) =>
+        left.has(group.uid) ? { ...group, my_role: undefined, my_member_uid: undefined, mailing_lists: undefined } : group
+      );
     }
     return this.loadedGroups().filter((group) => !left.has(group.uid));
   });

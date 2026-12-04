@@ -515,13 +515,14 @@ describe('GroupsHomeStore', () => {
       expect(store.filterChips()).toEqual([{ key: 'joinMode', prefix: 'Join mode:', label: 'Invite Only' }]);
     });
 
-    it('keeps a group the viewer left, without their role', () => {
+    it('keeps a group the viewer left, without their role or member-only mailing lists', () => {
       getProjectGroups.mockReturnValue(of([projectGroup('a')]));
-      getMine.mockReturnValue(of([group('a', 'Working Group')]));
+      getMine.mockReturnValue(of([group('a', 'Working Group', { mailing_lists: [{ uid: 'ml-1', group_name: 'dev' }] })]));
       const store = create('project');
+      expect(store.groups()[0].mailing_lists).toHaveLength(1);
 
       store.removeGroup('a');
-      expect(store.groups().map((g) => [g.uid, g.my_role])).toEqual([['a', undefined]]);
+      expect(store.groups().map((g) => [g.uid, g.my_role, g.mailing_lists])).toEqual([['a', undefined, undefined]]);
     });
 
     it('loads again and starts over when the active context changes', () => {
