@@ -103,6 +103,32 @@
           </ng-template>
         </lfx-message>
       }
+
+      <!-- linuxfoundation/lfx-self-serve-ops#2143: a start date inconsistent with the recurrence
+           pattern (e.g. a "2nd Monday" pattern with a start date on a 1st Monday) used to save
+           silently and resolve to two different dates across surfaces. Caught here instead of
+           surfacing the raw cross-field validation error. -->
+      @if (formService.recurrenceStartDateMismatch()) {
+        <lfx-message
+          severity="warn"
+          size="small"
+          icon="fa-light fa-triangle-exclamation"
+          styleClass="mt-2 w-fit max-w-full"
+          data-testid="meeting-composer-recurrence-start-date-mismatch">
+          <ng-template #content>
+            <span class="text-xs">
+              This start date doesn't match the recurrence pattern you've selected. ·
+              <button
+                type="button"
+                class="font-medium underline hover:no-underline"
+                data-testid="meeting-composer-recurrence-start-date-mismatch-fix"
+                (click)="onGoToDateScheduleSection()">
+                Go to Date &amp; Schedule
+              </button>
+            </span>
+          </ng-template>
+        </lfx-message>
+      }
     </div>
   </ng-template>
 

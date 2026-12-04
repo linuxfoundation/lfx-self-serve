@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { QUERY_SERVICE_MAX_PAGES } from '@lfx-one/shared/constants';
+import { RecurrenceType } from '@lfx-one/shared/enums';
 import type {
   CreateMeetingRegistrantRequest,
   Meeting,
@@ -99,7 +100,7 @@ import type { Request } from 'express';
 
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
-import { ResourceNotFoundError } from '../errors';
+import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { getEffectiveEmail, getUsernameFromAuth } from '../utils/auth-helper';
 import { getPastMeetingTranscriptUrl } from '@lfx-one/shared/utils';
 
@@ -2776,6 +2777,76 @@ describe('MeetingService.createMeeting attendee visibility lock', () => {
     await service.createMeeting(req, { ...baseCreate, meeting_type: 'Technical', restricted: true, show_meeting_attendees: false });
 
     expect(proxyRequest.mock.calls[0][5].show_meeting_attendees).toBe(false);
+  });
+});
+
+describe('MeetingService recurrence/start_time consistency (linuxfoundation/lfx-self-serve-ops#2143)', () => {
+  let service: MeetingService;
+
+  const baseFields = {
+    project_uid: 'project-1',
+    duration: 30,
+    title: 'Test',
+    description: '',
+  };
+
+  // The 2nd Monday of December 2026, in America/New_York — matches the pattern below.
+  const consistentStartTime = '2026-12-14T17:00:00Z';
+  // The 1st Monday of December 2026 — same weekday, wrong ordinal, the incident's exact shape.
+  const inconsistentStartTime = '2026-12-07T17:00:00Z';
+  const monthlySecondMonday = { type: RecurrenceType.MONTHLY, repeat_interval: 3, monthly_week: 2, monthly_week_day: 2 };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequestWithResponse.mockReset();
+    vi.mocked(getUsernameFromAuth).mockResolvedValue('alice');
+    service = new MeetingService();
+  });
+
+  it('rejects createMeeting when start_time does not match the recurrence pattern', async () => {
+    await expect(
+      service.createMeeting(req, { ...baseFields, start_time: inconsistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
+    ).rejects.toThrow(ServiceValidationError);
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('allows createMeeting when start_time matches the recurrence pattern', async () => {
+    proxyRequest.mockResolvedValueOnce({ id: 'meeting-1' }).mockResolvedValueOnce({ id: 'meeting-1' });
+
+    await expect(
+      service.createMeeting(req, { ...baseFields, start_time: consistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
+    ).resolves.toBeDefined();
+  });
+
+  it('allows createMeeting with no recurrence at all (nothing to check)', async () => {
+    proxyRequest.mockResolvedValueOnce({ id: 'meeting-1' }).mockResolvedValueOnce({ id: 'meeting-1' });
+
+    await expect(service.createMeeting(req, { ...baseFields, start_time: inconsistentStartTime, timezone: 'America/New_York' })).resolves.toBeDefined();
+  });
+
+  it('rejects updateMeeting when start_time does not match the recurrence pattern', async () => {
+    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: false, organizers: [] });
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', {
+        ...baseFields,
+        start_time: inconsistentStartTime,
+        timezone: 'America/New_York',
+        recurrence: monthlySecondMonday,
+      })
+    ).rejects.toThrow(ServiceValidationError);
+
+    expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+  });
+
+  it('allows updateMeeting when start_time matches the recurrence pattern', async () => {
+    proxyRequest.mockResolvedValueOnce({ meeting_type: 'Technical', restricted: false, organizers: [] });
+    proxyRequestWithResponse.mockResolvedValueOnce({});
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', { ...baseFields, start_time: consistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
+    ).resolves.toBeDefined();
   });
 });
 
