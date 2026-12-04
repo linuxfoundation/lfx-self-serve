@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, output, Signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, input, output, Signal, viewChild } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import {
@@ -42,6 +42,8 @@ import { switchMap } from 'rxjs';
   templateUrl: './group-settings-step.component.html',
 })
 export class GroupSettingsStepComponent {
+  private readonly injector = inject(Injector);
+
   public readonly form = input.required<FormGroup>();
   /** Chosen group type; Board-only features are hidden for other types. */
   public readonly category = input<string | null>(null);
@@ -51,6 +53,9 @@ export class GroupSettingsStepComponent {
   public readonly mailingListsLoadFailed = input(false);
 
   public readonly retryMailingLists = output<void>();
+
+  private readonly addListButton = viewChild('addListButton', { read: UiButtonComponent });
+  private readonly removeListButton = viewChild('removeListButton', { read: UiButtonComponent });
 
   protected readonly joinModes = GROUP_JOIN_MODE_CHOICES;
   protected readonly visibilities = GROUP_MEMBER_VISIBILITY_CHOICES;
@@ -79,6 +84,8 @@ export class GroupSettingsStepComponent {
     const control = this.form().controls['mailing_list_uid'];
     control.setValue(uid);
     control.markAsDirty();
+    // The button that had focus is replaced, so focus moves to its counterpart once it renders.
+    afterNextRender(() => (uid ? this.removeListButton() : this.addListButton())?.focus(), { injector: this.injector });
   }
 
   /** Stores a link without the spaces a paste can bring along. */

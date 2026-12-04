@@ -89,6 +89,7 @@
             menuAlign="end"
             [menu]="listMenu"
             [disabled]="!mailingLists().length"
+            #addListButton
             data-testid="group-composer-mailing-list-add">
             Add list
           </lfx-ui-button>
@@ -117,6 +118,7 @@
             icon="fa-light fa-xmark"
             iconOnly
             [ariaLabel]="'Remove ' + list.title"
+            #removeListButton
             data-testid="group-composer-mailing-list-remove"
             (click)="setMailingList(null)" />
         </div>

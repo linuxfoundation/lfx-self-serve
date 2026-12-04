@@ -268,6 +268,19 @@ describe('GroupComposerComponent', () => {
     expect(fixture.componentInstance['mailingLists']().map((list) => list.uid)).toEqual(['ml-1']);
   });
 
+  it('keeps keyboard focus on the mailing list controls as a list is picked and removed', async () => {
+    await openSettings('Board');
+
+    fixture.debugElement.query((el) => el.name === 'lfx-group-settings-step').componentInstance['setMailingList']('ml-1');
+    await flush();
+    expect(document.activeElement).toBe(button('group-composer-mailing-list-remove'));
+
+    button('group-composer-mailing-list-remove')?.click();
+    await flush();
+    expect(query('group-composer-mailing-list-row')).toBeNull();
+    expect(document.activeElement).toBe(button('group-composer-mailing-list-add'));
+  });
+
   it('stages one writable mailing list', async () => {
     await openSettings('Board');
 
