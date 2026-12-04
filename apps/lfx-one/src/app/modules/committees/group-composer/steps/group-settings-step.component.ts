@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, input, Signal } from '@angular/core';
+import { Component, computed, input, output, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import {
@@ -47,6 +47,10 @@ export class GroupSettingsStepComponent {
   public readonly category = input<string | null>(null);
   /** Project mailing lists the user can link. */
   public readonly mailingLists = input<GroupsIOMailingList[]>([]);
+  /** True when the project's mailing lists could not be loaded. */
+  public readonly mailingListsLoadFailed = input(false);
+
+  public readonly retryMailingLists = output<void>();
 
   protected readonly joinModes = GROUP_JOIN_MODE_CHOICES;
   protected readonly visibilities = GROUP_MEMBER_VISIBILITY_CHOICES;

@@ -74,6 +74,18 @@ export class CreateArtifactDialogComponent {
       return;
     }
 
+    const context: ProjectContext =
+      target.kind === 'project'
+        ? { uid: target.uid, name: target.name, slug: target.slug }
+        : { uid: target.projectUid, name: target.projectName, slug: target.projectSlug };
+
+    // The group composer keeps its target to itself, so cancelling leaves the page's selection as it was.
+    if (this.artifact.type === 'group' && this.groupsRedesign()) {
+      this.groupComposer.open(context);
+      this.dialogRef.close(true);
+      return;
+    }
+
     // Aligns `activeContext`'s lens-gated slot and the route prefix to the picked target's kind,
     // WITHOUT the persona-allowed-lens rejection `setLens()` applies elsewhere — the picker
     // already proved access to this specific target, so gating on the persona's lens set here
@@ -85,17 +97,11 @@ export class CreateArtifactDialogComponent {
     // user opened it from. The create route carries the slug (and committee_uid) to the
     // destination instead; the meeting path below carries the uids directly, having no
     // destination to carry them to.
-    const context: ProjectContext =
-      target.kind === 'project'
-        ? { uid: target.uid, name: target.name, slug: target.slug }
-        : { uid: target.projectUid, name: target.projectName, slug: target.projectSlug };
     this.setContext(target.isFoundation, context);
 
-    // Meetings, and groups behind `groups-redesign`, open their composer in place; every other type navigates to its `createRoute`.
+    // Meetings open their composer in place; every other type navigates to its `createRoute`.
     if (this.artifact.type === 'meeting') {
       this.openMeetingComposer(target, context);
-    } else if (this.artifact.type === 'group' && this.groupsRedesign()) {
-      this.groupComposer.open(context);
     } else if (target.kind === 'project') {
       this.router.navigate([this.artifact.createRoute], { queryParams: { project: target.slug } });
     } else {

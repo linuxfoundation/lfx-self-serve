@@ -120,6 +120,18 @@
             data-testid="group-composer-mailing-list-remove"
             (click)="setMailingList(null)" />
         </div>
+      } @else if (mailingListsLoadFailed()) {
+        <div class="flex flex-wrap items-center gap-[8px]">
+          <p class="m-0 text-[12px] leading-[16px] text-red-600" data-testid="group-composer-mailing-list-error">Couldn’t load this project’s mailing lists.</p>
+          <lfx-ui-button
+            variant="tertiary-accent"
+            size="small"
+            icon="fa-light fa-arrows-rotate"
+            data-testid="group-composer-mailing-list-retry"
+            (click)="retryMailingLists.emit()">
+            Try again
+          </lfx-ui-button>
+        </div>
       } @else {
         <p class="m-0 text-[12px] leading-[16px] text-gray-400" data-testid="group-composer-mailing-list-empty">{{ mailingListEmpty() }}</p>
       }

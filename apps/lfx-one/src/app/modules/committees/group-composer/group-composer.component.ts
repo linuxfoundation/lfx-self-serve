@@ -19,7 +19,7 @@ import type {
   ParentCommitteeOption,
   UiButtonSize,
 } from '@lfx-one/shared/interfaces';
-import { buildParentCommitteeOptions, canGroupGrantSocialListening } from '@lfx-one/shared/utils';
+import { buildParentCommitteeOptions, canGroupGrantSocialListening, isValidUrl } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
@@ -93,6 +93,8 @@ export class GroupComposerComponent {
   protected readonly discardOpen = signal(false);
   protected readonly parentLoadFailed = signal(false);
   private readonly parentAttempt = signal(0);
+  protected readonly mailingListsLoadFailed = signal(false);
+  private readonly mailingListsAttempt = signal(0);
 
   // Form state isn't a signal; its event stream makes everything read from it below reactive.
   private readonly formEvent = toSignal(this.form.events);
@@ -165,6 +167,10 @@ export class GroupComposerComponent {
 
   protected onRetryParents(): void {
     this.parentAttempt.update((attempt) => attempt + 1);
+  }
+
+  protected onRetryMailingLists(): void {
+    this.mailingListsAttempt.update((attempt) => attempt + 1);
   }
 
   /** Cancel, X and Escape close through here, asking first when anything has been entered. */
@@ -278,18 +284,21 @@ export class GroupComposerComponent {
 
   /** Project lists the user can link; linking updates the list, so it needs write access. */
   private initMailingLists(): Signal<GroupsIOMailingList[]> {
+    const request = computed(() => ({ project: this.composer.project(), attempt: this.mailingListsAttempt() }));
     return toSignal(
-      toObservable(this.composer.project).pipe(
-        filter((project) => !!project),
-        switchMap((project) =>
-          this.mailingListService.getMailingListsByProject(project!.uid).pipe(
+      toObservable(request).pipe(
+        filter(({ project }) => !!project),
+        switchMap(({ project }) => {
+          this.mailingListsLoadFailed.set(false);
+          return this.mailingListService.getMailingListsByProject(project!.uid).pipe(
             map((lists) => lists.filter((list) => list.writer === true)),
-            catchError((error) => {
+            catchError((error: unknown) => {
               console.error('Failed to load project mailing lists', error);
+              this.mailingListsLoadFailed.set(true);
               return of([] as GroupsIOMailingList[]);
             })
-          )
-        )
+          );
+        })
       ),
       { initialValue: [] as GroupsIOMailingList[] }
     );
@@ -313,6 +322,7 @@ export class GroupComposerComponent {
   // Checked without surrounding spaces, which the steps trim on blur.
   private validateTrimmedUrl(control: AbstractControl): ValidationErrors | null {
     const value = ((control.value as string | null) ?? '').trim();
-    return !value || GROUP_WEBSITE_PATTERN.test(value) ? null : { pattern: true };
+    // The parse rejects what the pattern lets through, such as a malformed port or a non-http(s) scheme.
+    return !value || (GROUP_WEBSITE_PATTERN.test(value) && isValidUrl(value)) ? null : { pattern: true };
   }
 }

@@ -125,7 +125,12 @@
                   (retryParents)="onRetryParents()" />
               }
               @case ('settings') {
-                <lfx-group-settings-step [form]="form" [category]="value().category ?? null" [mailingLists]="mailingLists()" />
+                <lfx-group-settings-step
+                  [form]="form"
+                  [category]="value().category ?? null"
+                  [mailingLists]="mailingLists()"
+                  [mailingListsLoadFailed]="mailingListsLoadFailed()"
+                  (retryMailingLists)="onRetryMailingLists()" />
               }
             }
           </div>

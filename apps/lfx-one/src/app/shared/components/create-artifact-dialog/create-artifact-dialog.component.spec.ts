@@ -147,6 +147,17 @@ describe('CreateArtifactDialogComponent — create surface', () => {
     expect(close).toHaveBeenCalledWith(true);
   });
 
+  it("leaves the page's project and lens untouched when the group composer opens", async () => {
+    groupsRedesign.set(true);
+    const component = await mount('group');
+
+    confirm(component, PROJECT);
+
+    expect(setProject).not.toHaveBeenCalled();
+    expect(setFoundation).not.toHaveBeenCalled();
+    expect(setContextLens).not.toHaveBeenCalled();
+  });
+
   it('keeps the group wizard route with groups-redesign off', async () => {
     const component = await mount('group');
 

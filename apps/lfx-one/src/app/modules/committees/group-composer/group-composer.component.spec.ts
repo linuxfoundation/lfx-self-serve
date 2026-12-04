@@ -18,6 +18,7 @@ describe('GroupComposerComponent', () => {
   let composer: GroupComposerService;
   let getCommittees: ReturnType<typeof vi.fn>;
   let clearContextLens: ReturnType<typeof vi.fn>;
+  let getMailingLists: ReturnType<typeof vi.fn>;
 
   const committees = [
     { uid: 'tsc', name: 'TSC' },
@@ -70,13 +71,14 @@ describe('GroupComposerComponent', () => {
 
   beforeEach(async () => {
     getCommittees = vi.fn(() => of(committees));
+    getMailingLists = vi.fn(() => of(lists));
     clearContextLens = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
         { provide: CommitteeService, useValue: { getCommitteesByProjectOrThrow: getCommittees } },
         { provide: LensService, useValue: { clearContextLens } },
-        { provide: MailingListService, useValue: { getMailingListsByProject: vi.fn(() => of(lists)) } },
+        { provide: MailingListService, useValue: { getMailingListsByProject: getMailingLists } },
       ],
     });
     composer = TestBed.inject(GroupComposerService);
@@ -207,6 +209,36 @@ describe('GroupComposerComponent', () => {
     await typeInto('group-composer-repository', 'nope');
     expect(query('group-composer-repository')?.querySelector('[data-testid="ui-input-error"]')?.textContent?.trim()).toBe('Please enter a valid URL');
     expect(button('group-composer-next')?.disabled).toBe(true);
+  });
+
+  it('accepts any scheme case and rejects URLs that do not parse', () => {
+    const { repository } = fixture.componentInstance['form'].controls;
+
+    repository.setValue('https://github.com:bad/acme/repo');
+    expect(repository.valid).toBe(false);
+    repository.setValue('HTTPS://github.com/acme/repo');
+    expect(repository.valid).toBe(true);
+    repository.setValue('  https://github.com/acme/repo  ');
+    expect(repository.valid).toBe(true);
+    repository.setValue('ftp://github.com/acme/repo');
+    expect(repository.valid).toBe(false);
+  });
+
+  it('shows a mailing list load error and retries in place', async () => {
+    getMailingLists.mockReturnValueOnce(throwError(() => new Error('offline')));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    composer.close();
+    composer.open({ uid: 'project-2', name: 'Beta', slug: 'beta' });
+    await openSettings('Board');
+
+    expect(query('group-composer-mailing-list-error')).not.toBeNull();
+    expect(query('group-composer-mailing-list-empty')).toBeNull();
+
+    button('group-composer-mailing-list-retry')?.click();
+    await flush();
+
+    expect(query('group-composer-mailing-list-error')).toBeNull();
+    expect(fixture.componentInstance['mailingLists']().map((list) => list.uid)).toEqual(['ml-1']);
   });
 
   it('stages one writable mailing list', async () => {

@@ -302,8 +302,8 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
   },
 ];
 
-/** URL rule of the composer's website field. */
-export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/;
+/** URL shape of the composer's link fields; the scheme matches in any case. */
+export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/i;
 
 /** Join mode tiles of the composer's Settings step. */
 export const GROUP_JOIN_MODE_CHOICES: GroupComposerChoice<JoinMode>[] = [
