@@ -1,0 +1,184 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  checkDemandGenHeadlines,
+  checkGoogleLinesAgainstEventDates,
+  fitGoogleDescription,
+  googleEventNameHeadline,
+  googleHeadlineNamesEvent,
+  hasDateOutsideEvent,
+  isPlaceAndDateOnlyHeadline,
+  parseGoogleEventDayRange,
+} from './campaign-google-brief-check.utils';
+
+describe('fitGoogleDescription (B2)', () => {
+  it.each([
+    [
+      'drops the first word of a next sentence',
+      'Join the cloud native community in Yokohama and learn cutting-edge tech. August brings more',
+      90,
+      'Join the cloud native community in Yokohama and learn cutting-edge tech.',
+    ],
+    [
+      'keeps a sentence that ends with "!"',
+      'Meet the maintainers of the projects you run! Register now for early pricing today',
+      60,
+      'Meet the maintainers of the projects you run!',
+    ],
+    [
+      'keeps the word cut when there is no whole sentence to fall back to',
+      'Two days of GitOps talks and labs with the people who build Argo CD and its tools',
+      60,
+      'Two days of GitOps talks and labs with the people who build',
+    ],
+    ['leaves a line that already fits alone', 'Network with experts. Register', 90, 'Network with experts. Register'],
+    [
+      'does not treat a month abbreviation as a sentence end',
+      'See you in Barcelona from Mar. 23 with talks on Kubernetes, security and platform',
+      60,
+      'See you in Barcelona from Mar. 23 with talks on Kubernetes',
+    ],
+  ])('%s', (_name, text, width, expected) => {
+    expect(fitGoogleDescription(text, width)).toBe(expected);
+  });
+
+  it('measures by the given width, so a CJK line is cut by display width', () => {
+    const weight = (char: string): number => (/[　-鿿]/u.test(char) ? 2 : 1);
+    expect(fitGoogleDescription('会議に参加。詳細はこちらをご覧ください', 16, weight)).toBe('会議に参加。');
+  });
+});
+
+describe('parseGoogleEventDayRange', () => {
+  it.each([
+    ['August 25–26, 2026', { start: 825, end: 826 }],
+    ['25-26 August 2026', { start: 825, end: 826 }],
+    ['Sep 30 – Oct 2, 2026', { start: 930, end: 1002 }],
+    ['March 23-26, 2027', { start: 323, end: 326 }],
+  ])('reads %s', (dates, expected) => {
+    expect(parseGoogleEventDayRange(dates)).toMatchObject(expected);
+  });
+
+  it('keeps a range over New Year in order', () => {
+    const range = parseGoogleEventDayRange('Dec 30, 2026 – Jan 2, 2027');
+    expect(range).toMatchObject({ start: 1230, end: 1302, wraps: true });
+    expect(hasDateOutsideEvent('Kick off the year Jan 1', range!)).toBe(false);
+    expect(hasDateOutsideEvent('Back on Jan 5', range!)).toBe(true);
+  });
+
+  it.each([[''], ['4 weeks, self-paced'], [null], ['2027']])('returns null for %s', (dates) => {
+    expect(parseGoogleEventDayRange(dates)).toBeNull();
+  });
+});
+
+describe('hasDateOutsideEvent (B10)', () => {
+  const range = parseGoogleEventDayRange('August 25–26, 2026')!;
+
+  it.each([
+    ['Meet Kubernetes Experts Aug 27', true],
+    ['Yokohama, August 25-26', false],
+    ['Join us 25–26 August', false],
+    ['Keynotes on the 24th of August', true],
+    ['See you Aug 25 to 27', false],
+    ['Register before May', false],
+    ['Over 300 sessions in 2 days', false],
+  ])('%s → %s', (line, expected) => {
+    expect(hasDateOutsideEvent(line, range)).toBe(expected);
+  });
+});
+
+describe('checkGoogleLinesAgainstEventDates (B10)', () => {
+  const range = parseGoogleEventDayRange('August 25–26, 2026');
+
+  it('drops a line with a wrong date while enough lines remain', () => {
+    expect(
+      checkGoogleLinesAgainstEventDates(['Meet Kubernetes Experts Aug 27', 'Register Now', 'Cloud Native in Japan', 'Learn from maintainers'], range, 3)
+    ).toEqual(['Register Now', 'Cloud Native in Japan', 'Learn from maintainers']);
+  });
+
+  it('takes the wrong date out instead when dropping would leave too few lines', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Meet Kubernetes experts on Aug 27.', 'Register now for KubeCon Japan.'], range, 2)).toEqual([
+      'Meet Kubernetes experts.',
+      'Register now for KubeCon Japan.',
+    ]);
+  });
+
+  it('returns the lines unchanged without readable event dates', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Meet experts Aug 27'], null, 1)).toEqual(['Meet experts Aug 27']);
+  });
+});
+
+describe('event name in Demand Gen headlines (B3)', () => {
+  const kubecon = 'KubeCon + CloudNativeCon Europe 2027';
+
+  it.each([
+    ['KubeCon Europe is back', kubecon, true],
+    ['kubecon, europe', kubecon, true],
+    ['AI Infrastructure Insights', kubecon, false],
+    ['Open Source Summit India returns', 'Open Source Summit India 2026', true],
+    ['Open Source India returns', 'Open Source Summit India 2026', false],
+    ['Register now for ArgoCon', 'ArgoCon Europe 2027', true],
+    ['Visit ONS in Antwerp', 'ONS Europe 2026', true],
+    ['Open source returns', 'Open Source Summit India 2026', false],
+    ['Anything', '', false],
+  ])('googleHeadlineNamesEvent(%s, %s) → %s', (line, name, expected) => {
+    expect(googleHeadlineNamesEvent(line, name)).toBe(expected);
+  });
+
+  it.each([
+    [kubecon, 40, 'KubeCon + CloudNativeCon Europe 2027'],
+    [kubecon, 30, 'KubeCon Europe 2027'],
+    [kubecon, 10, 'KubeCon'],
+    ['Open Source Summit India 2026', 30, 'Open Source Summit India 2026'],
+    ['Open Source Summit India 2026', 25, 'Open Source Summit India'],
+    [kubecon, 5, ''],
+  ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {
+    expect(googleEventNameHeadline(name, width)).toBe(expected);
+  });
+
+  const japan = { name: 'KubeCon + CloudNativeCon Japan 2026', city: 'Yokohama', countryCode: 'JP' };
+
+  it.each([
+    ['Yokohama, August 25-26', true],
+    ['In Japan this August', true],
+    ['Aug 25-26 2026', true],
+    ['Master Cloud Native in Japan', false],
+    ['Register Now', false],
+    ['', false],
+  ])('isPlaceAndDateOnlyHeadline(%s) → %s', (line, expected) => {
+    expect(isPlaceAndDateOnlyHeadline(line, japan)).toBe(expected);
+  });
+
+  const limits = { max: 5, maxWidth: 30 };
+
+  it('drops place-and-date headlines, puts the event name first and fills from Search', () => {
+    const headlines = ['AI Infrastructure Insights', 'Yokohama, August 25-26', 'Master Cloud Native in Japan'];
+    const search = ['Register for KubeCon Japan', 'Yokohama, August 25-26', 'Meet the maintainers', 'A Search headline too long for Demand Gen'];
+
+    expect(checkDemandGenHeadlines(headlines, search, japan, limits)).toEqual([
+      'KubeCon + CloudNativeCon Japan',
+      'AI Infrastructure Insights',
+      'Master Cloud Native in Japan',
+      'Register for KubeCon Japan',
+      'Meet the maintainers',
+    ]);
+  });
+
+  it('adds no name headline when one already names the event', () => {
+    const headlines = ['KubeCon Japan is back', 'AI Infrastructure Insights'];
+    expect(checkDemandGenHeadlines(headlines, [], japan, limits)).toEqual(headlines);
+  });
+
+  it('keeps the original list rather than return none', () => {
+    expect(checkDemandGenHeadlines(['Yokohama, August 25-26'], [], { city: 'Yokohama' }, limits)).toEqual(['Yokohama, August 25-26']);
+  });
+
+  it('holds the list to the maximum, keeping the name headline', () => {
+    const headlines = ['One', 'Two', 'Three', 'Four', 'Five'];
+    const checked = checkDemandGenHeadlines(headlines, [], japan, limits);
+    expect(checked).toHaveLength(5);
+    expect(checked[0]).toBe('KubeCon + CloudNativeCon Japan');
+  });
+});

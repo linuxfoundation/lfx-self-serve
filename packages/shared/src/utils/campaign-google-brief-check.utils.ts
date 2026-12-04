@@ -1,0 +1,332 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
+
+/**
+ * The checks the brief generator runs on its own Google copy before anyone sees it (#6679, Google Ads
+ * reviewer round 2: B2, B3 and B10).
+ *
+ * The prompt asks for whole sentences, the event's name in Demand Gen headlines and the event's own
+ * dates, but the model does not always comply, and #6518 showed that prompt wording alone changed
+ * nothing in 15 of 15 briefs. These helpers check the output instead. They are pure and work on plain
+ * strings, so the BFF's `truncateAdCopy` applies them and they are tested without it.
+ */
+
+/** What the checks know about the event: the scraped (or saved) name, human-readable dates and city. */
+export interface GoogleBriefEventFacts {
+  name?: string | null;
+  dates?: string | null;
+  city?: string | null;
+  /** ISO 3166-1 alpha-2, when known: its English name counts as a place, like the city. */
+  countryCode?: string | null;
+}
+
+type CharWidth = (char: string) => number;
+
+/** A sentence end: `.`, `!` or `?` followed by a space or the end of the line, or a CJK `。！？` anywhere (no space follows those). */
+const SENTENCE_END = /[.!?](?=\s|$)|[。！？]/gu;
+
+/** Words a full stop follows without ending a sentence ("Dec. 3", "e.g. Kubernetes", "vs. Docker"). */
+const ABBREVIATION = /(?:^|\s)(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|e\.g|i\.e|vs|etc|inc|st|dr|mr|ms|no)$/iu;
+
+/**
+ * Fit a Google DESCRIPTION within `maxWidth`, and when it has to be cut, cut it back to its last whole
+ * sentence (B2).
+ *
+ * {@link fitAdCopyToWidth} cuts at the last whole word, so a description that runs past its limit
+ * keeps the first word of the next sentence: "…learn cutting-edge tech. August", "…Network with
+ * experts. Register". When the cut line holds a complete sentence with more after it, everything
+ * after that sentence goes. A line with no sentence end before the cut (one long sentence) keeps the
+ * word cut, since there is no whole sentence to fall back to. A line that already fits is unchanged.
+ */
+export function fitGoogleDescription(text: string, maxWidth: number, charWidth?: CharWidth): string {
+  const fitted = fitAdCopyToWidth(text, maxWidth, charWidth);
+  if (fitted === text) return text;
+  let end = -1;
+  for (const match of fitted.matchAll(SENTENCE_END)) {
+    const index = match.index ?? -1;
+    if (match[0] === '.' && ABBREVIATION.test(fitted.slice(0, index))) continue;
+    end = index;
+  }
+  if (end < 0 || end === fitted.length - 1) return fitted;
+  return fitted.slice(0, end + 1).trim();
+}
+
+const MONTHS: readonly (readonly [RegExp, number])[] = [
+  [/^jan(?:uary)?$/u, 1],
+  [/^feb(?:ruary)?$/u, 2],
+  [/^mar(?:ch)?$/u, 3],
+  [/^apr(?:il)?$/u, 4],
+  [/^may$/u, 5],
+  [/^june?$/u, 6],
+  [/^july?$/u, 7],
+  [/^aug(?:ust)?$/u, 8],
+  [/^sep(?:t(?:ember)?)?$/u, 9],
+  [/^oct(?:ober)?$/u, 10],
+  [/^nov(?:ember)?$/u, 11],
+  [/^dec(?:ember)?$/u, 12],
+];
+
+const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?`;
+const DAY = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
+const RANGE_TAIL = String.raw`(?:\s*[-–—]\s*${DAY})?`;
+/** "Aug 27", "August 25-26", "Aug. 25 – 27". */
+const MONTH_DAY = new RegExp(String.raw`\b${MONTH}\s+${DAY}${RANGE_TAIL}(?!\d|:)`, 'giu');
+/** "27 Aug", "25–26 August", "25th of August". */
+const DAY_MONTH = new RegExp(String.raw`\b${DAY}${RANGE_TAIL}\s+(?:of\s+)?${MONTH}\b`, 'giu');
+
+/** One date a line or the event's dates mention: a month and a first and last day. */
+interface DateMention {
+  month: number;
+  first: number;
+  last: number;
+  /** Where the mention sits in the text, for removing it. */
+  index: number;
+  length: number;
+}
+
+function monthNumber(token: string): number {
+  const word = token.toLowerCase().replace(/\.$/u, '');
+  return MONTHS.find(([pattern]) => pattern.test(word))?.[1] ?? 0;
+}
+
+function validDay(day: number): boolean {
+  return Number.isInteger(day) && day >= 1 && day <= 31;
+}
+
+/** Every month-and-day mention in `text`, in the order they appear. */
+function dateMentions(text: string): DateMention[] {
+  const mentions: DateMention[] = [];
+  for (const match of text.matchAll(MONTH_DAY)) {
+    const month = monthNumber(match[1]);
+    const first = Number(match[2]);
+    const last = match[3] === undefined ? first : Number(match[3]);
+    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index: match.index ?? 0, length: match[0].length });
+  }
+  for (const match of text.matchAll(DAY_MONTH)) {
+    const month = monthNumber(match[3]);
+    const first = Number(match[1]);
+    const last = match[2] === undefined ? first : Number(match[2]);
+    const index = match.index ?? 0;
+    // "Aug 25-26 September" is not a thing; skip a day-month match inside a month-day one.
+    if (mentions.some((m) => index >= m.index && index < m.index + m.length)) continue;
+    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length: match[0].length });
+  }
+  return mentions.sort((a, b) => a.index - b.index);
+}
+
+/** The event's days as comparable keys (month × 100 + day), with a range over New Year kept in order. */
+export interface GoogleEventDayRange {
+  start: number;
+  end: number;
+  startMonth: number;
+  wraps: boolean;
+}
+
+/**
+ * Read the event's first and last day from its human-readable dates ("August 25–26, 2026", "25-26
+ * August 2026", "Sep 30 – Oct 2, 2026"). The year is not read: ad copy rarely carries one, and a
+ * wrong year is not what B10 saw. Returns `null` when the dates hold no month and day, as a course's
+ * "4 weeks" does, so no line is judged against a guess.
+ */
+export function parseGoogleEventDayRange(dates: string | null | undefined): GoogleEventDayRange | null {
+  const mentions = dateMentions(dates ?? '');
+  if (mentions.length === 0) return null;
+  const first = mentions[0];
+  const last = mentions[mentions.length - 1];
+  const start = first.month * 100 + first.first;
+  let end = last.month * 100 + last.last;
+  const wraps = end < start;
+  if (wraps) end += 1200;
+  return { start, end, startMonth: first.month, wraps };
+}
+
+function insideRange(month: number, day: number, range: GoogleEventDayRange): boolean {
+  let key = month * 100 + day;
+  if (range.wraps && month < range.startMonth) key += 1200;
+  return key >= range.start && key <= range.end;
+}
+
+/** Whether `line` names a month and day the event does not run on (B10: "…Aug 27" for August 25–26). */
+export function hasDateOutsideEvent(line: string, range: GoogleEventDayRange): boolean {
+  return dateMentions(line).some((m) => !insideRange(m.month, m.first, range) || !insideRange(m.month, m.last, range));
+}
+
+/** Words a line must not end on once a date is taken out of it ("Meet us on", "Join us in Yokohama,"). */
+const TRAILING_JOIN = /(?:[\s,;:–—-]+|(?:^|\s)(?:on|in|at|from|this|until|till|by)\s*)$/iu;
+
+/** `line` with every month-and-day mention taken out, and the joining words it leaves behind. */
+function withoutDates(line: string): string {
+  let out = line;
+  for (const mention of dateMentions(line).reverse()) {
+    out = `${out.slice(0, mention.index)} ${out.slice(mention.index + mention.length)}`;
+  }
+  out = out
+    .replace(/\s+/gu, ' ')
+    .replace(/\s+([,.!?;:])/gu, '$1')
+    .trim();
+  // The line's own closing punctuation stays, but is set aside so the joining word before it goes too:
+  // "Meet experts on Aug 27." becomes "Meet experts.", not "Meet experts on.".
+  const closing = /[.!?。！？]+$/u.exec(out)?.[0] ?? '';
+  out = out.slice(0, out.length - closing.length);
+  let previous: string;
+  do {
+    previous = out;
+    out = out.replace(TRAILING_JOIN, '').trim();
+  } while (out !== previous && out !== '');
+  out = out.replace(/^[,;:–—-]+\s*/u, '');
+  return out === '' ? '' : `${out}${closing}`;
+}
+
+/**
+ * Hold a list of Google lines to the event's dates (B10). A line that names a day the event does not
+ * run on is dropped. When dropping every such line would leave fewer than `min` (the count Google
+ * needs for that ad), the wrong date is taken out of the line instead, and the line is kept unless
+ * nothing is left of it or it now repeats another line. Without readable event dates the list is
+ * returned as it is.
+ */
+export function checkGoogleLinesAgainstEventDates(lines: readonly string[], range: GoogleEventDayRange | null, min: number): string[] {
+  if (range === null) return [...lines];
+  const good = lines.filter((line) => !hasDateOutsideEvent(line, range));
+  if (good.length >= min || good.length === lines.length) return good;
+  const repaired: string[] = [];
+  const seen = new Set<string>();
+  for (const line of lines) {
+    const kept = hasDateOutsideEvent(line, range) ? withoutDates(line) : line;
+    const key = kept.toLowerCase();
+    if (kept === '' || seen.has(key)) continue;
+    seen.add(key);
+    repaired.push(kept);
+  }
+  return repaired;
+}
+
+/** Lowercase words only, so "KubeCon + CloudNativeCon" and "kubecon cloudnativecon" compare equal. */
+function words(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+const YEAR_SUFFIX = /\s*\b(?:19|20)\d{2}\b\s*$/u;
+const NAME_SEPARATOR = /\s+[+|:–—-]\s+|\s*\|\s*/u;
+
+/** The name without a trailing year, and its leading part before any "+", "|", ":" or dash. */
+function nameParts(name: string): { full: string; noYear: string; head: string; year: string; segments: string[] } {
+  const full = name.replace(/\s+/gu, ' ').trim();
+  const noYear = full.replace(YEAR_SUFFIX, '').trim();
+  const year = full.slice(noYear.length).trim();
+  const segments = noYear
+    .split(NAME_SEPARATOR)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  const head = segments[0] && words(segments[0]).length >= 3 ? segments[0] : noYear;
+  return { full, noYear, head, year, segments };
+}
+
+/**
+ * Whether a headline names the event (B3): it holds the leading part of the event's name, "KubeCon"
+ * for "KubeCon + CloudNativeCon Europe 2027", "Open Source Summit India" for "Open Source Summit India
+ * 2026", compared word for word and ignoring case and punctuation. A coined brand word or acronym that
+ * starts the name is enough by itself: "Register now for ArgoCon" names "ArgoCon Europe 2027".
+ */
+export function googleHeadlineNamesEvent(line: string, name: string | null | undefined): boolean {
+  if (!name || name.trim() === '') return false;
+  const { head } = nameParts(name);
+  const text = ` ${words(line)} `;
+  const brand = head.split(' ')[0] ?? '';
+  // A coined brand word ("KubeCon", "ArgoCon") or an acronym ("ONS") names the event on its own;
+  // a plain first word ("Open" in "Open Source Summit India") does not, so the whole leading part is needed.
+  if (/\p{Ll}\p{Lu}/u.test(brand) || /^\p{Lu}{3,}$/u.test(brand)) {
+    if (text.includes(` ${words(brand)} `)) return true;
+  }
+  const key = words(head);
+  return key !== '' && text.includes(` ${key} `);
+}
+
+/**
+ * A headline that names the event within `maxWidth`, the longest form that fits: the full name, then
+ * without its year, then the leading part with the last part's qualifier ("KubeCon Europe 2027" for
+ * "KubeCon + CloudNativeCon Europe 2027"), then the leading part alone. `''` when even that does not fit.
+ */
+export function googleEventNameHeadline(name: string | null | undefined, maxWidth: number, charWidth: CharWidth = (char) => char.length): string {
+  if (!name || name.trim() === '') return '';
+  const { full, noYear, head, year, segments } = nameParts(name);
+  const qualifier = segments.length > 1 ? segments[segments.length - 1].split(' ').slice(1).join(' ') : '';
+  const compact = [head, qualifier].filter((part) => part !== '').join(' ');
+  const candidates = [full, noYear, [compact, year].filter((part) => part !== '').join(' '), compact, head];
+  const width = (text: string): number => [...text].reduce((sum, char) => sum + charWidth(char), 0);
+  return candidates.find((candidate) => candidate !== '' && width(candidate) <= maxWidth) ?? '';
+}
+
+/** Words that join a place and a date without saying anything ("Yokohama, August 25-26", "In Japan this May"). */
+const FILLER_WORDS = new Set(['in', 'on', 'at', 'the', 'and', 'to', 'from', 'of', 'this', 'th', 'st', 'nd', 'rd']);
+
+function countryName(code: string | null | undefined): string {
+  if (!code || !/^[A-Za-z]{2}$/u.test(code)) return '';
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase()) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Whether a headline says only where and when (B3: "Yokohama, August 25-26"): every word in it is the
+ * event's city or country, a month, a number or a joining word. Such a headline tells someone who is
+ * not searching for the event nothing about it.
+ */
+export function isPlaceAndDateOnlyHeadline(line: string, event: GoogleBriefEventFacts): boolean {
+  const place = new Set(
+    words(`${event.city ?? ''} ${countryName(event.countryCode)}`)
+      .split(' ')
+      .filter((word) => word !== '')
+  );
+  const tokens = words(line)
+    .split(' ')
+    .filter((word) => word !== '');
+  if (tokens.length === 0) return false;
+  let meaningful = 0;
+  for (const token of tokens) {
+    if (place.has(token) || monthNumber(token) > 0 || /^\d+(?:st|nd|rd|th)?$/u.test(token)) {
+      meaningful += 1;
+      continue;
+    }
+    if (!FILLER_WORDS.has(token)) return false;
+  }
+  return meaningful > 0;
+}
+
+/**
+ * Check a Demand Gen headline list (B3). Headlines that only give a place and a date are dropped.
+ * When none of the rest names the event, a headline with its name ({@link googleEventNameHeadline}) is
+ * put first. The list is then filled up to `max` from the Search headlines that fit `maxWidth` and pass
+ * the same place-and-date check, so the Implement tab, which pads a short Demand Gen list from the
+ * Search headlines, finds nothing left to pad with. Never returns an empty list for a non-empty one:
+ * with nothing that passes, the original list is kept.
+ */
+export function checkDemandGenHeadlines(
+  headlines: readonly string[],
+  searchHeadlines: readonly string[],
+  event: GoogleBriefEventFacts,
+  limits: { max: number; maxWidth: number; charWidth?: CharWidth }
+): string[] {
+  const charWidth = limits.charWidth ?? ((char: string) => char.length);
+  const width = (text: string): number => [...text].reduce((sum, char) => sum + charWidth(char), 0);
+  const kept = headlines.filter((line) => !isPlaceAndDateOnlyHeadline(line, event));
+  if (event.name && !kept.some((line) => googleHeadlineNamesEvent(line, event.name))) {
+    const named = googleEventNameHeadline(event.name, limits.maxWidth, charWidth);
+    if (named !== '') kept.unshift(named);
+  }
+  const seen = new Set(kept.map((line) => line.toLowerCase()));
+  for (const line of searchHeadlines) {
+    if (kept.length >= limits.max) break;
+    if (width(line) > limits.maxWidth || isPlaceAndDateOnlyHeadline(line, event) || seen.has(line.toLowerCase())) continue;
+    seen.add(line.toLowerCase());
+    kept.push(line);
+  }
+  const result = kept.slice(0, limits.max);
+  return result.length > 0 || headlines.length === 0 ? result : [...headlines];
+}

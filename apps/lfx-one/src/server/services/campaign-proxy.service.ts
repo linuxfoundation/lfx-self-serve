@@ -9,6 +9,7 @@ import {
   COMPETITOR_KEYWORD_PATTERN,
   GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_CREATIVE_FIELD_SPECS,
   GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
@@ -38,6 +39,13 @@ import {
   surveySourceTitle,
 } from '@lfx-one/shared/utils/campaign.utils';
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
+import {
+  checkDemandGenHeadlines,
+  checkGoogleLinesAgainstEventDates,
+  fitGoogleDescription,
+  GoogleBriefEventFacts,
+  parseGoogleEventDayRange,
+} from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
@@ -612,7 +620,7 @@ function getCopySystemPromptBase(programType?: CampaignProgramType): string {
 const COPY_GOOGLE_SECTION = `
 GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
-- Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT). At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
+- Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters, so none runs into the limit. At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
 - recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the 10-15 highest-intent countries for attendees: the host country, its neighbours and the region's largest tech markets. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
 - recommended_audience (in "google_search"): who the Google campaigns should reach, as an object:
@@ -623,13 +631,14 @@ GOOGLE SEARCH (RSA):
 
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
-- Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18").
+- Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
 - descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT)
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
 
 GOOGLE COPY RULES:
-- Write every headline and description as a complete phrase or sentence that ends inside its limit. Copy over the limit is cut at the last whole word that fits, so never write past it.
+- Write every headline and description as a complete phrase or sentence that ends inside its limit. A description over the limit is cut back to its last complete sentence and a headline to its last whole word, so never write past it.
+- Any date in the copy must be one of the event's own dates; a line naming another day is removed.
 - Google counts Chinese, Japanese, Korean and full-width characters as 2 toward every limit.`;
 
 const COPY_LINKEDIN_SECTION = `
@@ -2004,7 +2013,7 @@ export class CampaignProxyService {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
 
-          truncateAdCopy(structured);
+          truncateAdCopy(structured, scrapedGoogleBriefEventFacts(eventDetails));
 
           if (selectedPlatforms.includes('linkedin-ads')) {
             const liData = (structured['linkedin_sponsored'] || (structured['platforms'] as Record<string, unknown> | undefined)?.['linkedin_sponsored']) as
@@ -2247,7 +2256,12 @@ export class CampaignProxyService {
         try {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
-          truncateAdCopy(structured);
+          truncateAdCopy(
+            structured,
+            body.eventDetails
+              ? { name: body.eventDetails.name, dates: body.eventDetails.dates, city: body.eventDetails.city, countryCode: body.eventDetails.countryCode }
+              : undefined
+          );
           yield { type: 'copy_structured', data: structured };
         } catch {
           yield { type: 'copy_structured', data: { raw: fullCopy } };
@@ -2924,9 +2938,25 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * `demand_gen` key, are held to the same limits. The Google Search block's targeting fields
  * (`recommended_audience`, `assets_note`) are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
  * brief saves what the Plan tab's Targeting block shows.
+ *
+ * With the event's facts, the Google copy is then checked against them (#6679, Google Ads reviewer
+ * round 2). Descriptions that had to be cut go back to their last whole sentence (B2,
+ * {@link fitGoogleDescription}). Lines naming a day the event does not run on are dropped, or the date
+ * is taken out where dropping would leave fewer lines than Google needs (B10). Demand Gen headlines
+ * lose any that are only a place and a date, gain the event's name when none carries it, and are
+ * filled from the Search headlines that pass (B3, {@link checkDemandGenHeadlines}).
  */
-export function truncateAdCopy(obj: Record<string, unknown>): void {
+export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
+  const fitDescriptions = (arr: unknown[], max: number): string[] =>
+    arr
+      .filter((line): line is string => typeof line === 'string')
+      .map((line) => fitGoogleDescription(line, max, googleWidth))
+      .filter((line) => line !== '');
+  const days = parseGoogleEventDayRange(event?.dates);
+  const onEventDates = (rec: Record<string, unknown>, key: string, min: number): void => {
+    if (Array.isArray(rec[key])) rec[key] = checkGoogleLinesAgainstEventDates(rec[key] as string[], days, min);
+  };
   const fitLines = (arr: unknown[], max: number, charWidth?: (char: string) => number): string[] =>
     arr
       .filter((line): line is string => typeof line === 'string')
@@ -2959,12 +2989,24 @@ export function truncateAdCopy(obj: Record<string, unknown>): void {
   for (const gs of all('google_search')) {
     normalizeGoogleBriefTargetingFields(gs);
     if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
-    if (Array.isArray(gs['descriptions'])) gs['descriptions'] = fitLines(gs['descriptions'], widths.searchDescription, googleWidth);
+    if (Array.isArray(gs['descriptions'])) gs['descriptions'] = fitDescriptions(gs['descriptions'], widths.searchDescription);
+    onEventDates(gs, 'headlines', GOOGLE_SEARCH_MIN_LINES.headlines);
+    onEventDates(gs, 'descriptions', GOOGLE_SEARCH_MIN_LINES.descriptions);
   }
+  const searchHeadlines = (pick('google_search')?.['headlines'] as unknown[] | undefined)?.filter((line): line is string => typeof line === 'string') ?? [];
   for (const gd of all('google_display', 'demand_gen')) {
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
-    if (Array.isArray(gd['descriptions'])) gd['descriptions'] = fitLines(gd['descriptions'], widths.demandGenDescription, googleWidth);
+    if (Array.isArray(gd['descriptions'])) gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
+    onEventDates(gd, 'headlines', 1);
+    onEventDates(gd, 'descriptions', 1);
+    if (event && Array.isArray(gd['headlines'])) {
+      gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
+        max: GENERATED_DEMAND_GEN_HEADLINE_COUNT,
+        maxWidth: widths.demandGenHeadline,
+        charWidth: googleWidth,
+      });
+    }
   }
   ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
 
@@ -2987,6 +3029,19 @@ export function truncateAdCopy(obj: Record<string, unknown>): void {
       fitField(rec, 'description', META_CHAR_LIMITS.description);
     }
   }
+}
+
+/** Google's own minimums for a responsive search ad: fewer and the ad cannot be created. */
+const GOOGLE_SEARCH_MIN_LINES = { headlines: 3, descriptions: 2 } as const;
+
+/** The Demand Gen image ad's headline maximum, read from the catalogue the Implement tab seeds against. */
+const GENERATED_DEMAND_GEN_HEADLINE_COUNT = GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'].find((field) => field.control === 'headlines')?.max ?? 5;
+
+/** The scraped event's facts the Google copy checks read (#6679); `undefined` without a scrape. */
+function scrapedGoogleBriefEventFacts(eventDetails: Record<string, unknown> | null): GoogleBriefEventFacts | undefined {
+  if (!eventDetails) return undefined;
+  const text = (key: string): string => (typeof eventDetails[key] === 'string' ? (eventDetails[key] as string) : '');
+  return { name: text('name'), dates: text('dates'), city: text('city'), countryCode: text('country_code') };
 }
 
 /**
@@ -3016,7 +3071,7 @@ export function ensureShortGoogleDescription(search: Record<string, unknown> | u
   descriptions.forEach((line, index) => {
     if (written(line) && (shortest === -1 || width(index) < width(shortest))) shortest = index;
   });
-  const shortened = fitAdCopyToWidth(googleAdsTrimSpace(descriptions[shortest] as string), max, (char) => googleAdsTextWeight(char));
+  const shortened = fitGoogleDescription(googleAdsTrimSpace(descriptions[shortest] as string), max, (char) => googleAdsTextWeight(char));
   if (shortened !== '') descriptions[shortest] = shortened;
 }
 
