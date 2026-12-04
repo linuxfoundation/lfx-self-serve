@@ -46,28 +46,44 @@ export function isPastMeetingSummaryAwaitingApproval(summary: SummaryApprovalFla
 }
 
 /**
- * Whether the summary modal opens read-only for this viewer: the Edit and Approve actions are only
- * offered when the viewer holds organizer rights on the meeting (the same relation the upstream
- * write checks) and the summary has a uid to write back to. Fails closed on missing input.
+ * Whether the viewer may review, edit and approve this past meeting's AI summary.
  *
- * @param meeting - The meeting the summary belongs to; `organizer` is the access-check flag the
- *   BFF adds to the response (or null/undefined when not loaded)
+ * `can_review_summary` maps to the FGA relation `v1_past_meeting#summary_approver`
+ * (`organizer or host`), the same relation the meeting service's summary PUT rule checks, so Meeting
+ * Hosts qualify alongside organizers. `organizer` is accepted too: it is a subset of that relation,
+ * and it keeps organizers working where the BFF flag is absent (e.g. before the `summary_approver`
+ * relation is deployed, or on a response that only carries `organizer`).
+ *
+ * @param meeting - The meeting the summary belongs to (or null/undefined when not loaded)
+ * @returns true when the viewer holds `summary_approver` or `organizer` on the past meeting
+ */
+export function canReviewPastMeetingSummary(meeting: Pick<Meeting, 'organizer' | 'can_review_summary'> | null | undefined): boolean {
+  return meeting?.can_review_summary === true || meeting?.organizer === true;
+}
+
+/**
+ * Whether the summary modal opens read-only for this viewer: the Edit and Approve actions are only
+ * offered when the viewer can review the summary (see `canReviewPastMeetingSummary`, the relation the
+ * upstream write checks) and the summary has a uid to write back to. Fails closed on missing input.
+ *
+ * @param meeting - The meeting the summary belongs to; `can_review_summary` / `organizer` are the
+ *   access-check flags the BFF adds to the response (or null/undefined when not loaded)
  * @param summary - The past meeting summary (or null/undefined when not loaded)
  * @returns true when the viewer may only read the summary
  */
 export function isPastMeetingSummaryReadOnly(
-  meeting: Pick<Meeting, 'organizer'> | null | undefined,
+  meeting: Pick<Meeting, 'organizer' | 'can_review_summary'> | null | undefined,
   summary: Pick<PastMeetingSummary, 'uid'> | null | undefined
 ): boolean {
-  return meeting?.organizer !== true || !summary?.uid;
+  return !canReviewPastMeetingSummary(meeting) || !summary?.uid;
 }
 
-/** Summary text the viewer may read (edited, else generated); only organizers get one still awaiting approval. */
+/** Summary text the viewer may read (edited, else generated); only summary reviewers (organizers and hosts) get one still awaiting approval. */
 export function getPastMeetingSummaryContent(
-  meeting: Pick<Meeting, 'organizer'> | null | undefined,
+  meeting: Pick<Meeting, 'organizer' | 'can_review_summary'> | null | undefined,
   summary: PastMeetingSummary | null | undefined
 ): string | null {
   const content = summary?.summary_data?.edited_content || summary?.summary_data?.content;
   if (!content?.trim()) return null;
-  return isPastMeetingSummaryVisible(summary) || meeting?.organizer === true ? content : null;
+  return isPastMeetingSummaryVisible(summary) || canReviewPastMeetingSummary(meeting) ? content : null;
 }

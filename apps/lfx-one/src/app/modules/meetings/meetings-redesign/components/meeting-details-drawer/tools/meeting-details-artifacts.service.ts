@@ -22,10 +22,10 @@ export class MeetingDetailsArtifactsService {
 
   /** Undefined while loading, null before the date ends or without access. */
   public readonly artifacts: Signal<MeetingDetailsArtifactData | null | undefined> = this.initArtifacts();
-  /** The summary, replaced by the organizer's edits and approval in the summary dialog. */
+  /** The summary, replaced by the reviewer's (organizer or Meeting Host) edits and approval in the summary dialog. */
   public readonly summary: WritableSignal<PastMeetingSummary | null> = linkedSignal(() => this.artifacts()?.summary ?? null);
   /** Edited text, else generated, pending included as on the meeting page; blank counts as none. */
-  public readonly summaryContent: Signal<string | null> = computed(() => getPastMeetingSummaryContent({ organizer: true }, this.summary()));
+  public readonly summaryContent: Signal<string | null> = computed(() => getPastMeetingSummaryContent({ can_review_summary: true }, this.summary()));
   /** What the feature badges show; null while the date has not ended. */
   public readonly flags: Signal<MeetingDetailsArtifacts | null> = computed(() => {
     if (this.context.state() !== 'ended') return null;
