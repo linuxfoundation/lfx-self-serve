@@ -87,7 +87,7 @@ The **Estimated Travel Expenses** step asks for your best estimate in each categ
 - **Hotel accommodation** — note the number of nights (max 4)
 - **Ground transportation** — airport transfers
 
-The step adds up an **Estimated Total:**, which must be greater than $0. A reminder underneath reads: _Lower cost requests are more likely to be approved. Funds may not be used for food, visa costs, non-airport transportation, or baggage fees._
+The step adds up an **Estimated Total:**, which must be greater than $0. A reminder underneath reads: _Lower cost requests are more likely to be approved. Funds may not be used for food, visa costs, non-airport transportation, or baggage fees._ For a CNCF event, the reminder leaves out visa costs.
 
 ## What travel funding can cover
 

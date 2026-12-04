@@ -97,7 +97,15 @@
     <ng-template #content>
       <p class="text-sm text-warning-500">
         <span class="font-bold text-warning-800">Reminder:</span>
-        Lower cost requests are more likely to be approved. Funds may not be used for food, visa costs, non-airport transportation, or baggage fees.
+        Lower cost requests are more likely to be approved.
+        <!-- CNCF lists the visa fee as an applicable expense (see the description above), so its reminder leaves it out -->
+        @if (isCncfEvent()) {
+          <span data-testid="travel-expenses-reminder-exclusions">Funds may not be used for food, non-airport transportation, or baggage fees.</span>
+        } @else {
+          <span data-testid="travel-expenses-reminder-exclusions"
+            >Funds may not be used for food, visa costs, non-airport transportation, or baggage fees.</span
+          >
+        }
       </p>
     </ng-template>
   </lfx-message>

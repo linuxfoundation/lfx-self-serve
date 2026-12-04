@@ -76,41 +76,24 @@
         <span class="text-xs text-red-500" data-testid="about-me-profile-link-error">Profile link is required</span>
       }
     </div>
-    @if (isCncfEvent()) {
-      <!-- company-copy-ignore: CNCF's own wording -->
-      <lfx-org-search-field [form]="form" label="Company / Organization / Student / Independent" />
-    } @else {
-      <lfx-org-search-field [form]="form" />
-    }
+    <!-- One field for every event, so switching events keeps the displayed company in step with the form -->
+    <lfx-org-search-field [form]="form" [label]="companyLabel()" />
   </div>
 
   <!-- Funding from the applicant's company -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
-      @if (isCncfEvent()) {
-        <label class="text-sm font-medium text-gray-700">
-          <!-- company-copy-ignore: CNCF's own wording -->
-          Do you work for a company or organization that will assist with payment of your registration and/or travel to this event?
-          <span class="text-red-500">*</span>
-        </label>
-        <lfx-select
-          [form]="form"
-          control="canReceiveFunds"
-          [options]="orgFundingOptionsCncf"
-          styleClass="w-full"
-          dataTest="about-me-can-receive-funds"
-          data-testid="about-me-can-receive-funds" />
-      } @else {
-        <!-- company-copy-ignore: travel fund team's wording -->
-        <label class="text-sm font-medium text-gray-700"> Can you receive funds from your organization? <span class="text-red-500">*</span> </label>
-        <lfx-select
-          [form]="form"
-          control="canReceiveFunds"
-          [options]="orgFundingOptions"
-          styleClass="w-full"
-          dataTest="about-me-can-receive-funds"
-          data-testid="about-me-can-receive-funds" />
-      }
+      <label id="about-me-can-receive-funds-label" class="text-sm font-medium text-gray-700">
+        {{ orgFundingLabel() }} <span class="text-red-500">*</span>
+      </label>
+      <lfx-select
+        [form]="form"
+        control="canReceiveFunds"
+        [options]="orgFundingOptions()"
+        ariaLabelledBy="about-me-can-receive-funds-label"
+        styleClass="w-full"
+        dataTest="about-me-can-receive-funds"
+        data-testid="about-me-can-receive-funds" />
       @if (form.get('canReceiveFunds')?.invalid && form.get('canReceiveFunds')?.touched) {
         <span class="text-xs text-red-500" data-testid="about-me-can-receive-funds-error">This field is required</span>
       }
@@ -119,10 +102,13 @@
 
   @if (isPartialFunding()) {
     <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">If you checked Partial Assistance above, please explain what the company will or will not pay for</label>
+      <label for="about-me-company-pay-description-input" class="text-sm font-medium text-gray-700"
+        >If you checked Partial Assistance above, please explain what the company will or will not pay for</label
+      >
       <lfx-textarea
         [form]="form"
         control="companyPayDescription"
+        inputId="about-me-company-pay-description-input"
         [rows]="3"
         styleClass="w-full"
         dataTest="about-me-company-pay-description"
@@ -132,7 +118,7 @@
 
   @if (isCncfEvent()) {
     <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">
+      <label for="about-me-scholarship-reason-input" class="text-sm font-medium text-gray-700">
         Why you would like a scholarship to attend this event? Please be as specific as possible explaining your need, as well as why you selected this specific
         event &amp; location
         <span class="text-red-500">*</span>
@@ -140,6 +126,7 @@
       <lfx-textarea
         [form]="form"
         control="scholarshipReason"
+        inputId="about-me-scholarship-reason-input"
         [rows]="4"
         [maxlength]="scholarshipReasonMaxLength"
         styleClass="w-full"
@@ -191,13 +178,14 @@
   <div class="grid grid-cols-2 gap-4">
     @if (isCncfEvent()) {
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium text-gray-700"
+        <label id="about-me-received-travel-funding-last-12-months-label" class="text-sm font-medium text-gray-700"
           >Have you received travel funding (as a speaker or scholarship recipient) from CNCF for any events in the past 12 months?
           <span class="text-red-500">*</span></label
         >
         <lfx-select
           [form]="form"
           control="receivedTravelFundingLast12Months"
+          ariaLabelledBy="about-me-received-travel-funding-last-12-months-label"
           [options]="yesNoOptions"
           placeholder="- Select -"
           styleClass="w-full"
@@ -262,10 +250,13 @@
 
     @if (isCncfEvent()) {
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium text-gray-700">Are you an active Kubernetes maintainer? <span class="text-red-500">*</span></label>
+        <label id="about-me-is-active-kubernetes-maintainer-label" class="text-sm font-medium text-gray-700"
+          >Are you an active Kubernetes maintainer? <span class="text-red-500">*</span></label
+        >
         <lfx-select
           [form]="form"
           control="isActiveKubernetesMaintainer"
+          ariaLabelledBy="about-me-is-active-kubernetes-maintainer-label"
           [options]="yesNoOptions"
           placeholder="- Select -"
           styleClass="w-full"
@@ -276,10 +267,13 @@
         }
       </div>
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium text-gray-700">Are you a CNCF Ambassador? <span class="text-red-500">*</span></label>
+        <label id="about-me-is-cncf-ambassador-label" class="text-sm font-medium text-gray-700"
+          >Are you a CNCF Ambassador? <span class="text-red-500">*</span></label
+        >
         <lfx-select
           [form]="form"
           control="isCncfAmbassador"
+          ariaLabelledBy="about-me-is-cncf-ambassador-label"
           [options]="yesNoOptions"
           placeholder="- Select -"
           styleClass="w-full"
@@ -290,10 +284,13 @@
         }
       </div>
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium text-gray-700">Are you an active CNCF project maintainer? <span class="text-red-500">*</span></label>
+        <label id="about-me-is-active-cncf-project-maintainer-label" class="text-sm font-medium text-gray-700"
+          >Are you an active CNCF project maintainer? <span class="text-red-500">*</span></label
+        >
         <lfx-select
           [form]="form"
           control="isActiveCncfProjectMaintainer"
+          ariaLabelledBy="about-me-is-active-cncf-project-maintainer-label"
           [options]="yesNoOptions"
           placeholder="- Select -"
           styleClass="w-full"
@@ -317,10 +314,13 @@
 
     @if (isPytorchEvent()) {
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium text-gray-700">Are you an active PyTorch contributor or maintainer? <span class="text-red-500">*</span></label>
+        <label id="about-me-is-active-pytorch-contributor-or-maintainer-label" class="text-sm font-medium text-gray-700"
+          >Are you an active PyTorch contributor or maintainer? <span class="text-red-500">*</span></label
+        >
         <lfx-select
           [form]="form"
           control="isActivePytorchContributorOrMaintainer"
+          ariaLabelledBy="about-me-is-active-pytorch-contributor-or-maintainer-label"
           [options]="yesNoOptions"
           placeholder="- Select -"
           styleClass="w-full"
@@ -335,10 +335,13 @@
 
   @if (isCncfEvent()) {
     <div class="flex flex-col gap-1">
-      <label class="text-sm font-medium text-gray-700">List the CNCF project(s) that you have contributed to</label>
+      <label for="about-me-contributed-cncf-projects-list-input" class="text-sm font-medium text-gray-700"
+        >List the CNCF project(s) that you have contributed to</label
+      >
       <lfx-textarea
         [form]="form"
         control="contributedCncfProjectsList"
+        inputId="about-me-contributed-cncf-projects-list-input"
         [rows]="3"
         [maxlength]="cncfProjectsListMaxLength"
         styleClass="w-full"

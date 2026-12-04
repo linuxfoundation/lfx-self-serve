@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, inject, input, output, Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { UserService } from '@app/shared/services/user.service';
@@ -21,7 +21,7 @@ import {
   YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
 import { TravelFundAboutMe } from '@lfx-one/shared/interfaces';
-import { combineLatest, map, startWith } from 'rxjs';
+import { map, startWith } from 'rxjs';
 import { OrgSearchFieldComponent } from '../org-search-field/org-search-field.component';
 
 @Component({
@@ -73,13 +73,25 @@ export class AboutMeFormComponent {
 
   public readonly countryOptions = [...COUNTRIES];
   public readonly yesNoOptions = YES_NO_OPTIONS;
-  public readonly orgFundingOptions = TRAVEL_FUND_ORG_FUNDING_OPTIONS;
-  public readonly orgFundingOptionsCncf = TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF;
   public readonly scholarshipReasonMaxLength = TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH;
   public readonly cncfProjectsListMaxLength = TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH;
 
   /** The partial funding description is asked only for Partial Assistance */
   protected readonly isPartialFunding: Signal<boolean> = this.initIsPartialFunding();
+  protected readonly companyLabel = computed(() => (this.isCncfEvent() ? this.cncfCompanyLabel : 'Company'));
+  protected readonly orgFundingLabel = computed(() => (this.isCncfEvent() ? this.cncfOrgFundingLabel : this.orgFundingLabelDefault));
+  protected readonly orgFundingOptions = computed(() => (this.isCncfEvent() ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS));
+
+  // company-copy-ignore: CNCF's own wording
+  private readonly cncfCompanyLabel = 'Company / Organization / Student / Independent';
+  private readonly cncfOrgFundingLabel =
+    // company-copy-ignore: CNCF's own wording
+    'Do you work for a company or organization that will assist with payment of your registration and/or travel to this event?';
+  // company-copy-ignore: the travel fund team's wording
+  private readonly orgFundingLabelDefault = 'Can you receive funds from your organization?';
+
+  /** One emission per event change (as openprofile's single selected-event watcher), so validators never see a half-switched pair of flags */
+  private readonly eventQuestions = computed(() => ({ eventId: this.eventId(), isCncf: this.isCncfEvent(), isPytorch: this.isPytorchEvent() }));
 
   public constructor() {
     this.form.get('email')?.disable();
@@ -101,15 +113,14 @@ export class AboutMeFormComponent {
       this.formChange.emit(this.buildFormValue());
     });
 
-    // Only the questions the event asks are required; hidden ones stop blocking Next.
-    combineLatest([toObservable(this.isCncfEvent), toObservable(this.isPytorchEvent)])
+    // On an event change, clear the project answers (a CNCF-only 'yes' must not carry over), then require
+    // only the questions the new event asks, so hidden ones stop blocking Next.
+    toObservable(this.eventQuestions)
       .pipe(takeUntilDestroyed())
-      .subscribe(([isCncf, isPytorch]) => this.applyEventValidators(isCncf, isPytorch));
-
-    // A CNCF-only answer (e.g. funding 'yes') must not carry over when the applicant picks another event.
-    toObservable(this.eventId)
-      .pipe(takeUntilDestroyed())
-      .subscribe(() => this.resetProjectAnswers());
+      .subscribe(({ isCncf, isPytorch }) => {
+        this.resetProjectAnswers();
+        this.applyEventValidators(isCncf, isPytorch);
+      });
   }
 
   private initIsPartialFunding(): Signal<boolean> {

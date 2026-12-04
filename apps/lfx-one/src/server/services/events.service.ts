@@ -1514,7 +1514,10 @@ export class EventsService {
 
     if (!fundingOptions.some((option) => option.value === aboutMe.canReceiveFunds)) errors.push('fundingTypeFromOrganization');
 
-    if (!isOptionalString(aboutMe.companyPayDescription)) errors.push('fundingFromOrgPartialDescription');
+    // Asked only for Partial Assistance; otherwise it is replaced with '' rather than checked.
+    if (aboutMe.canReceiveFunds === 'partial_assistance' && !isOptionalString(aboutMe.companyPayDescription)) {
+      errors.push('fundingFromOrgPartialDescription');
+    }
 
     if (isCNCFEvent) {
       const { scholarshipReason, contributedCncfProjectsList } = aboutMe;

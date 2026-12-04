@@ -167,6 +167,28 @@ describe('AboutMeFormComponent (render)', () => {
     for (const id of [...CNCF_ONLY_IDS, PYTORCH_ID]) expect(ids).not.toContain(id);
   });
 
+  it('keeps one company field across event types and changes only its label', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    const companyField = () => fixture.debugElement.query((el) => el.name === 'lfx-org-search-field');
+    const before = companyField().componentInstance;
+
+    setInputs(fixture, { eventId: 'evt-cncf', isCncfEvent: true });
+
+    expect(companyField().componentInstance).toBe(before);
+    expect((companyField().nativeElement as HTMLElement).querySelector('label')?.textContent).toContain('Student / Independent');
+  });
+
+  it('links the new questions to their labels for screen readers', async () => {
+    const fixture = await mount(AboutMeFormComponent, { isCncfEvent: true });
+    const root = fixture.nativeElement as HTMLElement;
+
+    const reason = root.querySelector('[data-testid="about-me-scholarship-reason"] textarea');
+    expect(reason?.id).toBe('about-me-scholarship-reason-input');
+    expect(root.querySelector('label[for="about-me-scholarship-reason-input"]')).not.toBeNull();
+    expect(root.querySelector('#about-me-is-cncf-ambassador-label')?.textContent).toContain('Are you a CNCF Ambassador?');
+    expect(root.querySelector('[data-testid="about-me-is-cncf-ambassador"] [aria-labelledby="about-me-is-cncf-ambassador-label"]')).not.toBeNull();
+  });
+
   it('asks for the partial funding description only for Partial Assistance', async () => {
     const fixture = await mount(AboutMeFormComponent);
     expect(testIds(fixture)).not.toContain('about-me-company-pay-description');
