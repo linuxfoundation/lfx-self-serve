@@ -41,7 +41,6 @@ import {
   SYNTHETIC_SECOND_ORG_DOMAIN,
   SYNTHETIC_SECOND_ORG_LEGAL_NAME,
 } from './fixtures/mock-data/synthetic-org.mock';
-import { skipUnlessLfStaff } from './helpers/org-roi.helper';
 
 const APP_HOME = '/';
 const SIDEBAR_TIMEOUT = 30_000;
@@ -387,16 +386,10 @@ test.describe('Org and foundation pages — single main landmark (GH-2220)', () 
       await page.goto(APP_HOME, { waitUntil: 'domcontentloaded' });
       skipWhenAuthMissing(page);
 
-      // The ROI routes are LF-staff only: skip a session the personas report as non-staff, but let a redirected staff session fail.
-      const staffOnly = route.name.startsWith('org-roi');
-      if (staffOnly) {
-        await skipUnlessLfStaff(page);
-      }
-
       await page.goto(route.path, { waitUntil: 'domcontentloaded' });
       skipWhenAuthMissing(page);
 
-      if (!staffOnly && !route.stayOn.test(new URL(page.url()).pathname)) {
+      if (!route.stayOn.test(new URL(page.url()).pathname)) {
         test.skip(true, `${route.path} redirected away — access gate`);
       }
 

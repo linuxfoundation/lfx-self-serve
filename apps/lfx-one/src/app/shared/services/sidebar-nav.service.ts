@@ -291,12 +291,6 @@ export class SidebarNavService {
   });
 
   /**
-   * The LF Staff Only section (ROI Metrics) is for LF staff alone, and never for a session acting as another user,
-   * matching the route guard and the server gate (`requireOrgLensRoiAudience`).
-   */
-  private readonly showsOrgLfStaffOnlySection = computed(() => this.personaService.isLFStaff() && !this.userService.impersonating());
-
-  /**
    * The Company Lens navigation of the CDP company on screen: the sections its page marks `on` as
    * links to `/company/{CDP id}/{section}`, and every other Company Lens section, EasyCLA included, greyed in its usual
    * place with the reason "Not available for CDP companies". Null off CDP pages, and when the address opened no page
@@ -339,10 +333,8 @@ export class SidebarNavService {
       { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
       sectionItem('profile'),
     ];
-    // ROI Metrics is greyed in the LF Staff Only section, which only LF staff see on any Company Lens page.
-    return this.showsOrgLfStaffOnlySection()
-      ? [...items, { label: 'LF Staff Only', isSection: true, expanded: true, items: [off(CDP_COMPANY_OFF_NAV_ITEMS.roi)] }]
-      : items;
+    // ROI Metrics closes the menu, greyed: a CDP company has no modelled portfolio to show.
+    return [...items, off(CDP_COMPANY_OFF_NAV_ITEMS.roi)];
   });
 
   private readonly visibleOrgLensItems = computed((): SidebarMenuItem[] => {
@@ -366,9 +358,7 @@ export class SidebarNavService {
     const crowdfundingItems = (hasInitiatives || hasDonations) && !this.accountContext.isRollUp() && !crowdfundingHidden ? [this.orgCrowdfundingNavItem()] : [];
     // The link closes the Company Engagement section, right below Groups.
     const withCrowdfunding = this.placeAfterOrgGroups(items, crowdfundingItems);
-    // ROI Metrics sits in the LF Staff Only section, which closes the menu.
-    const withStaffSection = this.showsOrgLfStaffOnlySection() ? [...withCrowdfunding, this.orgLfStaffOnlySection()] : withCrowdfunding;
-    return withoutEmployeeViewHiddenPages(withStaffSection, this.orgLensViewMode.hiddenPages());
+    return withoutEmployeeViewHiddenPages(withCrowdfunding, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -1026,14 +1016,6 @@ export class SidebarNavService {
     testId: 'sidebar-org-roi',
   }));
 
-  // LF Staff Only closes the Org Lens menu. ROI Metrics is its only item today.
-  private readonly orgLfStaffOnlySection: Signal<SidebarMenuItem> = computed(() => ({
-    label: 'LF Staff Only',
-    isSection: true,
-    expanded: true,
-    items: [this.orgRoiNavItem()],
-  }));
-
   private readonly orgCrowdfundingNavItem: Signal<SidebarMenuItem> = computed(() => ({
     label: 'Crowdfunding',
     icon: 'fa-light fa-box-dollar',
@@ -1118,6 +1100,7 @@ export class SidebarNavService {
           { label: COMMITTEE_LABEL.plural, icon: 'fa-light fa-users-between-lines', routerLink: org('groups') },
         ],
       },
+      this.orgRoiNavItem(),
       // Org admin — divider only (no section label); Profile sits under it, with EasyCLA above it.
       //
       // Profile is dropped in roll-up mode. It is single-org by definition (#4125) and will never
