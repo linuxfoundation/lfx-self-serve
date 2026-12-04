@@ -4,7 +4,7 @@ description: How to create a project meeting in LFX Self Serve, from a quick sta
 audience: [all]
 product_area: Meetings
 tags: [meetings, schedule, create, recurring, zoom, recording, ai summary, agenda]
-last_updated: 2026-11-08
+last_updated: 2026-12-04
 intercom_collection: Meetings
 ---
 
@@ -69,6 +69,8 @@ To make the meeting recurring, turn on the repeat option ("This meeting repeats 
 - **Every weekday**
 - **Monthly on** the first, second, third, fourth, or last day of the week matching your start date, such as "Monthly on the 2nd Tuesday"
 - **Custom**: repeat every N days, weeks, or months. For weekly meetings, choose specific days of the week. For monthly meetings, choose either a fixed day of the month or a pattern like "the second Tuesday". The series ends **Never**, **On date**, or **After number of occurrences**.
+
+If the start date and the cadence pattern don't match — for example a "Monthly on the 2nd Tuesday" series whose start date falls on a 1st Tuesday, which can happen on a meeting created or last edited elsewhere — you'll see a warning and won't be able to save until you fix one or the other.
 
 ### Platform & features
 

@@ -13,9 +13,10 @@ import {
 } from '@lfx-one/shared/constants';
 import { QueryServiceMeetingType } from '@lfx-one/shared/enums';
 // Deep import, not the '@lfx-one/shared/validators' barrel: that barrel re-exports Angular
-// ValidatorFns (e.g. meeting.validators.ts) which import '@angular/forms' at the top level and
-// crash this plain Node runtime (see development-rules.md's utils-barrel-avoidance rule — the
-// same risk applies here).
+// ValidatorFns (e.g. meeting.validators.ts) that import '@angular/forms' at the top level. This
+// server bundle's own build doesn't choke on that (unlike a standalone Node/tsx runtime — see
+// development-rules.md's utils-barrel-avoidance rule), but there's no reason to pull Angular form
+// machinery into the BFF for one pure function, so this file only takes the deep path.
 import { recurrenceMatchesStartDate } from '@lfx-one/shared/validators/recurrence.validators';
 import {
   ApiRequestOptions,
@@ -702,8 +703,20 @@ export class MeetingService {
       organizersSet.add(username);
     }
 
-    if (meetingData.recurrence?.type) {
-      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', meetingData.start_time, meetingData.timezone, meetingData.recurrence);
+    // `recurrence` omitted from the body (as opposed to explicitly nulled, which means "clear it")
+    // leaves the stored recurrence in place upstream — the request body is unvalidated, so a direct
+    // API caller changing only start_time this way must still be checked against what will actually
+    // end up stored, not just whatever this one request happened to resend.
+    const effectiveRecurrence = meetingData.recurrence === undefined ? existingMeeting.recurrence : meetingData.recurrence;
+    const effectiveStartTime = meetingData.start_time ?? existingMeeting.start_time;
+    // The composer resends the series' own stored start_time whenever the organizer hasn't touched
+    // the date (see meeting-composer-form.service.ts), including on a meeting whose stored start_time
+    // already predates this check (e.g. linuxfoundation/lfx-self-serve-ops#2143's own incident
+    // meetings) — this save isn't making that inconsistency any worse, so only a save that actually
+    // changes the date or the pattern needs to pass the check, not one that merely resends what's
+    // already live.
+    if (effectiveRecurrence?.type && !this.isRecurrencePatternUnchanged(existingMeeting, effectiveStartTime, effectiveRecurrence)) {
+      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', effectiveStartTime, meetingData.timezone ?? existingMeeting.timezone, effectiveRecurrence);
     }
 
     // Include organizers in the update payload
@@ -2847,13 +2860,26 @@ export class MeetingService {
   }
 
   /**
-   * Ensures a recurrence object always has an end condition.
-   * Zoom's recurrence API (via the itx adapter) requires either end_date_time or
-   * end_times; the Goa schema marks both optional but Zoom rejects payloads where
-   * neither is set. When neither is present, we stamp a date ~100 years from now
-   * so the upstream call succeeds. The client recognises this as a "never ends"
-   * placeholder via `isRecurrenceNeverEndSentinel` and renders it accordingly.
+   * Whether `startTime`/`recurrence`'s pattern-relevant fields are identical to what's already
+   * stored on `existingMeeting` — i.e. this save isn't changing the date/pattern relationship at
+   * all, just resending it (see the `updateMeeting` call site for why that matters). Compares only
+   * the fields {@link recurrenceMatchesStartDate} itself reads, not the whole recurrence object (an
+   * end-condition change, say, doesn't affect whether the date is consistent).
    */
+  private isRecurrencePatternUnchanged(existingMeeting: Meeting, startTime: string, recurrence: MeetingRecurrence): boolean {
+    const existing = existingMeeting.recurrence;
+    if (!existing || startTime !== existingMeeting.start_time) {
+      return false;
+    }
+    return (
+      recurrence.type === existing.type &&
+      recurrence.weekly_days === existing.weekly_days &&
+      recurrence.monthly_day === existing.monthly_day &&
+      recurrence.monthly_week === existing.monthly_week &&
+      recurrence.monthly_week_day === existing.monthly_week_day
+    );
+  }
+
   /**
    * Rejects a `start_time` inconsistent with the recurrence pattern (e.g. a `monthly_week`/
    * `monthly_week_day` pattern that doesn't land on this date) — the BFF-side half of the shared
@@ -2879,6 +2905,14 @@ export class MeetingService {
     );
   }
 
+  /**
+   * Ensures a recurrence object always has an end condition.
+   * Zoom's recurrence API (via the itx adapter) requires either end_date_time or
+   * end_times; the Goa schema marks both optional but Zoom rejects payloads where
+   * neither is set. When neither is present, we stamp a date ~100 years from now
+   * so the upstream call succeeds. The client recognises this as a "never ends"
+   * placeholder via `isRecurrenceNeverEndSentinel` and renders it accordingly.
+   */
   private normalizeRecurrence(req: Request, recurrence: MeetingRecurrence): MeetingRecurrence {
     const hasValidEndDateTime = typeof recurrence.end_date_time === 'string' && recurrence.end_date_time.trim().length > 0;
     const hasValidEndTimes = typeof recurrence.end_times === 'number' && recurrence.end_times > 0;

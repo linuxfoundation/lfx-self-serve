@@ -2848,6 +2848,74 @@ describe('MeetingService recurrence/start_time consistency (linuxfoundation/lfx-
       service.updateMeeting(req, 'meeting-1', { ...baseFields, start_time: consistentStartTime, timezone: 'America/New_York', recurrence: monthlySecondMonday })
     ).resolves.toBeDefined();
   });
+
+  it('falls back to the stored recurrence when the update body omits it, and still rejects an inconsistent start_time change against it', async () => {
+    // A caller changing only start_time, leaving recurrence out of the body entirely (not nulled) —
+    // upstream keeps the stored recurrence, so the check must too, not skip just because this one
+    // request didn't resend it.
+    proxyRequest.mockResolvedValueOnce({
+      start_time: consistentStartTime,
+      timezone: 'America/New_York',
+      recurrence: monthlySecondMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+
+    // baseFields carries no `recurrence` key at all — this body omits it entirely, as opposed to
+    // nulling it, which is the "leave the stored recurrence alone" case this test targets.
+    const bodyWithoutRecurrence = { ...baseFields, start_time: inconsistentStartTime, timezone: 'America/New_York' };
+
+    await expect(service.updateMeeting(req, 'meeting-1', bodyWithoutRecurrence)).rejects.toThrow(ServiceValidationError);
+
+    expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+  });
+
+  it('skips the check when the update merely resends the start_time/recurrence already stored, even if already inconsistent (a title-only edit on a pre-existing legacy meeting)', async () => {
+    // The composer resends the series' own stored start_time when the organizer hasn't touched the
+    // date — a meeting that was already inconsistent before this check existed must stay editable.
+    proxyRequest.mockResolvedValueOnce({
+      start_time: inconsistentStartTime,
+      timezone: 'America/New_York',
+      recurrence: monthlySecondMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+    proxyRequestWithResponse.mockResolvedValueOnce({});
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', {
+        ...baseFields,
+        title: 'Renamed, nothing else changed',
+        start_time: inconsistentStartTime,
+        timezone: 'America/New_York',
+        recurrence: monthlySecondMonday,
+      })
+    ).resolves.toBeDefined();
+  });
+
+  it('runs the check when a save changes the pattern away from what was already stored, even if the result is still inconsistent', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      start_time: inconsistentStartTime,
+      timezone: 'America/New_York',
+      recurrence: monthlySecondMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', {
+        ...baseFields,
+        start_time: inconsistentStartTime,
+        timezone: 'America/New_York',
+        recurrence: { ...monthlySecondMonday, monthly_week: 3 },
+      })
+    ).rejects.toThrow(ServiceValidationError);
+
+    expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+  });
 });
 
 describe('MeetingService.createMeetingRsvp — acknowledged response', () => {
