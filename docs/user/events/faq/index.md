@@ -22,7 +22,7 @@ You start from LFX Self Serve and finish on the event's own site. On the **Upcom
 
 ## Can I filter events by project or date?
 
-Yes. Search by name with **Search events...**, filter by **Foundation**, **Role**, and **Status**, and sort by event name, foundation, date, or location. Tabs include **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
+No. You can't filter by project or by date. Filter by **Foundation**, **Role**, and **Status**, search by name with **Search events...**, and sort by event name, foundation, date, or location. Tabs include **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
 
 ## Can I see events I attended in the past?
 
