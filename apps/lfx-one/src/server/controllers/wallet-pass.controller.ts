@@ -10,7 +10,7 @@ import { LaunchDarklyServerService } from '../services/launchdarkly-server.servi
 import { logger } from '../services/logger.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
 import { WalletPassService } from '../services/wallet-pass.service';
-import { getEffectiveEmail } from '../utils/auth-helper';
+import { getRealEmail } from '../utils/auth-helper';
 import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass-token.util';
 
 interface WalletPassFlags {
@@ -19,7 +19,7 @@ interface WalletPassFlags {
 }
 
 /**
- * Wallet pass endpoints (#6561). Everything is keyed on the verified session email, never a client value, and every miss (flag off,
+ * Wallet pass endpoints (#6561). Everything is keyed on the verified, non-impersonated session email, never a client value, and every miss (flag off,
  * event not in scope, not registered, bad token) is the same 404 so nothing leaks whose pass exists. Confirmation numbers, pass contents and
  * credentials are never logged.
  */
@@ -90,7 +90,8 @@ export class WalletPassController {
   }
 
   private async authorize(req: Request, operation: string): Promise<{ email: string; slug: string }> {
-    const email = getEffectiveEmail(req);
+    // The real session identity, not the impersonation target: a pass is a check-in credential, so staff impersonating someone cannot mint theirs.
+    const email = getRealEmail(req);
     if (!email) {
       throw new AuthenticationError('User authentication required', { operation });
     }
