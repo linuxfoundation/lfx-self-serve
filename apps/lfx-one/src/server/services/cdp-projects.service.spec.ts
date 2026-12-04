@@ -137,7 +137,7 @@ describe('CdpProjectsService', () => {
     await service.getProjects(req, COMPANY);
 
     const [sql, binds, options] = execute.mock.calls[0];
-    expect(sql).toMatch(/FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?\s+ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC/);
+    expect(sql).toMatch(/FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?\s+ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC\s+LIMIT 50\s*$/);
     expect(sql).not.toMatch(/\b(ACCOUNT_ID|MEMBER_ID|PARTICIPANT_(ID|NAME|AVATAR_URL)|MAINTAINER_(NAME|AVATAR_URL))\b/);
     expect(binds).toEqual([CDP_ID]);
     expect(options).toEqual({ expectMissingObject: 'CDP_PROJECTS' });
@@ -239,6 +239,23 @@ describe('CdpProjectsService', () => {
     const result = await service.getProjects(req, COMPANY);
 
     expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD', outcome: 'could_not_load' });
+  });
+
+  it.each([
+    ['NaN', Number.NaN, 0],
+    ['Infinity', Number.POSITIVE_INFINITY, 0],
+    ['a negative count', -3, 0],
+    ['a fractional count', 2.7, 2],
+    ['null', null, 0],
+  ])('builds placeholders from %s as a finite non-negative integer', async (_label, count, expected) => {
+    execute.mockResolvedValue({ rows: [row({ CONTRIBUTORS_COUNT: count, PARTICIPANTS_COUNT: count })] });
+    viewableProjectSlugs.mockResolvedValue(new Set(['kubernetes']));
+
+    const result = await service.getProjects(req, COMPANY);
+
+    const [project] = result.ok ? result.value.projects : [];
+    expect(project?.contributors).toHaveLength(expected);
+    expect(project?.participants).toHaveLength(expected);
   });
 
   it('answers an empty list for a company with no listed project', async () => {

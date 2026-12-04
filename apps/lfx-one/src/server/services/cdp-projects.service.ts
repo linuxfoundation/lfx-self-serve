@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_ERROR_CODES, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_ERROR_CODES, DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import type { CdpCompanyServiceResult, CdpOverviewCompany, CdpProjectsRow, OrgLensProjectsResponse } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
@@ -23,8 +23,8 @@ const OPERATION = 'get_cdp_projects';
 
 /**
  * The Company Lens Projects page of a CDP company (lfx-self-serve#6610): the account page's `OrgLensProjectsResponse`,
- * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse keeps LF projects only, in the staff-auditable statuses,
- * the company's top 50 by the account page's rank.
+ * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse keeps LF projects only, the ones the Project lens lists
+ * (Active or Archived, with a slug), ranked as the account page ranks them; the read takes the top 50 by that rank.
  *
  * Runs behind the CDP key resolver: the caller is LF staff and the id a listed CDP company, so the cache entry
  * (`cdp-company:v1:<cdp id>:projects:v1`, the unfiltered rows) is read and filled only after that check. Per request a
@@ -70,8 +70,8 @@ export class CdpProjectsService {
         projects: kept.map((row) =>
           mapOrgLensProjectRow(row, {
             maintainers: [],
-            contributors: anonymousProjectPeople(row.PROJECT_SLUG, 'contributor', Number(row.CONTRIBUTORS_COUNT ?? 0)),
-            participants: anonymousProjectPeople(row.PROJECT_SLUG, 'participant', Number(row.PARTICIPANTS_COUNT ?? 0)),
+            contributors: anonymousProjectPeople(row.PROJECT_SLUG, 'contributor', row.CONTRIBUTORS_COUNT),
+            participants: anonymousProjectPeople(row.PROJECT_SLUG, 'participant', row.PARTICIPANTS_COUNT),
           })
         ),
       },
@@ -87,6 +87,7 @@ export class CdpProjectsService {
       FROM ${resolveLfxOnePlatinumSchema()}.${TABLE}
       WHERE CDP_ID = ?
       ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC
+      LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
     `;
     const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null }>(
       buildCdpCompanyCacheKey(cdpId, 'projects:v1'),

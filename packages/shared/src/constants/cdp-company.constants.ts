@@ -43,7 +43,10 @@ export const CDP_COMPANY_SEARCH_MAX_ROWS = 20;
 /** Longest search term the CDP search accepts; longer terms are refused with 400 (no company name needs more). */
 export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
 
-/** Pages a CDP company can offer, in navigation order. `overview` is the Company Lens Overview; the others are counts-only sections. */
+/**
+ * Pages a CDP company can offer, in navigation order. `overview` and `projects` are the Company Lens Overview and
+ * Projects pages an account gets; the others are counts-only sections.
+ */
 export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
 /**

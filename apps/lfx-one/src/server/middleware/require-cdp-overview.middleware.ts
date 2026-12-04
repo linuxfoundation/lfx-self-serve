@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CDP_COMPANY_ERROR_CODES, CDP_COMPANY_ID_PATTERN, CDP_OVERVIEW_COMPANY_LOCALS_KEY, CDP_VIEW_OUTCOME_LOCALS_KEY } from '@lfx-one/shared/constants';
-import type { CdpCompanyErrorBody, CdpOverviewCompany, CdpSectionKey } from '@lfx-one/shared/interfaces';
+import type { CdpCompanyErrorBody, CdpKeyResolverSection, CdpOverviewCompany } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import { resolveCdpAudience } from '../helpers/cdp-audience.helper';
@@ -13,14 +13,8 @@ import { CdpCompanyService } from '../services/cdp-company.service';
 
 const cdpCompanyService = new CdpCompanyService();
 
-/** What a key resolver serves a CDP id: the section its view is logged as, and the server flag that switches it on. */
-interface CdpKeyResolverSection {
-  section: Extract<CdpSectionKey, 'overview' | 'projects'>;
-  flag: ServerFeatureFlag;
-}
-
-const CDP_OVERVIEW: CdpKeyResolverSection = { section: 'overview', flag: ServerFeatureFlag.OrgLensCdpOverview };
-const CDP_PROJECTS: CdpKeyResolverSection = { section: 'projects', flag: ServerFeatureFlag.OrgLensCdpProjects };
+const CDP_OVERVIEW: CdpKeyResolverSection<ServerFeatureFlag> = { section: 'overview', flag: ServerFeatureFlag.OrgLensCdpOverview };
+const CDP_PROJECTS: CdpKeyResolverSection<ServerFeatureFlag> = { section: 'projects', flag: ServerFeatureFlag.OrgLensCdpProjects };
 
 /**
  * Key resolver of the Company Lens endpoints a CDP company shares with an account (lfx-self-serve#2092): the Overview
@@ -38,7 +32,11 @@ const CDP_PROJECTS: CdpKeyResolverSection = { section: 'projects', flag: ServerF
  * `NOT_FOUND`); an unverifiable check answers 503 `ROLE_GRANTS_UNAVAILABLE`; a CDP id that opens no page with counts
  * answers 404. Every CDP answer is logged once as a `cdp_company_view` of the section.
  */
-function cdpKeyGate(readKey: (req: Request) => string | undefined, { section, flag }: CdpKeyResolverSection, handler: RequestHandler): RequestHandler {
+function cdpKeyGate(
+  readKey: (req: Request) => string | undefined,
+  { section, flag }: CdpKeyResolverSection<ServerFeatureFlag>,
+  handler: RequestHandler
+): RequestHandler {
   // Named so the router specs can prove every shared route runs this resolver first.
   return async function cdpCompanyKeyResolver(req: Request, res: Response, next: NextFunction): Promise<void> {
     const key = readKey(req);

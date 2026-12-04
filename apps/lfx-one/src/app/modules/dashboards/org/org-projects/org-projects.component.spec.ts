@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
@@ -1182,6 +1182,10 @@ describe('OrgProjectsComponent — family roll-up', () => {
   });
 });
 
+/** Test-only subclass with no template: the CDP state assertions need the component's logic, not its DOM. */
+@Component({ selector: 'lfx-org-projects-state-only', template: '' })
+class StateOnlyOrgProjectsComponent extends OrgProjectsComponent {}
+
 // A CDP company (lfx-self-serve#6610): the read-only default list, keyed by the CDP id, with no account control.
 describe('OrgProjectsComponent — CDP company', () => {
   const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -1200,17 +1204,19 @@ describe('OrgProjectsComponent — CDP company', () => {
   let fixture: ComponentFixture<OrgProjectsComponent>;
   let router: Router;
 
-  const open = async (url: string): Promise<void> => {
+  /** Opens the page at `url` for the CDP company: the full render, or the empty-template subclass for state only. */
+  const open = async (url: string, component: typeof OrgProjectsComponent = OrgProjectsComponent): Promise<void> => {
     router = TestBed.inject(Router);
     await router.navigateByUrl(url);
     const cdpContext = TestBed.inject(CdpCompanyContextService);
     cdpContext.enter(CDP_ID);
     cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
-    fixture = TestBed.createComponent(OrgProjectsComponent);
+    fixture = TestBed.createComponent(component);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
   };
+  const openStateOnly = (url: string): Promise<void> => open(url, StateOnlyOrgProjectsComponent);
   const el = (): HTMLElement => fixture.nativeElement as HTMLElement;
   const has = (testid: string): boolean => !!el().querySelector(`[data-testid="${testid}"]`);
 
@@ -1250,13 +1256,19 @@ describe('OrgProjectsComponent — CDP company', () => {
   });
 
   it('reads the default list by the CDP id, with the default scope and team members, and never reads workspaces', async () => {
-    await open('/?orgScope=all&teamMembers=include');
+    await openStateOnly('/?orgScope=all&teamMembers=include');
 
     expect(getWorkspaces).not.toHaveBeenCalled();
     expect(getProjects).toHaveBeenCalled();
     for (const call of getProjects.mock.calls) {
       expect(call).toEqual([CDP_ID, 'Solo Co', [], 'insights', 'exclude']);
     }
+    expect(fixture.componentInstance['sortedProjects']().map((project) => project.name)).toEqual(['Alpha', 'Bravo']);
+  });
+
+  it('names the CDP company in the title and renders its rows', async () => {
+    await open('/');
+
     expect(el().querySelector('[data-testid="org-projects-title"]')?.textContent).toContain('Projects — Solo Co');
     expect(has('org-projects-table')).toBe(true);
     expect(has('org-projects-row-alpha')).toBe(true);
@@ -1277,7 +1289,10 @@ describe('OrgProjectsComponent — CDP company', () => {
       expect(has(testid), testid).toBe(false);
     }
     expect(has('org-projects-foundation-filter')).toBe(true);
-    expect(has('org-projects-company-filter')).toBe(false);
+    // `lfx-select` renders its `dataTest` input as `data-test`.
+    for (const dataTest of ['org-projects-company-filter', 'org-projects-org-scope-filter', 'org-projects-team-members-filter']) {
+      expect(el().querySelector(`[data-test="${dataTest}"]`), dataTest).toBeNull();
+    }
   });
 
   it('renders project names, contributors and participants as plain text, with the counts', async () => {
@@ -1289,10 +1304,11 @@ describe('OrgProjectsComponent — CDP company', () => {
   });
 
   it('ignores and clears an Employees selection that arrived by link', async () => {
-    await open('/?employees=alpha:contributor:0');
+    await openStateOnly('/?employees=alpha:contributor:0');
 
     expect(fixture.componentInstance['sortedProjects']().map((project) => project.name)).toEqual(['Alpha', 'Bravo']);
     await fixture.whenStable();
+    expect(fixture.componentInstance['filterForm'].controls.employees.value).toEqual([]);
     expect(router.parseUrl(router.url).queryParams['employees']).toBeUndefined();
   });
 

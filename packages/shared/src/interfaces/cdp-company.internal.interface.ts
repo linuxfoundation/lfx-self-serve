@@ -5,9 +5,9 @@
 // `PLATINUM_LFX_ONE.CDP_COMPANY_*` and the server-side audience answer.
 // Read by the BFF only; the client contract lives in `cdp-company.interface.ts`.
 
-import type { CdpCompanyErrorCode, CdpCompanyItem } from './cdp-company.interface';
+import type { CdpCompanyErrorCode, CdpCompanyItem, CdpSectionKey } from './cdp-company.interface';
 import type { OrgLensFoundationsRawRow } from './company-overview-foundations.internal.interface';
-import type { OrgLensProjectRow } from './org-lens-projects.interface';
+import type { OrgLensProjectRowColumns } from './org-lens-projects.interface';
 
 /**
  * The strict CDP audience answer for one request: `in` (an LF staff member) admits the caller to every CDP
@@ -21,6 +21,15 @@ export interface CdpAudienceAnswer {
 export interface CdpOverviewCompany {
   cdpId: string;
   name: string;
+}
+
+/**
+ * What the CDP key resolver serves a CDP id on a route an account shares: the section its view is logged as, and the
+ * server flag that switches it on (`ServerFeatureFlag`, a server-only enum, hence the parameter).
+ */
+export interface CdpKeyResolverSection<TFlag extends string = string> {
+  section: Extract<CdpSectionKey, 'overview' | 'projects'>;
+  flag: TFlag;
 }
 
 /** The `outcome` of one `cdp_company_view` log event. */
@@ -72,7 +81,7 @@ export interface CdpCompanyRedirectRow {
  * of the account, plus the company's contributor and participant counts per project. Counts and labels only: the table
  * has no person column. The slug keys the per-row `project#viewer` check.
  */
-export interface CdpProjectsRow extends Omit<OrgLensProjectRow, 'ACCOUNT_ID'> {
+export interface CdpProjectsRow extends OrgLensProjectRowColumns {
   CONTRIBUTORS_COUNT: number | null;
   PARTICIPANTS_COUNT: number | null;
 }

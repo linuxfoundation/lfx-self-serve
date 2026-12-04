@@ -3,7 +3,15 @@
 
 import { ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG, ORG_PROJECTS_OUTSIDE_LF_WIRE_SLUG } from '@lfx-one/shared/constants';
 import { normalizeHealthScoreCategoryV2 } from '@lfx-one/shared/utils';
-import type { InfluenceBand, OrgLensProject, OrgLensProjectFoundation, OrgLensProjectPerson, OrgLensProjectRow } from '@lfx-one/shared/interfaces';
+import type {
+  InfluenceBand,
+  OrgLensProject,
+  OrgLensProjectFoundation,
+  OrgLensProjectPerson,
+  OrgLensProjectRow,
+  OrgLensProjectRowColumns,
+  OrgLensProjectRowPeople,
+} from '@lfx-one/shared/interfaces';
 
 import { logger } from '../services/logger.service';
 
@@ -38,16 +46,6 @@ export const ORG_LENS_PROJECT_ROW_COLUMNS_SQL = `
   HEALTH_SECURITY_V2,
   HEALTH_DEVELOPMENT_V2,
   DESCRIPTION`;
-
-/** The project columns of a Projects row, whatever company key the table carries (`ACCOUNT_ID` or `CDP_ID`). */
-export type OrgLensProjectRowColumns = Omit<OrgLensProjectRow, 'ACCOUNT_ID'>;
-
-/** The people of one project row, already resolved by the caller: real people for an account, placeholders otherwise. */
-export interface OrgLensProjectRowPeople {
-  maintainers: OrgLensProjectPerson[];
-  contributors: OrgLensProjectPerson[];
-  participants: OrgLensProjectPerson[];
-}
 
 /**
  * One Projects table row from its warehouse columns and its people. Shared by the account Projects read and the CDP
@@ -121,10 +119,16 @@ export function mapOrgLensProjectFoundation(
 
 /**
  * `count` anonymous people of one role on a project: an opaque id (`slug:role:i`), no name and no avatar. The page only
- * reads how many there are, so a count travels as an array of that length.
+ * reads how many there are, so a count travels as an array of that length. A count that is not a finite non-negative
+ * number (null, NaN, Infinity, negative) is 0; a fractional one is truncated.
  */
-export function anonymousProjectPeople(slug: string, role: 'maintainer' | 'contributor' | 'participant', count: number): OrgLensProjectPerson[] {
-  return Array.from({ length: count }, (_, index) => ({ id: `${slug}:${role}:${index}`, name: '', avatarUrl: '' }));
+export function anonymousProjectPeople(slug: string, role: 'maintainer' | 'contributor' | 'participant', count: number | null): OrgLensProjectPerson[] {
+  const length = Number(count ?? 0);
+  return Array.from({ length: Number.isFinite(length) && length > 0 ? Math.trunc(length) : 0 }, (_, index) => ({
+    id: `${slug}:${role}:${index}`,
+    name: '',
+    avatarUrl: '',
+  }));
 }
 
 /** The newest `DBT_RUN_AT` of the rows, as an ISO timestamp; `null` when none carries one. */

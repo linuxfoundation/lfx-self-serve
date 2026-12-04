@@ -35,9 +35,8 @@
  */
 
 import { APIResponse, expect, Page, test } from '@playwright/test';
-// Deep-imported, not from the `constants` barrel: the barrel pulls in modules that fail to load outside the app.
 import { CDP_COMPANY_OFF_BY_DESIGN_REASON, CDP_COMPANY_SEARCH_TAG } from '@lfx-one/shared/constants/cdp-company.constants';
-import { CDP_COMPANY_ACCOUNT_PAGE_KEYS } from '@lfx-one/shared/constants/cdp-company-view.constants';
+import { CDP_COMPANY_ACCOUNT_PAGE_KEYS } from '@lfx-one/shared/constants';
 import type {
   CdpCompanyPage,
   CdpCompanyResponse,
@@ -639,6 +638,20 @@ test.describe('CDP companies — reduced page', () => {
     for (const query of traffic.projectsQueries) expect([...query.keys()]).toEqual(['orgName']);
   });
 
+  test('Projects with no project: the CDP empty state, with nothing to add', async ({ page }) => {
+    await stubCdp(page, {
+      availability: AVAILABLE,
+      pages: { [OK_ID]: { status: 200, body: okPage() } },
+      projects: { status: 200, body: { ...CDP_PROJECTS, projects: [] } },
+    });
+    await page.goto(`/company/${OK_ID}/projects`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    const empty = page.getByTestId('org-projects-empty-state');
+    await expect(empty).toContainText('No projects with activity yet', { timeout: UI_TIMEOUT });
+    await expect(empty).not.toContainText('Add Project');
+    await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(0);
+  });
+
   test('Projects off: greyed in place, with no Projects request', async ({ page }) => {
     const off = okPage();
     const traffic = await stubCdp(page, {
@@ -731,7 +744,7 @@ test.describe('CDP companies — reduced page', () => {
     }
     // Projects follows its server flag too; every listed person is an anonymous placeholder.
     const projectsState = companyPage.sections.find((section) => section.key === 'projects')?.state;
-    const projects = await page.request.get(`/api/orgs/${cdpId}/lens/projects`, { failOnStatusCode: false });
+    const projects = await page.request.get(`/api/orgs/${encodeURIComponent(cdpId)}/lens/projects`, { failOnStatusCode: false });
     if (projectsState === 'on') {
       expect(projects.status()).toBe(200);
       const body = (await readJson(projects)) as OrgLensProjectsResponse;

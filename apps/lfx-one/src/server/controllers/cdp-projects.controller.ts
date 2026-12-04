@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_VIEW_OUTCOME_LOCALS_KEY, ORG_PROJECTS_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
+import { CDP_VIEW_OUTCOME_LOCALS_KEY, ORG_PROJECTS_COMPANY_QUERY_PARAM, ORG_SCOPE_QUERY_PARAM, ORG_TEAM_MEMBERS_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type { CdpCompanyErrorBody } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
@@ -14,7 +14,7 @@ import { logger } from '../services/logger.service';
  * Query parameters of the account Projects read a CDP company has no answer for: workspace slugs, the organization
  * scope and team-member picks, and the roll-up company filter. The CDP page asks for the default list only.
  */
-const ACCOUNT_ONLY_QUERY_PARAMS = ['slugs', 'orgScope', 'teamMembers', ORG_PROJECTS_COMPANY_QUERY_PARAM] as const;
+const ACCOUNT_ONLY_QUERY_PARAMS = ['slugs', ORG_SCOPE_QUERY_PARAM, ORG_TEAM_MEMBERS_QUERY_PARAM, ORG_PROJECTS_COMPANY_QUERY_PARAM] as const;
 
 /**
  * The Company Lens Projects page of a CDP company: the CDP branch of `GET /api/orgs/:orgUid/lens/projects`. It runs
