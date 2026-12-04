@@ -70,6 +70,11 @@
                   Add to Google Wallet
                 </a>
               }
+              @if (current.passUrls.apple || current.passUrls.google) {
+                <p class="text-xs text-gray-500" data-testid="wallet-pass-privacy-note">
+                  Adding to Apple or Google Wallet shares your name and ticket with them.
+                </p>
+              }
             </div>
           </div>
         }

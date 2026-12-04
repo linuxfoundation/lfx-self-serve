@@ -54,6 +54,7 @@ describe('WalletPassDrawerComponent', () => {
   it('offers Add to Apple Wallet and Add to Google Wallet when both URLs exist', async () => {
     await open(vi.fn(() => of(PASS)));
 
+    expect(q('wallet-pass-privacy-note')?.textContent?.trim()).toBe('Adding to Apple or Google Wallet shares your name and ticket with them.');
     expect(q('wallet-pass-apple')).not.toBeNull();
     const google = q('wallet-pass-google');
     expect(google?.getAttribute('href')).toBe(PASS.passUrls.google);
@@ -96,6 +97,7 @@ describe('WalletPassDrawerComponent', () => {
 
   it('hides a platform button whose URL is null and keeps the in-app QR', async () => {
     await open(vi.fn(() => of({ ...PASS, passUrls: { apple: null, google: null } })));
+    expect(q('wallet-pass-privacy-note')).toBeNull();
 
     expect(q('wallet-pass-apple')).toBeNull();
     expect(q('wallet-pass-google')).toBeNull();
