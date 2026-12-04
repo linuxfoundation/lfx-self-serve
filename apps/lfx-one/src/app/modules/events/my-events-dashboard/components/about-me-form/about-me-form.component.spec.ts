@@ -212,6 +212,7 @@ describe('AboutMeFormComponent (render)', () => {
     for (const id of ['about-me-can-receive-funds', 'about-me-received-travel-funding-last-12-months']) {
       const select = fixture.debugElement.query((el) => el.attributes['data-testid'] === id).componentInstance as SelectComponent;
       expect(select.panelStyleClass(), id).toBe('dd-privacy-mask');
+      expect(select.optionActionName(), id).toBeTruthy();
     }
   });
 

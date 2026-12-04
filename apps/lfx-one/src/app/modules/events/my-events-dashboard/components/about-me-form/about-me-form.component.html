@@ -87,7 +87,7 @@
         {{ orgFundingLabel() }} <span class="text-red-500">*</span>
       </label>
       <!-- data-dd-privacy="mask" here and dd-privacy-mask on the panel (rendered in <body>) keep the answer out of Session Replay.
-           data-dd-action-name on the host and on each option label: RUM names clicks from element text regardless of the mask. -->
+           data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the mask. -->
       <lfx-select
         data-dd-privacy="mask"
         data-dd-action-name="Company funding answer"
@@ -98,11 +98,8 @@
         ariaLabelledBy="about-me-can-receive-funds-label"
         styleClass="w-full"
         dataTest="about-me-can-receive-funds"
-        data-testid="about-me-can-receive-funds">
-        <ng-template #item let-option>
-          <span data-dd-action-name="Company funding option">{{ option.label }}</span>
-        </ng-template>
-      </lfx-select>
+        optionActionName="Company funding option"
+        data-testid="about-me-can-receive-funds" />
       @if (form.get('canReceiveFunds')?.invalid && form.get('canReceiveFunds')?.touched) {
         <span class="text-xs text-red-500" data-testid="about-me-can-receive-funds-error">This field is required</span>
       }
@@ -200,7 +197,7 @@
           <span class="text-red-500">*</span></label
         >
         <!-- data-dd-privacy="mask" here and dd-privacy-mask on the panel (rendered in <body>) keep the answer out of Session Replay.
-             data-dd-action-name on the host and on each option label: RUM names clicks from element text regardless of the mask. -->
+             data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the mask. -->
         <lfx-select
           data-dd-privacy="mask"
           data-dd-action-name="CNCF travel funding history answer"
@@ -212,11 +209,8 @@
           placeholder="- Select -"
           styleClass="w-full"
           dataTest="about-me-received-travel-funding-last-12-months"
-          data-testid="about-me-received-travel-funding-last-12-months">
-          <ng-template #item let-option>
-            <span data-dd-action-name="CNCF travel funding history option">{{ option.label }}</span>
-          </ng-template>
-        </lfx-select>
+          optionActionName="CNCF travel funding history option"
+          data-testid="about-me-received-travel-funding-last-12-months" />
         @if (form.get('receivedTravelFundingLast12Months')?.invalid && form.get('receivedTravelFundingLast12Months')?.touched) {
           <span class="text-xs text-red-500" data-testid="about-me-received-travel-funding-last-12-months-error">This field is required</span>
         }
