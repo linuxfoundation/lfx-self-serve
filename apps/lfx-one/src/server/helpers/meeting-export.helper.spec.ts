@@ -3,6 +3,7 @@
 
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import PDFDocument from 'pdfkit';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./pdf-template.helper', () => ({
@@ -51,6 +52,25 @@ describe('renderMeetingExportPdf', () => {
     expect(raw).toMatch(/\/FontName \/[A-Z]{6}\+NotoSans-Regular/);
     expect(raw).toMatch(/\/FontName \/[A-Z]{6}\+NotoSans-Bold/);
     expect(Number(/\/Type \/Pages\s*\/Count (\d+)/.exec(raw)?.[1])).toBeGreaterThan(1);
+  });
+});
+
+describe('renderMeetingExportPdf bullets', () => {
+  it('keeps every bullet at the same x and width across 30 items and a page break', async () => {
+    const textSpy = vi.spyOn(PDFDocument.prototype, 'text');
+    const bullets = Array.from({ length: 30 }, (_, i) => ({ type: 'bullet' as const, text: `Item ${i} ${'wrapped bullet text '.repeat(12)}` }));
+
+    const pdf = await renderMeetingExportPdf({ title: 'Bullets', meta: '', blocks: bullets });
+
+    expect(pdf.toString('latin1').startsWith('%PDF-')).toBe(true);
+    const bulletCalls = textSpy.mock.calls.filter(([text]) => typeof text === 'string' && text.startsWith('Item '));
+    expect(bulletCalls).toHaveLength(30);
+    // US Letter is 612pt wide: text starts at 56 + 12 and wraps at 612 - 2 * 56 - 12.
+    for (const [, x, , options] of bulletCalls) {
+      expect(x).toBe(68);
+      expect(options).toMatchObject({ width: 488 });
+    }
+    textSpy.mockRestore();
   });
 });
 
