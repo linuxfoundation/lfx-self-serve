@@ -3,7 +3,8 @@
 
 import type { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
-import { MEMBER_FORM_VOTING_STATUSES } from '../constants/committees.constants';
+import { GROUP_WEBSITE_PATTERN, MEMBER_FORM_VOTING_STATUSES } from '../constants/committees.constants';
+import { isValidUrl } from '../utils/url.utils';
 
 /**
  * Validator that rejects voting statuses outside the member form's accepted set.
@@ -24,5 +25,18 @@ export function acceptedMemberVotingStatus(): ValidatorFn {
     }
 
     return accepted.has(value) ? null : { legacyVotingStatus: { value } };
+  };
+}
+
+/**
+ * Validator for a group's optional link fields (website, chat channel, repository).
+ * Checks the trimmed value; the URL parse rejects what the pattern lets through.
+ *
+ * @returns ValidatorFn that returns { pattern: true } if invalid
+ */
+export function groupLinkUrl(): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = ((control.value as string | null) ?? '').trim();
+    return !value || (GROUP_WEBSITE_PATTERN.test(value) && isValidUrl(value)) ? null : { pattern: true };
   };
 }

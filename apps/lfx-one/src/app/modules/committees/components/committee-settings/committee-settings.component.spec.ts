@@ -7,6 +7,7 @@ import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { provideRouter } from '@angular/router';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { SLACK_INCOMING_WEBHOOK_URL_PATTERN } from '@lfx-one/shared/constants';
+import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CommitteeSettingsComponent } from './committee-settings.component';
@@ -28,7 +29,7 @@ function buildForm(): FormGroup {
     show_meeting_attendees: new FormControl(false),
     members_can_view_social_listening: new FormControl(false),
     chat_channel: new FormControl<string | null>(null),
-    website: new FormControl<string | null>(null),
+    repository: new FormControl<string | null>(null, groupLinkUrl()),
     chat_webhook_url: new FormControl<string | null>(null, [Validators.pattern(SLACK_INCOMING_WEBHOOK_URL_PATTERN)]),
   });
 }
@@ -269,7 +270,7 @@ describe('CommitteeSettingsComponent — org-requirement notes on voting and bus
   });
 });
 
-describe('CommitteeSettingsComponent — chat-channel / website label association', () => {
+describe('CommitteeSettingsComponent — chat-channel / repository label association', () => {
   let fixture: ComponentFixture<CommitteeSettingsComponent>;
 
   beforeEach(async () => {
@@ -282,14 +283,14 @@ describe('CommitteeSettingsComponent — chat-channel / website label associatio
     await fixture.whenStable();
   });
 
-  // Regression guard for the [id] binding fix: a static id= on chat-channel/website would
+  // Regression guard for the [id] binding fix: a static id= on chat-channel/repository would
   // silently "work" again (both a `label[for]` and a passing-looking DOM query) while actually
   // resolving to the non-labelable <lfx-input-text> host, same failure mode the Slack webhook
   // card had. Table-driven so a future editor "simplifying" [id] back to id= on either card
   // fails a test instead of shipping an unlabeled field.
   it.each([
     ['chat-channel', 'settings-chat-channel-input'],
-    ['website', 'settings-website-input'],
+    ['repository', 'settings-repository-input'],
   ])("associates the %s label with its own native input, not the lfx-input-text host or a different card's input", async (id, inputTestId) => {
     const label = fixture.nativeElement.querySelector(`label[for="${id}"]`) as HTMLLabelElement;
     expect(label).toBeTruthy();
@@ -297,6 +298,38 @@ describe('CommitteeSettingsComponent — chat-channel / website label associatio
     // Contained by the matching data-testid, not just any native input — catches the two ids
     // being swapped, which a bare `tagName === 'INPUT'` check would miss.
     expect(fixture.nativeElement.querySelector(`[data-testid="${inputTestId}"]`)?.contains(label.control)).toBe(true);
+  });
+
+  it('labels the field Repository and binds the repository control', () => {
+    expect(fixture.nativeElement.querySelector('label[for="repository"]')?.textContent?.trim()).toBe('Repository');
+    expect(fixture.nativeElement.querySelector('label[for="website"]')).toBeNull();
+  });
+
+  it('shows an error for an invalid repository URL once touched', async () => {
+    const input = fixture.nativeElement.querySelector('[data-testid="settings-repository-input"] input') as HTMLInputElement;
+    const type = async (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('blur'));
+      await fixture.whenStable();
+    };
+    const error = () => fixture.nativeElement.querySelector('[data-testid="settings-repository-error"]');
+
+    await type('not a url');
+    expect(error()?.textContent?.trim()).toBe('Please enter a valid URL');
+
+    await type('https://github.com/org/repo');
+    expect(error()).toBeNull();
+  });
+
+  it('shows the error for an invalid stored repository before the field is touched', async () => {
+    const form = buildForm();
+    form.get('repository')!.setValue('github.com/org/repo');
+    fixture = TestBed.createComponent(CommitteeSettingsComponent);
+    fixture.componentRef.setInput('form', form);
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="settings-repository-error"]')).toBeTruthy();
   });
 });
 
