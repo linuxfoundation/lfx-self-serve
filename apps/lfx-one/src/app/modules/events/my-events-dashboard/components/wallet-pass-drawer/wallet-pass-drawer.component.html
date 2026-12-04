@@ -1,0 +1,85 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<p-drawer
+  [(visible)]="visible"
+  position="right"
+  [modal]="true"
+  styleClass="xl:w-[40%] lg:w-[50%] md:w-[65%] sm:w-[85%] w-full"
+  data-testid="wallet-pass-drawer">
+  <ng-template #header>
+    <div class="flex items-start gap-3 w-full">
+      <div class="flex items-center justify-center w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex-shrink-0">
+        <i class="fa-light fa-ticket text-lg" aria-hidden="true"></i>
+      </div>
+      <div class="flex flex-col gap-0.5 min-w-0">
+        <h2 class="text-base font-semibold text-gray-900 truncate" data-testid="wallet-pass-drawer-title">Your pass</h2>
+        <p class="text-sm text-gray-500 truncate" data-testid="wallet-pass-drawer-subtitle">{{ eventName() }}</p>
+      </div>
+    </div>
+  </ng-template>
+
+  <div class="flex flex-col gap-4 h-full" aria-live="polite">
+    @switch (state()) {
+      @case ('loading') {
+        <div class="flex flex-col items-center gap-3 py-8" data-testid="wallet-pass-loading">
+          <i class="fa-light fa-spinner-third fa-spin text-2xl text-gray-400 motion-reduce:animate-none" aria-hidden="true"></i>
+          <p class="text-sm text-gray-500">Loading your pass</p>
+        </div>
+      }
+      @case ('ready') {
+        @if (pass(); as current) {
+          <div class="flex flex-col gap-4">
+            <div class="flex flex-col items-center gap-3 rounded-lg border border-gray-200 bg-white p-4">
+              <div class="w-full max-w-[260px]">
+                <lfx-qr-code [value]="current.confirmationNumber" label="Check-in QR code" />
+              </div>
+              <p class="text-sm text-gray-500" data-testid="wallet-pass-confirmation">{{ current.confirmationNumber }}</p>
+            </div>
+
+            <dl class="flex flex-col gap-2 text-sm">
+              <div class="flex flex-col">
+                <dt class="text-gray-500">Ticket</dt>
+                <dd class="text-gray-900" data-testid="wallet-pass-ticket">{{ current.ticketName }}</dd>
+              </div>
+              <div class="flex flex-col">
+                <dt class="text-gray-500">Venue</dt>
+                <dd class="text-gray-900">{{ current.venue }}</dd>
+              </div>
+            </dl>
+
+            <div class="flex flex-col gap-2">
+              @if (current.passUrls.apple; as appleUrl) {
+                <a
+                  [href]="appleUrl"
+                  class="flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  data-testid="wallet-pass-apple">
+                  <i class="fa-brands fa-apple" aria-hidden="true"></i>
+                  Add to Apple Wallet
+                </a>
+              }
+              @if (current.passUrls.google; as googleUrl) {
+                <a
+                  [href]="googleUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  data-testid="wallet-pass-google">
+                  <i class="fa-brands fa-google-wallet" aria-hidden="true"></i>
+                  Add to Google Wallet
+                </a>
+              }
+            </div>
+          </div>
+        }
+      }
+      @default {
+        <div class="flex flex-col items-center gap-2 py-8 text-center" data-testid="wallet-pass-unavailable">
+          <i class="fa-light fa-circle-exclamation text-2xl text-gray-400" aria-hidden="true"></i>
+          <p class="text-sm text-gray-900">Your pass isn't available right now.</p>
+          <p class="text-sm text-gray-500">Try again later, or use your registration confirmation email at check-in.</p>
+        </div>
+      }
+    }
+  </div>
+</p-drawer>

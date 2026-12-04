@@ -1,27 +1,30 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
-import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP } from '@lfx-one/shared/constants';
+import { WalletPassDrawerComponent } from '../wallet-pass-drawer/wallet-pass-drawer.component';
+import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
 import { MyEvent, MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
-import { downloadFromUrl, parseContentDispositionFilename, resolveRegisterTarget } from '@lfx-one/shared/utils';
+import { downloadFromUrl, extractEventSlugFromUrl, parseContentDispositionFilename, resolveRegisterTarget } from '@lfx-one/shared/utils';
+import { FeatureFlagService } from '@services/feature-flag.service';
 import { MessageService } from 'primeng/api';
 import { take } from 'rxjs/operators';
 
 @Component({
   selector: 'lfx-events-table',
-  imports: [TableComponent, TagComponent, ButtonComponent],
+  imports: [TableComponent, TagComponent, ButtonComponent, WalletPassDrawerComponent],
   templateUrl: './events-table.component.html',
 })
 export class EventsTableComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
   private readonly router = inject(Router);
+  private readonly featureFlagService = inject(FeatureFlagService);
 
   public readonly eventsResponse = input.required<MyEventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
@@ -56,6 +59,14 @@ export class EventsTableComponent {
     () => new Map(this.eventsResponse().data.map((event) => [event.id, resolveRegisterTarget(event.registration, event.registrationUrl)]))
   );
 
+  // "Your pass" (#6561): testers only (flag), registered upcoming events that have an event slug. The server re-checks the flag, the
+  // event list and the registration, so this only decides whether to show the action.
+  protected readonly walletPassEnabled = this.featureFlagService.getBooleanFlag(WALLET_PASS_FLAG, false);
+  protected readonly passSlugs = computed(() => new Map(this.eventsResponse().data.map((event) => [event.id, extractEventSlugFromUrl(event.url)])));
+  protected readonly passDrawerVisible = signal(false);
+  protected readonly passDrawerSlug = signal('');
+  protected readonly passDrawerEventName = signal('');
+
   protected readonly rppOptions = computed<number[] | undefined>(() => (this.eventsResponse().total > 10 ? [10, 25, 50] : undefined));
 
   protected readonly sortIcons = computed(() => {
@@ -72,6 +83,14 @@ export class EventsTableComponent {
       EVENT_CITY: getIcon('EVENT_CITY'),
     };
   });
+
+  protected openPass(event: MyEvent): void {
+    const slug = this.passSlugs().get(event.id);
+    if (!slug) return;
+    this.passDrawerSlug.set(slug);
+    this.passDrawerEventName.set(event.name);
+    this.passDrawerVisible.set(true);
+  }
 
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });
