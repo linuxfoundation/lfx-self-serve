@@ -6,7 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { OrgLensEmptyStateComponent } from '@components/org-lens-empty-state/org-lens-empty-state.component';
 import { ORG_LENS_ROI_VALUE_DRIVERS_COLORS, ORG_LENS_ROI_VALUE_DRIVERS_COPY, ORG_LENS_ROI_VALUE_DRIVERS_LABEL_INSIDE_PCT } from '@lfx-one/shared/constants';
 import type { OrgLensRoiMethod, OrgLensRoiValueDriverPositionedBar, OrgLensRoiValueDrivers, OrgLensSectionOutcome } from '@lfx-one/shared/interfaces';
-import { buildValueDriverBars, formatSignedPercent, valueDriverAxisBound } from '@lfx-one/shared/utils';
+import { buildValueDriverBars, formatSignedPercent, valueDriverAxisBound, valueDriverTickDigits } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgLensRoiService } from '@services/org-lens-roi.service';
 import { classifySectionError, sectionEmptyState } from '@shared/utils/org-lens-empty-state.utils';
@@ -17,6 +17,9 @@ import { catchError, distinctUntilChanged, filter, of, switchMap, tap } from 'rx
  * How the organization's portfolio of projects earns return from each value driver category,
  * relative to a typical organization-project pair. Drawn with CSS rather than a canvas: the geometry is five
  * bars on a shared zero line, which keeps it SSR-safe, exact, and readable by assistive technology.
+ *
+ * The axis is scaled to the portfolio's own largest deviation, so the longest bar always reaches the
+ * plot edge and the tick labels carry the real magnitudes.
  */
 @Component({
   selector: 'lfx-org-roi-value-drivers',
@@ -47,7 +50,7 @@ export class OrgRoiValueDriversComponent {
     return sectionEmptyState(outcome === 'records' && !hasRows ? 'empty' : outcome);
   });
 
-  /** Half-range of the axis, symmetric so the Average line is always the centre. */
+  /** Half-range of the axis: the longest bar in either direction, so the plot is always filled (#6682). */
   protected readonly axisBound: Signal<number> = computed(() => valueDriverAxisBound(this.valueDrivers()?.rows ?? []));
 
   protected readonly bars: Signal<OrgLensRoiValueDriverPositionedBar[]> = computed(() => {
@@ -66,9 +69,10 @@ export class OrgRoiValueDriversComponent {
 
   protected readonly ticks: Signal<{ position: number; label: string }[]> = computed(() => {
     const bound = this.axisBound();
+    const digits = valueDriverTickDigits(bound);
     return [-bound, -bound / 2, 0, bound / 2, bound].map((value, index) => ({
       position: index * 25,
-      label: value === 0 ? this.copy.axisCenter : formatSignedPercent(value, 0),
+      label: value === 0 ? this.copy.axisCenter : formatSignedPercent(value, digits),
     }));
   });
 
@@ -76,7 +80,7 @@ export class OrgRoiValueDriversComponent {
 
   protected readonly chartSummaryLabel: Signal<string> = computed(
     () =>
-      `Diverging bar chart of return from each value driver relative to a typical company-project pair: ${this.bars()
+      `Bar chart comparing each kind of value your projects return with a typical company and project: ${this.bars()
         .map((bar) => `${bar.category} ${bar.label}`)
         .join(', ')}.`
   );

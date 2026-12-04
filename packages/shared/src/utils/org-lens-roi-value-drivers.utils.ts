@@ -12,13 +12,23 @@ export function formatSignedPercent(value: number, fractionDigits = 1): string {
 }
 
 /**
- * A symmetric axis bound on a 1/2/5 step, so zero sits in the middle and the Average line is the
- * visual centre. At least 10, so a portfolio near average does not stretch tiny bars across the plot.
+ * A symmetric axis bound: the largest deviation in either direction, so the longest bar — positive or
+ * negative — reaches the plot edge whatever the scale of the portfolio's figures, and zero stays the
+ * visual centre. Symmetric rather than per-side, so a +9% bar still draws twice a -4.5% one. The axis
+ * labels carry the true magnitudes, so a near-average portfolio filling the plot still reads honestly
+ * (#6682). Falls back to 1 when every bar is zero, so the bound can always be divided by.
  */
 export function valueDriverAxisBound(rows: OrgLensRoiValueDriverRow[]): number {
   const max = Math.max(0, ...rows.map((row) => Math.abs(row.pctDeviation)));
-  const steps = [10, 20, 50, 100, 200, 500];
-  return steps.find((step) => max <= step) ?? Math.ceil(max / 100) * 100;
+  return max > 0 ? max : 1;
+}
+
+/**
+ * Decimals for the axis tick labels. The bound is now the data's own maximum rather than a round
+ * step, so whole percent would print two different half-steps (±4.6 and ±5.4) as the same ±5%.
+ */
+export function valueDriverTickDigits(bound: number): number {
+  return bound < 10 ? 1 : 0;
 }
 
 /** Largest positive deviation first, as the chart reads top-down; unknown categories get no subtitle. */
