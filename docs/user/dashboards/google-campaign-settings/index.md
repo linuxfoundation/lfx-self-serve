@@ -41,7 +41,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 intercom_collection: Dashboards
 ---
 
@@ -296,6 +296,10 @@ If a saved ad holds a call to action outside its list, a message under **Call to
 ### After you create
 
 Each Google Ads campaign in the results has an **Open in Google Ads** link. It opens the campaign in the Google Ads account you are signed in to; if that is a different account, switch to the campaign's account in Google Ads.
+
+If a campaign already existed for this brief and campaign type, it is returned instead of a new one being created, and the result says **Existing campaign returned; nothing new was created.** Under that line it says when the campaign was first created. The existing campaign keeps the budget, copy and settings it was created with; nothing set on the **Implement** tab is applied to it. Open it in Google Ads to check it.
+
+Each edition of an event gets its own brief, saved under the event name and year, for example `kubecon-cloudnativecon-europe-2027`, even when the event page address is the same every year. So last year's brief, and its campaigns, are not offered or reused for this year's event. A brief saved before briefs carried the year is still used for the same edition.
 
 For Google Ads, **Image slot coverage** lists the image slots of each ticked campaign type whose creative section is shown: Demand Gen, Display, Performance Max and Search. A type you did not tick is not listed, and neither is one whose creative section is not shown, because no images are sent for it. Video image slots are never listed, because the tab sends no Video images.
 
