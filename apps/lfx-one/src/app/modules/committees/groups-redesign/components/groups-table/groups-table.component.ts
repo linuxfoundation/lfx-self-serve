@@ -126,6 +126,7 @@ export class GroupsTableComponent {
           group,
           nameLead: name.slice(0, lastSpace + 1),
           nameLast: name.slice(lastSpace + 1),
+          description: group.description?.trim() ?? '',
           typeLabel: group.category?.trim() || display.label,
           typeIcon: display.icon,
           typeTone: BEHAVIORAL_CLASS_TONE[behavioralClass],

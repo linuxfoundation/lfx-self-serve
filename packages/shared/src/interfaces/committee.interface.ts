@@ -112,6 +112,8 @@ export interface GroupsTableRow extends Record<string, unknown> {
   nameLead: string;
   /** The name's last word. */
   nameLast: string;
+  /** The description without surrounding whitespace; empty when it has none. */
+  description: string;
   /** The group's own type, such as "Technical Advisory Committee"; the class label when it has none. */
   typeLabel: string;
   typeIcon: string;

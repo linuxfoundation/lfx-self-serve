@@ -61,6 +61,8 @@ export class GroupsHomeStore {
   private readonly viewState: WritableSignal<GroupsViewMode> = signal('card');
   /** Groups the viewer has left here; they stay hidden (or roleless on a project page) while the membership index catches up. */
   private readonly leftUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
+  /** Member counts of groups left on a project page, as loaded before leaving. */
+  private readonly leftTotalsState: WritableSignal<ReadonlyMap<string, number>> = signal(new Map());
   /** The context the groups were last requested for; `null` before the first request. */
   private contextUid: string | null = null;
   private readonly visibleCountState: WritableSignal<number> = linkedSignal({
@@ -82,9 +84,14 @@ export class GroupsHomeStore {
     if (!left.size) return this.loadedGroups();
     // A project page keeps a group the viewer left, without their role or their member-only mailing lists.
     if (this.scope === 'project') {
-      return this.loadedGroups().map((group) =>
-        left.has(group.uid) ? { ...group, my_role: undefined, my_member_uid: undefined, mailing_lists: undefined } : group
-      );
+      const totals = this.leftTotalsState();
+      return this.loadedGroups().map((group) => {
+        if (!left.has(group.uid)) return group;
+        // Count the viewer out until a fetch returns a changed count.
+        const before = totals.get(group.uid);
+        const totalMembers = before !== undefined && group.total_members === before ? Math.max(0, before - 1) : group.total_members;
+        return { ...group, total_members: totalMembers, my_role: undefined, my_member_uid: undefined, mailing_lists: undefined };
+      });
     }
     return this.loadedGroups().filter((group) => !left.has(group.uid));
   });
@@ -137,6 +144,10 @@ export class GroupsHomeStore {
 
   /** Drops a group the viewer has just left from the list and tabs; a project page only drops their role. */
   public removeGroup(uid: string): void {
+    if (this.scope === 'project' && !this.leftUidsState().has(uid)) {
+      const total = this.loadedGroups().find((group) => group.uid === uid)?.total_members ?? 0;
+      this.leftTotalsState.update((totals) => new Map(totals).set(uid, total));
+    }
     this.leftUidsState.update((left) => new Set(left).add(uid));
     if (this.scope === 'project') return;
     // A tab or scope with no groups left disappears, so the list falls back to every group.
@@ -151,6 +162,11 @@ export class GroupsHomeStore {
     if (!this.leftUidsState().has(uid)) return;
     this.leftUidsState.update((left) => {
       const next = new Set(left);
+      next.delete(uid);
+      return next;
+    });
+    this.leftTotalsState.update((totals) => {
+      const next = new Map(totals);
       next.delete(uid);
       return next;
     });
@@ -236,6 +252,7 @@ export class GroupsHomeStore {
           const changed = this.contextUid !== null && uid !== this.contextUid;
           if (changed) {
             this.leftUidsState.set(new Set());
+            this.leftTotalsState.set(new Map());
             this.resetFilters();
             this.visibleCountState.set(GROUPS_HOME_PAGE_SIZE);
           }

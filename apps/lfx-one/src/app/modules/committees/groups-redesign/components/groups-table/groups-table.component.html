@@ -34,8 +34,8 @@
               }
             </span></a
           >
-          @if (item.group.description?.trim()) {
-            <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="groups-table-description">{{ item.group.description }}</span>
+          @if (item.description) {
+            <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="groups-table-description">{{ item.description }}</span>
           }
         </span>
       </span>

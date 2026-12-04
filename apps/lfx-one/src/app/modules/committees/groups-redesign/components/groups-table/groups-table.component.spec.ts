@@ -137,7 +137,7 @@ describe('GroupsTableComponent', () => {
 
   it('drops the My Role column and shows the role badge with the last word and the description on a project page', async () => {
     const fixture = await render(
-      [group('a', { name: 'Docs Working Group', description: 'Writes the docs' }), group('b', { my_role: undefined, description: ' ' })],
+      [group('a', { name: 'Docs Working Group', description: '  Writes the docs ' }), group('b', { my_role: undefined, description: ' ' })],
       true
     );
     const headers = Array.from(fixture.nativeElement.querySelectorAll('th')).map((cell) => (cell as HTMLElement).textContent?.trim());
@@ -146,7 +146,7 @@ describe('GroupsTableComponent', () => {
     expect(headers).not.toContain('My Role');
     expect(first.querySelector('lfx-group-scope-link')).toBeNull();
     expect(first.querySelector('[data-testid="groups-table-role"]')?.parentElement?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Group Chair');
-    expect(first.querySelector('[data-testid="groups-table-description"]')?.textContent?.trim()).toBe('Writes the docs');
+    expect(first.querySelector('[data-testid="groups-table-description"]')?.textContent).toBe('Writes the docs');
     expect(second.querySelector('[data-testid="groups-table-role"]')).toBeNull();
     expect(second.querySelector('[data-testid="groups-table-description"]')).toBeNull();
   });
