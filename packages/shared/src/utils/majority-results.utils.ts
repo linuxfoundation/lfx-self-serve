@@ -65,9 +65,9 @@ export function formatMajorityVotersNeeded(count: number): string {
 /**
  * The live leader line per question of an open Majority vote (#6486)
  * @description States the leading option's share of the votes cast for an option (abstentions excluded) against the
- * threshold, without declaring a winner. Like {@link describeMajorityOutcome} it names that base, because the Overview
- * summary and the result bars beside the card show percentages of all responses. A question with no option votes, or no
- * outcome, gets no line. Lines carry a "Q1: " prefix only when the vote has several questions.
+ * threshold, without declaring a winner. Like {@link describeMajorityOutcome}, the Overview summary and the Majority
+ * result bars, it uses an option-votes-only base and names that denominator explicitly. A question with no option votes,
+ * or no outcome, gets no line. Lines carry a "Q1: " prefix only when the vote has several questions.
  * @param questions - Views from `buildVoteResultsQuestions`, in API order
  * @param outcomes - Outcomes by question id from {@link buildMajorityQuestionOutcomes}
  * @returns e.g. ["Approve leads with 62% of votes cast for an option (needs 50% or more)"] or

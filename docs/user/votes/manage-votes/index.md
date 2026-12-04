@@ -4,7 +4,7 @@ description: How to find, edit, delete, cancel, vote on, and send reminders for 
 audience: [all]
 product_area: Votes
 tags: [votes, manage, drafts, cancel, cast, results, reminders, mailing-list, copy-link, filter, voting-type]
-last_updated: 2026-12-02
+last_updated: 2026-12-04
 intercom_collection: Votes
 ---
 

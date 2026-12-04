@@ -16,14 +16,13 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
   const card = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="vote-majority-quorum"]');
 
   /** Live-card inputs added by #6486; each defaults to the component's own default. */
-  interface RenderOptions {
-    open?: boolean;
-    closingLabel?: string;
-    leaderLines?: string[];
-    canSendReminder?: boolean;
-  }
-
-  function render(status: VoteMajorityQuorumStatus, rules: VoteMajorityRules, variant: 'live' | 'final', held = false, options: RenderOptions = {}): void {
+  function render(
+    status: VoteMajorityQuorumStatus,
+    rules: VoteMajorityRules,
+    variant: 'live' | 'final',
+    held = false,
+    options: { open?: boolean; closingLabel?: string; leaderLines?: string[]; canSendReminder?: boolean } = {}
+  ): void {
     fixture = TestBed.createComponent(VoteMajorityQuorumComponent);
     fixture.componentRef.setInput('status', status);
     fixture.componentRef.setInput('rules', rules);
