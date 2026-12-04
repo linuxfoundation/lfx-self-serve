@@ -491,3 +491,4 @@ export * from './cdp-company.internal.interface';
 export * from './cdp-company-view.interface';
 export * from './event-registration.interface';
 export * from './rate-limiter.interface';
+export * from './meeting-export-document.interface';
