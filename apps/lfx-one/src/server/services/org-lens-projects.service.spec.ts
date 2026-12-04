@@ -341,6 +341,25 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
     expect(memberServiceCalls()).toEqual([]);
   });
 
+  it('rejects without any member-service write when the derived default list read fails for a non-editor with no workspaces', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+    mockProxy({ org_workspace: () => ({ resources: [] }), org_workspace_project: () => ({ resources: [] }) });
+
+    await expect(service.getWorkspaces(req, ACCOUNT_ID, false)).rejects.toThrow('warehouse down');
+    expect(memberServiceCalls()).toEqual([]);
+  });
+
+  it('rejects without any member-service write when the derived default list read fails for an empty default workspace', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+    mockProxy({
+      org_workspace: () => ({ resources: [{ data: { uid: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } }] }),
+      org_workspace_project: () => ({ resources: [] }),
+    });
+
+    await expect(service.getWorkspaces(req, ACCOUNT_ID, false)).rejects.toThrow('warehouse down');
+    expect(memberServiceCalls()).toEqual([]);
+  });
+
   it('bootstraps the default workspace for an editor with no workspaces', async () => {
     let created = false;
     execute.mockResolvedValue({ rows: [] });
