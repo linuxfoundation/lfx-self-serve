@@ -1,30 +1,33 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignEventDetails } from '../interfaces/campaign.interface';
-
-/** What the edition rules read from a brief's event details. */
-export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug'>;
+import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import { campaignEventStartDate } from './campaign.utils';
 
 const YEAR_IN_TEXT = /\b(20\d{2})\b/;
-const YEAR_SUFFIX = /-(20\d{2})$/;
+/** A year as a whole slug segment: `kubecon-europe-2027`, `open-source-summit-2027-japan`. */
+const YEAR_IN_SLUG = /(?:^|-)(20\d{2})(?:-|$)/;
 
 /**
  * The year of the event edition a brief is about, or `null` when nothing names one.
  *
- * Read from the event's dates first, as they name the edition itself. If the dates carry no year, the
- * event name is tried ("KubeCon EU 2027"), then a year already at the end of the slug. The first year
- * in the text wins, so a run across New Year belongs to the year it starts in.
+ * From the event's start date first (`campaignEventStartDate`), so a run across New Year belongs to
+ * the year it starts in, however its dates are written. When the dates name no full day, the first
+ * year in the dates, then in the event name ("KubeCon EU 2027"), then a year segment of the slug.
  */
 export function campaignEventEditionYear(details: CampaignBriefEditionFacts): number | null {
+  const start = campaignEventStartDate(details.dates);
+  if (start !== null) {
+    return Number(start.slice(0, 4));
+  }
   for (const text of [details.dates, details.name]) {
     const match = YEAR_IN_TEXT.exec(text ?? '');
     if (match) {
       return Number(match[1]);
     }
   }
-  const suffix = YEAR_SUFFIX.exec(details.slug ?? '');
-  return suffix ? Number(suffix[1]) : null;
+  const segment = YEAR_IN_SLUG.exec(details.slug ?? '');
+  return segment ? Number(segment[1]) : null;
 }
 
 /**
@@ -34,25 +37,34 @@ export function campaignEventEditionYear(details: CampaignBriefEditionFacts): nu
  * A brief is keyed on `(project, event_slug, delivery_type, stage)`, and event pages are reused
  * every year, so a year-less slug filed every edition on one row: last year's brief blocked this
  * year's, and its campaigns were returned as this year's. Unchanged when the slug is empty, already
- * ends in a year, or no edition year is known.
+ * names a year as one of its segments, or no edition year is known.
  */
 export function campaignEditionBriefSlug(slug: string, year: number | null): string {
-  if (slug.trim() === '' || year === null || YEAR_SUFFIX.test(slug)) {
+  if (slug.trim() === '' || year === null || YEAR_IN_SLUG.test(slug)) {
     return slug;
   }
   return `${slug}-${year}`;
 }
 
 /**
- * Whether a stored brief is for an edition held in an earlier year than `currentYear`.
+ * Whether a stored brief is for an edition that has already started by `now`, so it cannot be the
+ * one being planned.
  *
  * The Plan tab's URL lookup runs before generation, so it cannot know which edition the user is
- * planning. A brief whose own dates are in a past year, though, cannot be this one, so the lookup
- * skips it instead of offering it to edit. A brief that names no year is not skipped.
+ * planning, but it does know what has already happened: KubeCon EU 2026 (March 2026) is not the
+ * edition planned in December 2026. Read from the brief's start date (`campaignEventStartDate`).
+ * When its dates name no full day, a year before `now`'s counts as earlier. A brief that names no
+ * year at all is not skipped.
  */
-export function campaignBriefIsEarlierEdition(saved: CampaignBriefEditionFacts, currentYear: number): boolean {
+export function campaignBriefIsEarlierEdition(saved: CampaignBriefEditionFacts, now: Date): boolean {
+  const start = campaignEventStartDate(saved.dates);
+  if (start !== null) {
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    return start < today;
+  }
   const year = campaignEventEditionYear(saved);
-  return year !== null && year < currentYear;
+  return year !== null && year < now.getFullYear();
 }
 
 /**

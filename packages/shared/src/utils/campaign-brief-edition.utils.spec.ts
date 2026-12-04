@@ -3,13 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  campaignBriefIsEarlierEdition,
-  campaignEditionBriefSlug,
-  campaignEventEditionYear,
-  campaignGeneratedBriefSlug,
-  CampaignBriefEditionFacts,
-} from './campaign-brief-edition.utils';
+import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import { campaignBriefIsEarlierEdition, campaignEditionBriefSlug, campaignEventEditionYear, campaignGeneratedBriefSlug } from './campaign-brief-edition.utils';
 
 const facts = (overrides: Partial<CampaignBriefEditionFacts> = {}): CampaignBriefEditionFacts => ({
   dates: '',
@@ -23,13 +18,15 @@ describe('campaignEventEditionYear', () => {
     expect(campaignEventEditionYear(facts({ dates: 'March 23-26, 2027', name: 'KubeCon 2026' }))).toBe(2027);
   });
 
-  it('takes the starting year of a run across New Year', () => {
-    expect(campaignEventEditionYear(facts({ dates: 'Dec 30, 2026 - Jan 2, 2027' }))).toBe(2026);
+  it('takes the starting year of a run across New Year, however the year is written', () => {
+    expect(campaignEventEditionYear(facts({ dates: 'December 30, 2026 - January 2' }))).toBe(2026);
+    expect(campaignEventEditionYear(facts({ dates: 'December 30 - January 2, 2027' }))).toBe(2026);
   });
 
-  it('falls back to the name, then to a year at the end of the slug', () => {
+  it('falls back to the name, then to a year segment of the slug', () => {
     expect(campaignEventEditionYear(facts({ name: 'Open Source Summit Japan 2027' }))).toBe(2027);
     expect(campaignEventEditionYear(facts({ slug: 'open-source-summit-europe-2028' }))).toBe(2028);
+    expect(campaignEventEditionYear(facts({ slug: 'open-source-summit-2028-japan' }))).toBe(2028);
   });
 
   it('is null when nothing names a year', () => {
@@ -42,18 +39,31 @@ describe('campaignEditionBriefSlug', () => {
     expect(campaignEditionBriefSlug('kubecon-cloudnativecon-europe', 2027)).toBe('kubecon-cloudnativecon-europe-2027');
   });
 
-  it('leaves an empty slug, a slug that already ends in a year, or an unknown year alone', () => {
+  it('leaves an empty slug, a slug that already names a year, or an unknown year alone', () => {
     expect(campaignEditionBriefSlug('', 2027)).toBe('');
     expect(campaignEditionBriefSlug('kubecon-europe-2027', 2027)).toBe('kubecon-europe-2027');
+    expect(campaignEditionBriefSlug('open-source-summit-2027-japan', 2027)).toBe('open-source-summit-2027-japan');
     expect(campaignEditionBriefSlug('kubecon-europe', null)).toBe('kubecon-europe');
   });
 });
 
 describe('campaignBriefIsEarlierEdition', () => {
-  it('is true only for a brief dated in a past year', () => {
-    expect(campaignBriefIsEarlierEdition(facts({ dates: 'April 1-4, 2025' }), 2026)).toBe(true);
-    expect(campaignBriefIsEarlierEdition(facts({ dates: 'March 2026' }), 2026)).toBe(false);
-    expect(campaignBriefIsEarlierEdition(facts({ dates: 'TBA', name: 'KubeCon' }), 2026)).toBe(false);
+  const december2026 = new Date(2026, 11, 4);
+
+  it('is true for an edition that has already started, this calendar year included', () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'April 1-4, 2025' }), december2026)).toBe(true);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'March 23-26, 2026' }), december2026)).toBe(true);
+  });
+
+  it('is false for an edition still to come', () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'December 4-5, 2026' }), december2026)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'March 23-26, 2027' }), december2026)).toBe(false);
+  });
+
+  it('falls back to the year when the dates name no day, and skips nothing that names no year', () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Spring 2025' }), december2026)).toBe(true);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Spring 2026' }), december2026)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'TBA', name: 'KubeCon' }), december2026)).toBe(false);
   });
 });
 

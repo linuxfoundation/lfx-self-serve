@@ -1003,6 +1003,13 @@ export class PlanningTabComponent implements OnInit {
   private readonly slugInput$ = new Subject<string>();
 
   /**
+   * The generation's event details as the generator wrote them, and the key `withEditionSlug` gave
+   * them (#6654). Kept so the key can be decided again when the URL lookup answers after the
+   * generation did (`rekeyGeneratedBrief`); only a key this page set is ever changed.
+   */
+  private generatedEdition: { details: CampaignEventDetails; slug: string } | null = null;
+
+  /**
    * The slug the page is currently showing, as opposed to the one a given lookup was issued for.
    *
    * Read by the lookup subscription to drop a response whose key is no longer current. Kept as a
@@ -1375,6 +1382,7 @@ export class PlanningTabComponent implements OnInit {
           return;
         }
         this.applySavedBrief(hit.result, token, hit.matchedSlug);
+        this.rekeyGeneratedBrief();
       });
 
     // Clear the offer the MOMENT the foundation changes, not when the re-lookup answers. Between
@@ -1742,12 +1750,12 @@ export class PlanningTabComponent implements OnInit {
     // (the KubeCon Europe page is stored as `kubecon-cloudnativecon-europe-2027`), and then the
     // bare lookup misses a brief that exists (#5492).
     //
-    // Two things close most of that gap without changing the key. `findSavedBrief` retries a
-    // miss with the year-suffixed slugs, and `lookUpGeneratedSlug` looks the generated slug up
-    // once generation finishes, so the offer appears on the review step at the latest. The key
-    // stays the generated slug, with the edition year added (`withEditionSlug`, #6654), on purpose:
-    // a URL reused every year would otherwise put each edition on last year's row, campaigns
-    // included. For the same reason the lookup skips a brief dated in an earlier year.
+    // Two things close most of that gap. `findSavedBrief` retries a miss with the year-suffixed
+    // slugs, and `lookUpGeneratedSlug` looks the save key up once generation finishes, so the
+    // offer appears on the review step at the latest. The save key is the generated slug with the
+    // edition year added (`withEditionSlug`, #6654), on purpose: a URL reused every year would
+    // otherwise put each edition on last year's row, campaigns included. For the same reason the
+    // lookup skips a brief for an edition that has already started.
     //
     // A miss no longer loses work either way. The save runs its own `findBrief` on the generated
     // slug and REFUSES a brief this page does not own (LFXV2-3200); it does not save over it. On
@@ -3025,20 +3033,21 @@ export class PlanningTabComponent implements OnInit {
    * A brief is saved under the generator's `eventDetails.slug`, which often adds the event's year
    * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
-   * found, unreadable or failed answer is the answer. A survey is skipped, since its slug is not a
-   * URL segment and the generator does not write it.
+   * found, unreadable or failed answer is the answer, except that a brief for an edition that has
+   * already started counts as a miss (`skipEarlierEdition`, #6654). A survey is skipped, since its
+   * slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
    */
   private findSavedBrief(slug: string, project: string, delivery: CampaignDeliveryType, stage: CampaignSendStage | ''): Observable<CampaignBriefLookupHit> {
-    const currentYear = new Date().getFullYear();
+    const now = new Date();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result: this.skipEarlierEdition(result, currentYear), matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipEarlierEdition(result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
-    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, currentYear);
+    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear());
     return candidates.reduce(
       (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
       lookup(slug)
@@ -3046,8 +3055,9 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * After a generation finishes, look for a brief stored under the slug the generator wrote, when
-   * that differs from the one the URL lookup used (#5492).
+   * After a generation finishes, look for a brief stored under the generated brief's save key (the
+   * generator's slug with the edition year, see `withEditionSlug`), when that differs from the one
+   * the URL lookup used (#5492).
    *
    * The save is keyed on the generated slug, so a brief the URL lookup could not find is still
    * found here, and offered on the review step before the user proceeds rather than only surfacing
@@ -3110,21 +3120,45 @@ export class PlanningTabComponent implements OnInit {
    */
   private withEditionSlug(details: CampaignEventDetails): CampaignEventDetails {
     if (this.isSurvey() || this.isNewsletter()) {
+      this.generatedEdition = null;
       return details;
     }
-    return { ...details, slug: campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null) };
+    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
+    this.generatedEdition = { details, slug };
+    return { ...details, slug };
   }
 
   /**
-   * A loaded brief for an edition held in an earlier year, reported as a miss (#6654). The URL lookup
-   * runs before generation and cannot know the edition, but last year's brief cannot be this one, and
-   * offering it to edit filed this year's campaigns on it. Event briefs only.
+   * Decide the generated brief's key again once the URL lookup has answered (#6654). The lookup is
+   * debounced and can take several requests, so Generate can finish first: the key was then chosen
+   * with no offer in hand, and a brief saved before edition years for this same edition would be
+   * filed again under the year key, campaigns and all. Only a key `withEditionSlug` set and nobody has
+   * changed since, and never in existing-brief mode, where the stored brief's key is fixed.
    */
-  private skipEarlierEdition(result: CampaignBriefLoadResult, currentYear: number): CampaignBriefLoadResult {
+  private rekeyGeneratedBrief(): void {
+    const generated = this.generatedEdition;
+    const current = this.eventDetails();
+    if (generated === null || current === null || current.slug !== generated.slug || this.editingExistingBrief()) {
+      return;
+    }
+    const slug = campaignGeneratedBriefSlug(generated.details, this.savedBrief()?.eventDetails ?? null);
+    if (slug !== generated.slug) {
+      this.generatedEdition = { ...generated, slug };
+      this.eventDetails.set({ ...current, slug });
+    }
+  }
+
+  /**
+   * A loaded brief for an edition that has already started, reported as a miss (#6654). The URL
+   * lookup runs before generation and cannot know the edition being planned, but one that has
+   * already happened cannot be it, and offering it to edit filed this edition's campaigns on it.
+   * Event briefs only; the rule is `campaignBriefIsEarlierEdition`.
+   */
+  private skipEarlierEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
     if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
       return result;
     }
-    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, currentYear)) {
+    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, now)) {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };

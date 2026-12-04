@@ -995,6 +995,9 @@ export interface CampaignEventDetails {
   referenceEmailIds?: string[];
 }
 
+/** What the edition rules (`campaignEventEditionYear` and the rest, #6654) read from a brief's event details. */
+export type CampaignBriefEditionFacts = Pick<CampaignEventDetails, 'dates' | 'name' | 'slug'>;
+
 export interface CampaignKeyword {
   term: string;
   matchType: 'Exact' | 'Phrase' | 'Broad';
