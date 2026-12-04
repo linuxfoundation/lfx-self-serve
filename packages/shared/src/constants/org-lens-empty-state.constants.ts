@@ -148,13 +148,6 @@ export const ORG_LENS_EMPTY_STATE_COPY: Record<OrgLensEmptyStateName, OrgLensEmp
     icon: 'fa-light fa-building-circle-xmark',
     primary: { label: 'Go to Company Lens', route: ['/company', 'overview'] },
   },
-  // CDP Meetings and Groups refused to a caller in the CDP audience who is not LF staff. A CDP
-  // company has no administrators, so `section-no-access` (access granted by the company's admins) would mislead.
-  'section-staff-only': {
-    headline: 'Only LF staff can see this section',
-    reason: 'Meetings and Groups for CDP companies are shown to LF staff only.',
-    icon: 'fa-light fa-lock',
-  },
 };
 
 /** Headline of the switcher notice shown when the caller's list is a lower bound (FR-010). */

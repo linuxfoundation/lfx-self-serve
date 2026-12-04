@@ -10,7 +10,7 @@ import type {
   CdpCompanyResponse,
   CdpCompanySearchResponse,
   CdpCompanySectionPayloads,
-  CdpSectionKey,
+  CdpDataSectionKey,
 } from '@lfx-one/shared/interfaces';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import { catchError, map, Observable, of, shareReplay, throwError } from 'rxjs';
@@ -66,7 +66,7 @@ export class CdpCompanyService {
   }
 
   /** One section's payload. Errors propagate with the refusal `code`. */
-  public getSection<K extends CdpSectionKey>(cdpId: string, section: K): Observable<CdpCompanySectionPayloads[K]> {
+  public getSection<K extends CdpDataSectionKey>(cdpId: string, section: K): Observable<CdpCompanySectionPayloads[K]> {
     return this.http
       .get<CdpCompanySectionPayloads[K]>(`${BASE_URL}/${encodeURIComponent(cdpId)}/sections/${section}`)
       .pipe(catchError((error: unknown) => this.logAndRethrow('getSection', { cdpId, section, error })));
@@ -87,7 +87,7 @@ export class CdpCompanyService {
   }
 
   /** Logs a failed page/section read, then rethrows it. 403/404 are expected refusals, so they log as warnings. */
-  private logAndRethrow(operation: string, context: { cdpId: string; section?: CdpSectionKey; error: unknown }): Observable<never> {
+  private logAndRethrow(operation: string, context: { cdpId: string; section?: CdpDataSectionKey; error: unknown }): Observable<never> {
     const expected = context.error instanceof HttpErrorResponse && (context.error.status === 403 || context.error.status === 404);
     (expected ? console.warn : console.error)(`[cdp-company] ${operation} failed`, context);
     return throwError(() => context.error);

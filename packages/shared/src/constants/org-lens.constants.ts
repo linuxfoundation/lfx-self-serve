@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { MembershipTierClass, OrgLensFoundationsAndProjectsResponse, OrgLensFoundationsSectionState } from '../interfaces/org-lens.interface';
+import type {
+  MembershipTierClass,
+  OrgLensFoundationsAndProjectsResponse,
+  OrgLensFoundationsSectionState,
+  OrgLensMembershipAvailability,
+} from '../interfaces/org-lens.interface';
 
 /** Canonical 13-class membership tier order — used for breakdown rendering and any rank-aware comparator. */
 export const MEMBERSHIP_TIER_ORDER: MembershipTierClass[] = [
@@ -20,10 +25,21 @@ export const MEMBERSHIP_TIER_ORDER: MembershipTierClass[] = [
   'Other',
 ];
 
+/** Membership figures of an account company: always known. */
+export const ORG_LENS_MEMBERSHIP_AVAILABLE: OrgLensMembershipAvailability = { available: true };
+
+/** Membership figures of a company with no linked company account (a CDP company): not known, never "non-member". */
+export const ORG_LENS_MEMBERSHIP_NO_LINKED_ACCOUNT: OrgLensMembershipAvailability = { available: false, reason: 'no-linked-account' };
+
+/** Tag on a membership figure that is not known for the company, and its tooltip. */
+export const ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG = 'Not available';
+export const ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP = 'No linked company account';
+
 /** Empty-shaped Org Lens foundations-and-projects response — placeholder while the wire request resolves. */
 export const ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE: OrgLensFoundationsAndProjectsResponse = {
   accountId: '',
   accountName: '',
+  membership: ORG_LENS_MEMBERSHIP_AVAILABLE,
   statStrip: {
     foundations: { total: 0, breakdown: {} },
     projects: { total: 0, leading: 0, contributing: 0, participating: 0, silent: 0 },

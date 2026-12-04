@@ -352,12 +352,13 @@ environment:
   ORG_EASYCLA_RETURN_IN_PATH:
     value: "false"
 
-  # CDP company switches (lfx-self-serve#2092). The first, off by default, adds the global org
-  # admins team to the CDP audience (LF staff only while off). The second, on by default since its
-  # parity check passed (2026-12-02), serves the CDP Meetings and Groups sections to LF staff.
-  # See the chart README, "CDP Companies".
-  LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS:
+  # CDP Overview switch (lfx-self-serve#6608), off by default: serves the Company Lens Overview of a CDP company.
+  # Turn it on in dev first, then in production once the Insights comparison in dev has passed.
+  LFX_ORG_LENS_CDP_OVERVIEW:
     value: "false"
+  # CDP company switch (lfx-self-serve#2092): on by default since its parity check passed (2026-12-02),
+  # it serves the CDP Meetings and Groups sections to LF staff. The CDP audience is LF staff only.
+  # See the chart README, "CDP Companies".
   LFX_ORG_LENS_CDP_MEETINGS_GROUPS:
     value: "true"
 

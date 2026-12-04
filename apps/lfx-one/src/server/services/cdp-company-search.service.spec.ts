@@ -44,18 +44,17 @@ const req = {} as Request;
 const SHARED_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const SMALL_GROUP_ID = '9b2c5e1a-7d44-4f0e-8a31-6c1d2e3f4a55';
 
-describe('CdpCompanySearchService keeps the small-group audience apart, cache hits included', () => {
+describe('CdpCompanySearchService serves one list to the LF-staff audience, cache hits included', () => {
   const service = new CdpCompanySearchService();
   let store: Map<string, unknown>;
 
   beforeEach(() => {
     store = new Map();
     execute.mockReset();
-    // The warehouse answers a small group only when the audience bind (the third bind) is true.
-    execute.mockImplementation(async (_sql: string, binds: unknown[]) => {
+    execute.mockImplementation(async () => {
       const builtAt = new Date();
       const rows = [{ BUILT_AT: builtAt, CDP_ID: SHARED_ID, NAME: 'Acme Shared', LOGO_URL: null }];
-      if (binds[2] === true) rows.push({ BUILT_AT: builtAt, CDP_ID: SMALL_GROUP_ID, NAME: 'Acme Solo', LOGO_URL: null });
+      rows.push({ BUILT_AT: builtAt, CDP_ID: SMALL_GROUP_ID, NAME: 'Acme Solo', LOGO_URL: null });
       return { rows };
     });
     // `valkeyService` is a proxy over an empty object, so the spies go on the singleton it forwards to.
@@ -67,31 +66,22 @@ describe('CdpCompanySearchService keeps the small-group audience apart, cache hi
     });
   });
 
-  it('never serves the one-contributor company to a caller who is not LF staff, warm or cold', async () => {
-    const names = async (lfStaff: boolean) => (await service.search(req, 'Acme', lfStaff)).items.map((item) => item.name);
+  it('serves every listed company, the one-contributor company included, warm or cold', async () => {
+    const names = async () => (await service.search(req, 'Acme')).items.map((item) => item.name);
 
-    expect(await names(true)).toEqual(['Acme Shared', 'Acme Solo']);
-    expect(await names(false)).toEqual(['Acme Shared']);
+    expect(await names()).toEqual(['Acme Shared', 'Acme Solo']);
+    // The entry is warm now: the repeat answer comes from the cache.
+    expect(await names()).toEqual(['Acme Shared', 'Acme Solo']);
 
-    // Both entries are warm now: the repeat answers come from the cache and must not cross audiences.
-    expect(await names(false)).toEqual(['Acme Shared']);
-    expect(await names(true)).toEqual(['Acme Shared', 'Acme Solo']);
-
-    expect(execute).toHaveBeenCalledTimes(2);
-    expect(execute.mock.calls.map((call) => call[1][2])).toEqual([true, false]);
-    // The warehouse audience filter is in the SQL itself, not only in the binds: dropping it would serve small groups to everyone.
-    expect(execute.mock.calls[0][0]).toContain('AND (? OR NOT is_staff_only)');
-    // A build without the new column answers unavailable without counting toward the shared circuit breaker.
-    expect(execute.mock.calls[0][2]).toMatchObject({ expectInvalidIdentifier: 'IS_STAFF_ONLY' });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0][1]).toEqual(['acme%', '%acme%']);
+    expect(execute.mock.calls[0][0]).not.toContain('is_staff_only');
   });
 
-  it('caches one entry per audience class under distinct keys, however the term was typed', async () => {
-    await service.search(req, 'Acme', true);
-    await service.search(req, '  ACME ', false);
+  it('caches one entry per term, however the term was typed', async () => {
+    await service.search(req, 'Acme');
+    await service.search(req, '  ACME ');
 
-    const staffKey = buildCdpCompanySearchCacheKey('acme', true);
-    const sharedKey = buildCdpCompanySearchCacheKey('acme', false);
-    expect(staffKey).not.toBe(sharedKey);
-    expect([...store.keys()].sort()).toEqual([sharedKey, staffKey].sort());
+    expect([...store.keys()]).toEqual([buildCdpCompanySearchCacheKey('acme')]);
   });
 });

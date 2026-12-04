@@ -110,7 +110,7 @@ describe('OrgLensFoundationsService maintainer roles (lfx-self-serve#4482)', () 
     const [rolesSql, , options] = execute.mock.calls.find(([sql]) => String(sql).includes('ORG_MAINTAINER_ROLES'))!;
     expect(rolesSql).toContain('AND NOT COALESCE(IS_CDP_TEAM_MEMBER, FALSE)');
     expect(options).toMatchObject({ expectMissingObject: 'ORG_MAINTAINER_ROLES', expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER' });
-    expect(withOrgCache.mock.calls[0]?.[1]).toBe('foundations:v5');
+    expect(withOrgCache.mock.calls[0]?.[1]).toBe('foundations:v6');
   });
 
   it('counts team members, and never stores the section, while the roles table has no team-member flag yet', async () => {

@@ -29,12 +29,9 @@ vi.mock('@lfx-one/shared/utils', () => ({ orgUrlSegment: vi.fn() }));
 
 import { CdpCompanyService } from './cdp-company.service';
 
-import type { CdpAudienceAnswer } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 const req = {} as Request;
-const STAFF: CdpAudienceAnswer = { status: 'in', lfStaff: true };
-const NON_STAFF: CdpAudienceAnswer = { status: 'in', lfStaff: false };
 const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const OTHER_CDP_ID = '9b2c5e1a-7d44-4f0e-8a31-6c1d2e3f4a55';
 
@@ -48,7 +45,7 @@ describe('CdpCompanyService.getPage redirects', () => {
   it('answers a CDP redirect to the requested id itself as no company, read or cached', async () => {
     withCache.mockResolvedValue({ kind: 'redirect', targetKind: 'cdp', targetId: CDP_ID.toUpperCase() });
 
-    const result = await service.getPage(req, STAFF, CDP_ID);
+    const result = await service.getPage(req, CDP_ID);
 
     expect(result.ok).toBe(false);
   });
@@ -56,13 +53,13 @@ describe('CdpCompanyService.getPage redirects', () => {
   it('follows a CDP redirect to another company, lowercased', async () => {
     withCache.mockResolvedValue({ kind: 'redirect', targetKind: 'cdp', targetId: OTHER_CDP_ID.toUpperCase() });
 
-    const result = await service.getPage(req, STAFF, CDP_ID);
+    const result = await service.getPage(req, CDP_ID);
 
     expect(result).toEqual({ ok: true, value: { redirect: { kind: 'cdp', target: OTHER_CDP_ID } }, outcome: 'redirect' });
   });
 });
 
-describe('CdpCompanyService small groups (1 contributor) are shown to LF staff only', () => {
+describe('CdpCompanyService small groups (1 contributor) open like any listed company', () => {
   const service = new CdpCompanyService();
   const smallGroup = {
     kind: 'profile',
@@ -75,8 +72,6 @@ describe('CdpCompanyService small groups (1 contributor) are shown to LF staff o
       isSearchable: false,
       isSmallGroup: true,
       hasActivity730d: true,
-      contributors730d: 1,
-      activities730d: 277,
     },
   };
 
@@ -86,39 +81,30 @@ describe('CdpCompanyService small groups (1 contributor) are shown to LF staff o
     withCache.mockResolvedValue(smallGroup);
   });
 
-  it('opens the page for LF staff', async () => {
-    const result = await service.getPage(req, STAFF, CDP_ID);
+  it('opens the page: the audience is LF staff only, so no group size hides it', async () => {
+    const result = await service.getPage(req, CDP_ID);
 
     expect(result.ok && 'state' in result.value ? result.value.state : null).toBe('ok');
   });
 
-  it('answers a caller who is not LF staff the not-enough-activity page, without sections', async () => {
-    const result = await service.getPage(req, NON_STAFF, CDP_ID);
+  it('admits a published small group to the Overview', async () => {
+    const result = await service.getOverviewCompany(req, CDP_ID);
 
-    expect(result.ok && 'state' in result.value ? [result.value.state, result.value.sections] : null).toEqual(['not-enough-activity', []]);
+    expect(result).toEqual({ ok: true, value: { cdpId: CDP_ID, name: 'Solo Co' }, outcome: 'ok' });
   });
 
-  it('serves the dashboard counts to LF staff and answers a caller who is not LF staff no section', async () => {
-    const staff = await service.getSection(req, STAFF, CDP_ID, 'dashboard');
-    const other = await service.getSection(req, NON_STAFF, CDP_ID, 'dashboard');
-
-    expect(staff).toMatchObject({ ok: true, value: { contributors730d: 1, activities730d: 277 } });
-    expect(other.ok).toBe(false);
-  });
-
-  it('links a small group for LF staff only', async () => {
+  it('links a small group while the warehouse publishes it', async () => {
     execute.mockResolvedValue({ rows: [{ CDP_ID: CDP_ID }] });
 
-    await service.filterAddressableCdpIds([CDP_ID], false);
-    await service.filterAddressableCdpIds([CDP_ID], true);
+    await service.filterAddressableCdpIds([CDP_ID]);
 
-    expect(execute.mock.calls.map((call) => call[1][0])).toEqual([false, true]);
-    expect(execute.mock.calls[0][0]).toContain('(is_searchable OR NOT has_activity_730d OR (? AND is_small_group))');
+    expect(execute.mock.calls[0][1]).toEqual([CDP_ID]);
+    expect(execute.mock.calls[0][0]).toContain('(is_searchable OR NOT has_activity_730d OR is_small_group)');
     // A build without the new column fails the read without counting toward the shared circuit breaker.
     expect(execute.mock.calls[0][2]).toMatchObject({ expectInvalidIdentifier: 'IS_SMALL_GROUP' });
   });
 
-  it('maps a small group warehouse row: counts kept for LF staff, none for anyone else', async () => {
+  it('maps a small group warehouse row to a listed company', async () => {
     // Run the cache fetcher, so the real profile read and mapping are exercised.
     withCache.mockImplementation(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => fetcher());
     execute.mockResolvedValue({
@@ -133,23 +119,19 @@ describe('CdpCompanyService small groups (1 contributor) are shown to LF staff o
           IS_SMALL_GROUP: true,
           IS_ADDRESSABLE: true,
           HAS_ACTIVITY_730D: true,
-          CONTRIBUTORS_730D: 1,
-          ACTIVITIES_730D: 277,
         },
       ],
     });
 
-    const staff = await service.getSection(req, STAFF, CDP_ID, 'dashboard');
-    const other = await service.getSection(req, NON_STAFF, CDP_ID, 'dashboard');
+    const result = await service.getOverviewCompany(req, CDP_ID);
 
-    expect(staff).toMatchObject({ ok: true, value: { contributors730d: 1, activities730d: 277 } });
-    expect(other.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(execute.mock.calls[0][0]).toContain('is_small_group');
     expect(execute.mock.calls[0][2]).toMatchObject({ expectInvalidIdentifier: 'IS_SMALL_GROUP' });
   });
 
   it('reads a profile cached before the small-group shape existed as a miss', async () => {
-    await service.getPage(req, STAFF, CDP_ID);
+    await service.getPage(req, CDP_ID);
 
     const accept = withCache.mock.calls[0][3] as (value: unknown) => boolean;
     const current = { kind: 'profile', profile: { name: 'Solo Co', isSearchable: false, isSmallGroup: true } };
@@ -160,7 +142,35 @@ describe('CdpCompanyService small groups (1 contributor) are shown to LF staff o
   });
 });
 
-describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
+describe('CdpCompanyService.getOverviewCompany', () => {
+  const service = new CdpCompanyService();
+
+  beforeEach(() => {
+    withCache.mockReset();
+  });
+
+  it.each([
+    ['a company below the search rule', { kind: 'profile', profile: { name: 'Quiet Co', isSearchable: false, isSmallGroup: false, hasActivity730d: true } }],
+    ['a redirected id', { kind: 'redirect', targetKind: 'cdp', targetId: OTHER_CDP_ID }],
+    ['an unknown id', { kind: 'unknown' }],
+  ])('refuses %s with 404 and names no company', async (_label, entry) => {
+    withCache.mockResolvedValue(entry);
+
+    const result = await service.getOverviewCompany(req, CDP_ID);
+
+    expect(result).toEqual({ ok: false, status: 404, code: 'NOT_FOUND', outcome: 'not_found' });
+  });
+
+  it('answers 503 when the profile cannot be read', async () => {
+    withCache.mockRejectedValue(new Error('warehouse down'));
+
+    const result = await service.getOverviewCompany(req, CDP_ID);
+
+    expect(result).toMatchObject({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD' });
+  });
+});
+
+describe('CdpCompanyService Meetings and Groups follow their flag', () => {
   const service = new CdpCompanyService();
   const searchable = {
     kind: 'profile',
@@ -173,8 +183,6 @@ describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
       isSearchable: true,
       isSmallGroup: false,
       hasActivity730d: true,
-      contributors730d: 12,
-      activities730d: 900,
     },
   };
   const rowsByKey: Record<string, unknown> = {
@@ -193,36 +201,45 @@ describe('CdpCompanyService Meetings and Groups are LF staff only', () => {
     vi.unstubAllEnvs();
   });
 
-  it('refuses a caller who is not LF staff with SECTION_NO_ACCESS and reads no section data, flag on', async () => {
+  it('serves the rows, flag on', async () => {
     vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'true');
 
-    const meetings = await service.getSection(req, NON_STAFF, CDP_ID, 'meetings');
-    const groups = await service.getSection(req, NON_STAFF, CDP_ID, 'groups');
-
-    expect(meetings).toEqual({ ok: false, status: 403, code: 'SECTION_NO_ACCESS', outcome: 'no_access' });
-    expect(groups).toEqual({ ok: false, status: 403, code: 'SECTION_NO_ACCESS', outcome: 'no_access' });
-    expect(sectionReads()).toEqual([]);
-  });
-
-  it('serves the rows to LF staff, flag on', async () => {
-    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'true');
-
-    const meetings = await service.getSection(req, STAFF, CDP_ID, 'meetings');
-    const groups = await service.getSection(req, STAFF, CDP_ID, 'groups');
+    const meetings = await service.getSection(req, CDP_ID, 'meetings');
+    const groups = await service.getSection(req, CDP_ID, 'groups');
 
     expect(meetings).toMatchObject({ ok: true, value: { rows: [{ projectName: 'Proj', meetingType: 'TSC', attendance: 12 }] } });
     expect(groups).toMatchObject({ ok: true, value: { rows: [{ committeeName: 'TSC', projectName: 'Proj', activeSeats: 5 }] } });
   });
 
-  it('refuses everyone with SECTION_OFF_BY_DESIGN and reads no section data, flag off', async () => {
+  it('refuses with SECTION_OFF_BY_DESIGN and reads no section data, flag off', async () => {
     vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
 
-    const results = [await service.getSection(req, STAFF, CDP_ID, 'meetings'), await service.getSection(req, NON_STAFF, CDP_ID, 'groups')];
+    const results = [await service.getSection(req, CDP_ID, 'meetings'), await service.getSection(req, CDP_ID, 'groups')];
 
     for (const result of results) {
       expect(result).toEqual({ ok: false, status: 403, code: 'SECTION_OFF_BY_DESIGN', outcome: 'off_by_design' });
     }
     expect(sectionReads()).toEqual([]);
+  });
+
+  it('lists every other page as on, and the Overview, Meetings and Groups by their flags', async () => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
+    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
+
+    const result = await service.getPage(req, CDP_ID);
+
+    const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
+    expect(sections.find((section) => section.key === 'overview')?.state).toBe('on');
+    expect(sections.find((section) => section.key === 'projects')?.state).toBe('on');
+    expect(sections.find((section) => section.key === 'meetings')?.state).toBe('off-by-design');
+  });
+
+  it('reports the Overview off by design while its flag is unset', async () => {
+    const result = await service.getPage(req, CDP_ID);
+
+    const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
+    expect(sections.find((section) => section.key === 'overview')?.state).toBe('off-by-design');
+    expect(sections.find((section) => section.key === 'projects')?.state).toBe('on');
   });
 });
 
@@ -239,8 +256,6 @@ describe('CdpCompanyService contributions', () => {
       isSearchable: true,
       isSmallGroup: false,
       hasActivity730d: true,
-      contributors730d: 79,
-      activities730d: 329347,
     },
   };
 
@@ -287,7 +302,7 @@ describe('CdpCompanyService contributions', () => {
     execute.mockResolvedValue({ rows: contributions });
     const viewer = stubViewerCheck(new Set(['kubernetes']));
 
-    const result = await service.getSection(req, STAFF, CDP_ID, 'contributions');
+    const result = await service.getSection(req, CDP_ID, 'contributions');
 
     expect(viewer).toHaveBeenCalledWith(req, ['kubernetes', 'envoy']);
     expect(result).toEqual({
@@ -315,7 +330,7 @@ describe('CdpCompanyService contributions', () => {
     execute.mockResolvedValue({ rows: contributions });
     stubViewerCheck(new Error('authorizer unavailable'));
 
-    const result = await service.getSection(req, STAFF, CDP_ID, 'contributions');
+    const result = await service.getSection(req, CDP_ID, 'contributions');
 
     expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_VERIFY', outcome: 'could_not_verify' });
   });
