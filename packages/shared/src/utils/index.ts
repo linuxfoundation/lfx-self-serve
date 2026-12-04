@@ -24,6 +24,7 @@ export * from './calendar-subscribe.utils';
 export * from './meeting-calendar.utils';
 export * from './meeting.utils';
 export * from './meeting-list.utils';
+export * from './meeting-export.utils';
 export * from './meetings-home-calendar.utils';
 export * from './meeting-details.utils';
 export * from './meeting-attendance.utils';

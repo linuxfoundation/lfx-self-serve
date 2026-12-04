@@ -1,0 +1,32 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-ui-button
+  variant="tertiary"
+  [iconOnly]="true"
+  icon="fa-light fa-arrow-down-to-line"
+  ariaLabel="Download"
+  lfxUiTooltip="Download"
+  lfxUiTooltipSide="bottom"
+  [menu]="downloadMenu"
+  menuAlign="end"
+  data-testid="meeting-download-menu-trigger" />
+
+<ng-template #downloadMenu>
+  <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+  <lfx-ui-menu ariaLabel="Download as" class="!w-[224px]" data-testid="meeting-download-menu">
+    <lfx-ui-menu-group label="Download as">
+      @for (option of formats(); track option.format) {
+        <lfx-ui-menu-item
+          [icon]="option.icon + ' ' + option.iconClass"
+          (triggered)="selected.emit(option)"
+          [attr.data-testid]="'meeting-download-menu-' + option.format">
+          <span class="flex items-center justify-between gap-[8px]">
+            {{ option.label }}
+            <span class="text-[12px] leading-[16px] text-gray-500">.{{ option.format }}</span>
+          </span>
+        </lfx-ui-menu-item>
+      }
+    </lfx-ui-menu-group>
+  </lfx-ui-menu>
+</ng-template>
