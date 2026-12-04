@@ -10,6 +10,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { MeetingRegistrantsDisplayComponent } from '@app/modules/meetings/components/meeting-registrants-display/meeting-registrants-display.component';
 import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
+import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
 import { MeetingJoinStickyBarComponent } from '@app/modules/meetings/components/meeting-join-sticky-bar/meeting-join-sticky-bar.component';
 import { RsvpButtonGroupComponent } from '@app/modules/meetings/components/rsvp-button-group/rsvp-button-group.component';
@@ -29,6 +30,7 @@ import {
   getActiveOccurrences,
   resolveRsvpOccurrenceId,
   hasMeetingEnded,
+  canReviewPastMeetingSummary,
   isPastMeetingSummaryAwaitingApproval,
   Meeting,
   MEETING_TYPE_CONFIGS,
@@ -328,6 +330,7 @@ export class MeetingJoinComponent implements OnInit {
   // paths — picks whichever full-access flag matches how the current meeting() was loaded.
   protected canViewMeetingDetails = computed(() => (this.loadedViaPastMeetingId() ? this.pastMeetingFullAccess() : this.liveMeetingFullAccess()));
   protected pastMeetingSummary: Signal<PastMeetingSummary | null>;
+  private summaryEdits = signal<PastMeetingSummary | null>(null);
   protected hasSummaryContent: Signal<boolean>;
   protected summaryAwaitingApproval: Signal<boolean>;
   private pastMeetingRecording: Signal<PastMeetingRecording | null>;
@@ -924,6 +927,31 @@ export class MeetingJoinComponent implements OnInit {
   public openSummaryModal(): void {
     const summary = this.pastMeetingSummary();
     if (!summary) return;
+
+    // Summary reviewers (organizers and hosts: FGA v1_past_meeting#summary_approver) get the editable
+    // modal with Edit and Approve; everyone else gets the read-only view below.
+    const pastMeetingUid = this.pastMeetingResourceId();
+    if (canReviewPastMeetingSummary(this.meeting()) && summary.uid && pastMeetingUid) {
+      this.dialogService.open(SummaryModalComponent, {
+        header: 'Meeting Summary',
+        width: '800px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: {
+          summaryContent: summary.summary_data?.edited_content || summary.summary_data?.content || '',
+          summaryUid: summary.uid,
+          pastMeetingUid,
+          meetingTitle: this.meeting()?.title,
+          approved: summary.approved,
+          readOnly: false,
+          // Reflect an edit or approval on the page's badge right away, however the dialog is dismissed.
+          onSummaryUpdated: (update: { content: string; approved: boolean }) =>
+            this.summaryEdits.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } }),
+        },
+      });
+      return;
+    }
 
     this.dialogService.open(MeetingSummaryModalComponent, {
       header: 'AI Summary',
@@ -1627,7 +1655,7 @@ export class MeetingJoinComponent implements OnInit {
   }
 
   private initializePastMeetingSummary(): Signal<PastMeetingSummary | null> {
-    return toSignal(
+    const fetched = toSignal(
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
@@ -1636,6 +1664,8 @@ export class MeetingJoinComponent implements OnInit {
       ),
       { initialValue: null }
     );
+    // The reviewer's own edit or approval replaces the fetched summary until the next load.
+    return computed(() => this.summaryEdits() ?? fetched());
   }
 
   private initializePastMeetingRecording(): Signal<PastMeetingRecording | null> {

@@ -72,7 +72,7 @@ On the meeting's join page and its **Past** details page, once the meeting has e
 
 ## Why can't I see the AI summary?
 
-The organizer may have turned on **Requires host approval before sharing with guests**. Until an organizer approves the summary, only organizers can see it. See [Past Meetings](../past-meetings/).
+The organizer may have turned on **Requires host approval before sharing with guests**. Until an organizer or Meeting Host approves the summary, only organizers and Meeting Hosts can see it. See [Past Meetings](../past-meetings/).
 
 ## Where can I find meeting materials?
 

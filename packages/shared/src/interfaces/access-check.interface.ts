@@ -57,6 +57,8 @@ export type AccessCheckAccessType =
   | 'organizer'
   | 'meeting_coordinator'
   | 'host'
+  /** `v1_past_meeting` only: `organizer or host`. Who may review, edit and approve a past meeting's AI summary; hosts hold it without holding `organizer`. */
+  | 'summary_approver'
   | 'member'
   | 'marketing_auditor'
   | 'campaign_manager'

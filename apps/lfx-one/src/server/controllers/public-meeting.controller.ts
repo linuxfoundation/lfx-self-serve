@@ -298,18 +298,19 @@ export class PublicMeetingController {
 
       // Check organizer status for authenticated users using user token
       let isOrganizer = false;
+      // FGA `v1_past_meeting#summary_approver` (organizer or host): lets a Meeting Host review the AI summary.
+      let canReviewSummary = false;
       if (isAuthenticated && originalToken !== undefined) {
         req.bearerToken = originalToken;
         try {
-          const meetingWithAccess = await this.accessCheckService.addAccessToResource(
-            req,
+          const [meetingWithAccess] = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, [
             { ...meeting, id: meeting.meeting_and_occurrence_id ?? id },
-            'v1_past_meeting',
-            'organizer'
-          );
+          ]);
           isOrganizer = meetingWithAccess.organizer ?? false;
+          canReviewSummary = meetingWithAccess.can_review_summary ?? false;
         } catch {
           isOrganizer = false;
+          canReviewSummary = false;
         }
         req.bearerToken = m2mToken;
       }
@@ -332,6 +333,7 @@ export class PublicMeetingController {
       // Include organizer flag for authenticated users with full access
       if (fullAccess) {
         meeting.organizer = isOrganizer;
+        meeting.can_review_summary = canReviewSummary;
       }
 
       // /past-meetings/:uid/participants hides the rows from viewers who are not on them, so the

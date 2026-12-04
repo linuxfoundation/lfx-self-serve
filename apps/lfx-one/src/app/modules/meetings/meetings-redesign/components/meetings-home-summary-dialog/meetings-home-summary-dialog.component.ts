@@ -47,8 +47,8 @@ export class MeetingsHomeSummaryDialogComponent {
   private readonly toast = inject(UiToastService);
   private readonly clipboard = inject(Clipboard);
   private readonly exporter = inject(MeetingsHomeExportService);
-  // showPending skips the approval gate, the helper's only organizer branch.
-  private readonly reader = this.data.showPending ? { organizer: true } : this.data.row.meeting;
+  // showPending skips the approval gate, the helper's only reviewer branch.
+  private readonly reader = this.data.showPending ? { can_review_summary: true } : this.data.row.meeting;
 
   protected readonly row = this.data.row;
   protected readonly origin = this.data.origin ?? 'page';

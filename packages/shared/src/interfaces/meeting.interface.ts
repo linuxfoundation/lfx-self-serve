@@ -264,6 +264,14 @@ export interface Meeting {
   /** Write access permission for current user (response only) */
   organizer?: boolean;
   /**
+   * Whether the current user may review, edit and approve this past meeting's AI summary (response only).
+   * Maps to the FGA relation `v1_past_meeting#summary_approver` (`organizer or host`), which the meeting
+   * service's summary PUT rule also checks. Wider than `organizer`: a Meeting Host holds it without being
+   * able to update or delete the meeting. Only set on past-meeting responses; readers go through
+   * `canReviewPastMeetingSummary`, which also accepts `organizer`.
+   */
+  can_review_summary?: boolean;
+  /**
    * The meeting creator, used to display the organizer's name (response only).
    * Present on the indexed `v1_meeting` list projection; the ITX detail payload and
    * webhook-created past meetings omit it, so the BFF enriches those paths by joining

@@ -716,7 +716,10 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
     // services are module-mocked, so pass the meetings straight through.
     Object.assign(service, {
       meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
-      accessCheckService: { addAccessToResources: async (_req: Request, items: Meeting[]) => items },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
     });
 
     const meetings = await service.getUserMeetings(req);
@@ -748,7 +751,10 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
     const service = new UserService();
     Object.assign(service, {
       meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
-      accessCheckService: { addAccessToResources: async (_req: Request, items: Meeting[]) => items },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
     });
 
     const [result] = await service.getUserMeetings(req);
@@ -776,7 +782,10 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
       const service = new UserService();
       Object.assign(service, {
         meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
-        accessCheckService: { addAccessToResources: async (_req: Request, items: Meeting[]) => items },
+        accessCheckService: {
+          addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+          addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        },
       });
 
       const result = await service.getUserMeetings(req);
@@ -839,7 +848,10 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
       const service = new UserService();
       Object.assign(service, {
         meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
-        accessCheckService: { addAccessToResources: async (_req: Request, items: Meeting[]) => items },
+        accessCheckService: {
+          addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+          addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        },
       });
 
       const result = await service.getUserMeetings(req);
@@ -873,7 +885,10 @@ describe('UserService.getUserMeetings my_rsvp enrichment', () => {
     const service = new UserService();
     Object.assign(service, {
       meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap: async () => new Map<string, string>() },
-      accessCheckService: { addAccessToResources: async (_req: Request, items: Meeting[]) => items },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
     });
 
     const result = await service.getUserMeetings(req);
@@ -1782,7 +1797,10 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
         getMeetingProjectName: async (_req: Request, items: PastMeeting[]) => items,
         getCommitteeNameMap: async () => new Map<string, string>(),
       },
-      accessCheckService: { addAccessToResources: async (_req: Request, items: PastMeeting[]) => items },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: PastMeeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: PastMeeting[]) => items,
+      },
     });
   });
 
@@ -1829,7 +1847,8 @@ describe('UserService.getUserPastMeetings artifact flags', () => {
     );
     Object.assign(service, {
       accessCheckService: {
-        addAccessToResources: async (_req: Request, items: PastMeeting[]) => items.map((m) => ({ ...m, organizer: m.id === 'organized:1' })),
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: PastMeeting[]) =>
+          items.map((m) => ({ ...m, organizer: m.id === 'organized:1', can_review_summary: m.id === 'organized:1' })),
       },
     });
 
@@ -1898,7 +1917,10 @@ describe('UserService meeting feeds committee names', () => {
     service = new UserService();
     Object.assign(service, {
       meetingService: { getMeetingProjectName: async (_req: Request, items: Meeting[]) => items, getCommitteeNameMap },
-      accessCheckService: { addAccessToResources: async (_req: Request, items: Meeting[]) => items },
+      accessCheckService: {
+        addAccessToResources: async (_req: Request, items: Meeting[]) => items,
+        addPastMeetingSummaryAccessToResources: async (_req: Request, items: Meeting[]) => items,
+      },
     });
   });
 

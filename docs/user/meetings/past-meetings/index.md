@@ -35,7 +35,7 @@ When the meeting has participants, the page summarizes attendance:
 ### Actions
 
 - **Watch Recording** opens the recording in a new tab.
-- **AI Summary** opens the meeting's AI-generated summary. Organizers also see an **Approved** or **Pending** badge here.
+- **AI Summary** opens the meeting's AI-generated summary. Organizers and Meeting Hosts also see an **Approved** or **Pending** badge here.
 - **Reconcile Attendance** is for organizers. It lets them review how people in the Zoom attendance record were matched to LFX users and correct the matches. See [Reconcile Attendance](../reconcile-attendance/).
 
 The page also shows the meeting's **Agenda** and its **Resources**, which are the files and links attached to the meeting. Organizers always see **Resources**, so they can add to it with **Manage**. Everyone else sees it only when it has something in it.
@@ -92,15 +92,15 @@ The details page shows a **Transcripts** tag when a transcript exists. To read i
 When an organizer turns on the AI meeting summary, they can also select **Requires host approval before sharing with guests**. This is off by default.
 
 - **If approval isn't required**, the summary is available to people with access as soon as it's ready.
-- **If approval is required**, the summary stays hidden from everyone except organizers until an organizer approves it. Then it shows an **Approved** badge. Until then, organizers see **Pending**.
+- **If approval is required**, the summary stays hidden from everyone except organizers and Meeting Hosts until one of them approves it. Then it shows an **Approved** badge. Until then, organizers and Meeting Hosts see **Pending**.
 
-To review a summary, organizers use the meeting's card on the **Past** tab:
+To review a summary, organizers and Meeting Hosts use the meeting's card on the **Past** tab. A Meeting Host can also select **AI Summary** on the meeting's join page and use the same window:
 
 1. Look for the banner "AI summary is awaiting your review" and select **Review Summary**.
 2. Read the summary in the **Meeting Summary** window. To change it, select **Edit**, make your changes, and select **Save**.
 3. Select **Approve** to share it. Once approved, the window shows **Approved**.
 
-Only organizers can edit or approve a summary.
+Only organizers and Meeting Hosts can edit or approve a summary. Being a Meeting Host doesn't give anyone the other organizer permissions, such as editing or deleting the meeting.
 
 ## Related
 
