@@ -78,8 +78,12 @@ function matchKeyExpression(column: string): string {
  * at all answers `unresolved`, never a negative: "no row came back" says the match did not settle the
  * question, not that the company holds no membership. Note the word: this is an *unknown*, not a
  * `failed` one. The request succeeded, so the client keeps today's `no-organization` copy; `failed` is
- * reserved for a request that did not land, which rule 8 renders as `could-not-load` with a Retry. Where several accounts match, the one dbt marks `IS_MEMBER` wins, so neither
- * a duplicate nor a second current employer can downgrade a member company to the non-member copy.
+ * reserved for a request that did not land, which rule 8 renders as `could-not-load` with a Retry.
+ * Where one key matches several accounts, no verdict is read off it in either direction: two different
+ * companies can reduce onto one key, so "one of these is a member" is not a statement about the
+ * caller's employer any more than "one of these is not" would be. That key answers `unresolved`. A
+ * member row still settles the answer across *different* employers — a day job plus a foundation role
+ * is one person, not two answers — provided the key that carried it matched exactly one account.
  *
  * The key is built from Latin letters and digits, so a name written entirely in another script reduces
  * to nothing and is never queried. That is `unresolved` too — an unasked question, not a negative.

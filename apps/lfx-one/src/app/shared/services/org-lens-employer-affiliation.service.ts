@@ -5,26 +5,12 @@ import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ORG_AFFILIATION_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
-import { OrgLensEmployerAffiliation } from '@lfx-one/shared/interfaces';
+import { AffiliationAnswer, AffiliationProbe, OrgLensEmployerAffiliation } from '@lfx-one/shared/interfaces';
 import { catchError, distinctUntilChanged, filter, map, Observable, of, scan, startWith, switchMap, take, timeout } from 'rxjs';
 
 import { AccountContextService } from './account-context.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
 import { UserService } from './user.service';
-
-/** An answer from the probe; `failed` when the request did not land. */
-type AffiliationAnswer = { status: 'answered'; affiliation: OrgLensEmployerAffiliation } | { status: 'failed' };
-
-/**
- * The probe's state. `answer` is the last one that landed and is held across a re-ask, so a question
- * asked again — the shared Retry, or a work-history edit — leaves the state it produced on screen
- * instead of pulling the page back to a skeleton; `inFlight` says a request is out for `key`.
- */
-interface AffiliationProbe {
-  key: string | null;
-  answer: AffiliationAnswer | null;
-  inFlight: boolean;
-}
 
 /**
  * #4314 — the caller's own employer and whether it is an LF member, for the Org Lens empty states.
