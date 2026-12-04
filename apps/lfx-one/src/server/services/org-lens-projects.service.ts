@@ -296,11 +296,16 @@ export class OrgLensProjectsService {
    * no default-workspace bootstrap and no seed writes, so opening Projects never writes to a company
    * on someone else's behalf. `canEdit` comes from `OrgLensProjectsController.resolveCanEdit` (roster
    * only, deliberately); explicit workspace edits are separate calls.
+   *
+   * A read-only caller still sees the company's default list: with no workspace record, it gets the derived
+   * read-only default of {@link getEmployeeViewWorkspaces}; with a default workspace record that holds no
+   * projects, that record's slugs are derived the same way (the company's top projects by rank). Nothing is
+   * written. Custom workspaces keep their own, possibly empty, slugs.
    */
   public async getWorkspaces(req: Request, accountId: string, canEdit: boolean): Promise<OrgProjectsWorkspacesResponse> {
     let workspaces = await this.fetchWorkspaceMetadata(req, accountId);
     if (workspaces.length === 0 && !canEdit) {
-      return { workspaces: [] };
+      return this.getEmployeeViewWorkspaces(accountId);
     }
     if (workspaces.length === 0) {
       try {
@@ -323,13 +328,14 @@ export class OrgLensProjectsService {
     }
 
     const withProjects = await Promise.all(
-      workspaces.map(async (workspace) => ({
-        ...workspace,
-        projectSlugs: this.isCanonicalDefaultWorkspace(workspace)
-          ? // The retry waits for a seed write to be indexed; a read-only caller never writes one.
-            await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: canEdit })
-          : await this.fetchWorkspaceProjectSlugs(req, workspace.id),
-      }))
+      workspaces.map(async (workspace) => {
+        if (!this.isCanonicalDefaultWorkspace(workspace)) {
+          return { ...workspace, projectSlugs: await this.fetchWorkspaceProjectSlugs(req, workspace.id) };
+        }
+        // The retry waits for a seed write to be indexed; a read-only caller never writes one.
+        const projectSlugs = await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: canEdit });
+        return { ...workspace, projectSlugs: projectSlugs.length === 0 && !canEdit ? await this.fetchDefaultProjectSlugs(accountId) : projectSlugs };
+      })
     );
 
     if (!canEdit) {

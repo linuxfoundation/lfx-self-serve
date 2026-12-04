@@ -298,17 +298,19 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 
-  it('returns an empty list without bootstrapping when a non-editor has no workspaces', async () => {
+  it('derives the read-only default workspace without any member-service write when a non-editor has no workspaces', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
     mockProxy({ org_workspace: () => ({ resources: [] }), org_workspace_project: () => ({ resources: [] }) });
 
     const response = await service.getWorkspaces(req, ACCOUNT_ID, false);
 
-    expect(response).toEqual({ workspaces: [] });
+    expect(response).toEqual(await service.getEmployeeViewWorkspaces(ACCOUNT_ID));
+    expect(response.workspaces).toHaveLength(1);
+    expect(response.workspaces[0]).toMatchObject({ name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s', 'envoy'] });
     expect(memberServiceCalls()).toEqual([]);
-    expect(execute).not.toHaveBeenCalled();
   });
 
-  it('returns the empty default workspace as indexed without seeding or retrying for a non-editor', async () => {
+  it('derives the slugs of an empty default workspace without seeding or retrying for a non-editor', async () => {
     execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }] });
     const projectReads = vi.fn(() => ({ resources: [] }));
     mockProxy({
@@ -320,8 +322,22 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
     // performs, so the read must resolve on the first indexed answer.
     const response = await service.getWorkspaces(req, ACCOUNT_ID, false);
 
-    expect(response).toEqual({ workspaces: [{ id: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: [] }] });
+    expect(response).toEqual({ workspaces: [{ id: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s'] }] });
     expect(projectReads).toHaveBeenCalledTimes(1);
+    expect(memberServiceCalls()).toEqual([]);
+  });
+
+  it('keeps an empty custom workspace empty for a non-editor', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }] });
+    mockProxy({
+      org_workspace: () => ({ resources: [{ data: { uid: 'ws-custom', name: 'Security' } }] }),
+      org_workspace_project: () => ({ resources: [] }),
+    });
+
+    const response = await service.getWorkspaces(req, ACCOUNT_ID, false);
+
+    expect(response).toEqual({ workspaces: [{ id: 'ws-custom', name: 'Security', projectSlugs: [] }] });
+    expect(execute).not.toHaveBeenCalled();
     expect(memberServiceCalls()).toEqual([]);
   });
 
