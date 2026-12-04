@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
-last_updated: 2026-11-30
+last_updated: 2026-12-04
 intercom_collection: Votes
 ---
 
@@ -76,18 +76,20 @@ A Majority vote judges its result against the quorum and winning threshold set w
 - **Quorum** is met when the share of eligible voters who took part, counting votes and abstentions, reaches the quorum. A vote with no quorum always meets it.
 - **Winning threshold** is met when the leading option's share of the votes cast for an option reaches the threshold. Abstentions are left out of this share, so it can differ from the percentages on the option bars, which count every response. With no threshold, the option with the most votes wins.
 
-At the top of the **Results** tab, and at the top of the results card on the **Overview** tab, a card shows both rules and the turnout:
+The **Results** tab starts with a one-line note on how the vote is decided, using the vote's own quorum and threshold, for example **A Majority vote counts if at least 50% of eligible voters take part, and an option wins with 50% or more of the votes cast for an option.** Without a quorum it says **There is no minimum turnout**, and without a threshold it says **the option with the most votes wins**.
+
+Below that note on the **Results** tab, and at the top of the results card on the **Overview** tab, a card shows both rules and the turnout:
 
 - While the vote is open, it says **Quorum reached so far** or **Quorum not reached yet**, with the turnout and the quorum. No option is marked **Winner** or **Tied**, and no verdict is shown, even when everyone has voted.
-- After the vote ends and its final results load, it says **Quorum met** or **Quorum not met**. When quorum is not met, it adds **The vote didn't reach quorum, so no option wins.**
+- After the vote ends and its final results load, it says **Quorum met** or **Quorum not met**. When quorum is not met, it adds **The vote didn't reach quorum, so no option wins.** This card is the one place a missed quorum is explained; each question then reads only **Quorum not met**.
 
 Below each question's options, the verdict reads, for example:
 
-- **Approve won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.** The option is marked **Winner**.
-- **Approve and Reject are tied with 3 votes each (50% of votes cast for an option).** Both options are marked **Tied**.
-- **No winner** followed by the reason: the required quorum was not met, no option reached the threshold, both, or no votes were cast for an option. No option is marked **Winner**.
+- **Approve won with 4 votes · 67% of votes cast for an option (needs 50% or more)**. The option is marked **Winner**. With no threshold, the end reads **(most votes wins)**.
+- **Approve and Reject tied with 3 votes each · 50% of votes cast for an option (needs 50% or more)**. Both options are marked **Tied**.
+- **No winner** followed by a short reason: **Quorum not met**, how close the leading option came, such as **Approve led with 48%, below the 50% threshold**, both (**Quorum not met · Approve led with 48%, below the 50% threshold**), or **No votes were cast for an option**. If the leader's share rounds up to the threshold without reaching it, it reads **led with just under 50%**. No option is marked **Winner**.
 
-The **Overview** tab follows the same verdict: a one-question vote shows it under the bars, and a vote with several questions shows a **Winner**, **Tied** or **No winner** line per question. This holds even when no one voted: the Overview shows the **No winner** verdict rather than **No votes were submitted.** On a secret-ballot vote, the quorum card on both tabs shows only the rules until results are released. A Majority vote created before LFX could store its rules shows **No quorum** and **None (plurality)**, so the option with the most votes wins.
+The **Overview** tab follows the same verdict. Once a one-question vote has ended and its final results load, a banner above the bars shows **Winner**, **Tied** or **No winner**, as ranked votes do: the winning or tied options, or the short reason there is no winner, with a short detail line such as **4 votes · 67% of votes cast for an option (needs 50% or more)** under a winner or tie. A vote with several questions shows one line per question with the names or the short reason and a **Winner**, **Tied** or **No winner** tag. This holds even when no one voted: the Overview shows the **No winner** verdict rather than **No votes were submitted.** On a secret-ballot vote, the quorum card on both tabs shows only the rules until results are released. A Majority vote created before LFX could store its rules shows **No quorum** and **None (plurality)**, so the option with the most votes wins.
 
 ### Ranked questions
 
