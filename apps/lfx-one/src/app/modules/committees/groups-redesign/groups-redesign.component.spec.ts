@@ -21,6 +21,7 @@ import { EMPTY, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GroupCardComponent } from './components/group-card/group-card.component';
+import { GroupChannelsComponent } from './components/group-channels/group-channels.component';
 import { GroupsRedesignComponent } from './groups-redesign.component';
 import { GroupsHomeStore } from './services/groups-home.store';
 
@@ -282,6 +283,9 @@ describe('GroupsRedesignComponent', () => {
         backLens: 'foundation',
         backProject: 'synthetic-slug',
       });
+      expect(fixture.debugElement.query(By.directive(GroupChannelsComponent)).componentInstance.linkState()).toEqual(
+        expect.objectContaining({ fromMeLens: false, backLens: 'foundation' })
+      );
     });
 
     it('names the foundation in the empty state, without Create for a viewer who cannot write', async () => {

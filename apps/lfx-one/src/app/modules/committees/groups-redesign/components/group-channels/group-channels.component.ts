@@ -4,7 +4,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { GROUPS_HOME_LINK_STATE } from '@lfx-one/shared/constants';
-import { GroupChannel, GroupsPageGroup } from '@lfx-one/shared/interfaces';
+import { GroupChannel, GroupLinkState, GroupsPageGroup } from '@lfx-one/shared/interfaces';
 import { getGroupChannels, isModifiedClick } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 
@@ -20,6 +20,8 @@ export class GroupChannelsComponent {
   private readonly router = inject(Router);
 
   public readonly group = input.required<GroupsPageGroup>();
+  /** Navigation state for a link to a group page, so its Back returns to this list. */
+  public readonly linkState = input<GroupLinkState | typeof GROUPS_HOME_LINK_STATE>(GROUPS_HOME_LINK_STATE);
 
   protected readonly channels: Signal<GroupChannel[]> = computed(() => getGroupChannels(this.group()));
 
@@ -28,6 +30,6 @@ export class GroupChannelsComponent {
     const link = channel.link;
     if (!link || isModifiedClick(event)) return;
     event.preventDefault();
-    void this.router.navigate(link.commands, { queryParams: link.queryParams, state: link.target === 'group' ? GROUPS_HOME_LINK_STATE : undefined });
+    void this.router.navigate(link.commands, { queryParams: link.queryParams, state: link.target === 'group' ? this.linkState() : undefined });
   }
 }

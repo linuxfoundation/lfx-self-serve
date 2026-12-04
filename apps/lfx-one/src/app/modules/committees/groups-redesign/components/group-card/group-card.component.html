@@ -39,7 +39,7 @@
       <i slot="icon" class="fa-light fa-user-group" aria-hidden="true"></i>
       {{ group().total_members }}<span class="sr-only"> members</span>
     </lfx-ui-badge>
-    <lfx-group-channels [group]="group()" />
+    <lfx-group-channels [group]="group()" [linkState]="linkState()" />
     @if (group().enable_voting) {
       <span class="ml-auto flex items-center gap-[6px] text-[12px] font-medium leading-[16px] text-gray-700" data-testid="groups-home-card-voting">
         <i class="fa-solid fa-check-to-slot text-[14px] text-emerald-600" aria-hidden="true"></i>

@@ -55,7 +55,7 @@
   </ng-template>
   <ng-template lfxUiTableCell="channels" let-row>
     <span class="flex items-center gap-[6px]" data-testid="groups-table-channels">
-      <lfx-group-channels [group]="(row | groupsTableRow).group" />
+      <lfx-group-channels [group]="(row | groupsTableRow).group" [linkState]="linkState()" />
     </span>
   </ng-template>
   <ng-template lfxUiTableCell="voting" let-row>
