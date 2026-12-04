@@ -4,10 +4,10 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DOCUMENT, formatDate, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, model, output, PLATFORM_ID, signal, Signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, linkedSignal, model, output, PLATFORM_ID, signal, Signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardTabsBarComponent } from '@components/card-tabs-bar/card-tabs-bar.component';
 import { CardComponent } from '@components/card/card.component';
@@ -19,22 +19,34 @@ import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { PollStatus, VOTE_LABEL, VoteResponseStatus } from '@lfx-one/shared';
-import { VOTE_CLOSE_CONFIRMATION } from '@lfx-one/shared/constants';
-import { VoteRowParticipationState } from '@lfx-one/shared/enums';
+import {
+  VOTE_CANCEL_CONFIRMATION,
+  VOTE_CLOSE_CONFIRMATION,
+  VOTE_DELETE_ENDED,
+  VOTE_DELETE_ENDED_MESSAGE,
+  VOTE_POLL_TYPE_FILTER_OPTIONS,
+  VOTE_SORT_DEFAULT_BY_TAB,
+  VOTE_SORT_OPTIONS,
+} from '@lfx-one/shared/constants';
+import { PollType, VoteRowParticipationState, VoteSort } from '@lfx-one/shared/enums';
 import {
   FilterPillOption,
+  GroupLinkState,
   GroupsIOMailingList,
   MyVotesQuickFilter,
   Vote,
   VoteFilterState,
   VoteMailingListReminderDialogData,
+  VoteSortMenuRow,
   VoteStatusCounts,
   VoteTableRow,
 } from '@lfx-one/shared/interfaces';
 import {
   buildMailtoHref,
   buildVoteMailingListReminder,
+  compareVotesBySort,
   computeVoteRowParticipation,
+  escapeHtml,
   getEntityCommands,
   getMailingListEmail,
   getUserTimezone,
@@ -42,6 +54,7 @@ import {
   isMailtoSafeEmail,
   isVoteEndedEarly,
   matchesMyVotesQuickFilter,
+  matchesVotePollTypeFilter,
   toAbsoluteUrl,
   votePermalinkPath,
   votePresenterPath,
@@ -58,7 +71,7 @@ import { VoteSummarySendService } from '@services/vote-summary-send.service';
 import { VoteService } from '@services/vote.service';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
-import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
+import { ConfirmationService, MenuItem, MessageService, type ToastMessageOptions } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
@@ -91,6 +104,7 @@ import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-
     EmptyStateComponent,
     NgTemplateOutlet,
     UiSpinnerComponent,
+    RouterLink,
   ],
   // ExtendVoteDeadlineDialogComponent is deliberately not here — it's opened dynamically via DialogService.
   providers: [ConfirmationService, DialogService],
@@ -117,6 +131,8 @@ export class VotesTableComponent {
   protected readonly PollStatus = PollStatus;
   protected readonly VoteResponseStatus = VoteResponseStatus;
   protected readonly VoteRowParticipationState = VoteRowParticipationState;
+  // Every recognized method, not only those offered for new votes (#6361).
+  protected readonly pollTypeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
 
   // === Inputs ===
   public readonly votes = input.required<Vote[]>();
@@ -142,11 +158,15 @@ export class VotesTableComponent {
   // Merged UNDER each row's own derived params — the committee tab passes its committee_uid here so a
   // row missing the field still admits committee writers; per-row values always win (dashboard spans projects).
   public readonly editQueryParamsFallback = input<Record<string, string>>({});
+  // Group links carry state so the group page returns to this list instead of Groups, and restores the Me lens when that is where the user was.
+  public readonly isMeLens = input<boolean>(false);
+  /** Opt-in: show ⋮ → Cancel vote to the vote's writers. Project/foundation lens Votes page and group Votes tab only; never the Me lens (#5968). */
+  public readonly canCancelVotes = input<boolean>(false);
   public readonly quickFilter = input<MyVotesQuickFilter | null>(null);
   public readonly quickFilterNowMs = input<number>(0);
   public readonly scopeActive = input<boolean>(false);
-  // Opt-in status-tab counts (#3687): when on, a tab label carries its count only when it is 1 or more.
-  // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain label (#3936).
+  // Opt-in status-tab counts (#3687): when on, a tab shows a count badge only when the count is 1 or more.
+  // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain tab (#3936).
   public readonly showStatusCounts = input<boolean>(false);
   public readonly statusCounts = input<VoteStatusCounts | null>(null);
 
@@ -174,6 +194,7 @@ export class VotesTableComponent {
   public searchForm = new FormGroup({
     search: new FormControl<string>(''),
     group: new FormControl<string | null>(null),
+    pollType: new FormControl<PollType | null>(null),
     foundationFilter: new FormControl<string | null>(null),
     projectFilter: new FormControl<string | null>(null),
   });
@@ -181,12 +202,15 @@ export class VotesTableComponent {
   public readonly statusTab = model<string>('all');
 
   // === Writable Signals ===
+  /** Selected list order (#6568). Resets to the tab's default whenever `statusTab` changes, including a host write. */
+  protected readonly sort = linkedSignal<VoteSort>(() => VOTE_SORT_DEFAULT_BY_TAB[this.statusTab()] ?? VoteSort.CLOSING_SOONEST);
+  protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
   protected readonly rowActionMenuItems = signal<MenuItem[]>([]);
   protected readonly rowActionMenuVoteUid = signal<string | null>(null);
   protected readonly rowActionMenuOpen = signal(false);
-  private readonly filterState = signal<VoteFilterState>({ search: '', status: null, group: null });
+  private readonly filterState = signal<VoteFilterState>({ search: '', status: null, group: null, pollType: null });
   private readonly isResolvingMailingList = signal(false);
   /** Session-owned sends drive row progress, including when a manager returns after navigation (#4830, #4831). */
   protected readonly sendingSummaryUids = computed<ReadonlySet<string>>(
@@ -204,6 +228,8 @@ export class VotesTableComponent {
    * still report `active`. Evicted once the incoming `votes()` row reports a non-active status.
    */
   private readonly closingUids = signal<Set<string>>(new Set());
+  /** Service-owned pending IDs survive destroying and recreating this table (#5968). */
+  private readonly cancellingUids = this.voteService.cancellingVoteUids;
   private readonly closedVotes = signal<Map<string, Pick<Vote, 'status' | 'early_end_time'>>>(new Map());
   /**
    * Overlays a just-extended deadline onto its row (GH-3661) — `extendVote()`'s success response lands
@@ -213,8 +239,11 @@ export class VotesTableComponent {
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
 
   // === Computed Signals ===
+  protected readonly sortLabel: Signal<string> = computed(() => this.sortOptionLabel(this.sort()));
+  protected readonly sortMenuItems: Signal<(MenuItem & VoteSortMenuRow)[]> = this.initSortMenuItems();
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
   protected readonly displayedVotes: Signal<VoteTableRow[]> = this.initDisplayedVotes();
+  protected readonly groupLinkState: Signal<GroupLinkState> = this.initGroupLinkState();
   // Phone layout (cards) below the sm breakpoint; false through the first render so it matches the SSR table, then swaps.
   protected readonly isMobile: Signal<boolean> = injectIsMobileViewport();
   // 44px is an exact [44px]: the 14px html root makes min-h-11 render ~38px (drawer-pattern.md § Phone sheet and touch targets).
@@ -223,12 +252,12 @@ export class VotesTableComponent {
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
     const f = this.filterState();
-    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!this.quickFilter() || this.scopeActive();
+    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   // Filters beyond the status tab. When any applies, an empty result can't claim the status itself has no votes.
   protected readonly hasAdditionalFilters = computed(() => {
     const f = this.filterState();
-    return !!f.search || !!f.group || !!this.quickFilter() || this.scopeActive();
+    return !!f.search || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   protected readonly emptyStateCopy: Signal<{ title: string; subtitle: string }> = this.initEmptyStateCopy();
 
@@ -318,6 +347,12 @@ export class VotesTableComponent {
     this.statusTab.set(tab);
   }
 
+  protected onSortSelect(value: VoteSort): void {
+    this.sort.set(value);
+    // The menu closes on select, so the trigger's updated label alone may never be read out.
+    void this.liveAnnouncer.announce(`Votes sorted by ${this.sortOptionLabel(value)}`, 'polite');
+  }
+
   protected onFoundationFilterChange(value: string | null): void {
     this.foundationFilterChange.emit(value);
     this.searchForm.get('projectFilter')?.setValue(null, { emitEvent: false });
@@ -365,6 +400,16 @@ export class VotesTableComponent {
         command: () => this.sendMailingListReminder(vote),
       });
       items.push({ label: 'Close vote', icon: 'fa-light fa-lock', command: () => this.onCloseVote(vote) });
+      // Cancel deletes the open vote and every response (#5968); only hosts that opt in offer it, never the Me lens.
+      if (this.canCancelVotes()) {
+        items.push({
+          label: 'Cancel vote',
+          icon: 'fa-light fa-trash',
+          styleClass: 'text-red-500',
+          disabled: this.cancellingUids().has(vote.uid),
+          command: () => this.onCancelVote(vote),
+        });
+      }
     }
     // Summary can only be sent once the vote has closed (#3662) — upstream rejects it otherwise.
     if (vote.writer === true && vote.status === PollStatus.ENDED) {
@@ -444,8 +489,10 @@ export class VotesTableComponent {
   }
 
   protected resetFilters(): void {
-    this.searchForm.reset({ search: '', group: null, foundationFilter: null, projectFilter: null });
+    this.searchForm.reset({ search: '', group: null, pollType: null, foundationFilter: null, projectFilter: null });
     this.statusTab.set('all');
+    // Explicit: the linked signal does not recompute when the tab was already All.
+    this.sort.set(VOTE_SORT_DEFAULT_BY_TAB['all']);
     this.foundationFilterChange.emit(null);
     this.projectFilterChange.emit(null);
     this.filtersReset.emit();
@@ -558,7 +605,37 @@ export class VotesTableComponent {
     });
   }
 
+  /** Cancel from the row menu (#5968): asks first, explains confirmed ended state, and ignores unknown rows that have left the list. */
+  protected onCancelVote(vote: Vote): void {
+    const uid = vote.uid;
+    this.confirmationService.confirm({
+      ...VOTE_CANCEL_CONFIRMATION,
+      // The dialog renders message as HTML, so the name is escaped to show exactly as typed.
+      message: `Cancel the vote "${escapeHtml(vote.name)}"? The vote and all responses will be permanently deleted, and invited voters will be notified that it was cancelled. This can't be undone.`,
+      accept: () => {
+        // Duplicate in-flight accepts stay silent, even if the row has since ended.
+        if (this.cancellingUids().has(uid)) return;
+        // Status filters can hide a newly ended row; inspect current input and the confirmed Close overlay first.
+        const current = this.votes().find((r) => r.uid === uid);
+        const status = this.closedVotes().get(uid)?.status ?? current?.status;
+        if (status === PollStatus.ENDED) {
+          this.voteService.markVoteEnded(uid);
+          this.messageService.add({ severity: 'warn', summary: 'Vote already ended', detail: VOTE_DELETE_ENDED_MESSAGE, life: 8000 });
+          this.refresh.emit();
+          return;
+        }
+        const row = this.displayedVotes().find((r) => r.uid === uid);
+        if (row?.status !== PollStatus.ACTIVE) return;
+        this.cancelVote(uid);
+      },
+    });
+  }
+
   // === Private Initializers ===
+  private initGroupLinkState(): Signal<GroupLinkState> {
+    return computed(() => ({ backLabel: VOTE_LABEL.plural, backPath: '/votes', fromMeLens: this.isMeLens() }));
+  }
+
   private initStatusTabOptions(): Signal<FilterPillOption[]> {
     return computed(() => {
       const base: FilterPillOption[] = [
@@ -575,7 +652,28 @@ export class VotesTableComponent {
       if (!counts) return base;
       return base.map((option) => {
         const count = counts[option.id as keyof VoteStatusCounts];
-        return count > 0 ? { ...option, label: `${option.label} (${count})` } : option;
+        if (count > 0) {
+          const noun = count === 1 ? 'vote' : 'votes';
+          return { ...option, count, ariaLabel: `${option.label}, ${count} ${noun}` };
+        }
+        return option;
+      });
+    });
+  }
+
+  private initSortMenuItems(): Signal<(MenuItem & VoteSortMenuRow)[]> {
+    return computed(() => {
+      const current = this.sort();
+      return VOTE_SORT_OPTIONS.map((option) => {
+        const selected = option.value === current;
+        return {
+          // PrimeNG renders `label` as the item's aria-label, so it carries the selected state for screen readers.
+          label: selected ? `${option.label}, selected` : option.label,
+          optionLabel: option.label,
+          testId: `votes-sort-option-${option.value}`,
+          selected,
+          command: () => this.onSortSelect(option.value),
+        };
       });
     });
   }
@@ -587,17 +685,22 @@ export class VotesTableComponent {
         debounceTime(300),
         distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b))
       ),
-      toObservable(this.statusTab),
+      // One snapshot of tab and sort: a tab change also resets the sort, and two separate streams would emit the new tab with the old sort first.
+      toObservable(computed(() => ({ statusTab: this.statusTab(), sort: this.sort() }))),
     ])
       .pipe(
         // Trim the effective search (the control keeps the typed text) so whitespace-only input neither hides rows nor counts as a filter.
-        map(([formValue, statusTab]) => ({
-          search: (formValue.search ?? '').trim(),
-          status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
-          group: formValue.group ?? null,
-        })),
+        map(
+          ([formValue, { statusTab, sort }]): VoteFilterState => ({
+            search: (formValue.search ?? '').trim(),
+            status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
+            group: formValue.group ?? null,
+            pollType: formValue.pollType ?? null,
+            sort,
+          })
+        ),
         // Padding-only search edits now map to the same filters; don't re-emit them and reset the parent's pagination.
-        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group),
+        distinctUntilChanged((a, b) => a.search === b.search && a.status === b.status && a.group === b.group && a.pollType === b.pollType && a.sort === b.sort),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((filters) => {
@@ -634,9 +737,13 @@ export class VotesTableComponent {
           ? this.votes()
           : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
 
-      // For lazy (server-side paginated) mode, the server handles all filtering via filtersChange
+      // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
-        return allVotes.map((vote) => this.toVoteTableRow(vote));
+        // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
+        // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
+        if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        const sort = this.sort();
+        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
@@ -657,13 +764,20 @@ export class VotesTableComponent {
         filtered = filtered.filter((v) => v.committee_name === filters.group);
       }
 
+      if (filters.pollType) {
+        const pollType = filters.pollType;
+        filtered = filtered.filter((v) => matchesVotePollTypeFilter(v, pollType));
+      }
+
       const quickFilter = this.quickFilter();
       if (quickFilter) {
         const nowMs = this.quickFilterNowMs();
         filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, nowMs));
       }
 
-      return filtered.map((vote) => this.toVoteTableRow(vote));
+      // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
+      const sort = this.sort();
+      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
     });
   }
 
@@ -702,6 +816,35 @@ export class VotesTableComponent {
           });
         },
       });
+  }
+
+  /** The service owns the write, duplicate guard and host refresh; this view presents its outcome. */
+  private cancelVote(uid: string): void {
+    this.voteService
+      .cancelVote(uid)
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          this.messageService.add({ severity: 'success', summary: 'Success', detail: 'Vote cancelled' });
+        },
+        error: (error: unknown) => {
+          this.messageService.add(this.cancelErrorToast(error));
+        },
+      });
+  }
+
+  /** Toast for a failed cancel: an ended vote and a removed vote are explained; anything else is an actionable error. */
+  private cancelErrorToast(error: unknown): ToastMessageOptions {
+    const status = error instanceof HttpErrorResponse ? error.status : null;
+    const body = error instanceof HttpErrorResponse ? (error.error as { error?: unknown; code?: unknown } | null) : null;
+    const serverMessage = typeof body?.error === 'string' && body.error ? body.error : null;
+    if (status === 409 && body?.code === VOTE_DELETE_ENDED) {
+      return { severity: 'warn', summary: 'Vote already ended', detail: serverMessage ?? VOTE_DELETE_ENDED_MESSAGE, life: 8000 };
+    }
+    if (status === 404) {
+      return { severity: 'info', summary: 'Vote already removed', detail: 'This vote no longer exists. The list has been refreshed.' };
+    }
+    return { severity: 'error', summary: 'Unable to cancel the vote', detail: serverMessage ?? "We couldn't cancel the vote. Please try again.", life: 8000 };
   }
 
   /** The upstream message when the BFF passed one through (409 not started, 400 past its end time), else a plain fallback. */
@@ -768,6 +911,10 @@ export class VotesTableComponent {
     }
   }
 
+  private sortOptionLabel(value: VoteSort): string {
+    return (VOTE_SORT_OPTIONS.find((option) => option.value === value) ?? VOTE_SORT_OPTIONS[0]).label;
+  }
+
   /** CDK coalesces calls before its live-region write; carry every pending message into that write. */
   private announceSummaryState(message: string): void {
     const pending = [...this.pendingSummaryAnnouncements, message];
@@ -810,9 +957,17 @@ export class VotesTableComponent {
     if (vote.project_slug) editQueryParams['project'] = vote.project_slug;
     if (vote.committee_uid) editQueryParams['committee_uid'] = vote.committee_uid;
 
+    // The committee tab already sits on this group's page, so a link back to it would be a no-op.
+    const viewedCommitteeUid = this.editQueryParamsFallback()['committee_uid'];
+    const groupUid = vote.committee_uid?.trim();
+    const showGroupLink = !!groupUid && groupUid !== viewedCommitteeUid;
+
     return {
       ...vote,
       endedEarlyTooltip,
+      groupName: vote.committee_name?.trim() || null,
+      groupCommands: showGroupLink ? (getEntityCommands('groups', groupUid, vote.is_foundation) ?? ['/groups', groupUid]) : null,
+      groupQueryParams: vote.project_slug ? { project: vote.project_slug } : null,
       participation: computeVoteRowParticipation(vote, this.voteService.isAwaitingInvitationCount(vote.uid)),
       editCommands,
       editQueryParams,

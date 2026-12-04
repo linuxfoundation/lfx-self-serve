@@ -86,6 +86,40 @@ an approval that carries the snapshot, each listed item reads "Accepted when vN 
 later run is a new revision, with its own approval). An approval made before the snapshot existed marks
 nothing and keeps the derived line under the gaps ("Accepted when vN was approved; still open.").
 
+### Inherited rows on the Sources and gaps tab
+
+A redraft's report carries the rows it inherited from the version it revises (`report.inherited`,
+see [revisions](../backend/mktg-document-revisions.md)). The Framework, FAQ, Boilerplates and Brand
+Kit views list them in the same cards as the run's own rows, after them, through one component,
+`lfx-mktg-report-inherited`, fed by one pure builder, `mktgReportInheritedView` in
+`@lfx-one/shared/utils`. An inherited row reads as the run's own row of that card does, and its
+last line, in the tab's small grey text, names the version whose run produced it
+(`MKTG_INHERITED_MARKERS`): **Read in version N** under a source read, **Could not be read in
+version N** under a failed source, **Missing in version N** under a missing asset and **Noted in
+version N** under a warning. A card's empty line ("Nothing was read.", "No source failed.") shows
+only when the card has no row of either kind.
+
+The agent carries a source a version could not read twice, as its legacy row (`sources_failed`)
+and as its finding (`findings.sources_failed`). The view lists it once, as the finding; a legacy
+row stays only when no finding names its source (compared by `mktgInheritedSourceKey`: scheme,
+`www.`, trailing slashes and case apart).
+
+Inherited failures and findings count as the run's own, because the document still rests on them:
+
+- the readiness line (`describeMktgAssetReadiness`) counts inherited sources in its total and
+  inherited failed sources in "N of M sources could not be read";
+- the count on the Sources and gaps tab (Boilerplates, Brand Kit) adds the inherited failed sources;
+- the approve dialog opens for an inherited failed source or missing asset (`mktgReportHasOpenGaps`)
+  and lists them after the run's own in Failed sources and Missing assets, each with its marker
+  (`brandKitApproveFindings`); a gap an inherited missing asset mirrors is not repeated under Gaps.
+  A Brand Kit, whose dialog lists no Gaps group under its own findings, lists its gaps there when
+  only inherited rows fill the two groups, so a gap the list showed before a redraft is not lost.
+
+An inherited read or warning alone never opens the dialog, as the run's own does not. The approval
+snapshot (`accepted`) still lists the run's own items only, so an inherited row carries no
+"Accepted when vN was approved" line. The printed documents (Download PDF) and the Family page's
+source count read the run's own lists.
+
 At the Family header's shared 800px content-query threshold, the title stays left of the tiles;
 tiles use two columns at laptop width and four at 980px content width. Below 800px they sit
 under the title. These thresholds reserve headroom for the navigation and page gutters.
@@ -156,9 +190,9 @@ navigation state, never a URL write command. See [the API and sequencing contrac
 `family-export-pdf` / `family-export-slides` IDs for the live Family-only export actions.
 PDF composes all four approved-current assets — framework, brand kit, boilerplates
 and FAQ — in exporter order, with one family cover and contents. All share one
-portrait layout. Family and standalone kit PDFs share `lfx-mktg-brand-kit-print`:
-five native text chapters (logo, colour, type, visual/usage, voice), not scaled
-landscape plates. The on-screen kit view stays unchanged.
+portrait layout. Family and standalone kit PDFs share `lfx-mktg-brand-kit-print`,
+the kit's portrait book (below), not scaled landscape plates. The on-screen kit
+view stays unchanged.
 Slides exports the supported approved family assets and branding, offers Update or
 Create for an existing deck, shows progress and a dated revision-linked last export,
 and marks changed approved member sets stale. Families without an export target render only
@@ -170,12 +204,232 @@ the slot stays available after a listing error/403. Browser family and document 
 share one polling deadline/attempt/error policy. The family BFF and record model are
 documented in [Family exports](../backend/mktg-document-revisions.md#family-exports).
 
+One Slides export of a family runs at a time, and the server decides which. While
+`last` reports `running` for an export this card did not start (another writer's, or
+the viewer's own from another tab or before a reload), the card shows one status line
+(`family-export-following`: who is exporting and since when), holds Export to Google
+Slides and the Update/Create chooser, leaves Download PDF alone (who is exporting is
+not part of the PDF's scope, so it is not prepared again), and reads `last` again on
+the export's cadence through the shared visibility poller until it reports none, and
+for no longer than `MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS` on its own clock. A start
+answered 409 `MKTG_FAMILY_EXPORT_ACTIVE` is an answer, not an error: the validated
+body (`readMktgFamilyExportActiveConflict`) puts the card straight into that state,
+and a body that does not validate names nobody and holds Slides and the chooser
+(never the PDF) until `last` answers. When the followed
+export ends the card says, in `family-export-followed`, that its deck is the last
+export below (a different last export than when following began, or one made after
+that start) or that nothing was kept; the next export clears the line. The card's own
+run is never followed: it reports itself, and its end (ready, failed or an error)
+re-reads `last`, which also drops a read that left while that run still held the family.
+
+Each state has one writer. The lookup's reads, the follow poll's included, write follow
+state only. The run writes `phase`, `message` and `partialLink`; the card hides that
+outcome (`superseded`) while it follows an export and after that export's end, and
+erases nothing. The PDF preparation writes `pdfError`, shown on its own line
+(`family-export-pdf-error`), so a Slides read never removes it or its retry.
+
 `lfx-mktg-family-details` collapses Where it comes from to its validated source-read count and inline singular/plural failure count; Show/Hide uses native button aria-expanded/controls. Sign-off collapses to **Sign-off · roadmap: two-role sign-off arrives in November**, with Show/Hide preserving the full existing explainer. The only required framework row reason is **· after the framework is approved** (write-access wording is unchanged). Family-only source
 read stays unchanged: It reads only the framework row's latest document revision via the existing endpoint,
 then renders the validated `sidecar.report.sources_read` / `sources_failed`
 (name/reason) as the board's sentences. Missing documents/reports omit the source block;
-loading and failure/retry are explicit, never a fabricated list. Project/family switches
+loading, a read that cannot reach the server (one grey status line while it keeps trying by itself) and a final
+refusal (one red line, no Retry) are explicit, never a fabricated list. Project/family switches
 cancel old reads. Kit and Agents never make these detail reads.
+
+## The brand kit's portrait book (Download PDF)
+
+The brand kit's Download PDF prints the kit as a book of fixed Letter-portrait pages,
+ported one to one from the product owner's portrait mock (its `principles.md` is the
+measurements' source of record). The book is the
+**portrait print grammar**, which the framework and family prints build on, plus the
+kit's own pages.
+
+**The grammar** (`components/mktg-portrait/`, selectors `lfx-mktg-portrait-*`, one shared
+stylesheet `_mktg-portrait.scss` with the `pp-` class prefix; tokens and types in
+`@lfx-one/shared`, `MKTG_PORTRAIT_*` constants and `mktg-portrait-print.interface.ts`):
+
+- **One frame per page.** `lfx-mktg-portrait-page` is a fixed 816 × 1056 px frame
+  (`MKTG_PORTRAIT_PAGE`: 8.5 × 11 in at 96 dpi, 56 px margins, a 704 px content column,
+  covers inset 72 px), `position: relative; overflow: hidden`, a block in normal flow;
+  nothing fragments inside a frame and no wrapper between the body and a frame is padded
+  or positioned. Content is placed absolutely with the `[lfxPpRect]="[x, y, w, h?]"`
+  directive (the mock's `R(x, y, w, h)`), whose host carries `data-pp-rect`: the e2e
+  specs' handle on every placed box (the bounded-page check reads their bottoms).
+- **One break per sheet, owned by the frame that starts it.** Every frame carries
+  `break-before: page` and no frame carries a `break-after`. The engine suppresses a
+  forced break at the very start of the print and merges two forced breaks at one boundary
+  (a document host's `break-before` in the family and its first frame's) into one, so a
+  leading, doubled or trailing blank sheet is impossible by construction; `break-after:
+page` on every frame printed a blank sheet 18 after a 17-page book in Chrome's Save as
+  PDF. The print root's children (the page components' hosts) are blocks, and in print the
+  root element and body of a frame document carry no height, margin or padding beyond the
+  frames: the root is exactly N × 1056 px tall (the pdf e2e asserts the model, the last
+  frame's `break-after: auto`, no box after it and the root's height). **One named page
+  per print:** `mktg-portrait` is set by `.pp-page` alone; no print body, root or
+  document host names a page (a change of page name forces a break in Chromium, which is
+  how a blank sheet appears around a frame), and the grammar resets `page: auto` on
+  everything but a frame in a frame document. The flowing documents print on the print
+  frame's unnamed `@page` rule. **Every host is a block.** Angular leaves a component's
+  host element `display: inline`; Google Chrome 156 (the editor's engine; the bundled
+  Chromium does not reproduce it) breaks a sheet at the anonymous-block boundary an inline
+  host puts around a block frame, which is where the blank sheets came from. Every grammar
+  and book component (`lfx-mktg-portrait-page`, cover, opener, back cover, the kit print
+  host and each kit page host) sets `:host { display: block }` in its own styles
+  (`MKTG_PORTRAIT_BLOCK_HOST`, `components/mktg-portrait/mktg-portrait-host.ts`); the
+  framework, FAQ and boilerplates print hosts take the same constant through `styles:
+  [MKTG_PORTRAIT_BLOCK_HOST]`, so it holds in any document the component is cloned into.
+  The e2e asserts the computed display: the framework's on every host between the body and
+  a frame (`mktg-os-asset-views.spec.ts`, the page-break test), the FAQ's on its host inside
+  the family document (`mktg-os-faq-answers.spec.ts`); the pdf e2e's Chrome proof (`printMktgFrameWithChrome`: Playwright's `channel:
+  'chrome'`, `Page.printToPDF` on the frame document as the service built it, headers on
+  and off, Letter and A4) asserts exactly the planned page count with no blank page.
+- **Head, title, foot, band.** Every content page carries the running head at y 36
+  (section label left, document name right, over a 1 px rule), the title at y 84, the
+  footer 28 px from the bottom (`<Project> · a Linux Foundation project` | the page
+  number) and, on a chapter's first page standalone, a 4 px accent band at y 24. `dark`
+  paints the frame in the kit's dark; `bare` drops head, title and foot (covers).
+- **The page setup in both engines: the paper is the page box.** The frame names its own
+  page (`page: mktg-portrait`, `MKTG_PORTRAIT_PAGE_NAME`) and `MktgPrintService` writes the
+  setup `MKTG_PRINT_PAGE_SETUPS['mktg-portrait']` (`size: auto; margin: 0`) twice: unnamed
+  `@page { … }`, which WebKit honours (it ignores page names), and `@page mktg-portrait { … }`,
+  the print's one named page. `size: auto` makes the dialog's paper the page box; the
+  margin of 0 is what keeps the browser's headers and footers off the sheet. A fixed
+  `size: 8.5in 11in` let Chrome scale the page box onto A4 (0.974) and print "date · title"
+  and "1/17" into the bands that left. The grammar scales the frame itself instead
+  (`_mktg-portrait.scss`, `MKTG_PORTRAIT_PAPERS`): on a paper narrower than the Letter frame
+  (`@media print and (max-width: 815px)`, A4 = 793.7 px) every `.pp-page` zooms by
+  210 mm / 8.5 in (≈ 0.9727; `zoom`, not `transform`, so the laid-out box shrinks and the
+  breaks fall one per sheet; layout and type scale together, nothing reflows) and its
+  ground grows to the paper's height (the footer stays 28 px above the sheet's edge), and
+  the root narrows with it (an 816 px root would overflow A4 and Chrome shrinks an
+  overflowing print to fit, scaling the frames twice). Letter prints untouched; WebKit,
+  which ignores `@page size`, prints its dialog's default as before. The pdf e2e's Chrome
+  proof prints the eight dialog variants (Letter and A4 × headers × background) and asserts
+  the paper box, the plan's page count, no blank page and headers-on text = headers-off
+  text. A print root holding `.lfx-mktg-portrait` (`MKTG_PORTRAIT_PRINT_CLASS`) gets no
+  page margins in any engine. No table head or foot groups give per-page room:
+  Chromium adds an empty page per `tfoot` and WebKit repeats neither.
+- **Inks and look.** The kit's dark, accent, spark, the ink on the accent and the font
+  come from the kit (`MktgPortraitLook`, `mktgPortraitLook(brand, spark)`); the page writes
+  them as `--pp-dark`, `--pp-accent`, `--pp-spark`, `--pp-on-accent`, `--pp-on-dark` (the
+  better-contrast ink `mktgPrintBrand` picks for the dark: every text on a dark page reads it,
+  translucent variants through `color-mix`), `--pp-font`, `--pp-accent-text` and
+  `--pp-accent-on-dark`. `--pp-accent-text` is the accent darkened
+  in OKLab until it reads on the page white at WCAG AA for ordinary text
+  (`mktgPortraitAccentText(accent, paper)`, ≥ 4.5:1; an accent that already does is
+  itself): every TEXT set in the accent on a light page reads it (the section label under
+  the band, the Logo system page's rule numbers, numerals in the framework and family
+  books). `--pp-accent-on-dark` is the accent where it reads on the kit's dark at AA, else
+  the ink on the dark (`mktgPortraitAccentOnDark(look)`): every TEXT set in the accent on
+  a dark page reads it (the back cover's brand line). Fills, bands and rules keep
+  `--pp-accent` on either ground. The
+  design's neutral inks (`MKTG_PORTRAIT_INKS`: ink, muted, hairline, mist, white, fail) are
+  written once, as `--pp-ink` …, and the print stylesheets read only those custom
+  properties (see [the styling system's print-ink exception](styling-system.md#print-inks)).
+- **Cover, opener, back cover.** `lfx-mktg-portrait-cover` (the grid ground: the kit's
+  dark, a radial accent glow and a 32 px accent grid), `lfx-mktg-portrait-opener` (the
+  family's chapter opener) and `lfx-mktg-portrait-back-cover` (the reversed lockup, brand
+  line, url, version line and the trademark notice).
+- **Artwork on a dark ground: supplied, derived, or on the plate.** A dark ground draws
+  the kit's reversed file when one is supplied; else, when the slot's own SVG is one
+  resolvable ink with no background (`brandKitDerivable`, per slot: lockup and symbol), the
+  full-colour file reversed by filter; else the full-colour artwork on the white plate
+  (`.pp-plate`, `MktgPrintLogo.plate`, set at the source by `mktgPrintBrand` on `logoOnDark`,
+  so the kit's covers and the landscape framework cover read one rule): one shared span, the `lfxPpPlate` directive given
+  the plate's outer height, whose padding is half the artwork's drawn height
+  (`mktgPortraitPlatePadding(height)`, `MKTG_PORTRAIT_PLATE.paddingOfHeight`) and whose
+  corner radius is a sixth of its shorter side (`mktgPortraitPlateRadius(width, height)`,
+  `MKTG_PORTRAIT_PLATE.radiusOfShortSide`, a slide's rounded rectangle; the width is read
+  from the loaded image, and reads as wide until then), drawn by the kit's artwork
+  component and the covers, never per page. The plate's outer box is laid out, not the bare artwork's: a
+  tile, sample circle or stage fits the plate inside its own box (`mktgPortraitPlateFit`:
+  the mark drawn at half the box, the padding a quarter), and the covers start the plated
+  block one padding higher so the lockup stays where the design draws it and the plate
+  ends clear of the text below. A kit with a reversed file or a derivable slot draws no
+  plate. **A wide mark fits by width too**: the artwork's aspect is read once from its
+  SVG's viewBox into the logo image (`BrandKitLogoImage.aspect`, `brandKitSvgAspect`; the
+  crop's for a cropped symbol, unknown for a PNG), and the plate's fit
+  (`mktgPortraitPlateFitIn`) or the bare mark's (`mktgPortraitMarkFitIn`) is bounded by
+  the width the shape offers inside (`mktgPortraitShapeInnerWidth`: a circle's inscribed
+  square, a rounded square's side less `MKTG_PORTRAIT_PLATE.shapeInsetOfSide` each side,
+  a tile's clear width), so a wide symbol never runs out of its shape; a square-ish or
+  unknown-aspect mark is drawn exactly as before. The Symbol page shows a wide symbol
+  (`brandKitPortraitSymbolIsWide`, over `BRAND_KIT_PORTRAIT_WIDE_SYMBOL_ASPECT`) in its
+  rounded squares only, the circle skipped, and says so under the row
+  (`BRAND_KIT_PORTRAIT_WIDE_SYMBOL_NOTE`).
+- **The fit model.** `mktgPortraitFitBlock`, `brandKitPortraitShortenLine` and
+  `brandKitPortraitShortenParagraph` (shared utils) fit variable text to its box. A
+  one-line sample (the Type page's specimen and scale steps, the H1) prints at the kit's
+  own size always and is **shortened**, never shrunk, when its measured line
+  (`mktgPortraitTextWidth`: glyph widths in the kit's face, `MKTG_PORTRAIT_GLYPH_WIDTHS`
+  widened by `MKTG_PORTRAIT_FAMILY_WIDTH` and the weight) does not fit: fewer words of the
+  same line, cut at a word, no ellipsis (the editor: "shorten the sample instead of
+  shrinking"); the body step is the umbrella shortened to what fits three lines at 18/30.
+  A paragraph block wraps by the flat average (`MKTG_PORTRAIT_FIT.charEm`), shrinks in the
+  grammar's steps and then cuts at a sentence; the Voice attributes are measured cell by
+  cell and what the room cannot hold even cut is counted in a "+N more on the Voice tab in
+  LFX One" line, never dropped in silence. **Every page is bounded the same way**: a
+  chapter intro keeps the whole sentences that fit its three lines
+  (`brandKitPortraitIntro`); the Voice messages shrink together above the attributes
+  (`brandKitPortraitVoiceMessagesFit`); the usage cards' brand line is shortened to the
+  lines the card holds (`BRAND_KIT_PORTRAIT_USAGE_LINES`); the rule lists under the
+  pictures (Partnership, Iconography, Imagery's avoid list, the Type page's rules) shrink,
+  cut at a sentence, then give up their last rules to a "+N more rules, in LFX One" line
+  (`brandKitPortraitRulesFit`, `BRAND_KIT_PORTRAIT_RULE_LISTS`); the contrast page's pairs
+  follow a taller matrix in flow and the pairs the footer cannot hold are counted
+  (`brandKitPortraitContrastLayout`); the Sources columns count the sources read, gaps and
+  conflicts they cannot hold even cut (`moreRead`, `moreGaps`, `moreConflicts`). Nothing
+  may leave its frame and nothing is dropped in silence. Where a block's height depends
+  on the record (the Type page's scale and the two blocks under it, the contrast matrix
+  and the pairs), the blocks are laid in normal flow inside one placed block, with a
+  `min-height` for the mock's drawn position, so the engine's own layout places them and a
+  line the model misjudges can move them, never be drawn on.
+- **The kit's face everywhere.** The frame hands `font-family`, `font-size` and
+  `line-height` back to itself on every element the app's layers set by tag (`p`,
+  headings, `label`, `button`, `input`, `table`), and drops the browser's element margins:
+  two `.pp-page :where(…)` rules in `_mktg-portrait.scss`. They compile to one class's
+  specificity (0,1,0), **unlayered**, so they beat every layered Tailwind text, leading and
+  margin utility on those elements inside a frame (`mt-[8px]` on a `p` does nothing there)
+  and the single-class font rules the family print sheet sets earlier in `styles.scss`
+  (the order is a dependency: the portrait grammar is `@use`d after it). Inside a frame,
+  space and type go through `pp-`/`kp-` grammar classes (`.pp-body-gap`, say) or an inline
+  style, never a Tailwind utility.
+
+**The book** (`mktg-brand-kit-print/`, pages under `pages/`, classes `kp-` in
+`_mktg-brand-kit-pages.scss`) is plan-driven: `brandKitPortraitPlan(view, { inFamily })`
+(`mktg-portrait-plan.utils.ts`) returns the ordered pages with stable ids — `cover`,
+`contents`, `logo-system`, `logo-colorways`, `logo-clear-space`, `logo-symbol`,
+`logo-partnership`, `logo-watchouts`, `color-palette`, `color-contrast`, `type`,
+`visual-iconography`, `visual-imagery`, `usage`, `voice`, `sources`, `back-cover` — and
+drops what the kit cannot draw, page by page on the artwork its tiles consume
+(`brandKitPortraitHasColorwayTiles` for Colorways, `brandKitPortraitHasPrimaryLogo` for
+Clear space, Partnership and Watchouts, `brandKitPortraitHasSymbol` for the symbol page):
+a kit without a logo file, or with a stacked lockup only, keeps the Logo chapter's first
+page alone, which says no files were uploaded; the cover, contents and back cover go
+inside the family. `brandKitLogolessFixture()` (shared fixtures) is that kit, for the
+plan spec and the print-QA harness; `brandKitPngOnlyFixture()` is a kit with raster
+uploads only (listed in the files table, not drawn); `brandKitOverfullFixture()` and
+`brandKitMinimalFixture()` are the envelope's two edges (five colours and 300-character
+lines, twenty sources and six conflicts; four colours, one logo, no pairs and an empty
+run record), both valid records the plan and page specs print bounded and the harness
+prints for the design check. The template iterates that plan (`@for` over `mktgPortraitPlacePlan`, `@switch` on
+the id), so the count, the contents page's numbers and every footer number come from one
+list, never hand-numbered. Every slot holds the kit's live data (`BrandKitBookView`,
+`MktgPrintBrand`, the logo files, icon samples, palette, type, voice, the run record for
+Sources); a fact the store lacks is left out, never a placeholder, and logo file names are
+never printed. The version prints on the cover and the back cover only. Text on the accent
+follows the shared ink rule (`brandKitInkOnAccent`), never white on a failing accent.
+
+**The family's contract.** One `book: MktgPortraitBook | null` input (`{ inFamily,
+headRight, footLeft, firstPage }`) on the kit print: `null` is standalone (the component
+derives the head `<Project> brand kit`, the footer, first page 1, the band on); inside the
+family the section label reads `Brand kit · <section>`, the head right is the family's
+document name, no band, no cover, contents or back cover, and the footer numbers run from
+`firstPage`. The frame's e2e contract: `data-testid="lfx-mktg-portrait-page"`,
+`data-page-id`, `data-page`, `data-section`; inside a page the specs read the
+`brand-kit-*` test ids (a row, a cell, a card, a sample, a `+N more` line), never a
+grammar class. The hidden print frame builds its title as
+before (#5224).
 
 ## Routing and verification
 
@@ -231,15 +485,22 @@ The header and body share the first-observation loading boundary. Fixed identity
 slots keep profile resolution and input-provenance messages from shifting layout. A seeded
 visibility-aware observer rechecks idle entry on timers and focus without repeating profile
 reads or resetting unsent inputs; the document observer owns an already selected run.
-Transport failures expose retry actions rather than claiming no run exists. An initially
+A first load that cannot reach the server keeps trying by itself behind one grey status line over the skeleton, and a
+final refusal is one red line with no Retry, rather than claiming no run exists. An initially
 unavailable progress response settles to available inputs with an inline notice and keeps
 checking; it never claims that no run exists. Background failures retain the last observed
-state, question DOM and unsent edits while pausing submission until verification recovers. AEO/GEO discovery needs backend run
-recording before this mechanism applies to it.
+state, question DOM and unsent edits while pausing submission until verification recovers. AEO/GEO audits are recorded
+by the run tracker (one active run, first answer wins) but keep their own capability-based receiver, so this
+mechanism does not apply to them: see [AEO/GEO](mktg-aeo-geo.md).
 
 LinkedIn content sources use `source=`; profile editing keeps `profile=edit` until Save or Cancel.
-Edit actions mark their pushed history entry with `mktgEditPushed: 'run' | 'document'`.
-Cancel and persisted saves return through history only for a marked entry. Cold entries strip `profile`
+Edit actions mark their pushed history entry with `mktgEditPushed: 'run' | 'document' | 'redraft'`
+(`LINKEDIN_PROFILE_EDIT_ORIGINS`). For a `run` or `document` entry, Cancel and persisted saves return
+through history. A `redraft` entry (the Document's "Change who this is written as" → Edit profile and
+draft again, see [Objections to who a post is written as](../backend/mktg-linkedin-post.md#objections-to-who-a-post-is-written-as))
+returns through history only on Cancel: Save and setup-only Continue stay on the intake source form
+with `replaceUrl: true`, because a changed profile reaches a post only through a new draft. Cold
+(unmarked) entries strip `profile`
 in place, including after Family → Back. Setup-only Continue keeps its answers and returns through
 history only for run origin; document origin stays on intake with `replaceUrl: true` to avoid losing
 unpersisted answers. Legacy boolean markers conservatively retain document-origin behavior.

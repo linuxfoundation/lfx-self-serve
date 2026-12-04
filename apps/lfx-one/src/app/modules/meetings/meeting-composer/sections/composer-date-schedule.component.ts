@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, DestroyRef, inject, input, OnInit, signal, type Signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { CalendarComponent } from '@components/calendar/calendar.component';
 import { FeatureToggleComponent } from '@components/feature-toggle/feature-toggle.component';
 import { InputNumberComponent } from '@components/input-number/input-number.component';
@@ -124,10 +124,24 @@ export class ComposerDateScheduleComponent implements OnInit {
   // Both literals live here rather than in a class binding so Tailwind's `content` scan still sees them.
   protected readonly dateTimeGridClass = computed(() => (this.compact() ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'));
 
+  // Minimum date: yesterday, unless the meeting (or occurrence) being edited already started
+  // before that — its own saved start date must stay selectable, and not greyed out, even though
+  // it is in the past (GH-4944). Every day from that saved date through yesterday becomes
+  // selectable too, not only the saved one; editModeDateTimeValidator() still rejects any of
+  // those in-between days (within a minute of the saved value is the only past value it allows).
   protected readonly minDate = computed(() => {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     yesterday.setHours(0, 0, 0, 0);
+
+    const original = this.formService.originalStartDate();
+    if (original) {
+      const originalDay = new Date(original.getFullYear(), original.getMonth(), original.getDate());
+      if (originalDay < yesterday) {
+        return originalDay;
+      }
+    }
+
     return yesterday;
   });
 
@@ -151,7 +165,15 @@ export class ComposerDateScheduleComponent implements OnInit {
   protected readonly customDurationMinError = touchedErrorSignal(this.form, 'customDuration', 'min');
   protected readonly customDurationMaxError = touchedErrorSignal(this.form, 'customDuration', 'max');
   protected readonly customDurationInvalid = touchedInvalidSignal(this.form, 'customDuration');
-  protected readonly isRecurring = controlValueSignal<boolean>(this.form, 'isRecurring');
+  /**
+   * Plain signal rather than `controlValueSignal` (GH-6472 follow-up).
+   * @description `controlValueSignal` derives from `control.events`, which never fires for the silent
+   * `{ emitEvent: false }` hydration patch in `populateFormWithMeetingData()` — so a `controlValueSignal`
+   * here would stay stale after hydration, hiding the entire recurring-cadence block the template gates
+   * on it (`@if (isRecurring())`). Set explicitly instead, from both the hydration re-sync below and the
+   * manual-toggle subscription in `ngOnInit()`.
+   */
+  protected readonly isRecurring = signal<boolean>(false);
 
   private readonly durationValue = controlValueSignal<string>(this.form, 'duration');
   /** Reveals the minutes input; `duration` carries the sentinel string rather than a number here. */
@@ -187,6 +209,32 @@ export class ComposerDateScheduleComponent implements OnInit {
     return ids.length ? ids.join(' ') : null;
   });
 
+  /**
+   * Re-syncs the derived cadence/timezone/custom-recurrence/recurring UI signals when hydration
+   * completes while this section is already mounted (reachable via `MeetingComposerContext.section`
+   * routing straight to `'date-schedule'`).
+   * @description `populateFormWithMeetingData()` patches `startDate`/`recurrenceType`/`isRecurring` with
+   * `{ emitEvent: false }` (GH-6472), so the `valueChanges` subscriptions in `ngOnInit()` that would
+   * normally refresh these signals never fire for a hydration patch. `formService.meeting()` is set
+   * deliberately LAST, once hydration is fully done, so it's a reliable "re-derive now" signal — and
+   * reading form values directly here (rather than reacting to the suppressed `valueChanges`) means
+   * this does not re-run `handleStartDateChange()`/`updateRecurrenceFormGroup()`, the destructive
+   * recompute GH-6472's fix exists to prevent. `toObservable()` + subscribe rather than `effect()` for
+   * these side effects, per `docs/reviews/frontend-checklist.md` section 5 — the same pattern as
+   * `composer-platform-features.component.ts`'s constructor.
+   */
+  public constructor() {
+    toObservable(this.formService.meeting)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        const startDate = this.form().get('startDate')?.value as Date | null;
+        this.cadenceOptions.set(this.buildCadenceOptions(startDate));
+        this.timezoneOptions.set(this.buildTimezoneOptions(startDate ?? new Date()));
+        this.showCustomRecurrence.set(this.form().get('recurrenceType')?.value === 'custom');
+        this.isRecurring.set(!!this.form().get('isRecurring')?.value);
+      });
+  }
+
   public ngOnInit(): void {
     const startDate = this.form().get('startDate')?.value as Date | null;
     this.cadenceOptions.set(this.buildCadenceOptions(startDate));
@@ -195,6 +243,7 @@ export class ComposerDateScheduleComponent implements OnInit {
     }
 
     this.showCustomRecurrence.set(this.form().get('recurrenceType')?.value === 'custom');
+    this.isRecurring.set(!!this.form().get('isRecurring')?.value);
 
     this.form()
       .get('startDate')
@@ -208,6 +257,7 @@ export class ComposerDateScheduleComponent implements OnInit {
       .get('isRecurring')
       ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((isRecurring) => {
+        this.isRecurring.set(!!isRecurring);
         const recurrenceType = this.form().get('recurrenceType');
         if (!isRecurring) {
           recurrenceType?.setValue('none');

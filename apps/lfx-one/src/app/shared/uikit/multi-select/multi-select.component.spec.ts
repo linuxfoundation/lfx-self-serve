@@ -33,7 +33,7 @@ const OPTIONS: TestOption[] = [
 class MultiSelectHostComponent {
   public readonly multiSelect = viewChild.required(UiMultiSelectComponent);
   /** Which composition the template renders. */
-  public readonly mode = input<'basic' | 'groups' | 'form'>('basic');
+  public readonly mode = input<'basic' | 'groups' | 'form' | 'all'>('basic');
   public readonly options = input<TestOption[]>(OPTIONS);
   public readonly values = model<string[]>([]);
   public readonly ariaLabel = input<string>('');
@@ -42,7 +42,7 @@ class MultiSelectHostComponent {
   public readonly control = new FormControl<string[]>(['preview'], { nonNullable: true });
 }
 
-const create = (mode: 'basic' | 'groups' | 'form'): ComponentFixture<MultiSelectHostComponent> => {
+const create = (mode: 'basic' | 'groups' | 'form' | 'all'): ComponentFixture<MultiSelectHostComponent> => {
   const created = TestBed.createComponent(MultiSelectHostComponent);
   created.componentRef.setInput('mode', mode);
   return created;
@@ -607,6 +607,63 @@ describe('UiMultiSelectComponent', () => {
       formFixture.componentInstance.control.reset([]);
       await formFixture.whenStable();
       expect(formTrigger().getAttribute('aria-label')).toBe('Environments');
+    });
+  });
+
+  describe('with a select all row', () => {
+    const allBox = (): HTMLInputElement => document.querySelector('[data-testid="ui-multi-select-all"] input[type="checkbox"]') as HTMLInputElement;
+
+    beforeEach(async () => {
+      fixture.destroy();
+      fixture = create('all');
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+      await open();
+    });
+
+    it('is not shown without a label', async () => {
+      fixture.destroy();
+      fixture = create('basic');
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+      await open();
+      expect(document.querySelector('[data-testid="ui-multi-select-all"]')).toBeNull();
+    });
+
+    it('picks every enabled option, then drops them all', async () => {
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview', 'dev']);
+      expect(allBox().checked).toBe(true);
+
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual([]);
+    });
+
+    it('shows a partial pick as indeterminate and completes it', async () => {
+      box(0).click();
+      await fixture.whenStable();
+      expect(allBox().indeterminate).toBe(true);
+
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview', 'dev']);
+    });
+
+    it('is disabled and inert when no option can be picked', async () => {
+      await set('options', [{ value: 'staging', label: 'Staging', disabled: true }]);
+      expect(allBox().disabled).toBe(true);
+
+      (document.querySelector('[data-testid="ui-multi-select-all"]') as HTMLElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual([]);
+    });
+
+    it('is the first row the arrow keys reach', async () => {
+      expect(document.activeElement).toBe(allBox());
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(0));
     });
   });
 });

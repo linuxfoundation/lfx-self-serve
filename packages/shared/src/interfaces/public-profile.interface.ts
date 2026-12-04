@@ -15,8 +15,6 @@ export interface PublicProfile {
   /** Long-form bio / about section (HTML or markdown). */
   About?: string;
   technical_contribution?: PublicProfileTechnicalContribution;
-  training_activities?: PublicProfileTraining[] | null;
-  certification_activities?: PublicProfileCertification[];
   badges?: PublicProfileBadge[];
 }
 
@@ -32,12 +30,6 @@ export interface PublicProfilePageState {
   profile: PublicProfile | null;
 }
 
-/** View-model for a rendered social link in the public profile hero. */
-export interface PublicProfileSocialLink {
-  label: string;
-  url: string;
-}
-
 export interface PublicProfileBasic {
   Name?: string;
   LogoURL?: string;
@@ -49,7 +41,6 @@ export interface PublicProfileBasic {
    * uploaded through this app, which LogoURL (a separate, batch-generated artifact) does not.
    */
   avatarUrl?: string;
-  TwitterID?: string;
   LinkedInID?: string;
   GithubID?: string;
   Title?: string;
@@ -93,25 +84,36 @@ export interface PublicProfileProject extends PublicProfileContributionCounts {
   years: PublicProfileYearContribution[];
 }
 
-// Backed by the upstream `Activity` struct (shared with PublicProfileTraining) — PascalCase keys,
-// all `omitempty`. The raw S3 artifact is consumed without transformation, so the casing must match.
-export interface PublicProfileCertification {
-  Name?: string;
-  StartDate?: string;
-  EndDate?: string;
-  Type?: string;
-}
-
-export interface PublicProfileTraining {
-  Name?: string;
-  Type?: string;
-  StartDate?: string;
-  EndDate?: string;
-}
-
 // Upstream Badge (user-service preference.Badge): both fields carry `omitempty`, so each may be
 // absent. JSON keys are PascalCase `Image` / `Url`, consumed without transformation.
 export interface PublicProfileBadge {
   Image?: string;
   Url?: string;
+}
+
+/** A visitor's theme for the redesigned public profile (#6091). */
+export type PublicProfileTheme = 'light' | 'dark';
+
+/** A project on the redesigned public profile's Foundations & projects involvement (#6093). */
+export interface PublicProfileInvolvementItem {
+  id: string;
+  name: string;
+  logo: string;
+  /** True when the latest year with activity is the current year. */
+  current: boolean;
+  /** "Since 2021" or "2019 – 2022" from the years with activity; '' when none are on record. */
+  years: string;
+  commits: number;
+  prs: number;
+  issues: number;
+}
+
+/** A badge on the redesigned public profile's Recognitions (#6092). */
+export interface PublicProfileBadgeItem {
+  id: string;
+  /** "Credly badge 3 of 12": the data carries no badge name, so the position names it. */
+  label: string;
+  image: string;
+  /** The Credly link, or null when it isn't an http(s) URL. */
+  href: string | null;
 }

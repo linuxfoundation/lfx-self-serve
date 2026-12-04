@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, mentor, notes, review, applications]
 last_generated: 2026-10-26
-last_updated: 2026-10-26
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -23,7 +23,7 @@ You must be a Program Admin or an approved mentor on the program.
 
 1. Open the program and find the applicant, on **Current Mentees** as an admin or on **Applicants** as a mentor.
 2. Select **Add note**.
-3. Write the note in the **Reviewer note** dialog. Up to 2,000 characters, with a live counter.
+3. Write the note in the **Reviewer note** dialog. Up to 2,000 characters, with a live counter. Ending a mentorship without graduating adds its reason to the end of this note; if that takes the note past 2,000 characters, shorten it before you can save an edit.
 4. Save.
 
 To clear a note, empty it and save.

@@ -14,6 +14,7 @@ import {
   model,
   output,
   PLATFORM_ID,
+  signal,
   Signal,
   viewChild,
 } from '@angular/core';
@@ -21,6 +22,13 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { NavigationEnd, Router } from '@angular/router';
 import {
+  CDP_COMPANY_ROUTE_PREFIX,
+  CDP_COMPANY_SEARCH_DEBOUNCE_MS,
+  CDP_COMPANY_SEARCH_NO_ACCOUNT_MATCH_MESSAGE,
+  CDP_COMPANY_SEARCH_TAG,
+  CDP_COMPANY_SEARCH_UNAVAILABLE_MESSAGE,
+  NAVBAR_ORG_CLA_ONLY_ROLE,
+  NAVBAR_ORG_EMPLOYEE_VIEW_ROLE,
   NAVBAR_ORG_ROLE_DIRECT_SUFFIX,
   NAVBAR_ORG_ROLE_TOOLTIPS,
   NAVBAR_ORG_ROLE_UNKNOWN_SOURCE,
@@ -29,11 +37,27 @@ import {
   ORG_LENS_LIST_INCOMPLETE_RETRY_LABEL,
   ORG_LENS_LIST_INCOMPLETE_RETRYING_LABEL,
 } from '@lfx-one/shared/constants';
-import { Account, ContextSelectorVariant, DisplayOrgItem, OrgItem, OrgSelectorRow } from '@lfx-one/shared/interfaces';
-import { resolveOrgRolePersona } from '@lfx-one/shared/utils';
+import {
+  Account,
+  ContextSelectorVariant,
+  DisplayOrgItem,
+  OrgItem,
+  OrgRelatedCompanyRow,
+  OrgRollUpFamily,
+  OrgRollUpSelectorRow,
+  OrgRollUpSetOrg,
+  OrgSelectorCdpGroup,
+  OrgSelectorCdpTrigger,
+  OrgSelectorRow,
+} from '@lfx-one/shared/interfaces';
+import { orgRollUpAccount, resolveOrgRolePersona } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
+import { CdpCompanyService } from '@services/cdp-company.service';
 import { ElementIdService } from '@services/element-id.service';
 import { LensService } from '@services/lens.service';
+import { OrgClaOnlyAccessService } from '@services/org-cla-only-access.service';
+import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
@@ -44,7 +68,7 @@ import { AutoFocus } from 'primeng/autofocus';
 import { InputTextModule } from 'primeng/inputtext';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { TooltipModule } from 'primeng/tooltip';
-import { distinctUntilChanged, filter, map } from 'rxjs';
+import { debounceTime, distinctUntilChanged, filter, map, merge, Observable, of, startWith, switchMap, take } from 'rxjs';
 
 @Component({
   selector: 'lfx-org-selector',
@@ -58,7 +82,11 @@ export class OrgSelectorComponent {
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly lensService = inject(LensService);
   private readonly router = inject(Router);
+  private readonly cdpCompanyService = inject(CdpCompanyService);
+  private readonly cdpCompanyContext = inject(CdpCompanyContextService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  private readonly claOnlyAccess = inject(OrgClaOnlyAccessService);
+  private readonly viewModeService = inject(OrgLensViewModeService);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
   /** Captured at construction so the afterNextRender callback below has an explicit DestroyRef + Injector — both `takeUntilDestroyed()` and `toObservable()` call inject() internally and would otherwise throw NG0203 outside the injection context. */
   private readonly destroyRef = inject(DestroyRef);
@@ -93,6 +121,12 @@ export class OrgSelectorComponent {
   public readonly variant = input<ContextSelectorVariant>('default');
   /** The viewer picked an organization — the one already selected included, which re-addresses nothing by itself. */
   public readonly itemSelected = output<OrgItem>();
+  /**
+   * The viewer picked the All Organizations roll-up. Separate from `itemSelected`, which carries an
+   * `OrgItem`: the roll-up is a view mode and has no org-items row to emit. Hosts that only need
+   * "the selection changed, commit the preview and close the drawer" listen to both.
+   */
+  public readonly rollUpSelected = output<void>();
 
   protected readonly searchControl = new FormControl<string>('', { nonNullable: true });
 
@@ -103,8 +137,48 @@ export class OrgSelectorComponent {
   protected readonly selectedAccount: Signal<Account> = this.accountContextService.selectedAccount;
   protected readonly selectedAccountUid: Signal<string | null> = computed(() => this.selectedAccount().uid ?? null);
 
-  protected readonly displayName: Signal<string> = computed(() => this.selectedAccount().accountName || 'Select Organization');
-  protected readonly displayLogo: Signal<string> = computed(() => this.selectedAccount().logoUrl ?? '');
+  /**
+   * On a CDP company page the trigger card shows that company (name, logo and the "CDP" tag, no role) rather than the
+   * selected B2B company, which stays selected and comes back when the viewer leaves. Read from the CDP context the
+   * page shell fills from the address before its first render, so the server and the browser show the same card. An
+   * address that opened no CDP page (an outsider, an unknown id) keeps the B2B card, as the sidebar does.
+   */
+  protected readonly cdpTrigger: Signal<OrgSelectorCdpTrigger | null> = computed(() => {
+    const context = this.cdpCompanyContext.context();
+    if (!context) return null;
+    if (!context.settled) return { name: '', logoUrl: '', pending: true };
+    const company = context.page?.company;
+    return company ? { name: company.name, logoUrl: company.logoUrl ?? '', pending: false } : null;
+  });
+  /** A selected roll-up as the trigger shows it: never on a CDP page, which shows the CDP company instead. */
+  protected readonly triggerShowsRollUp: Signal<boolean> = computed(() => !this.cdpTrigger() && this.accountContextService.isRollUp());
+
+  protected readonly displayName: Signal<string> = computed(() => {
+    const cdp = this.cdpTrigger();
+    return cdp ? cdp.name : this.selectedAccount().accountName || 'Select Company';
+  });
+  protected readonly displayLogo: Signal<string> = computed(() => this.cdpTrigger()?.logoUrl ?? this.selectedAccount().logoUrl ?? '');
+
+  private readonly searchRollUpRows: Signal<OrgRollUpSelectorRow[]> = computed(() => this.initSearchRollUpRows());
+
+  /**
+   * The family roll-up entries (#4132) — one per Salesforce family the caller holds two or more
+   * organizations in, so a caller whose grants reach two families gets two. Pinned above the
+   * organization rows and never filtered out by a search — a query matching no organization still
+   * leaves every roll-up pickable.
+   *
+   * Not grants: they carry no persona badge and no `(Original)` / `(Inherited)` suffix, and they
+   * leave the labelling on the real rows untouched.
+   */
+  protected readonly rollUpRows: Signal<OrgRollUpSelectorRow[]> = computed(() => this.initRollUpRows());
+  protected readonly showRollUpRow: Signal<boolean> = computed(() => this.rollUpRows().length > 0);
+  protected readonly isRollUpSelected: Signal<boolean> = this.accountContextService.isRollUp;
+  /**
+   * The trigger renders this whenever a roll-up is selected, which includes the window where a
+   * cookie-restored roll-up is admitted before the grant sets have landed — the count can read 0 or
+   * 1 there, so the noun has to agree.
+   */
+  protected readonly rollUpTriggerSubtitle: Signal<string> = computed(() => organizationCountLabel(this.accountContextService.rollUpOrganizationCount()));
 
   protected readonly items: Signal<OrgItem[]> = this.orgNavigationService.items;
   protected readonly loading: Signal<boolean> = this.orgNavigationService.loading;
@@ -113,10 +187,15 @@ export class OrgSelectorComponent {
   /**
    * Spec 053 FR-010 — the caller's list is a lower bound (roll-up expansion was incomplete) but the
    * selected organization did load, so the page renders and the switcher carries the notice instead.
+   * Also raised when the roll-up families answer is a lower bound or unknown (#4126): the one Retry
+   * re-runs the grants, which re-fetches the families.
    */
-  protected readonly listIncomplete: Signal<boolean> = this.emptyState.listIncomplete;
+  protected readonly listIncomplete: Signal<boolean> = computed(
+    () => this.emptyState.listIncomplete() || this.accountContextService.rollUpFamiliesIncomplete()
+  );
   protected readonly listIncompleteNotice = ORG_LENS_LIST_INCOMPLETE_NOTICE;
-  protected readonly listRetrying: Signal<boolean> = this.emptyState.retrying;
+  /** Busy through the families refetch Retry triggers too: a second click would reload the grants and cancel it. */
+  protected readonly listRetrying: Signal<boolean> = computed(() => this.emptyState.retrying() || this.accountContextService.rollUpFamiliesLoading());
   protected readonly listRetryLabel: Signal<string> = computed(() =>
     this.listRetrying() ? ORG_LENS_LIST_INCOMPLETE_RETRYING_LABEL : ORG_LENS_LIST_INCOMPLETE_RETRY_LABEL
   );
@@ -143,9 +222,24 @@ export class OrgSelectorComponent {
       this.orgRoleGrantsService.inheritedAuditorSet()
     );
   });
-  protected readonly selectedRoleLabel: Signal<string> = computed(() => this.personaToLabel(this.selectedRolePersona(), this.hasHierarchyAssociation()));
-  protected readonly selectedRoleIcon: Signal<string> = computed(() => this.personaToIcon(this.selectedRolePersona()));
+  // Read from the access service, not `items()`: a search drops the selected row from the list.
+  private readonly selectedClaOnly: Signal<boolean> = computed(() => {
+    const uid = this.selectedAccountUid();
+    return !!uid && !this.selectedRolePersona() && this.claOnlyAccess.isClaOnly(uid);
+  });
+  // Epic #5845 — the selected company is open to the caller only as an employee (read-only, no names or emails).
+  private readonly selectedEmployeeView: Signal<boolean> = computed(() => this.viewModeService.isEmployeeView() && !this.selectedRolePersona());
+  protected readonly selectedRoleLabel: Signal<string> = computed(() => {
+    if (this.selectedEmployeeView()) return NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.label;
+    return this.selectedClaOnly() ? NAVBAR_ORG_CLA_ONLY_ROLE.label : this.personaToLabel(this.selectedRolePersona(), this.hasHierarchyAssociation());
+  });
+  protected readonly selectedRoleIcon: Signal<string> = computed(() => {
+    if (this.selectedEmployeeView()) return NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.icon;
+    return this.selectedClaOnly() ? NAVBAR_ORG_CLA_ONLY_ROLE.icon : this.personaToIcon(this.selectedRolePersona());
+  });
   protected readonly selectedRoleTooltip: Signal<string> = computed(() => {
+    if (this.selectedEmployeeView()) return NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.tooltip;
+    if (this.selectedClaOnly()) return NAVBAR_ORG_CLA_ONLY_ROLE.tooltip;
     const uid = this.selectedAccountUid();
     const persona = this.selectedRolePersona();
     if (!uid || !persona) return '';
@@ -153,13 +247,16 @@ export class OrgSelectorComponent {
     return this.personaToTooltip(persona, parentName);
   });
 
-  /** Whether the router sits on the org-lens not-found dead end, re-read on every navigation. */
-  private readonly onNotFound: Signal<boolean> = toSignal(
+  /**
+   * Whether the router sits on an address that names no selected company — the org-lens not-found dead end or a CDP
+   * company page — re-read on every navigation. Re-picking the selected row is the way out of both.
+   */
+  private readonly onUnselectedAddress: Signal<boolean> = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
-      map(() => this.orgLensNavigation.isOnNotFound())
+      map(() => this.isOnUnselectedAddress())
     ),
-    { initialValue: this.orgLensNavigation.isOnNotFound() }
+    { initialValue: this.isOnUnselectedAddress() }
   );
 
   /**
@@ -168,10 +265,17 @@ export class OrgSelectorComponent {
    */
   protected readonly isSingleOrg: Signal<boolean> = computed(() => {
     const items = this.items();
-    if (this.isStaff() || this.loading() || this.hasMore() || this.listIncomplete() || items.length !== 1) return false;
+    // The roll-up row is something to switch to. Without this a caller whose siblings arrive as
+    // inherited grants — one org-items row, two or more organizations — would get the static card
+    // and no way to open the panel the roll-up lives in (#4132).
+    if (this.showRollUpRow()) return false;
+    // CLA-only rows still on their way count as loading: they can add a row to switch to.
+    if (this.isStaff() || this.loading() || this.orgNavigationService.claOnlyPending() || this.hasMore() || this.listIncomplete() || items.length !== 1) {
+      return false;
+    }
     // The one row must be the selection: a deep-linked selection outside the list still needs the
-    // panel to switch back, and the not-found dead end recovers through picking the selected row.
-    return items[0].uid === this.selectedAccountUid() && !this.onNotFound();
+    // panel to switch back, and the not-found dead end and a CDP company page recover through picking the selected row.
+    return items[0].uid === this.selectedAccountUid() && !this.onUnselectedAddress();
   });
 
   /**
@@ -183,6 +287,8 @@ export class OrgSelectorComponent {
 
   /** Navbar card tooltip: what the role lets the user do, in plain language (rather than repeating the label). */
   protected readonly navbarRoleTooltip: Signal<string> = computed(() => {
+    if (this.selectedEmployeeView()) return NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.tooltip;
+    if (this.selectedClaOnly()) return NAVBAR_ORG_CLA_ONLY_ROLE.tooltip;
     const uid = this.selectedAccountUid();
     const persona = this.selectedRolePersona();
     if (!uid || !persona) return '';
@@ -205,6 +311,25 @@ export class OrgSelectorComponent {
       // Prefer the BFF-attached `parentName` on the item (D-006 in-memory join) — fall back to the
       // signal map only if the server response somehow omitted it on a row known to be inherited.
       const parentName = item.parentName ?? parentNameByUid.get(item.uid) ?? '';
+      // Proven employee (or authorizer full) access supersedes CLA-only, as `OrgClaOnlyAccessService.isClaOnly` does for the selected company.
+      if (!persona && item.claOnly === true && item.employeeView !== true && item.fullAccess !== true) {
+        return {
+          item,
+          isSelected: !!selectedUid && selectedUid === item.uid,
+          roleLabel: NAVBAR_ORG_CLA_ONLY_ROLE.label,
+          roleIcon: NAVBAR_ORG_CLA_ONLY_ROLE.icon,
+          roleTooltip: NAVBAR_ORG_CLA_ONLY_ROLE.tooltip,
+        };
+      }
+      if (!persona && item.employeeView === true) {
+        return {
+          item,
+          isSelected: !!selectedUid && selectedUid === item.uid,
+          roleLabel: NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.label,
+          roleIcon: NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.icon,
+          roleTooltip: NAVBAR_ORG_EMPLOYEE_VIEW_ROLE.tooltip,
+        };
+      }
       return {
         item,
         isSelected: !!selectedUid && selectedUid === item.uid,
@@ -251,6 +376,8 @@ export class OrgSelectorComponent {
     () => this.isStaff() && this.orgNavigationService.searchTerm()().trim().length >= ORG_CATALOGUE_SEARCH_MIN_CHARS
   );
 
+  protected readonly relatedRows: Signal<OrgRelatedCompanyRow[]> = computed(() => this.initRelatedRows());
+
   /**
    * Rows in BFF order (assigned first, then discovered), with a section heading attached to the first
    * row of each group. Sectioning turns on only during an active search, so a non-LF-team caller, an
@@ -258,29 +385,35 @@ export class OrgSelectorComponent {
    * keep today's single flat list. Attaching the heading to a row rather than rendering it from a
    * group count is what guarantees a heading can never appear above an empty group.
    */
-  protected readonly displayedRows: Signal<OrgSelectorRow[]> = computed(() => {
-    const rows = this.displayedItems();
-    const searchActive = this.searchActive();
-    const sectioned = searchActive && rows.some((row) => row.item.isAssigned === false);
-    if (!sectioned) {
-      return rows.map((display) => this.toRow(display, null, searchActive));
-    }
-
-    let assignedSeen = false;
-    let discoveredSeen = false;
-    return rows.map((display) => {
-      if (display.item.isAssigned === false) {
-        const heading = discoveredSeen ? null : 'All organizations';
-        discoveredSeen = true;
-        return this.toRow(display, heading, searchActive);
-      }
-      const heading = assignedSeen ? null : 'Your organizations';
-      assignedSeen = true;
-      return this.toRow(display, heading, searchActive);
-    });
-  });
+  protected readonly displayedRows: Signal<OrgSelectorRow[]> = computed(() => this.initDisplayedRows());
 
   protected readonly autoLoadTriggerIndex: Signal<number> = computed(() => Math.max(0, this.displayedItems().length - 8));
+
+  protected readonly cdpSearchTag = CDP_COMPANY_SEARCH_TAG;
+  protected readonly cdpSearchUnavailableMessage = CDP_COMPANY_SEARCH_UNAVAILABLE_MESSAGE;
+  protected readonly cdpSearchNoAccountMatchMessage = CDP_COMPANY_SEARCH_NO_ACCOUNT_MATCH_MESSAGE;
+
+  /** The search box's term as the catalogue search reads it. */
+  private readonly trimmedSearchTerm: Signal<string> = computed(() => this.orgNavigationService.searchTerm()().trim());
+
+  /**
+   * True while THIS selector's own popover is shown. Unlike `isPanelOpen` (two-way bound to a layout flag the desktop
+   * and mobile-drawer navbars share), it is never true for both instances at once, so only the selector the viewer is
+   * typing in runs the CDP search.
+   */
+  private readonly popoverShown = signal(false);
+
+  /**
+   * CDP companies matching the term, asked once per term — the B2B list's first page —
+   * alongside the B2B request and never holding it up. Debounced on its own, and a newer term cancels the
+   * request in flight (`switchMap`). Only an `available` audience asks; everyone else never sees a CDP group.
+   * Driven only while this selector's popover is shown: the search term lives in a root service both navbar
+   * selectors read, and a mounted mobile drawer would otherwise send every search twice.
+   */
+  private readonly cdpSearch: Signal<OrgSelectorCdpGroup | null> = this.initCdpSearchGroup();
+
+  /** The CDP group under the B2B rows; hidden while the term moved on, without a term, or when the B2B search failed. */
+  protected readonly cdpGroup: Signal<OrgSelectorCdpGroup | null> = this.initCdpGroup();
 
   public constructor() {
     // Server-side search via OrgNavigationService — drop the legacy in-memory filter.
@@ -302,8 +435,9 @@ export class OrgSelectorComponent {
 
       // Deferred initial-focus: `onPopoverShow` calls `focusInitialOption` synchronously, but a
       // panel opened during the async bootstrap sees an empty listbox and the microtask no-ops.
-      // Re-run once when the first batch of rows renders while the panel is still open.
-      toObservable(this.items, { injector: this.injector })
+      // Re-run when organization rows or family roll-up rows render while the panel is still open:
+      // the two arrive from separate requests, and either can hold the selected row.
+      merge(toObservable(this.items, { injector: this.injector }), toObservable(this.rollUpRows, { injector: this.injector }))
         .pipe(
           filter((rows) => rows.length > 0 && this.pendingInitialFocus && this.isPanelOpen()),
           takeUntilDestroyed(this.destroyRef)
@@ -323,7 +457,107 @@ export class OrgSelectorComponent {
     this.popoverRef()?.hide();
   }
 
+  /**
+   * Activate the focused `[role=option]`, resolved by IDENTITY rather than by its position.
+   *
+   * `listboxOptions()` is every option in the DOM; `displayedRows()` is only the organization rows.
+   * The pinned roll-up is an option that sits outside that loop, so indexing the rows by a DOM
+   * position selected the row *after* the focused one and dropped the last (PR #4415 review). Each
+   * option carries what it is (`data-option-kind`) and which one — `data-org-uid` for an
+   * organization, `data-family-root` for a family roll-up — so the lists cannot drift again.
+   *
+   * Returns whether something was activated, so the caller only restores focus when it was.
+   */
+  protected activateOption(active: HTMLElement): boolean {
+    if (active.dataset['optionKind'] === 'cdp') {
+      const cdpId = active.dataset['cdpId'];
+      if (!cdpId) return false;
+      this.selectCdpCompany(cdpId);
+      return true;
+    }
+    if (active.dataset['optionKind'] === 'rollup') {
+      const rootUid = active.dataset['familyRoot'];
+      if (!rootUid) return false;
+      this.selectRollUp(rootUid);
+      return true;
+    }
+    if (active.dataset['optionKind'] === 'related') {
+      const related = this.relatedRows().find((candidate) => candidate.org.uid === active.dataset['orgUid']);
+      if (!related) return false;
+      this.selectRelated(related.org);
+      return true;
+    }
+    const uid = active.dataset['orgUid'];
+    const row = this.displayedRows().find((candidate) => candidate.display.item.uid === uid);
+    if (!row) return false;
+    this.selectItem(row.display.item);
+    return true;
+  }
+
+  /**
+   * Pick a family's roll-up. Mirrors `selectItem`'s contract: re-picking the current selection
+   * changes nothing, except on the not-found dead end, where the pick is the viewer's way out. A new
+   * pick lands on `/org/family-{rootUid}/overview` (#4133) rather than carrying the current page
+   * across. No canonical fetch — the roll-up names a set, not a `b2b_org` row.
+   */
+  protected selectRollUp(rootUid: string): void {
+    // Re-picking the current selection changes nothing — FR-014, as `selectItem` applies it — with
+    // the same not-found exception: on the dead end the pick is the viewer's way out, and the
+    // selection there never made it into the address.
+    if (this.accountContextService.selectedRollUpRootUid() === rootUid) {
+      // A CDP company page shows no company account either, so re-picking the selection leaves it too.
+      if (this.isOnUnselectedAddress()) {
+        this.orgLensNavigation.navigateToRollUpHome(rootUid);
+      }
+      this.rollUpSelected.emit();
+      this.popoverRef()?.hide();
+      return;
+    }
+    const searchMatch =
+      this.searchRollUpRows().some((row) => row.rootUid === rootUid) && !this.accountContextService.canSelectRollUpFor(rootUid)
+        ? this.items().find((item) => item.familyRootUid === rootUid)
+        : undefined;
+    const admitted = searchMatch
+      ? this.accountContextService.selectRollUp(rootUid, { admitWhilePending: true, name: searchMatch.familyRootName ?? null })
+      : this.accountContextService.selectRollUp(rootUid);
+    if (!admitted) {
+      return;
+    }
+    // #4133: a new roll-up pick lands on the family's Memberships page, not the page it was made from. Unlike
+    // an organization switch, the roll-up does not support every page — Org Profile is single-org
+    // by definition (#4125) — so carrying the current page across can land on one that has no
+    // roll-up rendering at all.
+    this.orgLensNavigation.navigateToRollUpHome(rootUid);
+    // The host (navbar) commits a mobile Org Lens preview and closes its drawer off this; without
+    // it a roll-up picked from the Me or Project lens stays an invisible selection change.
+    this.rollUpSelected.emit();
+    this.popoverRef()?.hide();
+  }
+
+  /**
+   * A CDP row opens that company's page. It is not a company account, so it never becomes the
+   * selection — no account context, cookie, role-grants or CLA-only bookkeeping.
+   */
+  protected selectCdpCompany(cdpId: string): void {
+    void this.router.navigate(['/', CDP_COMPANY_ROUTE_PREFIX, cdpId]);
+    this.popoverRef()?.hide();
+  }
+
+  protected selectRelated(org: OrgRollUpSetOrg): void {
+    const listed = this.items().find((item) => item.uid === org.uid);
+    this.selectItem(listed ?? { uid: org.uid, accountId: org.accountId, name: org.name, logoUrl: org.logoUrl, isAssigned: false });
+  }
+
   protected selectItem(item: OrgItem): void {
+    // M3: the path guard skips the resolver for the organization already selected, so this pick is the
+    // only place the row's CLA-only answer can reach the CLA-only shell. Recorded for a re-pick of the
+    // selection too, which returns below without navigating.
+    this.claOnlyAccess.noteAddressed(item.uid, item.claOnly === true, item.employeeViewChecked === true);
+    // An unchecked CLA-only row says nothing about the employee view, so it must not erase a held employee or full-access mode.
+    if (item.claOnly !== true || item.employeeViewChecked === true || item.employeeView === true) {
+      this.viewModeService.noteAddressed(item.uid, item.employeeView === true);
+      this.viewModeService.noteFullAccessAddressed(item.uid, item.fullAccess === true);
+    }
     // Spec 050 FR-014 / US2 scenario 4: picking the organization already selected changes nothing —
     // no account emission (which page consumers refetch on), no canonical fetch, no navigation. The
     // one exception is the not-found dead end, where the selection is the cookie's or a default that
@@ -332,7 +566,8 @@ export class OrgSelectorComponent {
     // `/org/{page}` address a `'switch'` for the same organization would insert the segment, which
     // FR-014 forbids for a same-organization pick.
     if (item.uid === this.selectedAccountUid()) {
-      if (this.orgLensNavigation.isOnNotFound()) {
+      // A CDP company page shows no company account either, so re-picking the selection leaves it too.
+      if (this.isOnUnselectedAddress()) {
         this.orgLensNavigation.navigateToSelectedOrg('switch');
       }
       this.itemSelected.emit(item);
@@ -352,7 +587,7 @@ export class OrgSelectorComponent {
       logoUrl: item.logoUrl ?? null,
       uid: item.uid,
       // Spec 050: URL identity for `/org/{segment}/…` — from the indexed doc, never derived here.
-      slug: item.slug ?? null,
+      slug: item.slug,
     };
     this.accountContextService.setAccount(account);
     // Spec 020 US4 — fire-and-forget canonical record reconciliation. setAccount has already
@@ -376,6 +611,7 @@ export class OrgSelectorComponent {
 
   protected onPopoverShow(): void {
     this.isPanelOpen.set(true);
+    this.popoverShown.set(true);
     this.alignPanelTop();
     // Safety net when bootstrap raced ahead of the visibility gate (enabled was false on first tick).
     if (this.enabled() && this.items().length === 0 && !this.loading()) {
@@ -392,6 +628,7 @@ export class OrgSelectorComponent {
 
   protected onPopoverHide(): void {
     this.isPanelOpen.set(false);
+    this.popoverShown.set(false);
     this.pendingInitialFocus = false;
     this.searchControl.setValue('', { emitEvent: true });
     this.detachKeyboardHandler();
@@ -443,6 +680,10 @@ export class OrgSelectorComponent {
     // unrelated controls while the panel happens to be open — stealing Arrow/Home/End, and
     // breaking caret/text nav in inputs like the LF-team search field.
     if (!this.isEventInsidePanel(event)) return;
+
+    // The caller is driving now, so the deferred initial-focus retry must not fire later and yank
+    // focus back off whatever they navigated to while the list was still loading.
+    this.pendingInitialFocus = false;
 
     // Escape always closes the panel — including from the LF-team search input.
     if (event.key === 'Escape') {
@@ -502,9 +743,13 @@ export class OrgSelectorComponent {
         // deterministic and identical for Enter and Space (whose native activation timings
         // differ), and keeps preventDefault from letting Space scroll the panel.
         event.preventDefault();
-        const row = this.displayedRows()[activeIndex];
-        if (!row) return;
-        this.selectItem(row.display.item);
+        // Dispatch through the focused ELEMENT, never `displayedRows()[activeIndex]`. `options` is
+        // every `[role=option]` in the DOM, and the pinned roll-up row is one of them while sitting
+        // outside the row loop — indexing the rows by a DOM position therefore selected the row
+        // after the focused one and dropped the last. Resolving by identity keeps the two lists
+        // independent, so another out-of-loop option cannot reintroduce the same off-by-one.
+        const active = options[activeIndex];
+        if (!active || !this.activateOption(active)) return;
         // The row is leaving the DOM; restore focus to the combobox trigger to match Escape's
         // contract (WAI-ARIA APG) rather than dumping the keyboard caller on `body`.
         queueMicrotask(() => this.triggerRef()?.nativeElement.focus());
@@ -513,6 +758,11 @@ export class OrgSelectorComponent {
       default:
         return;
     }
+  }
+
+  /** The not-found dead end or a CDP company page: an address that names no selected company. */
+  private isOnUnselectedAddress(): boolean {
+    return this.orgLensNavigation.isOnNotFound() || this.orgLensNavigation.isOnCdpCompanyPage();
   }
 
   /**
@@ -553,13 +803,165 @@ export class OrgSelectorComponent {
       if (options.length === 0) return;
       const selectedIdx = options.findIndex((el) => el.getAttribute('aria-selected') === 'true');
       this.moveFocusTo(options, selectedIdx >= 0 ? selectedIdx : 0);
-      this.pendingInitialFocus = false;
+      // The pinned roll-up row renders before `/api/nav/org-items` answers, so "the listbox is
+      // empty" no longer means "the caller's organizations have not arrived". Clearing the retry
+      // here would land initial focus on the roll-up for good and leave the selected organization
+      // unfocused when its row finally renders — the exact deferral this flag exists for. Focus it
+      // provisionally and keep the retry armed until the selected row is here, or the list has
+      // settled and there is nothing further to wait for (#4415, Copilot). A selected roll-up's row
+      // comes from the families answer, not the organization list, so while that answer is still on
+      // its way the list being loaded does not settle anything. An answer that landed incomplete
+      // renders no roll-up row at all, so nothing is owed then; waiting would let a later page of
+      // organizations pull focus back off wherever the caller has moved to.
+      const familiesAnswerOwed =
+        this.accountContextService.rollUpFamiliesLoading() ||
+        (this.accountContextService.rollUpFamiliesUnsettled() && !this.accountContextService.rollUpFamiliesIncomplete());
+      // A selected CLA-only organization's row arrives with the deferred CLA-only rows, after the held list.
+      const selectedRowOwed = (this.accountContextService.isRollUp() && familiesAnswerOwed) || this.orgNavigationService.claOnlyPending();
+      if (selectedIdx >= 0 || (this.orgNavigationService.loaded() && !selectedRowOwed)) {
+        this.pendingInitialFocus = false;
+      }
     });
   }
 
   private closeAndRestoreFocus(): void {
     this.popoverRef()?.hide();
     this.triggerRef()?.nativeElement.focus();
+  }
+
+  /** One term's CDP group: nothing below the catalogue minimum or for a caller CDP results are not available to. */
+  private initCdpSearchGroup(): Signal<OrgSelectorCdpGroup | null> {
+    return toSignal(
+      toObservable(computed(() => (this.popoverShown() ? this.trimmedSearchTerm() : ''))).pipe(
+        debounceTime(CDP_COMPANY_SEARCH_DEBOUNCE_MS),
+        distinctUntilChanged(),
+        switchMap((term) => this.initCdpSearch(term))
+      ),
+      { initialValue: null }
+    );
+  }
+
+  private initCdpGroup(): Signal<OrgSelectorCdpGroup | null> {
+    return computed(() => {
+      const group = this.cdpSearch();
+      if (!group || !this.isStaff() || group.term !== this.trimmedSearchTerm() || this.searchFailed()) return null;
+      // The CDP group (loading, rows or "unavailable") belongs below the B2B results of the SAME search. Until
+      // that search's first page lands, the rows on screen are an older search's, so nothing shows for CDP yet. Paging
+      // keeps the term, so the group stays while later pages load.
+      if (group.term !== this.orgNavigationService.displayedTerm()) return null;
+      if (group.status === 'settled' && !group.unavailable && group.items.length === 0) return null;
+      return group;
+    });
+  }
+
+  private initCdpSearch(term: string): Observable<OrgSelectorCdpGroup | null> {
+    if (term.length < ORG_CATALOGUE_SEARCH_MIN_CHARS) return of(null);
+    return this.cdpCompanyService.availability().pipe(
+      take(1),
+      switchMap((audience) => {
+        if (audience !== 'available') return of(null);
+        return this.cdpCompanyService.search(term).pipe(
+          map(
+            (response): OrgSelectorCdpGroup => ({
+              term,
+              status: 'settled',
+              items: response.items.map((item) => ({ ...item, initial: item.name.trim().charAt(0).toUpperCase() })),
+              unavailable: response.unavailable === true,
+            })
+          ),
+          startWith<OrgSelectorCdpGroup>({ term, status: 'loading', items: [], unavailable: false })
+        );
+      })
+    );
+  }
+
+  private initRollUpRows(): OrgRollUpSelectorRow[] {
+    const selectedRootUid = this.accountContextService.selectedRollUpRootUid();
+    const rows = this.accountContextService.eligibleRollUpFamilies().map((family: OrgRollUpFamily) => ({
+      rootUid: family.rootUid,
+      name: orgRollUpAccount(family.rootUid, family.name).accountName,
+      subtitle: `Combined view of related companies · ${organizationCountLabel(family.orgUids.length)}`,
+      organizationCount: family.orgUids.length,
+      isSelected: family.rootUid === selectedRootUid,
+    }));
+    // The selected roll-up keeps its row even while its family is not offered: the trigger already
+    // shows a cookie-restored roll-up before the grants and families settle (and again while they
+    // reload after Retry), and in the conglomerate case the count sits at 1 through that window.
+    // Without the row the panel offered only organizations, so picking one silently left roll-up
+    // mode (#4415, Cursor).
+    if (selectedRootUid && !rows.some((row) => row.rootUid === selectedRootUid)) {
+      const family = this.accountContextService.selectedRollUpFamily();
+      const count = family?.orgUids.length ?? 0;
+      rows.unshift({
+        rootUid: selectedRootUid,
+        name: orgRollUpAccount(selectedRootUid, family?.name ?? null).accountName,
+        subtitle: count > 0 ? `Combined view of related companies · ${organizationCountLabel(count)}` : 'Combined view of related companies',
+        organizationCount: count,
+        isSelected: true,
+      });
+    }
+    for (const row of this.searchRollUpRows()) {
+      if (!rows.some((offered) => offered.rootUid === row.rootUid)) rows.push(row);
+    }
+    return rows;
+  }
+
+  private initSearchRollUpRows(): OrgRollUpSelectorRow[] {
+    if (!this.searchActive() || !this.accountContextService.rollUpEnabled()) {
+      return [];
+    }
+    const selectedRootUid = this.accountContextService.selectedRollUpRootUid();
+    const rows: OrgRollUpSelectorRow[] = [];
+    for (const item of this.items()) {
+      if (!item.familyRootUid || rows.some((row) => row.rootUid === item.familyRootUid)) continue;
+      rows.push({
+        rootUid: item.familyRootUid,
+        name: orgRollUpAccount(item.familyRootUid, item.familyRootName).accountName,
+        subtitle: 'Combined view of related companies',
+        organizationCount: 0,
+        isSelected: item.familyRootUid === selectedRootUid,
+      });
+    }
+    return rows;
+  }
+
+  private initRelatedRows(): OrgRelatedCompanyRow[] {
+    if (this.searchActive()) return [];
+    const selectedUid = this.selectedAccountUid();
+    const displayByUid = new Map(this.displayedItems().map((display) => [display.item.uid, display]));
+    return this.accountContextService.relatedCompanies().map((org) => {
+      const display = displayByUid.get(org.uid);
+      return {
+        org,
+        isSelected: org.uid === selectedUid,
+        roleLabel: display?.roleLabel ?? '',
+        roleIcon: display?.roleIcon ?? '',
+        roleTooltip: display?.roleTooltip ?? '',
+      };
+    });
+  }
+
+  private initDisplayedRows(): OrgSelectorRow[] {
+    const relatedUids = new Set(this.relatedRows().map((row) => row.org.uid));
+    const rows = relatedUids.size === 0 ? this.displayedItems() : this.displayedItems().filter((display) => !relatedUids.has(display.item.uid));
+    const searchActive = this.searchActive();
+    const sectioned = searchActive && rows.some((row) => row.item.isAssigned === false);
+    if (!sectioned) {
+      return rows.map((display) => this.toRow(display, null, searchActive));
+    }
+
+    let assignedSeen = false;
+    let discoveredSeen = false;
+    return rows.map((display) => {
+      if (display.item.isAssigned === false) {
+        const heading = discoveredSeen ? null : 'All companies';
+        discoveredSeen = true;
+        return this.toRow(display, heading, searchActive);
+      }
+      const heading = assignedSeen ? null : 'Your companies';
+      assignedSeen = true;
+      return this.toRow(display, heading, searchActive);
+    });
   }
 
   /**
@@ -600,7 +1002,8 @@ export class OrgSelectorComponent {
   }
 
   private bootstrapOrgList(): void {
-    const restoredUid = this.accountContextService.selectedAccount().uid ?? this.accountContextService.getStoredUid();
+    // Never the roll-up sentinel: it names no organization for the list to pin (see `orgListPinUid`).
+    const restoredUid = this.accountContextService.orgListPinUid();
     // Shown only because the mobile drawer previews Org Lens (#4208): load the list without bootstrap semantics, so it
     // can't default-select an organization, clear one or navigate away — the page underneath is another lens's.
     if (this.lensService.previewingMenuLens()) {
@@ -635,13 +1038,13 @@ export class OrgSelectorComponent {
   private personaToLabel(persona: OrgRolePersona | null, showOriginalSuffix: boolean): string {
     switch (persona) {
       case 'direct-writer':
-        return showOriginalSuffix ? 'Org Admin Editor (Original)' : 'Org Admin Editor';
+        return showOriginalSuffix ? 'Company Admin Editor (Original)' : 'Company Admin Editor';
       case 'direct-auditor':
-        return showOriginalSuffix ? 'Org Admin Viewer (Original)' : 'Org Admin Viewer';
+        return showOriginalSuffix ? 'Company Admin Viewer (Original)' : 'Company Admin Viewer';
       case 'inherited-writer':
-        return 'Org Admin Editor (Inherited)';
+        return 'Company Admin Editor (Inherited)';
       case 'inherited-auditor':
-        return 'Org Admin Viewer (Inherited)';
+        return 'Company Admin Viewer (Inherited)';
       default:
         return '';
     }
@@ -668,4 +1071,8 @@ export class OrgSelectorComponent {
     }
     return '';
   }
+}
+
+function organizationCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'company' : 'companies'}`;
 }

@@ -14,11 +14,11 @@ import { createAuthMiddleware } from './auth.middleware';
 // Minimal Express stand-ins. On the code paths exercised here the middleware only reads
 // req.oidc.isAuthenticated(), req.path, req.method, req.originalUrl, req.cookies, and logs
 // through req.log; the login-redirect path calls res.oidc.login(). Everything else is omitted.
-function buildReq(opts: { path: string; method?: string; authenticated?: boolean }): Request {
+function buildReq(opts: { path: string; method?: string; authenticated?: boolean; originalUrl?: string }): Request {
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   return {
     path: opts.path,
-    originalUrl: opts.path,
+    originalUrl: opts.originalUrl ?? opts.path,
     method: opts.method ?? 'GET',
     cookies: {},
     log,
@@ -97,6 +97,18 @@ describe('authMiddleware route classification', () => {
     expect(res.oidc.login).not.toHaveBeenCalled();
   });
 
+  it('signs an anonymous Register deep link in and returns to the same URL, query string included', async () => {
+    const originalUrl = '/events/my-event-2027/register?utm_source=x&ref=friend&gclid=G1';
+    const req = buildReq({ path: '/events/my-event-2027/register', originalUrl });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(res.oidc.login).toHaveBeenCalledWith({ returnTo: originalUrl });
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('does not treat a nested /u/<username>/<sub> path as public (anchored regex, no fail-open)', async () => {
     const req = buildReq({ path: '/u/johndoe/settings' });
     const res = buildRes();
@@ -135,6 +147,17 @@ describe('authMiddleware route classification', () => {
 
   it('allows an anonymous GET to the newsletter permalink (/newsletters/:projectSlug/:id) for link previews', async () => {
     const req = buildReq({ path: '/newsletters/acme/news-123' });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it('allows an anonymous GET to the newsletter invite landing (/newsletters/invite)', async () => {
+    const req = buildReq({ path: '/newsletters/invite' });
     const res = buildRes();
     const next = vi.fn() as unknown as NextFunction;
 
@@ -380,6 +403,32 @@ describe('authMiddleware route classification', () => {
 
   it('does not treat a nested /projects/:slug/calendar/<sub> path as public (anchored regex, no fail-open)', async () => {
     const req = buildReq({ path: '/projects/acme/calendar/extra' });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(res.oidc.login).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows an anonymous GET to a public event share kit (/events/:eventSlug/share-kit)', async () => {
+    const req = buildReq({ path: '/events/example-summit-2027/share-kit' });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledWith();
+    expect(res.oidc.login).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a nested path', '/events/example-summit-2027/share-kit/extra'],
+    ['an encoded slash in the slug', '/events/example%2Fsummit/share-kit'],
+    ['the in-shell events dashboard', '/events'],
+  ])('does not treat %s as a public share kit (%s)', async (_label, path) => {
+    const req = buildReq({ path });
     const res = buildRes();
     const next = vi.fn() as unknown as NextFunction;
 

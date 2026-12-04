@@ -49,13 +49,13 @@ test('an approval in a second browser context updates the open document in place
   );
   await openKit(page, `/documents/${type.agentKey}/living`);
   await expect(page.getByTestId('mktg-document-view-content')).toBeVisible();
-  await expect(page.getByTestId('mktg-document-view-current-banner')).toHaveCount(0);
   const tab = page.getByTestId('mktg-framework-view-tab-numbers');
   await tab.click();
   const ids = ['mktg-document-view-title', 'mktg-document-view-content', 'mktg-document-view-revisions', 'mktg-framework-view-tab-numbers'];
   for (const id of ids) await page.getByTestId(id).evaluate((node) => (node.dataset['liveIdentity'] = 'kept'));
   const originalUrl = page.url();
-  const content = await page.getByTestId('mktg-document-view-content').textContent();
+  // Visible text only: the approval mounts the print-only rendering (display:none on screen) inside the content, which textContent would count.
+  const content = await page.getByTestId('mktg-document-view-content').innerText();
   const fresh = await browser.newContext({ storageState: info.project.use.storageState, proxy: info.project.use.proxy, baseURL: info.project.use.baseURL });
   try {
     const approver = await fresh.newPage();
@@ -92,17 +92,14 @@ test('an approval in a second browser context updates the open document in place
     await approver.getByTestId('mktg-document-view-approve').getByRole('button').click();
     await approver.getByRole('button', { name: 'Approve anyway', exact: true }).click();
     await expect(approver.getByTestId('mktg-document-view-approval-state')).toHaveText('Approved');
-    await expect(page.getByTestId('mktg-document-view-current-banner')).toContainText('v4 is now the current version, approved by Synthetic reviewer', {
-      timeout: 20_000,
-    });
-    await expect(page.getByTestId('mktg-document-view-current-banner-open')).toHaveText('Open v4');
-    await expect(page.getByTestId('mktg-document-view-current-banner-open')).toHaveAttribute('href', new RegExp(`revision=${newer.id}`));
-    await expect(page.getByTestId('mktg-document-view-current-4')).toBeVisible();
+    await expect(page.getByTestId('mktg-document-view-current-4')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('mktg-document-view-revision-label-4')).toContainText('Approved');
+    await expect(page.getByTestId('mktg-document-view-meta')).toContainText('the kit still shows v4, approved by Synthetic reviewer');
+    await expect(page.getByTestId('mktg-document-view-open-4')).toHaveAttribute('href', new RegExp(`revision=${newer.id}`));
     await expect(page).toHaveURL(originalUrl);
     for (const id of ids) await expect(page.getByTestId(id)).toHaveAttribute('data-live-identity', 'kept');
     await expect(tab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('mktg-document-view-content')).toHaveText(content ?? '');
+    await expect(page.getByTestId('mktg-document-view-content')).toHaveText(content, { useInnerText: true });
     await expect(page.getByTestId('mktg-document-view-loading')).toHaveCount(0);
   } finally {
     await fresh.close();
@@ -184,7 +181,6 @@ test('two document progress polls keep the selected tab, expanded history, compo
   const beforeStore = polls;
   await expect.poll(() => polls, { timeout: 20_000 }).toBeGreaterThan(beforeStore);
   await expect(page.getByTestId('mktg-document-view-revision-10')).toBeVisible();
-  await expect(page.getByTestId('mktg-document-view-current-banner')).toHaveCount(0);
   await expect(readiness).toHaveText(readyText ?? '');
   expect((await tabs.boundingBox())?.y).toBe(tabsTop);
   expect(bodyReads).toBe(bodyReadsBefore);
@@ -477,4 +473,146 @@ test('Family reserves its header action until the kit answers', async ({ page })
   await expect(page.getByTestId('mktg-family-run')).toContainText('Review 4 drafts');
   await expect(page.getByTestId('mktg-family-assets')).toBeVisible();
   await expect(page.getByTestId('mktg-family-action-loading')).toHaveCount(0);
+});
+
+test('a stale approval after another context wins refreshes metadata and explains the conflict without reload', async ({
+  page,
+  browser,
+  kitRequestCheck,
+}, info) => {
+  const type = kitDocuments(true).groups.find((group) => group.type.agentKey === 'foundation-message')?.type;
+  if (!type) throw new Error('Missing synthetic framework type');
+  const original = kitRevision(type);
+  const newer = { ...original.revision, id: `000004-${'b'.repeat(64)}`, number: 4, latest: false };
+  const stale: MktgRevisionResponse = {
+    ...original,
+    revisions: [newer, original.revision],
+    current: {
+      revisionId: original.revision.id,
+      changedAt: '2026-10-29T12:00:00Z',
+      changedBy: null,
+    },
+  };
+  let response = stale;
+  let rejected = false;
+  let staleWrites = 0;
+  let readsAfterConflict = 0;
+  const path = `/api/mktg-agents/documents/${type.agentKey}/living`;
+  const approval = { approvedAt: '2026-10-29T12:50:00Z', approvedBy: { name: 'Synthetic reviewer' } };
+  await setupKit(page, { loaded: true });
+  // Hold A's discovery at the snapshot it actually reviewed, including when LIVE-001 is composed.
+  await page.route(
+    (url) => url.pathname === path,
+    (route) => {
+      if (rejected) readsAfterConflict++;
+      return kitJson(route, rejected ? response : stale);
+    }
+  );
+  await page.route(
+    (url) => url.pathname === `${path}/revisions/${original.revision.id}`,
+    (route) => kitJson(route, stale)
+  );
+  await page.route(
+    (url) => url.pathname === `${path}/revisions/${newer.id}`,
+    (route) => kitJson(route, response)
+  );
+  await page.route(
+    (url) => url.pathname === `${path}/revisions/${original.revision.id}/approve`,
+    async (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({ expectedCurrentId: original.revision.id, expectedCurrentChangedAt: stale.current?.changedAt });
+      staleWrites++;
+      rejected = true;
+      await kitJson(
+        route,
+        {
+          code: 'MKTG_APPROVED_CURRENT_CHANGED',
+          current: {
+            revisionId: newer.id,
+            number: 4,
+            approvedBy: 'Synthetic reviewer',
+            approvedAt: approval.approvedAt,
+            selectedBy: 'Synthetic reviewer',
+            selectedAt: approval.approvedAt,
+          },
+        },
+        409
+      );
+    }
+  );
+  await openKit(page, `/documents/${type.agentKey}/living`);
+  const tab = page.getByTestId('mktg-framework-view-tab-numbers');
+  await tab.click();
+  const content = page.getByTestId('mktg-document-view-content');
+  await expect(content).toBeVisible();
+  await content.evaluate((node) => (node.dataset['casIdentity'] = 'kept'));
+  // What the reader sees: the approved current's print rendering mounts hidden under this section once v4 is approved.
+  const before = await content.innerText();
+  const url = page.url();
+  const fresh = await browser.newContext({ storageState: info.project.use.storageState, proxy: info.project.use.proxy, baseURL: info.project.use.baseURL });
+  try {
+    const other = await fresh.newPage();
+    kitRequestCheck(other);
+    await setupKit(other, { loaded: true });
+    await other.route(
+      (url) => url.pathname === path,
+      (route) => kitJson(route, response)
+    );
+    await other.route(
+      (url) => url.pathname === `${path}/revisions/${original.revision.id}`,
+      (route) => kitJson(route, stale)
+    );
+    await other.route(
+      (url) => url.pathname === `${path}/revisions/${newer.id}`,
+      (route) => kitJson(route, { ...response, revision: newer })
+    );
+    await other.route(
+      (url) => url.pathname === `${path}/comments`,
+      (route) => kitJson(route, { revisionId: new URL(route.request().url()).searchParams.get('revision'), threads: [] })
+    );
+    await other.route(
+      (url) => url.pathname === `${path}/revisions/${newer.id}/approve`,
+      async (route) => {
+        expect(route.request().postDataJSON()).toEqual({ expectedCurrentId: original.revision.id, expectedCurrentChangedAt: stale.current?.changedAt });
+        const winner = { ...newer, latest: true, approval };
+        response = {
+          ...stale,
+          revision: winner,
+          approval,
+          revisions: [winner, { ...original.revision, latest: false }],
+          current: { revisionId: winner.id, changedAt: approval.approvedAt, changedBy: approval.approvedBy },
+          approvedCurrent: { revisionId: winner.id, number: 4 },
+        };
+        await kitJson(route, response);
+      }
+    );
+    await openKit(other, `/documents/${type.agentKey}/living`);
+    await other.getByTestId('mktg-document-view-open-4').click();
+    await other.getByTestId('mktg-document-view-approve').getByRole('button').click();
+    await other.getByRole('button', { name: 'Approve anyway', exact: true }).click();
+    await expect(other.getByTestId('mktg-document-view-approval-state')).toHaveText('Approved');
+    await page.getByTestId('mktg-document-view-approve').getByRole('button').click();
+    await page.getByRole('button', { name: 'Approve anyway', exact: true }).click();
+    await expect(page.getByTestId('mktg-document-view-current-conflict-message')).toHaveText(
+      'Synthetic reviewer approved v4 a moment ago. Check v4 before you approve a different version.'
+    );
+    await expect(page.getByTestId('mktg-document-view-current-conflict-open')).toHaveText('Open v4');
+    await expect(page.getByTestId('mktg-document-view-current-conflict-open')).toHaveAttribute('href', new RegExp(`revision=${newer.id}`));
+    await expect(page.getByTestId('mktg-document-view-current-4')).toBeVisible();
+    await expect(content).toHaveAttribute('data-cas-identity', 'kept');
+    await expect.poll(() => content.innerText()).toBe(before);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(url);
+    await expect(page.getByTestId('mktg-document-view-error')).toHaveCount(0);
+    await expect(page.getByTestId('mktg-document-view-loading')).toHaveCount(0);
+    expect(staleWrites).toBe(1);
+    // The page keeps reading on its one poller; a read that still shows v4 as current leaves the notice up.
+    await expect.poll(() => readsAfterConflict, { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+    await expect(page.getByTestId('mktg-document-view-current-conflict-message')).toHaveText(
+      'Synthetic reviewer approved v4 a moment ago. Check v4 before you approve a different version.'
+    );
+    expect(staleWrites).toBe(1);
+  } finally {
+    await fresh.close();
+  }
 });

@@ -47,6 +47,8 @@ export class LensService {
    * clearing it through the normal UI.
    */
   private readonly contextLensOverride: WritableSignal<Lens | null> = signal(null);
+  // Lenses active before `setContextLens()`, put back by `clearContextLens()` when the flow ends in place.
+  private contextLensPrevious: { lens: Lens; navLens: NavLens } | null = null;
 
   /** Last foundation/project lens viewed — lets the merged 'Projects' entry (hybrid personas) return to a foundation. */
   private readonly navLensSelection: WritableSignal<NavLens>;
@@ -113,13 +115,30 @@ export class LensService {
    * Hybrid personas merge foundation + project into the 'Projects' entry — clicking it returns to the
    * last viewed nav lens so a previously selected foundation isn't reset to the project lens.
    *
-   * Org Lens lands on the selected organization's overview, the address its menu links use (`orgLensLandingLink`). The
+   * Org Lens lands on the selection's home page — an organization's overview, a roll-up's Memberships — as its menu links address it (`orgLensLandingLink`). The
    * bare `/org` redirects to the legacy `/org/overview`, which only the first default selection rewrites — so with an
    * organization already selected the menu's Dashboard item never matched the page.
    */
   public switchLens(lens: Lens): void {
     const target = this.switchTarget(lens);
+    // A switch made while an earlier switch or pick is still navigating keeps that one's page snapshot, so a rollback
+    // returns to the page that is actually showing rather than to the earlier provisional lens.
+    const pending = this.pendingMenuPickState();
+    const previous = pending?.previous ?? this.activeLens();
+    const previousNavLens = pending?.previousNavLens ?? this.navLensSelection();
     if (this.setLens(target)) {
+      // Like a menu pick: if the navigation never leaves the page (a declined unsaved-changes prompt, a refusing guard),
+      // the page's lens comes back. The epoch never matches, so no drawer preview is restored.
+      const pick: MenuLensPick = {
+        previous,
+        previousNavLens,
+        committed: this.activeLens(),
+        previewed: this.activeLens(),
+        epoch: -1,
+        onRestore: pending?.onRestore,
+      };
+      this.pendingMenuPickState.set(pick);
+      this.restoreLensIfPickFails(pick);
       this.router.navigate(target === 'org' ? this.orgLensNavigation.orgLensLandingLink() : [LENS_DEFAULT_ROUTES[target]]);
     }
   }
@@ -195,6 +214,7 @@ export class LensService {
     }
     // A deliberate, persona-gated switch supersedes any pending create-flow override.
     this.contextLensOverride.set(null);
+    this.contextLensPrevious = null;
     this.applyLensSelection(lens);
     return true;
   }
@@ -226,6 +246,8 @@ export class LensService {
    * `lens` for the rest of the session.
    */
   public setContextLens(lens: Lens): void {
+    const previous = { lens: this.activeLens(), navLens: this.navLensSelection() };
+    this.contextLensPrevious = previous;
     this.contextLensOverride.set(lens);
     this.applyLensSelection(lens);
     this.router.events
@@ -237,6 +259,15 @@ export class LensService {
         take(1)
       )
       .subscribe(() => this.contextLensOverride.set(null));
+    // Only a navigation that lands moves the page off its lens; a failed one leaves it to restore.
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        take(1)
+      )
+      .subscribe(() => {
+        if (this.contextLensPrevious === previous) this.contextLensPrevious = null;
+      });
   }
 
   /**
@@ -250,12 +281,20 @@ export class LensService {
    * `MeetingComposerHostComponent` calls this when the composer closes, giving that branch the
    * end-of-flow the others get from navigating. A no-op when no override stands.
    *
-   * Only the override is dropped: `selectedLens` stays where the pick put it, and `activeLens`
-   * re-derives it through `getAllowedLensIds()` again, so a lens the persona can't hold falls
-   * back to `DEFAULT_LENS` on its own.
+   * The lens active before the pick is restored too: the composer closed over the page it opened
+   * on, so the sidebar must match that page again rather than stay on the picked target's lens.
    */
   public clearContextLens(): void {
+    const previous = this.contextLensPrevious;
     this.contextLensOverride.set(null);
+    this.contextLensPrevious = null;
+    // The page underneath never left its lens, so the sidebar goes back to it.
+    if (!previous) return;
+    this.applyLensSelection(previous.lens);
+    if (this.navLensSelection() !== previous.navLens) {
+      this.navLensSelection.set(previous.navLens);
+      this.persistNavLensToCookie(previous.navLens);
+    }
   }
 
   /**

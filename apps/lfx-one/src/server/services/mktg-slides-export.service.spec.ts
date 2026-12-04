@@ -21,7 +21,13 @@ const store = vi.hoisted(() => ({
   failPublicPutOrdinals: [] as number[],
   /** The PNGs whose upload throws, by content: the variants upload at once, so one of them is picked by its bytes, not its turn. */
   failPublicPutImages: [] as Buffer[],
+  /** Answer every public image upload with a URL longer than the exporter accepts. */
+  longUrls: false,
   publicPuts: 0,
+  /** Keys whose conditional replace (ifMatch) throws, as a storage outage would: the write is never applied. */
+  failReplaceKeys: [] as string[],
+  /** Runs once, between a private read of this key and whatever follows it: another start writing in that gap. */
+  afterPrivateRead: null as { key: string; run: () => void } | null,
 }));
 const guildMocks = vi.hoisted(() => ({ createSession: vi.fn(), getRawEventPayloads: vi.fn() }));
 const loggerMocks = vi.hoisted(() => ({
@@ -47,6 +53,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/mktg-document.utils')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/mktg-envelope.utils')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/brand-kit.utils')),
+  ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/brand-kit-icons.utils')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/mktg-slides-export.utils')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/mktg-family-export.utils')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/boilerplates.utils')),
@@ -71,6 +78,7 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/mktg-rebuild.constants')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/mktg-asset.constants')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/brand-kit.constants')),
+  ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/brand-kit-icons.constants')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/mktg-slides-export.constants')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/mktg-family-export.constants')),
   ...(await vi.importActual<object>('../../../../../packages/shared/src/constants/mktg-kit.constants')),
@@ -115,6 +123,9 @@ vi.mock('./object-store.service', () => ({
       key: string,
       input: { body: Buffer; metadata?: Record<string, string>; ifMatch?: string; ifNoneMatch?: string }
     ): Promise<boolean> {
+      if (input.ifMatch && store.failReplaceKeys.includes(key)) {
+        throw new Error('bucket unavailable');
+      }
       const previous = store.objects.get(key);
       if ((input.ifNoneMatch && previous) || (input.ifMatch && (!previous || input.ifMatch !== String(previous.lastModified.getTime())))) {
         return false;
@@ -122,6 +133,22 @@ vi.mock('./object-store.service', () => ({
       store.clock += 1000;
       store.objects.set(key, { body: input.body.toString('utf8'), metadata: input.metadata ?? {}, lastModified: new Date(store.clock) });
       return true;
+    }
+    public async putPrivateObjectIfAbsent(req: unknown, purpose: string, key: string, input: { body: Buffer }): Promise<boolean> {
+      return this.putConditionalObject(req, purpose, key, { ...input, ifNoneMatch: '*' });
+    }
+    public async getPrivateObject(
+      req: unknown,
+      purpose: string,
+      key: string
+    ): Promise<{ body: string; metadata: Record<string, string>; etag: string } | null> {
+      const object = await this.getObject(req, purpose, key);
+      const hook = store.afterPrivateRead;
+      if (hook?.key === key) {
+        store.afterPrivateRead = null;
+        hook.run();
+      }
+      return object;
     }
     public async listObjects(_req: unknown, _purpose: string, prefix: string): Promise<{ key: string; lastModified?: Date }[]> {
       return [...store.objects.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, object]) => ({ key, lastModified: object.lastModified }));
@@ -136,19 +163,27 @@ vi.mock('./object-store.service', () => ({
         throw new Error('bucket unavailable');
       }
       store.publicImages.set(key, buffer);
-      return { url: `https://cdn.example.test/${key}` };
+      return { url: store.longUrls ? `https://cdn.example.test/${'x'.repeat(2000)}/${key}` : `https://cdn.example.test/${key}` };
     }
   },
 }));
 
-import { MKTG_ARTIFACT_SPECS, MKTG_DOCUMENT_TYPES, MKTG_SLIDES_EXPORT_POLL } from '@lfx-one/shared/constants';
+import {
+  BRAND_KIT_ICON_SAMPLES,
+  MKTG_ARTIFACT_SPECS,
+  MKTG_DOCUMENT_TYPES,
+  MKTG_FAMILY_EXPORT_ACTIVE,
+  MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS,
+  MKTG_SLIDES_EXPORT_POLL,
+} from '@lfx-one/shared/constants';
 import type { MktgDocumentType, MktgSlidesExportStartInput } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { brandKitTestRevision } from '@lfx-one/shared/utils/__fixtures__/brand-kit-revision.fixture';
 import { isMktgSlidesExportStale } from '../../../../../packages/shared/src/utils/mktg-slides-export.utils';
 import { MKTG_SLIDES_EXPORT_DEFAULT_FOLDER_ID } from '../constants';
-import { ConflictError } from '../errors';
+import { ConflictError, MicroserviceError } from '../errors';
+import { brandKitIconSvg } from '../utils/mktg-brand-kit-icons.util';
 import { rasterizeLogoSvg } from '../utils/mktg-logo-png.util';
 import { recolourLogoPngSvg } from '../utils/mktg-logo-variants.util';
 import { MktgDocumentStoreService } from './mktg-document-store.service';
@@ -200,6 +235,19 @@ function sentLogoLines(): Record<string, string> {
   }
   return lines;
 }
+
+/** The head lines of the sent intake that carry the icon URLs, by label: the two sets split into their URLs, the highlight alone. */
+function sentIconLines(): { dark: string[]; light: string[]; highlight: string } {
+  const [dark, light, highlight] = sentMessage()
+    .split('\n')
+    .slice(11, 14)
+    .map((line) => line.slice(line.indexOf(': ') + 2));
+  const urls = (value: string): string[] => (value === 'none' ? [] : value.split(' '));
+  return { dark: urls(dark), light: urls(light), highlight };
+}
+
+/** How many images the icons add to the bucket: the eight in the dark, the eight in white, the one highlight. */
+const ICON_IMAGES = BRAND_KIT_ICON_SAMPLES.length * 2 + 1;
 
 async function seedKit(
   documentStore: MktgDocumentStoreService,
@@ -323,7 +371,10 @@ describe('MktgSlidesExportService', () => {
     store.failPublicPut = false;
     store.failPublicPutOrdinals = [];
     store.failPublicPutImages = [];
+    store.longUrls = false;
     store.publicPuts = 0;
+    store.failReplaceKeys = [];
+    store.afterPrivateRead = null;
     projectMocks.getProjectById.mockResolvedValue({ uid: PROJECT, writer: true });
     directoryMocks.getUserInfo.mockResolvedValue({ success: true, data: { name: 'The writer' } });
     guildMocks.createSession.mockResolvedValue('session-1');
@@ -399,6 +450,21 @@ describe('MktgSlidesExportService', () => {
       expect(assets.faq).toEqual([{ q: 'What is this project?', a: 'A synthetic project.' }]);
     });
 
+    it('sends the framework member wrapped with its revision number and date on a family export, as the kit member is sent (deck lane ask)', async () => {
+      await seedFramework(documentStore);
+      await seedFramework(documentStore, 'Search, open. Twice.');
+      await seedKit(documentStore);
+
+      const started = await service.startFamilyExport(req, familyInput);
+
+      expect(started.snapshot.members.find((member) => member.agentKey === 'foundation-message')).toMatchObject({ revisionNumber: 2 });
+      const assets = JSON.parse(sentMessage().split('--- ASSETS (JSON) ---\n')[1].split('\n--- END ASSETS ---')[0]) as Record<string, Record<string, unknown>>;
+      expect(assets['framework']['version']).toBe(2);
+      expect(typeof assets['framework']['generated_at']).toBe('string');
+      expect(Number.isNaN(Date.parse(assets['framework']['generated_at'] as string))).toBe(false);
+      expect(assets['framework']['content']).toMatchObject({ mf: { tagline: 'Search, open. Twice.' }, mh: { umbrella: 'Open search.', pillars: [] } });
+    });
+
     it('sends the kit member’s approved revision number as the kit’s version on a family export, as the document export does', async () => {
       await seedFramework(documentStore);
       await seedKit(documentStore);
@@ -428,8 +494,13 @@ describe('MktgSlidesExportService', () => {
         req,
         'mktg_family_export_start',
         expect.any(String),
-        expect.objectContaining({ logo_variants: ['symbol', 'reversed', 'one_color', 'symbol_reversed'] })
+        expect.objectContaining({ logo_variants: ['symbol', 'reversed', 'one_color', 'symbol_reversed'], has_icons: true })
       );
+      // The kit's icons too, through the same path as a document export.
+      const icons = sentIconLines();
+      expect(icons.dark).toHaveLength(8);
+      expect(icons.light).toHaveLength(8);
+      expect(icons.highlight).toMatch(LOGO_URL);
     });
 
     it('refuses an unreadable approved asset with family-specific copy before calling Guild', async () => {
@@ -616,6 +687,336 @@ describe('MktgSlidesExportService', () => {
       await vi.advanceTimersByTimeAsync(MKTG_SLIDES_EXPORT_POLL.intervalMs);
       expect((await service.getFamilyLast(req, PROJECT, familyInput.familyId)).last?.deckId).toBe(DECK_ID);
     });
+
+    describe('one at a time', () => {
+      const MARKER_KEY = `slides-export-active/${PROJECT}/positioning-brand.json`;
+      const OTHER_SUB = 'auth0|synthetic-second-writer';
+      const other = { path: req.path, oidc: { user: { sub: OTHER_SUB } } } as unknown as Request;
+      const marker = (): Record<string, unknown> => JSON.parse(store.objects.get(MARKER_KEY)?.body ?? 'null');
+      const running = async (viewer: Request = req) => (await service.getFamilyLast(viewer, PROJECT, familyInput.familyId)).running;
+      const records = (): string[] => [...store.objects.keys()].filter((key) => key.startsWith('slides-exports/'));
+      /** Another start's marker landing between this start's read of the marker and its own write. */
+      const landOtherMarker = (): void => {
+        store.afterPrivateRead = {
+          key: MARKER_KEY,
+          run: () => {
+            const body = {
+              schema: 'mktg-family-export-active/v1',
+              project: PROJECT,
+              familyId: 'positioning-brand',
+              claim: 'synthetic-claim',
+              creatorSubject: OTHER_SUB,
+              startedAt: new Date().toISOString(),
+              expiresAt: Date.now() + MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS,
+              sessionId: null,
+            };
+            store.objects.set(MARKER_KEY, { body: JSON.stringify(body), metadata: {}, lastModified: new Date((store.clock += 1000)) });
+          },
+        };
+      };
+      /** Let work started from a timer (the server's own release) run to its end. */
+      const settle = async (): Promise<void> => {
+        for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+      };
+
+      it('refuses a second start with who holds the family and since when, without reading or sending anything', async () => {
+        await seedFramework(documentStore);
+        vi.setSystemTime(new Date('2026-11-27T10:00:00.000Z'));
+        const first = await service.startFamilyExport(req, familyInput);
+        expect(marker()).toMatchObject({ creatorSubject: 'auth0|synthetic-export-writer', startedAt: '2026-11-27T10:00:00.000Z', sessionId: first.sessionId });
+        vi.setSystemTime(new Date('2026-11-27T10:01:00.000Z'));
+        const read = vi.spyOn(MktgDocumentStoreService.prototype, 'readExportRevision');
+        directoryMocks.getUserInfo.mockClear();
+
+        // Another writer, whichever mode they chose: the first writer's display name, never their subject.
+        for (const mode of ['create', 'update'] as const) {
+          const refused = await service.startFamilyExport(other, { ...familyInput, mode }).catch((error: unknown) => error);
+          expect(refused).toBeInstanceOf(ConflictError);
+          expect(refused).toMatchObject({ statusCode: 409, code: MKTG_FAMILY_EXPORT_ACTIVE });
+          expect((refused as ConflictError).toResponse()).toMatchObject({
+            code: MKTG_FAMILY_EXPORT_ACTIVE,
+            startedBy: 'The writer',
+            startedByViewer: false,
+            startedAt: '2026-11-27T10:00:00.000Z',
+          });
+        }
+        expect(directoryMocks.getUserInfo).toHaveBeenCalledWith(other, 'auth0|synthetic-export-writer');
+
+        // The same writer again (a second tab, a second click): theirs, and no directory lookup for their own name.
+        directoryMocks.getUserInfo.mockClear();
+        const own = await service.startFamilyExport(req, familyInput).catch((error: unknown) => error);
+        expect((own as ConflictError).toResponse()).toMatchObject({ startedBy: null, startedByViewer: true, startedAt: '2026-11-27T10:00:00.000Z' });
+        expect(directoryMocks.getUserInfo).not.toHaveBeenCalled();
+
+        // Nothing was read or sent for any refused start, and the first export still holds the family.
+        expect(read).not.toHaveBeenCalled();
+        read.mockRestore();
+        expect(guildMocks.createSession).toHaveBeenCalledTimes(1);
+        expect(marker()).toMatchObject({ sessionId: first.sessionId, startedAt: '2026-11-27T10:00:00.000Z' });
+        // The name is response-only: neither the log lines nor the server message carry it.
+        expect((own as ConflictError).message).toBe('An export of this family is already running.');
+        expect(JSON.stringify([...loggerMocks.warning.mock.calls, ...loggerMocks.info.mock.calls, ...loggerMocks.debug.mock.calls])).not.toContain(
+          'The writer'
+        );
+      });
+
+      it('names nobody when the directory has no display name, or only an email, for the starter', async () => {
+        await seedFramework(documentStore);
+        await service.startFamilyExport(req, familyInput);
+        for (const data of [{ name: 'writer@example.com' }, { name: '' }, { name: 'auth0|synthetic-export-writer' }]) {
+          directoryMocks.getUserInfo.mockResolvedValue({ success: true, data });
+          // A fresh request each time: the name is memoised per request.
+          const viewer = { path: req.path, oidc: { user: { sub: OTHER_SUB } } } as unknown as Request;
+          const refused = await service.startFamilyExport(viewer, familyInput).catch((error: unknown) => error);
+          expect((refused as ConflictError).toResponse()).toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE, startedBy: null, startedByViewer: false });
+        }
+      });
+
+      it('lets exactly one of two starts through when both find the family free', async () => {
+        await seedFramework(documentStore);
+        // This start reads "no marker", and the other one's marker lands before this one's create-if-absent.
+        landOtherMarker();
+        const refused = await service.startFamilyExport(req, familyInput).catch((error: unknown) => error);
+        expect((refused as ConflictError).toResponse()).toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE, startedBy: 'The writer', startedByViewer: false });
+        expect(guildMocks.createSession).not.toHaveBeenCalled();
+        expect(marker()).toMatchObject({ claim: 'synthetic-claim', creatorSubject: OTHER_SUB });
+      });
+
+      it('lets exactly one of two starts take over a marker that holds nothing any more', async () => {
+        await seedFramework(documentStore);
+        const abandoned = await service.startFamilyExport(req, familyInput);
+        vi.clearAllTimers();
+        vi.setSystemTime(Date.now() + MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS);
+        guildMocks.createSession.mockClear();
+        // Both starts read the expired marker; the other one's replacement lands before this one's.
+        landOtherMarker();
+        const refused = await service.startFamilyExport(req, familyInput).catch((error: unknown) => error);
+        expect((refused as ConflictError).toResponse()).toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE, startedBy: 'The writer', startedByViewer: false });
+        expect(guildMocks.createSession).not.toHaveBeenCalled();
+        expect(marker()).toMatchObject({ claim: 'synthetic-claim', creatorSubject: OTHER_SUB });
+        expect(marker()).not.toMatchObject({ sessionId: abandoned.sessionId });
+      });
+
+      it('reports the export in flight on the last-export read, to its starter and to everyone else, until it ends', async () => {
+        await seedFramework(documentStore);
+        expect(await running()).toBeNull();
+        vi.setSystemTime(new Date('2026-11-27T10:00:00.000Z'));
+        const started = await service.startFamilyExport(req, familyInput);
+        expect(await running()).toEqual({ startedBy: null, startedByViewer: true, startedAt: '2026-11-27T10:00:00.000Z' });
+        expect(await running(other)).toEqual({ startedBy: 'The writer', startedByViewer: false, startedAt: '2026-11-27T10:00:00.000Z' });
+        // A pending poll keeps the family held.
+        expect(await service.getFamilyResult(req, started.sessionId, started.snapshot)).toEqual({ status: 'pending' });
+        expect(await running(other)).not.toBeNull();
+        // The deck's record is kept before the marker goes: the read that says nothing is running carries the deck.
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        await service.getFamilyResult(req, started.sessionId, started.snapshot);
+        const last = await service.getFamilyLast(other, PROJECT, familyInput.familyId);
+        expect(last.running).toBeNull();
+        expect(last.last?.deckId).toBe(DECK_ID);
+        // And the family is free: the next start is not refused.
+        guildMocks.createSession.mockResolvedValue('session-2');
+        await expect(service.startFamilyExport(other, familyInput)).resolves.toMatchObject({ sessionId: 'session-2' });
+      });
+
+      it('frees the family when the start is refused later or Guild creates no session', async () => {
+        // Nothing approved: the start took the family, found nothing to export and gave it back.
+        await seedFramework(documentStore, 'Draft only.', false);
+        await expect(service.startFamilyExport(req, familyInput)).rejects.toMatchObject({ code: 'FAMILY_NOTHING_APPROVED' });
+        expect(marker()).toMatchObject({ expiresAt: 0, sessionId: null });
+        expect(await running(other)).toBeNull();
+        // No deck to update.
+        await approveNewest(documentStore, FRAMEWORK);
+        await expect(service.startFamilyExport(req, { ...familyInput, mode: 'update' })).rejects.toMatchObject({ code: 'NO_DECK_TO_UPDATE' });
+        expect(await running(other)).toBeNull();
+        // A storage failure before anything was sent.
+        const read = vi.spyOn(MktgDocumentStoreService.prototype, 'readExportRevision').mockRejectedValueOnce(new Error('bucket unavailable'));
+        await expect(service.startFamilyExport(req, familyInput)).rejects.toThrow('bucket unavailable');
+        read.mockRestore();
+        expect(await running(other)).toBeNull();
+        // Guild refuses the session: a status that proves it accepted nothing.
+        const refusal = MicroserviceError.fromMicroserviceResponse(403, 'Forbidden', {}, 'guild', '/sessions', 'guild_create_session');
+        guildMocks.createSession.mockRejectedValueOnce(refusal);
+        await expect(service.startFamilyExport(req, familyInput)).rejects.toBe(refusal);
+        expect(await running(other)).toBeNull();
+        // Each time the next start, by anyone, goes through.
+        await expect(service.startFamilyExport(other, familyInput)).resolves.toMatchObject({ sessionId: 'session-1' });
+        expect(guildMocks.createSession).toHaveBeenCalledTimes(2);
+      });
+
+      it('keeps the family held when Guild may have accepted a start it never answered, to the deadline of an export sent then', async () => {
+        await seedFramework(documentStore);
+        const guild = { service: 'guild', operation: 'guild_create_session' };
+        for (const error of [
+          new MicroserviceError('Guild API request timed out.', 504, 'guild_timeout', guild),
+          new MicroserviceError('Guild session response did not include a session id.', 502, 'guild_invalid_response', guild),
+        ]) {
+          guildMocks.createSession.mockRejectedValueOnce(error);
+          await expect(service.startFamilyExport(req, familyInput)).rejects.toBe(error);
+          // Held by the start's claim with no session to follow, and shorter than a fresh claim: the start's own work is done.
+          expect(marker()).toMatchObject({ sessionId: null, expiresAt: Date.now() + MKTG_SLIDES_EXPORT_POLL.timeoutMs });
+          await expect(service.startFamilyExport(other, familyInput)).rejects.toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE });
+          vi.setSystemTime(Date.now() + MKTG_SLIDES_EXPORT_POLL.timeoutMs);
+          expect(await running(other)).toBeNull();
+        }
+        expect(guildMocks.createSession).toHaveBeenCalledTimes(2);
+        await expect(service.startFamilyExport(other, familyInput)).resolves.toMatchObject({ sessionId: 'session-1' });
+      });
+
+      it('frees the family when the export fails, and when its deck can never be recorded', async () => {
+        await seedFramework(documentStore);
+        const failed = await service.startFamilyExport(req, familyInput);
+        guildMocks.getRawEventPayloads.mockResolvedValue([
+          JSON.stringify({ type: 'agent_notification_message', created_at: '2026-10-19T10:00:00Z', content: { type: 'text', data: 'Google refused.' } }),
+        ]);
+        expect(await service.getFamilyResult(req, failed.sessionId, failed.snapshot)).toMatchObject({ status: 'failed' });
+        expect(await running(other)).toBeNull();
+
+        // A finished deck whose signed revision is gone: this poll and every later one throws, so the family is freed now.
+        guildMocks.createSession.mockResolvedValue('session-2');
+        const lost = await service.startFamilyExport(req, familyInput);
+        const member = lost.snapshot.members[0];
+        if (!member) throw new Error('Missing synthetic member');
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        const tampered = { ...lost.snapshot, members: [{ ...member, contentSha256: 'f'.repeat(64) }] };
+        await expect(service.getFamilyResult(req, lost.sessionId, tampered)).rejects.toMatchObject({ statusCode: 404 });
+        expect(await running(other)).toBeNull();
+        expect(records()).toHaveLength(0);
+      });
+
+      it('keeps the family held through a poll that may still succeed, and a poll of another session never frees it', async () => {
+        await seedFramework(documentStore);
+        const started = await service.startFamilyExport(req, familyInput);
+        // Guild unreachable: the poll throws, the export may still be running.
+        guildMocks.getRawEventPayloads.mockRejectedValueOnce(new Error('guild unavailable'));
+        await expect(service.getFamilyResult(req, started.sessionId, started.snapshot)).rejects.toThrow('guild unavailable');
+        expect(await running(other)).not.toBeNull();
+        // A finished poll of an earlier session of this family (a late browser) is not this export's end.
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        await service.getFamilyResult(req, 'session-of-an-earlier-export', started.snapshot);
+        expect(await running(other)).not.toBeNull();
+        expect(marker()).toMatchObject({ sessionId: started.sessionId });
+      });
+
+      it('frees the family at the server’s own deadline when the export never ends and no browser polls', async () => {
+        await seedFramework(documentStore);
+        await service.startFamilyExport(req, familyInput);
+        await vi.advanceTimersByTimeAsync(MKTG_SLIDES_EXPORT_POLL.timeoutMs - MKTG_SLIDES_EXPORT_POLL.intervalMs);
+        expect(await running(other)).not.toBeNull();
+        await vi.advanceTimersByTimeAsync(MKTG_SLIDES_EXPORT_POLL.intervalMs);
+        await settle();
+        expect(marker()).toMatchObject({ expiresAt: 0 });
+        expect(await running(other)).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('holds nothing past its deadline: a marker no server released stops being reported and is taken over', async () => {
+        await seedFramework(documentStore);
+        const started = await service.startFamilyExport(req, familyInput);
+        // The server that started it is gone: its poll never runs, and no browser polls.
+        vi.clearAllTimers();
+        vi.setSystemTime(Date.now() + MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS - 1);
+        expect(await running(other)).not.toBeNull();
+        await expect(service.startFamilyExport(other, familyInput)).rejects.toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE });
+        vi.setSystemTime(Date.now() + 1);
+        expect(await running(other)).toBeNull();
+        guildMocks.createSession.mockResolvedValue('session-2');
+        const next = await service.startFamilyExport(other, familyInput);
+        expect(marker()).toMatchObject({ creatorSubject: OTHER_SUB, sessionId: 'session-2' });
+        // The first export's late result is recorded, and frees nothing: the family is the second export's now.
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        expect(await service.getFamilyResult(req, started.sessionId, started.snapshot)).toMatchObject({ status: 'ready' });
+        expect(marker()).toMatchObject({ creatorSubject: OTHER_SUB, sessionId: next.sessionId });
+        expect(await running(req)).toMatchObject({ startedByViewer: false });
+      });
+
+      it('writes over a marker it cannot read, or one that claims a later deadline than its start allows', async () => {
+        await seedFramework(documentStore);
+        const now = Date.now();
+        const tooLong = {
+          schema: 'mktg-family-export-active/v1',
+          project: PROJECT,
+          familyId: 'positioning-brand',
+          claim: 'synthetic-claim',
+          creatorSubject: OTHER_SUB,
+          startedAt: new Date(now).toISOString(),
+          expiresAt: now + MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS + 1,
+          sessionId: null,
+        };
+        for (const [index, body] of ['not a marker', JSON.stringify(tooLong)].entries()) {
+          store.objects.set(MARKER_KEY, { body, metadata: {}, lastModified: new Date((store.clock += 1000)) });
+          expect(await running(other)).toBeNull();
+          guildMocks.createSession.mockResolvedValue(`session-${index}`);
+          const started = await service.startFamilyExport(req, familyInput);
+          expect(marker()).toMatchObject({ creatorSubject: 'auth0|synthetic-export-writer', sessionId: `session-${index}` });
+          guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+          await service.getFamilyResult(req, started.sessionId, started.snapshot);
+          guildMocks.getRawEventPayloads.mockResolvedValue([]);
+        }
+      });
+
+      it('still exports when the marker cannot be bound to its session, and this server’s own poll frees the family', async () => {
+        await seedFramework(documentStore);
+        store.failReplaceKeys = [MARKER_KEY];
+        const started = await service.startFamilyExport(req, familyInput);
+        expect(started.sessionId).toBe('session-1');
+        expect(marker()).toMatchObject({ sessionId: null });
+        expect(loggerMocks.warning).toHaveBeenCalledWith(
+          req,
+          'mktg_family_export_claim',
+          expect.stringContaining('could not be bound'),
+          expect.objectContaining({ family: 'positioning-brand' })
+        );
+        // Still one at a time, and a browser's poll (it knows the session, not the claim) cannot free an unbound marker…
+        await expect(service.startFamilyExport(other, familyInput)).rejects.toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE });
+        store.failReplaceKeys = [];
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        expect(await service.getFamilyResult(req, started.sessionId, started.snapshot)).toMatchObject({ status: 'ready' });
+        expect(await running(other)).not.toBeNull();
+        // …but the server that started it holds the claim, and its own poll does.
+        await vi.advanceTimersByTimeAsync(MKTG_SLIDES_EXPORT_POLL.intervalMs);
+        await settle();
+        expect(await running(other)).toBeNull();
+        expect(records()).toHaveLength(1);
+      });
+
+      it('returns the deck even when the marker cannot be released, and the family is free at the deadline', async () => {
+        await seedFramework(documentStore);
+        const started = await service.startFamilyExport(req, familyInput);
+        vi.clearAllTimers();
+        store.failReplaceKeys = [MARKER_KEY];
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        expect(await service.getFamilyResult(req, started.sessionId, started.snapshot)).toMatchObject({ status: 'ready', record: { deckId: DECK_ID } });
+        expect(loggerMocks.warning).toHaveBeenCalledWith(
+          req,
+          'mktg_family_export_release',
+          expect.stringContaining('could not be released'),
+          expect.objectContaining({ family: 'positioning-brand' })
+        );
+        expect(await running(other)).not.toBeNull();
+        store.failReplaceKeys = [];
+        vi.setSystemTime(Date.now() + MKTG_FAMILY_EXPORT_ACTIVE_TTL_MS);
+        expect(await running(other)).toBeNull();
+      });
+
+      it('keeps the family held when the deck’s record cannot be written, and frees it once a later poll keeps the record', async () => {
+        await seedFramework(documentStore);
+        const started = await service.startFamilyExport(req, familyInput);
+        guildMocks.getRawEventPayloads.mockResolvedValue([outputEvent()]);
+        const write = vi.spyOn(ObjectStoreService.prototype, 'putContentAddressedObject').mockRejectedValueOnce(new Error('bucket unavailable'));
+        // Never ready-and-released: the last-export read would say nothing is running with no deck, and the next start would make a second one.
+        const poll = service.getFamilyResult(req, started.sessionId, started.snapshot);
+        await expect(poll).rejects.toMatchObject({ statusCode: 503, code: 'MKTG_FAMILY_EXPORT_RECORD_NOT_KEPT' });
+        expect(records()).toHaveLength(0);
+        expect(await running(other)).not.toBeNull();
+        await expect(service.startFamilyExport(other, familyInput)).rejects.toMatchObject({ code: MKTG_FAMILY_EXPORT_ACTIVE });
+        // This server's own poll goes on, writes the record and only then frees the family.
+        await vi.advanceTimersByTimeAsync(MKTG_SLIDES_EXPORT_POLL.intervalMs);
+        await settle();
+        write.mockRestore();
+        expect(await service.getFamilyLast(other, PROJECT, familyInput.familyId)).toMatchObject({ running: null, last: { deckId: DECK_ID } });
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
   });
 
   describe('startExport', () => {
@@ -634,7 +1035,7 @@ describe('MktgSlidesExportService', () => {
       expect(lines[3]).toBe(`FOLDER ID: ${MKTG_SLIDES_EXPORT_DEFAULT_FOLDER_ID}`);
       expect(lines[4]).toBe('DECK ID: none (create a new deck from the LF 2025 template)');
       expect(lines[5]).toMatch(/^DECK TITLE: Example Project · Messaging framework · \d{4}-\d{2}-\d{2}$/);
-      expect(lines[11]).toBe('ASSETS: framework, kit');
+      expect(lines[14]).toBe('ASSETS: framework, kit');
       const assets = JSON.parse(sentMessage().split('--- ASSETS (JSON) ---\n')[1].split('\n--- END ASSETS ---')[0]) as Record<string, Record<string, unknown>>;
       expect(assets['framework']['mh']).toEqual({ umbrella: 'Open search.', pillars: [] });
       expect(assets['kit']).toMatchObject({ dark: '#4D4E4E', accent: '#F37625', font: 'Montserrat' });
@@ -724,9 +1125,9 @@ describe('MktgSlidesExportService', () => {
       for (const url of Object.values(lines)) {
         expect(url).toMatch(LOGO_URL);
       }
-      // Five different images, each under its own content-addressed key.
+      // Five different images, each under its own content-addressed key (beside the kit's seventeen icon images).
       expect(new Set(Object.values(lines)).size).toBe(5);
-      expect(store.publicImages.size).toBe(5);
+      expect(store.publicImages.size).toBe(5 + ICON_IMAGES);
       const sizeOf = (label: string): { width: number; height: number } | null =>
         pngSize(store.publicImages.get(lines[label].replace('https://cdn.example.test/', '')) as Buffer);
       // The lockups keep the primary's 2:1; the symbol crops are square — each PNG fitted on its own longest side.
@@ -758,7 +1159,7 @@ describe('MktgSlidesExportService', () => {
       expect(lines['LOGO REVERSED URL']).toMatch(LOGO_URL);
       expect(lines['LOGO ONE-COLOR URL']).toMatch(LOGO_URL);
       expect(lines['LOGO SYMBOL REVERSED URL']).toBe('none');
-      expect(store.publicImages.size).toBe(3);
+      expect(store.publicImages.size).toBe(3 + ICON_IMAGES);
     });
 
     it('sends the primary alone, four `none` lines after it, when every variant fails to publish; the start’s note stays the primary’s', async () => {
@@ -777,7 +1178,7 @@ describe('MktgSlidesExportService', () => {
         ['LOGO SYMBOL REVERSED URL', 'none'],
       ]);
       expect(started.logoNote).toBeNull();
-      expect(loggerMocks.warning).toHaveBeenCalledWith(req, 'mktg_slides_export_logo', expect.any(String), expect.objectContaining({ variant: 'symbol' }));
+      expect(loggerMocks.warning).toHaveBeenCalledWith(req, 'mktg_slides_export_logo', expect.any(String), expect.objectContaining({ image: 'symbol' }));
       expect(loggerMocks.info).toHaveBeenCalledWith(req, 'mktg_slides_export_start', expect.any(String), expect.objectContaining({ logo_variants: [] }));
     });
 
@@ -795,7 +1196,7 @@ describe('MktgSlidesExportService', () => {
       for (const label of ['LOGO URL', 'LOGO SYMBOL URL', 'LOGO ONE-COLOR URL', 'LOGO SYMBOL REVERSED URL']) {
         expect(lines[label]).toMatch(LOGO_URL);
       }
-      expect(loggerMocks.warning).toHaveBeenCalledWith(req, 'mktg_slides_export_logo', expect.any(String), expect.objectContaining({ variant: 'reversed' }));
+      expect(loggerMocks.warning).toHaveBeenCalledWith(req, 'mktg_slides_export_logo', expect.any(String), expect.objectContaining({ image: 'reversed' }));
       expect(loggerMocks.info).toHaveBeenCalledWith(
         req,
         'mktg_slides_export_start',
@@ -840,7 +1241,7 @@ describe('MktgSlidesExportService', () => {
         expect(value).toMatch(LOGO_URL);
       }
       expect(started.logoNote).toBeNull();
-      expect(store.publicImages.size).toBe(5);
+      expect(store.publicImages.size).toBe(5 + ICON_IMAGES);
       expect(loggerMocks.warning).not.toHaveBeenCalled();
     });
 
@@ -882,7 +1283,7 @@ describe('MktgSlidesExportService', () => {
       expect(lines['LOGO SYMBOL URL']).toBe('none');
       expect(lines['LOGO SYMBOL REVERSED URL']).toBe('none');
       expect(started.logoNote).toBeNull();
-      expect(store.publicImages.size).toBe(3);
+      expect(store.publicImages.size).toBe(3 + ICON_IMAGES);
       // One line for the crop; the reversed symbol, which is recoloured from it, goes without a second one.
       expect(loggerMocks.warning).toHaveBeenCalledTimes(1);
       expect(loggerMocks.warning).toHaveBeenCalledWith(
@@ -910,7 +1311,7 @@ describe('MktgSlidesExportService', () => {
       expect(lines['LOGO SYMBOL URL']).toBe('none');
       expect(lines['LOGO SYMBOL REVERSED URL']).toBe('none');
       expect(started.logoNote).toBeNull();
-      expect(store.publicImages.size).toBe(3);
+      expect(store.publicImages.size).toBe(3 + ICON_IMAGES);
       expect(loggerMocks.warning).toHaveBeenCalledTimes(1);
       expect(loggerMocks.warning).toHaveBeenCalledWith(
         req,
@@ -931,7 +1332,8 @@ describe('MktgSlidesExportService', () => {
       const started = await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }));
 
       expect(started.logoNote).toBe('not-drawn');
-      expect(store.publicImages.size).toBe(0);
+      // No logo image; the icons, drawn from the server's own shapes, are untouched by the logo's failure.
+      expect(store.publicImages.size).toBe(ICON_IMAGES);
       expect(Object.values(sentLogoLines())).toEqual(['none', 'none', 'none', 'none', 'none']);
       expect(loggerMocks.warning).toHaveBeenCalledWith(
         req,
@@ -949,8 +1351,10 @@ describe('MktgSlidesExportService', () => {
       const started = await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }));
 
       expect(started.logoNote).toBe('not-published');
-      expect(store.publicPuts).toBe(1);
+      // The one logo upload, then the icons' seventeen: the icons go after the logo and do not depend on it.
+      expect(store.publicPuts).toBe(1 + ICON_IMAGES);
       expect(Object.values(sentLogoLines())).toEqual(['none', 'none', 'none', 'none', 'none']);
+      expect(sentIconLines().dark).toHaveLength(8);
     });
 
     it('sends no logo, and says why, when the SVG reaches outside itself, sets live text, cannot be drawn, or cannot be published', async () => {
@@ -968,7 +1372,8 @@ describe('MktgSlidesExportService', () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 3"><text x="0" y="2" font-size="2">Orbit</text></svg>',
       });
       expect((await service.startExport(req, kitInput)).logoNote).toBe('live-text');
-      expect(store.publicImages.size).toBe(0);
+      // No logo image reached the bucket; the kit's icons, which need no logo, did.
+      expect(store.publicImages.size).toBe(ICON_IMAGES);
       expect(loggerMocks.warning).toHaveBeenCalledWith(
         req,
         'mktg_slides_export_logo',
@@ -993,8 +1398,96 @@ describe('MktgSlidesExportService', () => {
       await seedKit(documentStore, { placeholder: true });
 
       expect((await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }))).logoNote).toBe('no-logo');
-      expect(store.publicImages.size).toBe(0);
       expect(sentMessage()).toContain('\nLOGO URL: none\n');
+      // A placeholder logo is no logo, but the icons are the kit's own colours on the server's own shapes: they still go.
+      expect(store.publicImages.size).toBe(ICON_IMAGES);
+      expect(sentIconLines().dark).toHaveLength(8);
+    });
+
+    it('draws the kit’s eight iconography samples in its dark, in white and the third in its highlight, publishes the seventeen PNGs and sends the three icon lines', async () => {
+      vi.stubEnv('CDN_URL_PREFIX', 'https://cdn.example.test');
+      await seedKit(documentStore);
+
+      const started = await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }));
+
+      const icons = sentIconLines();
+      expect(icons.dark).toHaveLength(8);
+      expect(icons.light).toHaveLength(8);
+      expect(icons.highlight).toMatch(LOGO_URL);
+      for (const url of [...icons.dark, ...icons.light]) {
+        expect(url).toMatch(LOGO_URL);
+      }
+      // Seventeen different images under the same content-addressed prefix as the logo: an icon in one colour is one key.
+      expect(new Set([...icons.dark, ...icons.light, icons.highlight]).size).toBe(ICON_IMAGES);
+      // Beside them the primary lockup and its two recolours (reversed, one-colour): the fixture's lockup carries ink.
+      expect(store.publicImages.size).toBe(3 + ICON_IMAGES);
+      const bytesOf = (url: string): Buffer => store.publicImages.get(url.replace('https://cdn.example.test/', '')) as Buffer;
+      // Each drawn square at the icon side, not the logo's.
+      expect(pngSize(bytesOf(icons.dark[0]))).toEqual({ width: 240, height: 240 });
+      expect(pngSize(bytesOf(icons.highlight))).toEqual({ width: 240, height: 240 });
+      // The fields are the server's own drawing: the dark set is the shared shapes stroked in the kit's dark, the light set in
+      // white, the highlight is the third icon (Global) in the kit's spark — byte for byte what the rasterizer gives for them.
+      const kit = brandKitTestRevision();
+      const drawn = async (shapes: (typeof BRAND_KIT_ICON_SAMPLES)[number]['shapes'], stroke: string): Promise<Buffer> =>
+        Buffer.from((await rasterizeLogoSvg(brandKitIconSvg(shapes, stroke) as string, { requireInk: true, sidePx: 240 })).png as Uint8Array);
+      expect(bytesOf(icons.dark[0]).equals(await drawn(BRAND_KIT_ICON_SAMPLES[0].shapes, kit.kit.dark))).toBe(true);
+      expect(bytesOf(icons.light[7]).equals(await drawn(BRAND_KIT_ICON_SAMPLES[7].shapes, '#FFFFFF'))).toBe(true);
+      expect(bytesOf(icons.highlight).equals(await drawn(BRAND_KIT_ICON_SAMPLES[2].shapes, kit.kit.spark))).toBe(true);
+      expect(loggerMocks.info).toHaveBeenCalledWith(req, 'mktg_slides_export_start', expect.any(String), expect.objectContaining({ has_icons: true }));
+      expect(loggerMocks.warning).not.toHaveBeenCalledWith(req, 'mktg_slides_export_icons', expect.any(String), expect.anything());
+      // The client payload is unchanged: the icons are the intake's alone.
+      expect(Object.keys(started).sort()).toEqual(['logoNote', 'mode', 'revision', 'sessionId']);
+    });
+
+    it('sends none of the icon fields, with one warning, when one icon PNG cannot be published, and the export goes on', async () => {
+      vi.stubEnv('CDN_URL_PREFIX', 'https://cdn.example.test');
+      await seedKit(documentStore, { svg: LOCKUP_SVG, symbolViewBox: SYMBOL_VIEWBOX });
+      // The icons upload at once, so the one that fails is picked by its bytes: the white Code icon as the server draws it.
+      const code = BRAND_KIT_ICON_SAMPLES.find((icon) => icon.id === 'code') as (typeof BRAND_KIT_ICON_SAMPLES)[number];
+      const white = await rasterizeLogoSvg(brandKitIconSvg(code.shapes, '#FFFFFF') as string, { requireInk: true, sidePx: 240 });
+      store.failPublicPutImages = [Buffer.from(white.png as Uint8Array)];
+
+      const started = await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }));
+
+      expect(started.sessionId).toBe('session-1');
+      expect(sentIconLines()).toEqual({ dark: [], light: [], highlight: 'none' });
+      expect(sentLogoLines()['LOGO URL']).toMatch(LOGO_URL);
+      // One line from the upload itself, one from the icons as a whole; nothing from the logo, which went through.
+      expect(loggerMocks.warning.mock.calls.map((call) => call[1])).toEqual(['mktg_slides_export_logo', 'mktg_slides_export_icons']);
+      expect(loggerMocks.warning).toHaveBeenCalledWith(
+        req,
+        'mktg_slides_export_icons',
+        'An iconography sample could not be published — exporting without the icons',
+        expect.objectContaining({ image: { set: 'light', icon: 'code' }, reason: 'not-published', failed: 1 })
+      );
+      expect(loggerMocks.info).toHaveBeenCalledWith(req, 'mktg_slides_export_start', expect.any(String), expect.objectContaining({ has_icons: false }));
+    });
+
+    it('sends none of the icon fields where there is no public image URL, as for the logo', async () => {
+      await seedKit(documentStore);
+
+      await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }));
+
+      expect(sentIconLines()).toEqual({ dark: [], light: [], highlight: 'none' });
+      expect(store.publicImages.size).toBe(0);
+      expect(loggerMocks.warning).not.toHaveBeenCalled();
+    });
+
+    it('sends none of the icon fields when an icon URL would be over the cap, with the reason', async () => {
+      vi.stubEnv('CDN_URL_PREFIX', 'https://cdn.example.test');
+      await seedKit(documentStore);
+      store.longUrls = true;
+
+      await service.startExport(req, input({ type: BRAND_KIT, agentKey: 'brand-kit' }));
+
+      expect(sentIconLines()).toEqual({ dark: [], light: [], highlight: 'none' });
+      expect(sentLogoLines()['LOGO URL']).toBe('none');
+      expect(loggerMocks.warning).toHaveBeenCalledWith(
+        req,
+        'mktg_slides_export_icons',
+        expect.any(String),
+        expect.objectContaining({ reason: 'not-public', failed: ICON_IMAGES })
+      );
     });
 
     it('exports the older revision a page names after a newer one is stored — by its hash or its id — and keeps the deck with it', async () => {

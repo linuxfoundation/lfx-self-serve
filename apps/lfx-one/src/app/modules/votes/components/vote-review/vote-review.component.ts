@@ -8,9 +8,25 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { ExternalLinksDirective } from '@shared/directives/external-links.directive';
-import { COMMITTEE_LABEL, VOTE_ELIGIBLE_PARTICIPANTS, VOTE_LABEL, VOTE_RESPONSE_TYPES } from '@lfx-one/shared/constants';
+import {
+  COMMITTEE_LABEL,
+  VOTE_ELIGIBLE_PARTICIPANTS,
+  VOTE_LABEL,
+  VOTE_METHOD_LABELS,
+  VOTE_METHOD_OPTIONS,
+  VOTE_RESPONSE_TYPES,
+} from '@lfx-one/shared/constants';
+import { PollType } from '@lfx-one/shared/enums';
 import { CommitteeReference, VoteReviewCommentPrompt, VoteReviewQuestion } from '@lfx-one/shared/interfaces';
-import { combineDateTime, formatVoteDeadline, getLongTimezoneName, isNonBlankCommentPrompt } from '@lfx-one/shared/utils';
+import {
+  combineDateTime,
+  formatMajorityRule,
+  formatVoteDeadline,
+  getLongTimezoneName,
+  isNonBlankCommentPrompt,
+  isRankedPollType,
+  resolveMajorityRuleValue,
+} from '@lfx-one/shared/utils';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { TooltipModule } from 'primeng/tooltip';
 import { filter, switchMap } from 'rxjs';
@@ -43,10 +59,17 @@ export class VoteReviewComponent {
   public readonly committee: Signal<CommitteeReference | null> = this.initCommittee();
   public readonly eligibleParticipants: Signal<string> = this.initEligibleParticipants();
   public readonly eligibleParticipantsLabel: Signal<string> = this.initEligibleParticipantsLabel();
+  private readonly pollType: Signal<PollType> = this.initPollType();
+  public readonly methodLabel: Signal<string> = this.initMethodLabel();
+  /** Majority votes (#6303) list their Quorum and Winning Threshold under the method. */
+  public readonly isMajority: Signal<boolean> = computed(() => this.pollType() === PollType.MAJORITY);
+  public readonly quorumLabel: Signal<string> = this.initMajorityRuleLabel('quorum_percentage', 'quorum');
+  public readonly thresholdLabel: Signal<string> = this.initMajorityRuleLabel('winning_threshold_percentage', 'threshold');
   private readonly closeInstant: Signal<string> = this.initCloseInstant();
   public readonly closeDate: Signal<string> = this.initCloseDate();
   public readonly closeTimezoneName: Signal<string> = this.initCloseTimezoneName();
   public readonly allowAbstain: Signal<boolean> = this.initAllowAbstain();
+  public readonly allowVoteChange: Signal<boolean> = this.initAllowVoteChange();
   public readonly questions: Signal<VoteReviewQuestion[]> = this.initQuestions();
   public readonly commentPrompts: Signal<VoteReviewCommentPrompt[]> = this.initCommentPrompts();
 
@@ -55,9 +78,15 @@ export class VoteReviewComponent {
     this.editStep.emit(step);
   }
 
+  /** Ranked methods have no response type of their own — voters rank every option. */
   public getResponseTypeLabel(value: string): string {
-    const option = this.responseTypeOptions.find((opt) => opt.value === value);
-    return option ? option.label : value;
+    if (isRankedPollType(this.pollType())) {
+      return 'Ranked';
+    }
+    // Majority questions are always sent as single choice (#6303), whatever a PCC-created draft stored.
+    const responseType = this.pollType() === PollType.MAJORITY ? 'single' : value;
+    const option = this.responseTypeOptions.find((opt) => opt.value === responseType);
+    return option ? option.label : responseType;
   }
 
   // Private initializer functions
@@ -108,6 +137,31 @@ export class VoteReviewComponent {
     });
   }
 
+  private initPollType(): Signal<PollType> {
+    return computed(() => {
+      this.formValue();
+      return (this.form().get('poll_type')?.value as PollType | undefined) ?? PollType.GENERIC;
+    });
+  }
+
+  private initMethodLabel(): Signal<string> {
+    return computed(() => {
+      const pollType = this.pollType();
+      return VOTE_METHOD_OPTIONS.find((option) => option.value === pollType)?.label ?? VOTE_METHOD_LABELS[pollType] ?? pollType;
+    });
+  }
+
+  /** Resolve saved rules consistently with requests, but distinguish invalid Custom input from None. */
+  private initMajorityRuleLabel(control: 'quorum_percentage' | 'winning_threshold_percentage', kind: 'quorum' | 'threshold'): Signal<string> {
+    return computed(() => {
+      this.formValue();
+      const choice = this.form().get(control)?.value;
+      const value = resolveMajorityRuleValue(choice, this.form().get(`${control}_custom`)?.value);
+      if (choice === 'custom' && value === null) return 'Invalid custom value';
+      return formatMajorityRule(value, kind);
+    });
+  }
+
   private initCloseInstant(): Signal<string> {
     return computed(() => {
       this.formValue();
@@ -135,6 +189,14 @@ export class VoteReviewComponent {
     return computed(() => {
       this.formValue();
       return !!this.form().get('allow_abstain')?.value;
+    });
+  }
+
+  private initAllowVoteChange(): Signal<boolean> {
+    return computed(() => {
+      this.formValue();
+      // Absent means allowed, matching the form default and legacy votes (#4723).
+      return this.form().get('allow_vote_change')?.value !== false;
     });
   }
 

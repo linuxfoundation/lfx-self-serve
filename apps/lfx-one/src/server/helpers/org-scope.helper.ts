@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { VALKEY_CACHE } from '@lfx-one/shared/constants';
-import type { OrgLensOrgScope, OrgLensOrgScopeRow, OrgScopeFilter } from '@lfx-one/shared/interfaces';
+import type { ContributionsScopeGroup, OrgLensOrgScope, OrgLensOrgScopeRow, OrgScopeFilter } from '@lfx-one/shared/interfaces';
 import { effectiveOrgScope } from '@lfx-one/shared/utils';
+import { createHash } from 'crypto';
 
 import type { SnowflakeService } from '../services/snowflake.service';
 import { withOrgCache } from '../services/valkey.service';
@@ -26,17 +27,58 @@ export async function readOrgLensOrgScope(snowflakeService: SnowflakeService, ac
         WHERE ACCOUNT_ID = ?
         LIMIT 1
       `;
-      const row = (await snowflakeService.execute<OrgLensOrgScopeRow>(query, [accountId])).rows[0];
-      return {
-        accountId,
-        hasInsightsOrg: row?.HAS_INSIGHTS_ORG === true && !!row.CDEV_ORG_ID,
-        insightsOrgId: row?.CDEV_ORG_ID ?? null,
-        insightsOrgName: row?.CDEV_ORG_NAME ?? null,
-        relatedOrgCount: Number(row?.RELATED_ORG_COUNT ?? 0),
-      };
+      return toOrgLensOrgScope(accountId, (await snowflakeService.execute<OrgLensOrgScopeRow>(query, [accountId])).rows[0]);
     },
     isOrgLensOrgScope
   );
+}
+
+/** Cached per roll-up key and exact account set, so callers who read different organizations of a family never share an entry. */
+export async function readOrgLensFamilyOrgScopes(
+  snowflakeService: SnowflakeService,
+  rollUpKey: string,
+  accounts: readonly string[]
+): Promise<OrgLensOrgScope[]> {
+  const rows = await withOrgCache<OrgLensOrgScope[]>(
+    rollUpKey,
+    `org-scope:v1:family:${orgLensAccountSetSignature(accounts)}`,
+    VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+    async () => {
+      const query = `
+        SELECT ACCOUNT_ID, CDEV_ORG_ID, CDEV_ORG_NAME, RELATED_ORG_COUNT, HAS_INSIGHTS_ORG
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_LENS_ACCOUNT_CONTEXT
+        WHERE ACCOUNT_ID IN (${accounts.map(() => '?').join(', ')})
+      `;
+      const result = await snowflakeService.execute<OrgLensOrgScopeRow & { ACCOUNT_ID: string }>(query, [...accounts]);
+      return accounts.map((accountId) =>
+        toOrgLensOrgScope(
+          accountId,
+          result.rows.find((row) => row.ACCOUNT_ID === accountId)
+        )
+      );
+    },
+    (value) => Array.isArray(value) && value.every(isOrgLensOrgScope)
+  );
+  return accounts.map((accountId) => rows.find((row) => row.accountId === accountId) ?? toOrgLensOrgScope(accountId, undefined));
+}
+
+/** Under `insights`, an account without an Insights organization reads `all`, as its single-organization page does. */
+export function groupAccountsByOrgScope(scope: OrgScopeFilter, accountScopes: readonly OrgLensOrgScope[]): ContributionsScopeGroup[] {
+  const groups: ContributionsScopeGroup[] = [
+    { scope: 'insights', accounts: [] },
+    { scope: 'all', accounts: [] },
+  ];
+  for (const accountScope of accountScopes) {
+    groups[effectiveOrgScope(scope, accountScope) === 'insights' ? 0 : 1].accounts.push(accountScope.accountId);
+  }
+  return groups.filter((group) => group.accounts.length > 0);
+}
+
+/** Order-independent, and a digest so a large family cannot grow the key. */
+export function orgLensAccountSetSignature(accounts: readonly string[]): string {
+  return createHash('sha256')
+    .update(JSON.stringify([...accounts].sort()), 'utf8')
+    .digest('hex');
 }
 
 /**
@@ -70,6 +112,16 @@ export function orgScopeRowPredicate(scope: OrgScopeFilter, column: string): str
 /** For row-grain models (one row per commit or activity): `is_insights_scope` keeps the Insights-scoped rows under `insights`. */
 export function orgScopeFlagPredicate(scope: OrgScopeFilter, column = 'is_insights_scope'): string {
   return scope === 'insights' ? `AND COALESCE(${column}, FALSE)` : '';
+}
+
+function toOrgLensOrgScope(accountId: string, row: OrgLensOrgScopeRow | undefined): OrgLensOrgScope {
+  return {
+    accountId,
+    hasInsightsOrg: row?.HAS_INSIGHTS_ORG === true && !!row.CDEV_ORG_ID,
+    insightsOrgId: row?.CDEV_ORG_ID ?? null,
+    insightsOrgName: row?.CDEV_ORG_NAME ?? null,
+    relatedOrgCount: Number(row?.RELATED_ORG_COUNT ?? 0),
+  };
 }
 
 function isOrgLensOrgScope(value: unknown): boolean {

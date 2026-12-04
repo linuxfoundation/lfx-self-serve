@@ -9,11 +9,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
 
-import { CF_ORG_DONATIONS_FLAG, ORG_LENS_CLA_M3_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import { CF_ORG_DONATIONS_FLAG } from '@lfx-one/shared/constants';
 
-import { cfOrgDonationsGuard, orgLensClaM3EnabledGuard } from './org-lens-flag.guard';
+import { cfOrgDonationsGuard, cfOrgDonationsTabGuard } from './org-lens-flag.guard';
 
-describe('orgLensClaM3EnabledGuard', () => {
+describe('cfOrgDonationsGuard', () => {
   let getFlagOverride: ReturnType<typeof vi.fn>;
   let providerReady: ReturnType<typeof signal<boolean>>;
   let getBooleanFlag: ReturnType<typeof vi.fn>;
@@ -23,13 +23,13 @@ describe('orgLensClaM3EnabledGuard', () => {
     parseUrl: ReturnType<typeof vi.fn>;
     getCurrentNavigation: ReturnType<typeof vi.fn>;
   };
-  /** The URL being recognized — the legacy EasyCLA address unless a case says otherwise. */
+  /** The URL being recognized — the legacy Donations address unless a case says otherwise. */
   let targetUrl: string;
 
-  const route: Route = { path: 'easycla', data: { lens: 'org' } };
+  const route: Route = { path: 'donations', data: { lens: 'org' } };
   const segments: UrlSegment[] = [];
 
-  const runGuard = (): ReturnType<typeof orgLensClaM3EnabledGuard> => TestBed.runInInjectionContext(() => orgLensClaM3EnabledGuard(route, segments));
+  const runGuard = (): ReturnType<typeof cfOrgDonationsGuard> => TestBed.runInInjectionContext(() => cfOrgDonationsGuard(route, segments));
 
   beforeEach(() => {
     getFlagOverride = vi.fn().mockReturnValue(undefined);
@@ -46,7 +46,7 @@ describe('orgLensClaM3EnabledGuard', () => {
         })
     );
 
-    targetUrl = '/org/easycla';
+    targetUrl = '/company/donations';
     router = {
       createUrlTree: vi.fn().mockImplementation((commands: string[]) => ({ redirected: commands.join('/') })),
       parseUrl: vi.fn().mockImplementation((url: string) => ({ redirected: url })),
@@ -73,9 +73,9 @@ describe('orgLensClaM3EnabledGuard', () => {
           useValue: { getFlagOverride, providerReady: providerReady.asReadonly(), getBooleanFlag, waitForReady },
         },
         { provide: Router, useValue: router },
-        // Spec 050: on the legacy address the fallback carries the *selected* organization; this suite
+        // Spec 050: on the legacy address the fallback carries the *selected* company; this suite
         // pins the redirect rules, so the address builder is stubbed to the org-aware form.
-        { provide: OrgLensNavigationService, useValue: { orgLensLink: (page: string) => ['/org', 'acme-inc', page] } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: (page: string) => ['/company', 'acme-inc', page] } },
         { provide: PLATFORM_ID, useValue: 'browser' },
       ],
     });
@@ -101,14 +101,14 @@ describe('orgLensClaM3EnabledGuard', () => {
     expect(getBooleanFlag).not.toHaveBeenCalled();
   });
 
-  it('redirects to the selected organization overview when the local override says the flag is off, without waiting for READY', async () => {
+  it('redirects to the selected company overview when the local override says the flag is off, without waiting for READY', async () => {
     getFlagOverride.mockReturnValue(false);
     providerReady.set(false);
 
     const result = await runGuard();
 
-    expect(router.createUrlTree).toHaveBeenCalledWith(['/org', 'acme-inc', 'overview']);
-    expect(result).toEqual({ redirected: '/org/acme-inc/overview' });
+    expect(router.createUrlTree).toHaveBeenCalledWith(['/company', 'acme-inc', 'overview']);
+    expect(result).toEqual({ redirected: '/company/acme-inc/overview' });
     expect(getBooleanFlag).not.toHaveBeenCalled();
   });
 
@@ -120,16 +120,16 @@ describe('orgLensClaM3EnabledGuard', () => {
     expect(result).toBe(true);
   });
 
-  it('redirects to the selected organization overview once the provider is ready and the flag is off', async () => {
+  it('redirects to the selected company overview once the provider is ready and the flag is off', async () => {
     getBooleanFlag.mockReturnValue(signal(false));
 
     const result = await runGuard();
 
-    expect(router.createUrlTree).toHaveBeenCalledWith(['/org', 'acme-inc', 'overview']);
-    expect(result).toEqual({ redirected: '/org/acme-inc/overview' });
+    expect(router.createUrlTree).toHaveBeenCalledWith(['/company', 'acme-inc', 'overview']);
+    expect(result).toEqual({ redirected: '/company/acme-inc/overview' });
   });
 
-  it('fails closed to the selected organization overview when the provider never becomes ready', async () => {
+  it('fails closed to the selected company overview when the provider never becomes ready', async () => {
     vi.useFakeTimers();
     providerReady.set(false);
 
@@ -139,34 +139,54 @@ describe('orgLensClaM3EnabledGuard', () => {
 
     vi.useRealTimers();
 
-    expect(router.createUrlTree).toHaveBeenCalledWith(['/org', 'acme-inc', 'overview']);
-    expect(result).toEqual({ redirected: '/org/acme-inc/overview' });
+    expect(router.createUrlTree).toHaveBeenCalledWith(['/company', 'acme-inc', 'overview']);
+    expect(result).toEqual({ redirected: '/company/acme-inc/overview' });
     expect(getBooleanFlag).not.toHaveBeenCalled();
   });
 
-  // Spec 050 phase 2 (lfx-self-serve#2743): under `/org/{segment}/easycla` the address names the
-  // organization, and this CanMatch runs before the path guard adopts it — the URL, not the
-  // selection, is what the fallback must keep, or a shared link would bounce to the cookie's org.
-  it('keeps the addressed organization when the flag is off on an org-addressed EasyCLA page', async () => {
-    targetUrl = '/org/other-org/easycla/cla-group-1';
+  it('keeps the addressed company when the flag is off on an org-addressed page', async () => {
+    targetUrl = '/company/other-org/donations';
     getFlagOverride.mockReturnValue(false);
 
     const result = await runGuard();
 
-    expect(router.parseUrl).toHaveBeenCalledWith('/org/other-org/overview');
+    expect(router.parseUrl).toHaveBeenCalledWith('/company/other-org/overview');
     expect(router.createUrlTree).not.toHaveBeenCalled();
-    expect(result).toEqual({ redirected: '/org/other-org/overview' });
+    expect(result).toEqual({ redirected: '/company/other-org/overview' });
   });
 
-  it.each([
-    [orgLensClaM3EnabledGuard, ORG_LENS_CLA_M3_ENABLED_FLAG],
-    [cfOrgDonationsGuard, CF_ORG_DONATIONS_FLAG],
-  ])('evaluates its own flag (%#)', async (guard, flag) => {
+  it('evaluates its own flag', async () => {
     getBooleanFlag.mockReturnValue(signal(true));
 
-    const result = await TestBed.runInInjectionContext(() => guard(route, segments));
+    const result = await runGuard();
 
     expect(result).toBe(true);
-    expect(getBooleanFlag).toHaveBeenCalledWith(flag, false);
+    expect(getBooleanFlag).toHaveBeenCalledWith(CF_ORG_DONATIONS_FLAG, false);
+  });
+
+  // The combined Crowdfunding page (#5838): a closed flag declines to match so a sibling redirect lands on Initiatives.
+  describe('cfOrgDonationsTabGuard', () => {
+    const runTab = (): ReturnType<typeof cfOrgDonationsTabGuard> => TestBed.runInInjectionContext(() => cfOrgDonationsTabGuard(route, segments));
+
+    it('declines to match, without redirecting out of Crowdfunding, when the flag is off', async () => {
+      getFlagOverride.mockReturnValue(false);
+
+      expect(await runTab()).toBe(false);
+      expect(router.parseUrl).not.toHaveBeenCalled();
+      expect(router.createUrlTree).not.toHaveBeenCalled();
+    });
+
+    it('declines to match when the provider never becomes ready', async () => {
+      providerReady.set(false);
+      waitForReady.mockResolvedValue(false);
+
+      expect(await runTab()).toBe(false);
+    });
+
+    it('matches when the flag is on', async () => {
+      getBooleanFlag.mockReturnValue(signal(true));
+
+      expect(await runTab()).toBe(true);
+    });
   });
 });

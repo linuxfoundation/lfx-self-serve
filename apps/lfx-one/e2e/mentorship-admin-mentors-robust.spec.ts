@@ -21,6 +21,7 @@ import {
   MENTOR_ACTIVE_ID,
   MENTOR_DECLINED_ID,
   MENTOR_INVITED_ID,
+  MENTOR_NO_LFID_ID,
   MENTOR_PENDING_ID,
   MENTOR_REQUESTED_ID,
   newMentorStubState,
@@ -54,7 +55,10 @@ test.describe('Admin Mentors tab actions — structure', () => {
     await expect(rowActions(page, MENTOR_PENDING_ID)).toHaveCount(2);
     await expect(rowActions(page, MENTOR_INVITED_ID)).toHaveCount(1);
     await expect(rowActions(page, MENTOR_ACTIVE_ID)).toHaveCount(1);
-    await expect(rowActions(page, MENTOR_DECLINED_ID)).toHaveCount(0);
+    await expect(rowActions(page, MENTOR_DECLINED_ID)).toHaveCount(1);
+    await expect(page.getByTestId(`mentorship-admin-mentors-reinvite-${MENTOR_DECLINED_ID}`)).toBeVisible();
+    // Invite again needs the LFID, so a declined row without one offers nothing.
+    await expect(rowActions(page, MENTOR_NO_LFID_ID)).toHaveCount(0);
   });
 
   test('names every action button for the mentor it acts on', async ({ page }) => {
@@ -69,12 +73,14 @@ test.describe('Admin Mentors tab actions — structure', () => {
       ['decline', MENTOR_REQUESTED_ID],
       ['revoke', MENTOR_INVITED_ID],
       ['remove', MENTOR_ACTIVE_ID],
+      ['reinvite', MENTOR_DECLINED_ID],
     ]) {
       await page.getByTestId(`mentorship-admin-mentors-${key}-${id}`).click();
 
       const confirmation = page.locator('.p-confirmdialog');
       await expect(confirmation).toBeVisible();
-      await expect(confirmation.getByRole('button')).toHaveCount(2);
+      // The dialog also renders its own close button, so count the footer's buttons only.
+      await expect(confirmation.locator('.p-dialog-footer').getByRole('button')).toHaveCount(2);
 
       await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(confirmation).toHaveCount(0);

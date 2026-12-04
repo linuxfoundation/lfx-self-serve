@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 
 import { OBJECT_STORE_LOCAL_DEFAULT_DIR, OBJECT_STORE_LOCAL_DIR_ENV, OBJECT_STORE_PURPOSE_BUCKET_ENV, OBJECT_STORE_PURPOSE_FILE_FALLBACK } from '../constants';
 import { MicroserviceError, PreconditionFailedError, ServiceValidationError } from '../errors';
-import { buildAvatarUrl, getAvatarCdnPrefix, toAvatarKeySegment } from '../utils/avatar-url.util';
+import { buildAvatarUrl, getAvatarCdnPrefix, toAvatarKeySegment, toAvatarObjectKey } from '../utils/avatar-url.util';
 import { logger } from './logger.service';
 import { FileObjectStoreBackend } from './object-store-file.backend';
 import { S3ObjectStoreBackend } from './object-store-s3.backend';
@@ -296,6 +296,22 @@ export class ObjectStoreService {
       logger.debug(req, 'object_store_delete', 'Deleted a current private object', { purpose });
     } catch (error) {
       throw this.privateStorageFailure(req, 'object_store_delete', 'OBJECT_STORE_DELETE_FAILED', error);
+    }
+  }
+
+  /**
+   * Delete a user's uploaded profile picture (`avatars/<username>`), so the public profile's guessed avatar URL stops resolving
+   * once the CDN's cached copy expires (the upload's `max-age`, a day at most). Idempotent: a user with no upload has nothing to
+   * delete. The key holds the username, so it is not logged.
+   */
+  public async deleteProfilePicture(req: Request, username: string): Promise<void> {
+    const startTime = logger.startOperation(req, 'object_store_delete_profile_picture', { purpose: 'avatars' });
+    try {
+      await this.getBackend('avatars').deleteObject(toAvatarObjectKey(username));
+      logger.success(req, 'object_store_delete_profile_picture', startTime, { purpose: 'avatars' });
+    } catch (error) {
+      logger.error(req, 'object_store_delete_profile_picture', startTime, error, { purpose: 'avatars' });
+      throw error;
     }
   }
 

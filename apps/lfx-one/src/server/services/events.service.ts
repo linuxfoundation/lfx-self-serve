@@ -10,14 +10,13 @@ import {
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
   MY_EVENT_STATUS,
-  TRAVEL_FUND_LATEST_DEADLINE_AGG,
-  TRAVEL_FUND_OFFERED_AGG,
-  TRAVEL_FUND_OPEN_ENDED_AGG,
+  TRAVEL_FUND_EVENTS_TABLE,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
   WHOLE_NUMBER_PATTERN,
 } from '@lfx-one/shared/constants';
 import {
+  EventRegistrantIdentity,
   EventRequestSourceTable,
   EventRow,
   EventSortOrder,
@@ -34,6 +33,7 @@ import {
   MyEventRow,
   MyEventsResponse,
   MyEventStatus,
+  OpenTravelFundEvent,
   TravelFundApplication,
   TravelFundApplicationResponse,
   TravelFundRequestsResponse,
@@ -45,11 +45,22 @@ import {
   VisaRequestRow,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { formatDateToUTC, isBackfillEventSource, normalizeToUrl } from '@lfx-one/shared/utils';
+import {
+  canonicalEventPageIdentity,
+  dateOnlyToUtcMidnightIso,
+  extractEventSlugFromUrl,
+  formatDateToUTC,
+  isBackfillEventSource,
+  isLocalDateOnlyString,
+  normalizeToUrl,
+  toSafeHttpsUrl,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { logger } from './logger.service';
+import { getRegistrationModeResolver } from './registration-mode-resolver.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
@@ -62,7 +73,7 @@ export class EventsService {
     this.userService = new UserService();
   }
 
-  public async getMyEvents(req: Request, userEmail: string, options: GetMyEventsOptions): Promise<MyEventsResponse> {
+  public async getMyEvents(req: Request, registrant: EventRegistrantIdentity, options: GetMyEventsOptions): Promise<MyEventsResponse> {
     const {
       isPast,
       eventId,
@@ -85,9 +96,11 @@ export class EventsService {
     const normalizedSortOrder: EventSortOrder = sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const normalizedPageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10;
     const normalizedOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+    const registrantFilter = registrantFilterSql(registrant);
 
     logger.debug(req, 'get_my_events', 'Building events query', {
       is_past: isPast,
+      has_user_id: !!registrant.userId,
       has_event_id: !!eventId,
       has_project_name: !!projectName,
       has_search_query: !!searchQuery,
@@ -105,7 +118,20 @@ export class EventsService {
       // Upcoming tab: show events from affiliated projects UNION user's registered events.
       // When affiliatedProjectSlugs is empty, use AND 1=0 so only registered events appear
       // (persona detection returned no affiliations or encountered an error).
-      const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
+      // The visa picker keys events on their Salesforce ID (falling back to EVENT_ID), so a deep link may carry either ID.
+      const visaMode = isVisaRequestAccepted === true;
+      const eventIdFilter = this.buildUpcomingEventIdFilter(eventId, visaMode);
+      // Read only in visa mode, so the other upcoming reads never depend on the new column. Both CTEs add them, keeping the
+      // UNION aligned. IS_VISA_REQUEST_ACCEPTED is event-level, so affiliated rows carry it too; the dedupe below ranks on it.
+      const visaOnlyColumns = visaMode ? ',\n            SALESFORCE_EVENT_ID,\n            IS_VISA_REQUEST_ACCEPTED' : '';
+      // Two platform events can match one Salesforce event, so the visa picker dedupes on its own key. It runs before the
+      // eligibility filter, so it prefers the user's registered row, then a visa-eligible row, then a row with a Salesforce
+      // ID, keeping the eligible row whenever one shares the key; EVENT_ID breaks ties so the surviving row is stable.
+      const combinedDedupe = visaMode
+        ? `PARTITION BY ${this.visaEventIdSql()} ORDER BY SOURCE_PRIORITY, IFF(COALESCE(IS_VISA_REQUEST_ACCEPTED, FALSE), 0, 1), IFF(SALESFORCE_EVENT_ID IS NULL, 1, 0), EVENT_ID`
+        : 'PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY';
+      // The user_reg join keeps the platform EVENT_ID (e.EVENT_ID); only the projected ID changes.
+      const eventIdSelect = visaMode ? `${this.visaEventIdSql('e')} AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,` : 'e.EVENT_ID,';
       const projectNameFilter = projectName ? 'AND e.PROJECT_NAME = ?' : '';
       const searchQueryFilter = searchQuery ? 'AND e.EVENT_NAME ILIKE ?' : '';
       const roleFilterResult = role ? this.buildUpcomingRoleFilter(role) : { filter: '', binds: [] as string[] };
@@ -137,10 +163,10 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL
+            EVENT_REGISTRATION_URL${visaOnlyColumns}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE NOT (${this.isPastEventSql()})
-            ${eventIdFilter}
+            ${eventIdFilter.filter}
             ${affiliatedFilter}
             -- Hide co-located events from discovery rows only; registered_events keeps them.
             AND COALESCE(IS_COLOCATED_EVENT, FALSE) = FALSE
@@ -162,12 +188,12 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL
+            EVENT_REGISTRATION_URL${visaOnlyColumns}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-          WHERE LOWER(USER_EMAIL) = ?
+          WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
             AND REGISTRATION_STATUS = 'Accepted'
-            ${eventIdFilter}
+            ${eventIdFilter.filter}
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
         user_reg AS (
@@ -184,11 +210,11 @@ export class EventsService {
             IS_VISA_REQUEST_ACCEPTED,
             TRAVEL_FUND_END_TS
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-          WHERE LOWER(USER_EMAIL) = ?
+          WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
             AND REGISTRATION_STATUS = 'Accepted'
-          -- Registrations are keyed by case-sensitive email upstream, so LOWER() can match several per event; keep one, preferring Accepted.
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1)) = 1
+          -- Matching on ID or case-folded email can return several rows per event; keep one, preferring Accepted then attended.
+          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1
         ),
         combined AS (
           -- The subquery is load-bearing: QUALIFY written directly after UNION ALL binds to
@@ -198,10 +224,10 @@ export class EventsService {
             UNION ALL
             SELECT *, 2 AS SOURCE_PRIORITY FROM affiliated_upcoming
           )
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1
+          QUALIFY ROW_NUMBER() OVER (${combinedDedupe}) = 1
         )
         SELECT
-          e.EVENT_ID,
+          ${eventIdSelect}
           e.EVENT_NAME,
           e.EVENT_START_DATE,
           e.EVENT_END_DATE,
@@ -247,9 +273,9 @@ export class EventsService {
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
 
-      const affiliatedUpcomingBinds: string[] = [...(eventId ? [eventId] : []), ...slugs];
-      const registeredEventsBinds: string[] = [userEmail, ...(eventId ? [eventId] : [])];
-      const userRegBinds: string[] = [userEmail];
+      const affiliatedUpcomingBinds: string[] = [...eventIdFilter.binds, ...slugs];
+      const registeredEventsBinds: string[] = [...registrantFilter.binds, ...eventIdFilter.binds];
+      const userRegBinds: string[] = [...registrantFilter.binds];
       const whereBinds: string[] = [
         ...(projectName ? [projectName] : []),
         ...(searchQuery ? [`%${searchQuery}%`] : []),
@@ -264,7 +290,7 @@ export class EventsService {
       logger.debug(req, 'get_my_events', 'Upcoming events query binds', {
         affiliated_project_slugs: slugs,
         affiliated_filter_active: hasAffiliatedSlugs,
-        user_email: '***',
+        has_user_id: !!registrant.userId,
         bind_count: binds.length,
       });
     } else {
@@ -306,11 +332,11 @@ export class EventsService {
           TRAVEL_FUND_END_TS,
           COUNT(*) OVER() AS TOTAL_RECORDS
         FROM (
-          -- Registrations are keyed by case-sensitive email upstream, so LOWER() can match several per event; keep one, preferring Accepted.
+          -- Matching on ID or case-folded email can return several rows per event; keep one, preferring Accepted then attended.
           SELECT *
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-          WHERE LOWER(USER_EMAIL) = ?
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1)) = 1
+          WHERE ${registrantFilter.sql}
+          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1
         )
         WHERE TRUE
           ${isPastFilter}
@@ -323,7 +349,7 @@ export class EventsService {
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
 
-      binds = [userEmail];
+      binds = [...registrantFilter.binds];
       if (eventId) binds.push(eventId);
       if (projectName) binds.push(projectName);
       if (searchQuery) binds.push(`%${searchQuery}%`);
@@ -350,7 +376,9 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = result.rows.map((row) => this.mapRowToEvent(row));
+    const mapped = result.rows.map((row) => this.mapRowToEvent(row));
+    // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
+    const data = isPast === true ? mapped : await this.withRegistration(req, mapped);
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -358,8 +386,8 @@ export class EventsService {
   }
 
   /**
-   * Upcoming events that currently accept travel fund applications. Event-level and user-independent:
-   * any registration row flagged IS_TRAVEL_FUND_ACCEPTED qualifies the event, and the deadline must still be open.
+   * Events that currently accept travel fund applications. Event-level and user-independent: read from the
+   * Salesforce-anchored travel fund table, so an event qualifies before it has a registration or a platform event.
    */
   public async getTravelFundEvents(req: Request, options: GetTravelFundEventsOptions): Promise<MyEventsResponse> {
     const { eventId, searchQuery, startDateFrom, startDateTo, country, pageSize, offset } = options;
@@ -373,44 +401,19 @@ export class EventsService {
       offset: normalizedOffset,
     });
 
-    const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
+    const eventIdFilter = eventId ? `AND ${this.travelFundEventIdMatchSql()}` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
-    const startDateFromFilter = startDateFrom ? 'AND EVENT_START_DATE >= ?' : '';
-    const startDateToFilter = startDateTo ? 'AND EVENT_START_DATE <= ?' : '';
+    // The undated community event stays under every time filter.
+    const startDateFromFilter = startDateFrom ? 'AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE >= ?)' : '';
+    const startDateToFilter = startDateTo ? 'AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE <= ?)' : '';
     const countryFilter = country ? 'AND EVENT_COUNTRY = ?' : '';
 
-    // Window aggregates see every registrant's row for the event; QUALIFY then keeps one row per event.
+    // One row per event already; columns the table lacks are NULL to keep the MyEventRow shape.
     const sql = `
-      WITH tf_events AS (
-        SELECT
-          EVENT_ID,
-          EVENT_NAME,
-          EVENT_START_DATE,
-          EVENT_END_DATE,
-          EVENT_LOCATION,
-          EVENT_CITY,
-          EVENT_COUNTRY,
-          PROJECT_ID,
-          PROJECT_NAME,
-          PROJECT_SLUG,
-          ACCOUNT_NAME,
-          ACCOUNT_LOGO_URL,
-          EVENT_SOURCE,
-          EVENT_URL,
-          EVENT_REGISTRATION_URL,
-          ${TRAVEL_FUND_OFFERED_AGG} OVER (PARTITION BY EVENT_ID) AS EVENT_OFFERS_TRAVEL_FUND,
-          ${this.travelFundDeadlineSql(' OVER (PARTITION BY EVENT_ID)')} AS EVENT_TRAVEL_FUND_END_TS
-        FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-        WHERE NOT (${this.isPastEventSql()})
-          ${eventIdFilter}
-          ${searchQueryFilter}
-          ${startDateFromFilter}
-          ${startDateToFilter}
-          ${countryFilter}
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
-      )
       SELECT
-        EVENT_ID,
+        SALESFORCE_EVENT_ID AS EVENT_ID,
+        PLATFORM_EVENT_ID,
+        IS_COMMUNITY_EVENT,
         EVENT_NAME,
         EVENT_START_DATE,
         EVENT_END_DATE,
@@ -419,10 +422,10 @@ export class EventsService {
         EVENT_COUNTRY,
         PROJECT_ID,
         PROJECT_NAME,
-        PROJECT_SLUG,
-        ACCOUNT_NAME,
-        ACCOUNT_LOGO_URL,
-        EVENT_SOURCE,
+        NULL AS PROJECT_SLUG,
+        NULL AS ACCOUNT_NAME,
+        NULL AS ACCOUNT_LOGO_URL,
+        NULL AS EVENT_SOURCE,
         EVENT_URL,
         EVENT_REGISTRATION_URL,
         NULL AS USER_ROLE,
@@ -435,16 +438,21 @@ export class EventsService {
         NULL AS USER_ATTENDED,
         FALSE AS IS_REGISTERED,
         FALSE AS IS_PAST_EVENT,
-        EVENT_TRAVEL_FUND_END_TS AS TRAVEL_FUND_END_TS,
+        TRAVEL_FUND_END_TS,
         COUNT(*) OVER() AS TOTAL_RECORDS
-      FROM tf_events
-      WHERE ${this.travelFundOpenSql('EVENT_OFFERS_TRAVEL_FUND', 'EVENT_TRAVEL_FUND_END_TS')}
-      ORDER BY EVENT_START_DATE ASC, EVENT_ID ASC
+      FROM ${TRAVEL_FUND_EVENTS_TABLE}
+      WHERE ${this.travelFundOpenEventSql()}
+        ${eventIdFilter}
+        ${searchQueryFilter}
+        ${startDateFromFilter}
+        ${startDateToFilter}
+        ${countryFilter}
+      ORDER BY IS_COMMUNITY_EVENT ASC, EVENT_START_DATE ASC, EVENT_ID ASC
       LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
     `;
 
     const binds: string[] = [
-      ...(eventId ? [eventId] : []),
+      ...(eventId ? [eventId, eventId] : []),
       ...(searchQuery ? [`%${searchQuery}%`] : []),
       ...(startDateFrom ? [startDateFrom] : []),
       ...(startDateTo ? [startDateTo] : []),
@@ -570,7 +578,11 @@ export class EventsService {
     return { data, total, pageSize: normalizedPageSize, offset: normalizedOffset };
   }
 
-  public async getEventOrganizations(req: Request, userEmail: string, options: GetEventOrganizationsOptions): Promise<MyEventOrganizationsResponse> {
+  public async getEventOrganizations(
+    req: Request,
+    registrant: EventRegistrantIdentity,
+    options: GetEventOrganizationsOptions
+  ): Promise<MyEventOrganizationsResponse> {
     const { projectName, isPast, affiliatedProjectSlugs, registeredOnly } = options;
 
     logger.debug(req, 'get_event_organizations', 'Building organizations query', {
@@ -581,6 +593,7 @@ export class EventsService {
 
     let sql: string;
     const binds: string[] = [];
+    const registrantFilter = registrantFilterSql(registrant);
 
     if (isPast === true) {
       // Past tab: return only foundations from the authenticated user's registered past events.
@@ -588,12 +601,12 @@ export class EventsService {
       sql = `
         SELECT DISTINCT PROJECT_NAME
         FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-        WHERE LOWER(USER_EMAIL) = ?
+        WHERE ${registrantFilter.sql}
           AND (${this.isPastEventSql()})
           ${projectNameFilter}
         ORDER BY PROJECT_NAME
       `;
-      binds.push(userEmail);
+      binds.push(...registrantFilter.binds);
       if (projectName) binds.push(projectName);
     } else {
       // Registered co-located events remain eligible; only affiliated discovery excludes them.
@@ -608,11 +621,11 @@ export class EventsService {
         SELECT DISTINCT PROJECT_NAME
         FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
         WHERE NOT (${this.isPastEventSql()})
-          AND ((LOWER(USER_EMAIL) = ? AND REGISTRATION_STATUS = 'Accepted') ${affiliatedFilter})
+          AND ((${registrantFilter.sql} AND REGISTRATION_STATUS = 'Accepted') ${affiliatedFilter})
           ${projectNameFilter}
         ORDER BY PROJECT_NAME
       `;
-      binds.push(userEmail);
+      binds.push(...registrantFilter.binds);
       if (hasAffiliatedSlugs) binds.push(...slugs);
       if (projectName) binds.push(projectName);
     }
@@ -636,14 +649,21 @@ export class EventsService {
     return { data };
   }
 
-  public async getUpcomingCountries(req: Request): Promise<GetUpcomingCountriesResponse> {
-    logger.debug(req, 'get_upcoming_countries', 'Fetching distinct countries for upcoming events');
+  /** Countries for the location filter. For travel funding they come from the same events and rule as the picker list. */
+  public async getUpcomingCountries(req: Request, requestType?: RequestType): Promise<GetUpcomingCountriesResponse> {
+    logger.debug(req, 'get_upcoming_countries', 'Fetching distinct countries for upcoming events', { request_type: requestType });
+
+    const source =
+      requestType === 'travel-fund'
+        ? `${TRAVEL_FUND_EVENTS_TABLE}
+      WHERE ${this.travelFundOpenEventSql()}`
+        : `ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
+      WHERE NOT (${this.isPastEventSql()})`;
 
     const sql = `
       SELECT DISTINCT EVENT_COUNTRY
-      FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-      WHERE NOT (${this.isPastEventSql()})
-        AND EVENT_COUNTRY IS NOT NULL
+      FROM ${source}
+        AND NULLIF(TRIM(EVENT_COUNTRY), '') IS NOT NULL
       ORDER BY EVENT_COUNTRY
     `;
 
@@ -664,10 +684,10 @@ export class EventsService {
     return { data };
   }
 
-  public async getVisaRequests(req: Request, userEmail: string, options: GetEventRequestsOptions): Promise<VisaRequestsResponse> {
+  public async getVisaRequests(req: Request, registrant: EventRegistrantIdentity, options: GetEventRequestsOptions): Promise<VisaRequestsResponse> {
     return this.executeEventRequestsQuery(
       req,
-      userEmail,
+      registrant,
       options,
       EVENT_REQUEST_SOURCE_TABLES.VISA_LETTERS,
       'VL_REQUEST_STATUS',
@@ -676,11 +696,11 @@ export class EventsService {
     );
   }
 
-  public async getTravelFundRequests(req: Request, userEmail: string, options: GetEventRequestsOptions): Promise<TravelFundRequestsResponse> {
+  public async getTravelFundRequests(req: Request, registrant: EventRegistrantIdentity, options: GetEventRequestsOptions): Promise<TravelFundRequestsResponse> {
     // Travel funding does not require a registration, so requests are read from their own table rather than EVENT_REGISTRATIONS.
     return this.executeEventRequestsQuery(
       req,
-      userEmail,
+      registrant,
       options,
       EVENT_REQUEST_SOURCE_TABLES.TRAVEL_FUNDING,
       'TF_REQUEST_STATUS',
@@ -694,35 +714,50 @@ export class EventsService {
    * Travel funding is event-level (no registration needed); visa letters need the user's accepted registration.
    * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data.
    */
-  public async isEligibleForEventRequest(req: Request, userEmail: string, eventId: string, requestType: RequestType): Promise<boolean> {
-    const isTravelFund = requestType === 'travel-fund';
+  public async isEligibleForEventRequest(req: Request, registrant: EventRegistrantIdentity, eventId: string, requestType: RequestType): Promise<boolean> {
+    if (requestType === 'travel-fund') {
+      return (await this.getOpenTravelFundEvent(req, eventId)) !== null;
+    }
 
-    const sql = isTravelFund
-      ? `
+    const registrantFilter = registrantFilterSql(registrant);
+
+    const sql = `
       SELECT 1 AS ELIGIBLE
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-      WHERE EVENT_ID = ?
-        AND NOT (${this.isPastEventSql()})
-      GROUP BY EVENT_ID
-      HAVING ${this.travelFundOpenSql(TRAVEL_FUND_OFFERED_AGG, this.travelFundDeadlineSql())}
-      LIMIT 1
-    `
-      : `
-      SELECT 1 AS ELIGIBLE
-      FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-      WHERE LOWER(USER_EMAIL) = ?
-        AND EVENT_ID = ?
+      WHERE ${registrantFilter.sql}
+        AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
         AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, isTravelFund ? [eventId] : [userEmail, eventId]);
+    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, [...registrantFilter.binds, eventId]);
     const eligible = result.rows.length > 0;
 
     logger.debug(req, 'check_event_request_eligibility', 'Checked event request eligibility', { event_id: eventId, request_type: requestType, eligible });
 
     return eligible;
+  }
+
+  /**
+   * The open travel fund event a platform or Salesforce event ID points to, or null. The user-service validates
+   * against Salesforce event IDs, so submits use the returned ID. Throws on a Snowflake failure, like the eligibility check.
+   */
+  public async getOpenTravelFundEvent(req: Request, eventId: string): Promise<OpenTravelFundEvent | null> {
+    const sql = `
+      SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT
+      FROM ${TRAVEL_FUND_EVENTS_TABLE}
+      WHERE ${this.travelFundEventIdMatchSql()}
+        AND ${this.travelFundOpenEventSql()}
+      LIMIT 1
+    `;
+
+    const result = await this.snowflakeService.execute<{ SALESFORCE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean }>(sql, [eventId, eventId]);
+    const row = result.rows[0];
+
+    logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', { event_id: eventId, found: !!row });
+
+    return row ? { salesforceEventId: row.SALESFORCE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT } : null;
   }
 
   /**
@@ -761,21 +796,28 @@ export class EventsService {
 
     const targetUrl = `${apiGwAudience.replace(/\/+$/, '')}/user-service/v1/users/${serverUserId}/visaletterrequests`;
 
+    // Converted up front so an impossible date (e.g. 1990-02-31) fails here instead of reaching user-service as null.
+    const birthDate = this.toUpstreamCalendarDate(req, 'birthDate', applicantInfo.birthDate);
+    const passportExpiryDate = this.toUpstreamCalendarDate(req, 'passportExpiryDate', applicantInfo.passportExpiryDate);
+
     const missingFields: string[] = [];
     if (!applicantInfo.attendeeType) missingFields.push('attendeeType');
     if (!applicantInfo.attendeeAccommodationPaidBy) missingFields.push('attendeeAccommodationPaidBy');
-    if (!applicantInfo.birthDate) missingFields.push('birthDate');
+    if (!birthDate) missingFields.push('birthDate');
     if (!applicantInfo.citizenshipCountry) missingFields.push('citizenshipCountry');
     if (!applicantInfo.passportNumber) missingFields.push('passportNumber');
     if (!applicantInfo.organizationID) missingFields.push('organizationID');
     if (!applicantInfo.embassyCity) missingFields.push('embassyCity');
+    // Optional, but a supplied value that doesn't convert is rejected rather than sent as null.
+    if (applicantInfo.passportExpiryDate && !passportExpiryDate) missingFields.push('passportExpiryDate');
     if (missingFields.length > 0) {
-      throw new MicroserviceError(`Missing required visa request fields: ${missingFields.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
+      throw new MicroserviceError(`Missing or invalid visa request fields: ${missingFields.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_visa_request_application',
         errorBody: { missingFields },
       });
     }
 
+    // The visa picker's event ID: the Salesforce event ID user-service validates, or EVENT_ID when the event has none.
     let eventID = payload.eventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_visa_request_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
@@ -790,7 +832,7 @@ export class EventsService {
       attendeeAccommodationPaidBy: applicantInfo.attendeeAccommodationPaidBy,
       attendeeType: applicantInfo.attendeeType,
       birthCountry: applicantInfo.citizenshipCountry,
-      birthDate: formatDateToUTC(applicantInfo.birthDate),
+      birthDate,
       email: applicantInfo.email,
       eventID: eventID,
       firstName: applicantInfo.firstName,
@@ -804,9 +846,7 @@ export class EventsService {
       City: applicantInfo.embassyCity,
       ...(applicantInfo.company && { jobTitle: applicantInfo.company }),
       ...(applicantInfo.mailingAddress && { addressLine01: applicantInfo.mailingAddress }),
-      ...(applicantInfo.passportExpiryDate && {
-        passportExpiryDate: formatDateToUTC(applicantInfo.passportExpiryDate),
-      }),
+      ...(passportExpiryDate && { passportExpiryDate }),
     };
 
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {
@@ -842,8 +882,13 @@ export class EventsService {
 
   /**
    * Submit a travel fund application.
+   * `travelFundEvent` is the server-resolved event; its Salesforce ID is what the user-service validates.
    */
-  public async submitTravelFundApplication(req: Request, payload: TravelFundApplication): Promise<TravelFundApplicationResponse> {
+  public async submitTravelFundApplication(
+    req: Request,
+    payload: TravelFundApplication,
+    travelFundEvent: OpenTravelFundEvent
+  ): Promise<TravelFundApplicationResponse> {
     logger.debug(req, 'submit_travel_fund_application', 'Submitting travel fund application', {
       event_id: payload.eventId,
       event_name: payload.eventName,
@@ -898,16 +943,17 @@ export class EventsService {
       });
     }
 
-    let eventID = payload.eventId;
+    let eventID = travelFundEvent.salesforceEventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_travel_fund_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: payload.eventId,
+        original_event_id: travelFundEvent.salesforceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
 
     const body = {
+      ...this.buildCommunityEventFields(travelFundEvent, payload),
       accommodationNumberOfNights,
       citizenshipCountry: aboutMe.citizenshipCountry,
       email: aboutMe.email,
@@ -936,7 +982,8 @@ export class EventsService {
     logger.info(req, 'submit_travel_fund_application', 'Calling API Gateway travel fund endpoint', {
       target_url: targetUrl,
       server_user_id: serverUserId,
-      event_id: payload.eventId,
+      event_id: eventID,
+      is_community_event: travelFundEvent.isCommunityEvent,
     });
 
     let upstream: Response;
@@ -1046,9 +1093,41 @@ export class EventsService {
     return { data };
   }
 
+  /**
+   * Looks up an event's page and registration URLs by slug (the last segment of EVENT_URL) for the Register deep link.
+   * Returns null when nothing matches or the query fails; the caller then treats the event as unknown.
+   */
+  public async getEventLinksBySlug(req: Request, slug: string): Promise<{ eventUrl: string | null; registrationUrl: string | null } | null> {
+    // The slug is validated against SHARE_KIT_SLUG_PATTERN by the caller, so it holds only [a-z0-9-]; LIKE wildcards cannot occur in it.
+    // The URL is cut at the first `?` or `#` and its trailing slash dropped before the suffix match, so the lookup sees the same path
+    // `extractEventSlugFromUrl` reads from `URL.pathname` (a stored `.../my-event/?utm_source=email` still finds `my-event`).
+    const sql = `
+      SELECT EVENT_URL, EVENT_REGISTRATION_URL
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+        AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
+      ORDER BY EVENT_START_DATE DESC
+    `;
+    // No LIMIT: uniqueness is judged across every row sharing the slug, so repeated rows for one page cannot hide another page.
+    try {
+      const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`]);
+      const matches = result.rows.filter((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
+      // Two different event pages sharing a slug is ambiguous; send nobody to a guessed link. "Different" means a different host or path:
+      // the same page with another scheme, case, query, fragment or trailing slash is one page.
+      const distinctPages = new Set(matches.map((candidate) => canonicalEventPageIdentity(candidate.EVENT_URL)));
+      if (distinctPages.size !== 1) return null;
+      // Rows are newest first; among rows for the one page, prefer the first whose registration URL the resolver can use (https, D6).
+      const row = matches.find((candidate) => toSafeHttpsUrl(candidate.EVENT_REGISTRATION_URL)) ?? matches[0];
+      return { eventUrl: normalizeToUrl(row.EVENT_URL ?? ''), registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? '') };
+    } catch (error) {
+      logger.warning(req, 'get_event_links_by_slug', 'Snowflake query failed', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
+  }
+
   private async executeEventRequestsQuery(
     req: Request,
-    userEmail: string,
+    registrant: EventRegistrantIdentity,
     options: GetEventRequestsOptions,
     sourceTable: EventRequestSourceTable,
     statusColumn: string,
@@ -1075,6 +1154,7 @@ export class EventsService {
     const projectNameFilter = projectName ? 'AND PROJECT_NAME = ?' : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
     const statusFilter = status ? `AND ${statusColumn} = ?` : '';
+    const registrantFilter = registrantFilterSql(registrant);
 
     const sql = `
       SELECT
@@ -1090,11 +1170,11 @@ export class EventsService {
         COALESCE(EVENT_END_DATE, EVENT_START_DATE) < CURRENT_DATE() AS EVENT_ENDED,
         COUNT(*) OVER() AS TOTAL_RECORDS
       FROM (
-        -- Both source tables are keyed by case-sensitive email upstream, so LOWER() can match several rows per event; keep the latest request.
+        -- Matching on ID or case-folded email can return several rows per event; keep the latest request.
         SELECT *
         FROM ${sourceTable}
         WHERE ${statusColumn} IS NOT NULL
-          AND LOWER(USER_EMAIL) = ?
+          AND ${registrantFilter.sql}
         QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY ${applicationDateColumn} DESC NULLS LAST) = 1
       )
       WHERE TRUE
@@ -1107,7 +1187,7 @@ export class EventsService {
       LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
     `;
 
-    const binds: string[] = [userEmail];
+    const binds: string[] = [...registrantFilter.binds];
     if (eventId) binds.push(eventId);
     if (projectName) binds.push(projectName);
     if (searchQuery) binds.push(`%${searchQuery}%`);
@@ -1163,14 +1243,36 @@ export class EventsService {
                  ELSE IS_PAST_EVENT END`;
   }
 
-  /** Latest deadline across flagged rows; NULL (open-ended) when any flagged row has no deadline. `over` makes it a window aggregate. */
-  private travelFundDeadlineSql(over = ''): string {
-    return `IFF(${TRAVEL_FUND_OPEN_ENDED_AGG}${over}, NULL, ${TRAVEL_FUND_LATEST_DEADLINE_AGG}${over})`;
+  /**
+   * Open-event guard shared by the picker, its country filter and the submit check; valid only against TRAVEL_FUND_EVENTS_TABLE.
+   * The table refreshes hourly, so a deadline passed since then is rechecked here. TRAVEL_FUND_END_TS is NTZ in UTC, as in the dbt rule.
+   */
+  private travelFundOpenEventSql(): string {
+    return "(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)";
   }
 
-  /** Event offers travel funding and its deadline (among the flagged rows) is unset or still ahead. */
-  private travelFundOpenSql(offered: string, deadline: string): string {
-    return `${offered} AND (${deadline} IS NULL OR ${deadline} >= CURRENT_TIMESTAMP())`;
+  /** Matches a travel fund event by platform or Salesforce event ID, so deep links work with either. Bind the ID twice. */
+  private travelFundEventIdMatchSql(): string {
+    return '(PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)';
+  }
+
+  /**
+   * The ID the visa letter flow keys an event on: its Salesforce event ID, or EVENT_ID when the event has none
+   * (Bevy, Gatewaze and unmatched events). The picker returns it, eligibility checks it and user-service receives it.
+   */
+  private visaEventIdSql(alias?: string): string {
+    const prefix = alias ? `${alias}.` : '';
+    return `COALESCE(${prefix}SALESFORCE_EVENT_ID, ${prefix}EVENT_ID)`;
+  }
+
+  /**
+   * The upcoming-events `eventId` filter for the EVENT_REGISTRATIONS CTEs. In visa mode a deep link may carry the
+   * Salesforce event ID or the platform EVENT_ID, so either matches; the client prefers a Salesforce ID match.
+   */
+  private buildUpcomingEventIdFilter(eventId: string | undefined, visaMode: boolean): { filter: string; binds: string[] } {
+    if (!eventId) return { filter: '', binds: [] };
+    if (visaMode) return { filter: 'AND (SALESFORCE_EVENT_ID = ? OR EVENT_ID = ?)', binds: [eventId, eventId] };
+    return { filter: 'AND EVENT_ID = ?', binds: [eventId] };
   }
 
   /** Status filter for the past events query (unqualified column names, no IS NULL support). */
@@ -1237,6 +1339,16 @@ export class EventsService {
     }
   }
 
+  // User-service keeps only the UTC day, so send the calendar day as UTC midnight. Tabs still running
+  // the old client send a local-midnight instant; keep accepting it so the submission isn't blocked.
+  private toUpstreamCalendarDate(req: Request, field: string, value: string | null): string | null {
+    // A date-only value is never sent through `new Date`, which rolls Feb 31 over to March 3.
+    if (!value || isLocalDateOnlyString(value)) return dateOnlyToUtcMidnightIso(value);
+
+    logger.warning(req, 'submit_visa_request_application', 'Visa date is not a YYYY-MM-DD calendar date; falling back to instant conversion', { field });
+    return formatDateToUTC(value);
+  }
+
   private mapRowToVisaRequest(row: VisaRequestRow): VisaRequest {
     return {
       id: row.EVENT_ID,
@@ -1268,6 +1380,22 @@ export class EventsService {
     };
   }
 
+  /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
+  private async withRegistration(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
+    try {
+      const resolved = await getRegistrationModeResolver().resolveMany(
+        req,
+        events.map((event) => ({ slug: extractEventSlugFromUrl(event.url), eventUrl: event.url || null, registrationUrl: event.registrationUrl }))
+      );
+      return events.map((event, index) => ({ ...event, registration: resolved[index] }));
+    } catch (error) {
+      logger.warning(req, 'get_my_events', 'Registration mode resolution failed, returning events without it', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return events;
+    }
+  }
+
   private mapRowToEvent(row: MyEventRow): MyEvent {
     // Status simplification: The query filters (buildStatusFilter / buildUpcomingStatusFilter) ensure
     // only rows with REGISTRATION_STATUS = 'Accepted' (or LEFT JOINed nulls for upcoming discovery)
@@ -1290,13 +1418,15 @@ export class EventsService {
       url: normalizeToUrl(row.EVENT_URL ?? '') ?? '',
       registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? ''),
       foundation: row.PROJECT_NAME,
-      startDate: new Date(row.EVENT_START_DATE).toISOString(),
-      date: this.formatDateRange(row.EVENT_START_DATE, row.EVENT_END_DATE),
+      startDate: row.EVENT_START_DATE ? new Date(row.EVENT_START_DATE).toISOString() : null,
+      date: row.EVENT_START_DATE ? this.formatDateRange(row.EVENT_START_DATE, row.EVENT_END_DATE) : '',
       location: this.formatLocation(row.EVENT_LOCATION, row.EVENT_CITY, row.EVENT_COUNTRY),
       role: row.USER_ROLE ?? '',
       status,
       isRegistered: row.IS_REGISTERED,
       travelFundEnd: row.TRAVEL_FUND_END_TS ? new Date(row.TRAVEL_FUND_END_TS).toISOString() : null,
+      ...(row.PLATFORM_EVENT_ID ? { platformEventId: row.PLATFORM_EVENT_ID } : {}),
+      ...(row.IS_COMMUNITY_EVENT ? { isCommunityEvent: true } : {}),
     };
   }
 
@@ -1325,6 +1455,29 @@ export class EventsService {
     const startStr = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const endStr = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     return `${startStr} – ${endStr}`;
+  }
+
+  /**
+   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
+   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
+   */
+  private buildCommunityEventFields(travelFundEvent: OpenTravelFundEvent, payload: TravelFundApplication): Record<string, unknown> {
+    const community = payload.communityEvent;
+    if (!travelFundEvent.isCommunityEvent || !community) return {};
+
+    return {
+      isCommunityEvent: true,
+      communityEventName: community.name,
+      communityEventLocationName: '',
+      communityEventLocationAddress: community.address,
+      communityEventLocationCity: community.city,
+      communityEventLocationState: community.state,
+      communityEventLocationZip: community.zip,
+      communityEventLocationCountry: community.country,
+      communityEventStartDate: `${community.startDate}T00:00:00Z`,
+      communityEventEndDate: `${community.endDate}T00:00:00Z`,
+      communityEventJustificationForFunding: payload.aboutMe.openSourceInvolvement,
+    };
   }
 
   private formatLocation(location: string | null, city: string | null, country: string | null): string {

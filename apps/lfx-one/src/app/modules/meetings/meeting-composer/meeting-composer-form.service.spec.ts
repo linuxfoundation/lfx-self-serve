@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
-import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS } from '@lfx-one/shared/constants';
+import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS, YOUTUBE_MAX_MEETING_TITLE_LENGTH } from '@lfx-one/shared/constants';
 import { CancelOnCommitteeRemoval, CommitteeMemberRole, CommitteeMemberVotingStatus, MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
 import type {
   Committee,
@@ -990,6 +990,20 @@ describe('MeetingComposerFormService \u2014 meeting type access defaults', () =>
     service = TestBed.inject(MeetingComposerFormService);
   });
 
+  it('keeps recording and AI summary off by default, and turns them on only when asked', () => {
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    expect(service.form().get('recording_enabled')?.value).toBe(false);
+    expect(service.form().get('zoom_ai_enabled')?.value).toBe(false);
+    expect(service.form().get('transcript_enabled')?.disabled).toBe(true);
+
+    service.initialize({ mode: 'create', projectUid: 'project-1' }, { featureDefaultsOn: true });
+    expect(service.form().get('recording_enabled')?.value).toBe(true);
+    expect(service.form().get('zoom_ai_enabled')?.value).toBe(true);
+    expect(service.form().get('transcript_enabled')?.enabled).toBe(true);
+    expect(service.form().get('youtube_upload_enabled')?.enabled).toBe(true);
+    expect(service.form().dirty).toBe(false);
+  });
+
   it('turns a board meeting private and invite-only in the drawer', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
@@ -1010,16 +1024,35 @@ describe('MeetingComposerFormService \u2014 meeting type access defaults', () =>
     expect(service.form().get('restricted')?.value).toBe(true);
   });
 
-  it('hands the access settings back when the type moves off Board', () => {
+  it('defaults a new meeting to private and restricted before any type is chosen', () => {
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
+    expect(service.form().get('restricted')?.value).toBe(true);
+  });
+
+  it('stays private and restricted when the type moves off Board', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
     service.form().get('meeting_type')?.setValue(MeetingType.BOARD);
 
     service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
 
-    // Otherwise one mis-click on Board leaves a technical meeting silently invite-only.
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PUBLIC);
-    expect(service.form().get('restricted')?.value).toBe(false);
+    // Private/restricted is the form's own baseline default now, not something unique to Board.
+    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
+    expect(service.form().get('restricted')?.value).toBe(true);
     expect(service.form().get('show_meeting_attendees')?.enabled).toBe(true);
+  });
+
+  it('resets manually-loosened access back to private and restricted on leaving Board', () => {
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().get('meeting_type')?.setValue(MeetingType.BOARD);
+    // The organizer explicitly loosens access while still on Board.
+    service.form().patchValue({ visibility: MeetingVisibility.PUBLIC, restricted: false });
+
+    service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
+
+    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
+    expect(service.form().get('restricted')?.value).toBe(true);
   });
 
   it('leaves the saved access settings alone in edit mode', () => {
@@ -1632,10 +1665,16 @@ describe('MeetingComposerFormService \u2014 edit-mode hydration', () => {
 
   // Upstream types the field as a free-form string, so a stored value this build has no card for is
   // possible. Blanking it would silently rewrite the organizer's meeting on the next save.
-  // Existing restricted meetings are untouched by composer v2: a stored `true` saved before the composer
-  // allowed sharing opens as off, so a save can't re-assert it.
-  it('opens an existing restricted meeting with attendee sharing off, whatever it stored', () => {
-    const service = openEdit({ restricted: true, show_meeting_attendees: true }, of([]));
+  // #5438: the composer writes a restricted meeting's opt-in, so reopening it must show the stored choice.
+  it("reopens an existing restricted meeting with the organizer's stored attendee sharing", () => {
+    const shared = openEdit({ restricted: true, show_meeting_attendees: true }, of([]));
+
+    expect(shared.form().get('show_meeting_attendees')?.value).toBe(true);
+    expect(shared.form().get('show_meeting_attendees')?.disabled).toBe(false);
+  });
+
+  it('reopens an existing restricted meeting with sharing off when it stored none', () => {
+    const service = openEdit({ restricted: true, show_meeting_attendees: undefined }, of([]));
 
     expect(service.form().get('show_meeting_attendees')?.value).toBe(false);
     expect(service.form().get('show_meeting_attendees')?.disabled).toBe(false);
@@ -2492,6 +2531,23 @@ describe('MeetingComposerFormService — single-occurrence edit', () => {
     expect(service.submitting()).toBe(false);
   });
 
+  // LFXV2-3393: upstream rejects the occurrence write with 409 once the token it read at open no
+  // longer matches (someone else saved this meeting first). The organizer's edits must stay on
+  // screen rather than a toast they could mistake for "try Save again" -- that would just 409 again.
+  it('raises saveConflict instead of a toast when the occurrence save gets a 409', () => {
+    const service = openOccurrence(SECOND.occurrence_id);
+    service.setDuration(45);
+    updateOccurrence.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    const emissions: (Meeting | null)[] = [];
+    service.submit().subscribe((meeting) => emissions.push(meeting));
+
+    expect(service.saveConflict()).toBe(true);
+    expect(emissions).toEqual([]);
+    expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Error' }));
+    expect(service.submitting()).toBe(false);
+  });
+
   it('refuses to clear an agenda the occurrence already has', () => {
     const service = openOccurrence(SECOND.occurrence_id);
 
@@ -2726,5 +2782,455 @@ describe('MeetingComposerFormService — timezone preselect', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
     expect(service.form().get('timezone')?.value).toBe('');
+  });
+});
+
+/**
+ * Covers the save-payload safety half of GH-4944's fix: Start date now hydrates from the next
+ * upcoming occurrence (not the series origin) for an entire-series edit, but an organizer who
+ * never touches Start date/time must still have the save resend the true, unmodified start_time
+ * -- not the displayed next-occurrence stand-in. Resending the next-occurrence value unconditionally
+ * would move the series anchor on every untouched save, and could be misread upstream as a
+ * deliberate time change (re-emailing every registrant) when that date came from an individually
+ * rescheduled occurrence rather than the recurrence pattern's own next slot.
+ */
+describe('MeetingComposerFormService — save payload on an untouched Start date (GH-4944)', () => {
+  const mountEditing = (meeting: Partial<Meeting>): MeetingComposerFormService => {
+    const getMeeting = vi.fn().mockReturnValue(
+      of({
+        id: 'meeting-1',
+        organizer: true,
+        timezone: 'America/New_York',
+        duration: 30,
+        ...meeting,
+      } as Meeting)
+    );
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    return service;
+  };
+
+  it('resends the untouched series origin, not the displayed next-occurrence default', () => {
+    const service = mountEditing({
+      title: 'Weekly sync',
+      start_time: '2025-05-27T16:45:00Z',
+      next_occurrence_start_time: '2026-11-11T20:00:00Z',
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '4' },
+    });
+
+    // Edit something unrelated; Start date/time are left exactly as hydrated.
+    service.form().get('title')?.setValue('Renamed');
+    const payload = (service as any).prepareMeetingData();
+
+    expect(new Date(payload.start_time).toISOString()).toBe(new Date('2025-05-27T16:45:00Z').toISOString());
+  });
+
+  it('sends the organizer-chosen date when Start date is deliberately changed', () => {
+    const service = mountEditing({
+      title: 'Weekly sync',
+      start_time: '2025-05-27T16:45:00Z',
+      next_occurrence_start_time: '2026-11-11T20:00:00Z',
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '4' },
+    });
+
+    service
+      .form()
+      .get('startDate')
+      ?.setValue(new Date(2026, 11, 2)); // a deliberate, different date
+    const payload = (service as any).prepareMeetingData();
+
+    const saved = new Date(payload.start_time);
+    expect(saved.getUTCFullYear()).toBe(2026);
+    expect(saved.getUTCMonth()).toBe(11); // December
+    expect(saved.getUTCDate()).toBe(2);
+  });
+
+  it('falls back to resending the series origin once no future occurrence remains', () => {
+    const service = mountEditing({
+      title: 'Weekly sync',
+      start_time: '2025-05-27T16:45:00Z',
+      next_occurrence_start_time: undefined,
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '2' },
+    });
+
+    service.form().get('title')?.setValue('Renamed');
+    const payload = (service as any).prepareMeetingData();
+
+    expect(new Date(payload.start_time).toISOString()).toBe(new Date('2025-05-27T16:45:00Z').toISOString());
+  });
+
+  it('sends a deliberate one-minute Start time edit, not the stale origin', () => {
+    const service = mountEditing({
+      title: 'Weekly sync',
+      start_time: '2025-05-27T16:45:00Z',
+      next_occurrence_start_time: '2026-11-11T20:00:00Z',
+      timezone: 'America/New_York',
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '4' },
+    });
+
+    // The displayed time is 3:00 PM ET (20:00 UTC); move it one minute later, the time picker's
+    // smallest increment.
+    service.form().get('startTime')?.setValue('03:01 PM');
+    const payload = (service as any).prepareMeetingData();
+
+    expect(new Date(payload.start_time).toISOString()).toBe(new Date('2026-11-11T20:01:00Z').toISOString());
+  });
+
+  it('sends the displayed date, not the stale series origin, when recurrence is turned off', () => {
+    const service = mountEditing({
+      title: 'Weekly sync',
+      start_time: '2025-05-27T16:45:00Z',
+      next_occurrence_start_time: '2026-11-11T20:00:00Z',
+      timezone: 'America/New_York',
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '4' },
+    });
+
+    // Start date/time are left exactly as hydrated (the next occurrence); only recurrence changes.
+    service.form().get('isRecurring')?.setValue(false);
+    const payload = (service as any).prepareMeetingData();
+
+    expect(new Date(payload.start_time).toISOString()).toBe(new Date('2026-11-11T20:00:00Z').toISOString());
+  });
+
+  it('sends the displayed date under the new timezone when only the timezone is changed', () => {
+    const service = mountEditing({
+      title: 'Weekly sync',
+      start_time: '2025-05-27T16:45:00Z',
+      next_occurrence_start_time: '2026-11-11T20:00:00Z', // 3:00 PM America/New_York
+      timezone: 'America/New_York',
+      recurrence: { type: 2, repeat_interval: 1, weekly_days: '4' },
+    });
+
+    // Lima shares New York's November offset (both UTC-5), so the UTC instant for the same
+    // displayed wall time coincidentally matches -- the case the timezone guard exists for.
+    service.form().get('timezone')?.setValue('America/Lima');
+    const payload = (service as any).prepareMeetingData();
+
+    // Must reflect 3:00 PM in the NEW zone (America/Lima, UTC-5 year-round), not the stale 2025
+    // origin reinterpreted under it.
+    expect(new Date(payload.start_time).toISOString()).toBe(new Date('2026-11-11T20:00:00Z').toISOString());
+  });
+});
+
+/**
+ * Covers LFXV2-3393: upstream now rejects a meeting save with 409 once another write has landed since
+ * this open read the meeting (PCC-1672/PCC-1676). The composer must surface that as something the
+ * organizer can act on -- not a toast worded like a transient failure, which would read as "try Save
+ * again" and just 409 a second time -- and must never discard their edits to get there.
+ */
+describe('MeetingComposerFormService — save conflict', () => {
+  let service: MeetingComposerFormService;
+  let updateMeeting: ReturnType<typeof vi.fn>;
+  let messageAdd: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    updateMeeting = vi.fn();
+    messageAdd = vi.fn();
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: { createMeeting: vi.fn(), updateMeeting } },
+      ],
+    });
+
+    service = TestBed.inject(MeetingComposerFormService);
+  });
+
+  it('raises saveConflict instead of a toast when an edit save gets a 409', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    const emissions: (Meeting | null)[] = [];
+    service.submit().subscribe((meeting) => emissions.push(meeting));
+
+    expect(service.saveConflict()).toBe(true);
+    expect(emissions).toEqual([]);
+    expect(messageAdd).not.toHaveBeenCalled();
+    expect(service.submitting()).toBe(false);
+  });
+
+  it('still shows the generic error toast for a non-409 edit failure', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to update meeting. Please try again.' }));
+  });
+
+  it('does not treat a 409 on create as a save conflict', () => {
+    const createMeeting = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: { createMeeting, updateMeeting } },
+      ],
+    });
+    service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+
+    service.submit().subscribe();
+
+    // A 409 on create means the meeting already exists, not a version conflict reloading could fix.
+    expect(service.saveConflict()).toBe(false);
+    expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Failed to create meeting. Please try again.' }));
+  });
+
+  it('clears saveConflict on the next open', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    service.submit().subscribe();
+    expect(service.saveConflict()).toBe(true);
+
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    expect(service.saveConflict()).toBe(false);
+  });
+
+  // A late 409 for a save the organizer has since moved on from (by reopening the composer, which
+  // bumps `generation`) is not this meeting's problem to reload over -- reloading would discard the
+  // *new* open they're on now, not recover the old one. The existing isStale wording already covers
+  // the toast; this proves the same exclusion holds for the saveConflict branch, per @lfx-one's review.
+  it('does not raise saveConflict for a 409 that resolves after the composer moved on', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    const pending = new Subject<void>();
+    updateMeeting.mockReturnValue(pending);
+
+    service.submit().subscribe();
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    pending.error(new HttpErrorResponse({ status: 409 }));
+
+    expect(service.saveConflict()).toBe(false);
+  });
+
+  it('clears a leftover saveConflict when the organizer retries instead of reloading', () => {
+    service.initialize({ mode: 'edit', projectUid: 'project-1' });
+    service.meetingId.set('meeting-1');
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    updateMeeting.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    service.submit().subscribe();
+    expect(service.saveConflict()).toBe(true);
+
+    // Retrying (not reloading) must not leave the old banner up while this new save is in flight --
+    // both Reload buttons are also guarded on submitting(), but the banner itself should not linger.
+    updateMeeting.mockReturnValueOnce(new Subject<void>());
+    service.submit().subscribe();
+
+    expect(service.saveConflict()).toBe(false);
+  });
+
+  describe('reloadAfterConflict', () => {
+    let composer: MeetingComposerService;
+
+    beforeEach(() => {
+      composer = TestBed.inject(MeetingComposerService);
+    });
+
+    it('reopens the composer with a fresh context instead of reloading the page', () => {
+      // No meetingUid: this describe block's MeetingService stub carries no getMeeting, same reason
+      // the save-conflict tests above set meetingId directly rather than passing it to initialize().
+      const context = { mode: 'edit' as const, projectUid: 'project-1' };
+      composer.open(context);
+      const open = vi.spyOn(composer, 'open');
+      service.initialize(context);
+      service.saveConflict.set(true);
+
+      service.reloadAfterConflict();
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(context);
+      expect(open.mock.calls[0][0]).not.toBe(context);
+    });
+
+    it('does nothing while a save is in flight', () => {
+      const context = { mode: 'edit' as const, projectUid: 'project-1' };
+      composer.open(context);
+      const open = vi.spyOn(composer, 'open');
+      service.initialize(context);
+      service.saveConflict.set(true);
+      service.submitting.set(true);
+
+      service.reloadAfterConflict();
+
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the composer is not open', () => {
+      const open = vi.spyOn(composer, 'open');
+
+      service.reloadAfterConflict();
+
+      expect(open).not.toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * GH-6472: hydrating a whole-series edit patches `startDate` to the next-occurrence stand-in
+ * (GH-4944's fix) and `recurrenceType` from the meeting's own stored recurrence, in the same
+ * `form.patchValue()` call. `composer-date-schedule.component`'s `startDate`/`recurrenceType`
+ * `valueChanges` subscriptions recompute `recurrence.monthly_week`/`monthly_week_day` from
+ * whichever `startDate` is live when they fire -- so an unguarded patch reaching that component
+ * while mounted would silently recompute the week-of-month from the display stand-in instead of
+ * the true origin, overwriting the correct value `populateRecurrenceGroup()` sets immediately
+ * after. Observed in prod on meeting 97338822784: stored `monthly_week` flipped from 1 (true
+ * origin, 1st Monday) to 2 (the stand-in's week, 2nd Monday). The fix patches the form with
+ * `{ emitEvent: false }` during hydration so no reactive subscriber -- in this component or any
+ * other -- can react to a value it didn't just type in.
+ *
+ * Both tests below defer the mocked `getMeeting()` response behind a `Subject` and call
+ * `emitMeeting()` only after `initialize()` has run and the real post-initialize form (and any
+ * subscriptions under test) are in place. `initialize()` replaces the form signal's FormGroup
+ * instance (`this.form.set(this.createMeetingFormGroup())`), so subscribing to
+ * `service.form().get(...)` before calling `initialize()` watches a FormGroup that gets discarded
+ * and never receives the hydration patch -- which would make the "no emission" assertion pass
+ * unconditionally, regardless of whether the `{ emitEvent: false }` fix is present.
+ */
+describe('MeetingComposerFormService — hydration does not emit valueChanges (GH-6472)', () => {
+  const mountEditing = (meeting: Partial<Meeting>): { service: MeetingComposerFormService; emitMeeting: () => void } => {
+    const meeting$ = new Subject<Meeting>();
+    const getMeeting = vi.fn().mockReturnValue(meeting$);
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting,
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    return {
+      service: TestBed.inject(MeetingComposerFormService),
+      emitMeeting: () => {
+        meeting$.next({
+          id: 'meeting-1',
+          organizer: true,
+          timezone: 'America/New_York',
+          duration: 30,
+          ...meeting,
+        } as Meeting);
+        meeting$.complete();
+      },
+    };
+  };
+
+  it('never emits startDate, recurrenceType, or recurrence valueChanges while populating an edit form', () => {
+    const { service, emitMeeting } = mountEditing({
+      title: 'Quarterly briefing',
+      start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
+      next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
+      recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Subscribed on the real, post-initialize FormGroup -- this is what actually proves the guard.
+    const startDateEmissions: unknown[] = [];
+    const recurrenceTypeEmissions: unknown[] = [];
+    const recurrenceEmissions: unknown[] = [];
+    service
+      .form()
+      .get('startDate')!
+      .valueChanges.subscribe((value) => startDateEmissions.push(value));
+    service
+      .form()
+      .get('recurrenceType')!
+      .valueChanges.subscribe((value) => recurrenceTypeEmissions.push(value));
+    service
+      .form()
+      .get('recurrence')!
+      .valueChanges.subscribe((value) => recurrenceEmissions.push(value));
+
+    emitMeeting();
+
+    expect(startDateEmissions).toEqual([]);
+    expect(recurrenceTypeEmissions).toEqual([]);
+    expect(recurrenceEmissions).toEqual([]);
+  });
+
+  it('hydrates monthly_week from the true origin, not the displayed next-occurrence date', () => {
+    const { service, emitMeeting } = mountEditing({
+      title: 'Quarterly briefing',
+      start_time: '2026-12-07T20:00:00Z', // true origin: 1st Monday of December
+      next_occurrence_start_time: '2026-12-14T20:00:00Z', // display stand-in: 2nd Monday
+      recurrence: { type: 3, repeat_interval: 3, monthly_week: 1, monthly_week_day: 2 },
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('recurrence')?.get('monthly_week')?.value).toBe(1);
+    expect(service.form().get('recurrence')?.get('monthly_week_day')?.value).toBe(2);
+  });
+
+  it('resyncs the YouTube title-length validator on hydration even though the patch suppresses valueChanges', () => {
+    const overLongTitle = 'A'.repeat(YOUTUBE_MAX_MEETING_TITLE_LENGTH + 1);
+    const { service, emitMeeting } = mountEditing({
+      title: overLongTitle,
+      youtube_upload_enabled: true,
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('title')?.hasError('maxlength')).toBe(true);
+  });
+
+  it('does not apply the YouTube title-length validator when hydrating with the feature off', () => {
+    const overLongTitle = 'A'.repeat(YOUTUBE_MAX_MEETING_TITLE_LENGTH + 1);
+    const { service, emitMeeting } = mountEditing({
+      title: overLongTitle,
+      youtube_upload_enabled: false,
+    });
+
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+    emitMeeting();
+
+    expect(service.form().get('title')?.hasError('maxlength')).toBe(false);
   });
 });

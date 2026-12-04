@@ -81,6 +81,23 @@ describe('UiToastComponent', () => {
     expect(toast().classList).toContain('shadow-modal');
   });
 
+  it.each([
+    ['default', ['min-h-[56px]', 'gap-[12px]', 'pl-[16px]', 'pr-[12px]'], ['gap-[10px]']],
+    ['error', ['min-h-[56px]', 'gap-[12px]', 'pl-[16px]', 'pr-[12px]'], ['gap-[10px]']],
+    ['dark', ['gap-[10px]', 'pl-[14px]', 'pr-[16px]'], ['min-h-[56px]', 'gap-[12px]']],
+  ] as const)('gives the %s variant its box spacing', async (variant, present, absent) => {
+    await setup((instance) => instance.variant.set(variant));
+    expect(Array.from(toast().classList)).toEqual(expect.arrayContaining([...present, 'py-[12px]']));
+    absent.forEach((cls) => expect(toast().classList).not.toContain(cls));
+  });
+
+  it('hugs its content up to the 420px library width, then wraps', async () => {
+    await setup();
+    expect(toast().classList).toContain('w-fit');
+    expect(toast().classList).toContain('max-w-[min(420px,calc(100vw-32px))]');
+    expect(toast().classList).not.toContain('w-[420px]');
+  });
+
   describe('dark', () => {
     it('shows a success-400 check, a medium title and a neutral-300 description', async () => {
       await setup((instance) => {
@@ -102,6 +119,25 @@ describe('UiToastComponent', () => {
       await setup((instance) => instance.description.set('Second line.'));
       expect(toast().querySelector('[data-testid="ui-toast-icon"]')).toBeNull();
       expect(toast().querySelector('[data-testid="ui-toast-description"]')?.className).toBe('block copy-13');
+    });
+
+    it('draws its actions as small filled buttons with hover, pressed and focus states, 16px off the text', async () => {
+      await setup((instance) => {
+        instance.variant.set('dark');
+        instance.actions.set([{ label: 'View meeting', run: vi.fn() }]);
+      });
+      const action = toast().querySelector('[data-testid="ui-toast-action"]') as HTMLElement;
+      expect(Array.from(action.classList)).toEqual(
+        expect.arrayContaining([
+          'h-ui-xsmall',
+          'bg-[color-mix(in_srgb,var(--ui-background-100)_12%,transparent)]',
+          'hover:bg-[color-mix(in_srgb,var(--ui-background-100)_24%,transparent)]',
+          'active:bg-[color-mix(in_srgb,var(--ui-background-100)_32%,transparent)]',
+          'text-ui-background-100',
+          'focus-visible:shadow-ui-accent-400',
+        ])
+      );
+      expect(toast().querySelector('[data-testid="ui-toast-actions"]')?.classList).toContain('ml-[16px]');
     });
 
     it('dismisses itself after 3 seconds', async () => {
@@ -224,6 +260,7 @@ describe('UiToastComponent', () => {
       const dismiss = toast().querySelector('[data-testid="ui-toast-dismiss"]') as HTMLButtonElement;
       expect(dismiss.getAttribute('aria-label')).toBe('Dismiss');
       expect(dismiss.type).toBe('button');
+      expect(dismiss.classList).toContain('shrink-0');
       dismiss.click();
       expect(host.dismissed).toHaveBeenCalledTimes(1);
     });
@@ -420,6 +457,18 @@ describe('UiToastService', () => {
     Object.defineProperty(right, 'offsetHeight', { configurable: true, value: 0 });
     resize();
     expect(centre.style.marginBottom).toBe('16px');
+  });
+
+  it('lines each toast up with its stack edge: right for bottom-right, centre for bottom-centre', async () => {
+    service.show({ message: 'Saved.' });
+    service.show({ message: 'Link copied.', variant: 'dark' });
+    await flush();
+    const regionOf = (message: string) =>
+      toasts()
+        .find((toast) => toast.textContent?.includes(message))
+        ?.closest('[data-testid="ui-toast-region"]') as HTMLElement;
+    expect(regionOf('Saved.').classList).toContain('items-end');
+    expect(regionOf('Link copied.').classList).toContain('items-center');
   });
 
   it('marks the pane with the toast pane class so a popover does not treat a click on it as outside', () => {

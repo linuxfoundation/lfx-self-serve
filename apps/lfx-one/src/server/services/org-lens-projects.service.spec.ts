@@ -12,7 +12,10 @@ const { execute, proxyRequest, cacheValues, resolveOrgScope } = vi.hoisted(() =>
 
 // The organization scope (lfx-self-serve-ops#1219) resolves to `all` (an account without an Insights organization)
 // unless a test says otherwise, so the scope row read never touches the cache the projects tests inspect.
-vi.mock('../helpers/org-scope.helper', () => ({ resolveOrgScope }));
+vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../helpers/org-scope.helper')>()),
+  resolveOrgScope,
+}));
 
 vi.mock('./snowflake.service', () => ({
   SnowflakeService: class {
@@ -63,6 +66,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const orgSelector = await import('../../../../../packages/shared/src/utils/org-selector.utils');
   return {
     ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
+    ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
     normalizeHealthScoreCategoryV2: insights.normalizeHealthScoreCategoryV2,
     ...compactCache,
     ...orgSelector,
@@ -282,6 +286,16 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('derives the all employee view default from the company activity and never touches the workspace store', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+
+    const response = await service.getEmployeeViewWorkspaces(ACCOUNT_ID);
+
+    expect(response.workspaces).toHaveLength(1);
+    expect(response.workspaces[0]).toMatchObject({ projectSlugs: ['k8s', 'envoy'] });
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 
   it('returns an empty list without bootstrapping when a non-editor has no workspaces', async () => {
@@ -826,5 +840,178 @@ describe('OrgLensProjectsService.getProjects team members (lfx-self-serve-ops#12
     expect(response.teamMembersUnavailable).toBe(true);
     expect(response.projects[0]?.contributors.map((person) => person.id)).toEqual(['p-1', 'p-team']);
     expect(cacheValues.size).toBe(0);
+  });
+});
+
+describe('OrgLensProjectsService.getFamilyProjects (lfx-self-serve#5396)', () => {
+  const service = new OrgLensProjectsService();
+  const LABS = '0014100000LabsAAAA';
+  const ROLL_UP_KEY = 'family-0014100000AcmeAAAA';
+  const req = {} as Request;
+
+  const family = (names: Record<string, string> = {}, company?: string) =>
+    service.familyScope(
+      {
+        rollUpKey: ROLL_UP_KEY,
+        rootUid: ACCOUNT_ID,
+        members: [
+          { uid: LABS, accountId: LABS, name: names[LABS] ?? 'Acme Labs', logoUrl: null },
+          { uid: ACCOUNT_ID, accountId: ACCOUNT_ID, name: names[ACCOUNT_ID] ?? 'Acme', logoUrl: null },
+        ],
+        complete: false,
+        excludedCount: 1,
+      },
+      company
+    );
+  const familyKeys = (): string[] => [...cacheValues.keys()].filter((key) => key.includes('projects-family'));
+  const callFor = (needle: string, without?: string): unknown[] =>
+    execute.mock.calls.find(([query]) => String(query).includes(needle) && (!without || !String(query).includes(without)))!;
+
+  beforeEach(() => {
+    execute.mockReset();
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_LENS_ACCOUNT_CONTEXT')) {
+        return { rows: [{ ACCOUNT_ID, CDEV_ORG_ID: 'cdev-acme', CDEV_ORG_NAME: 'Acme Insights', RELATED_ORG_COUNT: 2, HAS_INSIGHTS_ORG: true }] };
+      }
+      if (sql.includes('ORG_MAINTAINER_ROLES')) {
+        return { rows: [{ ACCOUNT_ID: LABS, INSIGHTS_PROJECT_SLUG: 'k8s', MEMBER_ID: 'm-1', MAINTAINER_NAME: 'Maintainer One', MAINTAINER_AVATAR_URL: null }] };
+      }
+      if (sql.includes('ORG_LENS_PROJECT_PEOPLE')) {
+        return {
+          rows: [
+            {
+              ACCOUNT_ID,
+              PROJECT_SLUG: 'k8s',
+              PARTICIPANT_ID: 'p-1',
+              INVOLVEMENT_ROLE: 'contributor',
+              PARTICIPANT_NAME: 'Person One',
+              PARTICIPANT_AVATAR_URL: null,
+            },
+            {
+              ACCOUNT_ID: LABS,
+              PROJECT_SLUG: 'k8s',
+              PARTICIPANT_ID: 'p-1',
+              INVOLVEMENT_ROLE: 'contributor',
+              PARTICIPANT_NAME: 'Person One',
+              PARTICIPANT_AVATAR_URL: null,
+            },
+          ],
+        };
+      }
+      if (sql.includes('ORG_LENS_PROJECTS')) {
+        return {
+          rows: [
+            projectsRow({ HEALTH_SCORE_CATEGORY_V2: 'Healthy', HEALTH_OVERALL_SCORE_V2: 80 }),
+            projectsRow({ ACCOUNT_ID: LABS, HEALTH_SCORE_CATEGORY_V2: 'Healthy', HEALTH_OVERALL_SCORE_V2: 80, TECHNICAL_INFLUENCE: 'leading' }),
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+  });
+
+  it('lists each company on its own row with its own figures, alphabetical by company, without merging a shared project', async () => {
+    const response = await service.getFamilyProjects(req, family(), 'All Acme Companies', 'all', 'exclude');
+
+    expect(response.projects.map((project) => [project.organization?.name, project.slug, project.technicalInfluence, project.health])).toEqual([
+      ['Acme', 'k8s', 'silent', 'healthy'],
+      ['Acme Labs', 'k8s', 'leading', 'healthy'],
+    ]);
+    expect(response.projects.map((project) => [project.contributors.length, project.maintainers.length, project.participants.length])).toEqual([
+      [1, 0, 0],
+      [1, 1, 0],
+    ]);
+    expect(response.organizations).toEqual([
+      { accountId: ACCOUNT_ID, name: 'Acme' },
+      { accountId: LABS, name: 'Acme Labs' },
+    ]);
+    expect(response.rollUp).toEqual({ complete: false, excludedCount: 1 });
+    expect(response.orgName).toBe('All Acme Companies');
+  });
+
+  it('ranks each company separately, reads contributors only, and applies the Insights gate to the company that has one', async () => {
+    await service.getFamilyProjects(req, family(), '', 'insights', 'include');
+
+    const [projectsSql, projectsBinds] = callFor('ORG_LENS_PROJECTS');
+    expect(String(projectsSql)).toContain('WHERE ACCOUNT_ID IN (?, ?)');
+    expect(String(projectsSql)).toContain(
+      'QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC) <= 50'
+    );
+    expect(projectsBinds).toEqual([ACCOUNT_ID, LABS]);
+
+    const [peopleSql, peopleBinds] = callFor('ORG_LENS_PROJECT_PEOPLE', 'ORG_MAINTAINER_ROLES');
+    expect(String(peopleSql)).toContain("WHERE INVOLVEMENT_ROLE = 'contributor'");
+    expect(String(peopleSql)).toContain(
+      '(ACCOUNT_ID = ? AND PROJECT_SLUG IN (?) AND COALESCE(IS_INSIGHTS_SCOPE, FALSE)) OR (ACCOUNT_ID = ? AND PROJECT_SLUG IN (?))'
+    );
+    expect(peopleBinds).toEqual([ACCOUNT_ID, 'k8s', LABS, 'k8s']);
+
+    const [, maintainerBinds] = callFor('ORG_MAINTAINER_ROLES');
+    expect(maintainerBinds).toEqual([ACCOUNT_ID, 'k8s', LABS, 'k8s', 730]);
+  });
+
+  it('serves a hit equal to the miss that stored it, naming each company as the roll-up gate names it now', async () => {
+    const miss = await service.getFamilyProjects(req, family(), 'All Acme Companies', 'all', 'exclude');
+    const reads = execute.mock.calls.length;
+    const hit = await service.getFamilyProjects(req, family({ [LABS]: 'Acme Research' }), 'All Acme Companies', 'all', 'exclude');
+
+    expect(execute.mock.calls.length).toBe(reads);
+    expect(familyKeys()).toHaveLength(1);
+    expect(hit.projects.map((project) => ({ ...project, organization: undefined }))).toEqual(
+      miss.projects.map((project) => ({ ...project, organization: undefined }))
+    );
+    expect(hit.projects.map((project) => project.organization?.name)).toEqual(['Acme', 'Acme Research']);
+  });
+
+  it('serves a hit in the current company order when a rename moves a company ahead of another', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const reads = execute.mock.calls.length;
+    const renamed = family({ [LABS]: 'Aardvark Labs' });
+
+    const hit = await service.getFamilyProjects(req, renamed, '', 'all', 'exclude');
+    expect(execute.mock.calls.length).toBe(reads);
+    cacheValues.clear();
+    const miss = await service.getFamilyProjects(req, renamed, '', 'all', 'exclude');
+
+    expect(hit.projects.map((project) => project.organization?.name)).toEqual(['Aardvark Labs', 'Acme']);
+    expect(hit.projects).toEqual(miss.projects);
+  });
+
+  it('keys the entry on the served companies, so the Company filter never reads the whole family entry', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const narrowed = await service.getFamilyProjects(req, family({}, LABS), '', 'all', 'exclude');
+
+    expect(familyKeys()).toHaveLength(2);
+    expect(narrowed.projects.every((project) => project.organization?.accountId === LABS)).toBe(true);
+    expect(narrowed.organizations).toHaveLength(2);
+  });
+
+  it('serves, and never stores, a read whose maintainer roles table is missing', async () => {
+    const reads = execute.getMockImplementation()!;
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_MAINTAINER_ROLES')) {
+        throw new Error("SQL compilation error:\nObject 'ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES' does not exist or not authorized.");
+      }
+      return reads(sql);
+    });
+
+    const response = await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+
+    expect(response.maintainerRolesUnavailable).toBe(true);
+    expect(response.projects).toHaveLength(2);
+    expect(familyKeys()).toHaveLength(0);
+  });
+
+  it('misses on a stored entry naming a company outside the served set', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const [key] = familyKeys();
+    const stored = JSON.parse(cacheValues.get(key)!);
+    cacheValues.set(key, JSON.stringify({ ...stored, accountIds: ['0014100000OtherAAA', LABS] }));
+    const reads = execute.mock.calls.length;
+
+    const response = await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+
+    expect(execute.mock.calls.length).toBeGreaterThan(reads);
+    expect(response.projects.map((project) => project.organization?.accountId)).toEqual([ACCOUNT_ID, LABS]);
   });
 });

@@ -3,7 +3,7 @@
 
 import { createRequire } from 'node:module';
 
-import type { GetOrgEventsOptions } from '@lfx-one/shared/interfaces';
+import type { GetOrgEventsOptions, OrgLensRollUpScope } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,6 +22,7 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/object.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-events-filters.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/event-registration-link.utils')),
 }));
 vi.mock('@lfx-one/shared/constants', async () => ({
   ...(await import('../../../../../packages/shared/src/constants/valkey-cache.constants')),
@@ -61,6 +62,9 @@ vi.mock('ioredis', () => ({
   },
 }));
 vi.mock('../utils/shutdown', () => ({ addShutdownHook: vi.fn() }));
+// The real resolver reaches Cvent and LaunchDarkly; this spec covers the org events service, so the resolver is a controllable stub.
+const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./valkey.service', async () => {
   const actual = await vi.importActual<typeof import('./valkey.service')>('./valkey.service');
   return {
@@ -119,7 +123,6 @@ function listOptions(overrides: Partial<GetOrgEventsOptions> = {}): GetOrgEvents
     offset: 0,
     sortField: 'EVENT_START_DATE',
     sortOrder: 'ASC',
-    attribution: 'company_email',
     participation: 'registered',
     eventScope: 'activity',
     foundation: '',
@@ -142,11 +145,13 @@ interface EventFixture {
   foundationId?: string;
   foundationName?: string;
   account?: string;
-  registered?: { companyEmail?: number; account?: number; all?: number };
-  attended?: { companyEmail?: number; account?: number; all?: number };
+  registered?: { verified?: number };
+  attended?: { verified?: number };
   /** Distinct people who registered or attended; defaults to the larger of the registered and attended counts. */
-  registeredOrAttended?: { companyEmail?: number; account?: number; all?: number };
-  footprint?: { companyEmail?: boolean; account?: boolean; all?: boolean };
+  registeredOrAttended?: { verified?: number };
+  footprint?: { verified?: boolean };
+  sponsor?: boolean;
+  speakers?: { accepted?: number; submitted?: number };
 }
 
 function addEvent(fixture: EventFixture = {}): string {
@@ -169,28 +174,15 @@ function addEvent(fixture: EventFixture = {}): string {
     EVENT_URL: 'https://events.example.test/summit',
     EVENT_REGISTRATION_URL: 'https://events.example.test/register',
     EVENT_REGISTRATIONS_GOAL: 10000,
-    ORG_SPEAKER_ACCEPTED_COUNT: 0,
-    ORG_SPEAKER_SUBMITTED_COUNT: 0,
-    IS_ORG_SPONSOR: 0,
-    REGISTERED_COUNT_COMPANY_EMAIL: fixture.registered?.companyEmail ?? 0,
-    REGISTERED_COUNT_ACCOUNT: fixture.registered?.account ?? 0,
-    REGISTERED_COUNT_ALL: fixture.registered?.all ?? 0,
-    ATTENDED_COUNT_COMPANY_EMAIL: fixture.attended?.companyEmail ?? 0,
-    ATTENDED_COUNT_ACCOUNT: fixture.attended?.account ?? 0,
-    ATTENDED_COUNT_ALL: fixture.attended?.all ?? 0,
-    ALL_COUNT_COMPANY_EMAIL: fixture.registeredOrAttended?.companyEmail ?? Math.max(fixture.registered?.companyEmail ?? 0, fixture.attended?.companyEmail ?? 0),
-    ALL_COUNT_ACCOUNT: fixture.registeredOrAttended?.account ?? Math.max(fixture.registered?.account ?? 0, fixture.attended?.account ?? 0),
-    ALL_COUNT_ALL: fixture.registeredOrAttended?.all ?? Math.max(fixture.registered?.all ?? 0, fixture.attended?.all ?? 0),
-    HAS_FOOTPRINT_COMPANY_EMAIL: fixture.footprint?.companyEmail === false ? 0 : 1,
-    HAS_FOOTPRINT_ACCOUNT: fixture.footprint?.account === false ? 0 : 1,
-    HAS_FOOTPRINT_ALL: fixture.footprint?.all === false ? 0 : 1,
+    ORG_SPEAKER_ACCEPTED_COUNT: fixture.speakers?.accepted ?? 0,
+    ORG_SPEAKER_SUBMITTED_COUNT: fixture.speakers?.submitted ?? 0,
+    IS_ORG_SPONSOR: fixture.sponsor ? 1 : 0,
+    REGISTERED_COUNT_VERIFIED: fixture.registered?.verified ?? 0,
+    ATTENDED_COUNT_VERIFIED: fixture.attended?.verified ?? 0,
+    ALL_COUNT_VERIFIED: fixture.registeredOrAttended?.verified ?? Math.max(fixture.registered?.verified ?? 0, fixture.attended?.verified ?? 0),
+    HAS_FOOTPRINT_VERIFIED: fixture.footprint?.verified === false ? 0 : 1,
   });
   return eventId;
-}
-
-/** The per-account coverage flag the participation summary carries on every row. */
-function setCoverage(hasCoverage: boolean, account = ACCOUNT): void {
-  insert('ORG_EVENT_PARTICIPATION_SUMMARY', { ACCOUNT_ID: account, HAS_COMPANY_EMAIL_COVERAGE: hasCoverage ? 1 : 0 });
 }
 
 interface ParticipantFixture {
@@ -199,7 +191,6 @@ interface ParticipantFixture {
   name?: string | null;
   title?: string | null;
   companyEmail?: boolean;
-  accountCredited?: boolean;
   roster?: boolean;
   registered?: boolean;
   attended?: boolean;
@@ -207,21 +198,12 @@ interface ParticipantFixture {
   listable?: boolean;
 }
 
-/** The nine row-level conjunction flags dbt computes: (registered | attended | registered or attended) AND (company email | account | any relation). */
-function countsFlags(fixture: {
-  companyEmail?: boolean;
-  accountCredited?: boolean;
-  roster?: boolean;
-  registered?: boolean;
-  attended?: boolean;
-}): Record<string, number> {
+/** The three row-level conjunction flags dbt computes for Employee match: (registered | attended | registered or attended). */
+function countsFlags(fixture: { companyEmail?: boolean; roster?: boolean; registered?: boolean; attended?: boolean }): Record<string, number> {
   const registered = fixture.registered !== false;
   const attended = fixture.attended === true;
-  const credited = {
-    COMPANY_EMAIL: fixture.companyEmail !== false,
-    ACCOUNT: fixture.accountCredited === true,
-    ALL: fixture.companyEmail !== false || fixture.accountCredited === true || fixture.roster === true,
-  };
+  const verified = fixture.companyEmail !== false || fixture.roster === true;
+  const credited = { VERIFIED: verified };
   return Object.fromEntries(
     Object.entries(credited).flatMap(([suffix, flag]) => [
       [`IS_COUNTED_REGISTERED_${suffix}`, registered && flag ? 1 : 0],
@@ -249,10 +231,11 @@ function addSpeaker(
   last: string | null,
   email: string,
   status: 'Accepted' | 'Submitted',
-  eventId = 'event-one'
+  eventId = 'event-one',
+  account = ACCOUNT
 ): void {
   insert('EVENT_SPEAKERS', {
-    ACCOUNT_ID: ACCOUNT,
+    ACCOUNT_ID: account,
     EVENT_ID: eventId,
     SPEAKER_ID: speakerId,
     SPEAKER_FIRST_NAME: first,
@@ -278,19 +261,13 @@ beforeEach(() => {
       EVENT_START_DATE TEXT, EVENT_END_DATE TEXT, EVENT_DATE TEXT, IS_PAST_EVENT INTEGER,
       EVENT_LOCATION TEXT, EVENT_CITY TEXT, EVENT_COUNTRY TEXT, EVENT_URL TEXT, EVENT_REGISTRATION_URL TEXT,
       EVENT_REGISTRATIONS_GOAL INTEGER, ORG_SPEAKER_ACCEPTED_COUNT INTEGER, ORG_SPEAKER_SUBMITTED_COUNT INTEGER, IS_ORG_SPONSOR INTEGER,
-      REGISTERED_COUNT_COMPANY_EMAIL INTEGER, REGISTERED_COUNT_ACCOUNT INTEGER, REGISTERED_COUNT_ALL INTEGER,
-      ATTENDED_COUNT_COMPANY_EMAIL INTEGER, ATTENDED_COUNT_ACCOUNT INTEGER, ATTENDED_COUNT_ALL INTEGER,
-      ALL_COUNT_COMPANY_EMAIL INTEGER, ALL_COUNT_ACCOUNT INTEGER, ALL_COUNT_ALL INTEGER,
-      HAS_FOOTPRINT_COMPANY_EMAIL INTEGER, HAS_FOOTPRINT_ACCOUNT INTEGER, HAS_FOOTPRINT_ALL INTEGER
+      REGISTERED_COUNT_VERIFIED INTEGER, ATTENDED_COUNT_VERIFIED INTEGER, ALL_COUNT_VERIFIED INTEGER, HAS_FOOTPRINT_VERIFIED INTEGER
     )`
   );
-  database.exec('CREATE TABLE ORG_EVENT_PARTICIPATION_SUMMARY (ACCOUNT_ID TEXT, HAS_COMPANY_EMAIL_COVERAGE INTEGER)');
   database.exec(
     `CREATE TABLE ORG_EVENT_PARTICIPATION (
       ACCOUNT_ID TEXT, EVENT_ID TEXT, PARTICIPANT_REF INTEGER, DISPLAY_NAME TEXT, JOB_TITLE TEXT,
-      IS_COUNTED_REGISTERED_COMPANY_EMAIL INTEGER, IS_COUNTED_REGISTERED_ACCOUNT INTEGER, IS_COUNTED_REGISTERED_ALL INTEGER,
-      IS_COUNTED_ATTENDED_COMPANY_EMAIL INTEGER, IS_COUNTED_ATTENDED_ACCOUNT INTEGER, IS_COUNTED_ATTENDED_ALL INTEGER,
-      IS_COUNTED_ALL_COMPANY_EMAIL INTEGER, IS_COUNTED_ALL_ACCOUNT INTEGER, IS_COUNTED_ALL_ALL INTEGER,
+      IS_COUNTED_REGISTERED_VERIFIED INTEGER, IS_COUNTED_ATTENDED_VERIFIED INTEGER, IS_COUNTED_ALL_VERIFIED INTEGER,
       IS_LISTABLE INTEGER
     )`
   );
@@ -330,45 +307,61 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('OrgLensEventsService list — registration', () => {
+  beforeEach(() => {
+    resolveMany.mockReset();
+    addEvent({ registered: { verified: 1 }, registeredOrAttended: { verified: 1 }, isPast: false });
+  });
+
+  it('adds the resolved registration beside eventRegistrationUrl', async () => {
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'native', url: '/events/x/register' })));
+
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false }));
+
+    expect(list.data[0].registration).toEqual({ mode: 'native', url: '/events/x/register' });
+    expect(list.data[0].eventRegistrationUrl).toBe('https://events.example.test/register');
+  });
+
+  it('returns the events without registration when resolution fails', async () => {
+    resolveMany.mockRejectedValue(new Error('boom'));
+
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false }));
+
+    expect(list.data).toHaveLength(1);
+    expect(list.data[0].registration).toBeUndefined();
+  });
+});
+
 describe('OrgLensEventsService list — option columns', () => {
   beforeEach(() => {
-    setCoverage(true);
     addEvent({
-      registered: { companyEmail: 3, account: 5, all: 8 },
-      attended: { companyEmail: 1, account: 2, all: 4 },
-      registeredOrAttended: { companyEmail: 4, account: 6, all: 9 },
+      registered: { verified: 3 },
+      attended: { verified: 1 },
+      registeredOrAttended: { verified: 4 },
       isPast: true,
     });
   });
 
   it.each([
-    ['company_email', 'registered', 3],
-    ['account', 'registered', 5],
-    ['all', 'registered', 8],
-    ['company_email', 'attended', 1],
-    ['account', 'attended', 2],
-    ['all', 'attended', 4],
-    ['company_email', 'all', 4],
-    ['account', 'all', 6],
-    ['all', 'all', 9],
-  ] as const)('serves the %s / %s count on the Past tab', async (attribution, participation, expected) => {
-    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true, attribution, participation }));
+    ['registered', 3],
+    ['attended', 1],
+    ['all', 4],
+  ] as const)('serves the %s count on the Past tab', async (participation, expected) => {
+    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true, participation }));
 
-    expect(list.servedAttribution).toBe(attribution);
     expect(list.data.map((event) => event.orgAttendeeCount)).toEqual([expected]);
   });
 
   it('keeps one bind per placeholder in every query it builds', async () => {
     await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true, foundation: 'foundation-one', searchQuery: 'summit', status: 'registered' }));
     await service.getOrgEventsSummary(REQ, ACCOUNT, {
-      attribution: 'all',
       participation: 'registered',
       scope: 'all',
       foundation: 'foundation-one',
       range: '90d',
     });
-    await service.getOrgEventFoundations(REQ, ACCOUNT, { attribution: 'account', scope: 'activity' });
-    await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { attribution: 'all', participation: 'registered', searchQuery: 'ada' });
+    await service.getOrgEventFoundations(REQ, ACCOUNT, { scope: 'activity' });
+    await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { participation: 'registered', searchQuery: 'ada' });
     await service.getEventSpeakers(REQ, ACCOUNT, 'event-one', 'ada');
 
     for (const [sql, binds] of execute.mock.calls as [string, string[]][]) {
@@ -378,12 +371,8 @@ describe('OrgLensEventsService list — option columns', () => {
 });
 
 describe('OrgLensEventsService list — upcoming and past', () => {
-  beforeEach(() => {
-    setCoverage(true);
-  });
-
   it('counts registrations on the Upcoming tab whatever participation is picked', async () => {
-    addEvent({ registered: { companyEmail: 4 }, attended: { companyEmail: 0 } });
+    addEvent({ registered: { verified: 4 }, attended: { verified: 0 } });
 
     const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false, participation: 'attended' }));
 
@@ -391,7 +380,7 @@ describe('OrgLensEventsService list — upcoming and past', () => {
   });
 
   it('counts registrations on the Upcoming tab when Count is All', async () => {
-    addEvent({ registered: { companyEmail: 4 }, registeredOrAttended: { companyEmail: 7 } });
+    addEvent({ registered: { verified: 4 }, registeredOrAttended: { verified: 7 } });
 
     const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false, participation: 'all' }));
 
@@ -399,7 +388,7 @@ describe('OrgLensEventsService list — upcoming and past', () => {
   });
 
   it('ignores the range on the Upcoming tab', async () => {
-    addEvent({ eventId: 'far-future', daysFromToday: 900, registered: { companyEmail: 1 } });
+    addEvent({ eventId: 'far-future', daysFromToday: 900, registered: { verified: 1 } });
 
     const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: false, range: '30d' }));
 
@@ -407,9 +396,9 @@ describe('OrgLensEventsService list — upcoming and past', () => {
   });
 
   it('windows the Past tab by the range and leaves all time open', async () => {
-    addEvent({ eventId: 'recent', daysFromToday: -10, registered: { companyEmail: 1 } });
-    addEvent({ eventId: 'old', daysFromToday: -200, registered: { companyEmail: 1 } });
-    addEvent({ eventId: 'ancient', daysFromToday: -900, registered: { companyEmail: 1 } });
+    addEvent({ eventId: 'recent', daysFromToday: -10, registered: { verified: 1 } });
+    addEvent({ eventId: 'old', daysFromToday: -200, registered: { verified: 1 } });
+    addEvent({ eventId: 'ancient', daysFromToday: -900, registered: { verified: 1 } });
 
     const past = (range: GetOrgEventsOptions['range']): Promise<string[]> =>
       service
@@ -422,9 +411,9 @@ describe('OrgLensEventsService list — upcoming and past', () => {
     expect(await past('all')).toEqual(['ancient', 'old', 'recent']);
   });
 
-  it('lists only events with activity under the served attribution by default, and the involvement-only rows under eventScope=all', async () => {
-    addEvent({ eventId: 'mine', registered: { companyEmail: 2 } });
-    addEvent({ eventId: 'others', footprint: { companyEmail: false } });
+  it('lists only events with activity by default, and the involvement-only rows under eventScope=all', async () => {
+    addEvent({ eventId: 'mine', registered: { verified: 2 } });
+    addEvent({ eventId: 'others', footprint: { verified: false } });
 
     const activity = await service.getOrgEvents(REQ, ACCOUNT, listOptions());
     const all = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ eventScope: 'all', sortField: 'EVENT_NAME' }));
@@ -453,18 +442,8 @@ describe('OrgLensEventsService list — upcoming and past', () => {
     expect(list.data.map((event) => event.eventId)).toEqual(['two']);
   });
 
-  it('keeps status=registered in step with the displayed count of the picked option', async () => {
-    addEvent({ eventId: 'registered-by-account', registered: { companyEmail: 0, account: 3 } });
-
-    const byEmail = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ status: 'registered' }));
-    const byAccount = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ status: 'registered', attribution: 'account' }));
-
-    expect(byEmail.data).toEqual([]);
-    expect(byAccount.data.map((event) => event.eventId)).toEqual(['registered-by-account']);
-  });
-
   it('keeps status=registered on registrations whatever Count shows, so an event with no attendance is not hidden', async () => {
-    addEvent({ eventId: 'registered-only', isPast: true, registered: { companyEmail: 2 }, attended: { companyEmail: 0 } });
+    addEvent({ eventId: 'registered-only', isPast: true, registered: { verified: 2 }, attended: { verified: 0 } });
 
     const attendedView = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true, status: 'registered', participation: 'attended' }));
 
@@ -472,7 +451,7 @@ describe('OrgLensEventsService list — upcoming and past', () => {
   });
 
   it('keeps status=registered on registrations when Count is All', async () => {
-    addEvent({ eventId: 'attended-only', isPast: true, registered: { companyEmail: 0 }, registeredOrAttended: { companyEmail: 2 } });
+    addEvent({ eventId: 'attended-only', isPast: true, registered: { verified: 0 }, registeredOrAttended: { verified: 2 } });
 
     const allView = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true, status: 'registered', participation: 'all' }));
 
@@ -480,69 +459,23 @@ describe('OrgLensEventsService list — upcoming and past', () => {
   });
 
   it("never reads another account's events", async () => {
-    addEvent({ account: OTHER_ACCOUNT, registered: { companyEmail: 9 } });
+    addEvent({ account: OTHER_ACCOUNT, registered: { verified: 9 } });
 
     expect((await service.getOrgEvents(REQ, ACCOUNT, listOptions())).data).toEqual([]);
   });
 });
 
-describe('OrgLensEventsService coverage fallback', () => {
-  it('serves the account attribution when the company has no company-email data', async () => {
-    setCoverage(false);
-    addEvent({ isPast: true, registered: { companyEmail: 0, account: 6 } });
-
-    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true }));
-
-    expect(list.servedAttribution).toBe('account');
-    expect(list.data.map((event) => event.orgAttendeeCount)).toEqual([6]);
-  });
-
-  it('makes no coverage claim, and serves the pick as asked, when the account has no summary rows at all', async () => {
-    addEvent({ isPast: true, registered: { account: 2 } });
-
-    expect((await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true }))).servedAttribution).toBe('company_email');
-  });
-
-  it('does not fall back for an explicit account or all pick', async () => {
-    setCoverage(false);
-    addEvent({ isPast: true, registered: { all: 7 } });
-
-    const list = await service.getOrgEvents(REQ, ACCOUNT, listOptions({ isPast: true, attribution: 'all' }));
-
-    expect(list.servedAttribution).toBe('all');
-    expect(list.data.map((event) => event.orgAttendeeCount)).toEqual([7]);
-  });
-
-  it('reports the served attribution on the summary and the drawer too', async () => {
-    setCoverage(false);
-    addEvent({ isPast: true });
-
-    const summary = await service.getOrgEventsSummary(REQ, ACCOUNT, {
-      attribution: 'company_email',
-      participation: 'registered',
-      scope: 'activity',
-      foundation: '',
-      range: '730d',
-    });
-    const drawer = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { attribution: 'company_email', participation: 'registered' });
-
-    expect(summary.servedAttribution).toBe('account');
-    expect(drawer.servedAttribution).toBe('account');
-  });
-});
-
 describe('OrgLensEventsService summary tiles', () => {
-  const filters = { attribution: 'company_email', participation: 'registered', scope: 'activity', foundation: '', range: '730d' } as const;
+  const filters = { participation: 'registered', scope: 'activity', foundation: '', range: '730d' } as const;
 
   beforeEach(() => {
-    setCoverage(true);
     addEvent({ eventId: 'upcoming', daysFromToday: 20 });
     addEvent({ eventId: 'recent', daysFromToday: -10 });
     addEvent({ eventId: 'old', daysFromToday: -200 });
     addEvent({
       eventId: 'involvement-only',
       daysFromToday: -5,
-      footprint: { companyEmail: false },
+      footprint: { verified: false },
       foundationId: 'foundation-two',
       foundationName: 'Foundation Two',
     });
@@ -561,26 +494,20 @@ describe('OrgLensEventsService summary tiles', () => {
     });
   });
 
-  it('returns zero counts when the read fails', async () => {
+  it('rejects, rather than returning zero counts, when the read fails', async () => {
     execute.mockRejectedValueOnce(new Error('warehouse down'));
 
-    expect(await service.getOrgEventsSummary(REQ, 'acct-failing', filters)).toEqual({
-      totalEvents: 0,
-      pastEvents: 0,
-      upcomingEvents: 0,
-      servedAttribution: 'company_email',
-    });
+    await expect(service.getOrgEventsSummary(REQ, 'acct-failing', filters)).rejects.toThrow('warehouse down');
   });
 });
 
 describe('OrgLensEventsService foundations', () => {
   it('lists the foundations that have events under the picked scope', async () => {
-    setCoverage(true);
     addEvent({ eventId: 'mine', foundationId: 'foundation-one', foundationName: 'Foundation One' });
-    addEvent({ eventId: 'others', foundationId: 'foundation-two', foundationName: 'Foundation Two', footprint: { companyEmail: false } });
+    addEvent({ eventId: 'others', foundationId: 'foundation-two', foundationName: 'Foundation Two', footprint: { verified: false } });
 
-    const activity = await service.getOrgEventFoundations(REQ, ACCOUNT, { attribution: 'company_email', scope: 'activity' });
-    const all = await service.getOrgEventFoundations(REQ, ACCOUNT, { attribution: 'company_email', scope: 'all' });
+    const activity = await service.getOrgEventFoundations(REQ, ACCOUNT, { scope: 'activity' });
+    const all = await service.getOrgEventFoundations(REQ, ACCOUNT, { scope: 'all' });
 
     expect(activity.data).toEqual([{ id: 'foundation-one', name: 'Foundation One' }]);
     expect(all.data).toEqual([
@@ -590,56 +517,39 @@ describe('OrgLensEventsService foundations', () => {
   });
 
   it('lists one option per foundation when the name is stored padded or blank on some rows', async () => {
-    setCoverage(true);
     addEvent({ eventId: 'plain', foundationId: 'foundation-one', foundationName: 'Foundation One' });
     addEvent({ eventId: 'padded', foundationId: 'foundation-one', foundationName: ' \tFoundation One\u00A0\n' });
     addEvent({ eventId: 'blank', foundationId: 'foundation-blank', foundationName: ' \t\u00A0\n' });
 
-    const { data } = await service.getOrgEventFoundations(REQ, ACCOUNT, { attribution: 'company_email', scope: 'all' });
+    const { data } = await service.getOrgEventFoundations(REQ, ACCOUNT, { scope: 'all' });
 
     expect(data).toEqual([{ id: 'foundation-one', name: 'Foundation One' }]);
   });
 });
 
 describe('OrgLensEventsService attendees drawer', () => {
-  const options = { attribution: 'company_email', participation: 'registered' } as const;
+  const options = { participation: 'registered' } as const;
 
   beforeEach(() => {
-    setCoverage(true);
-    addEvent({ isPast: true, registered: { companyEmail: 4, account: 6, all: 7 }, attended: { companyEmail: 2, account: 3, all: 4 } });
+    addEvent({ isPast: true, registered: { verified: 4 }, attended: { verified: 2 } });
   });
 
   it('lists everyone the option credits, whatever the legacy listable flag says, by name; titles only for roster employees (lfx-self-serve#5158)', async () => {
     // The warehouse leaves JOB_TITLE NULL for everyone not on the roster; the fixtures mirror that.
     addParticipant({ ref: 1, name: 'Ada Lovelace', title: null });
     addParticipant({ ref: 2, name: 'Grace Hopper', title: null });
-    addParticipant({ ref: 3, name: 'Account Registrant', title: null, companyEmail: false, accountCredited: true, listable: false });
     addParticipant({ ref: 4, name: 'Roster Employee', companyEmail: false, roster: true, listable: false });
 
-    const drawer = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { ...options, attribution: 'all' });
+    const drawer = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', options);
 
     expect(drawer.data.map((attendee) => [attendee.name, attendee.jobTitle])).toEqual([
-      ['Account Registrant', null],
       ['Ada Lovelace', null],
       ['Grace Hopper', null],
       ['Roster Employee', 'Engineer'],
     ]);
-    expect(drawer.total).toBe(4);
+    expect(drawer.total).toBe(3);
     expect(drawer).not.toHaveProperty('notListedCount');
     expect(drawer.eventName).toBe('Community Summit');
-  });
-
-  it('applies each attribution predicate', async () => {
-    addParticipant({ ref: 1, name: 'By Email', companyEmail: true });
-    addParticipant({ ref: 2, name: 'By Account', companyEmail: false, accountCredited: true });
-    addParticipant({ ref: 3, name: 'By Roster', companyEmail: false, roster: true });
-
-    const names = async (attribution: 'company_email' | 'account' | 'all'): Promise<string[]> =>
-      (await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { attribution, participation: 'registered' })).data.map((attendee) => attendee.name).sort();
-
-    expect(await names('company_email')).toEqual(['By Email']);
-    expect(await names('account')).toEqual(['By Account']);
-    expect(await names('all')).toEqual(['By Account', 'By Email', 'By Roster']);
   });
 
   it('separates registered from attended, and rejected registrations never count', async () => {
@@ -667,7 +577,7 @@ describe('OrgLensEventsService attendees drawer', () => {
   });
 
   it('lists registrants for an event that has not ended, whatever participation is picked', async () => {
-    addEvent({ eventId: 'future', registered: { companyEmail: 2 }, attended: { companyEmail: 0 } });
+    addEvent({ eventId: 'future', registered: { verified: 2 }, attended: { verified: 0 } });
     addParticipant({ ref: 1, eventId: 'future', name: 'Ada Lovelace' });
 
     const drawer = await service.getEventAttendees(REQ, ACCOUNT, 'future', { ...options, participation: 'attended' });
@@ -698,11 +608,11 @@ describe('OrgLensEventsService attendees drawer', () => {
 
   it('narrows only what is shown with a name search, never what is cached', async () => {
     addParticipant({ ref: 1, name: 'Ada Lovelace' });
-    addParticipant({ ref: 2, name: 'Grace Hopper', companyEmail: false, accountCredited: true, listable: false });
+    addParticipant({ ref: 2, name: 'Grace Hopper' });
 
-    const searched = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { ...options, attribution: 'all', searchQuery: 'hopper' });
-    const unsearched = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { ...options, attribution: 'all' });
-    const noMatch = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { ...options, attribution: 'all', searchQuery: 'nobody' });
+    const searched = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { ...options, searchQuery: 'hopper' });
+    const unsearched = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', options);
+    const noMatch = await service.getEventAttendees(REQ, ACCOUNT, 'event-one', { ...options, searchQuery: 'nobody' });
 
     expect(searched.data.map((attendee) => attendee.name)).toEqual(['Grace Hopper']);
     expect(unsearched.data.map((attendee) => attendee.name)).toEqual(['Ada Lovelace', 'Grace Hopper']);
@@ -712,15 +622,12 @@ describe('OrgLensEventsService attendees drawer', () => {
   it('rejects, rather than returning zero counts, when the read fails', async () => {
     execute.mockRejectedValue(new Error('warehouse down'));
 
-    await expect(service.getEventAttendees(REQ, 'acct-failing', 'event-one', { attribution: 'all', participation: 'registered' })).rejects.toThrow(
-      'warehouse down'
-    );
+    await expect(service.getEventAttendees(REQ, 'acct-failing', 'event-one', options)).rejects.toThrow('warehouse down');
   });
 });
 
 describe('OrgLensEventsService speakers drawer', () => {
   beforeEach(() => {
-    setCoverage(true);
     addEvent({ isPast: true });
   });
 
@@ -744,8 +651,7 @@ describe('OrgLensEventsService speakers drawer', () => {
 
 describe('OrgLensEventsService staff-only goal', () => {
   beforeEach(() => {
-    setCoverage(true);
-    addEvent({ registered: { companyEmail: 3 } });
+    addEvent({ registered: { verified: 3 } });
   });
 
   it('never serves the event registration goal to an external admin', async () => {
@@ -792,8 +698,7 @@ describe('OrgLensEventsService staff-only goal', () => {
 
 describe('OrgLensEventsService caching', () => {
   beforeEach(() => {
-    setCoverage(true);
-    addEvent({ isPast: true, registered: { companyEmail: 1, account: 2 } });
+    addEvent({ isPast: true, registered: { verified: 1 } });
   });
 
   it('serves a repeated identical read from the cache', async () => {
@@ -806,7 +711,6 @@ describe('OrgLensEventsService caching', () => {
   });
 
   it.each([
-    ['attribution', { attribution: 'account' }],
     ['participation', { participation: 'attended' }],
     ['eventScope', { eventScope: 'all' }],
     ['foundation', { foundation: 'foundation-one' }],
@@ -831,11 +735,255 @@ describe('OrgLensEventsService caching', () => {
 });
 
 describe('OrgLensEventsService outage', () => {
-  it('returns an empty list carrying the picked attribution when the read fails', async () => {
+  it('rejects, rather than returning an empty list, when the list read fails', async () => {
     execute.mockRejectedValue(new Error('warehouse down'));
 
-    const list = await service.getOrgEvents(REQ, 'acct-failing', listOptions({ attribution: 'all' }));
+    await expect(service.getOrgEvents(REQ, 'acct-failing', listOptions())).rejects.toThrow('warehouse down');
+  });
 
-    expect(list).toEqual({ data: [], total: 0, pageSize: 25, offset: 0, servedAttribution: 'all' });
+  it('rejects, rather than returning no foundations, when the foundations read fails', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+
+    await expect(service.getOrgEventFoundations(REQ, 'acct-failing', { scope: 'activity' })).rejects.toThrow('warehouse down');
+  });
+
+  it('rejects, rather than returning no speakers, when the speakers read fails', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+
+    await expect(service.getEventSpeakers(REQ, 'acct-failing', 'event-one')).rejects.toThrow('warehouse down');
+  });
+});
+
+describe('OrgLensEventsService family roll-up', () => {
+  const PARENT_CO = { accountId: ACCOUNT, name: 'Parent Co' };
+  const SUBSIDIARY_CO = { accountId: OTHER_ACCOUNT, name: 'Subsidiary Co' };
+  const FILTERS = { participation: 'all', scope: 'activity', foundation: '', range: '730d' } as const;
+
+  function rollUp(overrides: Partial<OrgLensRollUpScope> = {}): OrgLensRollUpScope {
+    return {
+      rollUpKey: 'family-acct-a',
+      rootUid: ACCOUNT,
+      members: [SUBSIDIARY_CO, PARENT_CO].map((organization) => ({ uid: organization.accountId, ...organization, logoUrl: null })),
+      complete: true,
+      excludedCount: 0,
+      ...overrides,
+    };
+  }
+
+  function family(company?: string): ReturnType<OrgLensEventsService['familyScope']> {
+    return service.familyScope(rollUp(), company);
+  }
+
+  it('lists one row per (event, company), ordered by company within an event, and the tiles count those rows', async () => {
+    addEvent({ eventId: 'shared', isPast: true, account: ACCOUNT });
+    addEvent({ eventId: 'shared', isPast: true, account: OTHER_ACCOUNT });
+    addEvent({ eventId: 'own', isPast: true, account: OTHER_ACCOUNT });
+
+    const summary = await service.getFamilyOrgEventsSummary(REQ, family(), FILTERS);
+    const list = await service.getFamilyOrgEvents(REQ, family(), listOptions({ isPast: true }));
+
+    expect(summary).toMatchObject({ pastEvents: 3, upcomingEvents: 0, totalEvents: 3 });
+    expect(list.total).toBe(summary.pastEvents);
+    expect(list.data.map((event) => [event.eventId, event.organization])).toEqual([
+      ['own', SUBSIDIARY_CO],
+      ['shared', PARENT_CO],
+      ['shared', SUBSIDIARY_CO],
+    ]);
+  });
+
+  it("pages the (event, company) rows without repeating or dropping a company's row", async () => {
+    addEvent({ eventId: 'shared', isPast: true, account: ACCOUNT });
+    addEvent({ eventId: 'shared', isPast: true, account: OTHER_ACCOUNT });
+
+    const first = await service.getFamilyOrgEvents(REQ, family(), listOptions({ isPast: true, pageSize: 1, offset: 0 }));
+    const second = await service.getFamilyOrgEvents(REQ, family(), listOptions({ isPast: true, pageSize: 1, offset: 1 }));
+
+    expect([first.total, second.total]).toEqual([2, 2]);
+    expect([...first.data, ...second.data].map((event) => event.organization)).toEqual([PARENT_CO, SUBSIDIARY_CO]);
+  });
+
+  it("shows each company's own attendee count on its row", async () => {
+    addEvent({ eventId: 'shared', isPast: true, account: ACCOUNT, registered: { verified: 1 } });
+    addEvent({ eventId: 'shared', isPast: true, account: OTHER_ACCOUNT, registered: { verified: 2 } });
+
+    const list = await service.getFamilyOrgEvents(REQ, family(), listOptions({ isPast: true, participation: 'registered' }));
+
+    expect(list.data.map((event) => [event.organization, event.orgAttendeeCount])).toEqual([
+      [PARENT_CO, 1],
+      [SUBSIDIARY_CO, 2],
+    ]);
+  });
+
+  it("serves exactly one organization's own figures for a family of one", async () => {
+    addEvent({ isPast: true, registered: { verified: 2 }, speakers: { accepted: 1, submitted: 2 } });
+    const one = service.familyScope(rollUp({ members: [{ uid: ACCOUNT, ...PARENT_CO, logoUrl: null }] }));
+    const options = listOptions({ isPast: true, participation: 'registered' });
+
+    const [single, rolled] = [await service.getOrgEvents(REQ, ACCOUNT, options), await service.getFamilyOrgEvents(REQ, one, options)];
+    const [singleSummary, rolledSummary] = [
+      await service.getOrgEventsSummary(REQ, ACCOUNT, FILTERS),
+      await service.getFamilyOrgEventsSummary(REQ, one, FILTERS),
+    ];
+
+    expect(rolled.data).toEqual(single.data.map((event) => ({ ...event, organization: PARENT_CO })));
+    expect(rolled.total).toBe(single.total);
+    expect(rolledSummary).toMatchObject(singleSummary);
+  });
+
+  it("shows each company's own Event Sponsor flag, and the Event Sponsor status keeps only the sponsoring company's row", async () => {
+    addEvent({ eventId: 'shared', account: ACCOUNT });
+    addEvent({ eventId: 'shared', account: OTHER_ACCOUNT, sponsor: true });
+    addEvent({ eventId: 'own', account: ACCOUNT });
+
+    const all = await service.getFamilyOrgEvents(REQ, family(), listOptions());
+    const sponsored = await service.getFamilyOrgEvents(REQ, family(), listOptions({ status: 'event-sponsor' }));
+
+    expect(all.data.map((event) => [event.eventId, event.organization, event.isOrgSponsor])).toEqual([
+      ['own', PARENT_CO, false],
+      ['shared', PARENT_CO, false],
+      ['shared', SUBSIDIARY_CO, true],
+    ]);
+    expect(sponsored.data.map((event) => [event.eventId, event.organization])).toEqual([['shared', SUBSIDIARY_CO]]);
+    expect(sponsored.total).toBe(1);
+  });
+
+  it.each([
+    ['registered', { registered: { verified: 1 } }],
+    ['speaker-submitted', { speakers: { submitted: 1 } }],
+    ['speaker-accepted', { speakers: { accepted: 1, submitted: 1 } }],
+  ] as const)('keeps only the rows of companies that match the %s status', async (status, matching) => {
+    addEvent({ eventId: 'shared', account: ACCOUNT });
+    addEvent({ eventId: 'shared', account: OTHER_ACCOUNT, ...matching });
+    addEvent({ eventId: 'own', account: ACCOUNT });
+
+    const list = await service.getFamilyOrgEvents(REQ, family(), listOptions({ status }));
+
+    expect(list.data.map((event) => [event.eventId, event.organization])).toEqual([['shared', SUBSIDIARY_CO]]);
+  });
+
+  it("lists each company's row of every foundation event under All foundation events", async () => {
+    addEvent({ eventId: 'foundation-only', account: ACCOUNT, footprint: { verified: false } });
+    addEvent({ eventId: 'foundation-only', account: OTHER_ACCOUNT, footprint: { verified: false } });
+    addEvent({ eventId: 'active', account: OTHER_ACCOUNT });
+
+    const everything = await service.getFamilyOrgEvents(REQ, family(), listOptions({ eventScope: 'all' }));
+    const activity = await service.getFamilyOrgEvents(REQ, family(), listOptions({ eventScope: 'activity' }));
+    const summary = await service.getFamilyOrgEventsSummary(REQ, family(), { ...FILTERS, scope: 'all' });
+
+    expect(everything.data.map((event) => [event.eventId, event.organization])).toEqual([
+      ['active', SUBSIDIARY_CO],
+      ['foundation-only', PARENT_CO],
+      ['foundation-only', SUBSIDIARY_CO],
+    ]);
+    expect([summary.upcomingEvents, everything.total]).toEqual([3, 3]);
+    expect(activity.data.map((event) => [event.eventId, event.organization])).toEqual([['active', SUBSIDIARY_CO]]);
+  });
+
+  it('narrows every figure to the Company filter, keeping every organization as an option', async () => {
+    addEvent({ eventId: 'shared', isPast: true, account: ACCOUNT });
+    addEvent({ eventId: 'shared', isPast: true, account: OTHER_ACCOUNT });
+    addEvent({ eventId: 'own', isPast: true, account: OTHER_ACCOUNT });
+
+    const summary = await service.getFamilyOrgEventsSummary(REQ, family(ACCOUNT), FILTERS);
+    const list = await service.getFamilyOrgEvents(REQ, family(ACCOUNT), listOptions({ isPast: true }));
+
+    expect(summary).toMatchObject({ pastEvents: 1, organizations: [PARENT_CO, SUBSIDIARY_CO] });
+    expect(list.data.map((event) => [event.eventId, event.organization])).toEqual([['shared', PARENT_CO]]);
+  });
+
+  it('offers every foundation of the roll-up, whatever the Company filter', async () => {
+    addEvent({ eventId: 'parent-event', account: ACCOUNT });
+    addEvent({ eventId: 'subsidiary-event', account: OTHER_ACCOUNT, foundationId: 'foundation-two', foundationName: 'Foundation Two' });
+
+    const foundations = await service.getFamilyOrgEventFoundations(REQ, family(ACCOUNT), { scope: 'activity' });
+
+    expect(foundations.data.map((foundation) => foundation.id)).toEqual(['foundation-one', 'foundation-two']);
+  });
+
+  it("shows each company's own speaker counts on its row", async () => {
+    addEvent({ eventId: 'shared', account: ACCOUNT, speakers: { submitted: 1 } });
+    addEvent({ eventId: 'shared', account: OTHER_ACCOUNT, speakers: { accepted: 1, submitted: 2 } });
+
+    const list = await service.getFamilyOrgEvents(REQ, family(), listOptions());
+
+    expect(list.data.map((event) => [event.organization, event.orgSpeakerAcceptedCount, event.orgSpeakerSubmittedCount])).toEqual([
+      [PARENT_CO, 0, 1],
+      [SUBSIDIARY_CO, 1, 2],
+    ]);
+  });
+
+  it("lists one company's speakers with the accepted flag of that company's own row, and a name search narrows them", async () => {
+    addEvent({ eventId: 'shared', account: ACCOUNT });
+    addEvent({ eventId: 'shared', account: OTHER_ACCOUNT });
+    addSpeaker('spk-1', 'Grace', 'Hopper', 'grace@company.test', 'Submitted', 'shared', ACCOUNT);
+    addSpeaker('spk-1', 'Grace', 'Hopper', 'grace@company.test', 'Accepted', 'shared', OTHER_ACCOUNT);
+    addSpeaker('spk-2', 'Alan', 'Turing', 'alan@company.test', 'Submitted', 'shared', OTHER_ACCOUNT);
+
+    const subsidiary = await service.getEventSpeakers(REQ, OTHER_ACCOUNT, 'shared');
+    const searched = await service.getEventSpeakers(REQ, OTHER_ACCOUNT, 'shared', 'hopper');
+    const parent = await service.getEventSpeakers(REQ, ACCOUNT, 'shared');
+
+    expect(subsidiary).toMatchObject({ acceptedCount: 1, submittedCount: 2 });
+    expect(subsidiary.data.map((speaker) => [speaker.name, speaker.status])).toEqual([
+      ['Alan Turing', 'SUBMITTED'],
+      ['Grace Hopper', 'ACCEPTED'],
+    ]);
+    expect(searched.data.map((speaker) => [speaker.name, speaker.status])).toEqual([['Grace Hopper', 'ACCEPTED']]);
+    expect(parent.data.map((speaker) => [speaker.name, speaker.status])).toEqual([['Grace Hopper', 'SUBMITTED']]);
+  });
+
+  it('keeps callers who can read different organizations of one family on separate cache entries', async () => {
+    addEvent({ eventId: 'shared', isPast: true, account: ACCOUNT });
+    addEvent({ eventId: 'own', isPast: true, account: OTHER_ACCOUNT });
+    const parentOnly = service.familyScope(rollUp({ members: [{ uid: ACCOUNT, ...PARENT_CO, logoUrl: null }] }));
+
+    const whole = await service.getFamilyOrgEventsSummary(REQ, family(), FILTERS);
+    const narrower = await service.getFamilyOrgEventsSummary(REQ, parentOnly, FILTERS);
+
+    expect([whole.pastEvents, narrower.pastEvents]).toEqual([2, 1]);
+    expect(narrower.organizations).toEqual([PARENT_CO]);
+  });
+
+  it('reports whether the roll-up covers the whole family on the summary', async () => {
+    const summary = await service.getFamilyOrgEventsSummary(REQ, service.familyScope(rollUp({ complete: false, excludedCount: 2 })), FILTERS);
+
+    expect(summary.rollUp).toEqual({ complete: false, excludedCount: 2 });
+  });
+
+  it('keeps one bind per placeholder in every family query', async () => {
+    addEvent({ isPast: true, registered: { verified: 1 } });
+    const filtered = listOptions({ isPast: true, foundation: 'foundation-one', searchQuery: 'summit', status: 'registered', sortField: 'EVENT_NAME' });
+
+    await service.getFamilyOrgEvents(REQ, family(), filtered);
+    await service.getFamilyOrgEventsSummary(REQ, family(), { ...FILTERS, foundation: 'foundation-one' });
+    await service.getFamilyOrgEventFoundations(REQ, family(), { scope: 'activity' });
+
+    expect(execute).toHaveBeenCalledTimes(3);
+    for (const [sql, binds] of execute.mock.calls as [string, string[]][]) {
+      expect(sql.match(/\?/g)?.length ?? 0).toBe(binds.length);
+    }
+  });
+
+  it.each([
+    ['summary', (scope: ReturnType<typeof family>) => service.getFamilyOrgEventsSummary(REQ, scope, FILTERS)],
+    ['list', (scope: ReturnType<typeof family>) => service.getFamilyOrgEvents(REQ, scope, listOptions())],
+    ['foundations', (scope: ReturnType<typeof family>) => service.getFamilyOrgEventFoundations(REQ, scope, { scope: 'activity' })],
+  ])('rejects, rather than answering with nothing, when the family %s read fails', async (_read, read) => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+
+    await expect(read(family())).rejects.toThrow('warehouse down');
+  });
+
+  it('reads the family summary, list and foundations from the per-account events rows alone, with no family column', async () => {
+    addEvent({ eventId: 'shared', isPast: true, account: ACCOUNT });
+    addEvent({ eventId: 'shared', isPast: true, account: OTHER_ACCOUNT });
+
+    const summary = await service.getFamilyOrgEventsSummary(REQ, family(), FILTERS);
+    const list = await service.getFamilyOrgEvents(REQ, family(), listOptions({ isPast: true }));
+    const foundations = await service.getFamilyOrgEventFoundations(REQ, family(), { scope: 'activity' });
+
+    expect(summary.pastEvents).toBe(2);
+    expect(list.total).toBe(2);
+    expect(foundations.data.map((foundation) => foundation.id)).toEqual(['foundation-one']);
   });
 });

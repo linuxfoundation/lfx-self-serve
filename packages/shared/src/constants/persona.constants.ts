@@ -5,6 +5,9 @@ import type { DevPersonaPreset, PersonaOption, PersonaType } from '../interfaces
 
 export const VALID_PERSONAS: ReadonlySet<string> = new Set<string>(['contributor', 'maintainer', 'board-member', 'executive-director']);
 
+/** The executive-director persona, for server policies that admit EDs by persona. */
+export const EXECUTIVE_DIRECTOR_PERSONA: PersonaType = 'executive-director';
+
 export const BOARD_SCOPED_PERSONAS: ReadonlySet<PersonaType> = new Set(['board-member', 'executive-director']);
 
 export const PROJECT_SCOPED_PERSONAS: ReadonlySet<PersonaType> = new Set(['maintainer', 'contributor']);
@@ -65,6 +68,9 @@ export const AFFILIATED_PROJECT_UIDS_CACHE_TTL_MS = 15_000;
 export const PERSONAS_CACHE_TTL_MS = 15_000;
 
 export const ROOT_PROJECT_SLUG = 'ROOT';
+
+/** Most parents a project-ancestry climb follows (project → foundation → … → ROOT) before it gives up. */
+export const PROJECT_ANCESTRY_MAX_DEPTH = 6;
 export const ROOT_PROJECT_UID_CACHE_TTL_MS = 60 * 60 * 1000;
 
 /**
@@ -97,6 +103,9 @@ export const LF_STAFF_TEAM_ID = 'lf-staff';
  *
  * Never a read gate: `assertOrgLensRead` asks the authorizer for `b2b_org:<uid>#auditor` directly,
  * so an explicitly-granted contractor still reads that org — this list only drives the affordance.
+ * The CDP company exception is a read gate built from team membership, but not from
+ * this list: it is `LF_STAFF_TEAM_ID` plus `CDP_GLOBAL_ORG_ADMINS_TEAM_ID` (server-only `cdpAudienceTeamIds()`),
+ * so `global-org-auditors` never reads CDP companies.
  */
 export const LF_TEAM_IDS = ['lf-staff', 'global-org-auditors'] as const;
 
@@ -113,6 +122,16 @@ export const LF_TEAM_IDS = ['lf-staff', 'global-org-auditors'] as const;
  * joins `LF_TEAM_IDS` (plain `auditor`) or this list.
  */
 export const ORG_ADMIN_TEAM_IDS = ['global_org_admin'] as const;
+
+/**
+ * The one global org admins team the CDP company audience admits (behind the
+ * `OrgLensCdpGlobalOrgAdmins` server switch). Deliberately its own literal, NOT derived from `ORG_ADMIN_TEAM_IDS`:
+ * that list drives Org Lens search and grows whenever a company-wide team joins it, and a team added there must not
+ * silently join the CDP audience — the audience admits exactly `lf-staff` and this team, and the privacy conditions
+ * (a named owner who reviews additions) were met for this team alone. A second CDP team needs its own decision.
+ * Kept a plain literal so the browser bundle drops it; only the server composes the audience.
+ */
+export const CDP_GLOBAL_ORG_ADMINS_TEAM_ID = 'global_org_admin';
 
 /**
  * #2961 — OpenFGA team id for LF contractors. Read by the role-grants lookup only to tell a contractor

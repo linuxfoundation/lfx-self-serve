@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, profile, skills, edit, history]
 last_generated: 2026-10-26
-last_updated: 2026-10-30
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -18,14 +18,14 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
 ## What the tab shows
 
 - **From Your LFX Profile** — your name, email and other account details. See [Your LFX Profile Card](../lfx-profile-card/).
-- **Mentee Profile** — your **About Me**, **Skills**, **Areas to Improve**, **Additional Notes** and **Country of residence**.
+- **Mentee Profile** — your **Introduction**, **Skills**, **Areas to Improve**, **Additional Notes** and **Country of residence**.
 - **Application History** — every program you have applied to.
 
 ## Steps
 
 1. Open [app.lfx.dev/mentorship/mentee/profile](https://app.lfx.dev/mentorship/mentee/profile).
 2. Select **Edit Mentee Profile**. A panel opens on the right.
-3. Edit **About Me**. It is required.
+3. Edit **Introduction**. It is required.
 4. Under **Skills**, adjust **What skills are you currently proficient in?** and **What areas do you want to improve in?** from the skills list. Up to 100 skills, each up to 300 characters.
 5. Edit **Anything else you want mentors to know?** if you wish. It shows on your profile as **Additional Notes**, up to 1,000 characters.
 6. Check your **Country of residence**. It is required.
@@ -43,14 +43,17 @@ The change applies to your open applications straight away. It does not change a
 
 **Application History** lists each application with its program, term, submitted date and status:
 
-| Status           | What it means                  |
-| ---------------- | ------------------------------ |
-| **In Review**    | Submitted, awaiting a decision |
-| **Accepted**     | You have a place on the term   |
-| **Not Selected** | Not taken on for this term     |
-| **Withdrawn**    | You pulled the application     |
-| **Graduated**    | You finished the term          |
-| **On Hold**      | Parked by the program          |
+| Status                 | What it means                                                          |
+| ---------------------- | ---------------------------------------------------------------------- |
+| **In Review**          | Submitted, awaiting a decision                                         |
+| **Accepted**           | You have a place on the term                                           |
+| **Not Selected**       | Not taken on for this term                                             |
+| **Withdrawn**          | You pulled the application                                             |
+| **Graduated**          | You finished the term                                                  |
+| **Dropped out**        | You left the mentorship or stopped responding, so the program ended it |
+| **Removed**            | The program asked you to stop due to poor performance                  |
+| **Withdrawn by admin** | The program ended your mentorship for a reason outside your control    |
+| **On Hold**            | Parked by the program                                                  |
 
 Each row has up to two actions:
 
@@ -62,4 +65,4 @@ Each row has up to two actions:
 - [Become a Mentee](../become-a-mentee/)
 - [Your LFX Profile Card](../lfx-profile-card/)
 - [Withdraw an Application](../withdraw-an-application/)
-- [Profile](../../profile/) — your wider LFX account details
+- [Profile](../../profile/) — your wider LFX profile

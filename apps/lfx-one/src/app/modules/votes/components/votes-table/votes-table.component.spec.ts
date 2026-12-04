@@ -4,15 +4,16 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { DOCUMENT } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { GroupsIOMailingList, MyVotesQuickFilter, PollStatus, Vote, VoteResponseStatus, VoteStatusCounts } from '@lfx-one/shared';
-import { VOTE_CLOSE_CONFIRMATION } from '@lfx-one/shared/constants';
-import { SendVoteSummaryResponse, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
+import { VOTE_CLOSE_CONFIRMATION, VOTE_DELETE_ENDED, VOTE_DELETE_ENDED_MESSAGE } from '@lfx-one/shared/constants';
+import { PollType, VoteSort } from '@lfx-one/shared/enums';
+import { SendVoteSummaryResponse, VoteFilterState, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
 import { ClipboardShareService } from '@services/clipboard-share.service';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
@@ -48,6 +49,9 @@ const VOTES = [
   vote('unrelated', { name: 'Budget' }),
   vote('ended', { status: PollStatus.ENDED }),
 ];
+// VOTES in the default Closing soonest order (#6568): equal deadlines break ties by uid, then later deadlines, then ended votes.
+const VOTES_CLOSING_SOONEST = ['a', 'other', 'responded', 'unrelated', 'z', 'distant', 'ended'];
+const ACTIVE_VOTES_CLOSING_SOONEST = VOTES_CLOSING_SOONEST.filter((uid) => uid !== 'ended');
 const GROUPS = [
   { label: 'All Groups', value: null },
   { label: 'Alpha Group', value: 'Alpha Group' },
@@ -129,25 +133,28 @@ describe('VotesTableComponent — status tab counts', () => {
   function pills(): HTMLButtonElement[] {
     return Array.from(fixture.nativeElement.querySelectorAll('[data-testid="votes-status-tabs"] [data-testid^="filter-pill-"]'));
   }
-  const labels = (): string[] => pills().map((pill) => pill.textContent!.trim());
+  // Visible text with whitespace collapsed, so a pill with a count badge reads e.g. "Active 3".
+  const labels = (): string[] => pills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim());
+  const badges = (): (string | null)[] => pills().map((pill) => pill.querySelector('[data-testid^="filter-pills-count-"]')?.textContent?.trim() ?? null);
   const accessibleNames = (): (string | null)[] => pills().map((pill) => pill.getAttribute('aria-label'));
 
-  it('appends positive counts and leaves a confirmed zero as the plain label', () => {
-    expect(labels()).toEqual(['All (5)', 'Active (3)', 'Draft', 'Ended (2)']);
-    expect(accessibleNames()).toEqual(labels());
+  it('shows positive counts as badges and leaves a confirmed zero as the plain label', () => {
+    expect(labels()).toEqual(['All 5', 'Active 3', 'Draft', 'Ended 2']);
+    expect(badges()).toEqual(['5', '3', null, '2']);
+    expect(accessibleNames()).toEqual(['All, 5 votes', 'Active, 3 votes', 'Draft', 'Ended, 2 votes']);
   });
 
   it('keeps a count of exactly 1 visible beside zero totals', async () => {
     host.counts.set({ all: 1, active: 0, disabled: 1, ended: 0 });
     await settle();
-    expect(labels()).toEqual(['All (1)', 'Active', 'Draft (1)', 'Ended']);
-    expect(accessibleNames()).toEqual(labels());
+    expect(labels()).toEqual(['All 1', 'Active', 'Draft 1', 'Ended']);
+    expect(accessibleNames()).toEqual(['All, 1 vote', 'Active', 'Draft, 1 vote', 'Ended']);
   });
 
   it('omits the Draft tab when the view does not expose drafts', async () => {
     host.showDraft.set(false);
     await settle();
-    expect(labels()).toEqual(['All (5)', 'Active (3)', 'Ended (2)']);
+    expect(labels()).toEqual(['All 5', 'Active 3', 'Ended 2']);
   });
 
   it('renders unavailable counts as plain labels without a placeholder', async () => {
@@ -155,7 +162,8 @@ describe('VotesTableComponent — status tab counts', () => {
     await settle();
     expect(labels()).toEqual(['All', 'Active', 'Draft', 'Ended']);
     expect(accessibleNames()).toEqual(labels());
-    expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]').textContent).not.toMatch(/[–(]/);
+    expect(badges()).toEqual([null, null, null, null]);
+    expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]').textContent).not.toMatch(/[–(\d]/);
   });
 
   it('follows count updates from loading to positive to zero and back to loading', async () => {
@@ -165,8 +173,8 @@ describe('VotesTableComponent — status tab counts', () => {
 
     host.counts.set({ all: 4, active: 1, disabled: 2, ended: 1 });
     await settle();
-    expect(labels()).toEqual(['All (4)', 'Active (1)', 'Draft (2)', 'Ended (1)']);
-    expect(accessibleNames()).toEqual(labels());
+    expect(labels()).toEqual(['All 4', 'Active 1', 'Draft 2', 'Ended 1']);
+    expect(accessibleNames()).toEqual(['All, 4 votes', 'Active, 1 vote', 'Draft, 2 votes', 'Ended, 1 vote']);
 
     host.counts.set({ all: 0, active: 0, disabled: 0, ended: 0 });
     await settle();
@@ -227,13 +235,13 @@ describe('VotesTableComponent — status tab counts on initial load', () => {
     await fixture.whenStable();
     const pills = (): HTMLButtonElement[] =>
       Array.from(fixture.nativeElement.querySelectorAll('[data-testid="votes-status-tabs"] [data-testid^="filter-pill-"]'));
-    expect(pills().map((pill) => pill.textContent!.trim())).toEqual(['All', 'Active', 'Draft', 'Ended']);
+    expect(pills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['All', 'Active', 'Draft', 'Ended']);
     expect(pills().map((pill) => pill.getAttribute('aria-label'))).toEqual(['All', 'Active', 'Draft', 'Ended']);
 
     fixture.componentInstance.counts.set({ all: 2, active: 2, disabled: 0, ended: 0 });
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(pills().map((pill) => pill.textContent!.trim())).toEqual(['All (2)', 'Active (2)', 'Draft', 'Ended']);
+    expect(pills().map((pill) => pill.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['All 2', 'Active 2', 'Draft', 'Ended']);
   });
 });
 
@@ -312,9 +320,9 @@ describe('VotesTableComponent — personal summary filters', () => {
   }
 
   it.each([
-    ['closing-soon', ['z', 'a', 'responded']],
-    ['needs-vote', ['z', 'a', 'distant']],
-  ] as const)('intersects %s with search and group without sorting', async (filter, expected) => {
+    ['closing-soon', ['a', 'responded', 'z']],
+    ['needs-vote', ['a', 'z', 'distant']],
+  ] as const)('intersects %s with search and group in Closing soonest order', async (filter, expected) => {
     await render();
     fixture.componentRef.setInput('quickFilter', filter);
     table.searchForm.patchValue({ search: 'bOaRd', group: 'Alpha Group' });
@@ -326,13 +334,13 @@ describe('VotesTableComponent — personal summary filters', () => {
     await render();
     // Committee Votes embeds the table unbound — its default stays All; only the voting pages bind Active.
     expect(table.statusTab()).toBe('all');
-    expect(rows()).toEqual(VOTES.map((v) => v.uid));
+    expect(rows()).toEqual(VOTES_CLOSING_SOONEST);
     await tab(PollStatus.ENDED);
     expect(rows()).toEqual(['ended']);
     await tab(PollStatus.ACTIVE);
-    expect(rows()).toEqual(['z', 'a', 'responded', 'distant', 'other', 'unrelated']);
+    expect(rows()).toEqual(ACTIVE_VOTES_CLOSING_SOONEST);
     await tab('all');
-    expect(rows()).toEqual(VOTES.map((v) => v.uid));
+    expect(rows()).toEqual(VOTES_CLOSING_SOONEST);
   });
 
   it('leaves server-returned lazy rows untouched by all client filters', async () => {
@@ -362,10 +370,10 @@ describe('VotesTableComponent — personal summary filters', () => {
 
   it('clears a summary on repeated explicit Active selection and restores responded rows', async () => {
     const host = await renderHost();
-    expect(rows()).toEqual(['z', 'a', 'distant', 'other', 'unrelated']);
+    expect(rows()).toEqual(['a', 'other', 'unrelated', 'z', 'distant']);
     await tab(PollStatus.ACTIVE);
     expect(host.status()).toBe(PollStatus.ACTIVE);
-    expect(rows()).toEqual(['z', 'a', 'responded', 'distant', 'other', 'unrelated']);
+    expect(rows()).toEqual(ACTIVE_VOTES_CLOSING_SOONEST);
   });
 
   it('retains controls for scoped empty results and recovers rows through Reset filters', async () => {
@@ -382,7 +390,7 @@ describe('VotesTableComponent — personal summary filters', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="votes-group-filter"]')).toBeTruthy();
     await clickReset();
     expect(table.searchForm.controls.search.value).toBe('');
-    expect(rows()).toEqual(VOTES.map((v) => v.uid));
+    expect(rows()).toEqual(VOTES_CLOSING_SOONEST);
   });
 
   it('opts into recoverable empty lazy results without changing default consumers', async () => {
@@ -426,7 +434,7 @@ describe('VotesTableComponent — personal summary filters', () => {
     fixture.componentRef.setInput('quickFilter', 'needs-vote');
     table.searchForm.patchValue({ search: 'Board', group: 'Alpha Group' });
     await settle(true);
-    expect(rows()).toEqual(['z', 'a', 'distant']);
+    expect(rows()).toEqual(['a', 'z', 'distant']);
     fixture.componentRef.setInput('loading', true);
     fixture.componentRef.setInput('votes', [
       VOTES[4],
@@ -445,6 +453,86 @@ describe('VotesTableComponent — personal summary filters', () => {
     expect(table.searchForm.controls.search.value).toBe('Board');
     await settle(true);
     expect(rows()).toEqual(['other']);
+  });
+
+  describe('Voting Type filter (#6361)', () => {
+    const TYPED_VOTES = [
+      vote('legacy'),
+      vote('generic', { poll_type: PollType.GENERIC }),
+      vote('irv', { poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+      vote('irv-other', { poll_type: PollType.INSTANT_RUNOFF_VOTE, committee_name: 'Other Group' }),
+      vote('irv-ended', { poll_type: PollType.INSTANT_RUNOFF_VOTE, status: PollStatus.ENDED }),
+      vote('irv-budget', { poll_type: PollType.INSTANT_RUNOFF_VOTE, name: 'Budget' }),
+      // @ts-expect-error An unknown indexed method intentionally violates the PollType enum.
+      vote('unknown', { poll_type: 'approval' }),
+    ];
+
+    async function renderTyped(): Promise<void> {
+      await render();
+      fixture.componentRef.setInput('votes', TYPED_VOTES);
+      await settle(true);
+    }
+
+    it('renders an accessible Voting Type dropdown right after All Groups with every recognized method', async () => {
+      await render();
+      const group = fixture.nativeElement.querySelector('[data-testid="votes-group-filter"]') as HTMLElement;
+      const type = fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]') as HTMLElement;
+      expect(type).toBeTruthy();
+      expect(group.parentElement!.nextElementSibling).toBe(type.parentElement);
+      expect(type.querySelector('[aria-label="Voting Type"]')).toBeTruthy();
+      expect(type.textContent).toContain('All Voting Types');
+      expect(table['pollTypeOptions'].map((option) => [option.label, option.value])).toEqual([
+        ['All Voting Types', null],
+        ['Plurality vote', PollType.GENERIC],
+        ['Majority vote', PollType.MAJORITY],
+        ['Ranked choice (Condorcet IRV)', PollType.CONDORCET_IRV],
+        ['Instant runoff vote', PollType.INSTANT_RUNOFF_VOTE],
+        ['Meek STV', PollType.MEEK_STV],
+      ]);
+    });
+
+    it('filters the complete client feed to Plurality, including legacy and excluding unknown methods', async () => {
+      await renderTyped();
+      table.searchForm.controls.pollType.setValue(PollType.GENERIC);
+      await settle(true);
+      expect(rows()).toEqual(['generic', 'legacy']);
+    });
+
+    it('intersects Voting Type with search, group and status', async () => {
+      await renderTyped();
+      table.searchForm.patchValue({ search: 'board', group: 'Alpha Group', pollType: PollType.INSTANT_RUNOFF_VOTE });
+      await settle(true);
+      expect(rows()).toEqual(['irv', 'irv-ended']);
+      await tab(PollStatus.ENDED);
+      await settle(true);
+      expect(rows()).toEqual(['irv-ended']);
+    });
+
+    it('emits a type-only change once and leaves lazy server rows unfiltered', async () => {
+      await renderTyped();
+      const emitted: (PollType | null | undefined)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.pollType));
+      table.searchForm.controls.pollType.setValue(PollType.CONDORCET_IRV);
+      await settle(true);
+      table.searchForm.controls.pollType.setValue(PollType.CONDORCET_IRV);
+      await settle(true);
+      expect(emitted).toEqual([PollType.CONDORCET_IRV]);
+      fixture.componentRef.setInput('lazy', true);
+      await settle();
+      expect(rows()).toEqual(TYPED_VOTES.map((v) => v.uid));
+    });
+
+    it('shows filtered-empty copy with controls and clears the type through Reset filters', async () => {
+      await renderTyped();
+      table.searchForm.controls.pollType.setValue(PollType.MAJORITY);
+      await settle(true);
+      expect(emptyState()?.textContent).toContain('No votes match your filters');
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]')).toBeTruthy();
+      await clickReset();
+      expect(table.searchForm.controls.pollType.value).toBeNull();
+      // Closing soonest: every active vote shares a deadline, so uid breaks the tie; the ended vote follows.
+      expect(rows()).toEqual(['generic', 'irv', 'irv-budget', 'irv-other', 'legacy', 'unknown', 'irv-ended']);
+    });
   });
 });
 
@@ -515,10 +603,11 @@ describe('VotesTableComponent — empty-state copy', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="votes-status-tabs"]')).toBeTruthy();
     });
 
-    it.each(['search', 'group', 'quick filter', 'scope'])(`prefers no-match copy over status copy for %s (lazy: ${lazy})`, async (kind) => {
+    it.each(['search', 'group', 'voting type', 'quick filter', 'scope'])(`prefers no-match copy over status copy for %s (lazy: ${lazy})`, async (kind) => {
       await renderEmpty(PollStatus.ACTIVE, lazy);
       if (kind === 'search') table.searchForm.controls.search.setValue('absent');
       if (kind === 'group') table.searchForm.controls.group.setValue('Alpha Group');
+      if (kind === 'voting type') table.searchForm.controls.pollType.setValue(PollType.MEEK_STV);
       if (kind === 'quick filter') fixture.componentRef.setInput('quickFilter', 'closing-soon');
       if (kind === 'scope') fixture.componentRef.setInput('scopeActive', true);
       await settle();
@@ -600,7 +689,7 @@ describe('VotesTableComponent — empty-state copy', () => {
     emitted.length = 0;
     table.searchForm.controls.search.setValue('   ');
     await settle();
-    expect(rows()).toEqual(['z', 'a', 'responded', 'distant', 'other', 'unrelated']);
+    expect(rows()).toEqual(ACTIVE_VOTES_CLOSING_SOONEST);
     expect(copy()).toBeNull();
     expect(table.searchForm.controls.search.value).toBe('   ');
     expect(emitted).toEqual([]);
@@ -1938,5 +2027,598 @@ describe('VotesTableComponent — Close vote (#4740)', () => {
 
     expect(endVote).not.toHaveBeenCalled();
     expect(add).not.toHaveBeenCalled();
+  });
+});
+
+describe('VotesTableComponent — Cancel vote (#5968)', () => {
+  let fixture: ComponentFixture<VotesTableComponent>;
+  let table: VotesTableComponent;
+  let deleteVote: ReturnType<typeof vi.fn<VoteService['deleteVote']>>;
+  let voteService: VoteService;
+  let add: ReturnType<typeof vi.fn>;
+  let confirm: ReturnType<typeof vi.fn>;
+  let refreshed: ReturnType<typeof vi.fn<() => void>>;
+  const ROWS = [
+    vote('active', { writer: true }),
+    vote('other', { writer: false }),
+    vote('unknown'),
+    vote('ended', { status: PollStatus.ENDED, writer: true }),
+    vote('draft', { status: PollStatus.DISABLED, writer: true }),
+  ];
+
+  const menuLabels = async (uid: string): Promise<string[]> => {
+    const more = fixture.nativeElement.querySelector(`[data-testid="votes-more-${uid}"] button`) as HTMLButtonElement | null;
+    if (!more) return []; // drafts have no row menu at all
+    more.click();
+    await settle();
+    return table['rowActionMenuItems']().map((item) => item.label as string);
+  };
+  const cancelItem = async (uid: string) => {
+    await menuLabels(uid);
+    return table['rowActionMenuItems']().find((item) => item.label === 'Cancel vote');
+  };
+  const acceptCancel = async (): Promise<() => void> => {
+    (await cancelItem('active'))!.command!({});
+    const confirmation = confirm.mock.calls[0][0] as Confirmation;
+    return () => confirmation.accept!();
+  };
+  async function settle(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    deleteVote = vi.fn<VoteService['deleteVote']>().mockReturnValue(of(undefined));
+    add = vi.fn();
+    refreshed = vi.fn<() => void>();
+    await TestBed.configureTestingModule({
+      imports: [VotesTableComponent],
+      providers: [
+        provideRouter([]),
+        provideNoopAnimations(),
+        VoteService,
+        { provide: HttpClient, useValue: {} },
+        { provide: MessageService, useValue: { add } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: MailingListService, useValue: {} },
+      ],
+    }).compileComponents();
+    voteService = TestBed.inject(VoteService);
+    vi.spyOn(voteService, 'deleteVote').mockImplementation(deleteVote);
+    voteService.voteCancellationCompleted$.subscribe(() => refreshed());
+    fixture = TestBed.createComponent(VotesTableComponent);
+    table = fixture.componentInstance;
+    table.refresh.subscribe(() => refreshed());
+    fixture.componentRef.setInput('votes', ROWS);
+    fixture.componentRef.setInput('hasPMOAccess', true);
+    fixture.componentRef.setInput('canCancelVotes', true);
+    fixture.detectChanges();
+    confirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm') as unknown as ReturnType<typeof vi.fn>;
+    await settle();
+  });
+  afterEach(() => fixture?.destroy());
+
+  it('offers Cancel vote beside Close vote on an active row the viewer can manage, even without project write access', async () => {
+    expect(await menuLabels('active')).toEqual(expect.arrayContaining(['Close vote', 'Cancel vote']));
+
+    fixture.componentRef.setInput('hasPMOAccess', false);
+    await settle();
+    expect(await menuLabels('active')).toContain('Cancel vote');
+  });
+
+  it('hides Cancel vote from non-managers, ended and draft votes, and hosts that do not opt in', async () => {
+    expect(await menuLabels('other')).not.toContain('Cancel vote');
+    expect(await menuLabels('unknown')).not.toContain('Cancel vote');
+    expect(await menuLabels('ended')).not.toContain('Cancel vote');
+    expect(await menuLabels('draft')).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-testid="votes-delete-draft"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('canCancelVotes', false);
+    await settle();
+    expect(await menuLabels('active')).not.toContain('Cancel vote');
+    expect(await menuLabels('active')).toContain('Close vote');
+  });
+
+  it('asks first, naming the vote and the permanent deletion, and sends nothing when the manager keeps the vote', async () => {
+    (await cancelItem('active'))!.command!({});
+
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ header: 'Cancel vote', acceptLabel: 'Cancel vote', rejectLabel: 'Keep vote' }));
+    const message = (confirm.mock.calls[0][0] as Confirmation).message!;
+    expect(message).toContain('"Board active"');
+    expect(message).toContain('permanently deleted');
+    expect(message).toContain("can't be undone");
+    (confirm.mock.calls[0][0] as Confirmation).reject?.();
+    expect(deleteVote).not.toHaveBeenCalled();
+  });
+
+  it('escapes the vote name, since the dialog renders its message as HTML', async () => {
+    fixture.componentRef.setInput('votes', [vote('active', { writer: true, name: 'Approve <Q3> & "draft"' })]);
+    await settle();
+    (await cancelItem('active'))!.command!({});
+
+    const message = (confirm.mock.calls[0][0] as Confirmation).message!;
+    expect(message).toContain('"Approve &lt;Q3&gt; &amp; &quot;draft&quot;"');
+    expect(message).not.toContain('<Q3>');
+  });
+
+  it('deletes once on accept, toasts and refreshes the list', async () => {
+    (await acceptCancel())();
+    await settle();
+
+    expect(deleteVote).toHaveBeenCalledTimes(1);
+    expect(deleteVote).toHaveBeenCalledWith('active');
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Vote cancelled' }));
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a second accept while the first cancel is in flight', async () => {
+    const pending = new Subject<void>();
+    deleteVote.mockReturnValue(pending);
+    const accept = await acceptCancel();
+    accept();
+    accept();
+    expect(deleteVote).toHaveBeenCalledTimes(1);
+    expect((await cancelItem('active'))!.disabled).toBe(true);
+    fixture.componentRef.setInput(
+      'votes',
+      ROWS.map((row) => (row.uid === 'active' ? { ...row, status: PollStatus.ENDED } : row))
+    );
+    fixture.detectChanges();
+    accept();
+    expect(deleteVote).toHaveBeenCalledTimes(1);
+    expect(add).not.toHaveBeenCalled();
+    expect(refreshed).not.toHaveBeenCalled();
+
+    pending.next();
+    pending.complete();
+    await settle();
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains a vote that ended first and refreshes the list without reporting success', async () => {
+    const evict = vi.spyOn(voteService, 'evictRecentlyCreatedVote');
+    deleteVote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { error: VOTE_DELETE_ENDED_MESSAGE, code: VOTE_DELETE_ENDED } })));
+    (await acceptCancel())();
+    await settle();
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Vote already ended', detail: VOTE_DELETE_ENDED_MESSAGE }));
+    expect(add).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    expect(evict).not.toHaveBeenCalled();
+  });
+
+  it('tells the manager a vote that is already gone and refreshes the list', async () => {
+    voteService.markVoteCreated(vote('active', { writer: true }), true);
+    const evict = vi.spyOn(voteService, 'evictRecentlyCreatedVote');
+    expect(voteService.mergeRecentlyCreatedVotes([], { projectUid: 'synthetic-project', statusFilter: PollStatus.ACTIVE })).toHaveLength(1);
+    let votesAtRefresh: Vote[] | undefined;
+    voteService.voteCancellationCompleted$.subscribe(() => {
+      votesAtRefresh = voteService.mergeRecentlyCreatedVotes([], { projectUid: 'synthetic-project', statusFilter: PollStatus.ACTIVE });
+    });
+    deleteVote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404, error: { error: 'Not found' } })));
+    (await acceptCancel())();
+    await settle();
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'info', summary: 'Vote already removed' }));
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    expect(evict).toHaveBeenCalledTimes(1);
+    expect(evict).toHaveBeenCalledWith('active');
+    expect(votesAtRefresh).toEqual([]);
+    expect(add).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    expect(voteService.mergeRecentlyCreatedVotes([], { projectUid: 'synthetic-project', statusFilter: PollStatus.ACTIVE })).toEqual([]);
+  });
+
+  it('shows an actionable error on any other failure and leaves the row in place', async () => {
+    voteService.markVoteCreated(vote('active', { writer: true }), true);
+    const evict = vi.spyOn(voteService, 'evictRecentlyCreatedVote');
+    deleteVote.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: {} })));
+    (await acceptCancel())();
+    await settle();
+
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'error', summary: 'Unable to cancel the vote', detail: "We couldn't cancel the vote. Please try again." })
+    );
+    expect(refreshed).not.toHaveBeenCalled();
+    expect(table['displayedVotes']().some((row) => row.uid === 'active')).toBe(true);
+    expect(evict).not.toHaveBeenCalled();
+    expect(voteService.mergeRecentlyCreatedVotes([], { projectUid: 'synthetic-project', statusFilter: PollStatus.ACTIVE })).toHaveLength(1);
+  });
+
+  it('warns and refreshes without deleting when the row ends while confirmation is open', async () => {
+    const accept = await acceptCancel();
+    fixture.componentRef.setInput(
+      'votes',
+      ROWS.map((row) => (row.uid === 'active' ? { ...row, status: PollStatus.ENDED } : row))
+    );
+    fixture.detectChanges();
+    accept();
+
+    expect(deleteVote).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Vote already ended', detail: VOTE_DELETE_ENDED_MESSAGE }));
+    expect(add).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('ignores an unknown missing row (lazy: %s)', async (lazy) => {
+    fixture.componentRef.setInput('lazy', lazy);
+    fixture.detectChanges();
+    const accept = await acceptCancel();
+    fixture.componentRef.setInput(
+      'votes',
+      ROWS.filter((row) => row.uid !== 'active')
+    );
+    fixture.detectChanges();
+    accept();
+
+    expect(deleteVote).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+    expect(refreshed).not.toHaveBeenCalled();
+  });
+
+  it('explains a confirmed Close after a lazy Active-page refresh removes the row', async () => {
+    fixture.componentRef.setInput('lazy', true);
+    fixture.componentRef.setInput('statusTab', PollStatus.ACTIVE);
+    fixture.detectChanges();
+    const accept = await acceptCancel();
+    table['closedVotes'].set(new Map([['active', { status: PollStatus.ENDED }]]));
+    fixture.componentRef.setInput(
+      'votes',
+      ROWS.filter((row) => row.uid !== 'active')
+    );
+    fixture.detectChanges();
+    accept();
+
+    expect(deleteVote).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Vote already ended', detail: VOTE_DELETE_ENDED_MESSAGE }));
+    expect(add).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    expect(refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['input', 'close override'])('explains an ended vote hidden by Active using the %s, reconciling its carriers', async (source) => {
+    fixture.componentRef.setInput('statusTab', PollStatus.ACTIVE);
+    voteService.markVoteCreated(vote('active', { writer: true }), true);
+    voteService.markVoteOpened('active');
+    await settle();
+    const accept = await acceptCancel();
+    if (source === 'input') {
+      fixture.componentRef.setInput(
+        'votes',
+        ROWS.map((row) => (row.uid === 'active' ? { ...row, status: PollStatus.ENDED } : row))
+      );
+    } else {
+      table['closedVotes'].set(new Map([['active', { status: PollStatus.ENDED }]]));
+    }
+    fixture.detectChanges();
+    expect(table['displayedVotes']().some((row) => row.uid === 'active')).toBe(false);
+    accept();
+
+    expect(deleteVote).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn', summary: 'Vote already ended' }));
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    expect(voteService.mergeRecentlyCreatedVotes([], { statusFilter: PollStatus.ACTIVE })).toEqual([]);
+    expect(voteService.mergeRecentlyCreatedVotes([], { statusFilter: PollStatus.ENDED })).toEqual([
+      expect.objectContaining({ uid: 'active', status: PollStatus.ENDED }),
+    ]);
+    expect(voteService.mergeRecentlyOpenedVotes([vote('active', { status: PollStatus.DISABLED })])[0].status).toBe(PollStatus.ENDED);
+  });
+
+  it('retains the pending guard and notifies the surviving host after the table is destroyed and rebuilt', async () => {
+    const pending = new Subject<void>();
+    deleteVote.mockReturnValue(pending);
+    (await acceptCancel())();
+    fixture.destroy();
+
+    fixture = TestBed.createComponent(VotesTableComponent);
+    table = fixture.componentInstance;
+    fixture.componentRef.setInput('votes', ROWS);
+    fixture.componentRef.setInput('canCancelVotes', true);
+    fixture.detectChanges();
+    await settle();
+    expect((await cancelItem('active'))!.disabled).toBe(true);
+    const rebuiltConfirm = vi.spyOn(fixture.debugElement.injector.get(ConfirmationService), 'confirm');
+    table['onCancelVote'](ROWS[0]);
+    rebuiltConfirm.mock.calls[0][0].accept!();
+    expect(deleteVote).toHaveBeenCalledTimes(1);
+
+    pending.next();
+    pending.complete();
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    expect(voteService.cancellingVoteUids().has('active')).toBe(false);
+  });
+});
+
+describe('VotesTableComponent — group links', () => {
+  let fixture: ComponentFixture<VotesTableComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [VotesTableComponent],
+      providers: [
+        provideRouter([]),
+        provideNoopAnimations(),
+        { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false } },
+        { provide: MessageService, useValue: {} },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: MailingListService, useValue: {} },
+      ],
+    }).compileComponents();
+  });
+  afterEach(() => {
+    fixture?.destroy();
+    TestBed.resetTestingModule();
+  });
+
+  async function render(votes: Vote[], inputs: Record<string, unknown> = {}): Promise<void> {
+    fixture = TestBed.createComponent(VotesTableComponent);
+    fixture.componentRef.setInput('votes', votes);
+    Object.entries(inputs).forEach(([name, value]) => fixture.componentRef.setInput(name, value));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+  const el = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+
+  it('links the group name to the group details page without a bordered chip', async () => {
+    await render([vote('v1', { committee_uid: 'committee-1', project_slug: 'proj', is_foundation: false })]);
+
+    const link = el('votes-group-link-v1') as HTMLAnchorElement;
+    expect(link.textContent?.trim()).toBe('Alpha Group');
+    expect(link.getAttribute('href')).toContain('/committee-1');
+    expect(link.getAttribute('href')).toContain('project=proj');
+    expect(fixture.nativeElement.querySelector('.border-gray-300.rounded')).toBeNull();
+  });
+
+  it('shows plain text, not a link, when the vote has no group uid', async () => {
+    await render([vote('v1')]);
+
+    expect(el('votes-group-link-v1')).toBeNull();
+    expect(el('votes-group-text-v1')?.textContent?.trim()).toBe('Alpha Group');
+  });
+
+  it('shows a dash when the vote has no group at all', async () => {
+    await render([vote('v1', { committee_name: undefined })]);
+
+    expect(el('votes-group-text-v1')?.textContent?.trim()).toBe('-');
+  });
+
+  it('does not link back to the group whose page the table is on', async () => {
+    await render([vote('v1', { committee_uid: 'committee-1' })], { editQueryParamsFallback: { committee_uid: 'committee-1' } });
+
+    expect(el('votes-group-link-v1')).toBeNull();
+    expect(el('votes-group-text-v1')?.textContent?.trim()).toBe('Alpha Group');
+  });
+
+  it('sends Me lens navigation state so the group page returns to Votes and restores Me', async () => {
+    await render([vote('v1', { committee_uid: 'committee-1' })], { isMeLens: true });
+
+    expect(fixture.componentInstance['groupLinkState']()).toEqual({ backLabel: 'Votes', backPath: '/votes', fromMeLens: true });
+  });
+
+  it('still returns to Votes, without switching lens, outside the Me lens', async () => {
+    await render([vote('v1', { committee_uid: 'committee-1' })]);
+
+    expect(fixture.componentInstance['groupLinkState']()).toEqual({ backLabel: 'Votes', backPath: '/votes', fromMeLens: false });
+  });
+});
+
+@Component({
+  selector: 'lfx-votes-table-sort-state',
+  template: '',
+})
+class SortStateVotesTableComponent extends VotesTableComponent {}
+
+describe('VotesTableComponent — Sort menu (#6568)', () => {
+  let announce: ReturnType<typeof vi.fn>;
+  const SORT_VOTES = [
+    vote('draft', { status: PollStatus.DISABLED, end_time: '2026-10-10T12:00:00Z', creation_time: '2026-10-05T00:00:00Z' }),
+    vote('ended', { status: PollStatus.ENDED, end_time: '2026-10-01T12:00:00Z', creation_time: '2026-09-01T00:00:00Z' }),
+    vote('late', { end_time: '2026-10-20T12:00:00Z', creation_time: '2026-09-10T00:00:00Z' }),
+    vote('undated', { end_time: '', creation_time: '2026-10-08T00:00:00Z' }),
+    vote('soon', { end_time: '2026-10-11T12:00:00Z', creation_time: '2026-09-20T00:00:00Z' }),
+  ];
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    announce = vi.fn().mockResolvedValue(undefined);
+    await TestBed.configureTestingModule({
+      imports: [VotesTableComponent, SortStateVotesTableComponent],
+      providers: [
+        provideRouter([]),
+        provideNoopAnimations(),
+        ConfirmationService,
+        { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false } },
+        { provide: MessageService, useValue: {} },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: MailingListService, useValue: {} },
+        { provide: LiveAnnouncer, useValue: { announce } },
+      ],
+    }).compileComponents();
+  });
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  describe('state', () => {
+    let fixture: ComponentFixture<SortStateVotesTableComponent>;
+    let table: SortStateVotesTableComponent;
+    let emitted: VoteFilterState[];
+
+    async function settle(): Promise<void> {
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    async function create(statusTab?: string): Promise<void> {
+      fixture = TestBed.createComponent(SortStateVotesTableComponent);
+      table = fixture.componentInstance;
+      emitted = [];
+      table.filtersChange.subscribe((state) => emitted.push(state));
+      fixture.componentRef.setInput('votes', SORT_VOTES);
+      if (statusTab) fixture.componentRef.setInput('statusTab', statusTab);
+      await settle();
+    }
+    const order = (): string[] => table['displayedVotes']().map((row) => row.uid);
+
+    afterEach(() => fixture?.destroy());
+
+    it.each([
+      ['all', 'Closing soonest'],
+      [PollStatus.ACTIVE, 'Closing soonest'],
+      [PollStatus.ENDED, 'Closing latest'],
+      [PollStatus.DISABLED, 'Newest created'],
+    ])('opens the %s tab on its default sort, %s, and emits it', async (statusTab, label) => {
+      await create(statusTab);
+
+      expect(table['sortLabel']()).toBe(label);
+      expect(emitted.at(-1)?.sort).toBe(table['sort']());
+    });
+
+    it('emits the selected sort through filtersChange', async () => {
+      await create();
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+
+      expect(emitted.at(-1)).toEqual({ search: '', status: null, group: null, pollType: null, sort: VoteSort.CREATED_OLDEST });
+      expect(announce).toHaveBeenCalledWith('Votes sorted by Oldest created', 'polite');
+    });
+
+    it('resets to the new tab default on a tab click or a host model write, in one emission with the new status', async () => {
+      await create(PollStatus.ACTIVE);
+      table['onSortSelect'](VoteSort.CREATED_NEWEST);
+      await settle();
+      emitted.length = 0;
+
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      expect(table['sortLabel']()).toBe('Closing latest');
+      expect(emitted).toEqual([expect.objectContaining({ status: PollStatus.ENDED, sort: VoteSort.CLOSING_LATEST })]);
+
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+      // A host write: setInput skips a value equal to its previous write (Active above), so write a different tab.
+      fixture.componentRef.setInput('statusTab', PollStatus.DISABLED);
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.CREATED_NEWEST);
+    });
+
+    it('restores the All default on Reset filters, even when All is already selected', async () => {
+      await create('all');
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+
+      table['resetFilters']();
+      await settle();
+
+      expect(table['sort']()).toBe(VoteSort.CLOSING_SOONEST);
+      expect(emitted.at(-1)?.sort).toBe(VoteSort.CLOSING_SOONEST);
+    });
+
+    it.each([
+      [VoteSort.CLOSING_SOONEST, ['soon', 'late', 'ended', 'undated', 'draft']],
+      [VoteSort.CLOSING_LATEST, ['late', 'soon', 'ended', 'undated', 'draft']],
+      [VoteSort.CREATED_NEWEST, ['undated', 'draft', 'soon', 'late', 'ended']],
+      [VoteSort.CREATED_OLDEST, ['ended', 'late', 'soon', 'draft', 'undated']],
+    ])('orders client-side rows by %s, with drafts and undated votes last under closing sorts', async (sort, expected) => {
+      await create('all');
+      table['onSortSelect'](sort);
+      await settle();
+
+      expect(order()).toEqual(expected);
+      // The input array itself is never reordered.
+      expect(SORT_VOTES.map((row) => row.uid)).toEqual(['draft', 'ended', 'late', 'undated', 'soon']);
+    });
+
+    it('keeps the server order of lazy rows', async () => {
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+
+      expect(order()).toEqual(SORT_VOTES.map((row) => row.uid));
+    });
+
+    it('re-sorts a lazy page when a confirmed extension or close moves a row before the index catches up', async () => {
+      const page = [SORT_VOTES[4], SORT_VOTES[2], SORT_VOTES[1]]; // soon, late, ended: the server's Closing soonest page
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      fixture.componentRef.setInput('votes', page);
+      await settle();
+      expect(order()).toEqual(['soon', 'late', 'ended']);
+
+      table['extendedDeadlines'].set(new Map([['soon', { end_time: '2026-10-25T12:00:00Z', end_time_timezone: 'UTC' }]]));
+      await settle();
+      expect(order()).toEqual(['late', 'soon', 'ended']);
+
+      table['closedVotes'].set(new Map([['late', { status: PollStatus.ENDED }]]));
+      await settle();
+      expect(order()).toEqual(['soon', 'late', 'ended']);
+      // The page itself is never reordered.
+      expect(page.map((row) => row.uid)).toEqual(['soon', 'late', 'ended']);
+    });
+  });
+
+  describe('render', () => {
+    let fixture: ComponentFixture<VotesTableComponent>;
+
+    async function settle(): Promise<void> {
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      // Noop animation callbacks (including the menu's onShow/onHide) arrive on the real clock.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    const trigger = (): HTMLButtonElement => fixture.nativeElement.querySelector('[data-testid="votes-sort-button"]');
+    const option = (value: VoteSort): HTMLButtonElement | null => document.body.querySelector(`[data-testid="votes-sort-option-${value}"]`);
+
+    beforeEach(async () => {
+      fixture = TestBed.createComponent(VotesTableComponent);
+      fixture.componentRef.setInput('votes', SORT_VOTES);
+      await settle();
+    });
+    afterEach(() => fixture?.destroy());
+
+    it('renders a labelled menu trigger after the Voting Type filter', () => {
+      const button = trigger();
+      const typeFilter = fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]') as HTMLElement;
+
+      expect(button.textContent?.replace(/\s+/g, ' ').trim()).toBe('Sort: Closing soonest');
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(button.getAttribute('aria-label')).toBe('Sort: Closing soonest, sort votes');
+      expect(typeFilter.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('marks the selected option for sight and screen readers, and applies a choice', async () => {
+      trigger().click();
+      await settle();
+
+      expect(trigger().getAttribute('aria-expanded')).toBe('true');
+      const selected = option(VoteSort.CLOSING_SOONEST)!;
+      expect(selected.closest('li')?.getAttribute('aria-label')).toBe('Closing soonest, selected');
+      expect(selected.querySelector('.fa-check')).not.toBeNull();
+      expect(option(VoteSort.CREATED_NEWEST)!.closest('li')?.getAttribute('aria-label')).toBe('Newest created');
+      expect(option(VoteSort.CREATED_NEWEST)!.querySelector('.fa-check')).toBeNull();
+
+      option(VoteSort.CREATED_NEWEST)!.click();
+      await settle();
+
+      expect(trigger().getAttribute('aria-label')).toBe('Sort: Newest created, sort votes');
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+      expect(announce).toHaveBeenCalledWith('Votes sorted by Newest created', 'polite');
+    });
+
+    it('keeps the Due header plain text, not a second sort control', () => {
+      const due = Array.from(fixture.nativeElement.querySelectorAll('th') as NodeListOf<HTMLElement>).find((th) => th.textContent?.trim() === 'Due')!;
+
+      expect(due).toBeTruthy();
+      expect(due.querySelector('button')).toBeNull();
+      expect(due.hasAttribute('aria-sort')).toBe(false);
+    });
   });
 });

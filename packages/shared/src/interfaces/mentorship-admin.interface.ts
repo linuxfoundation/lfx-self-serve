@@ -8,6 +8,7 @@ import type {
   MENTORSHIP_ADMIN_MENTOR_STATUSES,
   MENTORSHIP_ADMIN_MENTOR_UPDATE_STATUSES,
   MENTORSHIP_ATTENDANCE_TYPES,
+  MENTORSHIP_END_MENTORSHIP_STATUSES,
   MENTORSHIP_PROGRAM_DETAIL_TABS,
   MENTORSHIP_PROGRAM_STATUSES,
   MENTORSHIP_TERM_ROW_STATUSES,
@@ -18,6 +19,7 @@ import type {
   MentorshipMenteeStatus,
   MentorshipProgramApplicant,
   MentorshipProgramPersonBase,
+  MentorshipProgramSubmitter,
 } from './mentorship.interface';
 import type { MentorshipUpstreamProgramTerm, MentorshipUpstreamTaskStatus } from './mentorship-mentee.interface';
 
@@ -31,14 +33,26 @@ export interface MentorshipProgramStats {
 }
 
 /**
- * Program status as the admin list shows it (upstream `admin_status`, `_` written as `-`):
- * - `open` — published, with an open term or no terms yet
+ * Program status as the admin list shows it (upstream `admin_status`, `_` written as `-`). A published program reads
+ * from its terms (deleted terms ignored), the first match winning:
+ * - `completed` — a closed term and no open one
+ * - `accepting` — an open term inside its application window (UTC calendar days, both included)
+ * - `in-progress` — an open term inside its term window
+ * - `upcoming` — an open term whose application window has not opened, or no terms yet
+ * - `in-progress` — any other open term (applications closed but not started, ended but not closed, or undated)
+ *
+ * The rest come from the program's own status:
  * - `pending-review` — pending, awaiting review
- * - `completed` — published, with only closed terms
  * - `rejected` — rejected
  * - `hidden` — hidden
  */
 export type MentorshipProgramStatus = (typeof MENTORSHIP_PROGRAM_STATUSES)[number];
+
+/** The term fields a published program's status is read from. */
+export type MentorshipProgramTermDates = Pick<
+  MentorshipUpstreamProgramTerm,
+  'status' | 'start_date_time' | 'end_date_time' | 'application_start_date' | 'application_end_date'
+>;
 
 /** A program admin's visibility change on the program-detail header: `hide` a published program, `unhide` a hidden one. */
 export type MentorshipProgramVisibilityAction = 'hide' | 'unhide';
@@ -123,17 +137,30 @@ export interface MentorshipAdminMentorStatusUpdate {
   status: MentorshipAdminMentorUpdateStatus;
 }
 
-/** Body of `POST /api/mentorship/admin/programs/:programId/mentors`: the LFID of the picked candidate, invited as a mentor. */
+/**
+ * Body of `POST /api/mentorship/admin/programs/:programId/mentors`, with exactly one field set: the LFID of the picked
+ * candidate, or an email address no LF account uses yet, which upstream invites by email.
+ */
 export interface MentorshipAdminMentorInviteRequest {
-  lfid: string;
+  lfid?: string;
+  email?: string;
 }
 
-/** One action on a Mentors tab row: `key` names its copy, `status` is what it sets. */
-export interface MentorshipAdminMentorAction {
+/** A Mentors tab row action that moves the mentor to a status: `key` names its copy, `status` is what it sets. */
+export interface MentorshipAdminMentorStatusAction {
   key: 'accept' | 'decline' | 'revoke' | 'remove';
   label: string;
   status: MentorshipAdminMentorUpdateStatus;
 }
+
+/** The Mentors tab row action that invites a declined or withdrawn mentor again, through the invite endpoint. */
+export interface MentorshipAdminMentorReinviteAction {
+  key: 'reinvite';
+  label: string;
+}
+
+/** One action on a Mentors tab row. */
+export type MentorshipAdminMentorAction = MentorshipAdminMentorStatusAction | MentorshipAdminMentorReinviteAction;
 
 /** Mentor row on the Mentors tab. */
 export interface MentorshipProgramMentor extends MentorshipProgramPersonBase {
@@ -141,6 +168,10 @@ export interface MentorshipProgramMentor extends MentorshipProgramPersonBase {
   /** ISO `YYYY-MM-DD` date the mentor was added or asked to join. */
   invitedOn?: string;
   profileCreated?: boolean;
+  /** True for an invitation sent by email to someone with no LF account yet; the row shows only its email. */
+  accountPending?: boolean;
+  /** The mentor's LF username, which Invite again sends; absent for an email invitation and when upstream sent none. */
+  lfid?: string;
 }
 
 /** Term lifecycle on the admin program-detail Terms tab. */
@@ -172,8 +203,7 @@ export interface MentorshipAdminTermInput {
 
 /**
  * Body of `PATCH /mentorship/v1/tasks/{id}`. A field left out is unchanged; an empty `submit_file` or `due_date` clears it.
- * `submit_file` is `required` when the mentee must upload a file. Upstream refuses `application_status`, `program_term_status`
- * and `file` here, so none is sent.
+ * `submit_file` is `required` when the mentee must upload a file. Upstream refuses `file` here, so it is not sent.
  */
 export interface MentorshipUpstreamTaskUpdate {
   name?: string;
@@ -211,15 +241,43 @@ export type MentorshipAdminDecisionStatus = (typeof MENTORSHIP_ADMIN_DECISION_ST
 
 /**
  * Body of `PATCH /api/mentorship/admin/applications/:applicationId/status`. `attendanceType` is optional and sent only
- * with `accepted`; an accept without it undoes a graduation, and upstream keeps the stored one. `pending` re-opens a
- * declined or withdrawn application.
+ * with `accepted`; an accept without it returns a graduated or ended mentorship to accepted, and upstream keeps the
+ * stored one. `pending` re-opens a declined or withdrawn application. `note` is the reason for ending an accepted
+ * mentee's mentorship without graduating them: required for `dropped_out`, `removed` and `admin_withdrawn`, and
+ * upstream requires it for `declined` too when the mentee was accepted. Upstream appends it to the reviewer note.
  */
 export interface MentorshipAdminApplicationStatusUpdate {
   status: MentorshipAdminDecisionStatus;
   attendanceType?: MentorshipAttendanceType;
+  note?: string;
 }
 
-/** A Current Mentees decision, by its success toast: `ungraduated` is an undone graduation, `reopened` a re-open. */
+/** A status that ends an accepted mentee's mentorship without graduating them: the answer of the End without graduating dialog. */
+export type MentorshipEndMentorshipStatus = (typeof MENTORSHIP_END_MENTORSHIP_STATUSES)[number];
+
+/**
+ * One answer to "Why did the mentee not graduate?": the reason, the status it sets, whether the mentee can apply again,
+ * and whether upstream emails them.
+ */
+export interface MentorshipEndMentorshipReason {
+  status: MentorshipEndMentorshipStatus;
+  reason: string;
+  canApplyAgain: boolean;
+  emailsMentee: boolean;
+}
+
+/** Data of the End without graduating dialog: the accepted mentee whose mentorship ends. */
+export interface MentorshipEndMentorshipDialogData {
+  personName: string;
+}
+
+/** What the End without graduating dialog closes with: the chosen status and the note to send, the reason followed by the admin's additional note when given. */
+export interface MentorshipEndMentorshipDecision {
+  status: MentorshipEndMentorshipStatus;
+  note: string;
+}
+
+/** A Current Mentees decision, by its success toast: `ungraduated` is an undone graduation, `reopened` a re-open, `restored` a mentorship ended without graduating returned to accepted. */
 export type MentorshipAdminDecisionOutcome = keyof typeof MENTORSHIP_ADMIN_DECISION_DONE_MESSAGES;
 
 /**
@@ -256,6 +314,26 @@ export interface MentorshipAdminVersionedNote {
 /** Response of `POST /api/mentorship/admin/programs/:programId/terms/:termId/decline-pending`. */
 export interface MentorshipAdminDeclinePendingResponse {
   declinedCount: number;
+}
+
+/**
+ * Data of the Mentors tab's Invite a mentor dialog: the program to invite to, and what to call when the Mentors list
+ * changed (an invite sent, or one upstream says already exists). The dialog searches LF users and sends the invite
+ * itself; the send is not tied to the dialog, so `onListChanged` runs even when the dialog was dismissed mid-send.
+ */
+export interface MentorshipInviteMentorDialogData {
+  programId: string;
+  onListChanged: () => void;
+}
+
+/**
+ * One answered search of the Invite a mentor dialog: the trimmed text it was for, the candidates upstream found, and
+ * the failure when the search failed (then `data` is empty).
+ */
+export interface MentorshipInviteMentorSearchResult {
+  search: string;
+  data: MentorshipAdminMentorCandidate[];
+  error: unknown;
 }
 
 /** Data of the Accept dialog: the mentee being accepted. The dialog closes with the chosen attendance type, or nothing when dismissed. */
@@ -298,6 +376,8 @@ export interface MentorshipAdminProgramPage {
   tabCounts: MentorshipAdminProgramTabCounts;
   /** Open and closed terms of the program; empty when the terms read failed. */
   terms: MentorshipAdminTermOption[];
+  /** Who submitted the program, shown in the header; `null` when it could not be read. */
+  submitter: MentorshipProgramSubmitter | null;
 }
 
 /** One page of a program's mentees, from `GET /api/mentorship/admin/programs/:programId/mentees`. */
@@ -372,6 +452,8 @@ export interface MentorshipUpstreamMemberManagementRow {
   created_on: string;
   updated_on: string;
   profile_created: boolean;
+  /** True for an invitation sent by email to someone with no LF account yet; its `user_id` is empty. */
+  pending_account?: boolean;
 }
 
 /** One row of upstream `GET /mentorship/v1/programs/{id}/mentor-candidates`. `name` and `avatar_url` may be missing. */

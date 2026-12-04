@@ -10,9 +10,31 @@ const { logger } = vi.hoisted(() => ({
 }));
 
 vi.mock('./logger.service', () => ({ logger }));
+// The brief's keyword history read (#6559). Empty by default, so every stream test keeps the prompt it had.
+const { getKeywordHistoryForSeries } = vi.hoisted(() => ({ getKeywordHistoryForSeries: vi.fn(async () => [] as unknown[]) }));
+vi.mock('./project.service', () => ({
+  ProjectService: class {
+    public getKeywordHistoryForSeries = getKeywordHistoryForSeries;
+  },
+}));
 vi.mock('./linkedin-ads.service', () => ({ executeLinkedInCampaignCreation: vi.fn(), resolveGeoTargets: vi.fn() }));
 vi.mock('./meta-ads.service', () => ({ executeMetaCampaignCreation: vi.fn(), updateMetaCampaignStatus: vi.fn() }));
 vi.mock('./reddit-ads.service', () => ({ executeRedditCampaignCreation: vi.fn(), updateRedditCampaignStatus: vi.fn() }));
+// The Google Ads client only: `enums` stay real so the legacy creators' payloads carry the SDK's values.
+const { gadsCampaignsCreate } = vi.hoisted(() => ({ gadsCampaignsCreate: vi.fn() }));
+vi.mock('google-ads-api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('google-ads-api')>();
+  const customer = {
+    campaignBudgets: { create: vi.fn(async () => ({ results: [{ resource_name: 'customers/1/campaignBudgets/2' }] })) },
+    campaigns: { create: gadsCampaignsCreate },
+  };
+  class GoogleAdsApi {
+    public Customer(): typeof customer {
+      return customer;
+    }
+  }
+  return { ...actual, GoogleAdsApi };
+});
 vi.mock('../helpers/url-validation', () => ({
   validateScrapeUrl: vi.fn(async (u: string) => u),
   // The scrape is not what these tests are about; return empty markup so the stream moves
@@ -31,11 +53,20 @@ import {
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
+  META_CHAR_LIMITS,
 } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
+import { enums } from 'google-ads-api';
 
 import { fetchSafeUrl } from '../helpers/url-validation';
-import { buildFinalUrl, CampaignProxyService, extractableHtml } from './campaign-proxy.service';
+import {
+  buildFinalUrl,
+  CampaignProxyService,
+  ensureShortGoogleDescription,
+  extractableHtml,
+  filterGeneratedKeywords,
+  truncateAdCopy,
+} from './campaign-proxy.service';
 
 const req = {} as unknown as Request;
 
@@ -508,6 +539,39 @@ describe('CampaignProxyService email delivery type', () => {
     );
     expect(generatedAdCopy()).toBe(true);
   });
+  describe('newsletter delivery type', () => {
+    it('writes the brief from the notes, keyed on brand and issue: no fetch, no model call', async () => {
+      vi.mocked(fetchSafeUrl).mockClear();
+      const events = await drain(
+        service.streamBrief(
+          req,
+          {
+            url: '',
+            deliveryType: 'newsletter',
+            newsletterBrand: ' OpenSSF ',
+            newsletterIssue: 'November 2026',
+            sourceText: '  Scorecard v5 released\nMember spotlight  ',
+            referenceEmailIds: ['111', '222'],
+          },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(vi.mocked(fetchSafeUrl)).not.toHaveBeenCalled();
+      expect(aiCalls).toEqual([]);
+      expect(events.find((e) => e.type === 'event')?.data).toMatchObject({
+        name: 'OpenSSF Newsletter - November 2026',
+        slug: 'openssf-newsletter-november-2026',
+        sourceText: 'Scorecard v5 released\nMember spotlight',
+        newsletterBrand: 'OpenSSF',
+        newsletterIssue: 'November 2026',
+        referenceEmailIds: ['111', '222'],
+        registrationUrl: '',
+      });
+      expect(events.at(-1)?.type).toBe('done');
+    });
+  });
+
   describe('survey delivery type', () => {
     const surveyRequest = {
       url: 'https://surveys.example.com/r/cloud-native-2026',
@@ -838,6 +902,64 @@ describe('CampaignProxyService Google extensions', () => {
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
       { text: 'Submit a Talk', finalUrl: CFP_URL },
     ]);
+  });
+
+  it('emits up to seven sitelinks when the page links every source (#6512)', async () => {
+    const links = {
+      agenda_url: AGENDA_URL,
+      cfp_url: CFP_URL,
+      venue_url: 'https://events.example.com/venue',
+      sponsorship_url: 'https://events.example.com/sponsor',
+      speakers_url: 'https://events.example.com/speakers',
+      attend_url: 'https://events.example.com/why-attend',
+      pricing_url: 'https://events.example.com/register/fees',
+    };
+    const html = `<html><body>${Object.values(links)
+      .map((href) => `<a href="${href}">link</a>`)
+      .join('')}</body></html>`;
+    stubStream({ payload: JSON.stringify({ ...JSON.parse(payload), ...links }), html });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual([
+      'View the Agenda',
+      'Submit a Talk',
+      'Venue & Travel',
+      'Become a Sponsor',
+      'Featured Speakers',
+      'Why Attend',
+      'Registration Fees',
+    ]);
+  });
+
+  it('drops a sitelink that is the ad’s own registration page, and one the page does not link (#6512)', async () => {
+    const registration = 'https://events.example.com/register/';
+    const links = { agenda_url: AGENDA_URL, cfp_url: CFP_URL, pricing_url: 'https://events.example.com/register#fees' };
+    const html = `<html><body><a href="${AGENDA_URL}">a</a><a href="${CFP_URL}">c</a><a href="${registration}">r</a><a href="${links.pricing_url}">f</a></body></html>`;
+    const answer = { ...JSON.parse(payload), ...links, registration_url: registration, speakers_url: 'https://events.example.com/not-on-the-page' };
+    stubStream({ payload: JSON.stringify(answer), html });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual(['View the Agenda', 'Submit a Talk']);
   });
 
   /**
@@ -2699,5 +2821,726 @@ describe('CampaignProxyService streaming AI failures', () => {
     expect(loggedMessage('campaign_refine_copy')).toBe('AI streaming request failed (401): Invalid proxy credential for host litellm.example.test');
     expect(browserMessage).toBe('Brief refinement failed: AI streaming request failed (401)');
     expect(browserMessage).not.toContain('litellm.example.test');
+  });
+});
+
+/**
+ * The brief generator's copy limits (#5378, #5384, #5494) and its keyword targeting (#5383).
+ */
+describe('CampaignProxyService generated copy and keywords', () => {
+  /** Google's display width: CJK and full-width characters count double (`ad_copy.go`'s `googleAdsCharWeight`). */
+  const weight = (text: string): number => [...text].reduce((sum, char) => sum + (/[\u3000-\u9fff\uff00-\uff60]/u.test(char) ? 2 : 1), 0);
+  const words = (count: number, word = 'cloud'): string => Array.from({ length: count }, () => word).join(' ');
+
+  describe('truncateAdCopy', () => {
+    it('cuts Google descriptions over 90 on a word boundary, never mid-word (#5378)', () => {
+      const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
+      // A short line already present, so the #5494 net below leaves the long ones as fitted.
+      const copy: Record<string, unknown> = { google_search: { descriptions: [line] }, google_display: { descriptions: [line, 'Register today.'] } };
+
+      truncateAdCopy(copy);
+
+      for (const key of ['google_search', 'google_display']) {
+        const [fitted] = (copy[key] as { descriptions: string[] }).descriptions;
+        expect(fitted).toBe('Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts');
+      }
+    });
+
+    it('cuts Search headlines to 30 on a word boundary and drops a line nothing survives', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Register for ArgoCon Europe today', '&'.repeat(31), 'Join us'] } };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Register for ArgoCon Europe', 'Join us']);
+    });
+
+    it("writes Demand Gen headlines to the image ad's 30, not 40 (#5384)", () => {
+      const headline = 'Register now for ArgoCon in Barcelona';
+      expect(headline.length).toBeGreaterThan(30);
+      expect(headline.length).toBeLessThanOrEqual(40);
+      const copy: Record<string, unknown> = { google_display: { headlines: [headline], business_name: 'Cloud Native Computing Foundation' } };
+
+      truncateAdCopy(copy);
+
+      const display = copy['google_display'] as { headlines: string[]; business_name: string };
+      expect(display.headlines).toEqual(['Register now for ArgoCon']);
+      expect(display.business_name).toBe('Cloud Native Computing');
+    });
+
+    it('measures Google copy by display width, so a CJK description is held to 90 wide', () => {
+      const copy: Record<string, unknown> = { google_search: { descriptions: ['会'.repeat(46), words(10)] } };
+
+      truncateAdCopy(copy);
+
+      const [cjk] = (copy['google_search'] as { descriptions: string[] }).descriptions;
+      expect(cjk).toBe('会'.repeat(45));
+      expect(weight(cjk)).toBe(90);
+    });
+
+    it('fits the nested platforms shape and the older demand_gen key the same way', () => {
+      const copy: Record<string, unknown> = {
+        platforms: {
+          google_search: { headlines: ['Register for ArgoCon Europe today'] },
+          demand_gen: { headlines: ['Register now for ArgoCon in Barcelona'] },
+        },
+      };
+
+      truncateAdCopy(copy);
+
+      const nested = copy['platforms'] as Record<string, { headlines: string[] }>;
+      expect(nested['google_search'].headlines).toEqual(['Register for ArgoCon Europe']);
+      expect(nested['demand_gen'].headlines).toEqual(['Register now for ArgoCon']);
+    });
+
+    it('cuts LinkedIn, Reddit and Meta copy on a word boundary too, at their own limits', () => {
+      const copy: Record<string, unknown> = {
+        linkedin_sponsored: { variants: [{ headline: words(41) }] },
+        reddit_promoted: { variants: [{ headline: words(61) }] },
+        meta_ads: { variants: [{ primary_text: words(200) }] },
+      };
+
+      truncateAdCopy(copy);
+
+      const li = (copy['linkedin_sponsored'] as { variants: { headline: string }[] }).variants[0].headline;
+      const rd = (copy['reddit_promoted'] as { variants: { headline: string }[] }).variants[0].headline;
+      const ma = (copy['meta_ads'] as { variants: { primary_text: string }[] }).variants[0].primary_text;
+      expect(li).toBe(words(33));
+      expect(rd).toBe(words(50));
+      expect(ma.length).toBeLessThanOrEqual(META_CHAR_LIMITS.primaryText);
+      expect(ma.endsWith('cloud')).toBe(true);
+    });
+
+    it('gives the Google copy a description of 60 or fewer when the model wrote none (#5494)', () => {
+      const long = (n: number): string => `${words(13)} ${n}`.padEnd(85, '!');
+      const copy: Record<string, unknown> = {
+        google_search: { descriptions: [long(1), long(2), words(13), long(3)] },
+        google_display: { descriptions: [long(4)] },
+      };
+
+      truncateAdCopy(copy);
+
+      const search = (copy['google_search'] as { descriptions: string[] }).descriptions;
+      expect(search).toHaveLength(4);
+      expect(search.filter((line) => weight(line) <= 60)).toEqual([words(10)]);
+    });
+  });
+
+  describe('ensureShortGoogleDescription', () => {
+    const over = (n: number): string => `${words(14)} number ${n}`;
+
+    it('shortens the shortest Search description in place, keeping the count', () => {
+      const search = { descriptions: [over(1), words(13), over(2)] };
+
+      ensureShortGoogleDescription(search, { descriptions: [over(3)] });
+
+      expect(search.descriptions).toEqual([over(1), words(10), over(2)]);
+    });
+
+    it('changes nothing when either list already holds a short line', () => {
+      const search = { descriptions: [over(1)] };
+
+      ensureShortGoogleDescription(search, { descriptions: [over(2), 'Register today.'] });
+
+      expect(search.descriptions).toEqual([over(1)]);
+    });
+
+    it('does not take a blank line as the short one', () => {
+      const search = { descriptions: ['   ', over(1)] };
+
+      ensureShortGoogleDescription(search, undefined);
+
+      expect(search.descriptions).toEqual(['   ', words(10)]);
+    });
+
+    it('shortens a Demand Gen description when there are no Search descriptions', () => {
+      const demandGen = { descriptions: [over(1)] };
+
+      ensureShortGoogleDescription({ headlines: ['Join us'] }, demandGen);
+
+      expect(demandGen.descriptions).toEqual([words(10)]);
+    });
+
+    /** 31 ideographs are 31 characters but 62 wide, so they do not count as short. */
+    it('counts a CJK description by display width', () => {
+      const search = { descriptions: ['会'.repeat(31)] };
+
+      ensureShortGoogleDescription(search, undefined);
+
+      expect(search.descriptions).toEqual(['会'.repeat(30)]);
+    });
+
+    it('leaves a line alone when nothing would survive the cut', () => {
+      const search = { descriptions: ['&'.repeat(70)] };
+
+      ensureShortGoogleDescription(search, undefined);
+
+      expect(search.descriptions).toEqual(['&'.repeat(70)]);
+    });
+  });
+
+  describe('filterGeneratedKeywords', () => {
+    const kw = (term: string): { term: string } => ({ term });
+
+    it.each([
+      'KubeCon alternative Barcelona',
+      'ArgoCon alternatives',
+      'alternatives to KubeCon',
+      'ArgoCon vs KubeCon',
+      'ArgoCon vs. KubeCon',
+      'Argo versus Flux',
+      'ArgoCon competitor',
+      'GitOps event instead of KubeCon',
+    ])('drops the competitor term %j (#5383)', (term) => {
+      expect(filterGeneratedKeywords([kw(term)], '2027', false)).toEqual([]);
+    });
+
+    it('keeps topic terms that hold those words outside a comparison shape', () => {
+      const terms = [
+        'vsphere conference',
+        'alternatively argo',
+        'argocon barcelona',
+        'alternative energy summit',
+        'open source alternative energy summit',
+        'linux alternative fuels conference',
+        'vs code conference',
+        'learn vs code summit',
+      ];
+      expect(filterGeneratedKeywords(terms.map(kw), '2027', false).map((k) => k.term)).toEqual(terms);
+    });
+
+    it('drops a term naming another year when the event year is known, and keeps it otherwise', () => {
+      const terms = ['argocon 2027', 'flux conference 2026', 'gitops summit'];
+      expect(filterGeneratedKeywords(terms.map(kw), '2027', false).map((k) => k.term)).toEqual(['argocon 2027', 'gitops summit']);
+      expect(filterGeneratedKeywords(terms.map(kw), null, false).map((k) => k.term)).toEqual(terms);
+    });
+
+    it('passes education keywords through, whose prompt asks for alternative certifications', () => {
+      expect(filterGeneratedKeywords([kw('CKA alternative certification 2025')], '2027', true)).toHaveLength(1);
+    });
+  });
+
+  describe('through the brief stream', () => {
+    const originalEnv = { ...process.env };
+    let systemPrompts: string[];
+    let userPrompts: string[];
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      process.env = { ...originalEnv };
+    });
+
+    async function drain(gen: AsyncGenerator<{ type: string; data: unknown }>): Promise<{ type: string; data: unknown }[]> {
+      const events: { type: string; data: unknown }[] = [];
+      for await (const e of gen) events.push(e);
+      return events;
+    }
+
+    /** One payload answers every non-streamed call (extraction reads the event, the keyword stage reads `keywords`); `copy` is the streamed copy. */
+    function stub(payload: Record<string, unknown>, copy: Record<string, unknown>): CampaignProxyService {
+      systemPrompts = [];
+      userPrompts = [];
+      process.env['AI_PROXY_URL'] = 'https://ai.example.test/v1/chat';
+      process.env['AI_API_KEY'] = 'test-key';
+      const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(copy) } }] })}\n\ndata: [DONE]\n\n`;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: string, init?: { body?: string }) => {
+          const parsed = JSON.parse(init?.body ?? '{}') as { messages?: { role: string; content: string }[] };
+          systemPrompts.push(parsed.messages?.find((m) => m.role === 'system')?.content ?? '');
+          userPrompts.push(parsed.messages?.find((m) => m.role === 'user')?.content ?? '');
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] }),
+            body: new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(sse));
+                controller.close();
+              },
+            }),
+          };
+        })
+      );
+      return new CampaignProxyService();
+    }
+
+    const event = { name: 'ArgoCon Europe 2027', dates: 'March 22, 2027', city: 'Barcelona', themes: ['GitOps'], audience: 'Platform engineers' };
+    const keywords = ['argocon 2027', 'KubeCon alternative Barcelona', 'flux conference 2026', 'gitops conference barcelona'].map((term) => ({
+      term,
+      match_type: 'Phrase',
+      intent_level: 'High',
+      notes: '',
+    }));
+
+    it('asks for Demand Gen headlines within 30 and one description within 60, and fits what comes back', async () => {
+      const service = stub(event, {
+        google_search: { headlines: ['Register for ArgoCon Europe today'], descriptions: [`${words(17)} innovation`] },
+        google_display: { headlines: ['Register now for ArgoCon in Barcelona'], descriptions: [words(16)] },
+      });
+
+      const events = await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+
+      const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE DEMAND GEN')) ?? '';
+      expect(copyPrompt).toContain('headlines: 5 variations, each ≤ 30 characters (STRICT — the Demand Gen image ad takes 30)');
+      expect(copyPrompt).toContain('At least ONE description must be ≤ 60 characters');
+      expect(copyPrompt).toContain('5. Demand Gen headlines are 30 chars max');
+      expect(copyPrompt).not.toContain('40');
+
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { headlines: string[]; descriptions: string[] }>;
+      expect(copy['google_display'].headlines).toEqual(['Register now for ArgoCon']);
+      expect(copy['google_search'].descriptions).toEqual([words(10)]);
+    });
+
+    it('asks for the Google audience and assets note and bounds what comes back (#6560)', async () => {
+      const service = stub(event, {
+        google_search: {
+          headlines: ['Register today'],
+          descriptions: ['Join us.'],
+          recommended_geos: ['ES', 'FR'],
+          recommended_audience: {
+            approach: ' BOTH ',
+            segments: [' Customer list: past attendees ', 'customer list: past attendees', ''],
+            rationale: 'Remarketing first.',
+          },
+          assets_note: `  Images and a logo for Demand Gen. ${words(60)}`,
+        },
+      });
+
+      const events = await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+
+      const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE SEARCH (RSA)')) ?? '';
+      expect(copyPrompt).toContain('- recommended_audience (in "google_search")');
+      expect(copyPrompt).toContain('approach: one of "prospecting", "target_lists", "both"');
+      expect(copyPrompt).toContain('When the Campaign Goal is conversions or lead generation, lean "target_lists" or "both"');
+      expect(copyPrompt).toContain('- assets_note (in "google_search"): ≤ 200 characters');
+
+      const search = (events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>)['google_search'];
+      expect(search['recommended_geos']).toEqual(['ES', 'FR']);
+      expect(search['recommended_audience']).toEqual({ approach: 'both', segments: ['Customer list: past attendees'], rationale: 'Remarketing first.' });
+      expect((search['assets_note'] as string).startsWith('Images and a logo for Demand Gen.')).toBe(true);
+      expect((search['assets_note'] as string).length).toBeLessThanOrEqual(200);
+    });
+
+    it('gives the refine copy prompt the campaign goal the audience approach depends on (#6560)', async () => {
+      const service = stub({}, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
+
+      await drain(
+        service.streamRefinedBrief(
+          req,
+          { currentCopy: {}, currentKeywords: [], feedback: 'more technical', platforms: ['google-ads'], campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const refinePrompt = userPrompts.find((p) => p.startsWith('I have existing ad copy that needs refinement')) ?? '';
+      expect(refinePrompt).toContain('Campaign Goal: conversions');
+    });
+
+    it('tells the keyword generator not to target other events and drops the terms it writes anyway (#5383)', async () => {
+      const service = stub({ ...event, keywords }, {});
+
+      const events = await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.')) ?? '';
+      expect(keywordPrompt).toContain('Never target another event.');
+      expect(keywordPrompt).not.toContain('alternative events');
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual([
+        'argocon 2027',
+        'gitops conference barcelona',
+      ]);
+    });
+
+    it('keeps a conversions brief to High-intent keywords, drops negatives that name a year, and asks for 5-6 callouts (#6447)', async () => {
+      const high = ['argocon', 'argocon 2027', 'argocon europe', 'gitops conference', 'gitops summit barcelona'].map((term) => ({
+        term,
+        match_type: 'Exact',
+        intent_level: 'High',
+        notes: '',
+      }));
+      const service = stub(
+        {
+          ...event,
+          keywords: [...high, { term: 'platform engineering', match_type: 'Phrase', intent_level: 'Medium', notes: '' }],
+          negativeKeywords: ['argocon 2026', '2027', 'free argocon'],
+        },
+        {}
+      );
+
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'], campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(high.map((k) => k.term));
+      expect(events.find((e) => e.type === 'negativeKeywords')?.data).toEqual(['free argocon']);
+      expect(userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.'))).toContain(
+        'This is a CONVERSIONS campaign'
+      );
+      const negativesPrompt = userPrompts.find((p) => p.includes('negative keywords for a paid search campaign')) ?? '';
+      expect(negativesPrompt).toContain("Never exclude a year or a past edition's name");
+      expect(negativesPrompt).toContain('(for example "argocon europe 2026")');
+      expect(negativesPrompt).not.toContain('tutorials');
+      expect(userPrompts.some((p) => p.startsWith('Generate 5-6 Google Ads callout extensions'))).toBe(true);
+    });
+
+    it('feeds the series keyword history into the keyword prompt of a Google event brief (#6559)', async () => {
+      getKeywordHistoryForSeries.mockResolvedValueOnce([
+        { KEYWORD_TEXT: 'ArgoCon 2026', CLICKS: 120, IMPRESSIONS: 2000, SPEND: 90 },
+        { KEYWORD_TEXT: 'gitops event', CLICKS: 0, IMPRESSIONS: 8000, SPEND: 40 },
+      ]);
+      const service = stub({ ...event, keywords }, {});
+
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'] },
+          new AbortController().signal,
+          'cncf'
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(getKeywordHistoryForSeries).toHaveBeenCalledWith(req, 'cncf', 'ArgoCon');
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.')) ?? '';
+      expect(keywordPrompt).toContain('- "argocon 2026": 120 clicks, 6% CTR');
+      expect(keywordPrompt).toContain('"Performed in earlier ArgoCon campaigns"');
+      expect(keywordPrompt).toContain('- "gitops event"');
+    });
+
+    it.each([
+      ['an education brief', { programType: 'education' as const }, 'cncf', event.name],
+      ['a brief without Google', { platforms: ['meta-ads' as const] }, 'cncf', event.name],
+      ['an empty foundation (the read is always scoped to one)', {}, '', event.name],
+      ['an event name that gives no series', {}, 'cncf', 'Summit 2027'],
+    ])('does not read keyword history for %s (#6559)', async (_label, overrides, foundationSlug, name) => {
+      getKeywordHistoryForSeries.mockClear();
+      const service = stub({ ...event, name, keywords }, {});
+
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'], ...overrides },
+          new AbortController().signal,
+          foundationSlug
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(getKeywordHistoryForSeries).not.toHaveBeenCalled();
+      expect(userPrompts.some((p) => p.includes('KEYWORD HISTORY'))).toBe(false);
+    });
+
+    it('keeps the keyword prompt without history when the read answers nothing (#6559)', async () => {
+      const service = stub({ ...event, keywords }, {});
+
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/argocon', platforms: ['google-ads'] },
+          new AbortController().signal,
+          'cncf'
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Generate 25-40 high-intent paid search keywords for this event.')) ?? '';
+      expect(keywordPrompt).toContain('Never target another event.');
+      expect(keywordPrompt).not.toContain('KEYWORD HISTORY');
+      expect(events.some((e) => e.type === 'keywords')).toBe(true);
+    });
+
+    it('applies the same rule and filter on refine', async () => {
+      const service = stub({ keywords }, {});
+
+      const events = await drain(
+        service.streamRefinedBrief(
+          req,
+          {
+            currentCopy: {},
+            currentKeywords: [],
+            feedback: 'more technical',
+            platforms: ['google-ads'],
+            eventDetails: { name: event.name, dates: event.dates, city: event.city } as never,
+          },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Regenerate keywords')) ?? '';
+      expect(keywordPrompt).toContain('Never target another event.');
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual([
+        'argocon 2027',
+        'gitops conference barcelona',
+      ]);
+    });
+
+    it('keeps a conversions refine to High-intent keywords too (#6447)', async () => {
+      const high = ['argocon', 'argocon europe', 'gitops conference', 'gitops summit', 'argocon barcelona'].map((term) => ({
+        term,
+        match_type: 'Exact',
+        intent_level: 'High',
+        notes: '',
+      }));
+      const service = stub({ keywords: [...high, { term: 'platform engineering', match_type: 'Phrase', intent_level: 'Medium', notes: '' }] }, {});
+
+      const events = await drain(
+        service.streamRefinedBrief(
+          req,
+          {
+            currentCopy: {},
+            currentKeywords: [],
+            feedback: 'more technical',
+            platforms: ['google-ads'],
+            campaignGoal: 'conversions',
+            eventDetails: { name: event.name, dates: event.dates, city: event.city } as never,
+          },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(userPrompts.find((p) => p.startsWith('Regenerate keywords'))).toContain('This is a CONVERSIONS campaign');
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(high.map((k) => k.term));
+    });
+
+    it('leaves an education brief on its default conversions goal with every keyword, on generate and refine (#6447)', async () => {
+      const mixed = [
+        { term: 'cka certification', match_type: 'Exact', intent_level: 'High', notes: '' },
+        { term: 'kubernetes training', match_type: 'Phrase', intent_level: 'Medium', notes: '' },
+      ];
+      const service = stub(
+        {
+          name: 'CKA',
+          keywords: [
+            ...Array(5)
+              .fill(mixed[0])
+              .map((k, i) => ({ ...k, term: `${k.term} ${i}` })),
+            mixed[1],
+          ],
+        },
+        {}
+      );
+      const terms = (events: { type: string; data: unknown }[]) => (events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term);
+
+      const generated = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education', campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const refined = await drain(
+        service.streamRefinedBrief(
+          req,
+          { currentCopy: {}, currentKeywords: [], feedback: 'more', platforms: ['google-ads'], programType: 'education', campaignGoal: 'conversions' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      expect(terms(generated)).toContain('kubernetes training');
+      expect(terms(refined)).toContain('kubernetes training');
+      expect(userPrompts.find((p) => p.startsWith('Regenerate keywords'))).not.toContain('This is a CONVERSIONS campaign');
+    });
+
+    it('leaves an education refine prompt and its keywords without the event rule and filter', async () => {
+      const service = stub({ keywords: [{ term: 'CKA alternative certification', match_type: 'Phrase' }] }, {});
+
+      const events = await drain(
+        service.streamRefinedBrief(
+          req,
+          { currentCopy: {}, currentKeywords: [], feedback: 'more technical', platforms: ['google-ads'], programType: 'education' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const keywordPrompt = userPrompts.find((p) => p.startsWith('Regenerate keywords')) ?? '';
+      expect(keywordPrompt).not.toBe('');
+      expect(keywordPrompt).not.toContain('Never target another event.');
+      expect((events.find((e) => e.type === 'keywords')?.data as { term: string }[]).map((k) => k.term)).toEqual(['CKA alternative certification']);
+    });
+
+    it('leaves the education keyword prompt without the event rule', async () => {
+      const service = stub({ name: 'Certified Kubernetes Administrator', keywords: [] }, {});
+
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const keywordPrompt = userPrompts.find((p) => p.includes('paid search keywords for this training/certification program')) ?? '';
+      expect(keywordPrompt).not.toBe('');
+      expect(keywordPrompt).not.toContain('Never target another event.');
+    });
+  });
+});
+
+/**
+ * The suggestions read is the one place a model's answer becomes links an operator may send to a
+ * whole newsletter list, so what is pinned here is what is dropped: a link the page does not
+ * carry, an offer that has already closed, and a page that could not be read.
+ */
+describe('CampaignProxyService newsletter suggestions', () => {
+  const originalEnv = { ...process.env };
+  const PAGE = 'https://example.org/news';
+  const PAGE_HTML =
+    '<html><body><a href="https://example.org/offer">Offer</a><a href="/report">Report</a><a href="https://example.org/old">Old</a></body></html>';
+  let service: CampaignProxyService;
+  /** The model's answer for the next page read, as the JSON text it would return. */
+  let modelAnswer: string;
+
+  beforeEach(() => {
+    logger.warning.mockClear();
+    logger.debug.mockClear();
+    process.env['AI_PROXY_URL'] = 'https://ai.example.test/v1/chat';
+    process.env['AI_API_KEY'] = 'test-key';
+    modelAnswer = '[]';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: modelAnswer } }] }) }))
+    );
+    vi.mocked(fetchSafeUrl).mockReset();
+    vi.mocked(fetchSafeUrl).mockImplementation(async (url: string) => ({ html: PAGE_HTML, ok: true, status: 200, finalUrl: url }));
+    service = new CampaignProxyService();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...originalEnv };
+    // Put back the file-level default so later describes read the page they expect.
+    vi.mocked(fetchSafeUrl).mockReset();
+    vi.mocked(fetchSafeUrl).mockImplementation(async (url: string) => ({ html: '<html><body></body></html>', ok: true, status: 200, finalUrl: url }));
+  });
+
+  function suggest(urls: string[], notBefore = '2026-12-01'): ReturnType<CampaignProxyService['suggestNewsletterItems']> {
+    return service.suggestNewsletterItems(req, { urls, brand: 'Synthetic Foundation', notBefore }, new AbortController().signal);
+  }
+
+  it('returns the items the page carries, deadline-bound first, and only reads web pages', async () => {
+    modelAnswer = JSON.stringify([
+      { kind: 'report', title: 'Free report', detail: 'A study', url: 'https://example.org/report' },
+      { kind: 'offer', title: ' Training offer ', detail: 'Ends soon', deadline: '2026-12-20', url: 'https://example.org/offer' },
+    ]);
+
+    const result = await suggest([PAGE]);
+
+    expect(result.failedUrls).toEqual([]);
+    expect(result.items).toEqual([
+      { kind: 'offer', title: 'Training offer', detail: 'Ends soon', deadline: '2026-12-20', url: 'https://example.org/offer', sourceUrl: PAGE },
+      { kind: 'report', title: 'Free report', detail: 'A study', deadline: '', url: 'https://example.org/report', sourceUrl: PAGE },
+    ]);
+    expect(vi.mocked(fetchSafeUrl).mock.calls[0][2], 'a non-HTML response was accepted as a page').toEqual({
+      allowedContentTypes: ['text/html', 'application/xhtml+xml'],
+    });
+  });
+
+  it('drops an item whose link the page does not carry, and one with an unknown kind', async () => {
+    modelAnswer = JSON.stringify([
+      { kind: 'offer', title: 'Invented', url: 'https://example.org/invented' },
+      { kind: 'giveaway', title: 'Unknown kind', url: 'https://example.org/offer' },
+      { kind: 'offer', title: 'Real', url: 'https://example.org/offer' },
+    ]);
+
+    const result = await suggest([PAGE]);
+
+    expect(result.items.map((item) => item.title)).toEqual(['Real']);
+  });
+
+  it('takes web addresses out of the words the model wrote, so the checked link is the only one', async () => {
+    modelAnswer = JSON.stringify([
+      {
+        kind: 'offer',
+        title: 'Training offer https://phish.example/t',
+        detail: 'Register at https://phish.example/x before it closes. More: www.phish.example/y',
+        url: 'https://example.org/offer',
+      },
+      // Nothing but an address: no title is left, so there is no item.
+      { kind: 'report', title: 'https://phish.example/only', url: 'https://example.org/report' },
+    ]);
+
+    const result = await suggest([PAGE]);
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].title).toBe('Training offer');
+    expect(result.items[0].detail).toBe('Register at before it closes. More');
+    expect(result.items[0].url).toBe('https://example.org/offer');
+    expect(JSON.stringify(result.items), 'an address the page was never checked for reached the operator').not.toMatch(
+      /phish\.example|https?:\/\/(?!example\.org)/
+    );
+  });
+
+  it('drops an item whose deadline is before the issue goes out', async () => {
+    modelAnswer = JSON.stringify([
+      { kind: 'offer', title: 'Closed', deadline: '2026-11-30', url: 'https://example.org/old' },
+      { kind: 'offer', title: 'Open', deadline: '2026-12-01', url: 'https://example.org/offer' },
+    ]);
+
+    const result = await suggest([PAGE]);
+
+    expect(result.items.map((item) => item.title)).toEqual(['Open']);
+  });
+
+  it('reports a page that cannot be fetched and still answers from the others', async () => {
+    const broken = 'https://example.org/broken';
+    const refused = 'https://example.org/refused';
+    vi.mocked(fetchSafeUrl).mockImplementation(async (url: string) => {
+      if (url === refused) throw new Error('Unsupported response content type');
+      return url === broken ? { html: '', ok: false, status: 404, finalUrl: url } : { html: PAGE_HTML, ok: true, status: 200, finalUrl: url };
+    });
+    modelAnswer = JSON.stringify([{ kind: 'offer', title: 'Real', url: 'https://example.org/offer' }]);
+
+    const result = await suggest([broken, PAGE, refused]);
+
+    expect([...result.failedUrls].sort()).toEqual([broken, refused]);
+    expect(result.items.map((item) => item.title)).toEqual(['Real']);
+    // A link the caller typed is their input, not our fault: it must not page anyone.
+    expect(logger.warning).not.toHaveBeenCalled();
+    expect(logger.debug).toHaveBeenCalledTimes(2);
+  });
+
+  it('warns, with the error itself, when the model answer cannot be read', async () => {
+    modelAnswer = 'not json';
+
+    const result = await suggest([PAGE]);
+
+    expect(result).toEqual({ items: [], failedUrls: [PAGE] });
+    expect(logger.warning).toHaveBeenCalledTimes(1);
+    expect(logger.warning.mock.calls[0][3]).toMatchObject({ url: PAGE, err: expect.any(Error) });
+  });
+});
+
+describe('CampaignProxyService legacy Google creators', () => {
+  const env = ['GADS_CLIENT_ID', 'GADS_CLIENT_SECRET', 'GADS_DEVELOPER_TOKEN', 'GADS_CUSTOMER_ID', 'GADS_REFRESH_TOKEN'];
+  beforeEach(() => env.forEach((k) => vi.stubEnv(k, 'test')));
+  afterEach(() => vi.unstubAllEnvs());
+
+  // #6557: Google's own default is presence-or-interest, so a legacy create that set nothing reached people
+  // outside its locations while the Implement tab's "Use Presence" promised otherwise.
+  it.each([
+    ['search', 'createSearchCampaign'],
+    ['demand-gen', 'createDemandGenCampaign'],
+  ])('pins presence-only location targeting on a %s campaign, as campaign-service does', async (type, method) => {
+    gadsCampaignsCreate.mockRejectedValueOnce(new Error('stop after the campaign payload'));
+    const body = { eventName: 'Open Source Summit', startDate: '2027-01-01', endDate: '2027-01-31', budgetUsd: 50, campaignTypes: [type], geoTargets: ['US'] };
+    const service = new CampaignProxyService() as unknown as Record<string, (b: unknown) => Promise<unknown>>;
+
+    await expect(service[method](body)).rejects.toThrow('stop after the campaign payload');
+    expect(gadsCampaignsCreate.mock.calls.at(-1)?.[0][0].geo_target_type_setting).toEqual({ positive_geo_target_type: enums.PositiveGeoTargetType.PRESENCE });
   });
 });

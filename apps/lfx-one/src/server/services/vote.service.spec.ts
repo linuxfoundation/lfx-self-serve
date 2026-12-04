@@ -15,6 +15,8 @@ import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  VOTE_DELETE_ENDED,
+  VOTE_DELETE_ENDED_MESSAGE,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -22,9 +24,10 @@ import {
   VOTE_SUMMARY_NOT_ENDED,
   VOTE_SUMMARY_PRECHECK_FAILED,
   VOTE_SUMMARY_SEND_FAILED,
+  VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
 import type {
   CreateVoteResponseRequest,
   IndexedVote,
@@ -83,19 +86,23 @@ const {
 vi.mock('@lfx-one/shared/utils', async () => {
   // The real GH-1558 comparator — the ordering specs must exercise the service's actual sort, not
   // a stub. Deep importActual avoids the barrel's @angular/common/http graph (compiler shim above).
-  const { compareVotesByRecency, isVoteClosingSoon, computeResultPercentage, partitionVoteSummaryRecipients } =
+  const { compareVotesByRecency, compareVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
-  const { countVotesByStatus, normalizePollStatus, sortCommentResponsesByText } =
+  const { countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
   return {
     computeIsFoundation,
     compareVotesByRecency,
+    compareVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
     isVoteClosingSoon,
+    isVoteSort,
+    matchesVotePollTypeFilter,
     normalizePollStatus,
+    normalizeVotePollType,
     maskIdentifierForLogs,
     escapeHtml,
     partitionVoteSummaryRecipients,
@@ -320,6 +327,26 @@ describe('VoteService', () => {
       await expect(service.deleteVote(req, '..')).rejects.toThrow(ServiceValidationError);
 
       expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('surfaces the upstream ended-vote 400 as a 409 VOTE_DELETE_ENDED conflict without polling the index (#5968)', async () => {
+      proxyRequest.mockRejectedValueOnce(new MicroserviceError('ended polls cannot be deleted', 400, 'BAD_REQUEST'));
+
+      const error = await service.deleteVote(req, CANONICAL_UID).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictError);
+      expect(error).toMatchObject({ statusCode: 409, code: VOTE_DELETE_ENDED, message: VOTE_DELETE_ENDED_MESSAGE });
+      expect(pollEndpoint).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['403', new MicroserviceError('Forbidden', 403, 'FORBIDDEN')],
+      ['404', new MicroserviceError('Not Found', 404, 'NOT_FOUND')],
+    ])('passes an upstream %s through unchanged (#5968)', async (_status, upstream) => {
+      proxyRequest.mockRejectedValueOnce(upstream);
+
+      await expect(service.deleteVote(req, CANONICAL_UID)).rejects.toBe(upstream);
+      expect(pollEndpoint).not.toHaveBeenCalled();
     });
   });
 
@@ -1569,6 +1596,98 @@ describe('VoteService', () => {
       }
     });
 
+    describe('Voting Type filter (#6361)', () => {
+      const typedRows = [
+        { ...indexRow, vote_uid: 'legacy-missing', status: 'active' },
+        { ...indexRow, vote_uid: 'legacy-blank', status: 'ENDED', poll_type: ' ' },
+        { ...indexRow, vote_uid: 'generic', status: 'ended', poll_type: 'generic' },
+        { ...indexRow, vote_uid: 'irv', status: 'active', poll_type: 'instant_runoff_vote' },
+        { ...indexRow, vote_uid: 'condorcet', status: 'ended', poll_type: 'CONDORCET_IRV' },
+        { ...indexRow, vote_uid: 'unknown', status: 'active', poll_type: 'approval' },
+      ];
+      const serve = () => {
+        drainPages();
+        proxyRequest.mockImplementation(async (_req: unknown, _service: string, path: string, _method: string, params: { page_token?: string }) => {
+          if (path !== '/query/resources') throw new Error(`unexpected ${path}`);
+          return params.page_token
+            ? { resources: typedRows.slice(3).map((data) => ({ data })) }
+            : { resources: typedRows.slice(0, 3).map((data) => ({ data })), page_token: 'next' };
+        });
+      };
+      const parent = `project:${PROJECT_UID}`;
+
+      afterEach(() => {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      });
+
+      it.each([
+        ['generic', ['generic', 'legacy-blank', 'legacy-missing']],
+        ['instant_runoff_vote', ['irv']],
+        ['condorcet_irv', ['condorcet']],
+        ['majority', []],
+        ['meek_stv', []],
+      ] as const)('drains every page and keeps only %s rows, with matching list and count totals', async (pollType, expectedUids) => {
+        serve();
+        const query = { parent, filters: [`poll_type:${pollType}`, 'committee_name:Synthetic Board'] };
+        const page = await service.getVotes(req, { ...query, page_size: '10' }, { includeProject: false });
+        expect(page.data.map((vote) => vote.uid).sort()).toEqual([...expectedUids].sort());
+        expect(await service.getVotesCount(req, { ...query, page_size: '1', page_token: 'offset:1' })).toBe(expectedUids.length);
+        // The type clause is stripped upstream (an exact match would drop legacy rows); other clauses stay.
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent,
+          filters: ['committee_name:Synthetic Board'],
+          type: 'vote',
+          page_size: 1000,
+        });
+        expect(proxyRequest.mock.calls.some((call) => call[2] === '/query/resources/count')).toBe(false);
+        expect(fetchAllQueryResources).toHaveBeenCalledWith(req, expect.any(Function), { failOnPartial: true });
+      });
+
+      it('intersects Voting Type with a normalized status and pages the filtered set', async () => {
+        serve();
+        const query = { parent, filters: ['status:ended', 'poll_type:GENERIC'] };
+        const first = await service.getVotes(req, { ...query, page_size: '1' }, { includeProject: false });
+        const rest = await service.getVotes(req, { ...query, page_size: '1', page_token: first.page_token }, { includeProject: false });
+        expect([...first.data, ...rest.data].map((vote) => vote.uid).sort()).toEqual(['generic', 'legacy-blank']);
+        expect(rest.page_token).toBeUndefined();
+        expect(await service.getVotesCount(req, query)).toBe(2);
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { parent, type: 'vote', page_size: 1000 });
+      });
+
+      it('narrows status-tab counts by Voting Type and keeps unknown methods under All only', async () => {
+        serve();
+        expect(await service.getVoteStatusCounts(req, parent, undefined, undefined, PollType.GENERIC)).toEqual({ all: 3, active: 1, disabled: 0, ended: 2 });
+        expect(await service.getVoteStatusCounts(req, parent, undefined, undefined, PollType.CONDORCET_IRV)).toEqual({
+          all: 1,
+          active: 0,
+          disabled: 0,
+          ended: 1,
+        });
+        expect(await service.getVoteStatusCounts(req, parent)).toEqual({ all: 6, active: 3, disabled: 0, ended: 3 });
+        const all = await service.getVotes(req, { parent, page_size: '10' }, { includeProject: false });
+        expect(all.data.map((vote) => vote.uid)).toContain('unknown');
+      });
+
+      it.each(['poll_type:approval', 'poll_type:', ['poll_type: ', 'committee_name:Synthetic Board']])(
+        'forwards the unrecognized type clause %j on the ordinary upstream count path',
+        async (filters) => {
+          proxyRequest.mockResolvedValueOnce({ count: 4 });
+          const query = { parent, filters };
+          expect(await service.getVotesCount(req, query)).toBe(4);
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', { ...query, type: 'vote' });
+          expect(fetchAllQueryResources).not.toHaveBeenCalled();
+        }
+      );
+
+      it('rejects an incomplete type-only count instead of returning a partial total', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
+        await expect(service.getVotesCount(req, { parent, filters: ['poll_type:generic'] })).rejects.toThrow('later page failed');
+        expect(fetchAllQueryResources).toHaveBeenCalledWith(req, expect.any(Function), { failOnPartial: true });
+      });
+    });
+
     it('rejects an incomplete Active count instead of returning a partial normalized total', async () => {
       drainPages();
       proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
@@ -1585,6 +1704,79 @@ describe('VoteService', () => {
       await expect(service.getVotes(req, { closing_soon: closingSoon })).rejects.toThrow(ServiceValidationError);
       expect(fetchAllQueryResources).not.toHaveBeenCalled();
       expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it.each(['bogus', '', 'CLOSING_SOONEST', ['closing_soonest'], ['closing_soonest', 'created_newest'], {}])(
+      'rejects an unrecognized sort before any upstream work: %j',
+      async (sort) => {
+        const error = await service.getVotes(req, { sort }).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(ServiceValidationError);
+        expect((error as ServiceValidationError).statusCode).toBe(400);
+        expect((error as ServiceValidationError).validationErrors).toEqual([expect.objectContaining({ field: 'sort' })]);
+        expect(fetchAllQueryResources).not.toHaveBeenCalled();
+        expect(proxyRequest).not.toHaveBeenCalled();
+      }
+    );
+
+    describe('sort (#6568)', () => {
+      // Drained in name order across two upstream pages; each sort must reorder the whole set before slicing.
+      const sortRows: IndexedVote[] = [
+        { ...indexRow, vote_uid: 'a-active-late', status: 'active', end_time: '2099-03-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'b-draft', status: 'disabled', end_time: '2099-01-01T00:00:00Z', creation_time: '2025-06-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'c-ended', status: 'ended', end_time: '2025-05-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'd-active-soon', status: 'active', end_time: '2099-02-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' },
+      ] as IndexedVote[];
+
+      afterEach(() => {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      });
+
+      const readAllPages = async (sort: string): Promise<string[]> => {
+        drainPages();
+        proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, _path: unknown, _method: unknown, params: { page_token?: string }) =>
+          params.page_token
+            ? { resources: sortRows.slice(2).map((data) => ({ data })), page_token: undefined }
+            : { resources: sortRows.slice(0, 2).map((data) => ({ data })), page_token: 'upstream-cursor-2' }
+        );
+        const first = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort, page_size: '2' }, { includeProject: false });
+        expect(first.page_token).toBe('offset:2');
+        const second = await service.getVotes(
+          req,
+          { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },
+          { includeProject: false }
+        );
+        expect(second.page_token).toBeUndefined();
+        return [...first.data, ...second.data].map((vote) => vote.uid);
+      };
+
+      it.each([
+        ['closing_soonest', ['d-active-soon', 'a-active-late', 'c-ended', 'b-draft']],
+        ['closing_latest', ['a-active-late', 'd-active-soon', 'c-ended', 'b-draft']],
+        ['created_newest', ['b-draft', 'd-active-soon', 'c-ended', 'a-active-late']],
+        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'b-draft']],
+      ])('%s orders the full drained set before slicing pages', async (sort, expected) => {
+        expect(await readAllPages(sort)).toEqual(expected);
+      });
+
+      it('keeps the canonical recency order when sort is absent', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValue({ resources: sortRows.map((data) => ({ data })), page_token: undefined });
+
+        const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}` }, { includeProject: false });
+
+        // Active first by creation_time desc, then the rest by creation_time desc.
+        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'c-ended']);
+      });
+
+      it('never forwards sort upstream', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValue({ resources: [], page_token: undefined });
+
+        await service.getVotes(req, { parent: 'project:abc', sort: 'created_newest' }, { includeProject: false });
+
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { parent: 'project:abc', type: 'vote', page_size: 1000 });
+      });
     });
 
     it('enriches an index row carrying only project_uid with the canonical project fields', async () => {
@@ -2139,6 +2331,32 @@ describe('VoteService', () => {
       });
     });
 
+    describe.each(['vote_uid', 'poll_id'] as const)('incomplete invitation lookup via %s (#5964)', (parentKey) => {
+      it.each(['read', 'update'] as const)('propagates a later-page failure during %s instead of classifying removal', async (operation) => {
+        const paginator = await vi.importActual<typeof import('../helpers/query-service.helper')>('../helpers/query-service.helper');
+        fetchAllQueryResources.mockImplementation(paginator.fetchAllQueryResources);
+        const failure = new MicroserviceError('Synthetic query service failure', 503, 'UNAVAILABLE');
+        proxyRequest.mockImplementation(
+          async (_req: unknown, _service: unknown, _path: string, _method: unknown, params: { filters: string[]; page_token?: string }) => {
+            if (!params.filters.includes(`${parentKey}:${VOTE_UID}`)) return { resources: [] };
+            if (params.page_token) throw failure;
+            return {
+              resources: [{ data: { uid: 'vr-removed', [parentKey]: VOTE_UID, username: 'spec-user', voter_removed: true } }],
+              page_token: 'next-page',
+            };
+          }
+        );
+
+        const result =
+          operation === 'read'
+            ? service.getMyVoteResponse(req, VOTE_UID)
+            : service.updateMyVoteResponse(req, VOTE_UID, { abstain: true, comment_responses: [] });
+        await expect(result).rejects.toBe(failure);
+        expect(fetchAllQueryResources).toHaveBeenCalledWith(req, expect.any(Function), expect.objectContaining({ failOnPartial: true }));
+        expect(proxyRequest.mock.calls.every((call) => call[2] === '/query/resources' && call[3] === 'GET')).toBe(true);
+      });
+    });
+
     it('prefers a current poll_id-only invitation over a removed vote_uid invitation', async () => {
       proxyRequest
         .mockResolvedValueOnce({ resources: [{ data: { uid: 'vr-removed', vote_uid: VOTE_UID, username: 'spec-user', voter_removed: true } }] })
@@ -2410,6 +2628,124 @@ describe('VoteService', () => {
         comment_responses: [],
         vote_creation_time: undefined,
       });
+    });
+
+    it.each([true, false])('passes through can_change_vote: %s from the upstream ballot (#4723)', async (canChangeVote) => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequest.mockResolvedValue({ ...detail, can_change_vote: canChangeVote });
+
+      await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ can_change_vote: canChangeVote });
+    });
+
+    it('omits can_change_vote when upstream omits it or sends a non-boolean (#4723)', async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequest.mockResolvedValueOnce(detail).mockResolvedValueOnce({ ...detail, can_change_vote: 'yes' });
+
+      expect(await service.getMyVoteBallot(req, VOTE_UID)).not.toHaveProperty('can_change_vote');
+      expect(await service.getMyVoteBallot(req, VOTE_UID)).not.toHaveProperty('can_change_vote');
+    });
+  });
+
+  describe('getMyWouldEndVote (#4726)', () => {
+    const VOTE_UID = 'v0000000-0000-0000-0000-00000000f401';
+    const OWN_ROW_UID = 'vr000000-0000-0000-0000-00000000f401';
+    const pendingRow = (overrides: Partial<MyVoteResponse> = {}): MyVoteResponse => ({
+      uid: OWN_ROW_UID,
+      vote_uid: VOTE_UID,
+      vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE,
+      voter_removed: false,
+      ...overrides,
+    });
+    const detail = (overrides: Record<string, unknown> = {}) => ({ vote_response_uid: OWN_ROW_UID, vote_uid: VOTE_UID, ...overrides });
+
+    it.each([
+      ['no row', null],
+      ['a removed row', pendingRow({ voter_removed: true })],
+      ['a responded row', pendingRow({ vote_status: IndexedVoteResponseStatus.RESPONDED })],
+    ])('answers false without reading upstream for %s', async (_label, row) => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(row);
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it("reads only the identity-matched pending row and returns upstream's true", async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(pendingRow());
+      proxyRequest.mockResolvedValue(detail({ would_end_vote: true }));
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(true);
+      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID);
+      expect(proxyRequest).toHaveBeenCalledTimes(1);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'GET');
+    });
+
+    it.each([
+      ['false', detail({ would_end_vote: false })],
+      ['missing (older voting service)', detail()],
+      ['a non-boolean', detail({ would_end_vote: 'true' })],
+      ['an empty body', null],
+    ])('answers false when upstream would_end_vote is %s', async (_label, body) => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(pendingRow());
+      proxyRequest.mockResolvedValue(body);
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(false);
+    });
+
+    it('answers false and warns when upstream returns a response for a different vote', async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(pendingRow());
+      proxyRequest.mockResolvedValue(detail({ vote_uid: 'v0000000-0000-0000-0000-00000000f499', would_end_vote: true }));
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(false);
+      expect(logger.warning).toHaveBeenCalledWith(req, 'get_my_would_end_vote', expect.any(String), expect.objectContaining({ vote_uid: VOTE_UID }));
+    });
+
+    it('rejects when the upstream read fails', async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(pendingRow());
+      proxyRequest.mockRejectedValue(new Error('synthetic upstream failure'));
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).rejects.toThrow('synthetic upstream failure');
+    });
+  });
+
+  describe('updateMyVoteResponse (#4723)', () => {
+    const VOTE_UID = 'v0000000-0000-0000-0000-00000000e401';
+    const OWN_ROW_UID = 'vr000000-0000-0000-0000-00000000e401';
+    const payload = { abstain: false, user_vote_content: [{ question_id: 'q-1', choice_ids: ['c-yes'] }], comment_responses: [] };
+    const ownRow = (overrides: Partial<MyVoteResponse> = {}): MyVoteResponse => ({
+      uid: OWN_ROW_UID,
+      vote_uid: VOTE_UID,
+      vote_status: IndexedVoteResponseStatus.RESPONDED,
+      voter_removed: false,
+      ...overrides,
+    });
+
+    it.each([
+      ['no row', 'NOT_FOUND', null],
+      ['a removed row', VOTE_VOTER_REMOVED_ERROR_CODE, ownRow({ voter_removed: true })],
+      ['an awaiting row', 'NOT_FOUND', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE })],
+    ])('returns 404 without calling upstream for %s (#5964 code %s)', async (_label, code, row) => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(row);
+
+      await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).rejects.toMatchObject({ statusCode: 404, code });
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it("PUTs to the caller's own row uid with the user token", async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      proxyRequest.mockResolvedValue(undefined);
+
+      await service.updateMyVoteResponse(req, VOTE_UID, payload);
+
+      expect(service.getMyVoteResponse).toHaveBeenCalledWith(req, VOTE_UID);
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+    });
+
+    it('propagates an upstream 409 when the vote makes ballots final', async () => {
+      vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(ownRow());
+      const conflict = new MicroserviceError('this poll does not allow changing a submitted vote', 409, 'CONFLICT', {});
+      proxyRequest.mockRejectedValue(conflict);
+
+      await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).rejects.toBe(conflict);
     });
   });
 

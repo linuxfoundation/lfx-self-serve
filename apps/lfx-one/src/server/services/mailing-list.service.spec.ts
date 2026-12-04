@@ -5,15 +5,19 @@ import { QUERY_SERVICE_MAX_PAGE_SIZE, QUERY_SERVICE_MAX_PAGES } from '@lfx-one/s
 import { MailingListAudienceAccess, MailingListMemberDeliveryMode, MailingListMemberModStatus, MailingListMemberType } from '@lfx-one/shared/enums';
 import type { GroupsIOMemberResponse, MailingListMember } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { checkSingleAccessStrict, addAccessToResource, addAccessToResources, proxyRequest, getEffectiveEmail } = vi.hoisted(() => ({
-  checkSingleAccessStrict: vi.fn(),
-  addAccessToResource: vi.fn(async (_req: unknown, resource: unknown) => resource),
-  addAccessToResources: vi.fn(async (_req: unknown, resources: unknown) => resources),
-  proxyRequest: vi.fn(),
-  getEffectiveEmail: vi.fn(),
-}));
+const { checkSingleAccessStrict, addAccessToResource, addAccessToResources, proxyRequest, getEffectiveEmail, getProjectById, generateM2MToken } = vi.hoisted(
+  () => ({
+    checkSingleAccessStrict: vi.fn(),
+    addAccessToResource: vi.fn(async (_req: unknown, resource: unknown) => resource),
+    addAccessToResources: vi.fn(async (_req: unknown, resources: unknown) => resources),
+    proxyRequest: vi.fn(),
+    getEffectiveEmail: vi.fn(),
+    getProjectById: vi.fn(),
+    generateM2MToken: vi.fn(),
+  })
+);
 
 vi.mock('./access-check.service', () => ({
   AccessCheckService: class {
@@ -28,8 +32,11 @@ vi.mock('./microservice-proxy.service', () => ({
   },
 }));
 vi.mock('./project.service', () => ({
-  ProjectService: class {},
+  ProjectService: class {
+    public getProjectById = getProjectById;
+  },
 }));
+vi.mock('../utils/m2m-token.util', () => ({ generateM2MToken }));
 vi.mock('../utils/auth-helper', async () => {
   const actual = await vi.importActual<typeof import('../utils/auth-helper')>('../utils/auth-helper');
   return { ...actual, getEffectiveEmail };
@@ -101,7 +108,7 @@ describe('MailingListService member authorization', () => {
   });
 
   describe('getMembers completeness', () => {
-    it('returns and enriches a complete roster across pages', async () => {
+    it('returns a complete roster across pages without per-member access checks', async () => {
       proxyRequest
         .mockResolvedValueOnce({ resources: [{ type: 'groupsio_member', id: 'groupsio_member:member-1', data: indexedMember }], page_token: 'next' })
         .mockResolvedValueOnce({ resources: [] });
@@ -114,10 +121,35 @@ describe('MailingListService member authorization', () => {
         page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
         page_token: 'next',
       });
-      expect(addAccessToResources).toHaveBeenCalledWith(req, [indexedMember], 'groupsio_member');
+      expect(addAccessToResources).not.toHaveBeenCalled();
+      expect(addAccessToResource).not.toHaveBeenCalled();
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
     });
 
-    it('rejects a repeated token instead of enriching a partial roster', async () => {
+    it('makes no access checks however large the roster is (#6420)', async () => {
+      const roster: MailingListMember[] = Array.from({ length: 250 }, (_, i) => ({
+        ...indexedMember,
+        uid: `member-${i}`,
+        id: `member-${i}`,
+        email: `member-${i}@example.com`,
+      }));
+      const page = (start: number, end: number, pageToken?: string) => ({
+        resources: roster.slice(start, end).map((member) => ({ type: 'groupsio_member', id: `groupsio_member:${member.uid}`, data: member })),
+        ...(pageToken && { page_token: pageToken }),
+      });
+      proxyRequest
+        .mockResolvedValueOnce(page(0, 100, 'page-2'))
+        .mockResolvedValueOnce(page(100, 200, 'page-3'))
+        .mockResolvedValueOnce(page(200, 250));
+
+      await expect(service.getMembers(req, 'list-1')).resolves.toEqual(roster);
+      expect(proxyRequest).toHaveBeenCalledTimes(3);
+      expect(addAccessToResources).not.toHaveBeenCalled();
+      expect(addAccessToResource).not.toHaveBeenCalled();
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+    });
+
+    it('rejects a repeated token instead of returning a partial roster', async () => {
       proxyRequest.mockResolvedValue({
         resources: [{ type: 'groupsio_member', id: 'groupsio_member:member-1', data: indexedMember }],
         page_token: 'repeated',
@@ -210,6 +242,29 @@ describe('MailingListService member authorization', () => {
       proxyRequest.mockResolvedValue({ ...existingMember, uid: 'new-member' });
 
       await expect(service.createMember(req, 'list-1', { email: 'other@example.com', mod_status: MailingListMemberModStatus.OWNER })).resolves.toBeDefined();
+    });
+
+    it('returns the created member after a single list-level writer check', async () => {
+      const created = { ...existingMember, uid: 'new-member', email: 'other@example.com' };
+      getEffectiveEmail.mockReturnValue('writer@example.com');
+      checkSingleAccessStrict.mockResolvedValue(true);
+      proxyRequest.mockResolvedValue(created);
+
+      await expect(service.createMember(req, 'list-1', { email: 'other@example.com' })).resolves.toEqual(created);
+      expect(checkSingleAccessStrict).toHaveBeenCalledTimes(1);
+      expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'groupsio_mailing_list', id: 'list-1', access: 'writer' });
+      expect(addAccessToResource).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getMemberById', () => {
+    it('returns the upstream member without an access check', async () => {
+      proxyRequest.mockResolvedValue(existingMember);
+
+      await expect(service.getMemberById(req, 'list-1', 'member-1')).resolves.toEqual(existingMember);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/groupsio/mailing-lists/list-1/members/member-1', 'GET');
+      expect(addAccessToResource).not.toHaveBeenCalled();
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
     });
   });
 
@@ -334,5 +389,143 @@ describe('MailingListService member authorization', () => {
       await expect(service.deleteMember(req, 'list-1', 'member-1')).rejects.toBe(lookupError);
       expect(proxiedMethods()).not.toContain('DELETE');
     });
+  });
+});
+
+describe('MailingListService.updateMailingList index wait', () => {
+  const service = new MailingListService();
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function routeUpdate(indexedCommittees: { uid: string }[][]): void {
+    let queryCalls = 0;
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, path: string) => {
+      if (path === '/query/resources') {
+        const committees = indexedCommittees[Math.min(queryCalls++, indexedCommittees.length - 1)];
+        return { resources: [{ data: { uid: 'list-1', committees } }] };
+      }
+      return { uid: 'list-1', committees: [] };
+    });
+  }
+
+  it('waits until the linked group is visible in the index before returning', async () => {
+    routeUpdate([[], [], [{ uid: 'committee-1' }]]);
+
+    const pending = service.updateMailingList(req, 'list-1', { committee_uid: 'committee-1' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await pending;
+
+    expect(result.committees).toEqual([{ uid: 'committee-1' }]);
+    expect(proxyRequest.mock.calls.filter((call) => call[2] === '/query/resources')).toHaveLength(3);
+  });
+
+  it('does not wait on a specific group when unlinking', async () => {
+    routeUpdate([[]]);
+
+    const result = await service.updateMailingList(req, 'list-1', { committee_uid: null });
+
+    expect(result.uid).toBe('list-1');
+    expect(proxyRequest.mock.calls.filter((call) => call[2] === '/query/resources')).toHaveLength(1);
+  });
+});
+
+describe('MailingListService.getInheritedServices', () => {
+  const parentService = {
+    uid: 'svc-parent',
+    type: 'primary',
+    domain: 'lists.parent.example',
+    prefix: '',
+    project_slug: 'parent',
+    project_uid: 'project-parent',
+    project_name: 'Parent',
+    group_name: 'main',
+    status: 'active',
+    public: false,
+    url: 'https://lists.parent.example/g/main',
+    global_owners: ['owner@example.com'],
+    writers: [{ username: 'someone' }],
+    writer: true,
+  };
+
+  const queryResponse = (services: unknown[]) => ({ resources: services.map((data) => ({ data })) });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProjectById.mockResolvedValue({ uid: 'project-child', parent_uid: 'project-parent' });
+    generateM2MToken.mockResolvedValue('m2m-token');
+  });
+
+  it('returns no services and makes no query when the project has no parent', async () => {
+    getProjectById.mockResolvedValue({ uid: 'project-child', parent_uid: '' });
+
+    const result = await new MailingListService().getInheritedServices(req, 'project-child');
+
+    expect(result).toEqual([]);
+    expect(proxyRequest).not.toHaveBeenCalled();
+    expect(generateM2MToken).not.toHaveBeenCalled();
+  });
+
+  it('uses the user token and never an M2M token when the parent service is already visible to the user', async () => {
+    proxyRequest.mockResolvedValue(queryResponse([parentService]));
+
+    const result = await new MailingListService().getInheritedServices(req, 'project-child');
+
+    expect(result).toHaveLength(1);
+    expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+    expect(generateM2MToken).not.toHaveBeenCalled();
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'groupsio_service', tags: 'project_uid:project-parent' });
+  });
+
+  it('falls back to an M2M-scoped lookup for a writer on the child project', async () => {
+    proxyRequest.mockResolvedValueOnce(queryResponse([])).mockResolvedValueOnce(queryResponse([parentService]));
+    checkSingleAccessStrict.mockResolvedValue(true);
+
+    const result = await new MailingListService().getInheritedServices(req, 'project-child');
+
+    expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'project', id: 'project-child', access: 'writer_guard' });
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    expect(proxyRequest.mock.calls[0][7]).toBeUndefined();
+    expect(proxyRequest.mock.calls[1][7]).toEqual({ bearerToken: 'm2m-token' });
+    expect(result).toHaveLength(1);
+    expect(result[0].uid).toBe('svc-parent');
+  });
+
+  it('returns only identity fields for a privately resolved service', async () => {
+    proxyRequest.mockResolvedValueOnce(queryResponse([])).mockResolvedValueOnce(queryResponse([parentService]));
+    checkSingleAccessStrict.mockResolvedValue(true);
+
+    const [service] = await new MailingListService().getInheritedServices(req, 'project-child');
+
+    expect(service).not.toHaveProperty('global_owners');
+    expect(service).not.toHaveProperty('writers');
+    expect(service).not.toHaveProperty('writer');
+    expect(service).toMatchObject({ uid: 'svc-parent', domain: 'lists.parent.example', type: 'primary' });
+  });
+
+  it('does not resolve the parent service with an M2M token for a user who cannot write to the child project', async () => {
+    proxyRequest.mockResolvedValue(queryResponse([]));
+    checkSingleAccessStrict.mockResolvedValue(false);
+
+    const result = await new MailingListService().getInheritedServices(req, 'project-child');
+
+    expect(result).toEqual([]);
+    expect(generateM2MToken).not.toHaveBeenCalled();
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates an access-check failure instead of reporting a false denial', async () => {
+    proxyRequest.mockResolvedValue(queryResponse([]));
+    checkSingleAccessStrict.mockRejectedValue(new Error('fga unavailable'));
+
+    await expect(new MailingListService().getInheritedServices(req, 'project-child')).rejects.toThrow('fga unavailable');
+    expect(generateM2MToken).not.toHaveBeenCalled();
   });
 });

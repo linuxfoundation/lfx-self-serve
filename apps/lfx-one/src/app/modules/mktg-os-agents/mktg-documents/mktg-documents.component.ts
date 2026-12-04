@@ -1,15 +1,36 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DatePipe, DOCUMENT, I18nPluralPipe, isPlatformBrowser, NgClass, NgTemplateOutlet } from '@angular/common';
+import { DATE_PIPE_DEFAULT_OPTIONS, DatePipe, DOCUMENT, formatDate, I18nPluralPipe, isPlatformBrowser, NgClass, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  LOCALE_ID,
+  PLATFORM_ID,
+  Signal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { MessageComponent } from '@components/message/message.component';
 import { MktgSkeletonComponent } from '@components/mktg-skeleton/mktg-skeleton.component';
-import { MKTG_DOCUMENT_TYPES, MKTG_KIT_FAMILIES, MKTG_RUN_POLL, MKTG_DOCUMENT_PROGRESS_POLL } from '@lfx-one/shared/constants';
+import {
+  MKTG_DOCUMENT_TYPES,
+  MKTG_KIT_FAMILIES,
+  MKTG_NOT_AVAILABLE_TEXT,
+  MKTG_POLL_RETRYING_TEXT,
+  MKTG_RUN_POLL,
+  MKTG_DOCUMENT_PROGRESS_POLL,
+  MKTG_RUN_NOT_FAILED,
+} from '@lfx-one/shared/constants';
 import {
   MktgDocumentDetailResponse,
   MktgDocumentGroup,
@@ -24,18 +45,22 @@ import {
 import {
   describeMktgRevision,
   describeMktgRevisionAuthor,
+  isMktgRunAnswerableHere,
   resolveMktgKit,
   resolveMktgFamilyNextStep,
   mktgKitAssetLabel,
   readMktgRetiredRunHint,
   mktgKitRootPath,
   mktgRunRouteFor,
+  mktgRunNotFailedNotice,
+  readMktgRunNotFailedConflict,
 } from '@lfx-one/shared/utils';
 import { MktgDocumentStoreService } from '@services/mktg-document-store.service';
+import { MktgPendingDocumentService } from '@services/mktg-pending-document.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { isTransientHttpError } from '@shared/utils/http-error.utils';
-import { createVisibilityPoll } from '@shared/utils/visibility-poll.util';
+import { createVisibilityPoll, pollBackoffDelayMs } from '@shared/utils/visibility-poll.util';
 import {
   catchError,
   distinctUntilChanged,
@@ -48,7 +73,6 @@ import {
   of,
   Subject,
   switchMap,
-  takeUntil,
   tap,
   throwError,
   timer,
@@ -95,35 +119,59 @@ export class MktgDocumentsComponent {
   private readonly injector = inject(Injector);
   private readonly documentPanel = viewChild<ElementRef<HTMLElement>>('documentPanel');
   private readonly documentContainer = viewChild<ElementRef<HTMLElement>>('documentContainer');
-  private readonly listRefresh = new Subject<void>();
+  /** Fired by this page's own writes (a dismissed run); the list reader restarts and reads at once. */
+  private readonly listReread = new Subject<void>();
   private readonly userService = inject(UserService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly pendingDocuments = inject(MktgPendingDocumentService);
+  private readonly locale = inject(LOCALE_ID);
+  private readonly dateOptions = inject(DATE_PIPE_DEFAULT_OPTIONS, { optional: true });
 
   // === Signals ===
   protected readonly loading = signal(true);
   // Once occupied, this slot stays mounted for this scope's page visit.
   protected readonly startedRunsVisible = signal(false);
   protected readonly errorText = signal('');
-  protected readonly refreshWarning = signal('');
+  // One failing flag per reader, so a good read from one never clears the other's still-failing line (law 5: no flicker).
+  protected readonly listFailing = signal(false);
+  protected readonly detailFailing = signal(false);
+  /** The one quiet connection-state line while either reader is failing transiently; it clears itself on the next good read. */
+  protected readonly refreshWarning = computed(() => (this.listFailing() || this.detailFailing() ? MKTG_POLL_RETRYING_TEXT : ''));
   // The documents list could not be read: nothing is known about what the
   // project has stored, so neither the empty states nor the nav badges may
   // assert an absence while this is set.
   protected readonly listFailed = signal(false);
+  /** The selected document's detail failed for good (404, 400 …); the next good detail read clears it and its line. */
+  protected readonly detailFailed = signal(false);
   protected readonly documents = signal<MktgDocumentsResponse | null>(null);
   protected readonly detail = signal<MktgDocumentDetailResponse | null>(null);
   protected readonly detailLoading = signal(false);
   protected readonly listPending = signal(true);
+  /** The one Started runs row whose dismiss is in flight; every other Dismiss waits for it. */
+  protected readonly dismissingRunId = signal<string | null>(null);
+  protected readonly dismissError = signal<{ runId: string; text: string } | null>(null);
+  /** Who closed or retried a run before this page's dismiss, as the server answered it; held by the section because that row may be gone. */
+  protected readonly dismissNotice = signal<string | null>(null);
   private readonly detailCache = new Map<string, MktgDocumentDetailResponse>();
   private listedType: string | null = null;
   private pendingSelectionScroll = false;
-  private readonly reloads = signal(0);
   private listedScope = '';
   private detailedScope = '';
+  /**
+   * The scope whose read was refused (401/403), RFC 9110 §15.5.4: held on the component, not in the request's closure,
+   * so a new request for the same scope (a type change, a new revision count) does not send the same credentials again.
+   * Only a scope change clears it.
+   */
+  private listDeniedScope: string | null = null;
+  private detailDeniedScope: string | null = null;
 
   private readonly selectedParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get('type'))), { initialValue: null });
 
   // === Computed ===
   protected readonly projectName: Signal<string> = computed(() => this.projectContext.activeContext()?.name ?? 'Project');
   protected readonly projectSlug = computed(() => this.projectContext.activeContext()?.slug ?? null);
+  /** The BFF blocks the dismiss while impersonating, so the control is not offered then. */
+  protected readonly mayDismiss = computed(() => !this.userService.impersonating());
   protected readonly kitRoot = computed(() => mktgKitRootPath(this.router.url));
   protected readonly selectedType: Signal<MktgDocumentType> = this.initSelectedType();
   protected readonly showAll = computed(() => !MKTG_DOCUMENT_TYPES.some((type) => type.agentKey === this.selectedParam()));
@@ -175,7 +223,7 @@ export class MktgDocumentsComponent {
     Object.fromEntries(
       this.runs().map((run) => {
         const type = MKTG_DOCUMENT_TYPES.find((entry) => entry.agentKey === run.agentKey);
-        if (type?.catalogAgentId && this.waitingForAnswers(type, run.state))
+        if (type?.catalogAgentId && this.waitingForAnswers(type, run.state) && this.answerableHere(run))
           return [
             run.runId,
             {
@@ -208,7 +256,7 @@ export class MktgDocumentsComponent {
 
   protected readonly emptyAction = this.initEmptyAction();
 
-  // Type navigation follows main; identity/reload changes cancel scoped reads and timers.
+  // Type navigation follows main; identity changes cancel scoped reads and timers.
   private readonly listRequest$ = toObservable(
     computed(() => ({
       project: this.projectContext.activeContextUid(),
@@ -226,7 +274,6 @@ export class MktgDocumentsComponent {
         documentId: living?.document?.documentId ?? '',
         latestRevisionId: living?.document?.latestRevisionId ?? '',
         revisionCount: living?.document?.revisionCount ?? 0,
-        reload: this.reloads(),
       };
     })
   );
@@ -250,26 +297,58 @@ export class MktgDocumentsComponent {
             const scope = JSON.stringify([request.project, request.userSub, request.agentKey, request.documentId]);
             if (scope !== this.detailedScope) {
               this.detailedScope = scope;
+              this.detailDeniedScope = null;
               this.detail.set(this.detailCache.get(scope) ?? null);
+              this.detailFailed.set(false);
               if (!this.listFailed()) this.errorText.set('');
             }
           }),
           switchMap((request) => {
+            // Nothing is read for a deselected document, so nothing is retrying: the one line must not outlive its reader.
+            this.detailFailing.set(false);
             if (!request.project || !request.userSub || !request.documentId) {
               return of(null);
             }
+            // A refused read is latched for this document (RFC 9110 §15.5.4): no wake and no new request for it (a new
+            // revision count from the list) sends the same credentials again. The refusal's own line stays.
+            const scope = this.detailedScope;
+            if (this.detailDeniedScope === scope) return of(null);
             this.detailLoading.set(true);
             const known = this.detail();
-            return this.documentStore.getDocument(request.project, request.agentKey, request.documentId).pipe(
-              takeUntil(this.listRefresh),
-              catchError((error: HttpErrorResponse) => {
-                this.errorText.set(this.actionErrorText(error));
-                if (known && isTransientHttpError(error)) {
-                  this.refreshWarning.set('Could not refresh revisions. The last loaded revisions are kept; refresh to check again.');
-                  return of(known);
-                }
-                return of(null);
-              })
+            const read = () => {
+              if (this.detailDeniedScope === scope) return EMPTY;
+              return this.documentStore.getDocument(request.project, request.agentKey, request.documentId).pipe(
+                // Clears only this reader's flags; the list's own line and error are the list's.
+                tap(() => {
+                  this.detailFailing.set(false);
+                  if (this.detailFailed() && !this.listFailed()) this.errorText.set('');
+                  this.detailFailed.set(false);
+                }),
+                catchError((error: HttpErrorResponse) => {
+                  // Status only: no upstream payload enters diagnostics.
+                  console.error('Marketing OS document detail read failed', { status: error.status });
+                  // A transient failure keeps the last loaded revisions behind the one plain line and the poller re-reads on its backoff.
+                  if (isTransientHttpError(error)) {
+                    this.detailFailing.set(true);
+                    if (known) this.detailLoading.set(false);
+                    return throwError(() => error);
+                  }
+                  this.detailFailing.set(false);
+                  this.detailFailed.set(true);
+                  if (error.status === 401 || error.status === 403) this.detailDeniedScope = scope;
+                  this.errorText.set(this.actionErrorText(error));
+                  return of(null);
+                })
+              );
+            };
+            return createVisibilityPoll(this.document, read, {
+              intervalMs: MKTG_RUN_POLL.intervalMs,
+              backoffBaseMs: MKTG_RUN_POLL.intervalMs,
+              backoffMaxMs: MKTG_DOCUMENT_PROGRESS_POLL.maxBackoffMs,
+              shouldContinue: () => false,
+            }).pipe(
+              filter((event) => event.kind === 'ok'),
+              map((event) => (event.kind === 'ok' ? event.value : null))
             );
           }),
           takeUntilDestroyed()
@@ -285,10 +364,46 @@ export class MktgDocumentsComponent {
   }
 
   // === Protected methods ===
-  protected onRefreshProgress(): void {
-    this.errorText.set('');
-    this.reloads.update((value) => value + 1);
-    this.listRefresh.next();
+  /** Close a failed run for everyone; the row leaves locally first so a kept-rows merge cannot bring it back. */
+  protected onDismissRun(run: MktgDocumentRunRow): void {
+    const project = this.projectContext.activeContextUid();
+    if (run.state !== 'failed' || !project || !this.userService.user()?.sub || !this.mayDismiss() || this.dismissingRunId() !== null) return;
+    const scope = this.listedScope;
+    this.dismissingRunId.set(run.runId);
+    this.dismissError.set(null);
+    this.dismissNotice.set(null);
+    // This one-shot write outlives the page, as Restore does on the document page: leaving Documents must not
+    // cancel it. Only its presentation is scoped to the listing that started it, and to a live component.
+    this.documentStore.dismissRun(project, run.agentKey, run.documentId, run.runId).subscribe({
+      next: () => this.dismissed(scope, run.runId),
+      error: (error: HttpErrorResponse) => {
+        if (!this.listing(scope)) return;
+        // A 404 means the run is already gone from this document: the same outcome as a dismiss.
+        if (error.status === 404) {
+          this.dismissed(scope, run.runId);
+          return;
+        }
+        // A validated conflict is an answer, not an error: someone closed or retried this run first, and the line names them.
+        const lost = error.status === 409 ? readMktgRunNotFailedConflict(error.error, run.runId) : null;
+        if (lost) {
+          // The same short time, in the same zone, as the row's own "Started".
+          const short = (iso: string) => formatDate(iso, 'd MMM, HH:mm', this.locale, this.dateOptions?.timezone);
+          // The row may be gone or one of several: the line names it as its Dismiss button does.
+          const which = { label: run.label, started: short(run.startedAt) };
+          this.dismissNotice.set(mktgRunNotFailedNotice(lost, lost.changedAt ? short(lost.changedAt) : '', which));
+          // A closed run leaves as a dismissed one does; a retried run stays, and the re-read shows where it stands.
+          if (lost.change === 'closed') this.dismissed(scope, run.runId);
+          else {
+            this.dismissingRunId.set(null);
+            this.rereadList();
+          }
+          return;
+        }
+        this.dismissingRunId.set(null);
+        this.dismissError.set({ runId: run.runId, text: this.dismissErrorText(error) });
+        if (error.status === 409 && error.error?.code === MKTG_RUN_NOT_FAILED) this.rereadList();
+      },
+    });
   }
 
   // === Private initializers ===
@@ -321,7 +436,7 @@ export class MktgDocumentsComponent {
   private initLists(): Observable<MktgDocumentsResponse | null> {
     return merge(
       this.listRequest$,
-      this.listRefresh.pipe(
+      this.listReread.pipe(
         withLatestFrom(this.listRequest$),
         map(([, request]) => request)
       )
@@ -336,27 +451,32 @@ export class MktgDocumentsComponent {
         if (scope !== this.listedScope) {
           this.detailCache.clear();
           this.listedScope = scope;
+          this.listDeniedScope = null;
           this.loading.set(true);
           this.documents.set(null);
           this.startedRunsVisible.set(false);
+          this.dismissingRunId.set(null);
+          this.dismissError.set(null);
+          this.dismissNotice.set(null);
           this.errorText.set('');
-          this.refreshWarning.set('');
+          this.listFailing.set(false);
           this.listFailed.set(false);
         }
       }),
       switchMap((request) => {
         if (!request.project || !request.userSub) return EMPTY;
         const scope = JSON.stringify([request.project, request.userSub]);
+        // A refused list is latched for this scope (RFC 9110 §15.5.4): no wake and no new request for it (a type change, a
+        // re-read) sends the same credentials again. The refusal's own line stays; the request settles with no list.
+        if (this.listDeniedScope === scope) return of(null);
         const currentScope = () => JSON.stringify([this.projectContext.activeContextUid(), this.userService.user()?.sub]);
         let known = this.documents();
-        let unavailableSince: number | null = null;
         let failures = 0;
+        // One plain connection-state line while a check fails; it clears on the next good read and the loaded list stays.
         const unavailable = () => {
-          unavailableSince ??= Date.now();
           failures++;
+          this.listFailing.set(true);
         };
-        const expired = () => unavailableSince !== null && Date.now() - unavailableSince >= MKTG_RUN_POLL.timeoutMs;
-        const pause = () => this.refreshWarning.set('Automatic progress checks paused. Refresh progress to try again; the last loaded documents are kept.');
         const read = (poll = false) =>
           (poll ? this.documentStore.listDocuments(request.project, true) : this.documentStore.listDocuments(request.project)).pipe(
             filter(() => scope === currentScope()),
@@ -369,62 +489,63 @@ export class MktgDocumentsComponent {
                 : data
             ),
             tap((data) => {
-              if (this.listFailed()) this.errorText.set('');
+              // A list recovery clears only the list's error; a failed detail keeps its own.
+              if (this.listFailed() && !this.detailFailed()) this.errorText.set('');
               this.listFailed.set(false);
               known = data;
               if (data.progressUnavailable) unavailable();
               else {
-                unavailableSince = null;
                 failures = 0;
+                this.listFailing.set(false);
               }
-              this.refreshWarning.set(data.progressUnavailable ? 'Run progress could not be fully refreshed. Retrying.' : '');
             }),
             catchError((error: unknown) => {
               if (scope !== currentScope()) return EMPTY;
               if (!known || !isTransientHttpError(error)) return throwError(() => error);
+              // Swallowed here (the loaded list stays): status only, so the failure still reaches diagnostics.
+              console.error('Marketing OS documents list re-read failed', { status: error instanceof HttpErrorResponse ? error.status : 0 });
               unavailable();
-              this.refreshWarning.set('Could not refresh. Showing the last loaded documents; retrying.');
               return of(known);
             })
           );
-        const observe = () =>
-          read().pipe(
+        const observe = () => {
+          if (this.listDeniedScope === scope) return EMPTY;
+          return read().pipe(
             expand(() => {
-              if (expired()) {
-                pause();
-                return EMPTY;
-              }
-              let delay: number = MKTG_RUN_POLL.intervalMs;
-              if (failures) delay = Math.min(MKTG_DOCUMENT_PROGRESS_POLL.maxBackoffMs, delay * 2 ** (failures - 1));
-              if (unavailableSince !== null) delay = Math.min(delay, Math.max(0, MKTG_RUN_POLL.timeoutMs - (Date.now() - unavailableSince)));
-              return timer(delay).pipe(
-                switchMap(() => {
-                  if (expired()) {
-                    pause();
-                    return EMPTY;
-                  }
-                  return read(true);
-                })
-              );
+              // After a failed or partial read: capped jittered backoff floored at the healthy interval, never a stop.
+              const delay = failures
+                ? pollBackoffDelayMs(failures, MKTG_RUN_POLL.intervalMs, MKTG_DOCUMENT_PROGRESS_POLL.maxBackoffMs)
+                : MKTG_RUN_POLL.intervalMs;
+              return timer(delay).pipe(switchMap(() => read(true)));
             }),
-            takeUntil(this.listRefresh),
             catchError((error: HttpErrorResponse) => {
-              this.refreshWarning.set('');
+              console.error('Marketing OS documents list read failed', { status: error.status });
+              // A transient first read fails quietly behind the one line and the poller retries it (RFC 9110: 408, 429, 5xx, no
+              // response); only a final failure marks the list as failed.
+              if (isTransientHttpError(error)) {
+                unavailable();
+                return throwError(() => error);
+              }
+              this.listFailing.set(false);
               this.listFailed.set(true);
-              this.errorText.set(
-                error.status === 403 || error.status === 401
-                  ? 'You need write access to this project to see its Marketing OS documents.'
-                  : 'The documents could not be loaded. Try again in a moment.'
-              );
+              const denied = error.status === 403 || error.status === 401;
+              if (denied) this.listDeniedScope = scope;
+              this.errorText.set(denied ? 'You need write access to this project to see its Marketing OS documents.' : MKTG_NOT_AVAILABLE_TEXT.documents);
               return of(null);
             })
           );
+        };
+        // The shared poller retries a failed first read on its capped backoff and re-reads on tab return, focus or reconnect.
         return createVisibilityPoll(this.document, observe, {
           intervalMs: MKTG_RUN_POLL.intervalMs,
           backoffBaseMs: MKTG_RUN_POLL.intervalMs,
           backoffMaxMs: MKTG_DOCUMENT_PROGRESS_POLL.maxBackoffMs,
           shouldContinue: () => false,
-        }).pipe(switchMap((event) => (event.kind === 'ok' ? of(event.value) : throwError(() => event.error))));
+        }).pipe(
+          // A transient failure before any list is known keeps the loading state behind the one line: nothing may claim an absence.
+          filter((event) => event.kind === 'ok'),
+          map((event) => (event.kind === 'ok' ? event.value : null))
+        );
       })
     );
   }
@@ -502,6 +623,30 @@ export class MktgDocumentsComponent {
     );
   }
 
+  private dismissed(scope: string, runId: string): void {
+    if (!this.listing(scope)) return;
+    this.dismissingRunId.set(null);
+    this.documents.update((documents) => (documents ? { ...documents, runs: (documents.runs ?? []).filter((entry) => entry.runId !== runId) } : documents));
+    this.rereadList();
+  }
+
+  /** A write this page made changed the list: read it again now rather than on the next poll. Never a user control. */
+  private rereadList(): void {
+    this.listReread.next();
+  }
+
+  /** True while this live component still lists the scope a write started from. */
+  private listing(scope: string): boolean {
+    return !this.destroyRef.destroyed && scope === this.listedScope;
+  }
+
+  private dismissErrorText(error: HttpErrorResponse): string {
+    if (error.status === 409 && error.error?.code === MKTG_RUN_NOT_FAILED)
+      return 'This run changed before it could be dismissed. Started runs now shows where it stands.';
+    if (error.status === 403 || error.status === 401) return 'You need write access to this project to use its Marketing OS documents.';
+    return 'The run could not be dismissed. Try again in a moment.';
+  }
+
   private actionErrorText(error: HttpErrorResponse): string {
     if (error.status === 403) return 'You need write access to this project to use its Marketing OS documents.';
     if (error.status === 404)
@@ -519,6 +664,11 @@ export class MktgDocumentsComponent {
    */
   private waitingForAnswers(type: MktgDocumentType, state?: MktgDocumentRunRow['state']): boolean {
     return !!type.catalogAgentId && state === 'questions';
+  }
+
+  /** The shared rule of the Kit and Family pages: an audit's questions are answered only where its capability lives. */
+  private answerableHere(run: MktgDocumentRunRow): boolean {
+    return isMktgRunAnswerableHere(run, (project, documentId) => this.pendingDocuments.load(project, documentId));
   }
 
   private navBadge(type: MktgDocumentType, documentCount: number, revisionCount: number): Pick<MktgDocumentNavItem, 'badge' | 'badgeClass'> {

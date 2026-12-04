@@ -35,7 +35,7 @@ const upstreamProgram = (id: string, name: string, overrides: Record<string, unk
   slug: id,
   name,
   status: 'published',
-  admin_status: 'open',
+  admin_status: 'accepting',
   project_name: 'Energy Project',
   stats: { mentors: 1, mentees: 2, graduated: 0 },
   created_on: '2026-01-01',
@@ -68,7 +68,12 @@ describe('MentorshipAdminService.getPrograms', () => {
 
   it('lists the programs upstream returns, mapped for the card, with upstream’s total', async () => {
     stubUpstream({
-      rows: [upstreamProgram('p-a', 'Alpha'), upstreamProgram('p-b', 'Beta', { admin_status: 'completed' })],
+      rows: [
+        upstreamProgram('p-a', 'Alpha'),
+        upstreamProgram('p-c', 'Gamma', { admin_status: 'in_progress' }),
+        upstreamProgram('p-d', 'Delta', { admin_status: 'upcoming' }),
+        upstreamProgram('p-b', 'Beta', { admin_status: 'completed' }),
+      ],
       total: 30,
     });
 
@@ -76,7 +81,9 @@ describe('MentorshipAdminService.getPrograms', () => {
 
     expect(result.total).toBe(30);
     expect(result.data.map((p) => [p.id, p.status])).toEqual([
-      ['p-a', 'open'],
+      ['p-a', 'accepting'],
+      ['p-c', 'in-progress'],
+      ['p-d', 'upcoming'],
       ['p-b', 'completed'],
     ]);
   });
@@ -155,10 +162,10 @@ describe('MentorshipAdminService.getProjectPrograms', () => {
       .spyOn(MicroserviceProxyService.prototype, 'proxyRequest')
       .mockResolvedValue({ data: [upstreamProgram('p-a', 'Alpha', { admin_status: 'hidden' })], meta: { total: 7 } } as never);
 
-    const result = await service.getProjectPrograms(buildReq(), PROJECT_UID, { search: 'grid', status: 'open', offset: 12, limit: 12 });
+    const result = await service.getProjectPrograms(buildReq(), PROJECT_UID, { search: 'grid', status: 'in-progress', offset: 12, limit: 12 });
 
     expect(spy.mock.calls).toEqual([
-      [expect.anything(), 'LFX_V2_SERVICE', projectProgramsPath, 'GET', { search: 'grid', status: 'open', limit: 12, offset: 12 }, undefined],
+      [expect.anything(), 'LFX_V2_SERVICE', projectProgramsPath, 'GET', { search: 'grid', status: 'in_progress', limit: 12, offset: 12 }, undefined],
     ]);
     expect(result).toEqual({ data: [expect.objectContaining({ id: 'p-a', status: 'hidden' })], total: 7 });
   });
@@ -213,6 +220,7 @@ const stubProgramReads = (routes: Record<string, unknown>) =>
 
 const pageRoutes = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   [`${PROGRAM_PATH}/header`]: header,
+  [`${PROGRAM_PATH}/submitter`]: { lfid: 'janedoe', name: 'Jane Doe', email: 'jane.doe@example.org' },
   [`${PROGRAM_PATH}/management-summary`]: summary,
   [`${PROGRAM_PATH}/applications`]: { data: [], meta: { total: 7, limit: 1, offset: 0 } },
   [`${PROGRAM_PATH}/member-management`]: { data: [], meta: { total: 2, limit: 1, offset: 0 } },
@@ -243,7 +251,8 @@ describe('MentorshipAdminService.getProgramPage', () => {
 
     const page = await service.getProgramPage(buildReq(), PROGRAM_ID);
 
-    expect(page.program).toMatchObject({ id: PROGRAM_ID, name: 'Grid', status: 'open' });
+    // The open term has no dates, so upstream's catch-all reads it as in progress.
+    expect(page.program).toMatchObject({ id: PROGRAM_ID, name: 'Grid', status: 'in-progress' });
     // The header no longer carries a term name.
     expect(page.program).not.toHaveProperty('term');
     expect(page.tabCounts).toEqual({ currentMentees: 7, pastMentees: 4, mentors: 2, terms: 3 });
@@ -251,6 +260,19 @@ describe('MentorshipAdminService.getProgramPage', () => {
       { id: 't1', name: 'Fall', status: 'open' },
       { id: 't0', name: 'Spring', status: 'closed' },
     ]);
+    expect(page.submitter).toEqual({ name: 'Jane Doe', email: 'jane.doe@example.org', avatarUrl: null });
+  });
+
+  it.each([
+    ['has none (404)', 404],
+    ['cannot be read', 503],
+  ])('shows the page without a submitter when the program %s', async (_case, statusCode) => {
+    stubProgramReads(pageRoutes({ [`${PROGRAM_PATH}/submitter`]: new MicroserviceError('Submitter read failed', statusCode, 'UPSTREAM') }));
+
+    const page = await service.getProgramPage(buildReq(), PROGRAM_ID);
+
+    expect(page.submitter).toBeNull();
+    expect(page.program).toMatchObject({ id: PROGRAM_ID, name: 'Grid' });
   });
 
   it('sends the one-row count reads and the largest terms page', async () => {
@@ -287,7 +309,37 @@ describe('MentorshipAdminService.getProgramPage', () => {
   });
 
   it('reads a published program with only closed terms as completed', async () => {
-    stubProgramReads(pageRoutes({ [`${PROGRAM_PATH}/management-summary`]: { ...summary, has_open_term: false, has_closed_term: true } }));
+    stubProgramReads(
+      pageRoutes({
+        [`${PROGRAM_PATH}/terms`]: { data: [{ id: 't0', name: 'Spring', status: 'closed' }], meta: { total: 1, limit: 100, offset: 0 } },
+      })
+    );
+
+    expect((await service.getProgramPage(buildReq(), PROGRAM_ID)).program.status).toBe('completed');
+  });
+
+  it("reads a published program's status from its open terms' dates", async () => {
+    const now = new Date();
+    const day = (offset: number) => new Date(now.getTime() + offset * 24 * 60 * 60 * 1000).toISOString();
+    stubProgramReads(
+      pageRoutes({
+        [`${PROGRAM_PATH}/terms`]: {
+          data: [{ id: 't1', name: 'Fall', status: 'open', application_start_date: day(-1), application_end_date: day(5) }],
+          meta: { total: 1, limit: 100, offset: 0 },
+        },
+      })
+    );
+
+    expect((await service.getProgramPage(buildReq(), PROGRAM_ID)).program.status).toBe('accepting');
+  });
+
+  it('reads the status from the summary when the terms read fails', async () => {
+    stubProgramReads(
+      pageRoutes({
+        [`${PROGRAM_PATH}/management-summary`]: { ...summary, has_open_term: false, has_closed_term: true },
+        [`${PROGRAM_PATH}/terms`]: new Error('down'),
+      })
+    );
 
     expect((await service.getProgramPage(buildReq(), PROGRAM_ID)).program.status).toBe('completed');
   });
@@ -306,7 +358,7 @@ describe('MentorshipAdminService.getProgramPage', () => {
 
     expect(page.tabCounts).toEqual({ currentMentees: null, pastMentees: null, mentors: null, terms: null });
     expect(page.terms).toEqual([]);
-    expect(page.program.status).toBe('open');
+    expect(page.program.status).toBe('in-progress');
     expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'mentorship_admin_get_program', expect.any(String), { programId: PROGRAM_ID, failed: 4 });
   });
 
@@ -571,7 +623,6 @@ const termManagementRow = (id: string, overrides: Record<string, unknown> = {}) 
   program_id: PROGRAM_ID,
   name: 'Fall',
   status: 'open',
-  active_users: 1,
   created_on: '2026-01-01T00:00:00Z',
   updated_on: '2026-01-02T00:00:00Z',
   pending: 1,
@@ -730,6 +781,17 @@ describe('MentorshipAdminService.inviteProgramMentor', () => {
     expect(spy.mock.calls[0][5]).toEqual({ lfid: 'ada', member_type: 'mentor' });
   });
 
+  it('posts an email in the body only, with no LFID, and never in the path', async () => {
+    const spy = vi.spyOn(MicroserviceProxyService.prototype, 'proxyRequest').mockResolvedValue({ id: 'mem_2', status: 'invited' } as never);
+
+    const memberId = await service.inviteProgramMentor(buildReq(), PROGRAM_ID, { email: 'new.mentor@example.org' });
+
+    expect(memberId).toBe('mem_2');
+    expect(spy.mock.calls[0][2]).toBe(`${PROGRAM_PATH}/members`);
+    expect(spy.mock.calls[0][4]).toBeUndefined();
+    expect(spy.mock.calls[0][5]).toEqual({ email: 'new.mentor@example.org', member_type: 'mentor' });
+  });
+
   it.each([409, 422, 503])('passes an upstream %s on', async (status) => {
     vi.spyOn(MicroserviceProxyService.prototype, 'proxyRequest').mockRejectedValue(new MicroserviceError('Upstream', status, 'UPSTREAM'));
 
@@ -805,19 +867,30 @@ describe('MentorshipAdminService application decisions', () => {
     vi.restoreAllMocks();
   });
 
-  it('patches the status, sending the attendance type only with an accept', async () => {
+  it('patches the status, sending the attendance type only with an accept and the note whenever there is one', async () => {
     const spy = stubProgramReads({ [`${APPLICATION_PATH}/status`]: {} });
 
     await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'accepted', attendanceType: 'part_time' });
     await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'declined', attendanceType: 'full_time' });
     // Undo graduation: no attendance type, so upstream keeps the stored one.
     await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'accepted' });
+    // Ending a mentorship without graduating: the note is the reason upstream appends to the reviewer note.
+    await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'dropped_out', note: 'Stopped responding.' });
+    await service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'declined', note: 'Accepted by mistake.' });
 
     expect(spy.mock.calls.map((call) => [call[3], call[5]])).toEqual([
       ['PATCH', { status: 'accepted', attendance_type: 'part_time' }],
       ['PATCH', { status: 'declined' }],
       ['PATCH', { status: 'accepted' }],
+      ['PATCH', { status: 'dropped_out', note: 'Stopped responding.' }],
+      ['PATCH', { status: 'declined', note: 'Accepted by mistake.' }],
     ]);
+  });
+
+  it('passes an upstream 400 on, such as a decline of an accepted mentee without a note', async () => {
+    stubProgramReads({ [`${APPLICATION_PATH}/status`]: new MicroserviceError('a note is required', 400, 'BAD_REQUEST') });
+
+    await expect(service.updateApplicationStatus(buildReq(), APPLICATION_ID, { status: 'declined' })).rejects.toMatchObject({ statusCode: 400 });
   });
 
   it('passes an upstream 422 on', async () => {
@@ -844,7 +917,7 @@ describe('MentorshipAdminService application decisions', () => {
     await expect(service.updateApplicationNote(buildReq(), APPLICATION_ID, 'x')).rejects.toMatchObject({ statusCode: status });
   });
 
-  it.each(['pending', 'hold', 'accepted'])('withdraws a %s application on the mentee behalf', async (status) => {
+  it.each(['pending', 'hold'])('withdraws a %s application on the mentee behalf', async (status) => {
     const spy = stubProgramReads({ [APPLICATION_PATH]: { id: APPLICATION_ID, status }, [`${APPLICATION_PATH}/withdraw-for-mentee`]: {} });
 
     await service.withdrawApplication(buildReq(), APPLICATION_ID);
@@ -855,15 +928,19 @@ describe('MentorshipAdminService application decisions', () => {
     ]);
   });
 
-  it.each(['declined', 'withdrawn', 'graduated'])('answers 409 without writing when the application is %s', async (status) => {
-    const spy = stubProgramReads({ [APPLICATION_PATH]: { id: APPLICATION_ID, status } });
+  // An accepted mentee's mentorship ends without graduating instead, as admin_withdrawn among others.
+  it.each(['accepted', 'declined', 'withdrawn', 'graduated', 'dropped_out', 'removed', 'admin_withdrawn'])(
+    'answers 409 without writing when the application is %s',
+    async (status) => {
+      const spy = stubProgramReads({ [APPLICATION_PATH]: { id: APPLICATION_ID, status } });
 
-    await expect(service.withdrawApplication(buildReq(), APPLICATION_ID)).rejects.toMatchObject({
-      statusCode: 409,
-      message: 'This application changed. The list has been refreshed.',
-    });
-    expect(spy.mock.calls.every((call) => call[3] === 'GET')).toBe(true);
-  });
+      await expect(service.withdrawApplication(buildReq(), APPLICATION_ID)).rejects.toMatchObject({
+        statusCode: 409,
+        message: 'This application changed. The list has been refreshed.',
+      });
+      expect(spy.mock.calls.every((call) => call[3] === 'GET')).toBe(true);
+    }
+  );
 
   it('declines the term pending applications and maps the count', async () => {
     const spy = stubProgramReads({
@@ -945,7 +1022,6 @@ describe('MentorshipAdminService term writes', () => {
     program_id: PROGRAM_ID,
     name: 'Fall 2026',
     status: 'open',
-    active_users: 0,
     created_on: '2026-06-01',
     updated_on: '2026-06-01',
   };

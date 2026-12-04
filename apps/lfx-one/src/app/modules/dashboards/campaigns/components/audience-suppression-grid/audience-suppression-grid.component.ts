@@ -79,17 +79,27 @@ export class AudienceSuppressionGridComponent {
    * unsubscribes.
    */
   protected readonly groups = computed(() => {
-    const order: readonly { category: AudienceSuppressionCategory; label: string; hint: string }[] = [
+    // Everything that is about THIS event sits in one group, registrants first: its own
+    // registrants and the suppression lists carried over from earlier editions were two cards
+    // that an operator had to read as one decision.
+    const order: readonly { id: string; categories: readonly AudienceSuppressionCategory[]; label: string; hint: string }[] = [
       {
-        category: 'current_registrants',
-        label: 'Current registrants',
-        hint: 'People already registered for this edition. Untick it for a post-event or registrant-only send.',
+        id: 'event',
+        categories: ['current_registrants', 'event_specific'],
+        label: 'This event',
+        hint: "People already registered for this edition, and suppression lists carried over from the event's earlier editions. Untick the registrants for a post-event or registrant-only send.",
       },
-      { category: 'event_specific', label: 'Event-specific', hint: "Carried over from this event's prior editions." },
-      { category: 'brand', label: 'Brand opt-outs', hint: "Opt-outs scoped to this event's brand." },
+      { id: 'brand', categories: ['brand'], label: 'Brand opt-outs', hint: "Opt-outs scoped to this event's brand." },
     ];
     const rows = this.rows();
-    return order.map((group) => ({ ...group, lists: rows.filter((list) => list.category === group.category) })).filter((group) => group.lists.length > 0);
+    return order
+      .map((group) => ({
+        id: group.id,
+        label: group.label,
+        hint: group.hint,
+        lists: group.categories.flatMap((category) => rows.filter((list) => list.category === category)),
+      }))
+      .filter((group) => group.lists.length > 0);
   });
 
   /** The portfolio-wide hygiene rows, shown as one entry; null when there are none. */

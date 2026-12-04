@@ -3,12 +3,12 @@ title: Events
 description: Browse LFX events and manage your attendance in LFX Self Serve.
 audience: [all]
 product_area: Events
-tags: [events, attendance, conferences, browse, registration, organization, foundation]
-last_updated: 2026-11-05
+tags: [events, attendance, conferences, browse, registration, company, foundation]
+last_updated: 2026-12-03
 intercom_collection: Events
 ---
 
-The Events section shows Linux Foundation events relevant to you, your company, and your foundation. What you see depends on the lens you are in: your own registrations in the Me lens, your company's event footprint in the Organization lens, and a foundation's events in the Foundation lens.
+The Events section shows Linux Foundation events relevant to you, your company, and your foundation. What you see depends on the lens you are in: your own registrations in the Me lens, your company's event footprint in the Company lens, and a foundation's events in the Foundation lens.
 
 ## Your personal events
 
@@ -43,7 +43,7 @@ Every signed-in user has a personal Events page.
 
 ## Your company's events
 
-In the Organization lens, **Events** (`/org/<organization>/events`) shows your company's event footprint across LF events — upcoming and past events, how many of your people are registered and speaking, and which events your company sponsors. See [Events and Event Attendees](../organization/org-events/) in the Organization docs.
+In the Company lens, **Events** (`/company/events`) shows your company's event footprint across LF events — upcoming and past events, how many of your people are registered and speaking, and which events your company sponsors. See [Events and Event Attendees](../company/company-events/) in the Company Lens docs.
 
 ## Your foundation's events
 
@@ -52,7 +52,7 @@ In the Foundation lens, **Events** (`/foundation/events`) lists the events hoste
 ## Related sections
 
 - [Browse Events](./browse-events/) — your upcoming and past events, filters, and registering
-- [Events and Event Attendees](../organization/org-events/) — your company's events, attendees, and speakers
+- [Events and Event Attendees](../company/company-events/) — your company's events, attendees, and speakers
 - [Foundation Events](./foundation-events/) — a foundation's events and registration status
 - [Request a Visa Support Letter](./visa-letters/) — travel documentation support for international attendees
 - [Apply for Travel Funding](./travel-funding/) — request funding to attend an event

@@ -4,7 +4,8 @@
 /**
  * Admin Mentors tab — manage a program's mentors (linuxfoundation/lfx-mentorship#238).
  *
- * Approve or Decline a mentor request, Revoke an invite, Remove an approved mentor. The reads are stubbed as in
+ * Approve or Decline a mentor request, Revoke an invite, Remove an approved mentor, and Invite again a declined one
+ * (linuxfoundation/lfx-mentorship#483). The reads are stubbed as in
  * `mentorship-admin-program-tabs.spec.ts`; the status write is stubbed here via `page.route`, recording each request
  * so a spec asserts the body the browser sent as well as what it rendered. All data is synthetic.
  * Delete is not offered: upstream's DELETE only withdraws an approved mentor, which Remove already does.
@@ -24,7 +25,9 @@ import { MENTOR_PAGE_LOAD_TIMEOUT, openMentorPage } from './helpers/mentor-profi
 import {
   MENTOR_ACTIVE_ID,
   MENTOR_DECLINED_ID,
+  MENTOR_DECLINED_LFID,
   MENTOR_INVITED_ID,
+  MENTOR_NO_LFID_ID,
   MENTOR_PENDING_ID,
   MENTOR_REQUESTED_ID,
   MentorStubState,
@@ -83,7 +86,8 @@ test.describe('Admin Mentors tab — manage mentors', () => {
     await expect(rowAction(page, 'accept', MENTOR_PENDING_ID)).toBeVisible();
     await expect(rowAction(page, 'revoke', MENTOR_INVITED_ID)).toHaveAccessibleName('Revoke invite Test Mentor Invited');
     await expect(rowAction(page, 'remove', MENTOR_ACTIVE_ID)).toBeVisible();
-    await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_DECLINED_ID}`).getByRole('button')).toHaveCount(0);
+    await expect(rowAction(page, 'reinvite', MENTOR_DECLINED_ID)).toHaveAccessibleName('Invite again Test Mentor Declined');
+    await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_NO_LFID_ID}`).getByRole('button')).toHaveCount(0);
     await expect(page.locator('[data-testid^="mentorship-admin-mentors-delete-"]')).toHaveCount(0);
   });
 
@@ -140,6 +144,19 @@ test.describe('Admin Mentors tab — manage mentors', () => {
     await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_ACTIVE_ID}`)).toContainText('Withdrawn');
   });
 
+  test('invites a declined mentor again through the invite endpoint, by LFID', async ({ page }) => {
+    await open(page, state);
+
+    await rowAction(page, 'reinvite', MENTOR_DECLINED_ID).click();
+    expect(state.writes).toHaveLength(0);
+    await confirm(page, 'Invite again');
+
+    await expect(page.getByText('Invitation sent.')).toBeVisible();
+    expect(state.writes).toEqual([{ id: '', method: 'POST', body: { lfid: MENTOR_DECLINED_LFID } }]);
+    await expect(page.getByTestId(`mentorship-mentor-row-${MENTOR_DECLINED_ID}`)).toContainText('Invited');
+    await expect(rowAction(page, 'revoke', MENTOR_DECLINED_ID)).toBeVisible();
+  });
+
   test('shows the changed message and reloads when the mentor changed (409)', async ({ page }) => {
     await open(page, state, 409);
     const readsBefore = state.reads;
@@ -178,12 +195,45 @@ async function stubCandidates(page: Page, status: number, body: unknown): Promis
   return { searches, urls };
 }
 
-const inviteSearch = (page: Page) => page.locator('#mentorship-mentors-invitee-input');
+/** Stubs the invite POST, recording each body the browser sent. Registered after the read stub, so it takes the POST. */
+async function stubInvites(page: Page, status = 204): Promise<unknown[]> {
+  const invites: unknown[] = [];
+  await page.route(`**/api/mentorship/admin/programs/${ADMIN_PROGRAM_ID}/mentors`, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    invites.push(route.request().postDataJSON());
+    return route.fulfill({ status });
+  });
+  return invites;
+}
 
-test.describe('Admin Mentors tab — invite search', () => {
-  test('lists each candidate by name and LFID, never an email, and sends the search in the body', async ({ page }) => {
+/** Opens the Invite a mentor dialog from the Mentors tab toolbar. */
+async function openInviteDialog(page: Page) {
+  await page.getByTestId('mentorship-mentors-invite').locator('button').click();
+  const dialog = page.getByTestId('mentorship-mentors-invite-dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+const inviteSearch = (page: Page) => page.locator('#mentorship-mentors-invite-search');
+const sendButton = (page: Page) => page.getByTestId('mentorship-mentors-invite-send').locator('button');
+
+test.describe('Admin Mentors tab — invite a mentor', () => {
+  test('opens the Invite a mentor dialog from the toolbar, starting with the prompt', async ({ page }) => {
+    await open(page, newMentorStubState());
+
+    await expect(page.getByTestId('mentorship-mentors-invite')).toContainText('Invite mentor');
+    const dialog = await openInviteDialog(page);
+
+    await expect(dialog).toContainText('Search LF users, or enter an email to invite someone new.');
+    await expect(page.getByTestId('mentorship-mentors-invite-prompt')).toContainText('Start typing a name, LF username or email.');
+    await expect(sendButton(page)).toBeDisabled();
+  });
+
+  test('lists each candidate by name and LFID, never an email, and invites the picked one by LFID', async ({ page }) => {
     const stub = await stubCandidates(page, 200, { data: [{ lfid: 'test-mentor-ada', name: 'Test Mentor Ada' }] });
     await open(page, newMentorStubState());
+    const invites = await stubInvites(page);
+    const dialog = await openInviteDialog(page);
 
     await inviteSearch(page).fill('test-mentor-ada');
 
@@ -193,15 +243,19 @@ test.describe('Admin Mentors tab — invite search', () => {
     await expect(option).not.toContainText('@');
     expect(stub.searches).toEqual([{ search: 'test-mentor-ada' }]);
     expect(stub.urls.every((url) => !url.includes('search='))).toBe(true);
+    await expect(sendButton(page)).toBeDisabled();
+
+    await option.click();
+    await expect(sendButton(page)).toHaveText(/Send invite/);
+    await sendButton(page).click();
+
+    await expect(page.getByText('Invitation sent.', { exact: true })).toBeVisible();
+    expect(invites).toEqual([{ lfid: 'test-mentor-ada' }]);
+    await expect(dialog).toBeHidden();
   });
 
   for (const [label, status, body, message] of [
-    [
-      'an email with no LF account',
-      200,
-      { data: [] },
-      'No LF account found. Ask them to create one at sso.linuxfoundation.org, then invite them by email or username.',
-    ],
+    ['an email with no LF account', 200, { data: [] }, 'No LF account uses this email'],
     [
       'a name with no Mentorship user',
       200,
@@ -214,11 +268,79 @@ test.describe('Admin Mentors tab — invite search', () => {
     test(`shows the empty-state message for ${label}`, async ({ page }) => {
       await stubCandidates(page, status, body);
       await open(page, newMentorStubState());
+      await openInviteDialog(page);
 
       await inviteSearch(page).fill(label.startsWith('a name') ? 'Nobody Known' : 'nobody@example.invalid');
 
       await expect(page.getByTestId('mentorship-mentors-candidates-empty')).toHaveText(message);
-      await expect(page.getByTestId('mentorship-mentors-invite').locator('button')).toBeDisabled();
+      if (label.startsWith('an email')) return;
+      await expect(sendButton(page)).toBeDisabled();
     });
   }
+});
+
+test.describe('Admin Mentors tab — invite by email', () => {
+  test('offers an email with no LF account in the dialog, with the steps, and sends only the email', async ({ page }) => {
+    await stubCandidates(page, 200, { data: [] });
+    await open(page, newMentorStubState());
+    const invites = await stubInvites(page);
+    const dialog = await openInviteDialog(page);
+
+    await inviteSearch(page).fill('new.mentor@example.invalid');
+
+    const offer = page.getByTestId('mentorship-mentors-email-invite');
+    await expect(offer).toContainText('Invite new.mentor@example.invalid by email');
+    await expect(page.getByTestId('mentorship-mentors-email-invite-steps-intro')).toHaveText('Once you send it, the invitee will need to:');
+    await expect(page.getByTestId('mentorship-mentors-email-invite-steps').locator('li')).toHaveText([
+      'Create an LF account with this email',
+      'Set up a mentor profile',
+      'Accept the invitation',
+    ]);
+    expect(invites).toEqual([]);
+    await expect(sendButton(page)).toHaveText(/Send email invite/);
+    await sendButton(page).click();
+
+    await expect(page.getByText('Invitation sent. They need to create an LF account with this email address to accept it.')).toBeVisible();
+    expect(invites).toEqual([{ email: 'new.mentor@example.invalid' }]);
+    await expect(dialog).toBeHidden();
+  });
+
+  test('sends the email invite with Enter', async ({ page }) => {
+    await stubCandidates(page, 200, { data: [] });
+    await open(page, newMentorStubState());
+    const invites = await stubInvites(page);
+    const dialog = await openInviteDialog(page);
+
+    await inviteSearch(page).fill('new.mentor@example.invalid');
+    await expect(page.getByTestId('mentorship-mentors-email-invite')).toBeVisible();
+    await inviteSearch(page).press('Enter');
+
+    await expect(dialog).toBeHidden();
+    expect(invites).toEqual([{ email: 'new.mentor@example.invalid' }]);
+  });
+
+  test('Cancel closes the dialog and sends nothing', async ({ page }) => {
+    await stubCandidates(page, 200, { data: [] });
+    await open(page, newMentorStubState());
+    const invites = await stubInvites(page);
+    const dialog = await openInviteDialog(page);
+
+    await inviteSearch(page).fill('new.mentor@example.invalid');
+    await expect(page.getByTestId('mentorship-mentors-email-invite')).toBeVisible();
+    await page.getByTestId('mentorship-mentors-invite-cancel').locator('button').click();
+
+    await expect(dialog).toBeHidden();
+    expect(invites).toEqual([]);
+  });
+
+  test('does not offer an email invite for a name', async ({ page }) => {
+    await stubCandidates(page, 200, { data: [] });
+    await open(page, newMentorStubState());
+    await openInviteDialog(page);
+
+    await inviteSearch(page).fill('Nobody Known');
+
+    await expect(page.getByTestId('mentorship-mentors-candidates-empty')).toBeVisible();
+    await expect(page.getByTestId('mentorship-mentors-email-invite')).toHaveCount(0);
+  });
 });

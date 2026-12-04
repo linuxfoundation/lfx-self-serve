@@ -1,9 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_CACHE_NAMESPACE, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import { CacheCodec, CachePort, GetDelResult, LockAcquireResult } from '@lfx-one/shared/interfaces';
-import { isFilterSafeIdentifier, isFilterSafeUsername } from '@lfx-one/shared/utils';
+import { isFilterSafeIdentifier, isFilterSafeUsername } from '@lfx-one/shared/utils/org-selector.utils';
 import { createHash, randomUUID } from 'crypto';
 import Redis from 'ioredis';
 
@@ -614,6 +614,12 @@ export function buildAuthStateCacheKey(state: string): string | null {
   return `${keyPrefix()}:${VALKEY_CACHE.AUTH_STATE_NAMESPACE}:${state}`;
 }
 
+/** User/attempt-bound support context; only the digest is stored in the key, never the address or subject. */
+export function buildLinkedEmailSupportCacheKey(sub: string, handle: string): string {
+  const digest = createHash('sha256').update(sub).update('\0').update(handle).digest('hex');
+  return `${keyPrefix()}:${VALKEY_CACHE.EMAIL_LINKED_SUPPORT_NAMESPACE}:${digest}`;
+}
+
 /** Per-org Snowflake-namespace cache key (account id + caller-chosen sub-resource); null (fail-closed → direct fetch) when the account id isn't filter-safe, so it can't corrupt the `:`-delimited key. */
 export function buildOrgCacheKey(accountId: string, subResource: string): string | null {
   if (!isFilterSafeIdentifier(accountId)) return null;
@@ -660,6 +666,12 @@ export function buildUserCacheKey(namespace: string, username: string): string |
 export function buildMeetingInviteLockCacheKey(username: string): string | null {
   if (!isFilterSafeUsername(username)) return null;
   return `${keyPrefix()}:${VALKEY_CACHE.MEETING_INVITE_LOCK_NAMESPACE}:${username}`;
+}
+
+/** Per-login mentorship user refresh marker key; null when the login id isn't filter-safe, so the caller falls back to its per-replica marker. */
+export function buildMentorshipUserSyncKey(loginId: string): string | null {
+  if (!isFilterSafeIdentifier(loginId)) return null;
+  return `${keyPrefix()}:${VALKEY_CACHE.MENTORSHIP_USER_SYNC_NAMESPACE}:${loginId}`;
 }
 
 /**
@@ -729,13 +741,13 @@ export function withSocialListeningCache<T>(
 }
 
 /**
- * Per-project Participating Organizations cache key (#2091): the query's discriminator is sha256-hashed
- * so a search value can't corrupt the key; null (fail-closed → direct fetch) for an unsafe slug.
+ * Participating-orgs cache key for the given namespace (project page #2091, Foundation Lens #5697): the discriminator is
+ * sha256-hashed so a search value can't corrupt the key; null (fail-closed → direct fetch) for an unsafe slug.
  */
-function buildProjectParticipatingOrgsCacheKey(projectSlug: string, resource: string, discriminator: readonly (string | number)[]): string | null {
-  if (!isFilterSafeIdentifier(projectSlug)) return null;
+function buildParticipatingOrgsCacheKey(namespace: string, slug: string, resource: string, discriminator: readonly (string | number)[]): string | null {
+  if (!isFilterSafeIdentifier(slug)) return null;
   const digest = createHash('sha256').update(JSON.stringify(discriminator)).digest('hex').slice(0, 16);
-  return `${keyPrefix()}:${VALKEY_CACHE.PROJECT_PARTICIPATING_ORGS_NAMESPACE}:${projectSlug}:${resource}:${digest}`;
+  return `${keyPrefix()}:${namespace}:${slug}:${resource}:${digest}`;
 }
 
 /** Read-through helper for the per-project Participating Organizations namespace; a null key (unsafe slug) fetches directly. */
@@ -747,7 +759,53 @@ export function withProjectParticipatingOrgsCache<T>(
   accept: (value: unknown) => boolean
 ): Promise<T> {
   return valkeyService.withCache(
-    buildProjectParticipatingOrgsCacheKey(projectSlug, resource, discriminator),
+    buildParticipatingOrgsCacheKey(VALKEY_CACHE.PROJECT_PARTICIPATING_ORGS_NAMESPACE, projectSlug, resource, discriminator),
+    VALKEY_CACHE.PROJECT_PARTICIPATING_ORGS_TTL_SECONDS,
+    fetcher,
+    accept
+  );
+}
+
+/**
+ * CDP company cache key, `cdp-company:v1:<cdp id>:<sub-resource>`: unfiltered warehouse rows per CDP id,
+ * shared across callers and read or filled only behind the CDP audience check. Null (fail-closed → direct
+ * fetch) when the id isn't filter-safe, so it can't corrupt the `:`-delimited key.
+ */
+export function buildCdpCompanyCacheKey(cdpId: string, subResource: string): string | null {
+  if (!isFilterSafeIdentifier(cdpId)) return null;
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:${cdpId}:${subResource}`;
+}
+
+/**
+ * CDP search cache key for one normalized term and audience class, `cdp-company:v1:search:<staff|shared>:<digest>`.
+ * The term is sha256-hashed, not concatenated, so a typed value can't corrupt the key (as the participating-orgs
+ * search key does). LF staff are also offered small groups, so their answers never share an entry with other callers.
+ */
+export function buildCdpCompanySearchCacheKey(normalizedTerm: string, lfStaff: boolean): string {
+  const digest = createHash('sha256').update(normalizedTerm).digest('hex').slice(0, 32);
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:search:${lfStaff ? 'staff' : 'shared'}:${digest}`;
+}
+
+/** A project slug's v2 uid, for the CDP Projects `project#viewer` check; null for an unsafe slug (direct lookup). */
+export function buildCdpProjectUidCacheKey(projectSlug: string): string | null {
+  if (!isFilterSafeIdentifier(projectSlug)) return null;
+  return `${keyPrefix()}:${CDP_COMPANY_CACHE_NAMESPACE}:project-uid:${projectSlug}`;
+}
+
+/**
+ * Read-through helper for the Foundation Lens participating-companies reads (the roster and the project lines). They have their
+ * own namespace so `MAX_VALUE_BYTES_BY_NAMESPACE` can size them (a roster, or the lines of a flagship project, is larger than
+ * the 1 MiB default at the largest foundations) without raising the cap for the per-project entries.
+ */
+export function withFoundationParticipatingOrgsCache<T>(
+  foundationSlug: string,
+  resource: string,
+  discriminator: readonly (string | number)[],
+  fetcher: () => Promise<T>,
+  accept: (value: unknown) => boolean
+): Promise<T> {
+  return valkeyService.withCache(
+    buildParticipatingOrgsCacheKey(VALKEY_CACHE.FOUNDATION_PARTICIPATING_ORGS_NAMESPACE, foundationSlug, resource, discriminator),
     VALKEY_CACHE.PROJECT_PARTICIPATING_ORGS_TTL_SECONDS,
     fetcher,
     accept

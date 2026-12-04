@@ -24,6 +24,17 @@ export enum PollStatus {
 }
 
 /**
+ * Votes list sort order (#6568)
+ * @description Values are the `sort` query param `GET /api/votes` accepts; ordering rules live in `compareVotesBySort`.
+ */
+export enum VoteSort {
+  CLOSING_SOONEST = 'closing_soonest',
+  CLOSING_LATEST = 'closing_latest',
+  CREATED_NEWEST = 'created_newest',
+  CREATED_OLDEST = 'created_oldest',
+}
+
+/**
  * User's vote response status
  * @description Status of a user's participation in a poll
  */
@@ -70,4 +81,17 @@ export enum VoteVoterStatus {
   VOTED = 'voted',
   ABSTAINED = 'abstained',
   NOT_VOTED = 'not_voted',
+}
+
+/**
+ * How a closed Condorcet IRV question was decided (#5969), read from the voting service's winner info.
+ * @description `CONDORCET_WINNER` — one winner who beat every other candidate head-to-head; `IRV_WINNER` — one winner
+ * after the instant-runoff fallback; `TIE` — several, but not all, candidates share the win; `NO_WINNER` — no winner,
+ * or every candidate returned.
+ */
+export enum CondorcetOutcome {
+  CONDORCET_WINNER = 'condorcet_winner',
+  IRV_WINNER = 'irv_winner',
+  TIE = 'tie',
+  NO_WINNER = 'no_winner',
 }

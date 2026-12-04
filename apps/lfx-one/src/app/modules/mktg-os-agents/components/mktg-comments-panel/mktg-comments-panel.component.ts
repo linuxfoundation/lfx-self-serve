@@ -6,8 +6,8 @@ import { _IdGenerator } from '@angular/cdk/a11y';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { MktgSkeletonComponent } from '@components/mktg-skeleton/mktg-skeleton.component';
-import { MKTG_DOCUMENT_COMMENT_LIMITS } from '@lfx-one/shared/constants';
-import type { MktgDocumentCommentScope, MktgRedraftLanding, MktgRedraftProgress, MktgRunActivity } from '@lfx-one/shared/interfaces';
+import { MKTG_DOCUMENT_COMMENT_LIMITS, MKTG_POLL_RETRYING_TEXT, MKTG_REDRAFT_COMMENTS_BUSY } from '@lfx-one/shared/constants';
+import type { MktgDocumentCommentScope, MktgRedraftElsewhere, MktgRedraftLanding, MktgRedraftProgress, MktgRunActivity } from '@lfx-one/shared/interfaces';
 import { mktgDocumentCommentTab } from '@lfx-one/shared/utils';
 import { MktgDocumentCommentsService } from '@services/mktg-document-comments.service';
 import { MktgDocumentRedraftClientService } from '@services/mktg-document-redraft-client.service';
@@ -36,7 +36,10 @@ export class MktgCommentsPanelComponent {
   public readonly content = input<unknown>(null);
   public readonly priorVersion = input<number | null>(null);
   public readonly ready = output<MktgRedraftLanding>();
+  /** The server refused this send because another run holds the document; the host follows that run. */
+  public readonly elsewhere = output<MktgRedraftElsewhere>();
   protected readonly reasonId = this.ids.getId('mktg-comments-reason-');
+  protected readonly retryingText = MKTG_POLL_RETRYING_TEXT;
 
   protected readonly expandedThreads = signal(new Set<string>());
   protected readonly accepted = signal(false);
@@ -48,6 +51,8 @@ export class MktgCommentsPanelComponent {
   protected readonly runEnded = signal(false);
   protected readonly startedAt = signal(0);
   protected readonly message = signal('');
+  /** The open count frozen when Send was chosen: the label keeps it while the run is under way, as the comments flip open → sent beneath it. */
+  protected readonly sendingCount = signal<number | null>(null);
 
   protected readonly openCount = computed(
     () => this.comments.threads().filter((row) => row.status === 'open' && row.revisionId === this.scope().revisionId).length
@@ -76,6 +81,7 @@ export class MktgCommentsPanelComponent {
         this.activity.set([]);
         this.runEnded.set(false);
         this.runPending.set(false);
+        this.sendingCount.set(null);
         this.landingTab = undefined;
         this.syncRecovery();
         if (this.redrafts.hasAcceptedAttempt(this.scope())) this.observe(this.redrafts.resume(this.scope())); // Read-only: never auto-resubmit an unknown ACK.
@@ -93,9 +99,6 @@ export class MktgCommentsPanelComponent {
       return next;
     });
   }
-  protected refresh(): void {
-    this.comments.refresh();
-  }
   protected send(): void {
     if (!this.maySend()) return;
     if (!this.retrySend()) {
@@ -104,6 +107,7 @@ export class MktgCommentsPanelComponent {
         .filter((row) => row.status === 'open' && row.revisionId === this.scope().revisionId)
         .at(-1);
       this.landingTab = pinned ? mktgDocumentCommentTab(this.scope().agentKey, pinned.anchor.key) : undefined;
+      this.sendingCount.set(this.openCount());
     }
     this.observe(this.redrafts.send(this.scope(), this.priorVersion() ?? 0));
   }
@@ -135,6 +139,12 @@ export class MktgCommentsPanelComponent {
   // Private initializers.
   private initSendLabel(): Signal<string> {
     return computed(() => {
+      if (this.runPending()) {
+        const sending = this.sendingCount();
+        if (sending !== null) return `Sending ${sending} comment${sending === 1 ? '' : 's'} to the agent…`;
+        // A restored accepted attempt is being observed, not retried: its intent is still saved, so retrySend alone would read as Retry.
+        if (!this.retrySend() || this.accepted()) return 'Sending comments to the agent…';
+      }
       if (this.retrySend()) return 'Retry the same redraft';
       if (!this.comments.loaded() || this.comments.loading() || this.comments.loadError()) return 'Send comments to the agent';
       const count = this.openCount();
@@ -143,7 +153,7 @@ export class MktgCommentsPanelComponent {
   }
   private initDisabledReason(): Signal<string> {
     return computed(() => {
-      if (this.comments.loadError()) return 'Retry comments before sending.';
+      if (this.comments.loadError()) return this.comments.loadError();
       if (!this.comments.loaded() || this.comments.loading()) return 'Loading comments…';
       if (this.comments.saving()) return 'Saving your comment…';
       if (this.runPending()) return 'Waiting for this redraft…';
@@ -175,7 +185,10 @@ export class MktgCommentsPanelComponent {
     this.work = stream
       .pipe(
         finalize(() => {
-          if (owner === this.comments.draftScopeKey()) this.runPending.set(false);
+          if (owner === this.comments.draftScopeKey()) {
+            this.runPending.set(false);
+            this.sendingCount.set(null);
+          }
         })
       )
       .subscribe({
@@ -191,6 +204,12 @@ export class MktgCommentsPanelComponent {
             this.storing = false;
             this.runEnded.set(true);
             this.message.set(progress.message);
+          }
+          if (progress.type === 'elsewhere') {
+            // Nothing was sent and no run of this send exists: the line stays here if the host cannot open the other run.
+            this.storing = false;
+            this.message.set(progress.message);
+            this.elsewhere.emit({ message: progress.message, runId: progress.runId });
           }
           if (progress.type === 'ready') {
             this.storing = false;
@@ -216,7 +235,7 @@ export class MktgCommentsPanelComponent {
     const code = error instanceof HttpErrorResponse ? error.error?.code : '';
     if (this.redrafts.hasAcceptedAttempt(this.scope())) {
       this.message.set('The agent is still working on this redraft. Retry checks the same run.');
-    } else if (releasing && code === 'MKTG_REDRAFT_COMMENTS_BUSY') {
+    } else if (releasing && code === MKTG_REDRAFT_COMMENTS_BUSY) {
       this.message.set('Still starting — retry shortly.');
     } else if (this.releaseAvailable()) {
       this.message.set('Try the same send again, or release it. Release may say still starting until the hold expires.');

@@ -4,13 +4,13 @@
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
 import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { PollStatus, VOTE_LABEL, VOTES_PAGE_WALK_LIMIT } from '@lfx-one/shared';
-import { MY_VOTES_STATS_WINDOW_DAYS, VOTE_INVITATION_COUNT_REFRESH_MS, VOTES_STATS_WINDOW_DAYS } from '@lfx-one/shared/constants';
-import { VoteResponseStatus } from '@lfx-one/shared/enums';
+import { MY_VOTES_STATS_WINDOW_DAYS, VOTE_INVITATION_COUNT_REFRESH_MS, VOTE_SORT_DEFAULT_BY_TAB, VOTES_STATS_WINDOW_DAYS } from '@lfx-one/shared/constants';
+import { PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import {
   Committee,
   MyVotesQuickFilter,
@@ -23,12 +23,14 @@ import {
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
+  compareVotesBySort,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
   isVoteAwaitingMyBallot,
   isVoteBallotReviewable,
   matchesMyVotesQuickFilter,
+  matchesVotePollTypeFilter,
   recordPageToken,
   resolveCursorWalkOutcome,
 } from '@lfx-one/shared/utils';
@@ -59,6 +61,7 @@ import {
 } from 'rxjs';
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
+import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 
@@ -69,7 +72,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
     ButtonComponent,
     VotesTableComponent,
     VoteCastDrawerComponent,
-    RouterLink,
+    VoteCreateMenuComponent,
     EmptyStateComponent,
     SkeletonModule,
     StatCardGridComponent,
@@ -128,8 +131,8 @@ export class VotesDashboardComponent {
   // Me-lens cast drawer (#4330): opened in place for an active vote still awaiting the viewer's ballot.
   protected readonly castDrawerVisible = signal<boolean>(false);
   protected readonly castDrawerVoteId = signal<string | null>(null);
-  // Capture the mode per open session; a missing/refreshed list row must never unlock a submitted ballot.
-  protected readonly castDrawerReadOnly = signal<boolean>(false);
+  // Capture the mode per open session; a missing/refreshed list row must never turn review into a first submission.
+  protected readonly castDrawerReviewMode = signal<boolean>(false);
   /** Accepted ballots stay submitted for this dashboard's lifetime, even if a later indexed read still lags. */
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
 
@@ -140,10 +143,13 @@ export class VotesDashboardComponent {
   public showProjectFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasProjectRole() && this.projectOptions().length > 1);
 
   // === Filter State ===
-  // Starts on Active so the first management list/count requests match the selected tab.
+  // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
   protected readonly filters = signal<VoteFilterState>(
-    { search: '', status: PollStatus.ACTIVE, group: null },
-    { equal: (a, b) => a.search === b.search && a.status === b.status && a.group === b.group }
+    { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST },
+    {
+      equal: (a, b) =>
+        a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) && a.sort === b.sort,
+    }
   );
 
   // === Page Tokens ===
@@ -178,7 +184,7 @@ export class VotesDashboardComponent {
   // Trims `search` so whitespace-only input doesn't count as an active filter.
   protected readonly hasActiveFilters: Signal<boolean> = computed(() => {
     const f = this.filters();
-    return !!(f.search?.trim() || f.status || f.group || this.managementClosingOnly());
+    return !!(f.search?.trim() || f.status || f.group || f.pollType || this.managementClosingOnly());
   });
   // Summary shortcut forwarded to the table: the personal shortcut in Me, Closing Soon in management closing-only mode.
   // Lazy tables never filter rows client-side, so in management this only tells the empty state a shortcut is applied.
@@ -188,12 +194,15 @@ export class VotesDashboardComponent {
   });
 
   public constructor() {
+    // A management cancellation can finish after the same dashboard has switched to the personal Me lens.
+    this.voteService.voteCancellationCompleted$.pipe(takeUntilDestroyed()).subscribe(() => this.refreshVotes());
+
     toObservable(this.castDrawerVisible)
       .pipe(
         filter((visible) => !visible),
         takeUntilDestroyed()
       )
-      .subscribe(() => this.castDrawerReadOnly.set(false));
+      .subscribe(() => this.castDrawerReviewMode.set(false));
 
     toObservable(this.isMeLens)
       .pipe(
@@ -204,7 +213,7 @@ export class VotesDashboardComponent {
         this.myVotesQuickFilter.set(null);
         // Keep the selected tab and the server filter in step so the list never shows Active while requesting All.
         this.myVotesStatusTab.set(PollStatus.ACTIVE);
-        this.filters.update((state) => ({ ...state, status: PollStatus.ACTIVE }));
+        this.filters.update((state) => this.withStatusTab(state, PollStatus.ACTIVE));
       });
 
     this.initInvitationCountRefresh();
@@ -216,7 +225,7 @@ export class VotesDashboardComponent {
     const scopeChanged = action === 'closing-soon' || this.managementClosingOnly() || this.filters().status !== PollStatus.ACTIVE;
     this.managementClosingOnly.set(action === 'closing-soon' && !this.managementClosingOnly());
     this.myVotesStatusTab.set(PollStatus.ACTIVE);
-    this.filters.update((state) => ({ ...state, status: PollStatus.ACTIVE }));
+    this.filters.update((state) => this.withStatusTab(state, PollStatus.ACTIVE));
     this.pageTokens = [];
     this.currentFirst.set(0);
     if (!scopeChanged) this.fetch$.next();
@@ -240,7 +249,7 @@ export class VotesDashboardComponent {
     this.myVotesQuickFilter.set(null);
     if (this.managementClosingOnly()) {
       this.managementClosingOnly.set(false);
-      this.filters.update((state) => ({ ...state, status: tab === 'all' ? null : (tab as PollStatus) }));
+      this.filters.update((state) => this.withStatusTab(state, tab));
       this.pageTokens = [];
       this.currentFirst.set(0);
     }
@@ -258,8 +267,8 @@ export class VotesDashboardComponent {
 
   /**
    * The table's Vote/Review button, title and row click all land here. In the Me lens, an active vote opens the cast
-   * drawer on the list — empty while it still awaits the viewer's ballot (#4330), read-only with their recorded ballot
-   * once they have voted (#4331). It is looked up synchronously in myVotes(), since castDrawerVote() hasn't re-derived
+   * drawer on the list — empty while it still awaits the viewer's ballot (#4330), prefilled with their recorded ballot
+   * once they have voted, editable only when the saved ballot permits changes (#4723). It is looked up synchronously in myVotes(), since castDrawerVote() hasn't re-derived
    * yet. Ended votes, and every vote in the Project/Foundation lens, navigate to the vote page, which opens the cast
    * drawer itself for a voter awaiting a ballot.
    */
@@ -268,12 +277,17 @@ export class VotesDashboardComponent {
       const vote = this.myVotes().find((v) => v.uid === voteId);
       if (vote && (isVoteAwaitingMyBallot(vote) || isVoteBallotReviewable(vote))) {
         this.castDrawerVoteId.set(voteId);
-        this.castDrawerReadOnly.set(isVoteBallotReviewable(vote));
+        this.castDrawerReviewMode.set(isVoteBallotReviewable(vote));
         this.castDrawerVisible.set(true);
         return;
       }
     }
     void this.router.navigate(['/votes', voteId]);
+  }
+
+  /** The Create Vote dropdown's chosen method opens the create form with that method preselected. */
+  protected onCreateVoteMethod(pollType: PollType): void {
+    void this.router.navigate(['/votes', 'create'], { queryParams: { poll_type: pollType } });
   }
 
   protected onViewResults(voteId: string): void {
@@ -283,6 +297,11 @@ export class VotesDashboardComponent {
   // Me-lens uses myVotes (refresh$); fetch$ feeds initVotes (non-Me) and would just cause extra churn.
   protected onCastVoteSubmitted(voteId: string): void {
     this.submittedVoteIds.update((ids) => new Set(ids).add(voteId));
+    this.refresh$.next();
+  }
+
+  // A rejected update (vote ended, voter removed, ballot not found — #5964) refreshes the Me-lens list without marking the vote submitted.
+  protected onCastBallotUnavailable(): void {
     this.refresh$.next();
   }
 
@@ -348,12 +367,16 @@ export class VotesDashboardComponent {
 
   private buildFilters(): string[] {
     const queryFilters: string[] = [];
-    const { status, group } = this.filters();
+    const { status, group, pollType } = this.filters();
     if (status) {
       queryFilters.push(`status:${status}`);
     }
     if (group) {
       queryFilters.push(`committee_name:${group}`);
+    }
+    // The BFF drains and normalizes this clause, so legacy votes with no stored type still match Plurality (#6361).
+    if (pollType) {
+      queryFilters.push(`poll_type:${pollType}`);
     }
     return queryFilters;
   }
@@ -402,17 +425,19 @@ export class VotesDashboardComponent {
     );
   }
 
-  /** Status-tab counts follow scope, search and Group only — never the status tab, closing-only toggle or pagination. */
+  /** Status-tab counts follow scope, search, Group and Voting Type only — never the status tab, closing-only toggle or pagination. */
   private initManagementStatusCountsScope() {
     return computed(
       () => {
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
-        const { search, group } = this.filters();
-        return { uid, lens, search: search.trim(), group };
+        const { search, group, pollType } = this.filters();
+        return { uid, lens, search: search.trim(), group, pollType: pollType ?? null };
       },
-      { equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.search === b?.search && a?.group === b?.group }
+      {
+        equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.search === b?.search && a?.group === b?.group && a?.pollType === b?.pollType,
+      }
     );
   }
 
@@ -432,7 +457,7 @@ export class VotesDashboardComponent {
             this.managementStatusCountsError.set(false);
           }
           if (!scope) return of(null);
-          const counts$ = this.voteService.getVoteStatusCountsByProject(scope.uid, scope.search || undefined, scope.group || undefined).pipe(
+          const counts$ = this.voteService.getVoteStatusCountsByProject(scope.uid, scope.search || undefined, scope.group || undefined, scope.pollType).pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
             tap(() => {
               if (this.managementStatusCountsScope() === scope) this.managementStatusCountsError.set(false);
@@ -532,7 +557,18 @@ export class VotesDashboardComponent {
   }
 
   private initTotalCount(): Signal<number> {
-    const scope$ = toObservable(this.voteRequestScope);
+    // Ordering does not change membership; avoid draining the index again for a sort-only change.
+    const countScope = computed(() => this.voteRequestScope(), {
+      equal: (a, b) =>
+        a.project === b.project &&
+        a.lens === b.lens &&
+        a.closingOnly === b.closingOnly &&
+        a.filters.search === b.filters.search &&
+        a.filters.status === b.filters.status &&
+        a.filters.group === b.filters.group &&
+        (a.filters.pollType ?? null) === (b.filters.pollType ?? null),
+    });
+    const scope$ = toObservable(countScope);
 
     return toSignal(
       combineLatest([scope$, this.refresh$]).pipe(
@@ -628,7 +664,14 @@ export class VotesDashboardComponent {
           const searchName = this.searchQuery();
           const queryFilters = this.buildFilters();
 
-          return this.fetchVotePage(project.uid, rows, pageIndex, searchName || undefined, queryFilters.length ? queryFilters : undefined).pipe(
+          return this.fetchVotePage(
+            project.uid,
+            rows,
+            pageIndex,
+            searchName || undefined,
+            queryFilters.length ? queryFilters : undefined,
+            filterState.sort
+          ).pipe(
             tap(() => this.loading.set(false)),
             tap((response) => {
               if (this.managementClosingOnly() && response.total_records !== undefined) this.totalRecords.set(response.total_records);
@@ -648,8 +691,8 @@ export class VotesDashboardComponent {
             // `closingOnly`/`nowMs` additionally gate insertion under the Closing Soon quick filter —
             // the lazy table doesn't locally re-filter returned rows, so a newly created vote outside
             // the rolling seven-day window must never be inserted while that filter is active.
-            // `searchName`/`group` likewise gate insertion under the free-text search box and the
-            // Group dropdown — same reasoning, the lazy table never locally re-filters inserted rows.
+            // `searchName`/`group`/`pollType` likewise gate insertion under the free-text search box and
+            // the Group and Voting Type dropdowns — same reasoning, the lazy table never locally re-filters inserted rows.
             //
             // Runs on the RAW fetched rows, before the opened-overlay above (Copilot/dealako, GH-4007
             // round 4): the created-carrier's eviction check reads `vote.status`, and if the opened
@@ -664,10 +707,17 @@ export class VotesDashboardComponent {
                 nowMs: Date.now(),
                 searchName: searchName || undefined,
                 group: filterState.group || undefined,
+                pollType: filterState.pollType,
                 isFirstPage: pageIndex === 0,
               })
             ),
             map((votes) => (filterState.status ? votes : this.voteService.mergeRecentlyOpenedVotes(votes))),
+            // Carriers can add rows or change a closing-sort status bucket after BFF ordering (#6568).
+            // Reorder only this page; keep indexed page membership/cursors and first-page insertion intact.
+            map((votes) => {
+              const sort = filterState.sort;
+              return sort ? [...votes].sort((a, b) => compareVotesBySort(a, b, sort)) : votes;
+            }),
             catchError(() => {
               this.loading.set(false);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it
@@ -682,13 +732,30 @@ export class VotesDashboardComponent {
   }
 
   /**
+   * Moves the list filter to `tab` in step with the table, whose sort resets to the tab's default only when the tab
+   * changes (#6568). Applying the same rule here keeps one request per tab change instead of a second with the old sort.
+   */
+  private withStatusTab(state: VoteFilterState, tab: string): VoteFilterState {
+    const status = tab === 'all' ? null : (tab as PollStatus);
+    if (status === state.status) return state;
+    return { ...state, status, sort: VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST };
+  }
+
+  /**
    * Fetches one page of votes. Cursor pagination only returns the *next* page's token, so a direct jump to a page whose
    * token hasn't been collected yet walks forward from the nearest cached token, caching intermediate tokens along the way.
    * The walk is bounded (VOTES_PAGE_WALK_LIMIT, matching the meetings-dashboard cursor walk): on overflow the paginator
    * clamps to the last reached page; on cursor exhaustion (data shrank after tokens were cached) it restarts from page 1
    * with a fresh token chain. HTTP errors propagate to the caller so a failed request is never mistaken for exhaustion.
    */
-  private fetchVotePage(projectUid: string, rows: number, pageIndex: number, searchName?: string, filters?: string[]): Observable<VoteListResponse> {
+  private fetchVotePage(
+    projectUid: string,
+    rows: number,
+    pageIndex: number,
+    searchName?: string,
+    filters?: string[],
+    sort?: VoteSort
+  ): Observable<VoteListResponse> {
     const closingOnly = this.managementClosingOnly();
     const startIndex = findCursorWalkStartIndex(this.pageTokens, pageIndex);
 
@@ -697,7 +764,7 @@ export class VotesDashboardComponent {
 
     const fetchSingle = (index: number): Observable<VoteListResponse> =>
       this.voteService
-        .getVotesByProjectPaginated(projectUid, rows, index > 0 ? this.pageTokens[index - 1] : undefined, searchName, filters, closingOnly || undefined)
+        .getVotesByProjectPaginated(projectUid, rows, index > 0 ? this.pageTokens[index - 1] : undefined, searchName, filters, closingOnly || undefined, sort)
         .pipe(
           tap((response: VoteListResponse) => {
             fetchedIndex = index;
@@ -812,13 +879,17 @@ export class VotesDashboardComponent {
     });
   }
 
-  /** Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them. */
+  /**
+   * Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them.
+   * Voting Type narrows these counts but not `myVotesSummaryScope`, so the summary tiles keep their contextual totals (#6361).
+   */
   private initMyVotesStatusCounts(): Signal<VoteStatusCounts | null> {
     return computed(() => {
       if (this.myVotesLoading() || this.myVotesError() || !this.myVotesComplete()) return null;
-      // Mirrors the table's client-side name search (votes-table `initDisplayedVotes`) so each count equals its tab's rows.
-      const term = this.filters().search.toLowerCase();
-      const votes = this.myVotesSummaryScope();
+      // Mirrors the table's client-side name search and Voting Type (votes-table `initDisplayedVotes`) so each count equals its tab's rows.
+      const { search, pollType } = this.filters();
+      const term = search.toLowerCase();
+      const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
       return countVotesByStatus(term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes);
     });
   }

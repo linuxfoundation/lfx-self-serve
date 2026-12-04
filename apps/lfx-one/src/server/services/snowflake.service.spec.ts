@@ -390,6 +390,29 @@ describe('SnowflakeService circuit breaker', () => {
       expect(service.getCircuitStats().consecutiveFailures).toBe(2);
     });
 
+    // The LF-account reads list their two views: a statement that also reads a core table must keep that table's faults.
+    it('keeps the circuit closed while a LISTED object is the missing one', async () => {
+      const { service } = serviceWithPool(vi.fn(missingNamedObject('ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_LF_USERNAMES')));
+
+      await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD * 2, {
+        expectMissingObject: ['ORG_PEOPLE_LF_USERNAMES', 'ORG_PEOPLE_LF_USER_COMPANY_EMAILS'],
+      });
+
+      expect(service.getCircuitStats()).toMatchObject({ state: SnowflakeCircuitState.CLOSED, consecutiveFailures: 0 });
+      expect(span.setAttribute).toHaveBeenCalledWith('snowflake.expected_missing_object', 'ORG_PEOPLE_LF_USERNAMES');
+    });
+
+    it('still opens the circuit when an UNLISTED core object in the same statement is the missing one', async () => {
+      const { service } = serviceWithPool(vi.fn(missingNamedObject('ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL')));
+
+      await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD, {
+        expectMissingObject: ['ORG_PEOPLE_LF_USERNAMES', 'ORG_PEOPLE_LF_USER_COMPANY_EMAILS'],
+      });
+
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+      expect(span.setAttribute).not.toHaveBeenCalledWith('snowflake.expected_missing_object', expect.anything());
+    });
+
     // Every other caller still passes `true`, so the broad exemption has to keep working as it did.
     it('still exempts any missing object when the caller passes true', async () => {
       const { service } = serviceWithPool(vi.fn(missingNamedObject('ANALYTICS.SILVER_FACT.EVENT_REGISTRATIONS')));
@@ -457,6 +480,192 @@ describe('SnowflakeService circuit breaker', () => {
       await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD, { expectMissingObject: OPTIONAL_TABLE });
 
       expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+    });
+  });
+
+  describe('expected deadline miss (expectTimeout)', () => {
+    it('still counts an SDK or pool error toward the breaker when the caller set expectTimeout', async () => {
+      const { service } = serviceWithPool(vi.fn(() => Promise.reject(new Error('ResourceRequest timed out'))));
+
+      await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD, { timeout: 1_000, expectTimeout: true });
+
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+    });
+
+    it('still fails fast on an OPEN circuit when the caller set expectTimeout', async () => {
+      const use = vi.fn(querySuccess);
+      const { service, internals } = serviceWithPool(use);
+      internals.circuitState = SnowflakeCircuitState.OPEN;
+      internals.lastFailureTime = Date.now();
+
+      await expect(service.execute('SELECT 1', [], { timeout: 1_000, expectTimeout: true })).rejects.toBeDefined();
+      expect(use).not.toHaveBeenCalled();
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+    });
+  });
+});
+
+describe('SnowflakeService query timeout', () => {
+  const span = { setStatus: vi.fn(), setAttribute: vi.fn(), recordException: vi.fn(), end: vi.fn() };
+  type Complete = (err: Error | undefined, stmt: unknown, rows: unknown[] | undefined) => void;
+
+  /**
+   * A pool (through the SDK's `createPool`, as the pool-creation tests stub it) whose connection's statement completes at
+   * once (`finishes`) or only once it is cancelled. `connectionReady` holds the connection back, as an exhausted pool does.
+   */
+  const serviceWithStatement = (finishes: boolean, connectionReady: Promise<void> = Promise.resolve(), releaseDelayMs = 0) => {
+    for (const name of ['SNOWFLAKE_ACCOUNT', 'SNOWFLAKE_USER', 'SNOWFLAKE_ROLE', 'SNOWFLAKE_DATABASE', 'SNOWFLAKE_WAREHOUSE', 'SNOWFLAKE_API_KEY']) {
+      vi.stubEnv(name, 'test-value');
+    }
+    vi.mocked(tracer.startActiveSpan).mockImplementation(((_name: string, _options: unknown, fn: (s: typeof span) => unknown) => fn(span)) as never);
+    let complete: Complete | undefined;
+    const statement = {
+      // As the SDK does: a cancelled statement completes with an error, which releases the connection.
+      cancel: vi.fn((callback?: (err: Error | undefined) => void) => {
+        complete?.(new Error('SQL execution canceled'), statement, undefined);
+        callback?.(undefined);
+      }),
+      getColumns: () => [],
+      getQueryId: () => 'query-id',
+    };
+    const connection = {
+      execute: vi.fn((options: { complete: Complete }) => {
+        complete = options.complete;
+        if (finishes) options.complete(undefined, statement, [{ ONE: 1 }]);
+        return statement;
+      }),
+    };
+    // What the pool.use callback settled with: generic-pool releases the connection once it settles.
+    const released: Promise<unknown>[] = [];
+    const pool = {
+      use: async (fn: (c: typeof connection) => Promise<unknown>) => {
+        await connectionReady;
+        const settled = fn(connection);
+        released.push(settled.catch((error: unknown) => error));
+        const result = await settled;
+        // Settling pool.use can lag the statement's completion (generic-pool's release work).
+        if (releaseDelayMs) await new Promise((resolve) => setTimeout(resolve, releaseDelayMs));
+        return result;
+      },
+      borrowed: 1,
+      available: 0,
+      pending: 0,
+      size: 1,
+    };
+    vi.mocked(snowflakeSdk.createPool).mockReturnValue(pool as never);
+    return { service: SnowflakeService.getInstance(), statement, connection, released };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    SnowflakeService.resetInstance();
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it('releases a connection that arrives after the timeout without executing the statement', async () => {
+    vi.useFakeTimers();
+    // Held back until handed over, as an exhausted pool does (the spec lib predates Promise.withResolvers).
+    let handOver: () => void = () => undefined;
+    const connectionReady = new Promise<void>((resolve) => {
+      handOver = resolve;
+    });
+    const { service, connection, released } = serviceWithStatement(true, connectionReady);
+
+    const outcome = service.execute('SELECT 1', [], { timeout: 1_000 }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await outcome).toMatchObject({ message: expect.stringContaining('Snowflake query timed out after 1000ms') });
+
+    handOver();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(connection.execute).not.toHaveBeenCalled();
+    expect(released).toHaveLength(1);
+    expect(await released[0]).toMatchObject({ message: 'Snowflake query timed out after 1000ms' });
+  });
+
+  it('cancels a statement still running when the timeout fires, rejecting with the timeout error', async () => {
+    vi.useFakeTimers();
+    const { service, statement } = serviceWithStatement(false);
+
+    const outcome = service.execute('SELECT 1', [], { timeout: 1_000 }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(statement.cancel).toHaveBeenCalledTimes(1);
+    expect(await outcome).toMatchObject({ message: expect.stringContaining('Snowflake query timed out after 1000ms') });
+  });
+
+  it('never cancels a statement that completed synchronously, even when the timeout fires before pool.use settles', async () => {
+    vi.useFakeTimers();
+    const { service, statement } = serviceWithStatement(true, Promise.resolve(), 2_000);
+
+    const outcome = service.execute('SELECT 1', [], { timeout: 1_000 }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await outcome).toMatchObject({ message: expect.stringContaining('Snowflake query timed out after 1000ms') });
+    expect(statement.cancel).not.toHaveBeenCalled();
+  });
+
+  it('never cancels a statement that completed in time', async () => {
+    vi.useFakeTimers();
+    const { service, statement } = serviceWithStatement(true);
+
+    await expect(service.execute('SELECT 1', [], { timeout: 1_000 })).resolves.toMatchObject({ rows: [{ ONE: 1 }] });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(statement.cancel).not.toHaveBeenCalled();
+  });
+
+  describe('expected deadline miss (expectTimeout)', () => {
+    const internalsOf = (service: SnowflakeService) =>
+      service as unknown as { circuitState: SnowflakeCircuitState; lastFailureTime: number; consecutiveFailures: number; probeInFlight: boolean };
+
+    /** One query whose statement never finishes, so its own 1 s timer fires; resolves with what it rejected with. */
+    const missDeadline = async (service: SnowflakeService, options: SnowflakeQueryOptions) => {
+      const outcome = service.execute('SELECT 1', [], options).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(1_000);
+      return outcome;
+    };
+
+    it("leaves an opted-in miss of the query's own timer out of the failure count", async () => {
+      vi.useFakeTimers();
+      const { service } = serviceWithStatement(false);
+      internalsOf(service).consecutiveFailures = 2;
+
+      for (let i = 0; i < SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD; i++) {
+        expect(await missDeadline(service, { timeout: 1_000, expectTimeout: true })).toMatchObject({
+          message: expect.stringContaining('Snowflake query timed out after 1000ms'),
+        });
+      }
+
+      // Neither reset nor incremented: the miss says nothing about Snowflake's health.
+      expect(service.getCircuitStats()).toMatchObject({ state: SnowflakeCircuitState.CLOSED, consecutiveFailures: 2 });
+    });
+
+    it('counts the same miss when the caller did not set expectTimeout', async () => {
+      vi.useFakeTimers();
+      const { service } = serviceWithStatement(false);
+
+      await missDeadline(service, { timeout: 1_000 });
+      expect(service.getCircuitStats()).toMatchObject({ state: SnowflakeCircuitState.CLOSED, consecutiveFailures: 1 });
+
+      for (let i = 1; i < SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD; i++) {
+        await missDeadline(service, { timeout: 1_000 });
+      }
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+    });
+
+    it('frees the HALF_OPEN probe slot without booking a failure when the probe misses its expected deadline', async () => {
+      vi.useFakeTimers();
+      const { service } = serviceWithStatement(false);
+      const internals = internalsOf(service);
+      internals.circuitState = SnowflakeCircuitState.OPEN;
+      internals.lastFailureTime = Date.now() - SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_RESET_TIMEOUT_MS - 1;
+
+      await missDeadline(service, { timeout: 1_000, expectTimeout: true });
+
+      expect(internals.probeInFlight).toBe(false);
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.HALF_OPEN);
     });
   });
 });

@@ -62,6 +62,12 @@ export function coerceCampaignEventDetails(value: unknown): CampaignEventDetails
     sponsorshipUrl: url('sponsorshipUrl'),
     heroImageUrl: url('heroImageUrl'),
     sponsors: coerceCampaignEventSponsors(raw['sponsors']),
+    // Omitted when the brief has none: a brief saved before the field existed, or a survey.
+    ...(url('eventPageUrl') !== '' ? { eventPageUrl: url('eventPageUrl') } : {}),
+    // Newsletter only, and omitted rather than defaulted elsewhere so an event brief's blob is unchanged.
+    ...(text('newsletterBrand') !== '' ? { newsletterBrand: text('newsletterBrand') } : {}),
+    ...(text('newsletterIssue') !== '' ? { newsletterIssue: text('newsletterIssue') } : {}),
+    ...(list('referenceEmailIds').length > 0 ? { referenceEmailIds: list('referenceEmailIds') } : {}),
   };
 }
 

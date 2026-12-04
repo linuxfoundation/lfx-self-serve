@@ -2,18 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 import type {
-  CampaignFunnelStage,
-  CampaignLabelOption,
-  CampaignTactic,
   AudienceBuildMode,
   AudienceCustomOperator,
   AudienceCustomReuseRecommendation,
   AudienceLastSentMatchReason,
+  AudienceListDescriptionStatus,
   AudienceOptInLookup,
   AudienceOptInSignal,
   AudienceSignal,
-  AudienceStepKey,
+  AudienceSignalGroup,
   AudienceSpeakerScope,
+  AudienceStepKey,
   BriefMetricsActionRule,
   CampaignBiddingPlatform,
   CampaignBiddingPlatformRule,
@@ -24,38 +23,65 @@ import type {
   CampaignDeliveryTypeOption,
   CampaignEmailSegment,
   CampaignEmailTypeOption,
-  CampaignSurveyEmailCountOption,
-  CampaignSurveyTypeOption,
+  CampaignNewsletterSuggestionKind,
+  CampaignNewsletterTypeOption,
+  CampaignProgramPickerOption,
+  CampaignFunnelStage,
   CampaignGoalOption,
-  CampaignOptimizeControlLever,
-  CampaignOptimizeLever,
   CampaignKeyword,
+  CampaignLabelOption,
   CampaignNegativeKeywordMatchType,
   CampaignNegativeKeywordMatchTypeOption,
   CampaignNegativeKeywordOutcome,
   CampaignNegativeKeywordPlatformRules,
+  CampaignOptimizeControlLever,
+  CampaignOptimizeLever,
   CampaignPlatform,
   CampaignPlatformOption,
   CampaignProgramTypeOption,
   CampaignServiceMonitorProvider,
   CampaignStatus,
+  CampaignSurveyEmailCountOption,
+  CampaignSurveyTypeOption,
   CampaignTabOption,
+  CampaignTactic,
   CampaignToggleAction,
   CampaignToggleStatus,
   CreativeAssetMimeType,
+  CreativeAssetUploadMimeType,
   CreativeAssetQueueItemStatus,
   CreativeAssetQueueStatusView,
+  GoogleBriefAudienceApproach,
   GoogleCreativeEitherOrRule,
+  GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
+  GoogleCreativeGroup,
   GoogleCreativeSharedCap,
   GoogleDeviceBidMode,
+  GoogleDisplayAudienceLists,
+  GoogleDisplayDemographics,
   KeywordActionOutcome,
   KeywordActionPlatform,
+  LinkedInCallToActionOption,
   LinkedInGeoTarget,
+  LinkedInGeoUrnCorrection,
+  LinkedInTargetingEditorFacetOption,
+  LinkedInTargetingEntity,
+  LinkedInTargetingStaticFacet,
   LinkedInTargetingProfile,
+  MetaAdOptionField,
+  MetaAdSchedule,
+  MetaAdScheduleDayOption,
+  MetaAudienceGender,
+  MetaAudienceTargetingDraft,
+  MetaCustomAudienceListView,
+  MetaDeviceOsOption,
+  MetaFrequencyCap,
   MetaObjective,
   MetaObjectiveParams,
   MetaPlacement,
+  MetaTargetingBox,
+  MetaTargetingPickKey,
   MicrosoftKeywordsWindow,
   MicrosoftKeywordsWindowOption,
   MonitorConnectionPlatform,
@@ -63,6 +89,21 @@ import type {
   MonitorTabPlatform,
   NegativeKeywordCampaignPlatform,
   ParsedCampaignName,
+  RedditBudgetCopy,
+  RedditBudgetType,
+  RedditConversionEvent,
+  RedditCustomAudienceListView,
+  RedditDeliveryDraft,
+  RedditDevicePlatform,
+  RedditGender,
+  RedditLanguage,
+  RedditPlacement,
+  RedditScheduleOption,
+  RedditScheduleWindow,
+  RedditCustomAudiencesDraft,
+  RedditTargetingExclusionListView,
+  RedditTargetingExclusionsDraft,
+  RedditTargetingListView,
   RedditObjective,
   RedditObjectiveParams,
   RedditVideoGoal,
@@ -182,6 +223,9 @@ export const CAMPAIGN_DELIVERY_TYPES: readonly CampaignDeliveryTypeOption[] = [
   { id: 'paid-marketing', label: 'Paid Marketing', breadcrumbLabel: 'Paid Marketing' },
   { id: 'email', label: 'Email', breadcrumbLabel: 'Email' },
   { id: 'survey', label: 'Survey & Report', breadcrumbLabel: 'Survey & Report' },
+  // The wire value of the newsletter surface. Never offered in the delivery picker: the page
+  // reaches it through the first selector's Newsletter entry (CAMPAIGN_NEWSLETTER_PROGRAM_OPTION).
+  { id: 'newsletter', label: 'Newsletter', breadcrumbLabel: 'Newsletter Campaigns' },
 ] as const;
 
 export const CAMPAIGN_PROGRAM_TYPES: readonly CampaignProgramTypeOption[] = [
@@ -227,6 +271,18 @@ export const CAMPAIGN_GOALS: readonly CampaignGoalOption[] = [
 export const REDDIT_MAX_BUDGET_USD = 1_000_000_000;
 
 /**
+ * Reddit's minimum spend per day, mirrored from campaign-service (`internal/platform/reddit/budget_floor.go`, cs#703).
+ * Reddit refuses a lifetime budget that works out below it over the flight, and a daily budget below it.
+ */
+export const REDDIT_MIN_DAILY_SPEND_USD = 5;
+
+/** Milliseconds in a UTC day, for measuring a campaign flight between two `YYYY-MM-DD` dates. */
+export const CAMPAIGN_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A campaign form's `YYYY-MM-DD` start or end date. */
+export const CAMPAIGN_ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
  * The Reddit budget the Implementation tab starts from. Not derived from the brief, so a brief switch
  * on a live mount resets the field to this rather than keeping the previous brief's figure (#4589).
  */
@@ -249,8 +305,31 @@ export const DEFAULT_MICROSOFT_BUDGET_USD = 500;
  */
 export const DEFAULT_GOOGLE_DAILY_BUDGET_USD = 500;
 
+/**
+ * The smallest Google daily budget the Implementation tab accepts (its `budgetUsd` control's
+ * `Validators.min`), and so the floor the brief seed holds a divided total to (#1614): a seed below it
+ * would open the tab with Create blocked on a value nobody typed.
+ */
+export const GOOGLE_MIN_DAILY_BUDGET_USD = 1;
+
 /** The LinkedIn targeting profile the Implementation tab starts from, and resets to when a brief carries no LinkedIn copy (#4624). */
 export const DEFAULT_LINKEDIN_TARGETING_PROFILE: LinkedInTargetingProfile = 'cloud-native';
+
+/** The create request field an edited LinkedIn targeting profile rides in (#5546), as a refusal names it. */
+export const LINKEDIN_TARGETING_PROFILE_EDIT_FIELD = 'linkedInConfig.targetingProfileEdit';
+
+/** The request field a refused LinkedIn daily cap (#5774) is reported against. */
+export const LINKEDIN_DAILY_CAP_FIELD = 'linkedInConfig.dailyCapUsd';
+
+/**
+ * Selections campaign-service resolves to another configured profile before reading its facets:
+ * `custom` reads `cloud-native` (`internal/platform/linkedin/targeting.go` `buildTargetingCriteria`,
+ * and `validatePrerequisites` in `client.go`). The Implement tab shows, and the BFF checks an edit
+ * against, the profile the selection resolves to.
+ */
+export const LINKEDIN_TARGETING_PROFILE_ALIASES: Readonly<Partial<Record<LinkedInTargetingProfile, LinkedInTargetingProfile>>> = {
+  custom: 'cloud-native',
+};
 
 export const CAMPAIGN_JOB_POLL_INTERVAL_MS = 2000;
 
@@ -738,10 +817,480 @@ export function parseCampaignName(raw: string): ParsedCampaignName {
 
 export const LINKEDIN_API_VERSION = '202602';
 
+/**
+ * LinkedIn single image ad text limits, in characters (code points). campaign-service's
+ * `createDarkPost` (`internal/platform/linkedin/client.go`) cuts the normalized intro text at 600
+ * runes and the headline at 200 without saying so, so the Implement tab refuses longer copy rather
+ * than let campaign-service shorten it (`linkedInVariantTextError`).
+ */
 export const LINKEDIN_CHAR_LIMITS = {
   introText: 600,
   headline: 200,
 } as const;
+
+/**
+ * The fewest ad variants a LinkedIn create takes: campaign-service refuses an empty set before
+ * anything is created (`len(cfg.Variants) == 0`, `internal/dispatch/linkedin.go`).
+ */
+export const LINKEDIN_MIN_VARIANTS = 1;
+
+/**
+ * The most ad variants the Implement tab offers. campaign-service sets no cap of its own, and every
+ * variant becomes one creative, so this is LinkedIn's: at most 15 ACTIVE creatives per campaign
+ * (LinkedIn Marketing API, "Account Structure and Hierarchy").
+ */
+export const LINKEDIN_MAX_VARIANTS = 15;
+
+/**
+ * The calls to action a LinkedIn variant may carry (#5764 rows 16–17), campaign-service's `CallToActionLabels`
+ * (`internal/platform/linkedin/variants.go`, v1.0.38): the Posts API's `ContentCallToActionLabel` values. campaign-service
+ * matches them exactly, so the create route sends each upper-cased.
+ */
+export const LINKEDIN_CALL_TO_ACTION_LABELS = [
+  'APPLY',
+  'DOWNLOAD',
+  'VIEW_QUOTE',
+  'LEARN_MORE',
+  'SIGN_UP',
+  'SUBSCRIBE',
+  'REGISTER',
+  'JOIN',
+  'ATTEND',
+  'REQUEST_DEMO',
+  'SEE_MORE',
+  'BUY_NOW',
+  'SHOP_NOW',
+] as const;
+
+/** How each of `LINKEDIN_CALL_TO_ACTION_LABELS` reads in the LinkedIn variant editor; a missing or misspelt label fails type-checking. */
+const LINKEDIN_CALL_TO_ACTION_TEXT: Record<(typeof LINKEDIN_CALL_TO_ACTION_LABELS)[number], string> = {
+  APPLY: 'Apply',
+  DOWNLOAD: 'Download',
+  VIEW_QUOTE: 'View quote',
+  LEARN_MORE: 'Learn more',
+  SIGN_UP: 'Sign up',
+  SUBSCRIBE: 'Subscribe',
+  REGISTER: 'Register',
+  JOIN: 'Join',
+  ATTEND: 'Attend',
+  REQUEST_DEMO: 'Request demo',
+  SEE_MORE: 'See more',
+  BUY_NOW: 'Buy now',
+  SHOP_NOW: 'Shop now',
+};
+
+/** The calls to action the LinkedIn variant editor offers, in `LINKEDIN_CALL_TO_ACTION_LABELS` order. */
+export const LINKEDIN_CALL_TO_ACTION_OPTIONS: readonly LinkedInCallToActionOption[] = LINKEDIN_CALL_TO_ACTION_LABELS.map((value) => ({
+  value,
+  label: LINKEDIN_CALL_TO_ACTION_TEXT[value],
+}));
+
+/**
+ * The longest LinkedIn ad name and description, in runes after campaign-service's normalization (`maxCreativeNameLen`,
+ * `maxDescriptionLen`). campaign-service cuts longer ones without saying so, so the create route refuses them instead.
+ */
+export const LINKEDIN_VARIANT_FIELD_LIMITS = {
+  name: 255,
+  description: 300,
+} as const;
+
+/**
+ * The ad formats a LinkedIn create may name (#5764 row 19), campaign-service's `FormatSingleImage`, `FormatText`
+ * (`internal/platform/linkedin/text_ads.go`, #586), `FormatCarousel` (`carousel.go`, #665), `FormatDocument`
+ * (`documents.go`, #665) and `FormatBoost` (`boost.go`, #673). Omitted is the single-image default.
+ */
+export const LINKEDIN_AD_FORMATS = ['single_image', 'text', 'carousel', 'document', 'boost'] as const;
+
+/** The formats the Implement tab's LinkedIn picker offers: every request format, plus `video` (#5764 row 18). */
+export const LINKEDIN_AD_FORMAT_CHOICES = [...LINKEDIN_AD_FORMATS, 'video'] as const;
+
+/** The field a LinkedIn boost refusal names (linuxfoundation/lfx-v2-campaign-service#673). */
+export const LINKEDIN_BOOST_POST_FIELD = 'linkedInConfig.boostPost';
+
+/**
+ * A post a LinkedIn boost may sponsor, campaign-service's `postURNRe` (`internal/platform/linkedin/client.go`): exactly
+ * `urn:li:share:<digits>` or `urn:li:ugcPost:<digits>`, the two references a creative accepts. Go's `\d` is ASCII only.
+ */
+export const LINKEDIN_BOOST_POST_URN_PATTERN = /^urn:li:(share|ugcPost):[0-9]+$/;
+
+/** The field a LinkedIn Audience Expansion refusal names (linuxfoundation/lfx-v2-campaign-service#667). */
+export const LINKEDIN_AUDIENCE_EXPANSION_FIELD = 'linkedInConfig.audienceExpansionEnabled';
+
+/** The field a LinkedIn Audience Network refusal names (linuxfoundation/lfx-v2-campaign-service#667). */
+export const LINKEDIN_OFFSITE_DELIVERY_FIELD = 'linkedInConfig.offsiteDeliveryEnabled';
+
+/**
+ * LinkedIn Text Ads limits (#5764 row 19), campaign-service's `TextAdHeadlineMaxChars`, `TextAdDescriptionMaxChars`
+ * and `maxTextAds`: characters after the creative normalization, and text ads per campaign.
+ */
+export const LINKEDIN_TEXT_AD_LIMITS = {
+  headline: 25,
+  description: 75,
+  ads: 100,
+} as const;
+
+/** The keys one LinkedIn text ad may carry, spelled exactly (`LinkedInTextAd`). */
+export const LINKEDIN_TEXT_AD_REQUEST_KEYS = ['headline', 'description', 'imageUrn', 'imageAssetId'] as const;
+
+/**
+ * LinkedIn carousel limits (linuxfoundation/lfx-v2-campaign-service#665), campaign-service's `MinCarouselCards`,
+ * `MaxCarouselCards`, `CarouselHeadlineMaxChars`, `CarouselIntroTextMaxChars` and `MaxCarouselLandingPageChars`
+ * (`internal/platform/linkedin/carousel.go`): cards per carousel, characters after the creative normalization, bytes
+ * of a card's destination link, and a card image's bytes and longest side (`MaxCarouselImageBytes`, `carouselImageMaxSide`).
+ */
+export const LINKEDIN_CAROUSEL_LIMITS = {
+  minCards: 2,
+  maxCards: 10,
+  headline: 45,
+  introText: 255,
+  destinationBytes: 2000,
+  imageBytes: 10_000_000,
+  imageMaxSide: 4320,
+} as const;
+
+/** The keys one LinkedIn carousel card may carry, spelled exactly (`LinkedInCarouselCard`). */
+export const LINKEDIN_CAROUSEL_CARD_REQUEST_KEYS = ['imageAssetId', 'headline', 'destinationUrl'] as const;
+
+/** The field a LinkedIn carousel card list refusal names (campaign-service#665). */
+export const LINKEDIN_CAROUSEL_CARDS_FIELD = 'linkedInConfig.carouselCards';
+
+/** The field a LinkedIn carousel intro text refusal names (campaign-service#665). */
+export const LINKEDIN_CAROUSEL_INTRO_TEXT_FIELD = 'linkedInConfig.carouselIntroText';
+
+/**
+ * LinkedIn document ad limits (linuxfoundation/lfx-v2-campaign-service#665), campaign-service's `DocumentTitleMaxChars`
+ * and `DocumentIntroTextMaxChars` (`internal/platform/linkedin/documents.go`): characters after the creative
+ * normalization. `recommendedIntroText` is LinkedIn's recommended length for a document's intro text, which the Implement
+ * tab suggests without refusing a longer one (decision 2026-11-25: the limit stays 600).
+ */
+export const LINKEDIN_DOCUMENT_LIMITS = {
+  title: 70,
+  introText: 600,
+  recommendedIntroText: 150,
+} as const;
+
+/** The field a LinkedIn document asset refusal names (campaign-service#665). */
+export const LINKEDIN_DOCUMENT_ASSET_FIELD = 'linkedInConfig.documentAssetId';
+
+/** The field a LinkedIn document title refusal names (campaign-service#665). */
+export const LINKEDIN_DOCUMENT_TITLE_FIELD = 'linkedInConfig.documentTitle';
+
+/** The field a LinkedIn document intro text refusal names (campaign-service#665). */
+export const LINKEDIN_DOCUMENT_INTRO_TEXT_FIELD = 'linkedInConfig.documentIntroText';
+
+/** A LinkedIn document's request keys, spelled exactly, with the field each refusal names, in the order they are checked. */
+export const LINKEDIN_DOCUMENT_REQUEST_FIELDS = [
+  ['documentAssetId', LINKEDIN_DOCUMENT_ASSET_FIELD],
+  ['documentTitle', LINKEDIN_DOCUMENT_TITLE_FIELD],
+  ['documentIntroText', LINKEDIN_DOCUMENT_INTRO_TEXT_FIELD],
+] as const;
+
+/** The field a LinkedIn targeting refusal names (#5764 rows 8–11). */
+export const LINKEDIN_TARGETING_FIELD = 'linkedInConfig.targeting';
+
+/**
+ * LinkedIn custom targeting limits (#5764 rows 8–11), campaign-service's `MaxTargetingClauses`, `maxFacetValues` and
+ * `maxEmployerFacetValues` (`internal/platform/linkedin/targeting_criteria.go`, #552): include clauses, distinct values
+ * per facet, and distinct employers (by id) per employers list, including the merged `employerExclusions`.
+ */
+export const LINKEDIN_TARGETING_LIMITS = {
+  clauses: 10,
+  facetValues: 100,
+  employerValues: 200,
+} as const;
+
+/** LinkedIn's nine company-size buckets, campaign-service's `staffCountRangeValues`: the only `staffCountRanges` values. */
+export const LINKEDIN_STAFF_COUNT_RANGES = [
+  'urn:li:staffCountRange:(1,1)',
+  'urn:li:staffCountRange:(2,10)',
+  'urn:li:staffCountRange:(11,50)',
+  'urn:li:staffCountRange:(51,200)',
+  'urn:li:staffCountRange:(201,500)',
+  'urn:li:staffCountRange:(501,1000)',
+  'urn:li:staffCountRange:(1001,5000)',
+  'urn:li:staffCountRange:(5001,10000)',
+  'urn:li:staffCountRange:(10001,2147483647)',
+] as const;
+
+/**
+ * The facets `linkedInConfig.targeting` accepts, campaign-service's `targetingFacets`: each value's shape (a pattern,
+ * or `null` for `LINKEDIN_STAFF_COUNT_RANGES`) and whether LinkedIn takes it only under `include`. Ids are numeric with
+ * no leading zero. `employers` is recognised by its key, not by an attribute here: its values compare by id and are
+ * capped at `LINKEDIN_TARGETING_LIMITS.employerValues` (see `linkedInTargetingRefusal`).
+ */
+export const LINKEDIN_TARGETING_FACETS: Readonly<Record<string, { pattern: RegExp | null; includeOnly: boolean }>> = {
+  skills: { pattern: /^urn:li:skill:[1-9][0-9]{0,18}$/, includeOnly: false },
+  groups: { pattern: /^urn:li:group:[1-9][0-9]{0,18}$/, includeOnly: true },
+  industries: { pattern: /^urn:li:industry:[1-9][0-9]{0,18}$/, includeOnly: false },
+  titles: { pattern: /^urn:li:title:[1-9][0-9]{0,18}$/, includeOnly: false },
+  seniorities: { pattern: /^urn:li:seniority:[1-9][0-9]{0,18}$/, includeOnly: false },
+  jobFunctions: { pattern: /^urn:li:function:[1-9][0-9]{0,18}$/, includeOnly: false },
+  employers: { pattern: /^urn:li:(organization|company):[1-9][0-9]{0,18}$/, includeOnly: false },
+  staffCountRanges: { pattern: null, includeOnly: false },
+  interfaceLocales: { pattern: /^urn:li:locale:[a-z]{2}_[A-Z]{2}$/, includeOnly: true },
+  interests: { pattern: /^urn:li:interest:[1-9][0-9]{0,18}$/, includeOnly: false },
+  audienceMatchingSegments: { pattern: /^urn:li:adSegment:[1-9][0-9]{0,18}$/, includeOnly: false },
+  dynamicSegments: { pattern: /^urn:li:adSegment:[1-9][0-9]{0,18}$/, includeOnly: false },
+};
+
+/**
+ * The error `code` (HTTP 403) of a LinkedIn audience read, or a create whose `targeting` names an ad segment, refused
+ * because the caller does not hold `global_marketing_ops` on the project: the ad account is shared by every foundation,
+ * so campaign-service answers both on that relation.
+ */
+export const LINKEDIN_AUDIENCES_RESTRICTED_CODE = 'LINKEDIN_AUDIENCES_RESTRICTED';
+export const LINKEDIN_AUDIENCES_RESTRICTED_MESSAGE =
+  'LinkedIn audiences can only be used by the LF marketing team, because every foundation shares one LinkedIn ad account.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
+export const LINKEDIN_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'LINKEDIN_AUDIENCES_ACCESS_UNAVAILABLE';
+export const LINKEDIN_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to LinkedIn audiences could not be verified. Try again in a few minutes.';
+
+/**
+ * The goals `linkedInConfig.objective` may name (#5764 row 2), campaign-service's `linkedinObjectiveTraffic` and
+ * `linkedinObjectiveConversions` (`internal/dispatch/linkedin.go`, #582), spelled exactly. Omitted lets the bidding decide.
+ */
+export const LINKEDIN_OBJECTIVES = ['traffic', 'conversions'] as const;
+
+/** The fields a LinkedIn objective or conversions refusal names (#5764 rows 2 and 4). */
+export const LINKEDIN_OBJECTIVE_FIELD = 'linkedInConfig.objective';
+export const LINKEDIN_CONVERSIONS_FIELD = 'linkedInConfig.conversions';
+
+/**
+ * campaign-service's `linkedin.MaxConversions` (#552): distinct conversion rule ids per create. A list longer than twice
+ * that is refused before any id is read.
+ */
+export const LINKEDIN_MAX_CONVERSIONS = 20;
+
+/** The field a LinkedIn target cost refusal names (linuxfoundation/lfx-v2-campaign-service#674). */
+export const LINKEDIN_TARGET_AMOUNT_FIELD = 'linkedInConfig.bidding.targetAmount';
+
+/**
+ * The error `code` (HTTP 403) of a LinkedIn conversion rule read, or a create naming `conversions`, refused because the
+ * caller does not hold `global_marketing_ops` on the project: conversion rules belong to the shared ad account, so
+ * campaign-service answers both on that relation.
+ */
+export const LINKEDIN_CONVERSIONS_RESTRICTED_CODE = 'LINKEDIN_CONVERSIONS_RESTRICTED';
+export const LINKEDIN_CONVERSIONS_RESTRICTED_MESSAGE =
+  'LinkedIn conversion tracking can only be set by the LF marketing team, because every foundation shares one LinkedIn ad account.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
+export const LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE_CODE = 'LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE';
+export const LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to LinkedIn conversion tracking could not be verified. Try again in a few minutes.';
+
+/** What the objective picker says while the ad account's conversion rules load (#5764 row 4). */
+export const LINKEDIN_CONVERSIONS_LOADING_MESSAGE = 'Loading LinkedIn conversion rules…';
+
+/** What it says when the conversion rule read failed another way than the coded 403 or 503. */
+export const LINKEDIN_CONVERSIONS_FAILED_MESSAGE = "LinkedIn conversion rules didn't load. Try again.";
+
+/** Why a create is held while the draft's conversion rules were picked for another foundation or ad account than its own. */
+export const LINKEDIN_CONVERSIONS_OWNER_MESSAGE = 'Conversion rules were picked for another LinkedIn ad account. Remove them, then pick them again.';
+
+/**
+ * The `linkedInConfig.objective` of a Lead Gen Form campaign (linuxfoundation/lfx-v2-campaign-service#664),
+ * campaign-service's `linkedinObjectiveLeadGeneration`, spelled exactly. Gated on its own flag, apart from
+ * `LINKEDIN_OBJECTIVES`.
+ */
+export const LINKEDIN_LEAD_GEN_OBJECTIVE = 'lead_generation';
+
+/** The fields a LinkedIn lead gen refusal names (campaign-service#664). */
+export const LINKEDIN_LEAD_GEN_FORM_FIELD = 'linkedInConfig.leadGenForm';
+export const LINKEDIN_LEAD_GEN_CALL_TO_ACTION_FIELD = 'linkedInConfig.leadGenCallToAction';
+
+/**
+ * The button labels a lead gen creative may carry, campaign-service's `LeadGenCallToActionLabels`
+ * (`internal/platform/linkedin/lead_gen.go`, li-lms-2026-11), in its order and matched exactly. Unlike a variant's call to
+ * action it includes `UNLOCK_FULL_DOCUMENT`.
+ */
+export const LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS = [
+  'APPLY',
+  'DOWNLOAD',
+  'VIEW_QUOTE',
+  'LEARN_MORE',
+  'SIGN_UP',
+  'SUBSCRIBE',
+  'REGISTER',
+  'REQUEST_DEMO',
+  'JOIN',
+  'ATTEND',
+  'UNLOCK_FULL_DOCUMENT',
+  'SHOP_NOW',
+  'BUY_NOW',
+  'SEE_MORE',
+] as const;
+
+/** campaign-service's `DefaultLeadGenCallToAction`: the button a lead gen create gets when it names none. */
+export const LINKEDIN_LEAD_GEN_DEFAULT_CALL_TO_ACTION = 'REGISTER';
+
+/** How each of `LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS` reads in the button select; a missing label fails type-checking. */
+const LINKEDIN_LEAD_GEN_CALL_TO_ACTION_TEXT: Record<(typeof LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS)[number], string> = {
+  ...LINKEDIN_CALL_TO_ACTION_TEXT,
+  UNLOCK_FULL_DOCUMENT: 'Unlock full document',
+};
+
+/** The button labels the lead gen select offers, in `LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS` order. */
+export const LINKEDIN_LEAD_GEN_CALL_TO_ACTION_OPTIONS: readonly LinkedInCallToActionOption[] = LINKEDIN_LEAD_GEN_CALL_TO_ACTION_LABELS.map((value) => ({
+  value,
+  label: LINKEDIN_LEAD_GEN_CALL_TO_ACTION_TEXT[value],
+}));
+
+/**
+ * The error `code` (HTTP 403) of a LinkedIn lead form read, or a create naming `leadGenForm`, refused because the caller
+ * does not hold `global_marketing_ops` on the project: a form is a resource of the shared ad account, so campaign-service
+ * answers both on that relation (#664).
+ */
+export const LINKEDIN_LEAD_FORMS_RESTRICTED_CODE = 'LINKEDIN_LEAD_FORMS_RESTRICTED';
+export const LINKEDIN_LEAD_FORMS_RESTRICTED_MESSAGE =
+  'LinkedIn lead gen forms can only be picked by the LF marketing team, because every foundation shares one LinkedIn ad account.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
+export const LINKEDIN_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE = 'LINKEDIN_LEAD_FORMS_ACCESS_UNAVAILABLE';
+export const LINKEDIN_LEAD_FORMS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to LinkedIn lead gen forms could not be verified. Try again in a few minutes.';
+
+/** What the lead form picker says while the ad account's forms load. */
+export const LINKEDIN_LEAD_FORMS_LOADING_MESSAGE = 'Loading LinkedIn lead gen forms…';
+
+/** What it says when the lead form read failed another way than the coded 403 or 503. */
+export const LINKEDIN_LEAD_FORMS_FAILED_MESSAGE = "LinkedIn lead gen forms didn't load. Try again.";
+
+/** Why a create is held while the draft's form was picked for another foundation or ad account than its own. */
+export const LINKEDIN_LEAD_FORM_OWNER_MESSAGE = 'The lead gen form was picked for another LinkedIn ad account. Pick a form again.';
+
+/**
+ * The coded 403 and 503 of each LinkedIn ad account resource answered on `global_marketing_ops`: audience segments,
+ * conversion rules and Lead Gen Forms. Read by the campaign controller's `requireLinkedInAudienceAccess`.
+ */
+export const LINKEDIN_MARKETING_OPS_ACCESS_ERRORS = {
+  audiences: {
+    restricted: { code: LINKEDIN_AUDIENCES_RESTRICTED_CODE, message: LINKEDIN_AUDIENCES_RESTRICTED_MESSAGE },
+    unavailable: { code: LINKEDIN_AUDIENCES_ACCESS_UNAVAILABLE_CODE, message: LINKEDIN_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE },
+  },
+  conversions: {
+    restricted: { code: LINKEDIN_CONVERSIONS_RESTRICTED_CODE, message: LINKEDIN_CONVERSIONS_RESTRICTED_MESSAGE },
+    unavailable: { code: LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE_CODE, message: LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE_MESSAGE },
+  },
+  leadForms: {
+    restricted: { code: LINKEDIN_LEAD_FORMS_RESTRICTED_CODE, message: LINKEDIN_LEAD_FORMS_RESTRICTED_MESSAGE },
+    unavailable: { code: LINKEDIN_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE, message: LINKEDIN_LEAD_FORMS_ACCESS_UNAVAILABLE_MESSAGE },
+  },
+} as const;
+
+/**
+ * The facets campaign-service's targeting typeahead searches for `linkedInConfig.targeting` (`search-linkedin-ads-targeting-entities`,
+ * #585): its `locations` answer `geoTargets`, and seniorities, job functions, company sizes, locales and segments are
+ * not searched (segments come from `GET /api/campaigns/linkedin/audiences`).
+ */
+export const LINKEDIN_TARGETING_SEARCH_FACETS = ['employers', 'groups', 'industries', 'interests', 'skills', 'titles'] as const;
+
+/** The message a LinkedIn targeting search answers while LinkedIn throttles or fails it (an upstream 503, not retried). */
+export const LINKEDIN_TARGETING_SEARCH_BUSY_MESSAGE = "LinkedIn targeting search isn't available right now. Wait a few seconds, then search again.";
+
+/** The message a LinkedIn targeting search answers when it fails another way. */
+export const LINKEDIN_TARGETING_SEARCH_FAILED_MESSAGE = "LinkedIn search didn't answer. Search again.";
+
+/** How long the custom targeting typeahead waits after the last keystroke before it searches (#5764 rows 8–11). */
+export const LINKEDIN_TARGETING_SEARCH_DEBOUNCE_MS = 400;
+
+/**
+ * The facets the Implement tab's custom targeting editor offers (#5764 rows 8–11), in the order shown: the searched
+ * ones (`LINKEDIN_TARGETING_SEARCH_FACETS`), the four fixed lists and the two ad segment facets.
+ */
+export const LINKEDIN_TARGETING_EDITOR_FACETS: readonly LinkedInTargetingEditorFacetOption[] = [
+  { key: 'skills', label: 'Skills', kind: 'search' },
+  { key: 'titles', label: 'Job titles', kind: 'search' },
+  { key: 'seniorities', label: 'Seniorities', kind: 'static' },
+  { key: 'jobFunctions', label: 'Job functions', kind: 'static' },
+  { key: 'employers', label: 'Employers', kind: 'search' },
+  { key: 'industries', label: 'Industries', kind: 'search' },
+  { key: 'staffCountRanges', label: 'Company sizes', kind: 'static' },
+  { key: 'groups', label: 'Member groups', kind: 'search' },
+  { key: 'interests', label: 'Interests', kind: 'search' },
+  { key: 'interfaceLocales', label: 'Interface languages', kind: 'static' },
+  { key: 'audienceMatchingSegments', label: 'Matched audiences', kind: 'segment' },
+  { key: 'dynamicSegments', label: 'Retargeting audiences', kind: 'segment' },
+];
+
+/** What the editor's segment area says while the ad account's segments load (#5764 rows 8–11). */
+export const LINKEDIN_AUDIENCES_LOADING_MESSAGE = 'Loading LinkedIn audiences…';
+
+/** What it says when the segment read failed another way than the coded 403 or 503. */
+export const LINKEDIN_AUDIENCES_FAILED_MESSAGE = "LinkedIn audiences didn't load. Try again.";
+
+/** Why a create is held while the draft's segments were picked for another ad account than the one it uses. */
+export const LINKEDIN_TARGETING_SEGMENTS_ACCOUNT_MESSAGE = 'Audience segments were picked for another LinkedIn ad account. Remove them or pick them again.';
+
+function numbered(prefix: string, names: readonly string[]): LinkedInTargetingEntity[] {
+  return names.map((name, index) => ({ urn: `${prefix}${index + 1}`, name }));
+}
+
+/**
+ * The values of the four fixed-list facets, with LinkedIn's names: seniorities, job functions, company sizes and the
+ * languages LinkedIn's interface is offered in (`urn:li:locale:<language>_<COUNTRY>`, include-only).
+ */
+export const LINKEDIN_TARGETING_STATIC_VALUES: Readonly<Record<LinkedInTargetingStaticFacet, readonly LinkedInTargetingEntity[]>> = {
+  seniorities: numbered('urn:li:seniority:', ['Unpaid', 'Training', 'Entry', 'Senior', 'Manager', 'Director', 'VP', 'CXO', 'Partner', 'Owner']),
+  jobFunctions: numbered('urn:li:function:', [
+    'Accounting',
+    'Administrative',
+    'Arts and Design',
+    'Business Development',
+    'Community and Social Services',
+    'Consulting',
+    'Education',
+    'Engineering',
+    'Entrepreneurship',
+    'Finance',
+    'Healthcare Services',
+    'Human Resources',
+    'Information Technology',
+    'Legal',
+    'Marketing',
+    'Media and Communication',
+    'Military and Protective Services',
+    'Operations',
+    'Product Management',
+    'Program and Project Management',
+    'Purchasing',
+    'Quality Assurance',
+    'Real Estate',
+    'Research',
+    'Sales',
+    'Support',
+  ]),
+  staffCountRanges: LINKEDIN_STAFF_COUNT_RANGES.map((urn, index) => ({
+    urn,
+    name: ['1 employee', '2–10', '11–50', '51–200', '201–500', '501–1,000', '1,001–5,000', '5,001–10,000', '10,001+'][index],
+  })),
+  // The interface locales LinkedIn accepts for ads targeting, with its names: the live
+  // `adTargetingEntities?q=adTargetingFacet&facet=urn:li:adTargetingFacet:interfaceLocales` answer (26 Nov 2026).
+  // LinkedIn's older docs table differs (Finnish, Thai, Tagalog, Ukrainian and Chinese are not offered for targeting).
+  interfaceLocales: (
+    [
+      ['ar_AE', 'Arabic'],
+      ['cs_CZ', 'Czech'],
+      ['da_DK', 'Danish'],
+      ['nl_NL', 'Dutch'],
+      ['en_US', 'English'],
+      ['fr_FR', 'French'],
+      ['de_DE', 'German'],
+      ['hi_IN', 'Hindi'],
+      ['in_ID', 'Indonesian'],
+      ['it_IT', 'Italian'],
+      ['ja_JP', 'Japanese'],
+      ['ko_KR', 'Korean'],
+      ['ms_MY', 'Malaysian'],
+      ['no_NO', 'Norwegian'],
+      ['pl_PL', 'Polish'],
+      ['pt_BR', 'Portuguese'],
+      ['ro_RO', 'Romanian'],
+      ['ru_RU', 'Russian'],
+      ['es_ES', 'Spanish'],
+      ['sv_SE', 'Swedish'],
+      ['tr_TR', 'Turkish'],
+    ] as const
+  ).map(([locale, name]) => ({ urn: `urn:li:locale:${locale}`, name })),
+};
+
+/** An Images-API image URN as campaign-service accepts it (`imageURNRE`, `internal/platform/linkedin/targeting.go`). */
+export const LINKEDIN_IMAGE_URN_PATTERN = /^urn:li:image:[A-Za-z0-9_-]+$/;
 
 export const META_CHAR_LIMITS = {
   primaryText: 125,
@@ -766,8 +1315,11 @@ export const META_OBJECTIVE_PARAMS: Readonly<Record<MetaObjective, MetaObjective
   //
   // OUTCOME_TRAFFIC + LINK_CLICKS with no promoted object is the pairing that always succeeds
   // end-to-end. OUTCOME_LEADS + LINK_CLICKS is deliberately NOT used: Meta requires a pixel and
-  // `custom_event_type` for it, which this flow does not supply. Full instant-form parity is
-  // tracked as LFXV2-2665.
+  // `custom_event_type` for it, which this flow does not supply.
+  //
+  // This mapping is for `leads` WITHOUT a form only (a brief or draft saved before lead forms). With
+  // `metaConfig.leadFormId` (#5940) campaign-service builds the real lead ad itself: OUTCOME_LEADS,
+  // LEAD_GENERATION and the form on the ad's call to action.
   leads: { campaignObjective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', promotedObjectType: 'none' },
   conversions: { campaignObjective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', promotedObjectType: 'pixel_id' },
 } as const;
@@ -833,17 +1385,15 @@ export const META_OBJECTIVE_LABELS: Readonly<Record<MetaObjective, string>> = {
 } as const;
 
 /**
- * The objectives a user may actually choose, in the order the objective selector renders them.
+ * The objectives every user may choose, in the order the objective selector renders them.
  *
- * `leads` is DELIBERATELY ABSENT. It dispatches as a website-traffic campaign — see the long
- * comment on `META_OBJECTIVE_PARAMS.leads` for why that mapping is the safe one and must not
- * change — so offering it would label a traffic campaign "Leads" and let a user act on a wrong
- * assumption. Hiding it makes that a question someone asks rather than a mistake they ship.
- * LFXV2-2665 builds instant-form support and restores the option.
+ * `leads` is absent here. Without a lead form it dispatches as a website-traffic campaign — see
+ * the comment on `META_OBJECTIVE_PARAMS.leads` — so offering it to everyone would label a traffic
+ * campaign "Leads". `metaObjectiveChoices` adds it back only for a caller who may send a lead form
+ * (`CampaignListResult.metaLeadFormsEnabled`, #5940), and the Implement tab then requires one.
  *
- * This is the selector's ONLY source. `leads` stays in `MetaObjective`, in
- * `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a persisted `leads` brief still
- * dispatches — as traffic — and still renders a name.
+ * `leads` stays in `MetaObjective`, in `META_OBJECTIVE_PARAMS` and in `META_OBJECTIVE_LABELS`, so a
+ * persisted `leads` brief without a form still dispatches — as traffic — and still renders a name.
  */
 export const META_SELECTABLE_OBJECTIVES = ['awareness', 'traffic', 'engagement', 'conversions'] as const satisfies readonly SelectableMetaObjective[];
 
@@ -897,6 +1447,171 @@ export const META_MESSENGER_INBOX_RETIRED_REASON = 'Removed by Meta in November 
 
 /** Meta object ids (Pixel, Page) are numeric strings; mirrors campaign-service's `numericIDRE`. */
 export const META_NUMERIC_ID_PATTERN = /^[0-9]+$/;
+
+/**
+ * Meta ad set audience targeting (#5905), mirroring campaign-service's `NormalizeAudienceTargeting`
+ * (`internal/platform/meta/targeting.go`, linuxfoundation/lfx-v2-campaign-service#550).
+ */
+export const META_AUDIENCE_MIN_AGE = 18;
+export const META_AUDIENCE_MAX_AGE = 65;
+/** With Advantage+ audience on, Meta accepts an `ageMin` of at most this and fixes `ageMax` at {@link META_AUDIENCE_MAX_AGE}. */
+export const META_ADVANTAGE_AUDIENCE_MAX_AGE_MIN = 25;
+/** At most this many distinct ids in each of `customAudiences` and `excludedCustomAudiences`. */
+export const META_MAX_CUSTOM_AUDIENCES = 25;
+/** A canonical Meta custom-audience id: digits with no leading zero (campaign-service's `canonicalCampaignIDRe`). */
+export const META_CUSTOM_AUDIENCE_ID_PATTERN = /^[1-9][0-9]*$/;
+/** At most this many distinct ids in each of `interests`, `behaviors` and `workPositions` (#5904 row 4; campaign-service#612). */
+export const META_MAX_DETAILED_TARGETING_IDS = 25;
+/** At most this many distinct `locales` (Meta `adlocale` keys). */
+export const META_MAX_LOCALES = 50;
+/** At most this many distinct keys in each of `regions` and `cities` (Meta `adgeolocation` keys; #5904 row 6, campaign-service#671). */
+export const META_MAX_GEO_LOCATIONS = 25;
+/** The Meta location types the targeting search keeps and a create takes, each with its own `metaConfig.targeting` list. */
+export const META_LOCATION_TYPES = ['region', 'city'] as const;
+/**
+ * The Meta creative formats `metaConfig.format` takes (#6331; campaign-service#550 gap 10, `meta.NormalizeFormat`): `single`
+ * (one ad per variant, the default for an absent or blank format) or `carousel` (one ad whose cards are the variants).
+ */
+export const META_AD_FORMATS = ['single', 'carousel'] as const;
+/** A Meta carousel's card count, one card per variant (Meta `child_attachments`; campaign-service `MinCarouselCards`/`MaxCarouselCards`). */
+export const META_CAROUSEL_MIN_CARDS = 2;
+export const META_CAROUSEL_MAX_CARDS = 10;
+/** The Meta device platforms a create may name (#5904 row 6; campaign-service#612). */
+export const META_DEVICE_PLATFORMS = ['mobile', 'desktop'] as const;
+/** The device checkboxes the Implement tab offers, as a create sends them. */
+export const META_DEVICE_PLATFORM_OPTIONS: readonly MetaDeviceOsOption[] = [
+  { value: 'mobile', label: 'Mobile' },
+  { value: 'desktop', label: 'Desktop' },
+];
+/** The operating-system checkboxes the Implement tab offers: the two families, in Meta's `user_os` spelling, no versions (v1). */
+export const META_OS_FAMILY_OPTIONS: readonly MetaDeviceOsOption[] = [
+  { value: 'iOS', label: 'iOS' },
+  { value: 'Android', label: 'Android' },
+];
+/** At most this many distinct Meta `user_os` values. */
+export const META_MAX_USER_OS = 10;
+/** The OS versions Meta's Advanced Targeting reference lists, per family, as campaign-service checks them. */
+export const META_USER_OS_VERSIONS: Readonly<Record<'iOS' | 'Android', readonly string[]>> = {
+  iOS: ['2.0', '3.0', '4.0', '4.3', '5.0', '6.0', '7.0', '8.0', '9.0'],
+  Android: ['2.0', '2.1', '2.2', '2.3', '3.0', '3.1', '3.2', '4.0', '4.1', '4.2', '4.3', '4.4', '5.0', '5.1', '6.0', '7.0', '7.1', '8.0'],
+};
+/** A Meta frequency cap's impressions and days are each 1–90, as Meta documents them (#5904 row 5; campaign-service#612). */
+export const META_FREQUENCY_CAP_MIN = 1;
+export const META_FREQUENCY_CAP_MAX = 90;
+/** A Meta ad schedule is whole hours (multiples of 60) of a 1440-minute day, days 0 (Sunday) to 6 (Saturday). */
+export const META_AD_SCHEDULE_MINUTES_PER_DAY = 1440;
+export const META_AD_SCHEDULE_STEP_MINUTES = 60;
+export const META_AD_SCHEDULE_MAX_DAY = 6;
+/** The ad schedule's day toggles, in Meta's numbering, Monday first as most calendars show a week. */
+export const META_AD_SCHEDULE_DAY_OPTIONS: readonly MetaAdScheduleDayOption[] = [
+  { value: 1, label: 'Mon' },
+  { value: 2, label: 'Tue' },
+  { value: 3, label: 'Wed' },
+  { value: 4, label: 'Thu' },
+  { value: 5, label: 'Fri' },
+  { value: 6, label: 'Sat' },
+  { value: 0, label: 'Sun' },
+];
+/** What turning the ad schedule on starts from: weekdays, 09:00 to 17:00. */
+export const DEFAULT_META_AD_SCHEDULE: MetaAdSchedule = { days: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1020 };
+/** What turning the frequency cap on starts from: 2 impressions per person every 7 days. */
+export const DEFAULT_META_FREQUENCY_CAP: MetaFrequencyCap = { maxImpressions: 2, intervalDays: 7 };
+/** The Meta targeting search's kinds, as campaign-service names them (`locale` and `location` since campaign-service#671). */
+export const META_TARGETING_SEARCH_TYPES = ['interest', 'behavior', 'work_position', 'locale', 'location'] as const;
+/** A targeting search query is 2–100 characters after trimming, as campaign-service checks it. */
+export const META_TARGETING_QUERY_MIN_LENGTH = 2;
+export const META_TARGETING_QUERY_MAX_LENGTH = 100;
+/** How long the Implement tab's targeting search waits after the last keystroke before it asks Meta. */
+export const META_TARGETING_SEARCH_DEBOUNCE_MS = 300;
+/**
+ * The search boxes the Implement tab's Meta targeting picker offers, in order, with the search kind behind each and
+ * the lists it fills: one location box fills regions and cities by each row's location type (#5904 rows 4 and 6).
+ */
+export const META_TARGETING_BOXES: readonly MetaTargetingBox[] = [
+  { type: 'interest', key: 'interests', lists: ['interests'], label: 'Interests', max: META_MAX_DETAILED_TARGETING_IDS, matchAny: true },
+  { type: 'behavior', key: 'behaviors', lists: ['behaviors'], label: 'Behaviors', max: META_MAX_DETAILED_TARGETING_IDS, matchAny: true },
+  { type: 'work_position', key: 'workPositions', lists: ['workPositions'], label: 'Job titles', max: META_MAX_DETAILED_TARGETING_IDS, matchAny: true },
+  {
+    type: 'locale',
+    key: 'locales',
+    lists: ['locales'],
+    label: 'Languages',
+    max: META_MAX_LOCALES,
+    matchAny: false,
+    hint: 'Only people who use one of these languages are reached.',
+  },
+  {
+    type: 'location',
+    key: 'locations',
+    lists: ['regions', 'cities'],
+    label: 'Regions and cities',
+    max: META_MAX_GEO_LOCATIONS,
+    matchAny: false,
+    hint: 'Ads also reach these places. Meta refuses a place inside a chosen country, or a city inside a chosen region, when the campaign is created.',
+  },
+];
+/** Every list of Meta targeting picks the Implement tab keeps, in the order a draft and a create read them. */
+export const META_TARGETING_PICK_KEYS: readonly MetaTargetingPickKey[] = ['interests', 'behaviors', 'workPositions', 'locales', 'regions', 'cities'];
+export const META_AUDIENCE_GENDERS: readonly MetaAudienceGender[] = ['male', 'female'];
+/** The custom-audience lists the Implement tab offers, in order. */
+export const META_CUSTOM_AUDIENCE_LISTS: readonly MetaCustomAudienceListView[] = [
+  { key: 'customAudiences', label: 'Include custom audiences' },
+  { key: 'excludedCustomAudiences', label: 'Exclude custom audiences' },
+];
+/** The Meta audience targeting a fresh form starts from, which sends nothing: Advantage+ audience is left unsaid. */
+export const DEFAULT_META_AUDIENCE_TARGETING: Readonly<MetaAudienceTargetingDraft> = {
+  ageMin: META_AUDIENCE_MIN_AGE,
+  ageMax: META_AUDIENCE_MAX_AGE,
+  genders: [],
+  customAudiences: [],
+  excludedCustomAudiences: [],
+};
+
+/**
+ * The Meta call to action, conversion event and optimization goal (#5934), as campaign-service v1.0.38
+ * accepts them in `metaConfig` (`docs/api-catalog.md`, MetaConfig; linuxfoundation/lfx-v2-campaign-service#550).
+ * Each list starts with campaign-service's default. With a lead form (`leadFormId`, #5940) only
+ * `META_LEAD_FORM_CALL_TO_ACTIONS` may be sent.
+ */
+export const META_CALL_TO_ACTIONS = [
+  'LEARN_MORE',
+  'SIGN_UP',
+  'BUY_TICKETS',
+  'APPLY_NOW',
+  'BOOK_NOW',
+  'SUBSCRIBE',
+  'DOWNLOAD',
+  'WATCH_MORE',
+  'CONTACT_US',
+] as const;
+export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
+/** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
+export const META_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
+export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
+  { key: 'callToAction', label: 'Call to action', values: META_CALL_TO_ACTIONS, objectives: null },
+  { key: 'conversionEvent', label: 'Conversion event', values: META_CONVERSION_EVENTS, objectives: ['conversions'] },
+  { key: 'optimizationGoal', label: 'Optimization goal', values: META_OPTIMIZATION_GOALS, objectives: ['traffic'] },
+];
+
+/**
+ * Meta Instant Forms (lead forms) on the `leads` objective (#5940), as campaign-service v1.0.38 accepts
+ * `metaConfig.leadFormId` (`docs/api-catalog.md`, MetaConfig; linuxfoundation/lfx-v2-campaign-service#550):
+ * a numeric string of at most 20 digits, the id of an existing form on the connection's Page.
+ */
+export const META_LEAD_FORM_ID_PATTERN = /^[0-9]{1,20}$/;
+/** The only buttons campaign-service accepts on a lead form create, a subset of `META_CALL_TO_ACTIONS`. */
+export const META_LEAD_FORM_CALL_TO_ACTIONS = ['LEARN_MORE', 'SIGN_UP', 'APPLY_NOW', 'SUBSCRIBE', 'DOWNLOAD'] as const;
+/** What the Implement tab's lead form picker says while it has no list, one sentence each; the typed box still takes a form id. */
+export const META_LEAD_FORM_PICKER_REASONS = {
+  unavailable: "The lead form picker isn't available here. Enter the form id from Meta Ads Manager instead.",
+  failed: "The lead forms couldn't be read from this project's Facebook Page. Enter the form id from Meta Ads Manager instead.",
+} as const;
+/** Why a `leads` draft holding a form is held when lead forms are off for this caller or foundation (#5940). */
+export const META_LEAD_FORM_UNAVAILABLE_REFUSAL = "Lead forms aren't available for this foundation. Choose another objective.";
+export const META_LEAD_FORM_PICKER_LOADING = "Loading the Page's lead forms…";
+/** Why a held lead form (restored, or kept after its status changed) holds Create once the Page's forms show it is not ACTIVE (#6107). */
+export const META_LEAD_FORM_INACTIVE_REFUSAL = 'This lead form is no longer active on the Facebook Page. Choose another one.';
+export const META_LEAD_FORM_PICKER_EMPTY = 'This Facebook Page has no lead forms. Create one in Meta Ads Manager, then reload.';
 
 /**
  * The countries for which Meta requires the EU Digital Services Act disclosures
@@ -1185,6 +1900,27 @@ export const CAMPAIGN_BIDDING_CREATE_PLATFORMS: readonly CampaignBiddingPlatform
 export const CAMPAIGN_SERVICE_BIDDING_REFUSAL_PATTERN = /invalid campaign config: (?:linkedIn|meta|microsoft|reddit|twitter)Config\.bidding: .+/;
 
 /**
+ * campaign-service's synchronous refusal of a Reddit community or interest it could not resolve (#6108 row 4,
+ * `internal/dispatch/reddit_targeting_resolution.go`, #573), e.g.
+ * `invalid campaign config: redditConfig.interests: entry 2 names 3 Reddit interests; send the interest id instead`.
+ * The entry is named by position, and the only caller value it can echo passes `domain.CallerValue` (letters, digits and
+ * `._:-`, at most 64, quoted; anything else is withheld). So, like the bidding refusal, the BFF may show it: it tells
+ * the operator which entry to fix.
+ */
+export const CAMPAIGN_SERVICE_REDDIT_TARGETING_REFUSAL_PATTERN = /invalid campaign config: redditConfig\.(?:subreddits|interests): entry \d+ .+/;
+
+/**
+ * campaign-service's synchronous refusal of a Reddit region, city or DMA (#6108 row 7, `ValidateSubCountryGeoTargets` in
+ * `internal/platform/reddit/subcountry_geo.go`, mapped by `redditLookupPreflightError`, #549), e.g.
+ * `invalid campaign config: redditConfig.subCountryGeoTargets: entry 2 ("US-ZZ") is not a targetable Reddit geolocation`.
+ * Reddit's own reason is not quoted: the entry is named by position, and the only caller value it can echo passes
+ * `domain.CallerValue`. So, like the community and interest refusal, the BFF may show it: it tells the operator which
+ * location to fix. It also matches campaign-service's config-only `NormalizeSubCountryGeoTargets` refusals, which the
+ * create route refuses first anyway.
+ */
+export const CAMPAIGN_SERVICE_REDDIT_SUBCOUNTRY_GEO_REFUSAL_PATTERN = /invalid campaign config: redditConfig\.subCountryGeoTargets: entry \d+ .+/;
+
+/**
  * campaign-service's two refusals of a create whose brief is no longer the approved version this page
  * read (#4983). Both mean the stored brief moved since this tab loaded it, most often because it was
  * edited and saved in another tab: a replace resets it to `draft` and bumps its version.
@@ -1354,7 +2090,7 @@ export const ACCOUNT_MONITOR_DEFAULT_DAYS = 30;
  * upstream (`AccountMonitorConflictError`). The BFF forwards a reason only when it is one of these,
  * so no other upstream text reaches the client.
  */
-export const ACCOUNT_MONITOR_CONFLICT_REASONS = ['account_too_many_active_campaigns', 'account_timezone_unsupported'] as const;
+export const ACCOUNT_MONITOR_CONFLICT_REASONS = ['account_too_many_active_campaigns', 'account_timezone_unsupported', 'campaign_account_mismatch'] as const;
 
 /**
  * The message campaign-service's account monitors answer their 400 with when the platform's
@@ -1378,6 +2114,15 @@ export const ACCOUNT_MONITOR_METRICS_DISABLED_CODE = 'metrics_not_enabled';
 export const ACCOUNT_MONITOR_NO_CONNECTION_CODE = 'connection_not_found';
 
 /**
+ * The `upstreamCode` the BFF puts on a LinkedIn, Reddit or Meta monitor read through the LF system
+ * account (#5889) that campaign-service could not serve that way: its typed "no connection" 404 (no
+ * system account configured for the platform or account), or a 400 `missing_field` from a release
+ * that still requires LinkedIn's account. The Monitor tab then shows the notice for the state behind
+ * the fallback (`MonitorConnectionAccount.fallbackFrom`), as it did before the fallback existed.
+ */
+export const ACCOUNT_MONITOR_SYSTEM_ACCOUNT_REFUSED_CODE = 'system_account_refused';
+
+/**
  * The Monitor tab's connection-backed platforms, each with the campaign-service provider whose
  * connection binds its account. Ordered as the tab's buttons are.
  */
@@ -1396,6 +2141,19 @@ export const MONITOR_CONNECTION_PROVIDERS: Readonly<Record<MonitorConnectionPlat
  * shape instead — the same patterns, and the same 64-character cap the connections store.
  */
 export const LINKEDIN_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{1,64}$/;
+
+/**
+ * A LinkedIn ad account as `linkedInConfig.adAccountId` and the `account_id` of campaign-service's
+ * LinkedIn reads take it: the bare account number, no `urn:li:sponsoredAccount:` prefix (#5809,
+ * linuxfoundation/lfx-v2-campaign-service#581).
+ */
+export const LINKEDIN_AD_ACCOUNT_ID_PATTERN = LINKEDIN_ADS_MONITOR_ACCOUNT_ID_PATTERN;
+
+/** A LinkedIn create naming a granted ad account from a caller without `global_marketing_ops` on the project (#5809). */
+export const LINKEDIN_AD_ACCOUNT_RESTRICTED_MESSAGE = 'Only the LF marketing team can create a LinkedIn campaign in another ad account.';
+
+/** A LinkedIn create naming a granted ad account, refused because the caller's `global_marketing_ops` could not be checked (#5809). */
+export const LINKEDIN_AD_ACCOUNT_ACCESS_UNAVAILABLE_MESSAGE = "The LinkedIn ad account choice couldn't be checked right now. Try again in a moment.";
 export const META_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^act_[0-9]{1,60}$/;
 export const REDDIT_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
 
@@ -1421,6 +2179,12 @@ export const MONITOR_KEYWORD_PAGE_SIZE = 10;
  * account (LinkedIn's default) or refuse it as off the allowlist (Reddit, Meta).
  */
 export const MONITOR_ACCOUNT_SOURCE_PARAM = 'accountSource';
+
+/**
+ * The monitor-read query parameter the Monitor tab sends, as `true`, to ask for every campaign on the account
+ * (#6209). The Optimize tab never sends it, so its levers only ever see the project's own campaigns.
+ */
+export const MONITOR_ACCOUNT_WIDE_PARAM = 'accountWide';
 export const MONITOR_ACCOUNT_SOURCE_CONNECTION = 'connection';
 /**
  * The inverse marker: the Monitor tab's read whose account came from a LEGACY picker, i.e. from a
@@ -1448,6 +2212,13 @@ export const MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE = 'MONITOR_SHARED_ACCOUNT_RE
 export const MONITOR_SHARED_ACCOUNT_RESTRICTED_MESSAGE =
   'This ad account is shared by every foundation, so its campaigns and spend can only be monitored by LF administrators.';
 
+/**
+ * The Monitor tab's detail line when the Google Ads monitor is refused for the caller's project role
+ * (#4837) and the 403 carries no reason of its own. The campaign-service arm answers only the project's
+ * `campaign_manager` holders.
+ */
+export const MONITOR_GOOGLE_ROLE_REFUSAL_FALLBACK_MESSAGE = 'Your account needs the campaign manager role on this project to see its Google Ads campaigns.';
+
 /** The BFF's own Google Ads account read is missing a credential or account setting (#4526). */
 export const GOOGLE_ADS_NOT_CONFIGURED_MESSAGE = 'Google Ads is not configured on this server. Ask an LF administrator to check its credentials.';
 
@@ -1456,14 +2227,180 @@ export const GOOGLE_ADS_READ_FAILED_MESSAGE = 'Google Ads did not return the acc
 
 /**
  * The error `code` (HTTP 403) of a create refused because it carries Google audience segments and the
- * caller is not a ROOT writer or ROOT campaign manager. Every foundation's Google Ads connection
- * points at one shared LF customer and a user list cannot yet be mapped to a project, so a non-root
- * operator could otherwise target another foundation's list (linuxfoundation/lfx-v2-campaign-service#411).
+ * caller does not hold `global_marketing_ops` on the project — the LF marketing team. Every
+ * foundation's Google Ads connection points at one shared LF customer, so a foundation operator could
+ * otherwise target another foundation's list. campaign-service enforces the same relation on the
+ * same project (linuxfoundation/lfx-v2-campaign-service#501, #505).
  */
 export const GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE = 'GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED';
 /** The user-facing message of that refusal. */
 export const GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_MESSAGE =
-  'Google audience segments can only be added by LF administrators, because every foundation shares one Google Ads account. Remove the audience segments and create again.';
+  'Google audience segments can only be added by the LF marketing team, because every foundation shares one Google Ads account. Remove the audience segments and create again, or ask the LF marketing team to add them.';
+/** The error `code` (HTTP 503) of a create refused because the caller's audience segment access could not be verified. */
+export const GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to Google audience segments could not be verified, so nothing was created. Try again in a few minutes, or remove the audience segments and create again.';
+/**
+ * The error `code` (HTTP 403) of a conversion-action list read refused because the caller lacks
+ * `global_marketing_ops` on the project: the relation campaign-service checks on the same project
+ * before it answers (linuxfoundation/lfx-v2-campaign-service#486), since the shared Google Ads account
+ * lists every foundation's conversion actions.
+ */
+export const GOOGLE_CONVERSION_ACTIONS_RESTRICTED_CODE = 'GOOGLE_CONVERSION_ACTIONS_RESTRICTED';
+/** The user-facing message of that refusal. */
+export const GOOGLE_CONVERSION_ACTIONS_RESTRICTED_MESSAGE =
+  'The conversion action list can only be read by the LF marketing team, because every foundation shares one Google Ads account. Enter the conversion action ids instead.';
+/** The error `code` (HTTP 503) of a conversion-action list read refused because the caller's access could not be verified. */
+export const GOOGLE_CONVERSION_ACTIONS_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_CONVERSION_ACTIONS_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. */
+export const GOOGLE_CONVERSION_ACTIONS_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to the conversion action list could not be verified. Try again in a few minutes, or enter the conversion action ids instead.';
+
+/**
+ * The error `code` (HTTP 403) of a user list read refused because the caller does not hold
+ * `global_marketing_ops` on the project. The list names every foundation's audiences on the shared LF
+ * Google Ads account, so campaign-service answers it on that relation of the path project
+ * (linuxfoundation/lfx-v2-campaign-service#486, #508), as it does the audience segments a create sends.
+ */
+export const GOOGLE_USER_LISTS_RESTRICTED_CODE = 'GOOGLE_USER_LISTS_RESTRICTED';
+/** The user-facing message of that refusal. */
+export const GOOGLE_USER_LISTS_RESTRICTED_MESSAGE =
+  "This Google Ads account's user lists can only be listed by the LF marketing team, because every foundation shares one Google Ads account.";
+/** The 400 a create gets for `metaConfig.targeting` while Meta audience targeting is off on this deployment (#5905). */
+export const META_AUDIENCE_TARGETING_OFF_MESSAGE =
+  'Meta audience targeting is not available on this deployment. Reload the page, then create again without it.';
+
+/**
+ * The error `code` (HTTP 403) of a Meta custom-audience read, or a create naming custom audiences, refused
+ * because the caller does not hold `global_marketing_ops` on the project: the Meta ad account is shared
+ * by every foundation, so campaign-service answers both on that relation (linuxfoundation/lfx-v2-campaign-service#550).
+ */
+export const META_CUSTOM_AUDIENCES_RESTRICTED_CODE = 'META_CUSTOM_AUDIENCES_RESTRICTED';
+export const META_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE =
+  'Meta custom audiences can only be used by the LF marketing team, because every foundation shares one Meta ad account.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
+export const META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE';
+export const META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to Meta custom audiences could not be verified. Try again in a few minutes.';
+/** The 400 a create gets for `metaConfig.leadFormId` while Meta lead forms are off on this deployment (#5940). */
+export const META_LEAD_FORMS_OFF_MESSAGE = 'Meta lead forms are not available on this deployment. Reload the page, then create again without one.';
+/** The 400 a create gets for Meta interests while interest targeting is off on this deployment (#5904 row 4). */
+export const META_INTEREST_TARGETING_OFF_MESSAGE =
+  'Meta interest targeting is not available on this deployment. Reload the page, then create again without it.';
+/** The 400 a create gets for Meta behaviors or job titles while behavior targeting is off on this deployment. */
+export const META_BEHAVIOR_TARGETING_OFF_MESSAGE =
+  'Meta behavior and job title targeting is not available on this deployment. Reload the page, then create again without it.';
+/** The 400 a create gets for Meta languages while language targeting is off on this deployment. */
+export const META_LOCALE_TARGETING_OFF_MESSAGE = 'Meta language targeting is not available on this deployment. Reload the page, then create again without it.';
+/** The 400 a create gets for Meta regions or cities while region targeting is off on this deployment. */
+export const META_REGION_TARGETING_OFF_MESSAGE =
+  'Meta region and city targeting is not available on this deployment. Reload the page, then create again without it.';
+/** The 400 a create gets for Meta device targeting while it is off on this deployment. */
+export const META_DEVICE_TARGETING_OFF_MESSAGE = 'Meta device targeting is not available on this deployment. Reload the page, then create again without it.';
+/** The 400 a create gets for Meta operating-system targeting while it is off on this deployment. */
+export const META_OS_TARGETING_OFF_MESSAGE =
+  'Meta operating system targeting is not available on this deployment. Reload the page, then create again without it.';
+/**
+ * The 400 a create gets for a Meta `format` other than single while carousel ads are off on this deployment. It names no
+ * format, as campaign-service's own refusal, so it never advertises one the deployment cannot build.
+ */
+export const META_CAROUSEL_OFF_MESSAGE = 'This Meta ad format is not available on this deployment. Reload the page, then create again with single-image ads.';
+/** The 400 a create gets for a Meta variant's `videoAssetId` while video ads are off on this deployment (#6332). */
+export const META_VIDEO_OFF_MESSAGE = 'Meta video ads are not available on this deployment. Reload the page, then create again with image ads.';
+/** The 400 a create gets for a Meta ad schedule while scheduling is off on this deployment. */
+export const META_AD_SCHEDULE_OFF_MESSAGE = 'Meta ad scheduling is not available on this deployment. Reload the page, then create again without it.';
+/** The 400 a create gets for a Meta frequency cap while it is off on this deployment. */
+export const META_FREQUENCY_CAP_OFF_MESSAGE = 'The Meta frequency cap is not available on this deployment. Reload the page, then create again without it.';
+/** A targeting search refused with a 404: the search is off on this deployment. */
+export const META_TARGETING_SEARCH_UNAVAILABLE_MESSAGE = 'Meta targeting search is not available on this deployment.';
+/** A targeting search that failed for any other reason. */
+export const META_TARGETING_SEARCH_FAILED_MESSAGE = "Meta search didn't answer. Search again.";
+/** What the targeting search popup says while it waits, when the typed text cannot be searched, and when nothing matched. */
+export const META_TARGETING_SEARCH_PENDING_MESSAGE = 'Searching…';
+export const META_TARGETING_SEARCH_TOO_SHORT_MESSAGE = `Type at least ${META_TARGETING_QUERY_MIN_LENGTH} characters, on one line.`;
+export const META_TARGETING_SEARCH_NO_MATCH_MESSAGE = 'Nothing matches. Try another word.';
+/** The 503 a Meta targeting search gets when Meta or campaign-service cannot answer it (a throttle is not retried upstream). */
+export const META_TARGETING_SEARCH_BUSY_MESSAGE = "Meta targeting search isn't available right now. Wait a few seconds, then search again.";
+/**
+ * The error `code` (HTTP 403) of a Meta lead form read, or a create naming a form, refused because the caller
+ * does not hold `global_marketing_ops` on the project: a project without its own Meta connection uses the
+ * shared LF Page, which holds every foundation's forms, so campaign-service answers both on that relation.
+ */
+export const META_LEAD_FORMS_RESTRICTED_CODE = 'META_LEAD_FORMS_RESTRICTED';
+export const META_LEAD_FORMS_RESTRICTED_MESSAGE =
+  'Meta lead forms can only be used by the LF marketing team, because every foundation shares one Facebook Page.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
+export const META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE = 'META_LEAD_FORMS_ACCESS_UNAVAILABLE';
+export const META_LEAD_FORMS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to Meta lead forms could not be verified. Try again in a few minutes.';
+/** The error `code` (HTTP 503) of a user list read refused because the caller's access could not be verified. */
+export const GOOGLE_USER_LISTS_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_USER_LISTS_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. Nothing was read. */
+export const GOOGLE_USER_LISTS_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to the Google Ads user lists could not be verified. Try again in a few minutes, or enter user list resource names instead.';
+
+/**
+ * The error `code` (HTTP 403) of a Google Ads Audience read refused because the caller does not hold
+ * `global_marketing_ops` on the project. The read names every foundation's Audiences on the shared LF
+ * Google Ads account, so campaign-service answers it on that relation of the path project
+ * (linuxfoundation/lfx-v2-campaign-service#486, #504), as it does the Demand Gen audience a create sends (#501).
+ */
+export const GOOGLE_AUDIENCES_RESTRICTED_CODE = 'GOOGLE_AUDIENCES_RESTRICTED';
+/** The user-facing message of that refusal. */
+export const GOOGLE_AUDIENCES_RESTRICTED_MESSAGE =
+  "This Google Ads account's Audiences can only be listed by the LF marketing team, because every foundation shares one Google Ads account.";
+/** The error `code` (HTTP 503) of an Audience read refused because the caller's access could not be verified. */
+export const GOOGLE_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_AUDIENCES_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. Nothing was read. */
+export const GOOGLE_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to the Google Ads Audiences could not be verified. Try again in a few minutes.';
+
+/**
+ * The error `code` (HTTP 403) of a Google create refused because it names a Demand Gen audience
+ * (`demandGenAudience`, or an ad group's `audience`) and the caller does not hold `global_marketing_ops`
+ * on the project. campaign-service refuses the same create on the same relation
+ * (`GoogleAdsMarketingOpsInputs`, linuxfoundation/lfx-v2-campaign-service#501).
+ */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_CODE = 'GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_MESSAGE =
+  'Only the LF marketing team can target a Google Ads Audience on Demand Gen, because every foundation shares one Google Ads account. Remove the audience and create again.';
+/** The error `code` (HTTP 503) of that create refused because the caller's access could not be verified. */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to Demand Gen audiences could not be verified, so nothing was created. Try again in a few minutes, or remove the audience.';
+
+/**
+ * The error `code` (HTTP 403) of a Google create refused because it names an account-owned Display audience
+ * (#5262): a user list, custom audience or custom affinity segment targeted by the single ad group or a named
+ * one, or a user list the campaign excludes, while the caller does not hold `global_marketing_ops` on the
+ * project. campaign-service refuses the same create on the same relation (`GoogleAdsMarketingOpsInputs`,
+ * linuxfoundation/lfx-v2-campaign-service#505). User interests are Google's own categories and are not gated.
+ */
+export const GOOGLE_DISPLAY_AUDIENCES_RESTRICTED_CODE = 'GOOGLE_DISPLAY_AUDIENCES_RESTRICTED';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_DISPLAY_AUDIENCES_RESTRICTED_MESSAGE =
+  'Only the LF marketing team can target or exclude user lists, custom audiences or custom affinity segments on Display, because every foundation shares one Google Ads account. Remove them and create again.';
+/** The error `code` (HTTP 503) of that create refused because the caller's access could not be verified. */
+export const GOOGLE_DISPLAY_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_DISPLAY_AUDIENCES_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_DISPLAY_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to Display audiences could not be verified, so nothing was created. Try again in a few minutes, or remove the audiences.';
+
+/**
+ * The error `code` (HTTP 403) of a Google create refused because it names a Performance Max audience
+ * signal (`performanceMaxAudienceSignal`) and the caller does not hold `global_marketing_ops` on the
+ * project. campaign-service refuses the same create on the same relation (`GoogleAdsMarketingOpsInputs`,
+ * linuxfoundation/lfx-v2-campaign-service#501).
+ */
+export const GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_RESTRICTED_CODE = 'GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_RESTRICTED';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_RESTRICTED_MESSAGE =
+  'Only the LF marketing team can add a Google Ads Audience as a Performance Max audience signal, because every foundation shares one Google Ads account. Remove the audience signal and create again.';
+/** The error `code` (HTTP 503) of that create refused because the caller's access could not be verified. */
+export const GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. Nothing was created. */
+export const GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to Performance Max audience signals could not be verified, so nothing was created. Try again in a few minutes, or remove the audience signal.';
 
 /** HubSpot's brand orange, for the Monitor tab's email button (HubSpot is not a `CampaignPlatform`). */
 export const HUBSPOT_BRAND_COLOR = '#FF7A59';
@@ -1540,7 +2477,8 @@ export const GOOGLE_ADS_GEO_TARGET_MAP: Record<string, string> = {
 };
 
 /**
- * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 60).
+ * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
+ * campaign-service v1.0.32).
  *
  * The list holds country codes AND raw geo target constant ids together — the Implementation tab
  * puts the countries picked from {@link GOOGLE_ADS_GEO_TARGET_MAP} and the postal-code ids typed
@@ -1548,7 +2486,10 @@ export const GOOGLE_ADS_GEO_TARGET_MAP: Record<string, string> = {
  * `resolveGeoList` reads both spellings from. So the bound is the combined count, and it is
  * upstream's own number rather than the 30 it used to be: that 30 dated from when every entry had
  * to be a key of the 30-entry country map, and a list longer than it could only repeat a country.
- * Once postal ids ride in the same list, keeping 30 would refuse creates upstream accepts.
+ * Once postal ids ride in the same list, keeping 30 would refuse creates upstream accepts. The same
+ * reason moved it from 60 to 500 (campaign-service #515): a live Demand Gen campaign targets 63
+ * locations (the US states and the Canadian provinces), and a US campaign by metro area needs about
+ * 210, so 60 refused creates Google accepts.
  *
  * Checked BEFORE de-duplication upstream, so the guard that mirrors it counts the submitted
  * entries, not the surviving ones.
@@ -1556,20 +2497,40 @@ export const GOOGLE_ADS_GEO_TARGET_MAP: Record<string, string> = {
  * {@link GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS} is the same number for the exclusion list, which
  * upstream counts separately.
  */
-export const GOOGLE_ADS_MAX_GEO_TARGETS = 60;
+export const GOOGLE_ADS_MAX_GEO_TARGETS = 500;
 
 /**
- * Upstream's own bound on ONE Google Ads geo target list (`geo.go`'s `maxGeoTargets`, 60).
+ * Upstream's own bound on ONE Google Ads geo target list (`geo.go`'s `maxGeoTargets`, 500 since
+ * campaign-service v1.0.32).
  *
  * PER LIST, not per campaign: `validateGeoPlan` calls `resolveGeoList` once for the targeted list
- * and once for the excluded one, each with its own counter, so 60 targeted alongside 60 excluded is
- * accepted and must not be refused here.
+ * and once for the excluded one, each with its own counter, so 500 targeted alongside 500 excluded
+ * is accepted and must not be refused here.
  *
  * Checked BEFORE de-duplication upstream — a list that is only over the cap because it repeats an
  * entry is still refused — so the guard that mirrors it counts the submitted entries, not the
  * surviving ones.
  */
-export const GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS = 60;
+export const GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS = 500;
+
+/**
+ * Who a Google campaign's targeted locations reach (`googleAdsConfig.geoTargetType`, I8 part 2, #6557;
+ * linuxfoundation/lfx-v2-campaign-service#700, in the first release after v1.0.46). `presence` is people in or
+ * regularly in the locations; `presence-or-interest` also reaches people searching for or interested
+ * in them. campaign-service accepts exactly these two spellings, on every Google channel, and refuses
+ * any other value before anything is created. Omitted means `presence`, Google's narrower choice and
+ * the only one this path sent before the option existed.
+ */
+export const GOOGLE_ADS_GEO_TARGET_TYPES = ['presence', 'presence-or-interest'] as const;
+
+/** The default {@link GOOGLE_ADS_GEO_TARGET_TYPES} value: what campaign-service applies when the field is omitted. */
+export const GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE = 'presence';
+
+/** What the Implementation tab calls each {@link GOOGLE_ADS_GEO_TARGET_TYPES} value. */
+export const GOOGLE_ADS_GEO_TARGET_TYPE_LABELS = {
+  presence: 'Presence',
+  'presence-or-interest': 'Presence or interest',
+} as const;
 
 /**
  * A Google Ads geo target entry that is a raw geo target constant id rather than a country code.
@@ -1676,10 +2637,10 @@ export const GOOGLE_ADS_MAX_RADIUS = { MILES: 500, KILOMETERS: 800 } as const;
 /**
  * The Google channels whose campaign criteria accept proximity (radius) targeting.
  *
- * Every channel EXCEPT Demand Gen — the same four as {@link GOOGLE_CHANNELS_WITH_LANGUAGES}, but
- * gated by a DIFFERENT upstream validator: this one is `validateGeoPlan`'s own, the language fence
- * is `validateCriteriaPlan`'s. They are two constants rather than one because upstream is free to
- * move either fence without the other. Demand Gen attaches location criteria at the AD GROUP level, where this
+ * Every channel EXCEPT Demand Gen. {@link GOOGLE_CHANNELS_WITH_LANGUAGES} named the same four until
+ * campaign-service v1.0.31 opened languages on Demand Gen (#459) and left this fence where it was,
+ * which is why the two are separate constants: this one is `validateGeoPlan`'s own, the language
+ * fence is `validateCriteriaPlan`'s. Demand Gen attaches location criteria at the AD GROUP level, where this
  * client has not verified that a proximity criterion is accepted, so upstream refuses it on that
  * channel before any mutate rather than creating a paid campaign to find out.
  *
@@ -1811,6 +2772,40 @@ export const GOOGLE_ADS_LANGUAGE_LABELS = {
 export const GOOGLE_ADS_MAX_LANGUAGES = 40;
 
 /**
+ * The languages a Google campaign starts with (#6451): English, so an untouched campaign does not serve in every
+ * language. The operator can remove it or add others; a restored draft keeps what it saved.
+ */
+export const GOOGLE_DEFAULT_LANGUAGES: readonly string[] = ['EN'];
+
+/** The most countries a brief's Google recommendation seeds (#6451); the reviewer asked for the top 10–15. */
+export const GOOGLE_MAX_SEEDED_GEO_TARGETS = 15;
+
+/**
+ * The audience approaches a brief's Google targeting can recommend (#6560): new people through audience segments
+ * (`prospecting`), people already known through customer lists and remarketing (`target_lists`), or both. The prompt
+ * asks for one of these, and anything else is dropped rather than shown.
+ */
+export const GOOGLE_BRIEF_AUDIENCE_APPROACHES = ['prospecting', 'target_lists', 'both'] as const;
+
+/** How the Plan tab's Targeting block names each audience approach (#6560). */
+export const GOOGLE_BRIEF_AUDIENCE_APPROACH_LABELS: Record<GoogleBriefAudienceApproach, string> = {
+  prospecting: 'Prospecting: reach new people',
+  target_lists: 'Target lists: people we already know',
+  both: 'Both: target lists and prospecting',
+};
+
+/**
+ * The bounds a brief's Google targeting is held to (#6560). The prompt asks for 3–6 segments and a rationale and assets
+ * note of up to 200 characters each; the parser keeps at most these, so a long answer cannot flood the review step.
+ */
+export const GOOGLE_BRIEF_TARGETING_LIMITS = {
+  maxSegments: 6,
+  segmentLength: 120,
+  rationaleLength: 200,
+  assetsNoteLength: 200,
+} as const;
+
+/**
  * A Google Ads language entry that is a raw language constant id rather than an ISO 639-1 code.
  *
  * `resolveLanguageList` tells its two accepted forms apart by SHAPE — "an ISO 639-1 code is letters,
@@ -1823,32 +2818,27 @@ export const GOOGLE_ADS_MAX_LANGUAGES = 40;
 export const GOOGLE_ADS_LANGUAGE_ID_PATTERN = /^[0-9]+$/;
 
 /**
- * The Google channels whose campaign-level criteria accept a language list.
+ * The Google channels that accept a language list.
  *
- * Every channel EXCEPT Demand Gen. `validateCriteriaPlan` is the one gate: it refuses the whole
- * non-location criteria set on the Demand Gen path only, because that channel attaches targeting at
- * the ad group level. Performance Max narrows the set — it refuses device bid modifiers and
- * campaign-level demographic exclusions — but takes languages, which Google documents as a PMax
- * campaign criterion; Video and Display take the un-narrowed set. Widening the fence to every
- * non-Search channel would refuse creates Google accepts, which is the over-refusal these guards
- * exist to avoid.
+ * Every channel. `validateCriteriaPlan` (campaign-service v1.0.31) refuses no language on any of
+ * them. On Demand Gen the list does not become a campaign criterion: the campaign refuses one, so
+ * campaign-service attaches the languages to the AD GROUP instead (#459,
+ * `createDemandGenAdGroupTargeting`). The request field is the same `languages` either way.
  *
  * Video is listed because upstream accepts it there, not because this client can reach it — the
  * Google Ads API has no mutate that creates a Video campaign, so the create is refused earlier.
  *
- * A create that carries languages on Demand Gen FAILS upstream with nothing created, so callers gate
- * the control and the payload on this list rather than sending the value and hoping.
+ * Kept as a list although it names every channel, so the control, the payload and the BFF still
+ * gate on one place if upstream fences a channel again.
  */
-export const GOOGLE_CHANNELS_WITH_LANGUAGES = ['search', 'performance-max', 'video', 'display'] as const;
+export const GOOGLE_CHANNELS_WITH_LANGUAGES = ['search', 'demand-gen', 'performance-max', 'video', 'display'] as const;
 
 /**
  * The Google channels whose campaign-level criteria accept an ad schedule.
  *
- * The same four as {@link GOOGLE_CHANNELS_WITH_LANGUAGES}, and for once the same upstream gate:
- * `validateCriteriaPlan` refuses languages, ad schedules, device bid modifiers and demographic
- * exclusions together on Demand Gen, then splits the remainder on Performance Max — which keeps
- * languages and AD SCHEDULES (Google documents both as PMax campaign criteria) and refuses only the
- * device and demographic halves.
+ * Every channel (campaign-service v1.0.31). Demand Gen takes ad schedules as campaign criteria since
+ * #474, but only WITHOUT a bid modifier: see {@link GOOGLE_CHANNELS_WITHOUT_SCHEDULE_BID_MODIFIERS}.
+ * Performance Max keeps them because Google documents them as a PMax campaign criterion.
  *
  * It is a separate constant rather than a reuse of the language list for the reason the proximity
  * fence is separate: the two happen to name the same channels today, and upstream is free to move
@@ -1858,7 +2848,14 @@ export const GOOGLE_CHANNELS_WITH_LANGUAGES = ['search', 'performance-max', 'vid
  * Video is listed because upstream accepts it there, not because this client can reach it — the
  * Google Ads API has no mutate that creates a Video campaign, so the create is refused earlier.
  */
-export const GOOGLE_CHANNELS_WITH_AD_SCHEDULES = ['search', 'performance-max', 'video', 'display'] as const;
+export const GOOGLE_CHANNELS_WITH_AD_SCHEDULES = ['search', 'demand-gen', 'performance-max', 'video', 'display'] as const;
+
+/**
+ * The channels that take an ad schedule only WITHOUT a bid modifier: Demand Gen. `validateCriteriaPlan`
+ * (campaign-service v1.0.31) refuses any schedule carrying a `bidModifier` there, under every bidding
+ * strategy, because the validateOnly probe that opened Demand Gen schedules (#474) sent none.
+ */
+export const GOOGLE_CHANNELS_WITHOUT_SCHEDULE_BID_MODIFIERS = ['demand-gen'] as const;
 
 /**
  * Upstream's own bound on a Google Ads ad-schedule list (`campaign_criteria.go`'s `maxAdSchedules`).
@@ -1946,69 +2943,91 @@ export const GOOGLE_ADS_MAX_BID_MODIFIER = 10.0;
 /**
  * The Google channels whose campaign-level criteria accept a device bid modifier.
  *
- * THREE channels, not the four that take languages and ad schedules. `validateCriteriaPlan` refuses
- * the whole non-location set on Demand Gen, then SPLITS the remainder on Performance Max: languages
- * and ad schedules stay (Google documents both as PMax campaign criteria), while device bid
- * modifiers are refused by their own branch, because Performance Max's automated bidding owns the
- * bid and sets no device adjustment.
+ * Every Google channel: Search, Video, Display, and Demand Gen and Performance Max, which
+ * `validateCriteriaPlan` (campaign-service v1.0.33) takes only as an exclusion — see
+ * {@link GOOGLE_CHANNELS_WITH_DEVICE_EXCLUSIONS_ONLY}. Performance Max joined with linuxfoundation/lfx-v2-campaign-service#500: upstream
+ * sends its exclusion as a bid modifier of 0 on the device row Google creates on every Performance
+ * Max campaign. Kept as a list rather than dropped, so a channel added to
+ * {@link GOOGLE_CAMPAIGN_CHANNELS} starts outside it until someone confirms upstream takes devices there.
  *
- * Keeping this list separate from {@link GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_EXCLUSIONS} mirrors the
- * two separate upstream branches rather than the one answer they happen to give today. Upstream
- * refuses them with different messages for different reasons — a bid Performance Max does not set,
- * against demographics it takes as asset-group signals — and either could move without the other.
+ * Kept separate from {@link GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_EXCLUSIONS} because upstream fences the
+ * two in separate branches, for separate reasons, and they already differ on Demand Gen, which takes
+ * device exclusions and refuses demographic exclusions.
  *
  * NOT a rule about automated bidding, which is a different rule with a different shape:
  * `validateBiddingPlan` refuses a NON-ZERO device modifier under every strategy but Manual CPC, on
  * every channel, and `googleDeviceBidModifierRefusal` judges that with the effective strategy.
  * Widening this fence to every automated channel would refuse the device EXCLUSIONS (the 0 opt-out)
  * that Google honours. So on Display and Video, which offer no Manual CPC here, this list carries
- * exclusions only.
+ * exclusions only, as it does on Demand Gen for the channel reason above.
  *
  * Video is listed because upstream accepts it there, not because this client can reach it — the
  * Google Ads API has no mutate that creates a Video campaign, so the create is refused earlier.
  */
-export const GOOGLE_CHANNELS_WITH_DEVICE_BID_MODIFIERS = ['search', 'video', 'display'] as const;
+export const GOOGLE_CHANNELS_WITH_DEVICE_BID_MODIFIERS = ['search', 'demand-gen', 'performance-max', 'video', 'display'] as const;
+
+/**
+ * The channels that take a device only as an EXCLUSION (a bid modifier of 0): Demand Gen and
+ * Performance Max. `validateCriteriaPlan` (campaign-service v1.0.33) refuses any other modifier on
+ * both, under every bidding strategy, for two different reasons: the validateOnly probe that opened
+ * Demand Gen devices (linuxfoundation/lfx-v2-campaign-service#474) sent only 0, and on Performance Max Google itself refuses an adjustment
+ * (OPERATION_NOT_PERMITTED_FOR_CAMPAIGN_TYPE, linuxfoundation/lfx-v2-campaign-service#500).
+ */
+export const GOOGLE_CHANNELS_WITH_DEVICE_EXCLUSIONS_ONLY = ['demand-gen', 'performance-max'] as const;
 
 /**
  * The Google channels whose campaign-level criteria accept a demographic exclusion.
  *
- * The same three as {@link GOOGLE_CHANNELS_WITH_DEVICE_BID_MODIFIERS} today, and a separate constant
- * for the reason given there: upstream fences the two in separate branches, for separate reasons.
- * Performance Max excludes demographics through asset-group signals, which this client does not
- * create, so a campaign-level exclusion is refused rather than silently absent from a paid campaign.
+ * {@link GOOGLE_CHANNELS_WITH_DEVICE_BID_MODIFIERS} without Demand Gen, and a separate constant
+ * because upstream fences the two in separate branches, for separate reasons. `validateCriteriaPlan`
+ * refuses demographic exclusions on Demand Gen, where Google refuses them on the audience-grouped ad
+ * group. Performance Max excludes demographics through asset-group signals, which this client does
+ * not create, so a campaign-level exclusion is refused rather than silently absent from a paid campaign.
  */
 export const GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_EXCLUSIONS = ['search', 'video', 'display'] as const;
 
 /**
- * Upstream's bound on a device bid modifier list (`campaign_criteria.go`'s
- * `maxDeviceBidModifiers`).
- *
- * It tracks the SIZE OF {@link GOOGLE_ADS_DEVICES} rather than Google's own enum size, and upstream
- * holds a test asserting the two agree. The cap's whole claim is "a longer list must contain a
- * duplicate", which stops being true the moment the accepted vocabulary and this number drift — so
- * a device added below must raise this, and a spec here pins them together.
- */
-export const GOOGLE_ADS_MAX_DEVICE_BID_MODIFIERS = 3;
-
-/**
- * The `Device` enum this client accepts on a bid modifier (`campaign_criteria.go`'s `deviceTypes`).
+ * The `Device` enum this client accepts on a bid modifier on every channel but Demand Gen and
+ * Performance Max (`campaign_criteria.go`'s `deviceTypes`).
  *
  * Compared after trimming and upper-casing, so `" mobile "` is MOBILE.
  *
  * Two of Google's values are deliberately absent. `OTHER` is a reporting bucket rather than
- * something a campaign bids on. `CONNECTED_TV` is a NAMED GAP: Google accepts TV screens on Display
- * and Video campaigns, so on those two the omission is this client's limitation rather than
- * Google's, and upstream states it as one. It stays closed because opening it is a live-API
- * question — whether a `CONNECTED_TV` criterion carries a bid modifier at all — and guessing wrong
- * lands at the criteria mutate, AFTER the budget and campaign are committed.
+ * something a campaign bids on. `CONNECTED_TV` is a NAMED GAP on these channels: Google accepts TV
+ * screens on Display and Video campaigns, so there the omission is campaign-service's limitation
+ * rather than Google's, and upstream states it as one. Demand Gen and Performance Max take it: see
+ * {@link GOOGLE_ADS_DEMAND_GEN_DEVICES} and {@link GOOGLE_ADS_PERFORMANCE_MAX_DEVICES}.
+ *
+ * Its length is also upstream's cap on the list (`validateDeviceBidModifiers` caps at the size of
+ * the channel's vocabulary): a longer list must repeat a device.
  */
 export const GOOGLE_ADS_DEVICES = ['MOBILE', 'DESKTOP', 'TABLET'] as const;
 
-/** What the Implementation tab's device control calls each {@link GOOGLE_ADS_DEVICES} value, in Google's own words. */
+/**
+ * Demand Gen's device vocabulary (`campaign_criteria.go`'s `demandGenDeviceTypes`): {@link
+ * GOOGLE_ADS_DEVICES} plus `CONNECTED_TV`, which a validateOnly probe accepted as a Demand Gen
+ * exclusion (#474). Every entry on Demand Gen is an exclusion — see
+ * {@link GOOGLE_CHANNELS_WITH_DEVICE_EXCLUSIONS_ONLY}. Also the order the device control lists rows
+ * and keeps entries in, since it is the widest vocabulary.
+ */
+export const GOOGLE_ADS_DEMAND_GEN_DEVICES = ['MOBILE', 'DESKTOP', 'TABLET', 'CONNECTED_TV'] as const;
+
+/**
+ * Performance Max's device vocabulary (`campaign_criteria.go`'s `performanceMaxDeviceCriterionIDs`,
+ * linuxfoundation/lfx-v2-campaign-service#500): the same four devices as {@link GOOGLE_ADS_DEMAND_GEN_DEVICES}, each the row Google creates
+ * on every Performance Max campaign. Its own list, as upstream keeps its own map, because the two
+ * channels reached the same four by different probes. Every entry is an exclusion
+ * ({@link GOOGLE_CHANNELS_WITH_DEVICE_EXCLUSIONS_ONLY}), and excluding all four is refused, since the
+ * campaign could then serve nowhere.
+ */
+export const GOOGLE_ADS_PERFORMANCE_MAX_DEVICES = ['MOBILE', 'DESKTOP', 'TABLET', 'CONNECTED_TV'] as const;
+
+/** What the Implementation tab's device control calls each {@link GOOGLE_ADS_DEMAND_GEN_DEVICES} value, in Google's own words. */
 export const GOOGLE_ADS_DEVICE_LABELS = {
   MOBILE: 'Mobile phones',
   DESKTOP: 'Computers',
   TABLET: 'Tablets',
+  CONNECTED_TV: 'TV screens',
 } as const;
 
 /**
@@ -2146,6 +3165,108 @@ export const GOOGLE_ADS_GENDER_LABELS = {
 } as const;
 
 /**
+ * Every spelling upstream accepts for a household income range, mapped to Google's
+ * `IncomeRangeType` enum (`campaign_criteria.go`'s `incomeRangeTypes`). The enum names are
+ * percentile buckets, not amounts, so there is no friendly spelling beside them; bare
+ * `UNDETERMINED` is the one alias. Read for membership with `Object.hasOwn`, and for the resolved
+ * enum when a targeted value is compared with an excluded one.
+ */
+export const GOOGLE_ADS_INCOME_RANGE_MAP = {
+  INCOME_RANGE_0_50: 'INCOME_RANGE_0_50',
+  INCOME_RANGE_50_60: 'INCOME_RANGE_50_60',
+  INCOME_RANGE_60_70: 'INCOME_RANGE_60_70',
+  INCOME_RANGE_70_80: 'INCOME_RANGE_70_80',
+  INCOME_RANGE_80_90: 'INCOME_RANGE_80_90',
+  INCOME_RANGE_90_UP: 'INCOME_RANGE_90_UP',
+  UNDETERMINED: 'INCOME_RANGE_UNDETERMINED',
+  INCOME_RANGE_UNDETERMINED: 'INCOME_RANGE_UNDETERMINED',
+} as const;
+
+/** The income ranges the Implementation tab offers and sends, in Google's enum order, with bare `UNDETERMINED` for Unknown. */
+export const GOOGLE_ADS_INCOME_RANGES = [
+  'INCOME_RANGE_0_50',
+  'INCOME_RANGE_50_60',
+  'INCOME_RANGE_60_70',
+  'INCOME_RANGE_70_80',
+  'INCOME_RANGE_80_90',
+  'INCOME_RANGE_90_UP',
+  'UNDETERMINED',
+] as const;
+
+/** What the Implementation tab calls each {@link GOOGLE_ADS_INCOME_RANGES} value: Google Ads' own household income labels. */
+export const GOOGLE_ADS_INCOME_RANGE_LABELS = {
+  INCOME_RANGE_90_UP: 'Top 10%',
+  INCOME_RANGE_80_90: '11-20%',
+  INCOME_RANGE_70_80: '21-30%',
+  INCOME_RANGE_60_70: '31-40%',
+  INCOME_RANGE_50_60: '41-50%',
+  INCOME_RANGE_0_50: 'Lower 50%',
+  UNDETERMINED: 'Unknown',
+} as const;
+
+/** Google's `ParentalStatusType` enum (`campaign_criteria.go`'s `parentalStatusTypes`), whose names are already what a caller writes. */
+export const GOOGLE_ADS_PARENTAL_STATUSES = ['PARENT', 'NOT_A_PARENT', 'UNDETERMINED'] as const;
+
+/** What the Implementation tab calls each {@link GOOGLE_ADS_PARENTAL_STATUSES} value. */
+export const GOOGLE_ADS_PARENTAL_STATUS_LABELS = {
+  PARENT: 'Parent',
+  NOT_A_PARENT: 'Not a parent',
+  UNDETERMINED: 'Unknown',
+} as const;
+
+/**
+ * The Google channels that take income-range exclusions (linuxfoundation/lfx-v2-campaign-service#473).
+ * Upstream attaches them to every ad group it creates, and `validateAdGroupDemographicExclusions`
+ * refuses them on every other channel: Demand Gen and Video build ad groups it never probed, and
+ * Performance Max has none.
+ */
+export const GOOGLE_CHANNELS_WITH_INCOME_EXCLUSIONS = ['search', 'display'] as const;
+
+/**
+ * The Google channels that take parental-status exclusions: Display alone. Google refuses a
+ * parental-status criterion on a Search ad group (OPERATION_NOT_PERMITTED_FOR_CONTEXT), so
+ * upstream refuses it there by name, and on the other channels for the reason above.
+ */
+export const GOOGLE_CHANNELS_WITH_PARENTAL_EXCLUSIONS = ['display'] as const;
+
+/**
+ * The Google channels that observe demographics (linuxfoundation/lfx-v2-campaign-service#497): Search
+ * alone. Each observed dimension is reported and can take a bid adjustment on every Search ad group
+ * without narrowing who sees the ad (`validateObservedDemographics`).
+ */
+export const GOOGLE_CHANNELS_WITH_OBSERVED_DEMOGRAPHICS = ['search'] as const;
+
+/**
+ * The Google channels that take positive demographic targeting on the ad group
+ * (linuxfoundation/lfx-v2-campaign-service#499): Display alone (`validateDisplayDemographics`).
+ */
+export const GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_TARGETING = ['display'] as const;
+
+/**
+ * The Google channels that build demographics into a new Audience (linuxfoundation/lfx-v2-campaign-service#498,
+ * #518): Demand Gen alone. A Demand Gen ad group is audience-grouped, so Google refuses demographic
+ * criteria on it; upstream puts the demographics inside an Audience it creates before the budget and
+ * attaches that Audience to the ad group (`validateDemandGenDemographics`).
+ */
+export const GOOGLE_CHANNELS_WITH_DEMAND_GEN_DEMOGRAPHICS = ['demand-gen'] as const;
+
+/** The demographic dimensions a Search campaign can observe, in the order the tab lists them (`validateObservedDemographics`). */
+export const GOOGLE_ADS_OBSERVED_DEMOGRAPHICS = ['AGE_RANGE', 'GENDER', 'INCOME_RANGE'] as const;
+
+/** What the Implementation tab calls each {@link GOOGLE_ADS_OBSERVED_DEMOGRAPHICS} dimension. */
+export const GOOGLE_ADS_OBSERVED_DEMOGRAPHIC_LABELS = {
+  AGE_RANGE: 'Age',
+  GENDER: 'Gender',
+  INCOME_RANGE: 'Household income',
+} as const;
+
+/**
+ * Upstream's bound on the observed demographic list (`maxObservedDemographicEntries`): three
+ * distinct values exist, and the slack admits a list that repeats one, which upstream collapses.
+ */
+export const GOOGLE_ADS_MAX_OBSERVED_DEMOGRAPHIC_ENTRIES = 6;
+
+/**
  * Upstream's own bound on a Google Ads callout list (`assets.go`'s `maxCallouts`).
  *
  * Unlike {@link GOOGLE_ADS_MAX_GEO_TARGETS}, this one is checked BEFORE any entry: `validateCallouts`
@@ -2270,6 +3391,97 @@ export function googleAdsUrlGoParseFlaw(url: string): boolean {
   const queryStart = withoutFragment.indexOf('?');
   const query = queryStart === -1 ? '' : withoutFragment.slice(queryStart + 1);
   return /%(?![0-9A-Fa-f]{2})/.test(url) || query.includes(';');
+}
+
+/** A host byte Go's `url.Parse` accepts below 0x80 (`shouldEscape(c, encodeHost)` is false): letters, digits, `-._~`, the sub-delims and `:[]<>"`. */
+const GO_URL_HOST_BYTE = /[A-Za-z0-9\-._~!$&'()*+,;=:[\]<>"]/;
+/** A userinfo byte Go's `validUserinfo` accepts below 0x80. `%` is judged separately as an escape. */
+const GO_URL_USERINFO_BYTE = /[A-Za-z0-9\-._:~!$&'()*+,;=%@]/;
+
+/**
+ * Whether `url` is malformed for Go's `net/url` `url.Parse` — the parse campaign-service runs on an
+ * image URL before it checks the scheme and host (`validateImageEntries`). Only `Parse` itself:
+ * unlike {@link googleAdsUrlGoParseFlaw} it applies none of `validateServableURL`'s extra rules (a
+ * `;` in the query, any `@` or `%` in the authority), which image URLs are not held to.
+ *
+ * For an absolute `scheme://` URL, as Go parses it:
+ * - the fragment (after the first `#`) is cut off first; before it, a C0 control byte or DEL fails;
+ * - in the path and the fragment, a `%` must start a two-hex-digit escape;
+ * - the query is not judged at all by `Parse`;
+ * - the authority runs to the first `/` or `?`. Userinfo (before its last `@`) may hold only
+ *   `validUserinfo`'s bytes, with valid escapes. The host may hold only the bytes in
+ *   {@link GO_URL_HOST_BYTE} below 0x80, and a `%` there must escape a non-ASCII byte or be `%25`.
+ *   After the host's last `:` (outside `[...]`) the port is digits only. A bracketed IPv6 host must
+ *   close, and only a port may follow it.
+ *
+ * Code units at or above 0x80 are allowed where Go allows any non-ASCII byte. A value with no
+ * `scheme://` prefix is not judged here; the caller's scheme check refuses it.
+ */
+export function googleAdsUrlParseFlaw(url: string): boolean {
+  const prefix = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.exec(url);
+  if (!prefix) return false;
+  const hashAt = url.indexOf('#');
+  const beforeFragment = hashAt === -1 ? url : url.slice(0, hashAt);
+  const fragment = hashAt === -1 ? '' : url.slice(hashAt + 1);
+  for (let i = 0; i < beforeFragment.length; i++) {
+    const code = beforeFragment.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  const queryAt = beforeFragment.indexOf('?');
+  const beforeQuery = queryAt === -1 ? beforeFragment : beforeFragment.slice(0, queryAt);
+  const rest = beforeQuery.slice(prefix[0].length);
+  const slashAt = rest.indexOf('/');
+  const authority = slashAt === -1 ? rest : rest.slice(0, slashAt);
+  const path = slashAt === -1 ? '' : rest.slice(slashAt);
+  if (badPercentEscape(path) || badPercentEscape(fragment)) return true;
+
+  const atAt = authority.lastIndexOf('@');
+  if (atAt !== -1) {
+    const userinfo = authority.slice(0, atAt);
+    for (const ch of userinfo) {
+      if (ch.charCodeAt(0) < 0x80 && !GO_URL_USERINFO_BYTE.test(ch)) return true;
+    }
+    if (badPercentEscape(userinfo)) return true;
+  }
+  return goHostFlaw(atAt === -1 ? authority : authority.slice(atAt + 1));
+}
+
+/** Whether `text` has a `%` not followed by two hex digits (Go's `unescape` fails on it). */
+function badPercentEscape(text: string): boolean {
+  return /%(?![0-9A-Fa-f]{2})/.test(text);
+}
+
+/** Go's `parseHost` plus `unescape(host, encodeHost)` for one authority's host (and port). */
+function goHostFlaw(host: string): boolean {
+  let name = host;
+  let colonPort = '';
+  if (host.startsWith('[')) {
+    const close = host.lastIndexOf(']');
+    if (close === -1) return true;
+    colonPort = host.slice(close + 1);
+    name = host.slice(1, close);
+  } else {
+    const colonAt = host.lastIndexOf(':');
+    if (colonAt !== -1) {
+      colonPort = host.slice(colonAt);
+      name = host.slice(0, colonAt);
+    }
+  }
+  if (colonPort !== '' && !/^:[0-9]*$/.test(colonPort)) return true;
+  for (let i = 0; i < name.length; i++) {
+    const ch = name[i];
+    const code = name.charCodeAt(i);
+    if (ch === '%') {
+      const escape = name.slice(i, i + 3);
+      if (!/^%[0-9A-Fa-f]{2}$/.test(escape)) return true;
+      // Only a non-ASCII byte, or a literal `%` (`%25`), may be escaped in a host.
+      if (parseInt(escape.slice(1, 2), 16) < 8 && escape !== '%25') return true;
+      i += 2;
+      continue;
+    }
+    if (code < 0x80 && !GO_URL_HOST_BYTE.test(ch)) return true;
+  }
+  return false;
 }
 
 /**
@@ -2781,6 +3993,12 @@ export const CAMPAIGN_NEGATIVE_KEYWORD_OUTCOMES: ReadonlySet<CampaignNegativeKey
 /** Most negative keywords one request may carry (the upstream payload's `MaxLength(60)`). */
 export const MAX_NEGATIVE_KEYWORDS_PER_REQUEST = 60;
 
+/**
+ * The fewest High-intent keywords a conversions brief keeps before falling back to the whole list
+ * (`keywordsForCampaignGoal`). Below it, dropping the rest would leave a Search campaign too thin to serve.
+ */
+export const MIN_HIGH_INTENT_KEYWORDS = 5;
+
 /** Most negative keywords one request may carry on X: one write per keyword, paced at one a second, so upstream caps it at 20. */
 export const MAX_X_NEGATIVE_KEYWORDS_PER_REQUEST = 20;
 
@@ -3171,6 +4389,21 @@ export const DEFAULT_MICROSOFT_KEYWORDS_WINDOW: MicrosoftKeywordsWindow = 'last_
 // They are kept out of source control entirely so vendor IDs never ship in the
 // client bundle or the public chart repo.
 
+/**
+ * The LinkedIn location search query bounds (#5545): campaign-service's `search-linkedin-ads-targeting-entities` takes
+ * 2 to 100 characters with no control characters, so the BFF checks the same before any upstream call.
+ */
+export const LINKEDIN_GEO_SEARCH_BOUNDS = { minQueryLength: 2, maxQueryLength: 100 } as const;
+
+/** How long the Implement tab's LinkedIn location search waits after the last keystroke, as Google's picker does. */
+export const LINKEDIN_GEO_SEARCH_DEBOUNCE_MS = 400;
+
+/** A LinkedIn geo URN as campaign-service accepts it in `linkedInConfig.geoTargets` (`internal/platform/linkedin/targeting.go`). */
+export const LINKEDIN_GEO_URN_PATTERN = /^urn:li:geo:[0-9]+$/;
+
+/** The message a LinkedIn location search answers while LinkedIn throttles or fails it (an upstream 503, not retried). */
+export const LINKEDIN_GEO_SEARCH_BUSY_MESSAGE = "LinkedIn location search isn't available right now. Wait a few seconds, then search again.";
+
 export const LINKEDIN_GEO_RESOLVE_MAP: Readonly<Record<string, LinkedInGeoTarget>> = {
   japan: { label: 'Japan', urn: 'urn:li:geo:101355337' },
   india: { label: 'India', urn: 'urn:li:geo:102713980' },
@@ -3181,9 +4414,22 @@ export const LINKEDIN_GEO_RESOLVE_MAP: Readonly<Record<string, LinkedInGeoTarget
   'hong kong': { label: 'Hong Kong', urn: 'urn:li:geo:103291313' },
   'united states': { label: 'United States', urn: 'urn:li:geo:103644278' },
   usa: { label: 'United States', urn: 'urn:li:geo:103644278' },
-  germany: { label: 'Germany', urn: 'urn:li:geo:101165590' },
-  'united kingdom': { label: 'United Kingdom', urn: 'urn:li:geo:106693272' },
+  // Corrected (campaign-service LFXV2-2665): 101165590 is the United Kingdom and 106693272 Switzerland, which this map
+  // used to send for Germany and the United Kingdom. `LINKEDIN_GEO_URN_CORRECTIONS` fixes briefs and drafts saved before.
+  germany: { label: 'Germany', urn: 'urn:li:geo:101282230' },
+  'united kingdom': { label: 'United Kingdom', urn: 'urn:li:geo:101165590' },
 } as const;
+
+/**
+ * The LinkedIn geo targets `LINKEDIN_GEO_RESOLVE_MAP` used to resolve wrongly, by label and URN, and the URN each
+ * should send. A brief or draft saved before the fix still carries them, so the create route corrects them
+ * (`correctLinkedInGeoTargets`). Keyed on the pair, so a genuine United Kingdom (101165590) or Switzerland (106693272)
+ * target is left alone.
+ */
+export const LINKEDIN_GEO_URN_CORRECTIONS: readonly LinkedInGeoUrnCorrection[] = [
+  { label: 'Germany', from: 'urn:li:geo:101165590', to: 'urn:li:geo:101282230' },
+  { label: 'United Kingdom', from: 'urn:li:geo:106693272', to: 'urn:li:geo:101165590' },
+];
 
 // ---------------------------------------------------------------------------
 // Reddit Ads — Objective Parameters
@@ -3328,6 +4574,95 @@ export const CREATIVE_ASSET_TOO_LARGE_MESSAGE = 'The image is larger than 10 MB.
 /** Shown, and answered by the BFF, when a file is not one of `CREATIVE_ASSET_MIME_TYPES`. */
 export const CREATIVE_ASSET_WRONG_TYPE_MESSAGE = 'Only PNG and JPEG images can be uploaded.';
 
+/**
+ * The video type a creative-asset upload accepts (#5764 row 18): campaign-service's `MimeTypeMP4`, checked structurally
+ * there (`validateMP4Upload`). Only a LinkedIn video ad, a Reddit video post (#6108 row 8) or a Meta video ad (#6332)
+ * consumes one here, so the BFF admits it only while `canSetLinkedInVideoAds() || canSetRedditVideo() || canSetMetaVideo()`.
+ * Kept apart from `CREATIVE_ASSET_MIME_TYPES`, which every image slot and the image library check against.
+ */
+export const CREATIVE_ASSET_VIDEO_MIME_TYPE = 'video/mp4';
+
+/**
+ * The document type a creative-asset upload accepts (linuxfoundation/lfx-v2-campaign-service#665): campaign-service's
+ * `MimeTypePDF`, checked structurally there (`validatePDFUpload`). Only a LinkedIn document ad consumes one, so the BFF
+ * admits it only while `canSetLinkedInDocument()`. Kept apart from `CREATIVE_ASSET_MIME_TYPES`, like the video.
+ */
+export const CREATIVE_ASSET_DOCUMENT_MIME_TYPE = 'application/pdf';
+
+/** Every type the creative-asset upload route parses: the images, the MP4 video and the PDF document. */
+export const CREATIVE_ASSET_UPLOAD_MIME_TYPES = [...CREATIVE_ASSET_MIME_TYPES, CREATIVE_ASSET_VIDEO_MIME_TYPE, CREATIVE_ASSET_DOCUMENT_MIME_TYPE] as const;
+
+/**
+ * The largest video this app uploads as a creative asset, in bytes (30 MiB): campaign-service's own decoded ceiling for
+ * any asset. Images keep `CREATIVE_ASSET_MAX_BYTES`, so a 30 MiB PNG is still refused. The BFF buffers the video and
+ * writes a base64 body a third larger straight into one buffer (`creativeAssetUploadBody`): about 70 MiB for one upload,
+ * only on the upload route, and only while a video can be used.
+ */
+export const CREATIVE_ASSET_VIDEO_MAX_BYTES = 30 * 1024 * 1024;
+
+/** Shown, and answered by the BFF, when a video exceeds `CREATIVE_ASSET_VIDEO_MAX_BYTES`. */
+export const CREATIVE_ASSET_VIDEO_TOO_LARGE_MESSAGE = 'The video is larger than 30 MB. Choose a smaller MP4.';
+
+/** Shown, and answered by the BFF, when a video is not an MP4, or is one while this deployment takes no video. */
+export const CREATIVE_ASSET_VIDEO_WRONG_TYPE_MESSAGE = 'Only MP4 videos can be uploaded.';
+
+/**
+ * The largest PDF this app uploads as a creative asset, in bytes (30 MiB): campaign-service's own decoded ceiling for any
+ * asset, as for the video. Images keep `CREATIVE_ASSET_MAX_BYTES`. LinkedIn's own 100 MB document limit is above it.
+ */
+export const CREATIVE_ASSET_DOCUMENT_MAX_BYTES = 30 * 1024 * 1024;
+
+/** Shown, and answered by the BFF, when a PDF exceeds `CREATIVE_ASSET_DOCUMENT_MAX_BYTES`. */
+export const CREATIVE_ASSET_DOCUMENT_TOO_LARGE_MESSAGE = 'The PDF is larger than 30 MB. Choose a smaller PDF.';
+
+/** Shown, and answered by the BFF, when a file declared as a PDF is not a complete one. */
+export const CREATIVE_ASSET_DOCUMENT_WRONG_TYPE_MESSAGE = 'Only complete PDF documents can be uploaded.';
+
+/**
+ * Answered by the BFF with its 415 when a PDF is uploaded while LinkedIn document ads are off on this deployment
+ * (`LFX_CUTOVER_CAMPAIGN_SERVICE_LINKEDIN_DOCUMENT`), so a sound PDF is not reported as a broken one.
+ */
+export const CREATIVE_ASSET_DOCUMENT_DISABLED_MESSAGE =
+  'PDF uploads are turned off on this deployment because LinkedIn document ads are not enabled. Reload the page, or choose another ad format.';
+
+/**
+ * campaign-service's structural PDF check (`pdfStructurally`, `internal/service/creative_asset_document.go`): the
+ * smallest file worth a look (`minPDFBytes`), and how far from the end the final `%%EOF` may sit (`pdfTrailerWindow`).
+ */
+export const CREATIVE_ASSET_PDF_LIMITS = {
+  minBytes: 64,
+  trailerWindow: 1024,
+} as const;
+
+/**
+ * The smallest video LinkedIn takes as a video ad, in bytes (75 KiB): campaign-service's `linkedin.MinVideoBytes`, which
+ * it checks only at dispatch, after the campaign exists. The Implement tab refuses a smaller one before uploading.
+ */
+export const LINKEDIN_VIDEO_MIN_BYTES = 75 * 1024;
+
+/** Shown when a LinkedIn video is under `LINKEDIN_VIDEO_MIN_BYTES`. */
+export const LINKEDIN_VIDEO_TOO_SMALL_MESSAGE = 'LinkedIn video ads need a video of at least 75 KB. Choose a longer or higher-quality MP4.';
+
+/**
+ * The ftyp major brands campaign-service accepts as MP4 (`mp4MajorBrands`, `internal/service/creative_asset_video.go`).
+ * QuickTime (`qt  `) and the HEIF/AVIF still-image brands also open with ftyp and are refused.
+ */
+export const CREATIVE_ASSET_MP4_MAJOR_BRANDS: readonly string[] = [
+  'isom',
+  'iso2',
+  'iso3',
+  'iso4',
+  'iso5',
+  'iso6',
+  'mp41',
+  'mp42',
+  'avc1',
+  'M4V ',
+  'mmp4',
+  'dash',
+  'MSNV',
+];
+
 /** A library upload's refusal when campaign-service answers 409: the brief's count or byte quota is spent. */
 export const CREATIVE_ASSET_QUOTA_MESSAGE = "This brief's image library is full. Delete an image it no longer needs, then try again.";
 
@@ -3366,6 +4701,14 @@ export const CREATIVE_ASSET_QUEUE_RETRIES = 3;
 export const CREATIVE_ASSET_QUEUE_RETRY_BASE_MS = 1000;
 
 /**
+ * How many more times the creative-asset library and plan reads are sent after a transient failure
+ * (a 503, a dropped connection) before the read is reported as failed (#5385). Both are re-read after
+ * every stored file, so an upload run is exactly when one meets a busy service. Safe to re-send: both
+ * are reads. Each wait is {@link CREATIVE_ASSET_QUEUE_RETRY_BASE_MS} doubled per retry (1 s, then 2 s).
+ */
+export const CREATIVE_ASSET_READ_RETRIES = 2;
+
+/**
  * Each library upload outcome as it reads, and its badge classes. One table, so the label and the
  * colour cannot disagree.
  */
@@ -3400,6 +4743,19 @@ export const LINKEDIN_IMAGE_MAX_BYTES = 5_000_000;
 
 /** Shown when a LinkedIn image exceeds `LINKEDIN_IMAGE_MAX_BYTES`. */
 export const LINKEDIN_IMAGE_TOO_LARGE_MESSAGE = 'LinkedIn accepts images up to 5 MB. Choose a smaller PNG or JPEG.';
+
+/**
+ * A LinkedIn Text Ad image's limits (#5764 row 19): campaign-service's `MaxTextAdImageBytes` (the decimal reading of
+ * "<= 2MB") and the exact `100 x 100` pixels it requires. campaign-service checks them only while it creates the
+ * campaign, after the campaign group exists, so the Implement tab checks them before uploading.
+ */
+export const LINKEDIN_TEXT_AD_IMAGE_LIMITS = {
+  maxBytes: 2_000_000,
+  side: 100,
+} as const;
+
+/** Shown when a LinkedIn Text Ad image exceeds `LINKEDIN_TEXT_AD_IMAGE_LIMITS.maxBytes`. */
+export const LINKEDIN_TEXT_AD_IMAGE_TOO_LARGE_MESSAGE = 'LinkedIn text ad images can be up to 2 MB. Choose a smaller PNG or JPEG.';
 
 /**
  * The largest image X takes on an authored tweet, in bytes: campaign-service's
@@ -3480,6 +4836,76 @@ export function sniffCreativeAssetMimeType(bytes: unknown): CreativeAssetMimeTyp
   return null;
 }
 
+/**
+ * Whether `bytes` pass campaign-service's structural PDF check (`pdfStructurally`): at least
+ * `CREATIVE_ASSET_PDF_LIMITS.minBytes`, a `%PDF-` header with a 1.x or 2.x version, and a final `%%EOF` within the last
+ * `CREATIVE_ASSET_PDF_LIMITS.trailerWindow` bytes followed only by CR, LF, space, tab or NUL, so a truncated upload is
+ * refused here rather than by campaign-service's 400. Nothing is rendered: whether LinkedIn can use it is LinkedIn's call.
+ */
+function pdfStructurally(bytes: Uint8Array): boolean {
+  const { minBytes, trailerWindow } = CREATIVE_ASSET_PDF_LIMITS;
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  if (bytes.length < minBytes || ascii(0, 5) !== '%PDF-') return false;
+  // "%PDF-1.7" or "%PDF-2.0": a major version of 1 or 2, a dot, a digit.
+  if (!/^[12]\.[0-9]$/.test(ascii(5, 8))) return false;
+  // The FINAL marker must end the file. Only the trailer window is read: an earlier marker does not count.
+  const tail = ascii(Math.max(0, bytes.length - trailerWindow), bytes.length);
+  const last = tail.lastIndexOf('%%EOF');
+  return last !== -1 && /^[\r\n \t\0]*$/.test(tail.slice(last + 5));
+}
+
+/**
+ * The upload type the leading bytes actually are, or `null`: an image as `sniffCreativeAssetMimeType` reads it, an MP4,
+ * which opens with an ftyp box whose major brand is one of `CREATIVE_ASSET_MP4_MAJOR_BRANDS`, or a PDF that passes
+ * `pdfStructurally`. Only an MP4's opening box is read; campaign-service walks the whole file and refuses a truncated one
+ * with a readable 400.
+ */
+export function sniffCreativeAssetUploadMimeType(bytes: unknown): CreativeAssetUploadMimeType | null {
+  // Only a real byte buffer is read, as in `sniffCreativeAssetMimeType`: a request body tampered into an array or a
+  // string would otherwise have its `length` and indexes read as bytes.
+  if (Array.isArray(bytes) || !(bytes instanceof Uint8Array)) return null;
+  const image = sniffCreativeAssetMimeType(bytes);
+  if (image !== null) return image;
+  // A PDF (campaign-service#665) opens with `%PDF-`, which no image or MP4 does.
+  if (pdfStructurally(bytes)) return CREATIVE_ASSET_DOCUMENT_MIME_TYPE;
+  if (bytes.length < 12) return null;
+  const ascii = (from: number) => String.fromCharCode(...bytes.subarray(from, from + 4));
+  // A box whose 32-bit size is 1 carries a 64-bit size after its type, which moves the brand to offset 16.
+  const largeSize = bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0 && bytes[3] === 1;
+  const brandAt = largeSize ? 16 : 8;
+  if (bytes.length < brandAt + 4) return null;
+  return ascii(4) === 'ftyp' && CREATIVE_ASSET_MP4_MAJOR_BRANDS.includes(ascii(brandAt)) ? CREATIVE_ASSET_VIDEO_MIME_TYPE : null;
+}
+
+/** Whether a declared MIME type is one `CREATIVE_ASSET_UPLOAD_MIME_TYPES` admits: an image, the MP4 video or the PDF document. */
+export function isCreativeAssetUploadMimeType(value: unknown): value is CreativeAssetUploadMimeType {
+  return typeof value === 'string' && (CREATIVE_ASSET_UPLOAD_MIME_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * The largest upload of `type`, in bytes: `CREATIVE_ASSET_VIDEO_MAX_BYTES` for the video, `CREATIVE_ASSET_DOCUMENT_MAX_BYTES`
+ * for the PDF, `CREATIVE_ASSET_MAX_BYTES` otherwise.
+ */
+export function creativeAssetUploadMaxBytes(type: CreativeAssetUploadMimeType): number {
+  if (type === CREATIVE_ASSET_VIDEO_MIME_TYPE) return CREATIVE_ASSET_VIDEO_MAX_BYTES;
+  if (type === CREATIVE_ASSET_DOCUMENT_MIME_TYPE) return CREATIVE_ASSET_DOCUMENT_MAX_BYTES;
+  return CREATIVE_ASSET_MAX_BYTES;
+}
+
+/** The 413 message for an upload of `type`: each kind names its own limit. */
+export function creativeAssetTooLargeMessage(type: unknown): string {
+  if (type === CREATIVE_ASSET_VIDEO_MIME_TYPE) return CREATIVE_ASSET_VIDEO_TOO_LARGE_MESSAGE;
+  if (type === CREATIVE_ASSET_DOCUMENT_MIME_TYPE) return CREATIVE_ASSET_DOCUMENT_TOO_LARGE_MESSAGE;
+  return CREATIVE_ASSET_TOO_LARGE_MESSAGE;
+}
+
+/** The 415 message for an upload declared as `type`: a video or a PDF is named as such, anything else as an image. */
+export function creativeAssetWrongTypeMessage(type: unknown): string {
+  if (type === CREATIVE_ASSET_VIDEO_MIME_TYPE) return CREATIVE_ASSET_VIDEO_WRONG_TYPE_MESSAGE;
+  if (type === CREATIVE_ASSET_DOCUMENT_MIME_TYPE) return CREATIVE_ASSET_DOCUMENT_WRONG_TYPE_MESSAGE;
+  return CREATIVE_ASSET_WRONG_TYPE_MESSAGE;
+}
+
 /** Whether a declared MIME type is one `CREATIVE_ASSET_MIME_TYPES` admits. */
 export function isCreativeAssetMimeType(value: unknown): value is CreativeAssetMimeType {
   return typeof value === 'string' && (CREATIVE_ASSET_MIME_TYPES as readonly string[]).includes(value);
@@ -3503,6 +4929,312 @@ export const REDDIT_VIDEO_GOALS = ['VIDEO_VIEW_6S', 'VIDEO_VIEW_15S'] as const;
 export const REDDIT_VIDEO_GOAL_LABELS: Readonly<Record<RedditVideoGoal, string>> = {
   VIDEO_VIEW_6S: '6-second video views',
   VIDEO_VIEW_15S: '15-second video views',
+} as const;
+
+/**
+ * The pixel events a Reddit `conversions` campaign may optimize toward (#6108 row 2), sent as
+ * `redditConfig.conversionEvent`. Mirrors `conversionEvents` in lfx-v2-campaign-service
+ * `internal/platform/reddit/client.go` (#549), in its order; upstream matches case-insensitively and
+ * refuses anything else.
+ */
+export const REDDIT_CONVERSION_EVENTS = ['PURCHASE', 'SIGN_UP', 'LEAD', 'PAGE_VISIT', 'VIEW_CONTENT', 'ADD_TO_CART', 'ADD_TO_WISHLIST', 'SEARCH'] as const;
+
+/** The event a conversions campaign optimizes toward when none is sent: campaign-service's own, so the picker starts on it and a create leaves it out. */
+export const DEFAULT_REDDIT_CONVERSION_EVENT: RedditConversionEvent = 'PURCHASE';
+
+/** Readable names for `REDDIT_CONVERSION_EVENTS`, for the picker. Total over `RedditConversionEvent`. */
+export const REDDIT_CONVERSION_EVENT_LABELS: Readonly<Record<RedditConversionEvent, string>> = {
+  PURCHASE: 'Purchase',
+  SIGN_UP: 'Sign up',
+  LEAD: 'Lead',
+  PAGE_VISIT: 'Page visit',
+  VIEW_CONTENT: 'View content',
+  ADD_TO_CART: 'Add to cart',
+  ADD_TO_WISHLIST: 'Add to wishlist',
+  SEARCH: 'Search',
+} as const;
+
+/** The create field a Reddit conversion event refusal names. */
+export const REDDIT_CONVERSION_EVENT_FIELD = 'redditConfig.conversionEvent';
+
+/**
+ * The two Reddit targeting exclusion lists a create may carry (#6108 row 3), as campaign-service spells the `redditConfig`
+ * keys (`redditExclusionFields`, lfx-v2-campaign-service `internal/dispatch/reddit_targeting_exclusions.go`, #549).
+ */
+export const REDDIT_TARGETING_EXCLUSION_KEYS = ['excludedSubreddits', 'excludedGeoTargets'] as const;
+
+/**
+ * Reddit targeting exclusion caps (#6108 row 3), campaign-service's `MaxExcludedSubreddits` and `MaxExcludedGeoTargets`
+ * (`internal/platform/reddit/targeting_exclusions.go`), counted on the raw list.
+ */
+export const REDDIT_TARGETING_EXCLUSION_LIMITS = { excludedSubreddits: 100, excludedGeoTargets: 50 } as const;
+
+/** A subreddit name campaign-service accepts (`subredditNameRE`): 2 to 21 ASCII letters, digits or underscores. */
+export const REDDIT_SUBREDDIT_NAME_PATTERN = /^[A-Za-z0-9_]{2,21}$/;
+
+/** The create field a Reddit sub-country location refusal names (#6108 row 7). */
+export const REDDIT_SUBCOUNTRY_GEO_FIELD = 'redditConfig.subCountryGeoTargets';
+
+/**
+ * The most Reddit sub-country locations a create may carry (#6108 row 7), campaign-service's `MaxSubCountryGeoTargets`
+ * (`internal/platform/reddit/subcountry_geo.go`), counted on the raw list.
+ */
+export const REDDIT_MAX_SUBCOUNTRY_GEO_TARGETS = 50;
+
+/**
+ * Reddit sub-country geolocation id shapes campaign-service accepts (`subCountryRegionRE`, `subCountryCityRE`,
+ * `subCountryDMARE`), matched on the trimmed, upper-cased id. A region is a country, a hyphen and an ISO 3166-2
+ * subdivision part (`US-CA`; a longer digit run is a postal code, refused); a city is a country, a colon and a positive
+ * numeric id (`CA:6167865`); a DMA is a three-digit Nielsen market code (`662`), always in the US. The first group is the
+ * country.
+ */
+export const REDDIT_SUBCOUNTRY_REGION_PATTERN = /^([A-Z]{2})-([A-Z0-9]{1,3})$/;
+export const REDDIT_SUBCOUNTRY_CITY_PATTERN = /^([A-Z]{2}):[1-9][0-9]{0,9}$/;
+export const REDDIT_SUBCOUNTRY_DMA_PATTERN = /^[1-9][0-9]{2}$/;
+
+/** The Reddit targeting exclusion lists the Implement tab offers, in order (#6108 row 3). */
+export const REDDIT_TARGETING_EXCLUSION_LISTS: readonly RedditTargetingExclusionListView[] = [
+  { key: 'excludedSubreddits', label: 'Exclude communities', placeholder: 'Enter a subreddit, e.g. r/politics', emptyText: 'Press Enter to add it' },
+  { key: 'excludedGeoTargets', label: 'Exclude countries', placeholder: 'Search countries or enter a country code', emptyText: 'No country matches' },
+];
+/**
+ * Reddit's targeting list caps while campaign-service resolves them (#6108 row 4): `MaxResolvedSubreddits` and
+ * `MaxResolvedInterests` (lfx-v2-campaign-service `internal/platform/reddit/targeting_resolution.go`, #573).
+ */
+export const REDDIT_TARGETING_LIST_LIMITS = { subreddits: 100, interests: 200 } as const;
+
+/** The Reddit targeting lists the Implement tab can edit, in order (#6108 row 4). */
+export const REDDIT_TARGETING_LISTS: readonly RedditTargetingListView[] = [
+  { key: 'subreddits', label: 'Subreddits', placeholder: 'Enter a subreddit, e.g. r/kubernetes' },
+  { key: 'interests', label: 'Interests', placeholder: 'Enter a Reddit interest name or id' },
+];
+/** The Reddit targeting exclusions a fresh form starts from, which sends nothing. */
+export const DEFAULT_REDDIT_TARGETING_EXCLUSIONS: Readonly<RedditTargetingExclusionsDraft> = { excludedSubreddits: [], excludedGeoTargets: [] };
+
+/**
+ * The two Reddit custom audience lists a create may carry (#6108 row 1), as campaign-service spells the
+ * `redditConfig` keys (`redditCustomAudienceFields`, lfx-v2-campaign-service `internal/dispatch/reddit_custom_audiences.go`, #549).
+ */
+export const REDDIT_CUSTOM_AUDIENCE_KEYS = ['customAudienceIds', 'excludedCustomAudienceIds'] as const;
+
+/**
+ * One Reddit custom audience id: 1–64 letters, digits or underscores, compared exactly (never trimmed). Mirrors
+ * `ValidCustomAudienceID` (`maxCustomAudienceIDLen` and `accountIDRe`) in lfx-v2-campaign-service
+ * `internal/platform/reddit/custom_audiences.go` (#549).
+ */
+export const REDDIT_CUSTOM_AUDIENCE_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
+
+/** At most this many ids in EACH list: campaign-service's `MaxCustomAudienceIDs` (#549). */
+export const MAX_REDDIT_CUSTOM_AUDIENCE_IDS = 100;
+
+/** The Reddit custom-audience lists the Implement tab offers, in order (#6108 row 1). */
+export const REDDIT_CUSTOM_AUDIENCE_LISTS: readonly RedditCustomAudienceListView[] = [
+  { key: 'customAudienceIds', label: 'Target custom audiences' },
+  { key: 'excludedCustomAudienceIds', label: 'Exclude custom audiences' },
+];
+/** The Reddit custom audiences a fresh form starts from, which sends nothing. */
+export const DEFAULT_REDDIT_CUSTOM_AUDIENCES: Readonly<RedditCustomAudiencesDraft> = { customAudienceIds: [], excludedCustomAudienceIds: [] };
+/** What the Reddit custom-audience picker says while it loads, finds none, lists only part, or cannot read the account. */
+export const REDDIT_CUSTOM_AUDIENCE_PICKER_LOADING = "Loading the Reddit ad account's custom audiences…";
+export const REDDIT_CUSTOM_AUDIENCE_PICKER_EMPTY = 'The Reddit ad account has no custom audiences to pick from. Enter audience ids instead.';
+export const REDDIT_CUSTOM_AUDIENCE_PICKER_TRUNCATED =
+  "The Reddit ad account has more custom audiences than the picker shows. If one isn't listed, enter its id.";
+export const REDDIT_CUSTOM_AUDIENCE_PICKER_REASONS = {
+  unavailable: "The Reddit ad account's custom audiences can't be listed here. Enter audience ids instead.",
+  failed: "Couldn't load the Reddit ad account's custom audiences. Enter audience ids instead, or reload the page to try again.",
+} as const;
+
+/**
+ * The error `code` (HTTP 403) of a Reddit custom-audience read, or a create naming custom audiences, refused because the
+ * caller does not hold `global_marketing_ops` on the project: the Reddit ad account is shared by every foundation, so
+ * campaign-service answers both on that relation (linuxfoundation/lfx-v2-campaign-service#549).
+ */
+export const REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE = 'REDDIT_CUSTOM_AUDIENCES_RESTRICTED';
+export const REDDIT_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE =
+  'Reddit custom audiences can only be used by the LF marketing team, because every foundation shares one Reddit ad account.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read or created. */
+export const REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE = 'REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE';
+export const REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to Reddit custom audiences could not be verified. Try again in a few minutes.';
+/** The 403 and 503 a Reddit custom-audience read or create answers, shaped like `LINKEDIN_MARKETING_OPS_ACCESS_ERRORS`. */
+export const REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS = {
+  restricted: { code: REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE, message: REDDIT_CUSTOM_AUDIENCES_RESTRICTED_MESSAGE },
+  unavailable: { code: REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE, message: REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/**
+ * The Reddit ad placements a create may name in `redditConfig.placements` (#6108 row 5), campaign-service's
+ * `placementValues` (`internal/platform/reddit/placement_targeting.go`, #549), in its order. Omitted or empty is both.
+ */
+export const REDDIT_PLACEMENTS = ['FEED', 'COMMENTS_PAGE'] as const;
+
+/**
+ * The Reddit device platforms a create may name in `redditConfig.platforms` (#6108 row 5), campaign-service's
+ * `platformValues`, in its order. Omitted or empty is every device; `ALL` itself is refused there, so it is not listed.
+ */
+export const REDDIT_DEVICE_PLATFORMS = ['DESKTOP', 'MOBILE_NATIVE', 'MOBILE_WEB'] as const;
+
+/** The `redditConfig.budgetType` values campaign-service accepts (#6108 row 5, `ResolveBudgetGoalType`). Omitted is `lifetime`. */
+export const REDDIT_BUDGET_TYPES = ['lifetime', 'daily'] as const;
+
+/** The three `redditConfig` keys of the Reddit placement choices (#6108 row 5), as campaign-service spells them. */
+export const REDDIT_PLACEMENT_KEYS = ['placements', 'platforms', 'expandTargeting'] as const;
+
+/**
+ * The most variants a Reddit create that authors its post may carry while one ad per variant is on (#6108 row 6):
+ * campaign-service's `MaxAdVariants` (`internal/platform/reddit/ad_variants.go`, #549). Each headline is held to
+ * `MAX_REDDIT_HEADLINE_LENGTH`.
+ */
+export const MAX_REDDIT_AD_VARIANTS = 5;
+
+/**
+ * The `redditConfig.gender` values campaign-service accepts (#6108 row 9), its `genderValues`
+ * (`internal/platform/reddit/demographic_targeting.go`, #549). Read trimmed and upper-cased; omitted is every gender.
+ */
+export const REDDIT_GENDERS = ['FEMALE', 'MALE'] as const;
+
+/**
+ * The `redditConfig.languages` codes campaign-service accepts (#6108 row 9), its `languageValues`: Reddit's
+ * `components_enum_targeting_language_codes` (ISO 639-1, upper-case), in that order. Omitted or empty is every language.
+ */
+export const REDDIT_LANGUAGES = [
+  'AR',
+  'CS',
+  'DA',
+  'DE',
+  'EL',
+  'EN',
+  'ES',
+  'FI',
+  'FR',
+  'HU',
+  'IT',
+  'JA',
+  'KO',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'SV',
+  'VI',
+  'ZH',
+] as const;
+
+/** The most `redditConfig.schedule` windows one create may carry (#6108 row 9): campaign-service's `MaxScheduleWindows`. */
+export const REDDIT_MAX_SCHEDULE_WINDOWS = 50;
+
+/** The three `redditConfig` keys of the Reddit gender, language and dayparting choices (#6108 row 9), as campaign-service spells them. */
+export const REDDIT_DEMOGRAPHIC_KEYS = ['gender', 'languages', 'schedule'] as const;
+
+/** The four fields of one `redditConfig.schedule` window (#6108 row 9), as campaign-service's `ScheduleWindow` spells them. */
+export const REDDIT_SCHEDULE_WINDOW_KEYS = ['startDay', 'startHour', 'endDay', 'endHour'] as const;
+
+/**
+ * The two `redditConfig` keys of a Reddit video post (#6108 row 8), as campaign-service spells them: the stored MP4 and
+ * its stored PNG or JPEG thumbnail (`internal/dispatch/reddit_video.go`, #549).
+ */
+export const REDDIT_VIDEO_KEYS = ['videoAssetId', 'thumbnailAssetId'] as const;
+
+/** What the Implement tab calls each Reddit gender target (#6108 row 9). */
+export const REDDIT_GENDER_LABELS: Readonly<Record<RedditGender, string>> = { FEMALE: 'Female', MALE: 'Male' };
+
+/** What the Implement tab calls each Reddit language target (#6108 row 9), by its ISO 639-1 code. */
+export const REDDIT_LANGUAGE_LABELS: Readonly<Record<RedditLanguage, string>> = {
+  AR: 'Arabic',
+  CS: 'Czech',
+  DA: 'Danish',
+  DE: 'German',
+  EL: 'Greek',
+  EN: 'English',
+  ES: 'Spanish',
+  FI: 'Finnish',
+  FR: 'French',
+  HU: 'Hungarian',
+  IT: 'Italian',
+  JA: 'Japanese',
+  KO: 'Korean',
+  NL: 'Dutch',
+  NO: 'Norwegian',
+  PL: 'Polish',
+  PT: 'Portuguese',
+  RO: 'Romanian',
+  SV: 'Swedish',
+  VI: 'Vietnamese',
+  ZH: 'Chinese',
+};
+
+/** The days a Reddit schedule window offers (#6108 row 9), Reddit's day numbers: 0 is Sunday, 6 is Saturday. */
+export const REDDIT_SCHEDULE_DAY_OPTIONS: readonly RedditScheduleOption[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(
+  (label, day) => ({ value: String(day), label })
+);
+
+/** The hours a Reddit schedule window offers (#6108 row 9), 0 to 23, shown on a 24-hour clock. */
+export const REDDIT_SCHEDULE_HOUR_OPTIONS: readonly RedditScheduleOption[] = Array.from({ length: 24 }, (_unused, hour) => ({
+  value: String(hour),
+  label: `${String(hour).padStart(2, '0')}:00`,
+}));
+
+/** The window a Reddit schedule starts from (#6108 row 9): Monday 09:00 to Monday 17:00. Each added window moves one day on. */
+export const DEFAULT_REDDIT_SCHEDULE_WINDOW: Readonly<RedditScheduleWindow> = { startDay: 1, startHour: 9, endDay: 1, endHour: 17 };
+
+/** A Reddit pixel id campaign-service offers (`ValidPixelID`): 1 to 64 letters, digits or underscores. */
+export const REDDIT_PIXEL_ID_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
+
+/**
+ * The error `code` (HTTP 403) of a Reddit pixel read refused because the caller does not hold `global_marketing_ops` on
+ * the project: the Reddit ad account is shared by every foundation, so campaign-service answers the read on that relation
+ * (linuxfoundation/lfx-v2-campaign-service#549).
+ */
+export const REDDIT_PIXELS_RESTRICTED_CODE = 'REDDIT_PIXELS_RESTRICTED';
+export const REDDIT_PIXELS_RESTRICTED_MESSAGE =
+  'Reddit pixels can only be listed by the LF marketing team, because every foundation shares one Reddit ad account.';
+/** The error `code` (HTTP 503) when that relation could not be checked. Nothing was read. */
+export const REDDIT_PIXELS_ACCESS_UNAVAILABLE_CODE = 'REDDIT_PIXELS_ACCESS_UNAVAILABLE';
+export const REDDIT_PIXELS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to Reddit pixels could not be verified. Try again in a few minutes.';
+/** The 403 and 503 a Reddit pixel read answers, shaped like `REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS`. */
+export const REDDIT_PIXELS_ACCESS_ERRORS = {
+  restricted: { code: REDDIT_PIXELS_RESTRICTED_CODE, message: REDDIT_PIXELS_RESTRICTED_MESSAGE },
+  unavailable: { code: REDDIT_PIXELS_ACCESS_UNAVAILABLE_CODE, message: REDDIT_PIXELS_ACCESS_UNAVAILABLE_MESSAGE },
+} as const;
+
+/** What the Implement tab calls each Reddit placement (#6108 row 5). */
+export const REDDIT_PLACEMENT_LABELS: Readonly<Record<RedditPlacement, string>> = { FEED: 'Feed', COMMENTS_PAGE: 'Conversation pages' };
+/** What the Implement tab calls each Reddit device platform (#6108 row 5). */
+export const REDDIT_DEVICE_PLATFORM_LABELS: Readonly<Record<RedditDevicePlatform, string>> = {
+  DESKTOP: 'Desktop',
+  MOBILE_NATIVE: 'Mobile app',
+  MOBILE_WEB: 'Mobile web',
+};
+/** What the Implement tab calls each Reddit budget type (#6108 row 5). */
+export const REDDIT_BUDGET_TYPE_LABELS: Readonly<Record<RedditBudgetType, string>> = { lifetime: 'Lifetime (whole flight)', daily: 'Daily' };
+/**
+ * The Reddit delivery choices a fresh form starts from (#6108 row 5): every placement, every device, expansion on and a
+ * lifetime budget, campaign-service's defaults, so a create that sends none of them builds the same campaign.
+ */
+export const DEFAULT_REDDIT_DELIVERY: Readonly<RedditDeliveryDraft> = {
+  budgetType: 'lifetime',
+  placements: [...REDDIT_PLACEMENTS],
+  platforms: [...REDDIT_DEVICE_PLATFORMS],
+  expandTargeting: true,
+};
+/** The Reddit budget box's label and hint for each budget type (#6108 row 5); `lifetime` is what the box always said. */
+export const REDDIT_BUDGET_COPY: Readonly<Record<RedditBudgetType, RedditBudgetCopy>> = {
+  lifetime: {
+    label: 'Reddit Budget (USD, lifetime)',
+    hint: 'A lifetime cap for the whole flight, not a daily spend — unlike the Meta and LinkedIn budgets above, which default to daily. Reddit campaigns are created paused.',
+  },
+  daily: {
+    label: 'Reddit Budget (USD, daily)',
+    hint: 'Spent each day of the flight, like the Meta and LinkedIn daily budgets above. Reddit campaigns are created paused.',
+  },
+};
+/** What the Reddit pixel picker says while it loads, lists only part, or falls back to a typed pixel id (#6108 row 5). */
+export const REDDIT_PIXEL_PICKER_LOADING = "Loading the Reddit ad account's pixels…";
+export const REDDIT_PIXEL_PICKER_TRUNCATED = 'The Reddit ad account has more pixels than this list shows.';
+export const REDDIT_PIXEL_PICKER_REASONS = {
+  restricted: "Only the LF marketing team can list the Reddit ad account's pixels. Enter a pixel id instead, or leave it blank.",
+  failed: "Couldn't load the Reddit ad account's pixels. Enter a pixel id instead, or leave it blank.",
+  empty: 'The Reddit ad account has no pixels to pick from. Enter a pixel id instead, or leave it blank.',
 } as const;
 
 /**
@@ -3876,6 +5608,72 @@ export const CAMPAIGN_SURVEY_TYPES: readonly CampaignSurveyTypeOption[] = [
   },
 ] as const;
 
+/**
+ * Every stage a NEWSLETTER campaign can occupy: one. A newsletter brief is ONE ISSUE of a brand's
+ * recurring newsletter, and issues are told apart by their slug (brand + issue), not by stage.
+ * Upstream keeps it as its own vocabulary, so `(newsletter, 'Final Countdown')` is refused.
+ */
+export const CAMPAIGN_NEWSLETTER_STAGES = ['Newsletter'] as const;
+
+/** The newsletter surface's type picker: a single entry, so the picker reads the same on every surface. */
+export const CAMPAIGN_NEWSLETTER_TYPES: readonly CampaignNewsletterTypeOption[] = [
+  { id: 'newsletter-issue', label: 'Newsletter Issue', stage: 'Newsletter', keywords: ['newsletter'] },
+] as const;
+
+/** The newsletter type a fresh selection starts on. */
+export const DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID = 'newsletter-issue';
+
+/**
+ * The Newsletter entry of the campaigns page's first selector, after the program types; choosing
+ * it switches the send surface to newsletter.
+ */
+export const CAMPAIGN_NEWSLETTER_PROGRAM_OPTION: CampaignProgramPickerOption = { id: 'newsletter', label: 'Newsletter Campaigns' };
+
+/** How many pages of the brand's site one suggestions request may read. */
+export const CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS = 3;
+
+/** Longest newsletter brand name the BFF accepts; campaign-service's `MaxLength(120)` on `brand`. */
+export const CAMPAIGN_NEWSLETTER_BRAND_MAX_LENGTH = 120;
+
+/** Longest brand name a suggestions request may carry; the same bound the brand-newsletter listing uses. */
+export const CAMPAIGN_NEWSLETTER_SUGGESTION_BRAND_MAX_LENGTH = CAMPAIGN_NEWSLETTER_BRAND_MAX_LENGTH;
+
+/** Response types a suggestions page may answer with. Anything else is not a web page to read. */
+export const CAMPAIGN_NEWSLETTER_SUGGESTION_CONTENT_TYPES = ['text/html', 'application/xhtml+xml'] as const;
+
+/** How many suggestions are returned at most, newest deadline-bound offers first. */
+export const CAMPAIGN_NEWSLETTER_SUGGESTION_LIMIT = 12;
+
+/** Operator-facing label per suggestion kind. */
+export const CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS: Readonly<Record<CampaignNewsletterSuggestionKind, string>> = {
+  offer: 'Offer',
+  cfp: 'Call for papers',
+  event: 'Event',
+  report: 'Free report',
+  post: 'Post',
+};
+
+/**
+ * How long the campaigns page reuses a brand's previous-issue read and the newsletter-brand list.
+ * Long enough to cover the planner and Implement asking for the same brand in one sitting, short
+ * enough that an issue sent in HubSpot meanwhile appears without a browser reload.
+ */
+export const CAMPAIGN_NEWSLETTER_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** The suggestion kinds a newsletter suggestion may carry, derived from the labels so the two cannot drift; anything else is dropped. */
+export const CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS: ReadonlySet<CampaignNewsletterSuggestionKind> = new Set(
+  Object.keys(CAMPAIGN_NEWSLETTER_SUGGESTION_KIND_LABELS) as CampaignNewsletterSuggestionKind[]
+);
+
+/** localStorage key prefix for the pages last checked for a brand's suggestions (per viewer, per brand). */
+export const CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX = 'lfx-campaign-newsletter-sources:';
+
+/** How many previous issues the newsletter planner offers as references (upstream reads at most three). */
+export const CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT = 3;
+
+/** A HubSpot marketing-email id: digits only. Anything else cannot name an email upstream reads. */
+export const CAMPAIGN_HUBSPOT_EMAIL_ID_PATTERN = /^\d{1,20}$/;
+
 /** The survey type a fresh selection starts on. */
 export const DEFAULT_CAMPAIGN_SURVEY_TYPE_ID = 'survey-promo';
 
@@ -3883,7 +5681,7 @@ export const DEFAULT_CAMPAIGN_SURVEY_TYPE_ID = 'survey-promo';
  * Every stage a SEND surface can carry, email and survey together. For the places that only
  * CARRY a stage (restoring a stored brief); a picker offers its own surface's list instead.
  */
-export const CAMPAIGN_SEND_STAGES = [...CAMPAIGN_EMAIL_STAGES, ...CAMPAIGN_SURVEY_STAGES] as const;
+export const CAMPAIGN_SEND_STAGES = [...CAMPAIGN_EMAIL_STAGES, ...CAMPAIGN_SURVEY_STAGES, ...CAMPAIGN_NEWSLETTER_STAGES] as const;
 
 /**
  * Last URL path segments that name a survey tool's PAGE rather than the survey (Google Forms ends
@@ -3901,6 +5699,18 @@ export const CAMPAIGN_SURVEY_GENERIC_PAGE_SEGMENTS: ReadonlySet<string> = new Se
   's',
   'r',
 ]);
+
+/**
+ * How many years AFTER the current one the saved-brief lookup also tries as a slug suffix (#5492).
+ *
+ * A brief is stored under the slug the generator writes (`eventDetails.slug`), which often adds the
+ * event's year to the URL's last segment: the KubeCon Europe page `/kubecon-cloudnativecon-europe/`
+ * is stored as `kubecon-cloudnativecon-europe-2027`. Before generating, the page knows only the
+ * URL, so the lookup tries the bare segment, then the segment with each of the next
+ * `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD` years and this one, latest first (`briefSlugYearCandidates`).
+ * Events are planned up to about two years out.
+ */
+export const CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD = 2;
 
 /**
  * The longest survey source document campaign-service accepts, in characters, counted as
@@ -4093,6 +5903,35 @@ const _assertEveryAudienceSignalIsOrdered: (typeof AUDIENCE_SIGNAL_ORDER)[number
 void _assertEveryAudienceSignalIsOrdered;
 
 /**
+ * The review grid's sections. Every list built for the event (its past sends, registrants, page
+ * visitors, speakers and course enrollees) sits under one heading instead of five unrelated
+ * cards, with the opt-in lists beside them and whatever needs a human look last.
+ *
+ * A signal missing from every group would not be rendered, so the grid's spec asserts that the
+ * groups cover `AUDIENCE_SIGNAL_ORDER` exactly once.
+ */
+export const AUDIENCE_SIGNAL_GROUPS: readonly AudienceSignalGroup[] = [
+  {
+    id: 'event',
+    label: 'This event',
+    description: "Lists built for this event: who it was sent to before, its registrants, its page's visitors, its speakers and course enrollees.",
+    signals: ['last_sent', 'event_registration', 'page_view', 'event_speakers', 'education_enrollment'],
+  },
+  {
+    id: 'opt_ins',
+    label: 'Opt-ins',
+    description: 'People who asked to hear from the project or from the Linux Foundation.',
+    signals: ['project_opt_in', 'lf_newsletter_opt_in'],
+  },
+  {
+    id: 'other',
+    label: 'Other lists',
+    description: 'Lists you added by hand, and lists that could not be classified and need a look before use.',
+    signals: ['added', 'uncertain'],
+  },
+] as const;
+
+/**
  * Speaker-list scopes, as three independently selectable rows.
  *
  * Speakers are split by edition rather than pooled because the three groups get different email:
@@ -4157,6 +5996,12 @@ export const AUDIENCE_CUSTOM_REUSE_RECOMMENDATIONS: Readonly<Record<AudienceCust
   update: 'Close — consider building a new version',
   unrelated: 'Probably a different audience',
 };
+
+/**
+ * Every outcome a list description can report, as a runtime list, so the BFF can refuse a status a
+ * newer campaign-service adds before the UI has copy for it.
+ */
+export const AUDIENCE_LIST_DESCRIPTION_STATUSES: readonly AudienceListDescriptionStatus[] = ['described', 'static', 'not_found', 'unreadable'];
 
 /** Why a prior send is listed, with its label; brand-only and related-word rows are weaker precedent. */
 export const AUDIENCE_LAST_SENT_MATCH_REASONS: Readonly<Record<AudienceLastSentMatchReason, string>> = {
@@ -4259,6 +6104,14 @@ export const LF_OWNED_EMAIL_LINK_DOMAINS: readonly string[] = ['linuxfoundation.
 export const EMAIL_SECONDARY_LINK_LIMIT = 4;
 
 /**
+ * At most this many addresses are read from a newsletter issue's notes as the links its body may
+ * keep (`extractHttpLinks`). Far above any real issue: the notes are held to
+ * `CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS` characters, and an address with its item's words takes
+ * well over thirty of them.
+ */
+export const EMAIL_NOTE_LINK_LIMIT = 100;
+
+/**
  * The inline-style properties a generated email body may keep (#3306). campaign-service styles every
  * generated section inline (`internal/service/email_body_style.go`), because mail clients drop most
  * other CSS, so stripping `style` previewed and staged the email unstyled. Only typography, colour,
@@ -4344,6 +6197,28 @@ export const AUDIENCE_ATTACH_MAX_LIST_IDS = 50;
 /** The most list ids campaign-service's preview-count unions in one request (a 400 past it). */
 export const AUDIENCE_PREVIEW_MAX_LIST_IDS = 50;
 
+/**
+ * How many lists one describe request may carry: campaign-service's `list_ids` MaxLength. Each id
+ * is a HubSpot read plus the lookups its rules need, so the bound is a fan-out budget.
+ */
+export const AUDIENCE_DESCRIBE_MAX_LIST_IDS = 25;
+
+/**
+ * How long the Audience tab waits after the selection last changed before asking what the newly
+ * selected lists mean. Ticking several lists in a row is one request, not one per tick.
+ */
+export const AUDIENCE_DESCRIBE_DEBOUNCE_MS = 400;
+
+/**
+ * HubSpot's processingType in the words HubSpot's own UI uses: a DYNAMIC list is an "active" list
+ * whose members change as contacts start or stop matching its rules.
+ */
+export const AUDIENCE_LIST_PROCESSING_TYPE_LABELS: Readonly<Record<string, string>> = {
+  DYNAMIC: 'Active list',
+  MANUAL: 'Static list',
+  SNAPSHOT: 'Snapshot list',
+};
+
 /** The longest `inclusionSummary` the BFF accepts on an attach; it is stored on the audience row. */
 export const AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH = 2_000;
 
@@ -4365,6 +6240,9 @@ export const AUDIENCE_CUSTOM_LIST_NAME_MAX_LENGTH = 200;
 
 /** The BFF's refusal for a `currentRegistrantsEvent` that is not a string or is too long. */
 export const AUDIENCE_REGISTRANTS_EVENT_MESSAGE = `currentRegistrantsEvent must be a string of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters when provided`;
+/** At most this many further editions (`currentRegistrantsEvents`) per request, the upstream cap. */
+export const AUDIENCE_REGISTRANTS_EVENTS_MAX = 20;
+export const AUDIENCE_REGISTRANTS_EVENTS_MESSAGE = `currentRegistrantsEvents must be an array of at most ${AUDIENCE_REGISTRANTS_EVENTS_MAX} edition names of at most ${AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH} characters each`;
 
 /**
  * The name prefix of the project's standing standard suppression list, which every email in the
@@ -4387,14 +6265,30 @@ export const AUDIENCE_STANDARD_SUPPRESSION_GROUP_KEY = 'group:standard';
  *
  * Deliberately FAR above anything legitimate, because these are resource bounds and not content
  * rules — every width and count in `GOOGLE_CREATIVE_FIELD_SPECS` is the upstream client's preflight
- * to enforce, and this layer stays shape-only. The widest list this bounds holds 60 entries (an
- * excluded geo plan, {@link GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS}; the widest creative list holds
- * 20) and the widest text field 256 characters (`assetGroupName`), so nothing a real operator can
- * produce comes near either ceiling; refusing here can therefore never refuse a create upstream
- * would have accepted.
+ * to enforce, and this layer stays shape-only. Neither Google geo list is bounded here: their caps
+ * are 500 each, so they take their own {@link MAX_GOOGLE_GEO_LIST_ENTRIES}. Every list this one does bound
+ * has an upstream cap of at most 100 (the widest is `conversionActions`,
+ * {@link GOOGLE_ADS_MAX_CONVERSION_ACTIONS}; the widest creative list holds 20), and the widest text
+ * field is 256 characters (`assetGroupName`), so a list at its cap or a field at its width is never
+ * refused here.
  */
 export const MAX_GOOGLE_CREATIVE_LIST_ENTRIES = 100;
 export const MAX_GOOGLE_CREATIVE_FIELD_LENGTH = 2048;
+
+/**
+ * The same resource bound for the targeted and excluded Google geo lists, the two lists on the
+ * create route whose upstream caps ({@link GOOGLE_ADS_MAX_GEO_TARGETS} and
+ * {@link GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS}, 500 each) are wider than
+ * {@link MAX_GOOGLE_CREATIVE_LIST_ENTRIES}.
+ *
+ * Its own constant rather than a raised shared one, so the hundred-entry ceiling on every creative,
+ * extension and criteria list stays where it is. Four times the wider cap, so a list at or a little past
+ * it reaches the named cap refusal an operator can act on ("accepts at most 500 excluded
+ * locations") instead of this generic one, while a pathological body is still stopped before
+ * `createConfigEnvelope` walks it. Upstream counts the list BEFORE de-duplication, so no list longer
+ * than the cap is one upstream accepts, and this bound can never refuse a create upstream would take.
+ */
+export const MAX_GOOGLE_GEO_LIST_ENTRIES = 4 * Math.max(GOOGLE_ADS_MAX_GEO_TARGETS, GOOGLE_ADS_MAX_EXCLUDED_GEO_TARGETS);
 
 /**
  * The same resource bound for a list nested INSIDE a list entry, where the widest legitimate list
@@ -4407,7 +6301,7 @@ export const MAX_GOOGLE_CREATIVE_FIELD_LENGTH = 2048;
  * lines of `Alpha` / `Beta` / `Gamma` is a valid three-value snippet. The Implementation tab
  * stores what the operator typed rather than the collapsed list, so a duplicate-heavy paste
  * reaches the BFF at its raw length — which is why the 100 above, sized against lists whose caps
- * are 20 and 60, would refuse a create upstream would have accepted.
+ * are at most 100, would refuse a create upstream would have accepted.
  *
  * Far above any paste an operator produces, so the invariant the bound above states — a resource
  * ceiling never refuses what upstream accepts — holds here too, while a pathological body is still
@@ -4502,7 +6396,8 @@ export const GOOGLE_CAMPAIGN_CHANNELS_REQUIRING_FLAG = ['performance-max', 'vide
  * reads `geoTargets`, `keywords`, `headlines` and `descriptions` and nothing else Google-specific.
  * Every field here would be dropped there while the create reports success, so the BFF refuses a
  * non-empty one by name instead (#3692, and #3568 for the bidding plan and creative). `geoTargets` postal-code ids and `proximityTargets` have
- * their own refusal (`canCreateWithFinerGoogleGeo`), as do `audienceSegments`.
+ * their own refusal (`canCreateWithFinerGoogleGeo`), as do `audienceSegments` and `campaignAudienceSegments`
+ * (`canCreateWithAudienceSegments`).
  *
  * In `validateGeoPlan`, `validateCriteriaPlan` then `validateAssetPlan` order, so a request
  * carrying several is refused by the one upstream would have judged first.
@@ -4514,12 +6409,23 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'deviceBidModifiers', label: 'device bid modifiers' },
   { field: 'excludedAgeRanges', label: 'excluded age ranges' },
   { field: 'excludedGenders', label: 'excluded genders' },
+  // The ad-group demographics (linuxfoundation/lfx-v2-campaign-service#473, #497, #499), judged right
+  // after the criteria plan upstream. `displayDemographics` is an object: it counts when one of its
+  // lists is non-empty or not a list (`unservedGoogleCriteriaField`).
+  { field: 'excludedIncomeRanges', label: 'excluded income ranges' },
+  { field: 'excludedParentalStatuses', label: 'excluded parental statuses' },
+  { field: 'observedDemographics', label: 'observed demographics' },
+  { field: 'displayDemographics', label: 'demographic targeting' },
   { field: 'sitelinks', label: 'sitelinks' },
   { field: 'callouts', label: 'callouts' },
   { field: 'structuredSnippets', label: 'structured snippets' },
   { field: 'callExtensions', label: 'call extensions' },
   { field: 'promotions', label: 'promotions' },
   { field: 'prices', label: 'price extensions' },
+  // The Performance Max asset group's search themes (linuxfoundation/lfx-v2-campaign-service#461), judged after the extensions upstream.
+  { field: 'performanceMaxSearchThemes', label: 'Performance Max search themes' },
+  // The asset group's audience signal (#5262), judged after the themes by the same validator upstream.
+  { field: 'performanceMaxAudienceSignal', label: 'Performance Max audience signal' },
   // The Search ad group's further ads, every ad's display paths, the create-time negatives and the
   // Search partners opt-in (#4991): the legacy creator builds one ad from `headlines`/`descriptions`
   // on Google Search alone, and nothing else.
@@ -4529,19 +6435,36 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'negativeKeywords', label: 'negative keywords' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
+  // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
+  { field: 'excludedPlacements', label: 'placement exclusions' },
   // The bidding plan and the per-channel creative (#3568), judged by what the cutover's own
   // normalizers would SEND rather than by presence: `googleBidding` drops a blank strategy, a zero
   // or non-numeric bid and blank conversion actions, and `googleCreative` drops a creative whose
   // every field trims to nothing. A value campaign-service would never receive is not a request
-  // the legacy creator fails, so refusing it would be over-refusal.
+  // the legacy creator fails, so refusing it would be over-refusal. The exception is a raw value the
+  // cutover's own refusals name though the normalizers drop it (a malformed `demandGenDemographics`, or
+  // an ad group or ad list that is not a list): that one counts (`unservedGoogleCriteriaField`).
   { field: 'biddingStrategy', label: 'bidding strategy', normalized: true },
   { field: 'cpcBid', label: 'max CPC bid', normalized: true },
   { field: 'targetCpa', label: 'target CPA', normalized: true },
   { field: 'targetRoas', label: 'target ROAS', normalized: true },
   { field: 'conversionActions', label: 'conversion actions', normalized: true },
   { field: 'demandGenCreative', label: 'Demand Gen creative', normalized: true },
+  { field: 'demandGenVideoCreative', label: 'Demand Gen video ad', normalized: true },
+  { field: 'demandGenAds', label: 'Demand Gen ads', normalized: true },
+  { field: 'demandGenAdGroups', label: 'Demand Gen ad groups', normalized: true },
+  { field: 'demandGenAudience', label: 'Demand Gen audience', normalized: true },
+  // The single Demand Gen ad group's demographic Audience (linuxfoundation/lfx-v2-campaign-service#498).
+  // A named group's own demographics (#518) ride inside `demandGenAdGroups`, which counts already.
+  { field: 'demandGenDemographics', label: 'Demand Gen demographics', normalized: true },
   { field: 'performanceMaxCreative', label: 'Performance Max creative', normalized: true },
   { field: 'displayCreative', label: 'Display creative', normalized: true },
+  { field: 'displayAdGroups', label: 'Display ad groups', normalized: true },
+  // The Search campaign's assets (#5262), which campaign-service judges after the creatives
+  // (`validateSearchAssets`).
+  { field: 'searchAssets', label: 'Search images, logo and business name', normalized: true },
+  // The Display audiences outside the named groups (#5262), counted when `googleDisplayAudiences` would send a list.
+  { field: 'displayAudiences', label: 'Display audiences', normalized: true },
 ] as const satisfies readonly { field: keyof CampaignCreateRequest; label: string; normalized?: true }[];
 
 /**
@@ -4584,6 +6507,35 @@ export const GOOGLE_VIDEO_CREATE_SUPPORTED = false;
 export const GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON = 'The Google Ads API cannot create Video campaigns. Build the campaign directly in Google Ads.';
 
 /**
+ * The region segment of a campaign name, by the event's country (#6508). The marketing team's reporting
+ * groups by region, so a name carries `EMEA` rather than `ES`. A country not listed is `Global`. Moved
+ * here from the legacy create path's name builder so both create paths and the preview agree.
+ */
+export const CAMPAIGN_NAME_REGION_BY_COUNTRY: Readonly<Record<string, string>> = {
+  US: 'NA',
+  CA: 'NA',
+  MX: 'NA',
+  GB: 'EMEA',
+  DE: 'EMEA',
+  FR: 'EMEA',
+  NL: 'EMEA',
+  SE: 'EMEA',
+  CH: 'EMEA',
+  ES: 'EMEA',
+  IT: 'EMEA',
+  AT: 'EMEA',
+  BE: 'EMEA',
+  IL: 'EMEA',
+  IN: 'India',
+  JP: 'Japan',
+  KR: 'APAC',
+  SG: 'APAC',
+  AU: 'APAC',
+  CN: 'APAC',
+  BR: 'LATAM',
+};
+
+/**
  * The channel token the generated campaign NAME carries, per Google channel.
  *
  * Deliberately not `GOOGLE_CAMPAIGN_CHANNEL_LABELS`. These strings go into the pipe-delimited
@@ -4592,7 +6544,7 @@ export const GOOGLE_VIDEO_CREATE_UNSUPPORTED_REASON = 'The Google Ads API cannot
  * because a nicer product name exists. A name is also written once and then lives in reporting
  * for the life of the campaign, so renaming a token later splits a campaign's history in two.
  *
- * A selection of two or more channels is named `Multi` by the caller and has no entry here.
+ * A selection of two or more channels gets one name per channel (`googleCampaignConventionName`, #6508).
  */
 export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
   search: 'Search',
@@ -4605,9 +6557,12 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
 /**
  * The Google channels whose creative this application can COLLECT and send.
  *
- * `search` is absent because its creative is not a creative object at all — it is the
- * `headlines`/`descriptions`/`keywords` the Implementation tab has always collected, which the BFF
- * sends as top-level `googleAdsConfig` fields rather than under a creative key.
+ * `search` is here for its campaign assets alone (#5262): the ad images, business logo and business
+ * name campaign-service links to a Search campaign under `searchAssets` (lfx-v2-campaign-service#477).
+ * Its ad copy is not a creative object — it is the `headlines`/`descriptions`/`keywords` the
+ * Implementation tab has always collected, which the BFF sends as top-level `googleAdsConfig` fields.
+ * Unlike the other three, every Search asset is optional and a Search campaign serves without any
+ * of them, so the empty-shell warning does not apply to it ({@link GOOGLE_CHANNELS_SERVING_WITHOUT_CREATIVE}).
  *
  * `video` is absent for the harder reason: {@link GOOGLE_VIDEO_CREATE_SUPPORTED} is `false`, so no
  * Video campaign is ever created here and there is nothing for a `videoCreative` to attach to.
@@ -4615,7 +6570,7 @@ export const GOOGLE_CAMPAIGN_NAME_TOKENS = {
  * field is reachable — it is not, from this application, and collecting it would build a form whose
  * only possible outcome is `ErrVideoCreateUnsupported`.
  */
-export const GOOGLE_CHANNELS_WITH_CREATIVE = ['demand-gen', 'performance-max', 'display'] as const;
+export const GOOGLE_CHANNELS_WITH_CREATIVE = ['demand-gen', 'performance-max', 'display', 'search'] as const;
 
 /**
  * campaign-service's asset-plan `slot` for each Google image field, per channel, mapped to the
@@ -4624,7 +6579,8 @@ export const GOOGLE_CHANNELS_WITH_CREATIVE = ['demand-gen', 'performance-max', '
  * (`MARKETING_IMAGE`, `LOGO`, …; `internal/platform/googleads/pmax_creative.go`), and Demand Gen
  * names its portrait shapes `portraitMarketingImages` / `tallPortraitMarketingImages`
  * (`demandgen_creative.go`) where the request carries `portraitImages` / `tallPortraitImages`.
- * Display's names already match. A slot absent here is not applied.
+ * Display's and Search's names already match (Search's from `searchImageSlots`, `search_assets.go`).
+ * A slot absent here is not applied.
  */
 export const GOOGLE_ASSET_PLAN_SLOT_CONTROLS: Readonly<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], Readonly<Record<string, string>>>> = {
   'performance-max': {
@@ -4647,6 +6603,11 @@ export const GOOGLE_ASSET_PLAN_SLOT_CONTROLS: Readonly<Record<(typeof GOOGLE_CHA
     logoImages: 'logoImages',
     squareLogoImages: 'squareLogoImages',
   },
+  search: {
+    adImages: 'adImages',
+    landscapeAdImages: 'landscapeAdImages',
+    businessLogoImages: 'businessLogoImages',
+  },
 };
 
 /**
@@ -4665,31 +6626,81 @@ export const GOOGLE_ASSET_PLAN_ANY_OF_SLOT_KEYS: Readonly<Record<string, readonl
 };
 
 /**
- * The Google channels that accept campaign ad extensions — the six this application collects
- * (sitelinks, callouts, structured snippets, calls, promotions and prices), and the lead form it
- * does not collect yet.
+ * The Google channels this application sends call extensions, promotions and prices on — the three
+ * extensions upstream takes on Search alone. Sitelinks, callouts and structured snippets have their
+ * own fences, {@link GOOGLE_CHANNELS_WITH_SITELINKS} and {@link GOOGLE_CHANNELS_WITH_CALLOUTS_AND_SNIPPETS}.
  *
- * Search and nothing else, and upstream is categorical about it: `validateAssetPlan`
- * (`internal/platform/googleads/assets.go`) refuses the whole extension set with "supported on
- * Search campaigns only, not on <kind>" the moment any of the seven lists is non-empty on another
- * channel. That refusal happens at preflight, before the budget mutate, so sending a callout on a
- * Performance Max create does not produce a campaign without callouts — it produces no campaign.
- *
- * This is the opposite shape from {@link GOOGLE_CHANNELS_WITH_CREATIVE}, which excludes `search`:
- * the two together say that every Google channel carries exactly one kind of ad content, and which
- * kind is decided by the channel.
+ * Search only. Upstream's `validateAssetPlan` (`internal/platform/googleads/assets.go`, campaign-service
+ * v1.0.31) refuses all three on Demand Gen ("ad extensions other than sitelinks ... are not supported on
+ * DEMAND_GEN"), on Display and Video, and on Performance Max ("call extensions, promotions, prices and
+ * lead forms are supported on Search campaigns only"), because no probe has confirmed their campaign
+ * link there. Every refusal happens at preflight, before the budget mutate, so sending a call extension
+ * on a Performance Max create does not produce a campaign without it — it produces no campaign.
  */
 export const GOOGLE_CHANNELS_WITH_AD_EXTENSIONS = ['search'] as const;
+
+/**
+ * The Google channels this application sends callouts and structured snippets on: Search and
+ * Performance Max.
+ *
+ * Upstream's `validateAssetPlan` (campaign-service v1.0.31) takes both on Performance Max (linuxfoundation/lfx-v2-campaign-service#461),
+ * through the same `validateCallouts` and `validateStructuredSnippets` rules as Search and the same
+ * `createCampaignAssets` link, which attaches each asset to the CAMPAIGN (a `campaignAsset`), not to
+ * the asset group. It refuses both on Demand Gen, Display and Video.
+ *
+ * Its own list because upstream fences these two apart from calls, promotions and prices
+ * ({@link GOOGLE_CHANNELS_WITH_AD_EXTENSIONS}), which it still refuses on Performance Max.
+ */
+export const GOOGLE_CHANNELS_WITH_CALLOUTS_AND_SNIPPETS = ['search', 'performance-max'] as const;
+
+/**
+ * The Google channels this application sends sitelink extensions on: Search, Demand Gen and
+ * Performance Max.
+ *
+ * Upstream's `validateAssetPlan` (`internal/platform/googleads/assets.go`, campaign-service v1.0.31)
+ * accepts sitelinks alone on Demand Gen (linuxfoundation/lfx-v2-campaign-service#474): the live KubeCon NA 2026 Demand Gen campaigns carry
+ * them, and a `validateOnly` probe accepted the asset and its SITELINK campaign link. It accepts them
+ * on Performance Max beside callouts and structured snippets (linuxfoundation/lfx-v2-campaign-service#461). Every channel's sitelinks go
+ * through the same `validateSitelinks` rules (cap, text and description widths, both description
+ * lines or neither, final URL) and the same `createCampaignAssets` campaign link; the only difference
+ * is the `utm_medium` upstream tags the destination with (linuxfoundation/lfx-v2-campaign-service#479). This application sends the raw URL.
+ *
+ * A separate list from {@link GOOGLE_CHANNELS_WITH_CALLOUTS_AND_SNIPPETS} because upstream fences the
+ * two differently on Demand Gen, which takes sitelinks alone.
+ */
+export const GOOGLE_CHANNELS_WITH_SITELINKS = ['search', 'demand-gen', 'performance-max'] as const;
+
+/**
+ * The Google channels this application sends placement exclusions on: Display alone. campaign-service
+ * v1.0.31 attaches `excludedPlacements` only on the Display cascade and refuses a non-empty list on
+ * every other channel (`validateDisplayTargeting`, `internal/platform/googleads/display_targeting.go`).
+ */
+export const GOOGLE_CHANNELS_WITH_PLACEMENT_EXCLUSIONS = ['display'] as const;
+
+/**
+ * The most placement exclusions one Display campaign takes: campaign-service's `maxExcludedPlacements`
+ * (`display_targeting.go`), a service sanity cap on the one `campaignCriteria:mutate`, not Google's.
+ * Counted on the list as sent, before upstream folds repeats.
+ */
+export const GOOGLE_ADS_MAX_EXCLUDED_PLACEMENTS = 500;
+
+/** The longest domain a placement exclusion may name, in bytes: campaign-service's `maxPlacementDomainBytes`, the DNS limit. */
+export const GOOGLE_ADS_MAX_PLACEMENT_DOMAIN_BYTES = 253;
 
 /**
  * The Google channels that accept audience segments — Search and nothing else.
  *
  * Upstream attaches audience criteria to the ad group the Search cascade builds, and refuses them
  * on every other channel rather than dropping them (`internal/platform/googleads/campaign.go`:
- * "audience segments are not supported on %s"): Demand Gen's ad group takes no criteria and
+ * "audience segments are not supported on %s"): Demand Gen's ad group is audience-grouped, so Google
+ * refuses a user list attached to it directly (it takes one Audience and languages instead, #459), and
  * Performance Max has no ad group to hang them on. A separate list from
  * {@link GOOGLE_CHANNELS_WITH_AD_EXTENSIONS} although it holds the same one channel, because the two
  * fences are upstream's for different reasons and either could move without the other.
+ *
+ * It fences the campaign-level `campaignAudienceSegments` too: upstream refuses them on any channel
+ * but Search (`search_campaign_audiences.go` `validateCampaignAudienceSegments`), where the tab's
+ * lists now go (linuxfoundation/lfx-v2-campaign-service#525).
  */
 export const GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS = ['search'] as const;
 
@@ -4697,8 +6708,21 @@ export const GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS = ['search'] as const;
  * Upstream's own bound on a Google Ads audience segment list (`targeting.go`'s
  * `maxAudienceSegments`), checked against the RAW list before any entry — so a list that is only
  * over the cap because it repeats a segment is refused on the cap, as {@link GOOGLE_ADS_MAX_CALLOUTS} is.
+ *
+ * The same constant bounds the Search campaign-level lists (`campaignAudienceSegments`), but there
+ * upstream applies it to the DISTINCT lists, after its dedupe
+ * (`search_campaign_audiences.go` `validateCampaignAudienceSegments`), with
+ * {@link GOOGLE_ADS_MAX_CAMPAIGN_AUDIENCE_SEGMENT_ENTRIES} as the looser bound on the raw list.
  */
 export const GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS = 20;
+
+/**
+ * Upstream's loose bound on the RAW `campaignAudienceSegments` list, `4*maxAudienceSegments`, checked
+ * before any entry is parsed (`search_campaign_audiences.go` `validateCampaignAudienceSegments`). The
+ * real cap, {@link GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS}, is on the distinct lists, so repeats that collapse
+ * to 20 or fewer are accepted.
+ */
+export const GOOGLE_ADS_MAX_CAMPAIGN_AUDIENCE_SEGMENT_ENTRIES = 4 * GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS;
 
 /**
  * The one audience segment shape upstream attaches: a Customer Match or remarketing user list the
@@ -4719,12 +6743,81 @@ export const GOOGLE_ADS_USER_LIST_RESOURCE_PATTERN = /^customers\/[0-9]+\/userLi
 export const GOOGLE_ADS_CUSTOM_AUDIENCE_RESOURCE_PATTERN = /^customers\/[0-9]+\/customAudiences\/[0-9]+$/;
 
 /**
+ * The call-to-action texts a responsive display ad accepts (#1614, F13), each one accepted by a
+ * validateOnly `adGroupAds:mutate` against the live API on 13 November 2026 (v23), copying a live ad and
+ * varying only this field. The API types `ResponsiveDisplayAdInfo.callToActionText` as free text
+ * (https://developers.google.com/google-ads/api/reference/rpc/latest/ResponsiveDisplayAdInfo), but Google
+ * refuses text outside a fixed set with `INVALID_CALL_TO_ACTION_TEXT` at `adGroupAds:mutate`, after the
+ * campaign, ad group and image assets exist. "Register" failed exactly there on 7 and 9 November 2026.
+ *
+ * Spelled as probed. Google's matching is not plain case-insensitive: "Try Now" was REFUSED where
+ * "Try now" was accepted, so that one value keeps Google's lower-case spelling. From v1.0.36,
+ * campaign-service (#595, `displayCallToActions`) checks the same set before any write and sends its own
+ * probed spelling; until then the BFF's check is the only one. Refused on this ad: Register, Get Started, Watch Now, Buy Tickets, Join Now, Donate Now.
+ * Leaving it empty sends none, and Google chooses the button (the UI's "Automated").
+ */
+export const GOOGLE_DISPLAY_CALLS_TO_ACTION = [
+  { value: 'Apply Now', label: 'Apply Now' },
+  { value: 'Book Now', label: 'Book Now' },
+  { value: 'Call Now', label: 'Call Now' },
+  { value: 'Contact Us', label: 'Contact Us' },
+  { value: 'Download', label: 'Download' },
+  { value: 'Explore', label: 'Explore' },
+  { value: 'Get Offer', label: 'Get Offer' },
+  { value: 'Get Quote', label: 'Get Quote' },
+  { value: 'Install', label: 'Install' },
+  { value: 'Learn More', label: 'Learn More' },
+  { value: 'Order Now', label: 'Order Now' },
+  { value: 'Read More', label: 'Read More' },
+  { value: 'See More', label: 'See More' },
+  { value: 'Shop Now', label: 'Shop Now' },
+  { value: 'Sign Up', label: 'Sign Up' },
+  { value: 'Subscribe', label: 'Subscribe' },
+  { value: 'Try now', label: 'Try now' },
+  { value: 'Visit Site', label: 'Visit Site' },
+] as const;
+
+/**
+ * The call-to-action texts the Demand Gen IMAGE (multi-asset) ad accepts (#1614, F13), each one
+ * accepted by the same validateOnly probe on 13 November 2026 against `DemandGenMultiAssetAdInfo`.
+ * It is NOT the Display set: Demand Gen refused Install, Order Now, Try Now, Read More and Explore, and
+ * accepted Donate Now, which Display refused. From v1.0.36, campaign-service (#595,
+ * `demandGenCallToActions`) checks the same set before any write. Refused on this ad as well: Register, Get Started, Watch Now, Buy
+ * Tickets, Join Now. Leaving it empty sends none, and Google chooses the button.
+ */
+export const GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION: readonly GoogleCreativeFieldOption[] = [
+  { value: 'Apply Now', label: 'Apply Now' },
+  { value: 'Book Now', label: 'Book Now' },
+  { value: 'Call Now', label: 'Call Now' },
+  { value: 'Contact Us', label: 'Contact Us' },
+  { value: 'Donate Now', label: 'Donate Now' },
+  { value: 'Download', label: 'Download' },
+  { value: 'Get Offer', label: 'Get Offer' },
+  { value: 'Get Quote', label: 'Get Quote' },
+  { value: 'Learn More', label: 'Learn More' },
+  { value: 'See More', label: 'See More' },
+  { value: 'Shop Now', label: 'Shop Now' },
+  { value: 'Sign Up', label: 'Sign Up' },
+  { value: 'Subscribe', label: 'Subscribe' },
+  { value: 'Visit Site', label: 'Visit Site' },
+];
+
+/**
+ * The calls to action BOTH the responsive display ad and the Demand Gen image ad accept, in the Display
+ * list's order. The brief generator writes one `google_display.call_to_action` that seeds both ads, so
+ * it is asked for one of these, and whichever it picks seeds both.
+ */
+export const GOOGLE_SHARED_CALLS_TO_ACTION: readonly GoogleCreativeFieldOption[] = GOOGLE_DISPLAY_CALLS_TO_ACTION.filter((display) =>
+  GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION.some((demandGen) => demandGen.value === display.value)
+);
+
+/**
  * What each Google channel's creative is made of — one ordered catalogue, read by the form that
  * collects a creative and by the BFF normalizer that puts one on the wire.
  *
  * Every field and every number has a named counterpart in `internal/platform/googleads/` —
- * `demandgen_creative.go`, `pmax_creative.go` and `display_creative.go` — and the whole point of
- * three separate channel entries is that they DO NOT travel together. The traps the upstream
+ * `demandgen_creative.go`, `pmax_creative.go`, `display_creative.go` and `search_assets.go` — and the
+ * whole point of separate channel entries is that they DO NOT travel together. The traps the upstream
  * comments call out, repeated here because this is what a form reads:
  *
  * - Headline COUNTS differ sharply. Demand Gen and Display need one; Performance Max needs
@@ -4741,7 +6834,7 @@ export const GOOGLE_ADS_CUSTOM_AUDIENCE_RESOURCE_PATTERN = /^customers\/[0-9]+\/
  *   arrays share a cap of their own. Stating the combined cap on each field is the permissive
  *   direction; {@link GOOGLE_CREATIVE_SHARED_CAPS} checks the real sum, as upstream's preflight does.
  * - `image` is each image slot's SHAPE, copied from the channel's slot table upstream
- *   (`demandGenImageSlots`, `performanceMaxImageSlots`, `displayImageSlots`). Same-named slots do
+ *   (`demandGenImageSlots`, `performanceMaxImageSlots`, `displayImageSlots`, `searchImageSlots`). Same-named slots do
  *   NOT share it: Display's `logoImages` is 4:1 at 512x128 where the other two channels' are 1:1 at
  *   128x128. The Implement tab offers a stored image for a slot only when it fits that shape, and
  *   the BFF forwards an asset ref only in a field that has one.
@@ -4759,7 +6852,14 @@ export const GOOGLE_CREATIVE_FIELD_SPECS = {
     { control: 'headlines', label: 'Headlines', kind: 'list', min: 1, max: 5, width: 30 },
     { control: 'descriptions', label: 'Descriptions', kind: 'list', min: 1, max: 5, width: 90 },
     { control: 'businessName', label: 'Business name', kind: 'text', width: 25, requiredOnce: true, hint: 'Required by Google once a creative is supplied.' },
-    { control: 'callToActionText', label: 'Call to action', kind: 'text', width: 30 },
+    {
+      control: 'callToActionText',
+      label: 'Call to action',
+      kind: 'text',
+      width: 30,
+      options: GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION,
+      hint: 'Optional. Leave it on none and Google chooses the button.',
+    },
     {
       control: 'marketingImages',
       label: 'Marketing images (1.91:1)',
@@ -4874,7 +6974,7 @@ export const GOOGLE_CREATIVE_FIELD_SPECS = {
       label: 'YouTube video IDs',
       kind: 'list',
       max: 5,
-      hint: 'Bare video IDs, one per line — a watch URL is refused upstream rather than parsed.',
+      hint: 'Bare video IDs, one per line, such as dQw4w9WgXcQ. Paste the ID, not a YouTube link.',
     },
   ],
   display: [
@@ -4889,7 +6989,14 @@ export const GOOGLE_CREATIVE_FIELD_SPECS = {
     },
     { control: 'descriptions', label: 'Descriptions', kind: 'list', min: 1, max: 5, width: 90 },
     { control: 'businessName', label: 'Business name', kind: 'text', width: 25, requiredOnce: true, hint: 'Required by Google once a creative is supplied.' },
-    { control: 'callToActionText', label: 'Call to action', kind: 'text', width: 30 },
+    {
+      control: 'callToActionText',
+      label: 'Call to action',
+      kind: 'text',
+      width: 30,
+      options: GOOGLE_DISPLAY_CALLS_TO_ACTION,
+      hint: 'Optional. Leave it on none and Google chooses the button.',
+    },
     {
       control: 'marketingImages',
       label: 'Marketing images (1.91:1)',
@@ -4925,7 +7032,287 @@ export const GOOGLE_CREATIVE_FIELD_SPECS = {
       image: { ratioW: 1, ratioH: 1, minWidth: 128, minHeight: 128 },
     },
   ],
+  // The Search campaign's assets (#5262): `searchImageSlots` and the caps beside it in
+  // `search_assets.go` (campaign-service v1.0.35). Every field is optional and none is required once
+  // another is set — `validateSearchAssets` accepts any of the four alone — so no entry has a `min`
+  // or `requiredOnce`. The business name is 25 wide, as on the other channels.
+  search: [
+    { control: 'businessName', label: 'Business name', kind: 'text', width: 25, hint: 'Optional.' },
+    {
+      control: 'adImages',
+      label: 'Square ad images (1:1)',
+      kind: 'list',
+      max: 20,
+      hint: 'One image URL per line. Optional. The cap of 20 is shared with the landscape ad images.',
+      image: { ratioW: 1, ratioH: 1, minWidth: 300, minHeight: 300 },
+    },
+    {
+      control: 'landscapeAdImages',
+      label: 'Landscape ad images (1.91:1)',
+      kind: 'list',
+      max: 20,
+      hint: 'Optional. The cap of 20 is shared with the square ad images.',
+      image: { ratioW: 191, ratioH: 100, minWidth: 600, minHeight: 314 },
+    },
+    {
+      control: 'businessLogoImages',
+      label: 'Business logo (1:1)',
+      kind: 'list',
+      max: 1,
+      hint: 'Optional. At most one.',
+      image: { ratioW: 1, ratioH: 1, minWidth: 128, minHeight: 128 },
+    },
+  ],
 } as const satisfies Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], readonly GoogleCreativeFieldSpec[]>;
+
+/**
+ * The calls to action a Demand Gen video ad accepts: campaign-service's `demandGenVideoCallToActions`
+ * (`internal/platform/googleads/demandgen_video_creative.go`), in the same order, each a Google
+ * `CallToActionType` a validateOnly probe accepted (the last six by the 14 Nov 2026 probe,
+ * campaign-service #604 / #606). Deliberately short rather than Google's whole enum — an earlier
+ * probe refused `REGISTER` and `GET_STARTED` — so anything else is refused before the budget. The
+ * upper-case value is what is sent; campaign-service refuses the label spelling.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION = [
+  { value: 'SIGN_UP', label: 'Sign up' },
+  { value: 'LEARN_MORE', label: 'Learn more' },
+  { value: 'BOOK_NOW', label: 'Book now' },
+  { value: 'VISIT_SITE', label: 'Visit site' },
+  { value: 'WATCH_NOW', label: 'Watch now' },
+  { value: 'APPLY_NOW', label: 'Apply now' },
+  { value: 'CONTACT_US', label: 'Contact us' },
+  { value: 'DOWNLOAD', label: 'Download' },
+  { value: 'GET_QUOTE', label: 'Get quote' },
+  { value: 'SUBSCRIBE', label: 'Subscribe' },
+  { value: 'SHOP_NOW', label: 'Shop now' },
+] as const;
+
+/**
+ * Why a Demand Gen video ad's call to action is refused: it is not one of
+ * {@link GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION}. One sentence, so the BFF can tell that an enclosing
+ * refusal (the video ad, an ad, an ad group) is about the call to action and report it against that
+ * field (#1614).
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_CALL_TO_ACTION_REFUSAL = `The Demand Gen video ad's call to action is not one Google Ads takes for this ad. Choose ${GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION.map((option) => option.label).join(', ')}, or none.`;
+
+/**
+ * The most YouTube videos one Demand Gen video ad carries: campaign-service's `maxVideoAdVideos`
+ * (`video_creative.go`), which `validateDemandGenVideoSpec` applies to this ad too.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_MAX_VIDEOS = 5;
+
+/**
+ * The Demand Gen VIDEO responsive ad's fields (#460/#481), in render order — the
+ * {@link GOOGLE_CREATIVE_FIELD_SPECS} entry for the format Demand Gen offers beside its image ad.
+ *
+ * Every bound is `validateDemandGenVideoSpec`'s (`demandgen_video_creative.go`), and several differ
+ * from the image ad's on purpose:
+ *
+ * - Headlines are **40** wide, not 30: a validateOnly probe accepted 40 and refused 41 for this ad
+ *   type (`maxDemandGenVideoHeadlineWeight`).
+ * - Long headlines are required (1-5 at 90); the image ad has none.
+ * - Exactly **one** square logo, where the image ad takes 1-5: no source states this ad type's
+ *   range, so campaign-service caps it conservatively.
+ * - The call to action is a closed list ({@link GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION}), not the
+ *   image ad's free text.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS = [
+  {
+    control: 'youtubeVideoIds',
+    label: 'YouTube video IDs',
+    kind: 'list',
+    min: 1,
+    max: GOOGLE_DEMAND_GEN_VIDEO_MAX_VIDEOS,
+    hint: 'Bare video IDs, one per line, such as dQw4w9WgXcQ. Paste the ID, not a YouTube link.',
+  },
+  { control: 'headlines', label: 'Headlines', kind: 'list', min: 1, max: 5, width: 40 },
+  { control: 'longHeadlines', label: 'Long headlines', kind: 'list', min: 1, max: 5, width: 90 },
+  { control: 'descriptions', label: 'Descriptions', kind: 'list', min: 1, max: 5, width: 90 },
+  { control: 'businessName', label: 'Business name', kind: 'text', width: 25, requiredOnce: true, hint: 'Required by Google once a creative is supplied.' },
+  {
+    control: 'callToAction',
+    label: 'Call to action',
+    kind: 'text',
+    options: GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION,
+    hint: 'Optional. Leave it on none to send no call to action.',
+  },
+  {
+    control: 'logoImages',
+    label: 'Logo image (1:1)',
+    kind: 'list',
+    min: 1,
+    max: 1,
+    hint: 'Required: exactly one square logo.',
+    image: { ratioW: 1, ratioH: 1, minWidth: 128, minHeight: 128 },
+  },
+] as const satisfies readonly GoogleCreativeFieldSpec[];
+
+/** The `googleAdsConfig` key the Demand Gen video ad rides under, beside {@link GOOGLE_CREATIVE_REQUEST_KEYS}. */
+export const GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY = 'demandGenVideoCreative' satisfies keyof CampaignCreateRequest;
+
+/** The `googleAdsConfig` key the named Demand Gen ad groups ride under (#5226), INSTEAD of both creative keys. */
+export const GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY = 'demandGenAdGroups' satisfies keyof CampaignCreateRequest;
+
+/**
+ * The most named ad groups one Demand Gen campaign takes: campaign-service's `maxDemandGenAdGroups`
+ * (`internal/platform/googleads/demandgen_adgroups.go`). A service bound, not Google's: every group's
+ * images are fetched before the budget, and every group adds its own mutates after the campaign exists.
+ */
+export const GOOGLE_DEMAND_GEN_MAX_AD_GROUPS = 5;
+
+/**
+ * The `googleAdsConfig` key several named ads of the single Demand Gen ad group ride under (#5226),
+ * INSTEAD of both creative keys. A named group's ads ride under its own `ads`.
+ */
+export const GOOGLE_DEMAND_GEN_ADS_REQUEST_KEY = 'demandGenAds' satisfies keyof CampaignCreateRequest;
+
+/**
+ * The most ads one Demand Gen ad group takes: campaign-service's `maxDemandGenAdsPerGroup`
+ * (`internal/platform/googleads/demandgen_ads.go`). A service bound, not Google's, as the ad group cap is.
+ */
+export const GOOGLE_DEMAND_GEN_MAX_ADS_PER_GROUP = 5;
+
+/**
+ * Why the Implement tab holds Create when Demand Gen is split into ad groups but none is left. Upstream
+ * reads an empty `demandGenAdGroups` as no split, so the campaign would be created with no ad at all.
+ */
+export const GOOGLE_DEMAND_GEN_AD_GROUPS_EMPTY = 'Add at least one ad group, or turn the split off to send the single ad instead.';
+
+/**
+ * The `googleAdsConfig` key the single Demand Gen ad group's Audience rides under (#5244): one Google Ads
+ * Audience resource name. A named group's Audience rides under its own `audience` instead, and
+ * campaign-service refuses this key beside {@link GOOGLE_DEMAND_GEN_AD_GROUPS_REQUEST_KEY}.
+ */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_REQUEST_KEY = 'demandGenAudience' satisfies keyof CampaignCreateRequest;
+
+/**
+ * The one spelling campaign-service takes for a Demand Gen audience: a full Audience resource name,
+ * `customers/{customerId}/audiences/{id}` (`demandGenAudienceRE` in `demandgen_targeting.go`). The id must
+ * also be a canonical positive int64 and the customer the campaign's own account, which
+ * `googleDemandGenAudienceRefusal` checks after the match.
+ */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_RESOURCE_PATTERN = /^customers\/([0-9]+)\/audiences\/([0-9]+)$/;
+
+/** Why the single ad group's Audience is refused beside named ad groups, as campaign-service refuses it. */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_BESIDE_AD_GROUPS =
+  'The Demand Gen audience for the single ad group cannot be sent with named ad groups. Pick an audience on each ad group instead.';
+
+/** The note under the split when the single ad group's Audience is kept but not sent because the campaign is split (#5244). */
+export const GOOGLE_DEMAND_GEN_AUDIENCE_HELD_WHILE_SPLIT =
+  'The audience you picked for the single ad group is kept but not sent while the campaign is split into ad groups. Pick an audience on each ad group, or turn the split off to send it.';
+
+/**
+ * The `googleAdsConfig` key the single Demand Gen ad group's demographics ride under
+ * (linuxfoundation/lfx-v2-campaign-service#498): age ranges, genders, income ranges and parental statuses
+ * that upstream builds into one new Audience. A named group's demographics ride under its own
+ * `demographics` (#518).
+ */
+export const GOOGLE_DEMAND_GEN_DEMOGRAPHICS_REQUEST_KEY = 'demandGenDemographics' satisfies keyof CampaignCreateRequest;
+
+/** The note under the split when the single ad group's demographics are kept but not sent because the campaign is split. */
+export const GOOGLE_DEMAND_GEN_DEMOGRAPHICS_HELD_WHILE_SPLIT =
+  'The demographics you set for the single ad group are kept but not sent while the campaign is split into ad groups. Set demographics on each ad group, or turn the split off to send them.';
+
+/** Google's limit on an ad group's name, in characters: campaign-service's `maxAdGroupNameRunes` (`adgroup_ad.go`). */
+export const GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES = 255;
+
+/**
+ * What campaign-service appends to the event name to name a Demand Gen ad group (`demandGenAdGroupName`
+ * in `demandgen.go`). A named group's full name is `<event name> - Display | <its name>`.
+ */
+export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Display';
+
+/** The `googleAdsConfig` key the named Display ad groups ride under (#475), INSTEAD of `displayCreative`. */
+export const GOOGLE_DISPLAY_AD_GROUPS_REQUEST_KEY = 'displayAdGroups' satisfies keyof CampaignCreateRequest;
+
+/**
+ * The `CampaignCreateRequest` key the Display audiences outside the named groups ride under (#5262): the
+ * single ad group's four lists and the campaign's excluded user lists. The BFF sends each list as the
+ * top-level `googleAdsConfig` field of the same name, on Display alone.
+ */
+export const GOOGLE_DISPLAY_AUDIENCES_REQUEST_KEY = 'displayAudiences' satisfies keyof CampaignCreateRequest;
+
+/**
+ * The four Display audience kinds an ad group targets (#5262), in the order campaign-service judges them
+ * (`validateDisplayTargeting`): the `googleAdsConfig` field, the resource collection its entries must name
+ * (`displayAudienceCollections` in `display_targeting.go`), the audience read that lists them (`null` for
+ * user lists, which `GET /api/campaigns/google/user-lists` lists), and the words the tab and refusals use
+ * (`addLabel` is the picker's label).
+ * `gated` is whether the kind names an account-owned resource, which campaign-service creates with only for
+ * `global_marketing_ops` (`GoogleAdsMarketingOpsInputs`); user interests are Google's own categories.
+ */
+export const GOOGLE_DISPLAY_AUDIENCE_KINDS = [
+  { kind: 'audienceSegments', collection: 'userLists', readType: null, addLabel: 'Add to user lists', label: 'User lists', noun: 'user list', gated: true },
+  {
+    kind: 'customAudiences',
+    collection: 'customAudiences',
+    readType: 'custom_audience',
+    addLabel: 'Add to custom audiences',
+    label: 'Custom audiences',
+    noun: 'custom audience',
+    gated: true,
+  },
+  {
+    kind: 'customAffinities',
+    collection: 'customInterests',
+    readType: 'custom_interest',
+    label: 'Custom affinity segments',
+    addLabel: 'Add to custom affinity segments',
+    noun: 'custom affinity segment',
+    gated: true,
+  },
+  {
+    kind: 'userInterests',
+    collection: 'userInterests',
+    readType: 'user_interest',
+    addLabel: 'Add to interests',
+    label: 'Interests',
+    noun: 'interest',
+    gated: false,
+  },
+] as const satisfies readonly {
+  kind: keyof GoogleDisplayAudienceLists;
+  collection: string;
+  readType: (typeof GOOGLE_ADS_AUDIENCE_READ_TYPES)[number] | null;
+  label: string;
+  addLabel: string;
+  noun: string;
+  gated: boolean;
+}[];
+
+/** The note under the split when the single ad group's Display audiences are kept but not sent because the campaign is split (#5262). */
+export const GOOGLE_DISPLAY_AUDIENCES_HELD_WHILE_SPLIT =
+  'The audiences you picked for the single ad group are kept but not sent while the campaign is split into ad groups. Pick audiences on each ad group, or turn the split off to send them.';
+
+/** The note when the named ad groups' Display audiences are kept but not sent because the campaign is not split (#5262). */
+export const GOOGLE_DISPLAY_AUDIENCES_HELD_WHILE_NOT_SPLIT =
+  'The audiences you picked for named ad groups are kept but not sent while the campaign is not split. Turn the split on to send them.';
+
+/**
+ * The most named ad groups one Display campaign takes: campaign-service's `maxDisplayAdGroups`
+ * (`internal/platform/googleads/display_adgroups.go`), a service bound for the reasons the Demand Gen one has.
+ */
+export const GOOGLE_DISPLAY_MAX_AD_GROUPS = 5;
+
+/**
+ * Why the Implement tab holds Create when Display is split into ad groups but none is left. Upstream reads
+ * an empty `displayAdGroups` as no split (`validateDisplayAdGroups`), so the campaign would get no ad at all.
+ */
+export const GOOGLE_DISPLAY_AD_GROUPS_EMPTY = 'Add at least one ad group, or turn the split off to send the single Display ad instead.';
+
+/**
+ * What campaign-service appends to the event name to name a Display ad group (`displayAdGroupName` in
+ * `display_creative.go`). A named group's full name is `<event name> - Display Network | <its name>`.
+ */
+export const GOOGLE_DISPLAY_AD_GROUP_NAME_SUFFIX = ' - Display Network';
+
+/**
+ * What campaign-service appends to a named Demand Gen ad group's full name to name its video ad
+ * (`demandGenVideoAdNameSuffix`, `internal/platform/googleads/demandgen_video_creative.go`). The ad's
+ * name is held to Google's 255 characters too (`validateDemandGenVideoAdName`), so a video group's
+ * full name has 11 fewer to spare than an image group's.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_AD_NAME_SUFFIX = ' - Video ad';
 
 /**
  * How far a stored image's aspect ratio may sit from its Google slot's target, as a fraction of the
@@ -4963,6 +7350,8 @@ export const GOOGLE_CREATIVE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
  * campaign-service mirrors it in `display_creative.go` from the release carrying
  * lfx-v2-campaign-service#437, and `pmax_creative.go` already does for Performance Max. An empty
  * list is the honest statement of that, and it keeps every creative-bearing channel indexable here.
+ * Search is empty for another reason: each of its assets is optional and stands alone
+ * (`validateSearchAssets`, `search_assets.go`).
  *
  * The messages are clauses, completed by the channel's section title at the point of use, so one
  * sentence names both the channel and what it is missing.
@@ -4976,13 +7365,15 @@ export const GOOGLE_CREATIVE_EITHER_OR_RULES = {
   ],
   'performance-max': [],
   display: [],
+  search: [],
 } as const satisfies Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], readonly GoogleCreativeEitherOrRule[]>;
 
 /**
  * The ceilings Google states across several of a channel's image fields (#4848), which no
  * per-field `max` can state: every field can sit under its own cap while the group is over this
  * one. Google states each, and campaign-service refuses each before the budget mutate
- * (`maxDemandGenMarketingImages`, `maxPerformanceMaxMarketingImages`, `maxDisplayMarketingImages`;
+ * (`maxDemandGenMarketingImages`, `maxPerformanceMaxMarketingImages`, `maxDisplayMarketingImages`,
+ * `maxSearchAdImages` over Search's square and landscape ad images together, #538;
  * Display's shared `maxDisplayLogos` from the release carrying lfx-v2-campaign-service#437, before
  * which Google refuses the ad itself), so the operator would otherwise learn of it only as a
  * failed create.
@@ -4997,21 +7388,22 @@ export const GOOGLE_CREATIVE_SHARED_CAPS = {
     { controls: ['marketingImages', 'squareMarketingImages'], max: 15, label: 'marketing images' },
     { controls: ['logoImages', 'squareLogoImages'], max: 5, label: 'logo images' },
   ],
+  search: [{ controls: ['adImages', 'landscapeAdImages'], max: 20, label: 'ad images' }],
 } as const satisfies Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], readonly GoogleCreativeSharedCap[]>;
 
 /**
  * The `CampaignCreateRequest` key each channel's creative is sent under.
  *
  * Separate from {@link GOOGLE_CREATIVE_FIELD_SPECS} because it is about the envelope, not the
- * fields: campaign-service names the three creative objects `demandGenCreative`,
- * `performanceMaxCreative` and `displayCreative`, and that spelling has nothing to do with the
- * channel's wire value. A missing entry is a compile error, so a fourth channel with a creative
- * cannot be half-wired.
+ * fields: campaign-service names the creative objects `demandGenCreative`, `performanceMaxCreative`,
+ * `displayCreative` and `searchAssets`, and that spelling has nothing to do with the channel's wire
+ * value. A missing entry is a compile error, so a channel with a creative cannot be half-wired.
  */
 export const GOOGLE_CREATIVE_REQUEST_KEYS = {
   'demand-gen': 'demandGenCreative',
   'performance-max': 'performanceMaxCreative',
   display: 'displayCreative',
+  search: 'searchAssets',
 } as const satisfies Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], keyof CampaignCreateRequest>;
 
 /**
@@ -5026,7 +7418,34 @@ export const GOOGLE_CREATIVE_SECTION_TITLES = {
   'demand-gen': 'Demand Gen',
   'performance-max': 'Performance Max',
   display: 'Display',
+  search: 'Search',
 } as const satisfies Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>;
+
+/**
+ * Every creative the Implement tab collects, one entry per form group: each channel's image creative,
+ * then Demand Gen's video ad (#5226). The tab finds a group's catalogue here by its name, so a slot key
+ * (`<group>.<control>`) resolves the same way whichever of Demand Gen's two formats it belongs to.
+ */
+export const GOOGLE_CREATIVE_GROUPS: readonly GoogleCreativeGroup[] = [
+  ...GOOGLE_CHANNELS_WITH_CREATIVE.map(
+    (channel): GoogleCreativeGroup => ({
+      channel,
+      format: 'image',
+      groupName: GOOGLE_CREATIVE_REQUEST_KEYS[channel],
+      label: GOOGLE_CREATIVE_SECTION_TITLES[channel],
+      fields: GOOGLE_CREATIVE_FIELD_SPECS[channel],
+    })
+  ),
+  {
+    channel: 'demand-gen',
+    format: 'video',
+    groupName: GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY,
+    // The same heading as the image ad: the section is "Demand Gen" whichever format is chosen, and the
+    // "Ad format" choice inside it says which.
+    label: GOOGLE_CREATIVE_SECTION_TITLES['demand-gen'],
+    fields: GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS,
+  },
+];
 
 /**
  * The short-description width Performance Max needs at least one description to fit: Google renders
@@ -5036,12 +7455,144 @@ export const GOOGLE_CREATIVE_SECTION_TITLES = {
 export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
 
 /**
+ * The widths the brief generator writes Google copy to (the BFF's copy prompt and `truncateAdCopy`),
+ * read from the catalogues the Implement tab validates against so the generator cannot ask for copy
+ * the seed then drops. Demand Gen headlines are the IMAGE ad's 30 (#5384, campaign-service
+ * `maxHeadlineWeight`): it is the only Demand Gen ad the brief seeds, and the video ad's 40 would hand
+ * it headlines it cannot use. `shortDescription` is the one description every brief writes for
+ * Performance Max's short slot (#5494).
+ */
+export const GENERATED_GOOGLE_COPY_WIDTHS = {
+  searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
+  searchDescription: CAMPAIGN_CHAR_LIMITS.searchDescription,
+  demandGenHeadline: demandGenFieldWidth('headlines'),
+  demandGenDescription: demandGenFieldWidth('descriptions'),
+  businessName: demandGenFieldWidth('businessName'),
+  shortDescription: GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH,
+} as const;
+
+/** The Demand Gen image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
+function demandGenFieldWidth(control: string): number {
+  const width = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
+  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no width for ${control}`);
+  return width;
+}
+
+/**
+ * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
+ * alternative", "alternatives to KubeCon", "ArgoCon vs KubeCon", "competitor", "instead of". Someone
+ * searching them is shopping away from an event, and for a Linux Foundation event the event named is
+ * usually the foundation's own. Shapes rather than bare words, so a topic keyword that merely holds
+ * one is kept: "alternative energy summit" (an adjective before its noun) and "vs code conference".
+ * "X alternative" also skips an alternative-topic noun after it ("energy", "fuels", "medicine"), so
+ * "open source alternative energy summit" stays a topic keyword wherever the phrase falls in the term.
+ */
+export const COMPETITOR_KEYWORD_PATTERN =
+  /\S\s+alternatives?\b(?!\s+(?:energy|fuels?|medicine|investments?|assets?|proteins?|data|music|rock|credit|dispute)\b)|\balternatives?\s+(?:to|for)\b|\S\s+(?:vs\.?|versus)\s+(?!code\b)\S|\bcompetitors?\b|\binstead of\b/iu;
+
+/**
+ * The Google creative text fields campaign-service bounds by RUNE count rather than by display width:
+ * the call to action (`maxDemandGenCallToActionRunes`, `maxDisplayCallToActionRunes`), the Performance
+ * Max asset group name (`maxAssetGroupNameRunes`) and its display paths (`maxDisplayPathRunes`). Every
+ * other bounded creative field — headlines, long headlines, descriptions, business name — is judged by
+ * `textWeight`, where a double-width character counts twice. Read by `googleCreativeFieldWidth`.
+ */
+export const GOOGLE_CREATIVE_RUNE_COUNTED_CONTROLS: readonly string[] = ['callToActionText', 'assetGroupName', 'path1', 'path2'];
+
+/**
+ * Why a Performance Max create with no short description is held, as the clause the Implement tab's
+ * creative error follows its section name with, worded once for the tab and the BFF's refusal (#5219). campaign-service
+ * refuses that create before the budget (`validatePerformanceMaxCreative`, `pmax_creative.go`), but
+ * the job reports only "platform campaign creation failed", so the reason has to be said here.
+ */
+export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_SHORTFALL = `needs at least one description of ${GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH} characters or fewer, which Google shows on small placements. Shorten one or add a short one; CJK and full-width characters count double.`;
+
+/** {@link GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_SHORTFALL} as a whole sentence, the form the tab's creative error takes. */
+export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL = `Performance Max creative ${GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_SHORTFALL}`;
+
+/**
+ * The Google channels that take search themes: Performance Max alone.
+ *
+ * A search theme is an asset group SIGNAL (campaign-service v1.0.31, linuxfoundation/lfx-v2-campaign-service#461): `validatePerformanceMaxSignals`
+ * (`internal/platform/googleads/pmax_signals.go`) refuses it on every other channel, because only
+ * Performance Max has asset groups. Refused there at preflight, before the budget mutate, so a theme
+ * sent on Search produces no campaign at all. Not behind a deployment flag: the themes are free text
+ * naming no account resource (`googleAdsPMaxAudienceSignalEnabled` gates the audience signal only).
+ */
+export const GOOGLE_CHANNELS_WITH_SEARCH_THEMES = ['performance-max'] as const;
+
+/**
+ * Upstream's per-asset-group search-theme ceiling (`pmax_signals.go`'s `maxSearchThemes`), checked on
+ * the SUBMITTED list before any entry, as `validatePerformanceMaxSignals` checks it. Google's help page
+ * still says 25; a `validateOnly` probe found 50.
+ */
+export const GOOGLE_ADS_MAX_PERFORMANCE_MAX_SEARCH_THEMES = 50;
+
+/**
+ * Upstream's per-theme bound (`pmax_signals.go`'s `maxSearchThemeRunes`), counted in RUNES on the
+ * trimmed text, as {@link GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES} is.
+ */
+export const GOOGLE_ADS_MAX_SEARCH_THEME_RUNES = 80;
+
+/**
+ * Why search themes on a Performance Max create with no creative are held, worded once for the tab
+ * and the BFF. A theme attaches to the asset group, and campaign-service creates the asset group only
+ * from `performanceMaxCreative`, so `validatePerformanceMaxSignals` refuses themes without one before
+ * the budget.
+ */
+export const GOOGLE_PERFORMANCE_MAX_SEARCH_THEMES_NEED_CREATIVE_REFUSAL =
+  'Performance Max search themes attach to the asset group, and Google creates the asset group only from the Performance Max creative. Fill in the creative or remove the search themes, then create again.';
+
+/**
+ * The channels that take an audience signal (#5262): Performance Max alone. Like a search theme, the
+ * signal is an asset group signal, and `validatePerformanceMaxSignals` (`pmax_signals.go`) refuses it on
+ * every other channel before the budget mutate. Unlike the themes it names an existing Audience on the
+ * shared account, so campaign-service also needs `global_marketing_ops` on the project and its own
+ * deployment opt-in (`GOOGLE_ADS_PMAX_AUDIENCE_SIGNAL_ENABLED`).
+ */
+export const GOOGLE_CHANNELS_WITH_AUDIENCE_SIGNAL = ['performance-max'] as const;
+
+/**
+ * The `googleAdsConfig` key the Performance Max audience signal rides under (#5262): ONE Google Ads
+ * Audience for the asset group, as a bare audience id or a `customers/{customerId}/audiences/{id}`
+ * resource name (`resolvePerformanceMaxAudience` in `pmax_signals.go`).
+ */
+export const GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_REQUEST_KEY = 'performanceMaxAudienceSignal' satisfies keyof CampaignCreateRequest;
+
+/**
+ * Why an audience signal on a Performance Max create with no creative is held, worded once for the tab
+ * and the BFF: the signal attaches to the asset group, which campaign-service creates only from
+ * `performanceMaxCreative`, so `validatePerformanceMaxSignals` refuses it without one before the budget.
+ */
+export const GOOGLE_PERFORMANCE_MAX_AUDIENCE_SIGNAL_NEED_CREATIVE_REFUSAL =
+  'A Performance Max audience signal attaches to the asset group, and Google creates the asset group only from the Performance Max creative. Fill in the creative or remove the audience signal, then create again.';
+
+/**
  * Shown on the Performance Max creative while some of its copy is still what the brief prefilled
  * (#4784). That copy makes the creative a started one, which Google refuses without its required
  * images, so the note says both ways forward.
  */
 export const GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE =
   'Headlines, long headlines, descriptions and the business name are filled in from the brief where it has them. Add the required images below to create this asset group, or clear the copy to create the campaign without one.';
+
+/**
+ * The prefill notice per Google channel whose image creative the brief seeds (#4784, #1614): shown
+ * on a section while some of its copy is still what the brief put there. Like Performance Max's, the
+ * seeded copy makes the Demand Gen image ad and the responsive display ad started creatives, which
+ * campaign-service refuses without their required images, and each channel still creates with no
+ * creative at all ({@link GOOGLE_CREATIVE_REQUIRED_NOTICE}), so each note gives both ways forward.
+ * Search's entry names only its business name, the one Search asset seeded (#6483). Its images are
+ * never seeded (#5262), because campaign-service links them before the ad groups and a refusal there
+ * leaves the campaign without its ads, so they are sent only when the operator adds them.
+ */
+export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
+  'demand-gen':
+    'Headlines, descriptions and the business name are filled in from the brief where it has them. Add the required images below to create this ad, or clear the copy to create the campaign without one.',
+  'performance-max': GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE,
+  display:
+    'Headlines, the long headline, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add the required images below to create this ad, or clear the copy to create the campaign without one.',
+  search: 'The business name is filled in from the brief where it has one. Ad images and a business logo are left for you to add below.',
+} as const satisfies Partial<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>>;
 
 /**
  * Why a Google channel's creative is worth filling in, stated per channel.
@@ -5071,6 +7622,38 @@ export const GOOGLE_PERFORMANCE_MAX_PREFILL_NOTICE =
  */
 export const GOOGLE_CREATIVE_REQUIRED_NOTICE =
   'Without creative this campaign is created as an empty shell: it has no ad and it cannot serve. Activating it from LFX is then refused permanently — adding the ad in Google Ads afterwards does not lift the refusal — so it has to be finished and launched in Google Ads, or recreated here with creative.';
+
+/**
+ * The Google channels whose campaign serves with its creative section left empty: Search (#5262).
+ * Its ad is the headlines and descriptions above the section, and its campaign assets are each
+ * optional (`validateSearchAssets` accepts none of them), so the Implementation tab neither shows
+ * {@link GOOGLE_CREATIVE_REQUIRED_NOTICE} on it nor names it in the empty-creative warning.
+ */
+export const GOOGLE_CHANNELS_SERVING_WITHOUT_CREATIVE = ['search'] as const;
+
+/**
+ * The standing line on the Search creative section (#5262), in place of
+ * {@link GOOGLE_CREATIVE_REQUIRED_NOTICE}. campaign-service links these assets to the campaign after
+ * it exists (`createSearchCampaignAssets`, `search_assets.go`), in one request that either links them
+ * all or none of them, and BEFORE the ad groups: `CreateCampaign` returns on a refusal there before
+ * `createAdGroupsAndAds` runs (`campaign.go`, v1.0.35), so a refused asset leaves the campaign with
+ * no ad group, ad or keyword. The line says so, because nothing else at create time does. The
+ * Implementation tab seeds only the business name (#6483): campaign-service accepts it on its own and
+ * checks its 25-unit width before any request, and the seed is fitted to that width, so it cannot be
+ * refused for its width. Google can still refuse a name on its editorial rules, which is why the
+ * section keeps this line and the prefill notice says the name came from the brief. The images are
+ * sent only when the operator adds them.
+ */
+export const GOOGLE_SEARCH_ASSETS_NOTICE =
+  'Optional. Ad images, a business logo and a business name are linked to the Search campaign after it is created and before its ads are added. If Google Ads refuses them, the campaign is left without its ads and keywords, and has to be finished in Google Ads or recreated. Leave them empty and the campaign serves on its ads alone.';
+
+/** The standing line on each Google creative section: the empty-shell warning, except on Search ({@link GOOGLE_SEARCH_ASSETS_NOTICE}). */
+export const GOOGLE_CREATIVE_SECTION_NOTICES = {
+  'demand-gen': GOOGLE_CREATIVE_REQUIRED_NOTICE,
+  'performance-max': GOOGLE_CREATIVE_REQUIRED_NOTICE,
+  display: GOOGLE_CREATIVE_REQUIRED_NOTICE,
+  search: GOOGLE_SEARCH_ASSETS_NOTICE,
+} as const satisfies Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>;
 
 /**
  * The bidding strategies campaign-service accepts, in the caller vocabulary it accepts them in.
@@ -5109,9 +7692,11 @@ export const GOOGLE_BIDDING_STRATEGY_LABELS = {
  * Which strategies each channel will accept, copied set-for-set from campaign-service.
  *
  * Reproduced rather than widened, and the five sets genuinely disagree:
- * `searchBiddingStrategies` is every name; `demandGenBiddingStrategies` is Maximize Clicks ALONE
- * (a live `validateOnly` mutate returned `BIDDING_STRATEGY_TYPE_INCOMPATIBLE_WITH_SHARED_BUDGET`
- * for the others); `performanceMaxBiddingStrategies` is the four conversion-oriented ones, since
+ * `searchBiddingStrategies` is every name; `demandGenBiddingStrategies` (campaign-service v1.0.31,
+ * #474) is Maximize Clicks, Maximize Conversions, Target CPA and Maximize Conversion Value, each
+ * accepted by a validateOnly probe with the non-shared budget every LFX create makes, and NOT Target
+ * ROAS, which was not probed (a target ROAS is refused there under any strategy too — see
+ * {@link GOOGLE_CHANNELS_WITHOUT_TARGET_ROAS}); `performanceMaxBiddingStrategies` is the four conversion-oriented ones, since
  * Performance Max has no manual bidding at all; `videoBiddingStrategies` is the two Google's
  * VIDEO_ACTION documentation names; and `displayBiddingStrategies` is the five automated ones —
  * manual CPC is omitted there because the client's Display ad-group payload carries no bid field,
@@ -5122,7 +7707,7 @@ export const GOOGLE_BIDDING_STRATEGY_LABELS = {
  */
 export const GOOGLE_BIDDING_STRATEGIES_BY_CHANNEL = {
   search: GOOGLE_BIDDING_STRATEGIES,
-  'demand-gen': ['maximize-clicks'],
+  'demand-gen': ['maximize-clicks', 'maximize-conversions', 'target-cpa', 'maximize-conversion-value'],
   'performance-max': ['maximize-conversions', 'target-cpa', 'maximize-conversion-value', 'target-roas'],
   video: ['maximize-conversions', 'target-cpa'],
   display: ['maximize-clicks', 'maximize-conversions', 'target-cpa', 'maximize-conversion-value', 'target-roas'],
@@ -5145,6 +7730,20 @@ export const GOOGLE_BIDDING_DEFAULT_BY_CHANNEL = {
 } as const satisfies Record<(typeof GOOGLE_CAMPAIGN_CHANNELS)[number], (typeof GOOGLE_BIDDING_STRATEGIES)[number]>;
 
 /**
+ * The strategy an events brief seeds the Google bidding picker with (#6522): Maximize Conversions,
+ * what the paid team bids event campaigns with "across the board". Every channel accepts it
+ * (`GOOGLE_BIDDING_STRATEGIES_BY_CHANNEL`), so one seed fits whichever types are ticked.
+ */
+export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (typeof GOOGLE_BIDDING_STRATEGIES)[number];
+
+/**
+ * The LF Google Ads account's custom conversion action for event ticket purchases, by name (#6522). An
+ * events brief picks it once the account's list loads. Matched by name because its id belongs to the
+ * account, not to this code.
+ */
+export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
+
+/**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.
  *
  * Upstream REFUSES a target on a strategy that cannot carry it rather than dropping it, so these
@@ -5153,6 +7752,15 @@ export const GOOGLE_BIDDING_DEFAULT_BY_CHANNEL = {
  */
 export const GOOGLE_BIDDING_CPA_STRATEGIES = ['maximize-conversions', 'target-cpa'] as const;
 export const GOOGLE_BIDDING_ROAS_STRATEGIES = ['maximize-conversion-value', 'target-roas'] as const;
+
+/**
+ * The channels that take no target ROAS under any strategy: Demand Gen. `validateBiddingPlan`
+ * (campaign-service v1.0.31) refuses a `targetRoas` there even under Maximize Conversion Value,
+ * because the probe that opened that strategy on Demand Gen (#474) sent no target. A target CPA is
+ * accepted there and sent in the same `targetCpa` field; campaign-service builds Demand Gen's
+ * standalone `targetCpa` strategy from it.
+ */
+export const GOOGLE_CHANNELS_WITHOUT_TARGET_ROAS = ['demand-gen'] as const;
 
 /**
  * The two spellings whose target is REQUIRED rather than optional.
@@ -5198,15 +7806,20 @@ export const GOOGLE_BIDDING_SCHEDULE_ADJUSTMENT_STRATEGIES = [
 ] as const satisfies readonly (typeof GOOGLE_BIDDING_STRATEGIES)[number][];
 
 /**
- * The channels that accept a conversion-action list at create time.
+ * The channels LFX One sends a conversion-action list on at create time.
  *
- * Not a Search-versus-the-rest split: `campaign.selective_optimization` is defined for SEARCH,
- * DISPLAY and VIDEO, and campaign-service admits all three. Demand Gen has no such field, and
- * Performance Max selects conversions through a campaign-conversion-goal resource that cannot be
- * addressed until the campaign exists — so both REFUSE the list rather than dropping it, and the
- * section is withheld there rather than offered and discarded.
+ * campaign-service v1.0.31 applies the list as a campaign-level custom conversion goal after the
+ * campaign exists (`applyCampaignConversionGoal`, `internal/platform/googleads/conversion_goal.go`),
+ * on every channel, under any strategy: under a conversion strategy the campaign bids toward it,
+ * and under Manual CPC or Maximize Clicks it decides what the campaign counts as a conversion
+ * (`biddingOptimizesConversions`). With no list the campaign uses the account's own conversion
+ * goals.
+ *
+ * Performance Max is left out by choice, not by an upstream refusal: its live reference campaign
+ * uses the account's goals, and offering the list there is a separate decision. The section is
+ * withheld on it, and a list entered on another channel is held with a notice rather than sent.
  */
-export const GOOGLE_CONVERSION_ACTION_CHANNELS = ['search', 'video', 'display'] as const;
+export const GOOGLE_CONVERSION_ACTION_CHANNELS = ['search', 'demand-gen', 'video', 'display'] as const;
 
 /** `maxConversionActions` in `internal/platform/googleads/bidding.go`. */
 export const GOOGLE_ADS_MAX_CONVERSION_ACTIONS = 100;
@@ -5239,12 +7852,15 @@ export const GOOGLE_ADS_CONVERSION_ACTION_RESOURCE_PATTERN = /^customers\/\d+\/c
  * free-text box, which works exactly as it did before the picker:
  * - `forbidden`: the BFF said this caller may not read the list
  *   (`CampaignListResult.googleConversionActionsEnabled` is false), so no request is made. The list
- *   names every foundation's actions on the shared account, so only a root principal is answered.
+ *   names every foundation's actions on the shared account, so only a caller holding
+ *   `global_marketing_ops` on the project (the LF marketing team) is answered, as campaign-service
+ *   answers (linuxfoundation/lfx-v2-campaign-service#486).
  * - `unavailable`: the read was made and answered 403 or 404. The BFF had already said the caller may
- *   read it, so a 403 is campaign-service's gateway, which denies the route until the deployment sets
- *   `openfga.rootProjectUid`; a 404 is the BFF route off, or campaign-service's NotFound for the project.
- * - `failed`: anything else — campaign-service's 400, 500 or 503 (including an account holding more
- *   than 500 enabled actions, which does not clear on retry), or no answer at all.
+ *   read it, so a 403 means the relation changed between the two checks or campaign-service's gateway
+ *   refused it; a 404 is the BFF route off, or campaign-service's NotFound for the project.
+ * - `failed`: anything else — the BFF's own coded 503 when the access check could not be made
+ *   (`GOOGLE_CONVERSION_ACTIONS_ACCESS_UNAVAILABLE_CODE`), campaign-service's 400, 500 or 503 (including an
+ *   account holding more than 500 enabled actions, which does not clear on retry), or no answer at all.
  */
 export const GOOGLE_CONVERSION_ACTION_PICKER_REASONS = {
   forbidden: "Your account can't list this Google Ads account's conversion actions. Enter their ids below instead.",
@@ -5261,6 +7877,105 @@ export const GOOGLE_CONVERSION_ACTION_PICKER_LOADING = "Loading this account's c
  */
 export const GOOGLE_CONVERSION_ACTION_PICKER_EMPTY =
   "This Google Ads account has no enabled conversion actions. Enter ids below or leave the box blank to use the account's own goals.";
+
+/** Why the Meta custom-audience picker has no list, one sentence each; the typed id boxes still add an id. */
+export const META_CUSTOM_AUDIENCE_PICKER_REASONS = {
+  unavailable: "The custom audience picker isn't available here. Enter audience ids instead.",
+  failed: "The custom audiences couldn't be read for this project's Meta ad account. Enter audience ids instead.",
+} as const;
+export const META_CUSTOM_AUDIENCE_PICKER_LOADING = "Loading this ad account's custom audiences…";
+export const META_CUSTOM_AUDIENCE_PICKER_EMPTY = 'This Meta ad account has no custom audiences to pick from. Enter audience ids instead.';
+export const META_CUSTOM_AUDIENCE_PICKER_TRUNCATED = "This ad account has more custom audiences than the picker shows. If one isn't listed, enter its id.";
+
+/**
+ * Why the Implement tab's audience segment picker has no list, one sentence each; the typed box below
+ * it still adds a resource name. The section only shows for a caller the route admits, so a 403 or 404
+ * after that is the deployment or the gateway, not the caller.
+ */
+export const GOOGLE_USER_LIST_PICKER_REASONS = {
+  unavailable: "The user list picker isn't available here. Enter a user list resource name below instead.",
+  failed: "The user lists couldn't be read for this project's Google Ads account. Enter a user list resource name below instead.",
+} as const;
+
+/** What the audience segment picker says while its list is being read. */
+export const GOOGLE_USER_LIST_PICKER_LOADING = "Loading this account's user lists…";
+
+/** What the audience segment picker says when the account has no user list to offer. */
+export const GOOGLE_USER_LIST_PICKER_EMPTY = 'This Google Ads account has no user lists to pick from. Enter a resource name below instead.';
+
+/** What the audience segment picker says when upstream returned only part of the account's lists. */
+export const GOOGLE_USER_LIST_PICKER_TRUNCATED = "This account has more user lists than the picker shows. If one isn't listed, enter its resource name below.";
+
+/**
+ * Why the Implement tab's Audience pickers (the Demand Gen audience and the Performance Max audience
+ * signal, #5262) have no list, one sentence each. The picker shows
+ * only for a caller the route admits, so a 403 or 404 after that is the deployment or the gateway, not
+ * the caller.
+ */
+export const GOOGLE_AUDIENCE_PICKER_REASONS = {
+  unavailable: "The Audience picker isn't available here, so no Audience can be picked.",
+  failed: "The Audiences couldn't be read for this project's Google Ads account, so no Audience can be picked.",
+} as const;
+
+/** What an Audience picker says while its list is being read. */
+export const GOOGLE_AUDIENCE_PICKER_LOADING = "Loading this account's Audiences…";
+
+/** What an Audience picker says when the account has no Audience to offer. */
+export const GOOGLE_AUDIENCE_PICKER_EMPTY = 'This Google Ads account has no Audiences to pick from. Build one in Google Ads first.';
+
+/** What an Audience picker says when upstream returned only part of the account's Audiences. */
+export const GOOGLE_AUDIENCE_PICKER_TRUNCATED = 'This account has more Audiences than the picker shows: only the first 500 by name are listed.';
+
+/**
+ * The kinds `GET /api/campaigns/google/audiences` reads (#5262), each one `type` of campaign-service
+ * `list-google-ads-audiences` (#504, #517): `audience` for the Demand Gen audience picker, the default, and
+ * the three Display audience kinds that are not user lists. `combined_audience` is left out: no create
+ * input takes one.
+ */
+export const GOOGLE_ADS_AUDIENCE_READ_TYPES = ['audience', 'custom_audience', 'custom_interest', 'user_interest'] as const;
+
+/**
+ * The resource collection each read type's entries name, `customers/<id>/<collection>/<id>`: the only rows
+ * the BFF passes on for that type, as campaign-service's create refuses any other in the field it fills.
+ */
+export const GOOGLE_ADS_AUDIENCE_READ_COLLECTIONS = {
+  audience: 'audiences',
+  custom_audience: 'customAudiences',
+  custom_interest: 'customInterests',
+  user_interest: 'userInterests',
+} as const satisfies Record<(typeof GOOGLE_ADS_AUDIENCE_READ_TYPES)[number], string>;
+
+/** The longest `q` campaign-service's audience read accepts (`list-google-ads-audiences`, `MaxLength(100)`). */
+export const GOOGLE_ADS_AUDIENCE_QUERY_MAX_LENGTH = 100;
+
+/** Google's UserListType values in the words the Google Ads UI uses for them; the picker shows any other value in sentence case. */
+export const GOOGLE_USER_LIST_TYPE_LABELS: Readonly<Record<string, string>> = {
+  CRM_BASED: 'Customer list',
+  RULE_BASED: 'Website visitors',
+  LOGICAL: 'Combined list',
+  SIMILAR: 'Similar audience',
+  BASIC: 'Remarketing list',
+  LOOKALIKE: 'Lookalike',
+};
+
+/**
+ * The groups the audience segment picker's type filter narrows by (#6558), in the order it offers them.
+ * One account mixes customer lists, visitor remarketing and combined lists in one long list, and operators
+ * look for one kind at a time. `types` are the Google UserListType values in the group; a type in no group
+ * falls under `other`, so a type Google adds later is still listed.
+ */
+export const GOOGLE_USER_LIST_TYPE_GROUPS = [
+  { id: 'crm', label: 'Customer lists (CRM, HubSpot)', types: ['CRM_BASED'] },
+  { id: 'rule', label: 'Website and app visitors', types: ['RULE_BASED', 'BASIC'] },
+  { id: 'combined', label: 'Combined lists', types: ['LOGICAL'] },
+  { id: 'other', label: 'Other', types: [] },
+] as const satisfies readonly { id: string; label: string; types: readonly string[] }[];
+
+/** The type filter's value that narrows nothing, and its label. */
+export const GOOGLE_USER_LIST_TYPE_FILTER_ALL = { value: 'all', label: 'All types' } as const;
+
+/** The picker's empty text while the type filter narrows the list, so an empty result reads as the filter's doing. */
+export const GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE = 'No user list of this type matches';
 
 /**
  * The numeric bounds campaign-service applies to the three money/ratio fields, in whole units of
@@ -5350,3 +8065,26 @@ export const CAMPAIGN_DISPATCH_NOTHING_CREATED_SUFFIXES: readonly string[] = [
   '; nothing was created',
   '; the connection is not at fault',
 ];
+
+/** {@link GOOGLE_DISPLAY_DEMOGRAPHIC_KEYS}' entries; `satisfies` refuses a key the interface does not have. */
+const DISPLAY_DEMOGRAPHIC_KEY_TUPLE = [
+  'ageRanges',
+  'genders',
+  'incomeRanges',
+  'parentalStatuses',
+] as const satisfies readonly (keyof GoogleDisplayDemographics)[];
+
+/**
+ * The keys of a demographic targeting object — Display's (`displayDemographics`) and a Demand Gen ad
+ * group's (`demandGenDemographics`, a group's `demographics`), which take the same four lists — in the
+ * order campaign-service v1.0.35's `validateDisplayDemographics` judges them. Exhaustive against
+ * `GoogleDisplayDemographics` both ways: the tuple's `satisfies` refuses a key the interface lacks, and
+ * this declared type collapses to `never` when the interface has a key the tuple lacks, so a renamed or
+ * added key fails to compile here.
+ */
+export const GOOGLE_DISPLAY_DEMOGRAPHIC_KEYS: [Exclude<keyof GoogleDisplayDemographics, (typeof DISPLAY_DEMOGRAPHIC_KEY_TUPLE)[number]>] extends [never]
+  ? typeof DISPLAY_DEMOGRAPHIC_KEY_TUPLE
+  : never = DISPLAY_DEMOGRAPHIC_KEY_TUPLE;
+
+/** The longest HubSpot UTM token the planning tab accepts when typed by hand (#6552). */
+export const HUBSPOT_UTM_TOKEN_MAX_LENGTH = 256;

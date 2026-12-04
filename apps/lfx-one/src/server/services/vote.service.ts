@@ -11,10 +11,13 @@ import {
   VOTE_SEND_BALLOTS_BATCH_SIZE,
   VOTE_SUMMARY_NOT_ENDED,
   VOTE_SUMMARY_PRECHECK_FAILED,
+  VOTE_DELETE_ENDED,
+  VOTE_DELETE_ENDED_MESSAGE,
   VOTE_SUMMARY_SEND_FAILED,
+  VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '@lfx-one/shared/enums';
 import {
   CreateVoteRequest,
   CreateVoteResponseRequest,
@@ -31,6 +34,7 @@ import {
   SendVoteBallotsResponse,
   SendVoteReminderResponse,
   SendVoteSummaryResponse,
+  UpdateMyVoteResponseRequest,
   UpdateVoteRequest,
   Vote,
   VoteLinkBallot,
@@ -52,11 +56,15 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   compareVotesByRecency,
+  compareVotesBySort,
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
   isVoteClosingSoon,
+  isVoteSort,
+  matchesVotePollTypeFilter,
   normalizePollStatus,
+  normalizeVotePollType,
   partitionVoteSummaryRecipients,
   sortCommentResponsesByRecency,
   sortCommentResponsesByText,
@@ -204,15 +212,22 @@ export class VoteService {
    * Client `page_size`/`page_token`/`order` never go upstream: `page_token` is the BFF's own opaque
    * `offset:<n>` cursor (clients already treat the token as opaque) and `order` is the legacy param
    * the query-service ignores. `filters`/`filters_or`/`parent`/`tags`/`name` still narrow the
-   * drained set upstream, except a recognized `status:<PollStatus>` filter: that predicate runs
-   * locally with the same status normalization as the summary and the status-tab counts (#3687). Ordering holds across pagination and filters.
+   * drained set upstream, except a recognized `status:<PollStatus>` or `poll_type:<PollType>` filter:
+   * those predicates run locally with the same status normalization as the summary and the status-tab
+   * counts (#3687) and the same Voting Type normalization as the table (#6361), so a legacy vote with
+   * no `poll_type` still matches Plurality. Ordering holds across pagination and filters.
    * Recently-opened interplay (GH-2730/GH-1558 review): a vote opened inside
-   * the index-lag window still reads `disabled` in the drained set, so the status tier places it after
-   * the active block and the client's `mergeRecentlyOpenedVotes` rebadge can't reposition it (or
-   * surface it on page 1 when more than a page of active votes exists). Accepted: tier-2's
-   * `creation_time`-desc puts a just-created vote first within its tier, the carrier TTL (30 s) bounds
-   * the window, and reconciling client carrier state pre-sort would bleed optimistic UI state into
-   * this endpoint's contract. `includeProject` (default true) enriches the returned slice with
+   * the index-lag window can still read `disabled` in the drained set. In recency order the status
+   * tier places it after the active block; tier-2's `creation_time`-desc puts a just-created vote
+   * first within its tier. Client overlays cannot surface an indexed row assigned to another page.
+   * The carrier TTL (30 s) bounds the window; reconciling client carrier state pre-sort would bleed
+   * optimistic UI state into this endpoint's contract. An optional `sort` (a `VoteSort` value, #6568)
+   * replaces recency with `compareVotesBySort` over the same drained set before pagination; it never
+   * goes upstream, and an unrecognized value is a 400. Callers that omit it (group feed, committee
+   * activity) keep recency order. The client's `mergeRecentlyCreatedVotes` inserts missing live
+   * carriers on page 1 only. Management dashboards reapply their selected sort after both carrier
+   * overlays, without changing indexed page membership/cursors or globally re-paginating extras.
+   * `includeProject` (default true) enriches the returned slice with
    * `project_name`, `project_slug`, `is_foundation` and `parent_project_uid`; opt out when the
    * caller discards them.
    */
@@ -223,9 +238,15 @@ export class VoteService {
     });
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, ...upstreamParams } = query;
+    const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, sort, ...upstreamParams } = query;
     if (closingSoon !== undefined && closingSoon !== 'true' && closingSoon !== 'false') {
       throw ServiceValidationError.forField('closing_soon', 'Expected a single true or false value', { operation: 'get_votes', service: 'vote_service' });
+    }
+    if (sort !== undefined && !isVoteSort(sort)) {
+      throw ServiceValidationError.forField('sort', `Expected a single value of ${Object.values(VoteSort).join(', ')}`, {
+        operation: 'get_votes',
+        service: 'vote_service',
+      });
     }
 
     // Unscoped calls drain the entire vote index and re-sort per request (GH-1558 review) — every
@@ -237,7 +258,8 @@ export class VoteService {
 
     const scoped = await this.fetchScopedIndexedVotes(req, upstreamParams);
     const nowMs = Date.now();
-    const sorted = (closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped).sort(compareVotesByRecency);
+    const filtered = closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped;
+    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : filtered.sort((a, b) => compareVotesBySort(a, b, sort));
 
     const pageSize = this.parseVoteListPageSize(rawPageSize);
     const offset = this.parseVoteListOffset(rawPageToken);
@@ -275,13 +297,13 @@ export class VoteService {
 
   /**
    * Per-status totals for the votes table's status tabs (#3687) over the complete management scope,
-   * narrowed by the same `name` search and Group filter the list sends. One drain replaces a count
+   * narrowed by the same `name` search, Group filter and Voting Type (#6361) the list sends. One drain replaces a count
    * request per tab, and bucketing with `countVotesByStatus` keeps each count equal to its tab's
    * normalized list total. No project enrichment: only `status` is read.
    */
-  public async getVoteStatusCounts(req: Request, parent: string, name?: string, group?: string): Promise<VoteStatusCounts> {
+  public async getVoteStatusCounts(req: Request, parent: string, name?: string, group?: string, pollType?: PollType): Promise<VoteStatusCounts> {
     const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(name && { name }), ...(group && { filters: [`committee_name:${group}`] }) });
-    return countVotesByStatus(votes);
+    return countVotesByStatus(votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType)));
   }
 
   /**
@@ -335,9 +357,9 @@ export class VoteService {
       query_params: Object.keys(query),
     });
 
-    // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do);
-    // an exact upstream count would miss them.
-    if (this.getRecognizedStatusFilter(query)) {
+    // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do) and
+    // Voting Type filters count legacy missing-type votes as Plurality; an exact upstream count would miss both.
+    if (this.getRecognizedStatusFilter(query) || this.getRecognizedPollTypeFilter(query)) {
       // Count is scope-wide even if a caller supplies list pagination parameters.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { page_size: _pageSize, page_token: _pageToken, ...scope } = query;
@@ -463,14 +485,25 @@ export class VoteService {
   }
 
   /**
-   * Deletes a vote directly via microservice proxy
+   * Deletes a vote directly via microservice proxy. Upstream deletes draft and active votes (cancelling an active one
+   * notifies its voters and removes every response) and rejects an ended vote with a 400, surfaced here as a 409
+   * `VOTE_DELETE_ENDED` (#5968). ITX's only 400 on delete is "ended polls cannot be deleted". The BFF checks only that
+   * the uid is present; a malformed uid would also earn a 400 from upstream's UUID check, but the gateway's `vote#writer`
+   * check normally answers it with a 403 first. The caller must hold `vote#writer`, enforced upstream by the gateway.
    */
   public async deleteVote(req: Request, voteUid: string): Promise<void> {
     logger.debug(req, 'delete_vote', 'Deleting vote', {
       vote_uid: voteUid,
     });
 
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/votes/${this.encodeVoteUid(voteUid)}`, 'DELETE');
+    try {
+      await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/votes/${this.encodeVoteUid(voteUid)}`, 'DELETE');
+    } catch (error) {
+      if (error instanceof MicroserviceError && error.statusCode === 400) {
+        throw new ConflictError(VOTE_DELETE_ENDED_MESSAGE, VOTE_DELETE_ENDED, { operation: 'delete_vote', service: 'vote_service' });
+      }
+      throw error;
+    }
 
     // Poll the query service until the vote is removed from the index, on the shared fine grid —
     // see voteIndexPoll* for the budget rationale and the filters-on-vote_uid (never tags) invariant.
@@ -664,6 +697,46 @@ export class VoteService {
         vote_response_uid: payload.vote_response_uid,
       });
     }
+  }
+
+  /**
+   * Changes the caller's own submitted ballot via PUT /vote_responses/{uid} using the user's bearer token (#4723).
+   * @description The response uid comes only from the caller's identity-matched row (`getMyVoteResponse`), never from
+   * the client, so a caller cannot target another voter's ballot. Upstream 409 (the vote makes ballots final) and 400
+   * (the vote ended or voter eligibility changed) propagate unchanged. Two distinct 404s (#5964): an explicitly
+   * removed voter row carries `code: VOTE_VOTER_REMOVED_ERROR_CODE`; a missing row or one that is not RESPONDED
+   * keeps the generic `NOT_FOUND`, since an index miss alone does not prove removal.
+   */
+  public async updateMyVoteResponse(req: Request, voteUid: string, payload: UpdateMyVoteResponseRequest): Promise<void> {
+    const row = await this.getMyVoteResponse(req, voteUid);
+    if (row?.voter_removed) {
+      throw new ResourceNotFoundError('Vote ballot', voteUid, {
+        operation: 'update_my_vote_response',
+        service: 'vote_service',
+        code: VOTE_VOTER_REMOVED_ERROR_CODE,
+      });
+    }
+    if (!row || row.vote_status !== IndexedVoteResponseStatus.RESPONDED) {
+      throw new ResourceNotFoundError('Vote ballot', voteUid, {
+        operation: 'update_my_vote_response',
+        service: 'vote_service',
+      });
+    }
+
+    const path = `/vote_responses/${encodeURIComponent(row.uid)}`;
+    logger.debug(req, 'update_my_vote_response', 'Updating own vote response', {
+      vote_uid: voteUid,
+      vote_response_uid: row.uid,
+      abstain: payload.abstain,
+      answer_count: payload.user_vote_content?.length ?? 0,
+    });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', path, 'PUT', undefined, payload);
+
+    logger.debug(req, 'update_my_vote_response', 'Ballot update accepted by upstream voting service', {
+      vote_uid: voteUid,
+      vote_response_uid: row.uid,
+    });
   }
 
   // ============================================
@@ -1178,7 +1251,8 @@ export class VoteService {
 
     // `filters` narrows on vote_uid at the index, avoiding a full-history scan per drawer open;
     // the helper's identity `filters_or` then disjuncts the user match. Both AND together.
-    let match = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`vote_uid:${voteUid}`] }));
+    // Never classify a partial prefix as missing/removed: a current re-invitation may be on an unread page.
+    let match = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`vote_uid:${voteUid}`], failOnPartial: true }));
 
     // Legacy poll_id-only rows carry no `vote_uid` (GH #2985): fall back to a poll_id-scoped
     // query so a vote that surfaces in My Votes via the `getParentVoteId` fallback also resolves
@@ -1187,7 +1261,7 @@ export class VoteService {
     // scoped queries run sequentially. Fall through when no current match exists: an owned
     // foreign-vote row or a historical removed invitation must not hide a current legacy row.
     if (!match || match.voter_removed) {
-      const legacyMatch = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`] }));
+      const legacyMatch = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true }));
       if (!legacyMatch?.voter_removed) match = legacyMatch ?? match;
       else match ??= legacyMatch;
     }
@@ -1272,7 +1346,37 @@ export class VoteService {
       })),
       comment_responses: (detail?.comment_responses ?? []).map((response) => ({ prompt_id: response.prompt_id, comment_text: response.comment_text })),
       vote_creation_time: detail?.vote_creation_time || undefined,
+      // ITX's own answer (#4723); omitted when ITX omits it so the client can fall back to the vote's setting.
+      ...(typeof detail?.can_change_vote === 'boolean' ? { can_change_vote: detail.can_change_vote } : {}),
     };
+  }
+
+  /**
+   * Whether the caller's first submission would end the vote (#4726), read at submit time.
+   * @description Only a current, pending row is checked upstream; anything else answers false without a read. The
+   * response uid comes from the identity-matched row, never the client. `would_end_vote` is point-in-time and advisory,
+   * and a voting service that predates it omits the field, which reads as false.
+   */
+  public async getMyWouldEndVote(req: Request, voteUid: string): Promise<boolean> {
+    const row = await this.getMyVoteResponse(req, voteUid);
+    if (!row || row.voter_removed || row.vote_status !== IndexedVoteResponseStatus.AWAITING_RESPONSE) return false;
+
+    const detail = await this.microserviceProxy.proxyRequest<VoteResponseDetail>(
+      req,
+      'LFX_V2_SERVICE',
+      `/vote_responses/${encodeURIComponent(row.uid)}`,
+      'GET'
+    );
+
+    if (detail?.vote_uid && detail.vote_uid !== voteUid) {
+      logger.warning(req, 'get_my_would_end_vote', 'Vote response belongs to a different vote, answering false', {
+        vote_uid: voteUid,
+        vote_response_uid: row.uid,
+      });
+      return false;
+    }
+
+    return detail?.would_end_vote === true;
   }
 
   // ============================================
@@ -1503,15 +1607,36 @@ export class VoteService {
     return typeof clause === 'string' && clause.startsWith('status:') ? normalizePollStatus(clause.slice('status:'.length)) : undefined;
   }
 
+  /** The first `poll_type:<x>` filter clause whose nonblank value normalizes to a known `PollType`, or null. */
+  private getRecognizedPollTypeFilter(query: Record<string, unknown>): PollType | null {
+    const rawFilters = query['filters'];
+    const filters = Array.isArray(rawFilters) ? rawFilters : [rawFilters];
+    for (const clause of filters) {
+      const pollType = this.parsePollTypeFilterClause(clause);
+      if (pollType) return pollType;
+    }
+    return null;
+  }
+
+  // A blank clause value stays an upstream term: only an explicit method selects the local predicate.
+  private parsePollTypeFilterClause(clause: unknown): PollType | undefined {
+    if (typeof clause !== 'string' || !clause.startsWith('poll_type:')) return undefined;
+    const value = clause.slice('poll_type:'.length);
+    return value.trim() ? normalizeVotePollType(value) : undefined;
+  }
+
   /** Offset pages and totals must reject incomplete scans rather than silently undercount. */
   private async fetchScopedIndexedVotes(req: Request, upstreamParams: Record<string, unknown>): Promise<Vote[]> {
     const status = this.getRecognizedStatusFilter(upstreamParams);
+    const pollType = this.getRecognizedPollTypeFilter(upstreamParams);
     const params = { ...upstreamParams };
-    if (status) {
-      // Preserve every other upstream filter, but do not discard mixed-case rows before normalization.
+    if (status || pollType) {
+      // Preserve every other upstream filter, but do not discard mixed-case or missing-type rows before normalization.
       const rawFilters = params['filters'];
       const filters = Array.isArray(rawFilters) ? rawFilters : [rawFilters];
-      const remaining = filters.filter((clause) => this.parseStatusFilterClause(clause) !== status);
+      const remaining = filters.filter(
+        (clause) => (!status || this.parseStatusFilterClause(clause) !== status) && (!pollType || this.parsePollTypeFilterClause(clause) !== pollType)
+      );
       if (remaining.length) params['filters'] = remaining;
       else delete params['filters'];
     }
@@ -1527,7 +1652,9 @@ export class VoteService {
       { failOnPartial: true }
     );
     const votes = drained.map((vote) => this.normalizeIndexedVote(req, vote));
-    return status ? votes.filter((vote) => normalizePollStatus(vote.status) === status) : votes;
+    return status || pollType
+      ? votes.filter((vote) => (!status || normalizePollStatus(vote.status) === status) && matchesVotePollTypeFilter(vote, pollType))
+      : votes;
   }
 
   /**

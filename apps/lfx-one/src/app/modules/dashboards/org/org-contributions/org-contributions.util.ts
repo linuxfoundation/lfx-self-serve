@@ -1,7 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CONTRIBUTIONS_PROJECT_SCOPE_PHRASE, ORG_LENS_TIME_RANGE_DAYS, ORG_SCOPE_CAPTION_PHRASE } from '@lfx-one/shared/constants';
+import {
+  CONTRIBUTIONS_PROJECT_SCOPE_PHRASE,
+  ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION,
+  ORG_LENS_TIME_RANGE_DAYS,
+  ORG_SCOPE_CAPTION_PHRASE,
+  ORG_SCOPE_ROLL_UP_CAPTION_PHRASE,
+  ORG_SCOPE_ROLL_UP_FALLBACK_NOTE,
+  ORG_SCOPE_ROLL_UP_NAMED_NOTE_LIMIT,
+} from '@lfx-one/shared/constants';
 import type {
   ContributionSource,
   OrgCommitFilters,
@@ -10,6 +18,7 @@ import type {
   OrgContributionRepoRow,
   OrgContributionRepoRowVm,
   OrgEmploymentFilter,
+  OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgProjectScope,
   OrgScopeFilter,
@@ -60,7 +69,13 @@ export function decorateRepoRow(row: OrgContributionRepoRow): OrgContributionRep
     firstCommitLabel: row.firstCommitTs ? formatLongDateUtc(row.firstCommitTs) : '—',
     lastCommitTs: row.lastCommitTs,
     lastCommitLabel: row.lastCommitTs ? formatLongDateUtc(row.lastCommitTs) : '—',
+    ...(row.organization ? { organization: row.organization } : {}),
+    rowKey: rowKeyOf(row.repositoryId, row.organization),
   };
+}
+
+function rowKeyOf(id: string, organization: OrgLensRowOrganization | undefined): string {
+  return organization ? `${id}-${organization.accountId}` : id;
 }
 
 /** Decorate an org-wide commit-feed row with source icon, committer avatar, and a preformatted date. */
@@ -85,6 +100,8 @@ export function decorateCommitFeedRow(row: OrgContributionCommitRow): OrgContrib
     commitUrl: row.commitUrl,
     initials: computePersonInitials(row.committerName),
     avatarColorClass: avatarColorClass(row.username ?? row.committerName),
+    ...(row.organization ? { organization: row.organization } : {}),
+    rowKey: rowKeyOf(row.commitSha, row.organization),
   };
 }
 
@@ -105,14 +122,30 @@ export function describeContributionsWindow(range: OrgLensTimeRange, now: Date =
  * Counting rule under the KPI strip for the active filters, ending with the exact window from
  * {@link describeContributionsWindow}, so the figures can be matched to source data, and the organization scope.
  */
-export function describeContributionsCaption(filters: OrgCommitFilters & { orgScope: OrgScopeFilter }, companyName: string, window: string): string {
+export function describeContributionsCaption(
+  filters: OrgCommitFilters & { orgScope: OrgScopeFilter },
+  companyName: string,
+  window: string,
+  rollUp: { family: boolean; scopeNote: string | null } | null = null
+): string {
   const scope = CONTRIBUTIONS_PROJECT_SCOPE_PHRASE[filters.projectScope];
-  const orgScope = ORG_SCOPE_CAPTION_PHRASE[filters.orgScope];
+  const orgScope = [(rollUp?.family ? ORG_SCOPE_ROLL_UP_CAPTION_PHRASE : ORG_SCOPE_CAPTION_PHRASE)[filters.orgScope], rollUp?.scopeNote]
+    .filter(Boolean)
+    .join(' ');
   if (filters.metric === 'code') {
     return `Code contributions (commits, pull requests, reviews and comments) by contributors affiliated with ${companyName}${scope}, ${window}. ${orgScope} Bots excluded.`;
   }
   const branch = filters.commitScope === 'merged' ? 'only commits on the main branch' : 'on any branch (including pull-request commits not yet merged)';
-  return `Commits authored by contributors affiliated with ${companyName}, ${branch}${scope}, counted once each, ${window}. ${orgScope} Bots excluded.`;
+  const countDefinition = rollUp?.family ? ` ${ORG_CONTRIBUTIONS_ROLL_UP_COUNT_DEFINITION}` : '';
+  return `Commits authored by contributors affiliated with ${companyName}, ${branch}${scope}, counted once each, ${window}. ${orgScope} Bots excluded.${countDefinition}`;
+}
+
+export function describeRollUpScopeNote(organizations: readonly OrgLensRowOrganization[] | null | undefined): string | null {
+  const names = (organizations ?? []).map((organization) => organization.name);
+  if (names.length === 0) return null;
+  if (names.length > ORG_SCOPE_ROLL_UP_NAMED_NOTE_LIMIT) return ORG_SCOPE_ROLL_UP_FALLBACK_NOTE;
+  if (names.length === 1) return `${names[0]} has no LFX Insights page, so it counts all its related companies.`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} have no LFX Insights page, so they count all their related companies.`;
 }
 
 /**

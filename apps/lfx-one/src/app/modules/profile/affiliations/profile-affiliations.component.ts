@@ -11,6 +11,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import {
   AffiliationSegment,
   AffiliationTimelineDialogData,
+  AffiliationTimelineResult,
   CdpProjectAffiliation,
   CdpProjectAffiliationEntry,
   DisabledOrgSuggestion,
@@ -66,7 +67,7 @@ export class ProfileAffiliationsComponent {
   public readonly workExperience = signal<WorkExperienceEntry[]>([]);
   public readonly addWorkExperience = output();
 
-  private readonly cdpAffiliations = signal<CdpProjectAffiliation[]>([]);
+  protected readonly cdpAffiliations = signal<CdpProjectAffiliation[]>([]);
   private readonly lfxSlugs = signal<Set<string> | null>(new Set());
   private readonly connectedIdentities = signal<EnrichedIdentity[]>([]);
   private readonly identitiesLoadFailed = signal(false);
@@ -125,16 +126,7 @@ export class ProfileAffiliationsComponent {
   }
 
   public openMaintainerConfirmation(project: ProjectGroup): void {
-    const dialogRef = this.dialogService.open(MaintainerConfirmationDialogComponent, {
-      header: 'Verify your role',
-      width: '380px',
-      modal: true,
-      closable: true,
-      dismissableMask: false,
-      data: { projectName: project.projectName },
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1)).subscribe((result: MaintainerConfirmationResult | null) => {
+    this.confirmMaintainerRole(project.projectName).subscribe((result) => {
       if (result) {
         this.handleRoleChange(project.id, result === 'maintainer' ? 'Maintainer' : 'Contributor');
       }
@@ -150,17 +142,7 @@ export class ProfileAffiliationsComponent {
 
     const data: AffiliationTimelineDialogData = { projects: timelineProjects, workExperience: this.workExperience() };
 
-    const dialogRef = this.dialogService.open(AffiliationTimelineDialogComponent, {
-      header: 'Edit project affiliation(s)',
-      width: '720px',
-      modal: true,
-      closable: true,
-      dismissableMask: false,
-      ...ProfileAffiliationsComponent.timelineDialogConfig,
-      data,
-    }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1)).subscribe((result: { projects: TimelineProjectData[] } | null) => {
+    this.openTimelineDialog(data).subscribe((result) => {
       if (result) {
         this.isAffiliationHistoryConfirmed.set(true);
         this.mergeTimelineResult(result.projects);
@@ -194,6 +176,16 @@ export class ProfileAffiliationsComponent {
 
     const data: AffiliationTimelineDialogData = { projects: timelineProjects, startProjectIndex: 0, workExperience: this.workExperience() };
 
+    this.openTimelineDialog(data).subscribe((result) => {
+      if (result) {
+        this.mergeTimelineResult(result.projects);
+        this.persistAffiliationChanges(result.projects);
+      }
+    });
+  }
+
+  /** Opens the affiliation timeline; emits the edited projects, or null when cancelled. Account & Settings opens its own dialog. */
+  protected openTimelineDialog(data: AffiliationTimelineDialogData): Observable<AffiliationTimelineResult | null> {
     const dialogRef = this.dialogService.open(AffiliationTimelineDialogComponent, {
       header: 'Edit project affiliation(s)',
       width: '720px',
@@ -203,27 +195,23 @@ export class ProfileAffiliationsComponent {
       ...ProfileAffiliationsComponent.timelineDialogConfig,
       data,
     }) as DynamicDialogRef;
-
-    dialogRef.onClose.pipe(take(1)).subscribe((result: { projects: TimelineProjectData[] } | null) => {
-      if (result) {
-        this.mergeTimelineResult(result.projects);
-        this.persistAffiliationChanges(result.projects);
-      }
-    });
+    return dialogRef.onClose.pipe(take(1));
   }
 
-  private mergeTimelineResult(updatedProjects: TimelineProjectData[]): void {
-    const groups = [...this.projectGroups()];
-    for (const updated of updatedProjects) {
-      const idx = groups.findIndex((g) => g.projectName === updated.projectName);
-      if (idx === -1) continue;
-
-      groups[idx] = { ...groups[idx], segments: updated.segments };
-    }
-    this.projectGroups.set(groups);
+  /** Asks whether the user maintains `projectName`; emits their answer, or nothing when dismissed. Account & Settings asks in its own dialog. */
+  protected confirmMaintainerRole(projectName: string): Observable<MaintainerConfirmationResult | null> {
+    const dialogRef = this.dialogService.open(MaintainerConfirmationDialogComponent, {
+      header: 'Verify your role',
+      width: '380px',
+      modal: true,
+      closable: true,
+      dismissableMask: false,
+      data: { projectName },
+    }) as DynamicDialogRef;
+    return dialogRef.onClose.pipe(take(1));
   }
 
-  private handleRoleChange(projectId: string, newRole: 'Maintainer' | 'Contributor'): void {
+  protected handleRoleChange(projectId: string, newRole: 'Maintainer' | 'Contributor'): void {
     const updated = this.projectGroups().map((group) => {
       if (group.id !== projectId) {
         return group;
@@ -239,6 +227,29 @@ export class ProfileAffiliationsComponent {
       };
     });
     this.projectGroups.set(updated);
+  }
+
+  /** The project's role as CDP reports it, and the repository file it was read from. */
+  protected projectRole(project: CdpProjectAffiliation): Pick<AffiliationSegment, 'role' | 'roleSource' | 'roleSourceUrl'> {
+    const firstRole = project.roles.length > 0 ? project.roles[0] : undefined;
+    const url = firstRole?.repoFileUrl?.trim() ?? '';
+    return {
+      role: firstRole?.role === 'Maintainer' ? 'Maintainer' : 'Contributor',
+      roleSource: firstRole?.repoFileUrl ? 'repo-file' : 'cdp-detected',
+      // Only an http(s) address reaches a Source link's href.
+      roleSourceUrl: /^https?:\/\//i.test(url) ? url : undefined,
+    };
+  }
+
+  private mergeTimelineResult(updatedProjects: TimelineProjectData[]): void {
+    const groups = [...this.projectGroups()];
+    for (const updated of updatedProjects) {
+      const idx = groups.findIndex((g) => g.projectName === updated.projectName);
+      if (idx === -1) continue;
+
+      groups[idx] = { ...groups[idx], segments: updated.segments };
+    }
+    this.projectGroups.set(groups);
   }
 
   private persistAffiliationChanges(updatedProjects: TimelineProjectData[]): void {
@@ -464,9 +475,7 @@ export class ProfileAffiliationsComponent {
     return cdpAffiliations
       .filter((project) => project.projectSlug && (!lfxSlugs || lfxSlugs.has(project.projectSlug)))
       .map((project) => {
-        const firstRole = project.roles.length > 0 ? project.roles[0] : undefined;
-        const role: 'Maintainer' | 'Contributor' = firstRole?.role === 'Maintainer' ? 'Maintainer' : 'Contributor';
-        const roleSource: 'repo-file' | 'cdp-detected' = firstRole?.repoFileUrl ? 'repo-file' : 'cdp-detected';
+        const { role, roleSource, roleSourceUrl } = this.projectRole(project);
 
         const projectAffiliations = project.affiliations.filter(
           (aff) => aff.type === 'project' && (aff.verifiedBy === lfid || verifiedOrgIds.has(aff.organizationId))
@@ -483,6 +492,7 @@ export class ProfileAffiliationsComponent {
           sourceLabel: aff.verified ? ('Confirmed by user' as const) : ('Derived from work experience' as const),
           sourceType: aff.verified ? ('user-confirmed' as const) : ('inferred' as const),
           needsConfirmation: !aff.verified && role === 'Maintainer' && roleSource === 'cdp-detected',
+          roleSourceUrl,
         }));
 
         const enabledOrgIds = new Set(projectAffiliations.map((aff) => aff.organizationId));

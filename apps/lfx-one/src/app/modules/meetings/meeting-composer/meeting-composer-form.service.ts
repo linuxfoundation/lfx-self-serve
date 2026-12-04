@@ -41,6 +41,7 @@ import {
   MeetingAttachment,
   MeetingAttachmentOperationResults,
   MeetingComposerContext,
+  MeetingComposerInitOptions,
   MeetingComposerLoadFailure,
   MeetingComposerMode,
   MeetingComposerSection,
@@ -64,9 +65,11 @@ import {
   generateRecurrenceObject,
   generateTempId,
   getActiveOccurrences,
+  getUpcomingMeetingStartTime,
   getUserTimezone,
   getMeetingCommitteeSelectionKey,
   isRecurrenceNeverEndSentinel,
+  isSameMinute,
   isSameOccurrenceId,
   mapRecurrenceToFormValue,
   markMeetingFormForValidation,
@@ -87,7 +90,6 @@ import { MessageService } from 'primeng/api';
 import {
   catchError,
   concat,
-  distinctUntilChanged,
   EMPTY,
   finalize,
   forkJoin,
@@ -97,7 +99,6 @@ import {
   mergeMap,
   Observable,
   of,
-  startWith,
   Subject,
   Subscription,
   switchMap,
@@ -192,6 +193,16 @@ export class MeetingComposerFormService {
   );
   public readonly submitting = signal<boolean>(false);
 
+  /**
+   * Set when a save is rejected with 409: upstream now conditions a meeting write on the version read at
+   * the start of the request (PCC-1672/PCC-1676), so a second edit landing first means this one is stale.
+   * @description A host renders this as a dismissible prompt offering Reload, not a toast -- the form stays
+   * on screen exactly as the organizer left it (LFXV2-3393: "don't drop the user's input silently") until
+   * they choose to reload, which {@link reloadAfterConflict} does by reopening the composer through the
+   * normal `initialize()` path with fresh data, not a page reload -- see that method's own doc comment.
+   */
+  public readonly saveConflict = signal<boolean>(false);
+
   public readonly attachments = signal<MeetingAttachment[]>([]);
   public readonly pendingAttachmentDeletions = signal<string[]>([]);
 
@@ -279,6 +290,25 @@ export class MeetingComposerFormService {
    */
   public readonly committeeContextUnresolved = computed<boolean>(() => this.committeeContextLoading() || this.committeeContextFailed());
   public readonly originalStartTime = signal<string | null>(null);
+  // The same start date hydration patches into the startDate control, kept alongside it so
+  // composer-date-schedule's minDate() can let a past-dated meeting's own start date stay
+  // selectable (GH-4944) without re-deriving it from the raw timestamp.
+  public readonly originalStartDate = signal<Date | null>(null);
+  // The series' own raw start_time (edit mode only), distinct from originalStartTime once that
+  // defaults to the next occurrence (GH-4944): the whole-series save resends this verbatim instead
+  // of the displayed next-occurrence stand-in when the organizer never touched Start date/time, so
+  // an untouched save never moves the series anchor or risks the upstream "time changed" update
+  // path an edited-and-unchanged next-occurrence value could trigger (an override's moved time, or
+  // one inside the no-buffer window right after an occurrence ends, does not equal the pattern's
+  // own next slot upstream compares against).
+  private readonly seriesOriginStartTime = signal<string | null>(null);
+  // The timezone the displayed next-occurrence default was computed in (edit mode only). The
+  // "untouched Start date" substitution must not apply once this no longer matches the form's
+  // current timezone -- otherwise a timezone-only change can leave the displayed local time
+  // looking unchanged (same UTC instant under the old zone) while the resent origin, computed
+  // under the *old* zone, is paired with the *new* one and means a different local time than the
+  // organizer picked.
+  private readonly originalTimezone = signal<string | null>(null);
 
   /**
    * Owner hydrated from the loaded meeting, and the baseline the save diffs the picker against.
@@ -405,7 +435,7 @@ export class MeetingComposerFormService {
   }
 
   /** Resets every piece of composer state and, in edit mode, hydrates from the saved meeting. */
-  public initialize(context: MeetingComposerContext): void {
+  public initialize(context: MeetingComposerContext, options: MeetingComposerInitOptions = {}): void {
     this.formSubscriptions.unsubscribe();
     this.formSubscriptions = new Subscription();
     this.reset$.next();
@@ -418,6 +448,9 @@ export class MeetingComposerFormService {
     this.savedSnapshot.set(null);
     this.meeting.set(null);
     this.originalStartTime.set(null);
+    this.originalStartDate.set(null);
+    this.seriesOriginStartTime.set(null);
+    this.originalTimezone.set(null);
     this.attachments.set([]);
     this.pendingAttachmentDeletions.set([]);
     this.registrantUpdates.set({ toAdd: [], toUpdate: [], toDelete: [] });
@@ -438,6 +471,7 @@ export class MeetingComposerFormService {
     this.ownerManualEntry.set(false);
     this.contextProjectUid.set(context.projectUid ?? null);
     this.submitting.set(false);
+    this.saveConflict.set(false);
     this.loading.set(false);
     this.form.set(this.createMeetingFormGroup());
     this.revision.set(0);
@@ -466,6 +500,14 @@ export class MeetingComposerFormService {
       }
     }
 
+    // Create only, and only for the surfaces that ask: recording and AI summary start on.
+    if (context.mode === 'create' && options.featureDefaultsOn) {
+      const form = this.form();
+      form.patchValue({ recording_enabled: true, zoom_ai_enabled: true });
+      form.get('transcript_enabled')?.enable();
+      form.get('youtube_upload_enabled')?.enable();
+    }
+
     // Set after the subscriptions are wired so the type's visibility/restriction defaults still apply.
     if (context.mode === 'create' && context.meetingType) {
       this.form().get('meeting_type')?.setValue(context.meetingType);
@@ -483,7 +525,7 @@ export class MeetingComposerFormService {
     const meetingUid = this.meetingId() ?? '';
 
     this.registrantUpdates.set({
-      // `occurrence_id` is added here rather than by the shared mapper, which the pre-v2 guest screens use
+      // `occurrence_id` is added here rather than by the shared mapper, which the meeting card's guest list uses
       // too: only the occurrence edit ever sets it on a new guest (see `newGuestDefaults`).
       toAdd: next
         .filter((guest) => guest.state === 'new')
@@ -507,6 +549,12 @@ export class MeetingComposerFormService {
     }
 
     this.suppressedGuestEmails.update((current) => new Set(current).add(email.toLowerCase()));
+  }
+
+  /** Lets group reconciliation invite these removed group guests again, for a group's Add all. */
+  public unsuppressGuestEmails(emails: readonly string[]): void {
+    const restored = new Set(emails.map((email) => email.toLowerCase()));
+    this.suppressedGuestEmails.update((current) => new Set([...current].filter((email) => !restored.has(email))));
   }
 
   public isSectionValid(section: MeetingComposerSectionId): boolean {
@@ -724,6 +772,34 @@ export class MeetingComposerFormService {
   }
 
   /**
+   * Reopens the composer fresh after a {@link saveConflict}, discarding the organizer's edits on their
+   * explicit choice.
+   * @description Not `window.location.reload()`: the composer's edit deep link (`MeetingComposerRouteComponent`)
+   * immediately `replaceUrl`s the address bar to the meetings list, so a real page reload would land there,
+   * not back in the composer -- it would close the editor instead of showing the latest version as promised.
+   * Re-`open()`ing with a shallow copy of the current context instead goes through the exact in-app path
+   * every other open of this composer does: the host's own subscription on `composer.context()` calls
+   * `initialize()` again, which re-fetches the meeting and resets the form (participants, committees, parsed
+   * recurrence, attachments, and `saveConflict` itself, all included) -- the copy only exists to give the
+   * signal a new reference to notice, since the context's own field values haven't changed.
+   * "Re-fetches" depends on `MeetingService.updateMeeting`/`updateOccurrence` evicting the meeting detail
+   * cache on the failed write that set `saveConflict` in the first place -- without that, this reopen would
+   * hit the cache within its short TTL and rebuild the form from the same pre-conflict payload.
+   * A no-op if the composer isn't open or a save is in flight: reinitializing mid-save would reset the very
+   * state `submit()`'s in-flight attachment/registrant writes are reading, same reasoning as disabling Save.
+   */
+  public reloadAfterConflict(): void {
+    if (this.submitting()) {
+      return;
+    }
+
+    const context = this.composer.context();
+    if (context) {
+      this.composer.open({ ...context });
+    }
+  }
+
+  /**
    * Re-runs the opening group-context lookup after a failure.
    * @description The only way out of {@link committeeContextFailed}, which is otherwise terminal for the
    * open: the composer was opened from a group, and nothing else in either surface fetches it.
@@ -808,6 +884,11 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // Clear a conflict banner left over from a previous failed attempt: the organizer chose to retry
+    // rather than reload, so the stale warning must not keep offering Reload while this new save is
+    // itself in flight (that button is also guarded on submitting(), but this is the real fix --
+    // there is no reason for the old banner to survive a deliberate retry).
+    this.saveConflict.set(false);
     const existingMeetingId = this.meetingId();
     const save$: Observable<Meeting | null> =
       this.isEditMode() && existingMeetingId
@@ -872,9 +953,19 @@ export class MeetingComposerFormService {
       }),
       catchError((error: unknown) => {
         console.error('Error saving meeting:', error);
+        const isStale = generation !== this.generation;
+
+        // Only a same-open edit conflict gets the reload prompt: a stale save is for a meeting the
+        // organizer has already moved on from (reloading would discard the *new* one they're on now,
+        // not recover the old one), and a 409 on create means something else entirely (the meeting
+        // already exists), not a version conflict this composer can resolve by reloading.
+        if (!isStale && wasEditMode && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         // A stale failure still gets reported, but worded so the user doesn't read it as their current
         // draft failing and hit Save again — that would duplicate the meeting.
-        const isStale = generation !== this.generation;
         const pastVerb = wasEditMode ? 'updated' : 'created';
         const verb = wasEditMode ? 'update' : 'create';
         this.messageService.add({
@@ -1104,10 +1195,11 @@ export class MeetingComposerFormService {
           // attribution locally would only make the "via <group>" chip claim a move that never reaches
           // the API and disappears on the next load. Re-attributing a saved guest means removing and
           // re-adding them.
-          // A restored guest keeps a host change made before they were queued for deletion, so it has to
-          // stay `modified` for `setGuests` to queue the update; `originalData` is the saved copy.
-          const hostChanged = !!guest.originalData && !!guest.host !== !!guest.originalData.host;
-          const restoredState = hostChanged ? ('modified' as const) : ('existing' as const);
+          // A restored guest keeps a host or attendance change made before they were queued for deletion, so it
+          // has to stay `modified` for `setGuests` to queue the update; `originalData` is the saved copy.
+          const original = guest.originalData;
+          const changed = !!original && (!!guest.host !== !!original.host || (guest.attendance === 'optional') !== (original.attendance === 'optional'));
+          const restoredState = changed ? ('modified' as const) : ('existing' as const);
 
           kept.push({
             ...guest,
@@ -1183,8 +1275,8 @@ export class MeetingComposerFormService {
     return new FormGroup(
       {
         meeting_type: new FormControl('', [Validators.required]),
-        visibility: new FormControl(MeetingVisibility.PUBLIC),
-        restricted: new FormControl(false),
+        visibility: new FormControl(MeetingVisibility.PRIVATE),
+        restricted: new FormControl(true),
 
         title: new FormControl('', [Validators.required]),
         // Optional meeting organizer (owner). No profile_picture control — `UserSearchResult` carries no
@@ -1276,37 +1368,33 @@ export class MeetingComposerFormService {
 
     this.formSubscriptions.add(form.valueChanges.subscribe(() => this.revision.update((value) => value + 1)));
     this.formSubscriptions.add(form.statusChanges.subscribe(() => this.revision.update((value) => value + 1)));
+
+    // A real edit to committees (not hydration's silent `{ emitEvent: false }` patch) permanently
+    // invalidates the resolved selection once it diverges from what was last reconciled, even if the
+    // organizer edits their way back to that exact value afterward — reverting the filter is not the
+    // same as never having changed it, and only a fresh `setResolvedCommitteeUids` call (a real roster
+    // round trip) may clear the invalidation. Comparing against the live `resolvedCommitteeSelectionKey`
+    // signal here, rather than caching our own last-seen baseline, avoids going stale the moment
+    // hydration patches the control without emitting.
     const committeesControl = form.get('committees');
     if (committeesControl) {
       this.formSubscriptions.add(
-        committeesControl.valueChanges
-          .pipe(
-            startWith(committeesControl.value),
-            map((committees) => getMeetingCommitteeSelectionKey(committees)),
-            distinctUntilChanged()
-          )
-          .subscribe(() => this.resolvedCommitteeSelectionKey.set(null))
+        committeesControl.valueChanges.subscribe((committees) => {
+          const resolvedKey = this.resolvedCommitteeSelectionKey();
+          if (resolvedKey !== null && resolvedKey !== getMeetingCommitteeSelectionKey(committees)) {
+            this.resolvedCommitteeSelectionKey.set(null);
+          }
+        })
       );
     }
 
-    // Watch youtube_upload_enabled and enforce title length limit when enabled.
-    // This fires correctly on patchValue during edit-mode hydration because the form initialises
-    // youtube_upload_enabled as false and patchValue flips it to true, triggering valueChanges.
+    // Watch youtube_upload_enabled and enforce title length limit when enabled. Hydration patches
+    // this control with `{ emitEvent: false }` (see populateFormWithMeetingData), so this subscription
+    // never fires for an edit-mode load — populateFormWithMeetingData resyncs the validator directly
+    // after that patch instead of relying on this valueChanges callback.
     const youtubeControl = form.get('youtube_upload_enabled');
     if (youtubeControl) {
-      this.formSubscriptions.add(
-        youtubeControl.valueChanges.subscribe((youtubeEnabled: boolean) => {
-          const titleControl = form.get('title');
-          if (!titleControl) return;
-
-          if (youtubeEnabled) {
-            titleControl.addValidators(this.youtubeMaxLengthValidator);
-          } else {
-            titleControl.removeValidators(this.youtubeMaxLengthValidator);
-          }
-          titleControl.updateValueAndValidity();
-        })
-      );
+      this.formSubscriptions.add(youtubeControl.valueChanges.subscribe((youtubeEnabled: boolean) => this.syncYoutubeTitleValidator(form, youtubeEnabled)));
     }
 
     // Owned here rather than by the Date & Schedule section: the host's `@switch` destroys that
@@ -1337,10 +1425,12 @@ export class MeetingComposerFormService {
       );
     }
 
-    // When Board meeting type is selected, default to private + restricted access.
-    // When switching away from Board, reset to public + unrestricted defaults so the
-    // user isn't left with Board-level settings silently applied to a non-Board meeting.
-    // The user can freely override visibility and restriction after the default is applied.
+    // Selecting Board, or switching away from it, reaffirms the form's own private + restricted
+    // default — the resting state is private/restricted either way, so there's nothing left to
+    // "undo" on leaving Board. Kept as its own patch (rather than relying on the form's initial
+    // value alone) so a user who manually loosened access while on Board gets it reset on leaving,
+    // same as before this default changed. The user can freely override visibility and restriction
+    // after the default is applied.
     //
     // Both create surfaces, so a board meeting is private whichever one the organizer used. Not edit
     // mode: hydration writes `meeting_type` like any other field, so the subscription would fire
@@ -1350,10 +1440,8 @@ export class MeetingComposerFormService {
       let previousType = meetingTypeControl.value as string;
       this.formSubscriptions.add(
         meetingTypeControl.valueChanges.subscribe((currentType: string) => {
-          if (currentType === MeetingType.BOARD) {
+          if (currentType === MeetingType.BOARD || previousType === MeetingType.BOARD) {
             form.patchValue({ visibility: MeetingVisibility.PRIVATE, restricted: true });
-          } else if (previousType === MeetingType.BOARD) {
-            form.patchValue({ visibility: MeetingVisibility.PUBLIC, restricted: false });
           }
           previousType = currentType;
         })
@@ -1368,6 +1456,18 @@ export class MeetingComposerFormService {
         merge(restrictedControl.valueChanges, attendeesTypeControl.valueChanges).subscribe(() => syncShowMeetingAttendeesLock(form, COMPOSER_ATTENDEE_LOCK))
       );
     }
+  }
+
+  private syncYoutubeTitleValidator(form: FormGroup, youtubeEnabled: boolean, options: { emitEvent: boolean } = { emitEvent: true }): void {
+    const titleControl = form.get('title');
+    if (!titleControl) return;
+
+    if (youtubeEnabled) {
+      titleControl.addValidators(this.youtubeMaxLengthValidator);
+    } else {
+      titleControl.removeValidators(this.youtubeMaxLengthValidator);
+    }
+    titleControl.updateValueAndValidity(options);
   }
 
   private syncCustomDurationValidators(form: FormGroup, duration: unknown): void {
@@ -1663,6 +1763,8 @@ export class MeetingComposerFormService {
     }
 
     this.submitting.set(true);
+    // See submit()'s identical line: clears a leftover conflict banner on a deliberate retry.
+    this.saveConflict.set(false);
 
     // The occurrence itself is only written when one of its own fields changed: upstream stores every
     // occurrence update as an override of the series, so a guests-only save must not create one.
@@ -1706,6 +1808,13 @@ export class MeetingComposerFormService {
       catchError((error: unknown) => {
         console.error('Error saving meeting occurrence:', error);
         const isStale = generation !== this.generation;
+
+        // Same reasoning as submit()'s catchError: only a same-open conflict gets the reload prompt.
+        if (!isStale && error instanceof HttpErrorResponse && error.status === 409) {
+          this.saveConflict.set(true);
+          return EMPTY;
+        }
+
         this.messageService.add({
           severity: 'error',
           summary: 'Error',
@@ -1809,13 +1918,15 @@ export class MeetingComposerFormService {
 
     this.occurrence.set(occurrence);
     this.originalStartTime.set(occurrence.start_time);
+    // A carrier, not `toZonedTime`: the latter can normalize the wall time when it falls in the browser
+    // zone's own DST gap, reopening the untouched form on the wrong calendar day.
+    const occurrenceStartDate = toZonedDateCarrier(start, timezone);
+    this.originalStartDate.set(occurrenceStartDate);
 
     form.patchValue({
       title: occurrence.title || meeting.title,
       description,
-      // A carrier, not `toZonedTime`: the latter can normalize the wall time when it falls in the browser
-      // zone's own DST gap, reopening the untouched form on the wrong calendar day.
-      startDate: toZonedDateCarrier(start, timezone),
+      startDate: occurrenceStartDate,
       startTime: formatTo12HourInTimezone(start, timezone),
     });
     this.setDuration(this.occurrenceBaselineDuration(occurrence, meeting));
@@ -1840,7 +1951,32 @@ export class MeetingComposerFormService {
     // Use getRawValue() to include disabled controls (e.g., locked committees from group context)
     const formValue = this.form().getRawValue();
     const duration = formValue.duration === 'custom' ? Number(formValue.customDuration) : Number(formValue.duration);
-    const startDateTime = combineDateTime(formValue.startDate, formValue.startTime, formValue.timezone);
+    const combinedStartDateTime = combineDateTime(formValue.startDate, formValue.startTime, formValue.timezone);
+    // Editing the entire series hydrates Start date/time from the next occurrence (GH-4944), not
+    // the series' own start_time, so an organizer who never touches those fields must still resend
+    // the true, unmodified origin -- not the displayed next-occurrence stand-in. Submitting the
+    // next occurrence's date unconditionally would move the series anchor on every save, and when
+    // that date came from an individually-rescheduled occurrence (or one just past the no-buffer
+    // reconciliation window) it no longer equals the pattern slot upstream's change-detection
+    // compares against, so the save would be misread as a deliberate time change and re-email every
+    // registrant. Comparing against originalStartTime (the same next-occurrence default actually
+    // displayed), not seriesOriginStartTime itself, correctly treats a deliberate edit back to the
+    // original date as a real, intentional change.
+    // The substitution must also stand down once the meeting stops being recurring (turning off
+    // "Recurring Meeting" makes this a one-time meeting on the displayed date, not the historical
+    // series) and once the timezone the organizer is saving under no longer matches the one the
+    // displayed default was computed in (otherwise the origin, computed under the old zone, could
+    // be paired with the new one and mean a different local time than what's shown on screen).
+    const original = this.originalStartTime();
+    const seriesOrigin = this.seriesOriginStartTime();
+    const startUnchanged =
+      this.isEditMode() &&
+      !!formValue.isRecurring &&
+      !!combinedStartDateTime &&
+      !!original &&
+      formValue.timezone === this.originalTimezone() &&
+      isSameMinute(combinedStartDateTime, original);
+    const startDateTime = startUnchanged && seriesOrigin ? seriesOrigin : combinedStartDateTime;
     const recurrenceObject = this.buildRecurrencePayload(formValue);
 
     return {
@@ -1973,17 +2109,27 @@ export class MeetingComposerFormService {
     // below read as a choice. Cleared before the patch rather than after, because the patch is
     // loud and the picker decides as it arrives.
     form.get('show_meeting_attendees')?.markAsPristine();
-    this.originalStartTime.set(meeting.start_time);
+    // Editing the entire series shows the next upcoming occurrence, not the series' original
+    // start_time -- for an ongoing weekly series that can be edited months or years after it
+    // first started, so defaulting to the origin meant Start date routinely landed deep in the
+    // past (GH-4944). Falls back to start_time itself once no future occurrence remains. Mirrors
+    // PCC and the same precedent already used for the join-page host-key window and dashboard
+    // cards (see getUpcomingMeetingStartTime()).
+    const effectiveStartTime = getUpcomingMeetingStartTime(meeting);
+    this.originalStartTime.set(effectiveStartTime);
+    this.seriesOriginStartTime.set(meeting.start_time ?? null);
 
-    // Parse start_time into the meeting's own timezone so the date and time pickers show
-    // the values the organizer chose, not the viewer's local equivalents.
+    // Parse the effective start time into the meeting's own timezone so the date and time
+    // pickers show the values the organizer chose, not the viewer's local equivalents.
     let startDate: Date | null = null;
     let startTime = '';
 
-    if (meeting.start_time) {
-      const utcDate = new Date(meeting.start_time);
+    if (effectiveStartTime) {
+      const utcDate = new Date(effectiveStartTime);
       const meetingTimezone = meeting.timezone || getUserTimezone();
       startDate = toZonedTime(utcDate, meetingTimezone);
+      this.originalStartDate.set(startDate);
+      this.originalTimezone.set(meetingTimezone);
       startTime = formatTo12HourInTimezone(utcDate, meetingTimezone);
     }
 
@@ -2015,41 +2161,47 @@ export class MeetingComposerFormService {
     const ownerInfo = resolveMeetingOwner(meeting);
     this.hydratedOwner.set(ownerInfo);
 
-    form.patchValue({
-      title: meeting.title,
-      ownerUsername: ownerInfo?.username || null,
-      ownerName: ownerInfo?.name || null,
-      ownerEmail: ownerInfo?.email || null,
-      description: meeting.description,
-      // Blank the legacy `None` sentinel so the required validator fires and the field shows its own
-      // error instead of silently blocking save. Any other stored value is kept verbatim and the
-      // details section synthesizes an option for it, so an unrecognized category stays visible and
-      // replaceable rather than being re-classified behind the organizer's back.
-      meeting_type: meeting.meeting_type === MeetingType.NONE ? '' : meeting.meeting_type,
-      startDate: startDate,
-      startTime: startTime,
-      timezone: meeting.timezone || getUserTimezone(),
-      early_join_time_minutes: meeting.early_join_time_minutes || DEFAULT_EARLY_JOIN_TIME,
-      isRecurring: Boolean(meeting.recurrence && finalRecurrenceValue !== 'none'),
-      visibility: meeting.visibility || MeetingVisibility.PRIVATE,
-      restricted: meeting.restricted ?? false,
-      recording_enabled: meeting.recording_enabled || false,
-      transcript_enabled: meeting.transcript_enabled || false,
-      youtube_upload_enabled: meeting.youtube_upload_enabled || false,
-      // Read through the default (pre-v2) lock, not the composer's: a restricted meeting saved before the
-      // composer existed opens with sharing off, so a stale stored `true` is never re-saved as a choice.
-      // A v2 opt-in on a restricted meeting reads the same way and has to be switched on again per edit.
-      show_meeting_attendees: getSavedAttendeeVisibility(meeting) ?? false,
-      zoom_ai_enabled: meeting.ai_summary_enabled || false,
-      require_ai_summary_approval: meeting.require_ai_summary_approval ?? false,
-      artifact_visibility: meeting.artifact_visibility ?? DEFAULT_ARTIFACT_VISIBILITY,
-      cancel_on_committee_removal: meeting.cancel_on_committee_removal ?? CancelOnCommitteeRemoval.INHERIT,
-      auto_email_reminder_enabled: meeting.auto_email_reminder_enabled ?? false,
-      reminderHours: reminderHours,
-      reminderMinutes: reminderTotalMinutes % 60,
-      recurrenceType: finalRecurrenceValue,
-      committees: sanitizeMeetingCommittees(meeting.committees),
-    });
+    form.patchValue(
+      {
+        title: meeting.title,
+        ownerUsername: ownerInfo?.username || null,
+        ownerName: ownerInfo?.name || null,
+        ownerEmail: ownerInfo?.email || null,
+        description: meeting.description,
+        // Blank the legacy `None` sentinel so the required validator fires and the field shows its own
+        // error instead of silently blocking save. Any other stored value is kept verbatim and the
+        // details section synthesizes an option for it, so an unrecognized category stays visible and
+        // replaceable rather than being re-classified behind the organizer's back.
+        meeting_type: meeting.meeting_type === MeetingType.NONE ? '' : meeting.meeting_type,
+        startDate: startDate,
+        startTime: startTime,
+        timezone: meeting.timezone || getUserTimezone(),
+        early_join_time_minutes: meeting.early_join_time_minutes || DEFAULT_EARLY_JOIN_TIME,
+        isRecurring: Boolean(meeting.recurrence && finalRecurrenceValue !== 'none'),
+        visibility: meeting.visibility || MeetingVisibility.PRIVATE,
+        restricted: meeting.restricted ?? false,
+        recording_enabled: meeting.recording_enabled || false,
+        transcript_enabled: meeting.transcript_enabled || false,
+        youtube_upload_enabled: meeting.youtube_upload_enabled || false,
+        // Read through the composer lock, the rule this form writes with: a restricted (invite-only) meeting
+        // reopens with the organizer's stored choice, and only a Board meeting reads as undecided (off).
+        show_meeting_attendees: getSavedAttendeeVisibility(meeting, COMPOSER_ATTENDEE_LOCK) ?? false,
+        zoom_ai_enabled: meeting.ai_summary_enabled || false,
+        require_ai_summary_approval: meeting.require_ai_summary_approval ?? false,
+        artifact_visibility: meeting.artifact_visibility ?? DEFAULT_ARTIFACT_VISIBILITY,
+        cancel_on_committee_removal: meeting.cancel_on_committee_removal ?? CancelOnCommitteeRemoval.INHERIT,
+        auto_email_reminder_enabled: meeting.auto_email_reminder_enabled ?? false,
+        reminderHours: reminderHours,
+        reminderMinutes: reminderTotalMinutes % 60,
+        recurrenceType: finalRecurrenceValue,
+        committees: sanitizeMeetingCommittees(meeting.committees),
+      },
+      { emitEvent: false }
+    );
+
+    // The patch above suppresses `youtube_upload_enabled`'s valueChanges, so the title-length
+    // validator wired in wireFormSubscriptions() never (re-)fires for it — resync directly.
+    this.syncYoutubeTitleValidator(form, meeting.youtube_upload_enabled || false, { emitEvent: false });
 
     // The stored groups count as resolved on arrival. Their members were registered when the meeting
     // was saved and are hydrated with the rest of the guest list, so nothing is owed for them — and
@@ -2094,18 +2246,21 @@ export class MeetingComposerFormService {
       form.get('patternTypeUI')?.setValue(patternTypeUI);
     }
 
-    form.get('recurrence')?.patchValue({
-      type: recurrence.type || null,
-      repeat_interval: recurrence.repeat_interval || 1,
-      weekly_days: recurrence.weekly_days || null,
-      monthly_day: recurrence.monthly_day || null,
-      monthly_week: recurrence.monthly_week || null,
-      monthly_week_day: recurrence.monthly_week_day || null,
-      end_date_time: recurrence.end_date_time && !isSentinel ? new Date(recurrence.end_date_time) : null,
-      end_times: recurrence.end_times || null,
-      monthlyTypeUI: monthlyTypeUI,
-      endTypeUI: endTypeUI,
-    });
+    form.get('recurrence')?.patchValue(
+      {
+        type: recurrence.type || null,
+        repeat_interval: recurrence.repeat_interval || 1,
+        weekly_days: recurrence.weekly_days || null,
+        monthly_day: recurrence.monthly_day || null,
+        monthly_week: recurrence.monthly_week || null,
+        monthly_week_day: recurrence.monthly_week_day || null,
+        end_date_time: recurrence.end_date_time && !isSentinel ? new Date(recurrence.end_date_time) : null,
+        end_times: recurrence.end_times || null,
+        monthlyTypeUI: monthlyTypeUI,
+        endTypeUI: endTypeUI,
+      },
+      { emitEvent: false }
+    );
   }
 
   private populateExistingLinks(): void {
@@ -2175,7 +2330,7 @@ export class MeetingComposerFormService {
    * Rejects an occurrence start that falls in the series zone's spring-forward gap.
    * @description `combineDateTime` silently normalizes such a time (2:30 AM on a spring-forward day becomes
    * 3:30 AM), so it would pass the future check and move the occurrence to an instant the organizer never
-   * picked. The same guard the pre-v2 reschedule dialog applies; occurrence mode only, since the occurrence
+   * picked. The same guard the reschedule-occurrence dialog applies; occurrence mode only, since the occurrence
    * endpoint always reads the time in the series zone.
    */
   private occurrenceWallTimeValidator(): ValidatorFn {

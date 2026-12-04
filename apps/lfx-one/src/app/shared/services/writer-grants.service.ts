@@ -3,18 +3,20 @@
 
 import { afterNextRender, DestroyRef, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { IDLE_SWEEP_FALLBACK_DELAY_MS, IDLE_SWEEP_MIN_DELAY_MS, IDLE_SWEEP_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
+import { DEFER_WRITER_GRANTS_ROUTE_DATA_KEY, IDLE_SWEEP_FALLBACK_DELAY_MS, IDLE_SWEEP_MIN_DELAY_MS, IDLE_SWEEP_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { WriterSummary } from '@lfx-one/shared/interfaces';
 import { summarizeWriterGrants } from '@lfx-one/shared/utils';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
-import { finalize, map, Observable, shareReplay } from 'rxjs';
+import { filter, finalize, map, Observable, shareReplay, take } from 'rxjs';
 
 /**
  * Whether the user holds a `writer` grant on a foundation-level and/or non-foundation project —
- * the same authorization `writerGuard` enforces. The only consumer is {@link LensService}, which
- * OR's these into its allowed-lens set (LFXV2-2754): a `writer` grant is authority over that
- * project, so the lens that reaches it must be available regardless of which persona was detected.
+ * the same authorization `writerGuard` enforces. {@link LensService} OR's these into its allowed-lens
+ * set (LFXV2-2754): a `writer` grant is authority over that project, so the lens that reaches it must
+ * be available regardless of which persona was detected. `SidebarNavService` also reads them, plus
+ * `summaryResolved`, `lookupFailed` and `retrySummary`, for the foundation menu.
  *
  * Gated on `UserService.authenticated()` (LFXV2-3266) — on public/anonymous routes (e.g. a
  * `/meetings/:id` invite page) there's no session, so both calls would just 401. `authenticated`
@@ -45,6 +47,14 @@ import { finalize, map, Observable, shareReplay } from 'rxjs';
  *
  * Both signals start `false` and only ever OR-merge to `true` as either call resolves — never
  * back — so the fast path, deferred sweep, and their arrival order don't matter to the consumer.
+ *
+ * **Route opt-out (#6418, epic #6417).** Routes whose `data` carries
+ * `DEFER_WRITER_GRANTS_ROUTE_DATA_KEY: true` (the top-level meeting join and meeting not-found
+ * pages) never read these grants, yet every signed-in joiner used to pay for the full permission
+ * scan. On such a route neither call starts; both start, exactly as above, on the first
+ * `NavigationEnd` that lands on an unflagged route (e.g. the meeting top bar's "My meetings"), and
+ * at most once per app instance. `summaryResolved` stays `false` while deferred. Organizer-only
+ * meeting details (host key) are resolved server-side and don't depend on this service.
  */
 @Injectable({
   providedIn: 'root',
@@ -53,6 +63,7 @@ export class WriterGrantsService {
   private readonly projectService = inject(ProjectService);
   private readonly userService = inject(UserService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
 
   private readonly hasWriterFoundationInternal: WritableSignal<boolean> = signal(false);
   private readonly hasWriterProjectInternal: WritableSignal<boolean> = signal(false);
@@ -75,6 +86,8 @@ export class WriterGrantsService {
   private readonly lookupFailedInternal: WritableSignal<boolean> = signal(false);
   /** The writer-summary retry in flight, shared by every caller until it settles. */
   private retrySummary$: Observable<void> | null = null;
+  /** Set once the lookup has started, so the route opt-out never starts it twice. */
+  private started = false;
 
   /**
    * True when the latest fast-path lookup failed (error or timeout) instead of answering. The grants
@@ -94,20 +107,7 @@ export class WriterGrantsService {
         return;
       }
 
-      this.projectService
-        .getWriterSummary()
-        .pipe(
-          // Schedule the deferred sweep once the fast path settles — resolved, failed closed, or
-          // torn down early by destroy. Scheduling it eagerly in this same tick would instead race
-          // the HTTP round trip, so runDeferredSweep's "skip if both already true" check would
-          // almost never see a `true`. runWhenIdle itself no-ops the destroy case (see below).
-          finalize(() => {
-            this.summaryResolvedInternal.set(true);
-            this.runWhenIdle(() => this.runDeferredSweep());
-          }),
-          takeUntilDestroyed(this.destroyRef)
-        )
-        .subscribe((summary) => this.applySummary(summary));
+      this.startWhenRouteAllows();
     });
   }
 
@@ -124,6 +124,58 @@ export class WriterGrantsService {
       shareReplay({ bufferSize: 1, refCount: false })
     );
     return this.retrySummary$;
+  }
+
+  /**
+   * Starts the lookup now unless the settled route opts out (#6418); otherwise waits for the first
+   * `NavigationEnd` on an unflagged route. Initial navigation is non-blocking, so it may still be in
+   * flight here — `router.navigated` is false until it ends, and the wait covers that case too.
+   */
+  private startWhenRouteAllows(): void {
+    if (this.router.navigated && !this.isDeferredRoute()) {
+      this.startLookup();
+      return;
+    }
+
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        filter(() => !this.isDeferredRoute()),
+        take(1),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => this.startLookup());
+  }
+
+  /** True when any level of the active route tree carries `DEFER_WRITER_GRANTS_ROUTE_DATA_KEY`. */
+  private isDeferredRoute(): boolean {
+    let snapshot: ActivatedRouteSnapshot | null = this.router.routerState.snapshot.root;
+    while (snapshot) {
+      if (snapshot.data[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY] === true) return true;
+      snapshot = snapshot.firstChild;
+    }
+    return false;
+  }
+
+  /** Fast path, then the idle-deferred sweep once it settles (see the class doc). Runs at most once. */
+  private startLookup(): void {
+    if (this.started) return;
+    this.started = true;
+
+    this.projectService
+      .getWriterSummary()
+      .pipe(
+        // Schedule the deferred sweep once the fast path settles — resolved, failed closed, or
+        // torn down early by destroy. Scheduling it eagerly in this same tick would instead race
+        // the HTTP round trip, so runDeferredSweep's "skip if both already true" check would
+        // almost never see a `true`. runWhenIdle itself no-ops the destroy case (see below).
+        finalize(() => {
+          this.summaryResolvedInternal.set(true);
+          this.runWhenIdle(() => this.runDeferredSweep());
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((summary) => this.applySummary(summary));
   }
 
   /** Records a fast-path outcome: `null` is a failed lookup, anything else an answer to widen with. */

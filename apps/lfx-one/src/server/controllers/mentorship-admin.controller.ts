@@ -7,6 +7,9 @@ import {
   MENTORSHIP_ADMIN_MANAGEMENT_PAGE_SIZE,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MAX_SEARCH_LENGTH,
   MENTORSHIP_ADMIN_MENTOR_CANDIDATES_MIN_SEARCH_LENGTH,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_EMAIL_MAX_LENGTH,
+  MENTORSHIP_ADMIN_NOTE_REQUIRED_STATUSES,
+  MENTORSHIP_ADMIN_STATUS_NOTE_MAX,
   MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH,
   MENTORSHIP_ADMIN_MENTEE_STATUS_FILTERS,
   MENTORSHIP_ADMIN_MENTEE_TABS,
@@ -33,7 +36,7 @@ import {
   MentorshipAttendanceType,
   MentorshipProgramVisibilityAction,
 } from '@lfx-one/shared/interfaces';
-import { isUuid } from '@lfx-one/shared/utils';
+import { isUuid, isValidEmail } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
@@ -411,7 +414,7 @@ export class MentorshipAdminController {
     }
   }
 
-  // POST /api/mentorship/admin/programs/:programId/mentors — body { lfid } -> 204
+  // POST /api/mentorship/admin/programs/:programId/mentors — body { lfid } or { email } -> 204
   public async inviteProgramMentor(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'invite_mentorship_admin_program_mentor';
     const startTime = logger.startOperation(req, operation);
@@ -669,11 +672,24 @@ export class MentorshipAdminController {
     return search;
   }
 
-  /** `lfid` must be a non-blank string; only the LFID is forwarded, never an email or a user id. */
+  /**
+   * Exactly one of `lfid` (a picked candidate) or `email` (an address no LF account uses yet, invited by email) must be
+   * set; a user id is never forwarded. The email travels in the body only, so it never reaches a logged URL.
+   */
   private parseMentorInvite(body: unknown, operation: string): MentorshipAdminMentorInviteRequest {
     const raw = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
     const lfid = typeof raw['lfid'] === 'string' ? raw['lfid'].trim() : '';
-    if (!lfid || lfid.length > MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH) {
+    const email = typeof raw['email'] === 'string' ? raw['email'].trim() : '';
+    if (!lfid === !email) {
+      throw ServiceValidationError.forField('lfid', 'Send exactly one of lfid or email.', { operation });
+    }
+    if (email) {
+      if (email.length > MENTORSHIP_ADMIN_MENTOR_INVITE_EMAIL_MAX_LENGTH || !isValidEmail(email)) {
+        throw ServiceValidationError.forField('email', 'email must be a valid email address.', { operation });
+      }
+      return { email };
+    }
+    if (lfid.length > MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH) {
       throw ServiceValidationError.forField('lfid', `lfid must be 1 to ${MENTORSHIP_ADMIN_MENTOR_INVITE_LFID_MAX_LENGTH} characters.`, { operation });
     }
     return { lfid };
@@ -690,8 +706,12 @@ export class MentorshipAdminController {
   }
 
   /**
-   * `status` must be one the admin can set. An accept may carry an `attendanceType`; without one (Undo graduation),
-   * upstream keeps the one the application was accepted with, and refuses an application that never had one.
+   * `status` must be one the admin can set. An accept may carry an `attendanceType`; without one (Undo graduation, or
+   * Undo on a mentorship ended without graduating), upstream keeps the one the application was accepted with, and
+   * refuses an application that never had one. A `note`, the reason for ending a mentorship without graduating and the
+   * admin's additional note, is trimmed and held to `MENTORSHIP_ADMIN_STATUS_NOTE_MAX`, since upstream appends it to the
+   * reviewer note; it is required for the statuses only that ending sets. Upstream
+   * also requires it to decline an accepted mentee, which this route can't tell from declining a pending one.
    */
   private parseStatusUpdate(body: unknown, operation: string): MentorshipAdminApplicationStatusUpdate {
     const raw = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
@@ -700,15 +720,23 @@ export class MentorshipAdminController {
       throw ServiceValidationError.forField('status', `status must be one of: ${statuses.join(', ')}`, { operation });
     }
     const status = raw['status'] as MentorshipAdminApplicationStatusUpdate['status'];
+    const note = raw['note'] === undefined ? '' : parseMentorshipApplicationNote(raw, operation);
+    if (note.length > MENTORSHIP_ADMIN_STATUS_NOTE_MAX) {
+      throw ServiceValidationError.forField('note', `note must be at most ${MENTORSHIP_ADMIN_STATUS_NOTE_MAX} characters`, { operation });
+    }
+    if (!note && MENTORSHIP_ADMIN_NOTE_REQUIRED_STATUSES.includes(status)) {
+      throw ServiceValidationError.forField('note', `note is required to set status ${status}`, { operation });
+    }
+    const update: MentorshipAdminApplicationStatusUpdate = note ? { status, note } : { status };
     const attendanceType = raw['attendanceType'];
     if (status !== 'accepted' || attendanceType === undefined) {
-      return { status };
+      return update;
     }
 
     if (typeof attendanceType !== 'string' || !(MENTORSHIP_ATTENDANCE_TYPES as readonly string[]).includes(attendanceType)) {
       throw ServiceValidationError.forField('attendanceType', `attendanceType must be one of: ${MENTORSHIP_ATTENDANCE_TYPES.join(', ')}`, { operation });
     }
-    return { status, attendanceType: attendanceType as MentorshipAttendanceType };
+    return { ...update, attendanceType: attendanceType as MentorshipAttendanceType };
   }
 
   /** The mentee tab (`type`, required) and one of its status filters (`status`, optional) of a mentee read or export. */

@@ -8,14 +8,13 @@ import {
   MeetingRegistrant,
   MeetingRsvp,
   MeetingRsvpSummaries,
-  MeetingRsvpSummary,
   MeetingRsvpSummaryRow,
   PastMeeting,
   PastMeetingAttendanceSummary,
   PastMeetingParticipant,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
-import { countRegistrantAttendance, expandMeetingOccurrences, isMeetingHomeOrganizer, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
+import { countMeetingRsvpSummary, expandMeetingOccurrences, isMeetingHomeOrganizer, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { logger } from '../services/logger.service';
@@ -70,10 +69,14 @@ export async function attachMeetingRsvpSummaries(req: Request, meetings: Meeting
   });
 }
 
-/** Adds `attendance_summary` to the past meetings the viewer organizes; meetings whose lookup fails are returned unchanged. */
+/**
+ * Adds `attendance_summary` to the past meetings the viewer organizes, keyed by `meeting_and_occurrence_id` (the user
+ * feed's `id`); meetings whose lookup fails are returned unchanged.
+ */
 export async function attachPastMeetingAttendanceSummaries(req: Request, meetings: PastMeeting[]): Promise<PastMeeting[]> {
   const viewer = getEffectiveUsername(req);
-  const ids = [...new Set(meetings.filter((meeting) => isMeetingHomeOrganizer(meeting, viewer)).map((meeting) => meeting.id))];
+  const occurrenceKey = (meeting: PastMeeting): string => meeting.meeting_and_occurrence_id ?? meeting.id;
+  const ids = [...new Set(meetings.filter((meeting) => isMeetingHomeOrganizer(meeting, viewer)).map(occurrenceKey))];
   if (ids.length === 0) return meetings;
 
   const summaries = await loadSummaries<PastMeetingAttendanceSummary>(
@@ -85,7 +88,10 @@ export async function attachPastMeetingAttendanceSummaries(req: Request, meeting
     (batch) => fetchAttendanceSummaries(req, batch)
   );
 
-  return meetings.map((meeting) => (summaries.has(meeting.id) ? { ...meeting, attendance_summary: summaries.get(meeting.id) } : meeting));
+  return meetings.map((meeting) => {
+    const summary = summaries.get(occurrenceKey(meeting));
+    return summary ? { ...meeting, attendance_summary: summary } : meeting;
+  });
 }
 
 /**
@@ -171,7 +177,7 @@ async function fetchRsvpSummaries(
       const byKey: MeetingRsvpSummaries = {};
       for (const { key } of rowsByMeeting.get(id) ?? []) {
         // A series row without an occurrence id counts only answers for all dates, as the meeting page does.
-        byKey[key] = toRsvpSummary(attachRsvpsToRegistrants(roster, active, key || undefined, !key && recurring));
+        byKey[key] = countMeetingRsvpSummary(attachRsvpsToRegistrants(roster, active, key || undefined, !key && recurring));
       }
       return [id, byKey];
     })
@@ -192,17 +198,6 @@ async function fetchAttendanceSummaries(req: Request, ids: string[]): Promise<Ma
       return [id, { invited: people.length, attended: people.filter((person) => person.is_attended).length }];
     })
   );
-}
-
-function toRsvpSummary(registrants: Parameters<typeof countRegistrantAttendance>[0]): MeetingRsvpSummary {
-  const counts = countRegistrantAttendance(registrants, { inviteResponsesEnabled: true });
-  return {
-    invited: counts.total,
-    yes: counts.accepted,
-    maybe: counts.maybe,
-    no: counts.declined,
-    no_response: counts.total - counts.accepted - counts.maybe - counts.declined,
-  };
 }
 
 /** Walks every page with the viewer's token; a partial walk throws so its batch is skipped rather than undercounted. */

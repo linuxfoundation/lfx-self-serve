@@ -7,8 +7,9 @@
 
   @if (loading() || votes().length > 0 || isFiltered() || !resultsComplete()) {
     <div class="px-5 pt-4 pb-3">
-      <div class="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
-        <div class="flex-1 min-w-0">
+      <div class="flex flex-col md:flex-row md:flex-wrap md:items-center gap-3 md:gap-4">
+        <!-- min-w keeps search usable when the filters wrap onto a second row on tablet widths. -->
+        <div class="flex-1 min-w-0 md:min-w-48">
           <lfx-input-text
             [form]="searchForm"
             control="search"
@@ -59,6 +60,61 @@
             [filter]="true"
             filterPlaceholder="Search groups..."
             data-testid="votes-group-filter"></lfx-select>
+        </div>
+
+        <div class="w-full sm:w-auto sm:shrink-0">
+          <lfx-select
+            [form]="searchForm"
+            control="pollType"
+            size="small"
+            [options]="pollTypeOptions"
+            ariaLabel="Voting Type"
+            styleClass="w-full"
+            data-testid="votes-type-filter"></lfx-select>
+        </div>
+
+        <!-- Sort (#6568): a borderless trigger, so it reads as ordering rather than another filter. lfx-menu supplies keyboard and
+             outside-click handling; the selected option's PrimeNG aria-label carries its state, and onSortSelect announces the change. -->
+        <div class="w-full sm:w-auto sm:shrink-0">
+          <button
+            type="button"
+            class="inline-flex w-full items-center gap-2 h-9 px-3.5 rounded-lg text-sm font-medium text-gray-600 whitespace-nowrap hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:w-auto"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="sortMenuOpen()"
+            [attr.aria-label]="'Sort: ' + sortLabel() + ', sort votes'"
+            (click)="sortMenu.toggle($event)"
+            data-testid="votes-sort-button">
+            <i class="fa-light fa-arrow-down-wide-short" aria-hidden="true"></i>
+            <span>Sort: {{ sortLabel() }}</span>
+            <i class="fa-light fa-chevron-down text-xs ml-auto sm:ml-0" aria-hidden="true"></i>
+          </button>
+          <lfx-menu
+            #sortMenu
+            [model]="sortMenuItems()"
+            [popup]="true"
+            appendTo="body"
+            ariaLabel="Sort votes"
+            (onShow)="sortMenuOpen.set(true)"
+            (onHide)="sortMenuOpen.set(false)"
+            styleClass="mt-1.5 min-w-52 max-w-[calc(100vw-16px)]"
+            data-testid="votes-sort-menu">
+            <ng-template #item let-item>
+              <!-- A `<button>` with no (click) of its own, as in vote-create-menu: PrimeNG's Enter handling clicks it and its wrapper runs item.command. -->
+              <button
+                type="button"
+                tabindex="-1"
+                class="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left text-sm"
+                [class.font-semibold]="item.selected"
+                [class.text-blue-600]="item.selected"
+                [class.text-gray-700]="!item.selected"
+                [attr.data-testid]="item.testId">
+                <span>{{ item.optionLabel }}</span>
+                @if (item.selected) {
+                  <i class="fa-light fa-check" aria-hidden="true"></i>
+                }
+              </button>
+            </ng-template>
+          </lfx-menu>
         </div>
 
         <ng-content select="[tableActions]"></ng-content>
@@ -127,10 +183,8 @@
                     @if (sendingSummaryUids().has(vote.uid)) {
                       <ng-container *ngTemplateOutlet="sendingSummaryStatus; context: { $implicit: vote }" />
                     }
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="bg-white border border-gray-300 text-gray-700 text-xs px-2 py-0.5 rounded">
-                        {{ vote.committee_name || 'Unknown' }}
-                      </span>
+                    <div class="flex min-w-0">
+                      <ng-container *ngTemplateOutlet="groupCell; context: { $implicit: vote, wrap: true }" />
                     </div>
                     <dl class="flex flex-col gap-2 m-0">
                       <div class="flex items-start justify-between gap-3">
@@ -168,9 +222,7 @@
                 </td>
 
                 <td>
-                  <span class="bg-white border border-gray-300 text-gray-700 text-xs px-2 py-0.5 rounded">
-                    {{ vote.committee_name || 'Unknown' }}
-                  </span>
+                  <ng-container *ngTemplateOutlet="groupCell; context: { $implicit: vote }" />
                 </td>
 
                 <td>
@@ -209,6 +261,35 @@
 <!-- Card touch targets use an exact min-h-[44px] (14px html root; see drawer-pattern.md § Phone sheet and touch targets). -->
 <!-- Cell templates shared by the desktop table row and the mobile card so both render the same data and actions. -->
 <!-- Summary send in flight (#4831). The spinner's own status region is hidden: LiveAnnouncer is the single announcement channel. -->
+<ng-template #groupCell let-vote let-wrap="wrap">
+  @if (vote.groupCommands) {
+    <a
+      [routerLink]="vote.groupCommands"
+      [queryParams]="vote.groupQueryParams"
+      [state]="groupLinkState()"
+      class="lfx-table-name-link inline-block max-w-full text-sm"
+      [class.truncate]="!wrap"
+      [class.break-words]="wrap"
+      [pTooltip]="vote.groupName || ''"
+      [tooltipDisabled]="!vote.groupName"
+      tooltipPosition="top"
+      [attr.data-testid]="'votes-group-link-' + vote.uid">
+      {{ vote.groupName || '-' }}
+    </a>
+  } @else {
+    <span
+      class="inline-block max-w-full text-sm text-gray-700"
+      [class.truncate]="!wrap"
+      [class.break-words]="wrap"
+      [pTooltip]="vote.groupName || ''"
+      [tooltipDisabled]="!vote.groupName"
+      tooltipPosition="top"
+      [attr.data-testid]="'votes-group-text-' + vote.uid">
+      {{ vote.groupName || '-' }}
+    </span>
+  }
+</ng-template>
+
 <ng-template #sendingSummaryStatus let-vote>
   <span class="inline-flex items-center gap-1.5 text-xs text-gray-500" [attr.data-testid]="'votes-sending-summary-' + vote.uid">
     <span aria-hidden="true" class="inline-flex"><lfx-ui-spinner [size]="12" tone="neutral" label="Sending summary" /></span>

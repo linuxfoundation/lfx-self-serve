@@ -494,8 +494,10 @@ export interface MentorshipMenteeApplicationsResponse {
  * Outcome for a past application row.
  * - `'not-selected'` is a display-friendly alias for `applications.status = 'declined'`.
  * - `'on-hold'` is `applications.status = 'hold'`.
+ * - `'dropped-out'`, `'removed'` and `'admin-withdrawn'` are a mentorship a Program Admin ended without graduating the
+ *   mentee (`dropped_out`, `removed`, `admin_withdrawn`).
  */
-export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold';
+export type MentorshipMenteePastOutcome = 'not-selected' | 'withdrawn' | 'on-hold' | 'dropped-out' | 'removed' | 'admin-withdrawn';
 
 /** One row in the Past Applications table. */
 export interface MentorshipMenteePastApplication {
@@ -547,9 +549,19 @@ export interface MentorshipUpstreamListResponse<T> {
 
 /**
  * `applications.status` as the mentorship service stores it. Never send `rejected` (program-only)
- * or `active` (directory filter only — persisted value is `accepted`).
+ * or `active` (directory filter only — persisted value is `accepted`). `dropped_out`, `removed` and `admin_withdrawn`
+ * end an accepted mentee's mentorship without graduating them; only a Program Admin sets them.
  */
-export type MentorshipUpstreamApplicationStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'graduated' | 'hold';
+export type MentorshipUpstreamApplicationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'withdrawn'
+  | 'graduated'
+  | 'dropped_out'
+  | 'removed'
+  | 'admin_withdrawn'
+  | 'hold';
 
 /** `program_terms.status` as the mentorship service stores it. */
 export type MentorshipUpstreamProgramTermStatus = 'open' | 'closed' | 'deleted';
@@ -588,12 +600,8 @@ export interface MentorshipUpstreamApplication {
   user_id: string;
   role: MentorshipUpstreamRole;
   status: MentorshipUpstreamApplicationStatus;
-  program_term_status?: MentorshipUpstreamProgramTermStatus;
-  start_date_time?: string;
-  end_date_time?: string;
   attendance_type?: 'full_time' | 'part_time';
   tasks_submitted: boolean;
-  admin_notified: boolean;
   created_on: string;
   updated_on: string;
   program?: MentorshipUpstreamApplicationProgram;
@@ -606,7 +614,6 @@ export interface MentorshipUpstreamProgramTerm {
   program_id: string;
   name: string;
   status: MentorshipUpstreamProgramTermStatus;
-  active_users: number;
   start_date_time?: string;
   end_date_time?: string;
   application_start_date?: string;
@@ -637,8 +644,6 @@ export interface MentorshipUpstreamTask {
   description?: string;
   category?: 'prerequisite' | 'non_prerequisite';
   status: MentorshipUpstreamTaskStatus;
-  application_status?: MentorshipUpstreamApplicationStatus;
-  program_term_status?: MentorshipUpstreamProgramTermStatus;
   custom: boolean;
   submit_file?: string;
   file?: string;
@@ -732,7 +737,6 @@ export interface MentorshipUpstreamUserProfile {
   logo_url?: string;
   introduction?: string;
   terms_and_conditions: boolean;
-  number_of_projects: number;
   address?: unknown;
   demographics?: unknown;
   socioeconomics?: unknown;

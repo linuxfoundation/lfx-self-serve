@@ -176,7 +176,7 @@ export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms
 
 export const EVENT_SELECTION_PAGE_SIZE = 12;
 
-// Per-event travel fund signals (Snowflake aggregates), shared by the picker list and the submit-time eligibility check.
-export const TRAVEL_FUND_OFFERED_AGG = 'BOOLOR_AGG(IS_TRAVEL_FUND_ACCEPTED)';
-export const TRAVEL_FUND_OPEN_ENDED_AGG = 'BOOLOR_AGG(IS_TRAVEL_FUND_ACCEPTED AND TRAVEL_FUND_END_TS IS NULL)';
-export const TRAVEL_FUND_LATEST_DEADLINE_AGG = 'MAX(IFF(IS_TRAVEL_FUND_ACCEPTED, TRAVEL_FUND_END_TS, NULL))';
+/** Events open for travel funding, already filtered by status and deadline. Interpolated into SQL, so never derive it from request input. */
+export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS';
+/** Text fields a community travel fund application must fill in (dates are checked separately). */
+export const TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS = ['name', 'country', 'address', 'city', 'state', 'zip'] as const;

@@ -52,7 +52,7 @@ export class UiTextareaComponent implements ControlValueAccessor {
   public readonly placeholder = input<string>('');
   /** Disables the field. Forms can also disable it. */
   public readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute });
-  /** Marks the field as required for assistive technology. */
+  /** Marks the field as required for assistive technology and adds a red asterisk to the visible label. */
   public readonly required = input<boolean, unknown>(false, { transform: booleanAttribute });
   /** Native `maxlength`: the browser stops typing at this many characters. Leave unset for no limit, and say the limit in `hint`. */
   public readonly maxlength = input<number | null, unknown>(null, { transform: (v: unknown) => numberAttribute(v, -1) });
@@ -140,7 +140,7 @@ export class UiTextareaComponent implements ControlValueAccessor {
       const border = this.isDisabled() ? 'forced-colors:border-[color:GrayText]' : 'forced-colors:border-[color:CanvasText]';
       const forced = `forced-colors:border ${border} forced-colors:focus:outline forced-colors:focus:outline-2 forced-colors:focus:outline-offset-2 forced-colors:focus:outline-[color:Highlight]`;
       // Exact px (14px root): 80px minimum height, 10px by 12px padding.
-      return `block w-full min-h-[80px] resize-y rounded-ui-sm px-[12px] py-[10px] copy-14 outline-none placeholder:text-ui-neutral-500 transition-shadow duration-ui-base ease-ui-standard motion-reduce:transition-none ${fill} ${ring} ${forced}`;
+      return `block w-full min-h-[80px] resize-y rounded-ui-sm px-[12px] py-[10px] copy-14 outline-none placeholder:text-ui-neutral-400 transition-shadow duration-ui-base ease-ui-standard motion-reduce:transition-none ${fill} ${ring} ${forced}`;
     });
   }
 }

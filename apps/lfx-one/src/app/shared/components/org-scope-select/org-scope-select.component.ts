@@ -5,8 +5,15 @@ import { Component, computed, inject, input, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { SelectComponent } from '@components/select/select.component';
-import { DEFAULT_ORG_SCOPE, ORG_SCOPE_LABEL, ORG_SCOPE_UNAVAILABLE_NOTE } from '@lfx-one/shared/constants';
-import type { OrgScopeFilter, OrgScopeOption } from '@lfx-one/shared/interfaces';
+import {
+  DEFAULT_ORG_SCOPE,
+  ORG_SCOPE_LABEL,
+  ORG_SCOPE_ROLL_UP_ALL_TOOLTIP,
+  ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP,
+  ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE,
+  ORG_SCOPE_UNAVAILABLE_NOTE,
+} from '@lfx-one/shared/constants';
+import type { OrgLensOrgScope, OrgScopeFilter, OrgScopeOption } from '@lfx-one/shared/interfaces';
 import { orgScopeOptions, orgScopeTooltip, parseOrgScopeFilter } from '@lfx-one/shared/utils';
 import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { TooltipModule } from 'primeng/tooltip';
@@ -34,13 +41,19 @@ export class OrgScopeSelectComponent {
   public readonly dataTest = input<string>('org-scope-filter');
   /** A page where the pick changes only some columns says which, after the tooltip (e.g. `ORG_SCOPE_CODE_ONLY_NOTE`). */
   public readonly note = input<string | null>(null);
+  public readonly scope = input<OrgLensOrgScope | null | undefined>(undefined);
+  public readonly rollUp = input<boolean>(false);
 
   protected readonly label = ORG_SCOPE_LABEL;
-  protected readonly unavailableNote = ORG_SCOPE_UNAVAILABLE_NOTE;
+  protected readonly unavailableNote = computed(() => (this.rollUp() ? ORG_SCOPE_ROLL_UP_UNAVAILABLE_NOTE : ORG_SCOPE_UNAVAILABLE_NOTE));
   protected readonly fallbackForm = new FormGroup({ orgScope: new FormControl<OrgScopeFilter>({ value: 'all', disabled: true }, { nonNullable: true }) });
 
-  protected readonly unavailable = computed(() => this.orgScopeService.current()?.hasInsightsOrg === false);
-  protected readonly options: Signal<OrgScopeOption[]> = computed(() => orgScopeOptions(this.orgScopeService.current()));
+  private readonly info: Signal<OrgLensOrgScope | null> = computed(() => {
+    const scope = this.scope();
+    return scope === undefined ? this.orgScopeService.current() : scope;
+  });
+  protected readonly unavailable = computed(() => this.info()?.hasInsightsOrg === false);
+  protected readonly options: Signal<OrgScopeOption[]> = computed(() => orgScopeOptions(this.info()));
 
   private readonly value: Signal<OrgScopeFilter> = this.initValue();
 
@@ -63,7 +76,9 @@ export class OrgScopeSelectComponent {
   }
 
   private initTooltip(): string {
-    const text = orgScopeTooltip(this.unavailable() ? 'all' : this.value(), this.orgScopeService.current());
+    const scope = this.unavailable() ? 'all' : this.value();
+    const rollUpText = scope === 'all' ? ORG_SCOPE_ROLL_UP_ALL_TOOLTIP : ORG_SCOPE_ROLL_UP_INSIGHTS_TOOLTIP;
+    const text = this.rollUp() ? rollUpText : orgScopeTooltip(scope, this.info());
     const note = this.note();
     return note ? `${text} ${note}` : text;
   }

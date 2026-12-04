@@ -8,7 +8,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { Subject } from 'rxjs';
 import type { MktgObservedRunResult } from '@lfx-one/shared/interfaces';
-import { MKTG_RUN_STORAGE_TTL_MS } from '@lfx-one/shared/constants';
+import { FOUNDATION_MESSAGE_INTAKE, MKTG_RUN_CLOSED, MKTG_RUN_POLL, MKTG_RUN_STORAGE_TTL_MS } from '@lfx-one/shared/constants';
 import { mktgCommentFixture, mktgCommentScopeFixture } from '@shared/testing/mktg-comments-test-service';
 import { MktgDocumentRedraftClientService } from './mktg-document-redraft-client.service';
 import { MktgDocumentCommentsService } from './mktg-document-comments.service';
@@ -166,6 +166,7 @@ describe('comments-only redraft transport/recovery', () => {
     [400, 'VALIDATION_ERROR'],
     [404, 'NOT_FOUND'],
     [409, 'MKTG_REDRAFT_COMMENTS_BUSY'],
+    [409, 'MKTG_RUN_ACTIVE'],
   ] as const)('clears allow-listed primary %s/%s and lets a new explicit send freeze new open IDs', (status, code) => {
     client.send(scope, 1).subscribe({ error: () => undefined });
     const first = http.expectOne(path);
@@ -179,6 +180,63 @@ describe('comments-only redraft transport/recovery', () => {
     expect(next.request.body.clientRequestId).not.toBe(id);
     expect(next.request.body.commentIds).toEqual(['new-open-comment']);
     next.flush({ code: 'MKTG_REDRAFT_REQUEST_FAILED' }, { status: 409, statusText: 'Failed send' });
+    expect(client.hasIntent(scope)).toBe(false);
+  });
+  it.each([
+    [
+      'the named sender of the same comments',
+      { code: 'MKTG_REDRAFT_COMMENTS_BUSY', sentBy: 'Synthetic sender', sentByViewer: false, sentAt: '2026-10-21T12:00:00.000Z', runId: 'c'.repeat(64) },
+      { message: 'Synthetic sender already sent these — the agent is redrafting.', runId: 'c'.repeat(64) },
+    ],
+    [
+      'a send that has no recorded run yet',
+      { code: 'MKTG_REDRAFT_COMMENTS_BUSY', sentBy: null, sentByViewer: true, sentAt: '2026-10-21T12:00:00.000Z', runId: null },
+      { message: 'You already sent these — the agent is redrafting.', runId: null },
+    ],
+    [
+      'the active run of the document',
+      {
+        code: 'MKTG_RUN_ACTIVE',
+        message: 'A run is in progress.',
+        startedBy: 'Synthetic writer',
+        startedByViewer: false,
+        startedAt: '2026-10-21T12:00:00',
+        activeRunId: 'b'.repeat(64),
+        state: 'writing',
+        agentKey: scope.agentKey,
+        documentId: scope.documentId,
+      },
+      {
+        message: "Synthetic writer's Messaging framework run is in progress (started 21 Oct 2026, 12:00). Your comments were not sent.",
+        runId: 'b'.repeat(64),
+      },
+    ],
+  ] as const)('answers a 409 that names %s as one elsewhere event, with nothing left to retry or release', (_case, conflict, expected) => {
+    const progress: unknown[] = [];
+    const failed = vi.fn();
+    const done = vi.fn();
+    client.send(scope, 1).subscribe({ next: (value) => progress.push(value), error: failed, complete: done });
+    http.expectOne(path).flush(conflict, { status: 409, statusText: 'Conflict' });
+    expect(progress).toEqual([{ type: 'elsewhere', ...expected }]);
+    expect(failed).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(client.hasIntent(scope)).toBe(false);
+    expect(client.canRelease(scope)).toBe(false);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(observe).not.toHaveBeenCalled();
+    http.expectNone(path);
+  });
+  it.each([
+    { code: 'MKTG_REDRAFT_COMMENTS_BUSY' },
+    { code: 'MKTG_RUN_ACTIVE', startedBy: 'Synthetic writer', activeRunId: '../unsafe' },
+    { code: 'MKTG_RUN_ACTIVE', startedBy: 'Synthetic writer', activeRunId: 'b'.repeat(64), agentKey: 'faq', documentId: 'living' },
+  ])('names nobody and follows no run for an unvalidated conflict %j', (conflict) => {
+    const next = vi.fn();
+    const failed = vi.fn();
+    client.send(scope, 1).subscribe({ next, error: failed });
+    http.expectOne(path).flush(conflict, { status: 409, statusText: 'Conflict' });
+    expect(next).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledTimes(1);
     expect(client.hasIntent(scope)).toBe(false);
   });
   it.each([
@@ -225,6 +283,84 @@ describe('comments-only redraft transport/recovery', () => {
     client.release(scope).subscribe({ error: () => undefined });
     http.expectNone((request) => request.url.includes('/release'));
     http.expectNone(path);
+  });
+  it('ends a redraft whose run the server closed (409 MKTG_RUN_CLOSED): the intent goes, the comments are read again, nothing is re-sent', () => {
+    const progress: unknown[] = [];
+    const done = vi.fn();
+    client.send(scope, 1).subscribe({ next: (event) => progress.push(event), error: done, complete: done });
+    http.expectOne(path).flush({ sessionId: 'synthetic-session', ownerToken: 'synthetic-proof', runId: 'c'.repeat(64), priorVersion: 1 });
+    refresh.mockClear();
+    result.error(new HttpErrorResponse({ status: 409, error: { code: MKTG_RUN_CLOSED } }));
+    expect(progress.at(-1)).toEqual({ type: 'failed', message: 'This redraft was closed. The comments are reopened; send again explicitly.' });
+    expect(done).toHaveBeenCalledExactlyOnceWith();
+    expect(client.hasAcceptedAttempt(scope)).toBe(false);
+    expect(client.hasIntent(scope)).toBe(false);
+    expect(window.localStorage.length).toBe(0);
+    expect(refresh).toHaveBeenCalledOnce();
+    http.expectNone(path);
+  });
+  it.each(['another window', 'this window'] as const)(
+    'leaves a newer send that %s stored for the same revision alone when the closed send hears its late 409',
+    (where) => {
+      const attempts = TestBed.inject(MktgRunAttemptService);
+      const progress: unknown[] = [];
+      client.send(scope, 1).subscribe((event) => progress.push(event));
+      http.expectOne(path).flush({ sessionId: 'synthetic-session', ownerToken: 'synthetic-proof', runId: 'c'.repeat(64), priorVersion: 1 });
+      const newer = {
+        scope,
+        clientRequestId: 'replacement-send',
+        commentIds: [rows()[0].id],
+        priorVersion: 1,
+        updatedAt: new Date().toISOString(),
+        attempt: { runId: 'd'.repeat(64), priorVersion: 1, session: { agentId: 'foundation-setup', sessionId: 'newer-session', ownerToken: 'newer-proof' } },
+      };
+      // Another window keeps its own memory: it shares only storage with this one, which still remembers the closed send.
+      const writer = where === 'this window' ? attempts : TestBed.runInInjectionContext(() => new MktgRunAttemptService());
+      writer.clearRedraft(scope);
+      writer.saveRedraft(newer);
+      const stored = Object.values(window.localStorage);
+      expect(stored).toHaveLength(1);
+      result.error(new HttpErrorResponse({ status: 409, error: { code: MKTG_RUN_CLOSED } }));
+      expect(progress.at(-1)).toEqual({ type: 'failed', message: 'This redraft was closed. The comments are reopened; send again explicitly.' });
+      // Storage keeps the newer send's recovery ID and owner capability; this window no longer answers with the closed one.
+      expect(Object.values(window.localStorage)).toEqual(stored);
+      expect(attempts.loadRedraft(scope)).toEqual(newer);
+      expect(client.hasAcceptedAttempt(scope)).toBe(true);
+      if (where === 'this window') {
+        window.localStorage.clear();
+        expect(attempts.loadRedraft(scope)).toEqual(newer);
+      }
+    }
+  );
+  it('hears the closure on the receipt retry of a ready result with no receipt: the send is settled, with nothing left to retry', () => {
+    vi.useFakeTimers();
+    try {
+      // The real accepted-run observer, over this spec's HTTP backend, in place of the stubbed stream.
+      const runs = TestBed.runInInjectionContext(() => new MktgAgentRunService());
+      observe.mockImplementation((...args: Parameters<MktgAgentRunService['observeAccepted']>) => runs.observeAccepted(...args));
+      const resultPath = FOUNDATION_MESSAGE_INTAKE.endpoints.result;
+      const progress: unknown[] = [];
+      const done = vi.fn();
+      client.send(scope, 1).subscribe({ next: (event) => progress.push(event), error: done, complete: done });
+      http.expectOne(path).flush({ sessionId: 'synthetic-session', ownerToken: 'synthetic-proof', runId: 'c'.repeat(64), priorVersion: 1 });
+      vi.advanceTimersByTime(MKTG_RUN_POLL.initialDelayMs);
+      http.expectOne(resultPath).flush({ status: 'ready', version: 2, documentMarkdown: '# Redraft' });
+      expect(progress.at(-1)).toEqual({ type: 'storing' });
+      expect(client.hasAcceptedAttempt(scope)).toBe(true);
+      refresh.mockClear();
+      vi.advanceTimersByTime(MKTG_RUN_POLL.intervalMs);
+      http.expectOne(resultPath).flush({ code: MKTG_RUN_CLOSED }, { status: 409, statusText: 'Conflict' });
+      expect(progress.at(-1)).toEqual({ type: 'failed', message: 'This redraft was closed. The comments are reopened; send again explicitly.' });
+      expect(done).toHaveBeenCalledExactlyOnceWith();
+      expect(client.hasIntent(scope)).toBe(false);
+      expect(window.localStorage.length).toBe(0);
+      expect(refresh).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(MKTG_RUN_POLL.intervalMs * 3);
+      http.expectNone(resultPath);
+      http.expectNone(path);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('cancels on effective-subject change without exposing the prior capability or late landing', () => {
     const next = vi.fn();

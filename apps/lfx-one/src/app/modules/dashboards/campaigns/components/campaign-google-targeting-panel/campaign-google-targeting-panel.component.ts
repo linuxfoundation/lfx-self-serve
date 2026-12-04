@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, model, Signal } from '@angular/core';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, linkedSignal, model, Signal, WritableSignal } from '@angular/core';
 import { ButtonComponent } from '@components/button/button.component';
 import {
+  GOOGLE_ADS_DEMAND_GEN_DEVICES,
   GOOGLE_ADS_DEVICE_LABELS,
   GOOGLE_ADS_MAX_BID_MODIFIER,
   GOOGLE_ADS_DEVICES,
@@ -29,7 +30,13 @@ import type {
   GoogleDeviceBidMode,
   GoogleDeviceBidRowView,
 } from '@lfx-one/shared/interfaces';
-import { googleBidAdjustmentPercent, googleBidAdjustmentRangeText, googleBidModifierFromPercent, joinAsSentenceList } from '@lfx-one/shared/utils';
+import {
+  googleBidAdjustmentPercent,
+  googleBidAdjustmentRangeText,
+  googleBidModifierFromPercent,
+  googleOptionalSectionOpen,
+  joinAsSentenceList,
+} from '@lfx-one/shared/utils';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 
@@ -72,6 +79,11 @@ export class CampaignGoogleTargetingPanelComponent {
    * While set, a device offers Default bid and Exclude only, and one already adjusted is shown held.
    */
   public readonly deviceAdjustBlockedReason = input<string | null>(null);
+  /**
+   * The devices the channel takes, one row each: the tab's `googleAdsDevicesOn` answer. Demand Gen
+   * and Performance Max add TV screens; the default is the three every other channel takes.
+   */
+  public readonly devices = input<readonly GoogleAdsDevice[]>(GOOGLE_ADS_DEVICES);
 
   public readonly adSchedules = model.required<CampaignAdSchedule[]>();
   public readonly deviceBidModifiers = model.required<CampaignDeviceBidModifier[]>();
@@ -113,6 +125,16 @@ export class CampaignGoogleTargetingPanelComponent {
   protected readonly devicesDescribedBy: Signal<string> = computed(() =>
     this.devicesError() === null ? 'google-devices-hint' : 'google-devices-hint google-devices-error'
   );
+  /**
+   * Whether the ad schedule's windows are shown (#6545, Google Ads review I5): collapsed by default, since most event
+   * campaigns serve all day. It opens when a window appears (a restored draft) and otherwise keeps whatever the operator
+   * last chose; the `<details>` toggle writes the operator's choice back, so the binding and the page never disagree.
+   * Rule in `googleOptionalSectionOpen`.
+   */
+  protected readonly scheduleOpen: WritableSignal<boolean> = linkedSignal<boolean, boolean>({
+    source: computed(() => this.adSchedules().length > 0),
+    computation: (hasWindow, previous) => googleOptionalSectionOpen(hasWindow, previous?.value ?? false),
+  });
 
   /**
    * Adds a window that overlaps none already listed: {@link freeSlot}. Each of the first seven clicks
@@ -124,6 +146,11 @@ export class CampaignGoogleTargetingPanelComponent {
     const { slot } = this.freeSlot();
     if (this.scheduleFull() || slot === null) return;
     this.adSchedules.update((list) => [...list, slot]);
+  }
+
+  /** Keep the ad schedule's open state as the browser reports it, whether the operator or the binding opened it. */
+  protected onScheduleToggle(event: Event): void {
+    this.scheduleOpen.set((event.target as HTMLDetailsElement).open);
   }
 
   protected removeAdSchedule(index: number): void {
@@ -299,7 +326,7 @@ export class CampaignGoogleTargetingPanelComponent {
     return computed(() => {
       const blocked = this.deviceAdjustBlockedReason() !== null;
       const byDevice = new Map(this.deviceBidModifiers().map((d) => [d.device, d.bidModifier]));
-      return GOOGLE_ADS_DEVICES.map((device) => {
+      return this.devices().map((device) => {
         const modifier = byDevice.get(device);
         let mode: GoogleDeviceBidMode = 'adjust';
         if (modifier === undefined) mode = 'default';
@@ -324,12 +351,17 @@ export class CampaignGoogleTargetingPanelComponent {
     this.adSchedules.update((list) => list.map((s, i) => (i === index ? change(s) : s)));
   }
 
-  /** Writes one device's modifier, or drops its entry for `null`, keeping the list in {@link GOOGLE_ADS_DEVICES} order. */
+  /**
+   * Writes one device's modifier, or drops its entry for `null`, keeping the list in
+   * {@link GOOGLE_ADS_DEMAND_GEN_DEVICES} order. Ordered by that widest vocabulary rather than by
+   * {@link devices}, so an entry the current channel does not list (TV screens, held after a switch
+   * away from Demand Gen or Performance Max) survives an edit to another row.
+   */
   private setDevice(device: GoogleAdsDevice, bidModifier: number | null): void {
     const others = new Map(this.deviceBidModifiers().map((d) => [d.device, d.bidModifier]));
     if (bidModifier === null) others.delete(device);
     else others.set(device, bidModifier);
-    this.deviceBidModifiers.set(GOOGLE_ADS_DEVICES.filter((d) => others.has(d)).map((d) => ({ device: d, bidModifier: others.get(d) as number })));
+    this.deviceBidModifiers.set(GOOGLE_ADS_DEMAND_GEN_DEVICES.filter((d) => others.has(d)).map((d) => ({ device: d, bidModifier: others.get(d) as number })));
   }
 
   /** Day names as a sentence fragment, through the shared {@link joinAsSentenceList}: "Monday, Tuesday and Friday". */

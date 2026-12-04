@@ -126,6 +126,7 @@ import {
   getMentorshipMentorProfileErrors,
   getMentorshipMentorRegisterErrors,
   getMentorshipTermDateErrors,
+  isMentorshipApplicationEndAfterStartMonth,
   isMentorshipTermEnded,
   mentorshipDateOnlyFloor,
   mentorshipDescriptionLength,
@@ -157,12 +158,36 @@ import {
   parseMentorshipMonthYear,
   toMentorshipDateOnly,
   toMentorshipEnrollCreateRequest,
+  toMentorshipHttpUrl,
   toMentorshipUtcEndOfDayInstant,
   toMentorshipUtcInstant,
   buildMentorshipGraduateTaskWarning,
   mentorshipMenteeApplyBlockedState,
+  mentorshipMentorInviteErrorMessage,
   mentorshipUpstreamReasonMessage,
 } from './mentorship.utils';
+import {
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
+} from '../constants/mentorship.constants';
+
+describe('mentorshipMentorInviteErrorMessage', () => {
+  it.each([
+    [400, undefined, MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE],
+    [422, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: something else', MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE],
+    [422, 'eligibility criteria not met: belongs to another Mentorship user', MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS[0].message],
+    [503, undefined, MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE],
+  ])('on a %i with upstream text %j says %s', (status, upstream, expected) => {
+    expect(mentorshipMentorInviteErrorMessage(status, upstream)).toBe(expected);
+  });
+
+  it.each([0, 403, 404, 409, 500, 502])('leaves a %i to the caller', (status) => {
+    expect(mentorshipMentorInviteErrorMessage(status, 'belongs to another Mentorship user')).toBeNull();
+  });
+});
 
 describe('mentorshipUpstreamReasonMessage', () => {
   const entries = [
@@ -417,6 +442,16 @@ describe('mentorship URL and logo helpers', () => {
     expect(isMentorshipLogoFileName('logo.PNG')).toBe(true);
     expect(isMentorshipLogoFileName('notes.pdf')).toBe(false);
   });
+
+  it('gives a link without a scheme https://, and leaves the rest as typed', () => {
+    expect(toMentorshipHttpUrl(' github.com/org/repo ')).toBe('https://github.com/org/repo');
+    expect(toMentorshipHttpUrl('www.example.org')).toBe('https://www.example.org');
+    expect(toMentorshipHttpUrl('http://example.org/path')).toBe('http://example.org/path');
+    expect(toMentorshipHttpUrl('  ')).toBe('');
+    // Not links the form accepts: left for isMentorshipHttpUrl to refuse, never turned into https://rocket.
+    expect(toMentorshipHttpUrl(' rocket ')).toBe('rocket');
+    expect(toMentorshipHttpUrl('ftp://example.com')).toBe('ftp://example.com');
+  });
 });
 
 describe('getMentorshipEnrollLogoError', () => {
@@ -490,6 +525,19 @@ describe('toMentorshipEnrollCreateRequest', () => {
       codeOfConductUrl: 'https://rocket.example/coc',
       ciiProjectId: '1234',
       termsAccepted: true,
+    });
+  });
+
+  it('sends a link typed without a scheme as an https:// URL, the only form upstream takes (lfx-mentorship#456)', () => {
+    const request = toMentorshipEnrollCreateRequest(
+      validForm({ repositoryUrl: ' github.com/acme/rocket ', websiteUrl: 'rocket.example', codeOfConductUrl: 'rocket.example/coc' }),
+      project
+    );
+
+    expect(request).toMatchObject({
+      repositoryUrl: 'https://github.com/acme/rocket',
+      websiteUrl: 'https://rocket.example',
+      codeOfConductUrl: 'https://rocket.example/coc',
     });
   });
 
@@ -863,6 +911,16 @@ describe('toMentorshipEnrollUpdateRequest', () => {
     expect(created.industry).toBe('Go, Rust');
   });
 
+  it('sends a stored link without a scheme as an https:// URL, so a migrated program can be saved', () => {
+    const form = Object.assign(filled(), { repositoryUrl: 'github.com/org/repo', websiteUrl: 'example.org', codeOfConductUrl: 'example.org/coc' });
+
+    expect(toMentorshipEnrollUpdateRequest(form, project, new Map())).toMatchObject({
+      repositoryUrl: 'https://github.com/org/repo',
+      websiteUrl: 'https://example.org',
+      codeOfConductUrl: 'https://example.org/coc',
+    });
+  });
+
   /** A saved term upstream holds with a mid-month start and end, as the wizard keeps it. */
   const saved = (id: string, name: string) =>
     toMentorshipEnrollSavedTerm({
@@ -962,7 +1020,7 @@ describe('getMentorshipProgramDetailTabs', () => {
     expect(getMentorshipProgramDetailTabs('pending-review').map((tab) => tab.value)).toEqual(['terms']);
   });
 
-  it.each(['open', 'completed', 'rejected', 'hidden'] as const)('shows a %s program all four tabs in order', (status) => {
+  it.each(['accepting', 'in-progress', 'upcoming', 'completed', 'rejected', 'hidden'] as const)('shows a %s program all four tabs in order', (status) => {
     expect(getMentorshipProgramDetailTabs(status).map((tab) => tab.value)).toEqual(['current-mentees', 'past-mentees', 'mentors', 'terms']);
   });
 });
@@ -989,6 +1047,21 @@ describe('getMentorshipEnrollTermDateErrors', () => {
     expect(getMentorshipEnrollTermDateErrors({ ...term, applicationEndDate: '2099-02-01' })).toEqual({
       applicationEndDate: 'Application end date must be on or after the application start date.',
     });
+  });
+});
+
+describe('isMentorshipApplicationEndAfterStartMonth', () => {
+  it.each([
+    ['2099-09-01', '2099-08-15', false],
+    ['2099-09-01', '2099-09-30', false],
+    ['2099-09-01', '2099-10-01', true],
+    ['2099-09-01', '2099-12-31', true],
+    ['2100-02-01', '2100-02-28', false],
+    ['2100-02-01', '2100-03-01', true],
+    ['', '2099-10-01', false],
+    ['2099-09-01', '', false],
+  ])('term starting %s with applications ending %s warns: %s', (startDate, applicationEndDate, expected) => {
+    expect(isMentorshipApplicationEndAfterStartMonth(startDate, applicationEndDate)).toBe(expected);
   });
 });
 
@@ -1314,13 +1387,17 @@ describe('program detail helpers', () => {
 
     // An application under review is decided.
     expect(labelsFor('pending')).toEqual(['Contact Mentee', 'Accept', 'Decline', 'Withdraw']);
-    // Only an accepted mentee is given tasks or graduated.
-    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'Decline', 'Withdraw']);
+    // Only an accepted mentee is given tasks, and is either graduated or has their mentorship ended without graduating.
+    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'End without graduating']);
     // A declined or withdrawn application can be re-opened, back to review.
     expect(labelsFor('declined')).toEqual(['Contact Mentee', 'Re-open']);
     expect(labelsFor('withdrawn')).toEqual(['Contact Mentee', 'Re-open']);
     // A graduation can be undone, back to accepted.
     expect(labelsFor('graduated')).toEqual(['Contact Mentee', 'Undo graduation']);
+    // So can a mentorship ended without graduating.
+    for (const status of ['dropped_out', 'removed', 'admin_withdrawn'] as const) {
+      expect(labelsFor(status)).toEqual(['Contact Mentee', 'Undo']);
+    }
   });
 
   it('builds the Contact Mentee mailto: link, and none for an address not safe to put in one', () => {
@@ -2436,7 +2513,7 @@ describe('mentorshipMenteeDisplayStatus', () => {
   });
 
   it('returns null for statuses that belong in Past Applications', () => {
-    for (const upstreamStatus of ['declined', 'withdrawn', 'hold'] as const) {
+    for (const upstreamStatus of ['declined', 'withdrawn', 'hold', 'dropped_out', 'removed', 'admin_withdrawn'] as const) {
       expect(mentorshipMenteeDisplayStatus(menteeApplication({ upstreamStatus }))).toBeNull();
     }
   });
@@ -2586,6 +2663,21 @@ describe('buildMentorshipMenteeOverview', () => {
     ]);
     expect(overview.pendingCount).toBe(2);
     expect(overview.openTaskCount).toBe(2);
+  });
+
+  it('shows a mentorship ended without graduating in Past Applications by its real status', () => {
+    const overview = buildMentorshipMenteeOverview([
+      menteeApplication({ id: 'dropped', upstreamStatus: 'dropped_out', createdOn: '2026-03-01T00:00:00Z' }),
+      menteeApplication({ id: 'removed', upstreamStatus: 'removed', createdOn: '2026-02-01T00:00:00Z' }),
+      menteeApplication({ id: 'admin', upstreamStatus: 'admin_withdrawn', createdOn: '2026-01-01T00:00:00Z' }),
+    ]);
+    expect(overview.cards).toEqual([]);
+    expect(overview.past.map((row) => [row.id, row.outcome, row.outcomeLabel, row.outcomeBadgeClass])).toEqual([
+      ['dropped', 'dropped-out', 'Dropped out', 'bg-red-100 text-red-600'],
+      ['removed', 'removed', 'Removed', 'bg-red-100 text-red-600'],
+      ['admin', 'admin-withdrawn', 'Withdrawn by admin', 'bg-gray-100 text-gray-600'],
+    ]);
+    expect(overview.pendingCount).toBe(0);
   });
 
   it('stays in the applicant phase when every application is in the past', () => {

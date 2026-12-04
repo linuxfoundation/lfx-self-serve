@@ -3,7 +3,7 @@
 
 import { NgClass } from '@angular/common';
 import { Component, computed, effect, input, output, Signal, signal, untracked } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
@@ -31,7 +31,7 @@ interface QuestionView extends MktgRunQuestion {
 // top, then a card with the question, why the agent asks, where its
 // suggestion comes from, and one box already holding the suggested answer to
 // keep or edit. The last question's button sends every answer back on the
-// same run. By default, no skip or TBD: every answer has to say something.
+// same run. No skip or TBD: every answer has to say something.
 @Component({
   selector: 'lfx-mktg-run-questions',
   imports: [NgClass, ReactiveFormsModule, ButtonComponent, TextareaComponent],
@@ -49,10 +49,10 @@ export class MktgRunQuestionsComponent {
   public readonly busy = input(false);
   /** Saved answers and index restored after reload, taking precedence over previousAnswers. */
   public readonly initialDraft = input<MktgRunQuestionDraft | null>(null);
-  /** Temporary AEO/GEO compatibility until its exclusion question has a stable id. */
-  public readonly allowNonAnswers = input(false);
   /** Only these stable question ids may use literal none on otherwise substantive-only surfaces. */
   public readonly allowNoneFor = input<readonly string[]>([]);
+  /** A kept draft, read-only: every box disabled, nothing to send, the questions still browsable. */
+  public readonly locked = input(false);
 
   // === Outputs ===
   /** Every question's answer, sent together from the last question. */
@@ -71,6 +71,8 @@ export class MktgRunQuestionsComponent {
   private readonly visited = signal<Record<string, boolean>>({});
   /** True once Continue was pressed on an answer that says nothing — the message then shows. */
   protected readonly showError = signal(false);
+  /** The values the boxes opened with, so a draft can say whether the requester typed. */
+  private readonly opening = signal<Record<string, string>>({});
 
   // === Computed ===
   private readonly values = toSignal(this.answersForm.valueChanges.pipe(map(() => this.answersForm.getRawValue())), {
@@ -110,9 +112,16 @@ export class MktgRunQuestionsComponent {
       });
     });
     effect(() => {
-      const draft = { index: this.index(), answers: this.values() };
-      if (this.questions().length) this.draftChanged.emit(draft);
+      const answers = this.values();
+      const opening = this.opening();
+      const dirty = Object.keys(answers).some((key) => (answers[key] ?? '').trim() !== (opening[key] ?? '').trim());
+      const draft: MktgRunQuestionDraft = { index: this.index(), answers, dirty };
+      if (this.questions().length && !untracked(() => this.locked())) this.draftChanged.emit(draft);
     });
+    // The form API, not a bound attribute: a kept draft disables every box at once and re-enables them the same way.
+    toObservable(this.locked)
+      .pipe(takeUntilDestroyed())
+      .subscribe((locked) => (locked ? this.answersForm.disable() : this.answersForm.enable()));
   }
 
   // === Protected methods ===
@@ -120,6 +129,10 @@ export class MktgRunQuestionsComponent {
   protected onNext(): void {
     const current = this.current();
     if (!current || this.busy()) {
+      return;
+    }
+    if (this.locked()) {
+      if (!this.isLast()) this.goTo(this.index() + 1);
       return;
     }
     if (!this.currentValid()) {
@@ -191,9 +204,9 @@ export class MktgRunQuestionsComponent {
   }
 
   // === Private helpers ===
-  /** Shared per-question policy, except the explicit legacy AEO/GEO route opt-in. */
+  /** Shared per-question policy: a literal none stands only for a question the host lists. */
   private answerError(text: string, questionId: string): string {
-    if (!text.trim() || (!this.allowNonAnswers() && mktgAnswerProblem(text, { allowNone: this.allowNoneFor().includes(questionId) }))) {
+    if (mktgAnswerProblem(text, { allowNone: this.allowNoneFor().includes(questionId) })) {
       return MKTG_ANSWER_NOT_SUBSTANTIVE_ERROR;
     }
     if (text.trim().length > FOUNDATION_MESSAGE_ANSWER_MAX_CHARS) {
@@ -206,9 +219,13 @@ export class MktgRunQuestionsComponent {
     for (const key of Object.keys(this.answersForm.controls)) {
       this.answersForm.removeControl(key);
     }
+    const opening: Record<string, string> = {};
     for (const question of questions) {
-      this.answersForm.addControl(question.key, new FormControl(previous[question.key] ?? question.suggestedAnswer, { nonNullable: true }));
+      opening[question.key] = previous[question.key] ?? question.suggestedAnswer;
+      this.answersForm.addControl(question.key, new FormControl(opening[question.key], { nonNullable: true }));
     }
+    if (untracked(() => this.locked())) this.answersForm.disable();
+    this.opening.set(opening);
     this.visited.set({});
     this.index.set(0);
     this.showError.set(false);

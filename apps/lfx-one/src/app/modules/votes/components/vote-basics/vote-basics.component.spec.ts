@@ -6,8 +6,16 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
+import { PollType } from '@lfx-one/shared/enums';
 import { CommitteeReference } from '@lfx-one/shared/interfaces';
-import { trimmedMinLength, trimmedRequired, validCommitteeReference, validTimeFormat, voteDeadlineValidator } from '@lfx-one/shared/validators';
+import {
+  majorityRulesValidator,
+  trimmedMinLength,
+  trimmedRequired,
+  validCommitteeReference,
+  validTimeFormat,
+  voteDeadlineValidator,
+} from '@lfx-one/shared/validators';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CommitteeSelectorComponent } from '@components/committee-selector/committee-selector.component';
@@ -37,12 +45,18 @@ function buildForm(): FormGroup {
       description: new FormControl(''),
       committee: new FormControl<CommitteeReference | null>(null, [Validators.required, validCommitteeReference()]),
       eligible_participants: new FormControl('', [Validators.required]),
+      poll_type: new FormControl<PollType>(PollType.GENERIC, { nonNullable: true }),
       close_date: new FormControl<Date | null>(null, [Validators.required]),
       close_time: new FormControl<string>('11:59 PM', { nonNullable: true, validators: [Validators.required, validTimeFormat()] }),
       timezone: new FormControl<string>('Pacific/Honolulu', { nonNullable: true, validators: [Validators.required] }),
       allow_abstain: new FormControl<boolean>(false, { nonNullable: true }),
+      allow_vote_change: new FormControl<boolean>(true, { nonNullable: true }),
+      quorum_percentage: new FormControl<number | 'custom' | null>(null),
+      quorum_percentage_custom: new FormControl<number | null>(null),
+      winning_threshold_percentage: new FormControl<number | 'custom' | null>(50),
+      winning_threshold_percentage_custom: new FormControl<number | null>(null),
     },
-    { validators: voteDeadlineValidator() }
+    { validators: [voteDeadlineValidator(), majorityRulesValidator()] }
   );
 }
 
@@ -88,6 +102,19 @@ describe('VoteBasicsComponent — stale close_date on timezone switch', () => {
     // NOW is Sep 15 in Honolulu — minDate carries the selected zone's current day in host-local fields.
     const minDate = fixture.componentInstance.minDate();
     expect([minDate.getFullYear(), minDate.getMonth(), minDate.getDate()]).toEqual([2026, 8, 15]);
+  });
+
+  it('renders the allow vote change select bound to its default Yes (#4723)', async () => {
+    await fixture.whenStable();
+
+    const select = fixture.nativeElement.querySelector('[data-testid="vote-allow-vote-change-select"]');
+    expect(select).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('label[for="allow-vote-change"]')?.textContent?.trim()).toBe('Allow voters to change their vote');
+    expect(fixture.componentInstance.allowVoteChangeOptions.map((o) => [o.label, o.value])).toEqual([
+      ['Yes', true],
+      ['No', false],
+    ]);
+    expect(form.get('allow_vote_change')?.value).toBe(true);
   });
 
   it('advances the minDate floor when an unrelated edit lands after midnight in the selected zone', async () => {
@@ -275,5 +302,264 @@ describe('VoteBasicsComponent — stale close_date on timezone switch', () => {
 
     expect(closeDate.value).toBeInstanceOf(Date);
     expect(form.errors?.['futureDateTime']).toBeTruthy(); // surfaced by the validator, not by wiping the date
+  });
+});
+
+describe('VoteBasicsComponent — voting method (#2921)', () => {
+  let fixture: ComponentFixture<VoteBasicsComponent>;
+  let form: FormGroup;
+  let scrollIntoView: typeof HTMLElement.prototype.scrollIntoView;
+
+  const element = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+
+  const render = async (pollType: PollType, inputs: Record<string, unknown> = {}): Promise<void> => {
+    form.get('poll_type')?.setValue(pollType);
+    for (const [name, value] of Object.entries(inputs)) {
+      fixture.componentRef.setInput(name, value);
+    }
+    await fixture.whenStable();
+  };
+
+  beforeEach(async () => {
+    // jsdom lacks the browser APIs used by PrimeNG's real select overlay.
+    scrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: false,
+      media,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => false,
+    }));
+    await TestBed.configureTestingModule({
+      imports: [VoteBasicsComponent],
+      providers: [provideRouter([]), provideNoopAnimations()],
+    })
+      .overrideComponent(VoteBasicsComponent, {
+        remove: { imports: [CommitteeSelectorComponent] },
+        add: { imports: [StubCommitteeSelectorComponent] },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(VoteBasicsComponent);
+    form = buildForm();
+    const formValue = signal(form.getRawValue());
+    form.valueChanges.subscribe(() => formValue.set(form.getRawValue()));
+    fixture.componentRef.setInput('form', form);
+    fixture.componentRef.setInput('formValue', formValue);
+  });
+
+  afterEach(async () => {
+    // Let PrimeNG's overlay alignment finish before restoring browser shims.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    fixture.destroy();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    vi.unstubAllGlobals();
+  });
+
+  it('enables Condorcet in the rendered creation select without coming-soon copy', async () => {
+    await render(PollType.GENERIC);
+    element('vote-method-select')!.querySelector<HTMLElement>('[role="combobox"]')!.click();
+    await fixture.whenStable();
+
+    const options = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'));
+    const condorcet = options.find((option) => option.textContent?.includes('Condorcet IRV'))!;
+    const plurality = options.find((option) => option.textContent?.includes('Plurality'))!;
+    expect(condorcet.getAttribute('data-p-disabled')).not.toBe('true');
+    expect(condorcet.textContent).not.toContain('Coming soon');
+    expect(plurality.getAttribute('data-p-disabled')).not.toBe('true');
+    condorcet.click();
+    await fixture.whenStable();
+
+    expect(form.get('poll_type')?.value).toBe(PollType.CONDORCET_IRV);
+  });
+
+  it('offers Plurality, Majority, Instant Runoff and Condorcet IRV, describing the selected one', async () => {
+    await render(PollType.CONDORCET_IRV);
+
+    expect(element('vote-method-select')).not.toBeNull();
+    expect(fixture.componentInstance.methodOptions.map((option) => [option.label, option.value])).toEqual([
+      ['Plurality', PollType.GENERIC],
+      ['Majority', PollType.MAJORITY],
+      ['Instant Runoff', PollType.INSTANT_RUNOFF_VOTE],
+      ['Condorcet IRV', PollType.CONDORCET_IRV],
+    ]);
+    expect(element('vote-method-description')?.textContent).toContain('Voters rank the options.');
+    expect(element('vote-method-locked')).toBeNull();
+  });
+
+  describe('Majority rules (#6303)', () => {
+    it.each([PollType.GENERIC, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('hides the Quorum and Winning Threshold for %s', async (pollType) => {
+      await render(pollType);
+
+      expect(element('vote-basics-majority-rules')).toBeNull();
+      expect(element('vote-basics-quorum')).toBeNull();
+      expect(element('vote-basics-threshold')).toBeNull();
+    });
+
+    it('shows both rule selects with their defaults and helper copy for Majority', async () => {
+      await render(PollType.MAJORITY);
+
+      expect(element('vote-basics-quorum')?.textContent).toContain('None');
+      expect(element('vote-basics-threshold')?.textContent).toContain('50%');
+      expect(element('vote-basics-majority-rules')?.textContent).toContain(
+        'Share of eligible voters who must take part (votes and abstentions) for the vote to count.'
+      );
+      expect(element('vote-basics-majority-rules')?.textContent).toContain('Share of the votes cast for an option that the leading option needs to win.');
+      expect(element('vote-basics-quorum-custom')).toBeNull();
+      expect(element('vote-basics-threshold-custom')).toBeNull();
+    });
+
+    it('reveals a number input for Custom and flags an out-of-range value once touched', async () => {
+      await render(PollType.MAJORITY);
+      form.get('quorum_percentage')?.setValue('custom');
+      form.get('winning_threshold_percentage')?.setValue('custom');
+      await fixture.whenStable();
+
+      const quorumInput = element('vote-basics-quorum-custom')?.querySelector('input');
+      expect(quorumInput?.getAttribute('type')).toBe('number');
+      expect(element('vote-basics-threshold-custom')?.querySelector('input')).not.toBeNull();
+      expect(element('vote-basics-quorum-error')).toBeNull();
+      // Untouched: the empty Custom value is already invalid, but nothing is announced until the error renders.
+      expect(form.errors?.['majorityRules']).toEqual({ quorum: true, threshold: true });
+      expect(quorumInput?.getAttribute('aria-invalid')).toBeNull();
+      expect(quorumInput?.getAttribute('aria-describedby')).toBeNull();
+
+      form.get('quorum_percentage_custom')?.setValue(0);
+      form.get('quorum_percentage_custom')?.markAsTouched();
+      await fixture.whenStable();
+
+      expect(element('vote-basics-quorum-error')?.textContent?.trim()).toBe('Enter a whole number from 1 to 100.');
+      expect(quorumInput?.getAttribute('aria-invalid')).toBe('true');
+      expect(quorumInput?.getAttribute('aria-describedby')).toBe('vote-quorum-error');
+      const thresholdInput = element('vote-basics-threshold-custom')?.querySelector('input');
+      expect(thresholdInput?.getAttribute('aria-invalid')).toBeNull();
+      expect(thresholdInput?.getAttribute('aria-describedby')).toBeNull();
+
+      form.get('quorum_percentage_custom')?.setValue(60);
+      await fixture.whenStable();
+      expect(element('vote-basics-quorum-error')).toBeNull();
+    });
+  });
+
+  it('explains the lock in edit mode', async () => {
+    await render(PollType.CONDORCET_IRV, { isEditMode: true });
+
+    expect(element('vote-method-locked')?.textContent).toContain("The voting method can't be changed after the vote is created.");
+    expect(element('vote-method-select')?.textContent).toContain('Condorcet IRV');
+    expect(element('vote-method-select')?.textContent).not.toContain('Coming soon');
+    expect(element('vote-method-description')?.textContent).toContain('Voters rank the options.');
+  });
+
+  it('keeps an Instant Runoff vote on its offered option, with its own description, in edit mode (#2936)', async () => {
+    await render(PollType.INSTANT_RUNOFF_VOTE, { isEditMode: true });
+
+    expect(element('vote-method-locked')?.textContent).toContain("The voting method can't be changed after the vote is created.");
+    expect(element('vote-method-select')?.textContent).toContain('Instant Runoff');
+    expect(element('vote-method-description')?.textContent).toContain('The option with the fewest first choices is eliminated');
+    expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
+  });
+
+  it.each([[PollType.MEEK_STV, 'Meek STV']])('shows the locked %s method even when it is not offered for creation', async (pollType, label) => {
+    form.get('poll_type')?.disable();
+    await render(pollType, { isEditMode: true });
+
+    expect(element('vote-method-select')?.textContent).toContain(label);
+    expect(element('vote-method-description')?.textContent?.trim()).not.toBe('');
+    expect(form.get('poll_type')?.disabled).toBe(true);
+    expect(form.get('poll_type')?.value).toBe(pollType);
+    expect(fixture.componentInstance.methodOptions.map((option) => option.value)).toEqual([
+      PollType.GENERIC,
+      PollType.MAJORITY,
+      PollType.INSTANT_RUNOFF_VOTE,
+      PollType.CONDORCET_IRV,
+    ]);
+  });
+
+  it('keeps an existing Majority vote on its offered option in edit mode (#6303)', async () => {
+    form.get('poll_type')?.disable();
+    await render(PollType.MAJORITY, { isEditMode: true });
+
+    expect(element('vote-method-select')?.textContent).toContain('Majority');
+    expect(element('vote-method-description')?.textContent).toContain('An option wins only if it reaches the winning threshold');
+    expect(fixture.componentInstance.methodDisplayOptions()).toBe(fixture.componentInstance.methodOptions);
+    expect(element('vote-basics-quorum')).not.toBeNull();
+  });
+
+  it('warns when Condorcet IRV has fewer than three eligible voters', async () => {
+    await render(PollType.CONDORCET_IRV, { eligibleVoterCountState: { status: 'loaded', count: 2 } });
+
+    expect(element('vote-basics-min-voters-warning')?.textContent).toContain('Condorcet IRV needs at least 3 eligible voters. This group has 2.');
+    expect(element('vote-basics-min-voters-unchecked')).toBeNull();
+  });
+
+  it.each([
+    ['three eligible voters', PollType.CONDORCET_IRV, { status: 'loaded', count: 3 }],
+    ['a count still loading', PollType.CONDORCET_IRV, { status: 'loading', count: null }],
+    ['a plurality vote', PollType.GENERIC, { status: 'loaded', count: 1 }],
+    ['an instant runoff vote', PollType.INSTANT_RUNOFF_VOTE, { status: 'loaded', count: 1 }],
+  ])('shows no warning for %s', async (_label, pollType, state) => {
+    await render(pollType, { eligibleVoterCountState: state });
+
+    expect(element('vote-basics-min-voters-warning')).toBeNull();
+  });
+
+  it('notes, without blocking, when the eligible count could not be checked', async () => {
+    await render(PollType.CONDORCET_IRV, { eligibleVoterCountState: { status: 'error', count: null } });
+
+    expect(element('vote-basics-min-voters-unchecked')?.textContent).toContain("We couldn't check how many people are eligible to vote.");
+    expect(element('vote-basics-min-voters-warning')).toBeNull();
+  });
+});
+
+describe('VoteBasicsComponent — prefilled hints (#6104)', () => {
+  let fixture: ComponentFixture<VoteBasicsComponent>;
+
+  const element = (selector: string): HTMLElement | null => fixture.nativeElement.querySelector(selector);
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [VoteBasicsComponent],
+      providers: [provideRouter([]), provideNoopAnimations()],
+    })
+      .overrideComponent(VoteBasicsComponent, {
+        remove: { imports: [CommitteeSelectorComponent] },
+        add: { imports: [StubCommitteeSelectorComponent] },
+      })
+      .compileComponents();
+
+    fixture = TestBed.createComponent(VoteBasicsComponent);
+    const form = buildForm();
+    fixture.componentRef.setInput('form', form);
+    fixture.componentRef.setInput('formValue', signal(form.getRawValue()));
+  });
+
+  it('renders no hint while neither field holds a seeded default', async () => {
+    await fixture.whenStable();
+
+    expect(element('[data-testid="vote-title-prefilled-hint"]')).toBeNull();
+    expect(element('[data-testid="vote-description-prefilled-hint"]')).toBeNull();
+    expect(element('input#vote-title, #vote-title input')?.getAttribute('aria-describedby')).toBeNull();
+    expect(element('textarea')?.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('renders each hint only for its prefilled field and wires it to the field', async () => {
+    fixture.componentRef.setInput('prefilledTitle', true);
+    await fixture.whenStable();
+
+    expect(element('[data-testid="vote-title-prefilled-hint"]')?.textContent?.trim()).toBe('Pre-filled for this group — edit freely.');
+    expect(element('[data-testid="vote-description-prefilled-hint"]')).toBeNull();
+    expect(element('input#vote-title, #vote-title input')?.getAttribute('aria-describedby')).toBe('vote-title-prefilled-hint');
+
+    fixture.componentRef.setInput('prefilledTitle', false);
+    fixture.componentRef.setInput('prefilledDescription', true);
+    await fixture.whenStable();
+
+    expect(element('[data-testid="vote-title-prefilled-hint"]')).toBeNull();
+    expect(element('[data-testid="vote-description-prefilled-hint"]')?.textContent?.trim()).toBe('Pre-filled for this group — edit freely.');
+    expect(element('textarea')?.getAttribute('aria-describedby')).toBe('vote-description-prefilled-hint');
   });
 });

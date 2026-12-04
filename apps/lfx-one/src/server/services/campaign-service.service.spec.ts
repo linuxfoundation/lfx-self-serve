@@ -62,7 +62,9 @@ import {
   adaptJobPollResponse,
   asResumeRefusal,
   CampaignServiceClient,
+  creativeAssetUploadBody,
   deriveEventSlug,
+  briefDispatchEventName,
   fromBriefResponse,
   isCampaignServiceJobId,
   multiCampaignPlatforms,
@@ -99,7 +101,6 @@ function briefWithSlug(slug: string): CampaignBriefOutput {
     keywords: [{ term: 'kubecon', matchType: 'Exact', intentLevel: 'High', notes: '' }],
     hsUtm: 'kubecon-eu-2026',
     totalBudget: 5000,
-    driveFolderUrl: 'https://drive.google.com/drive/folders/abc',
     campaignGoal: 'conversions',
     programType: 'events',
     selectedPlatforms: ['google-ads'],
@@ -623,7 +624,7 @@ describe('CampaignServiceClient.saveBrief', () => {
     expect(body.brief).toMatchObject({ program_type: 'events', event_slug: 'kubecon-eu-2026', platforms: ['google-ads'] });
   });
 
-  // `BriefInput` has no first-class field for the goal, budget, UTM or Drive folder. Dropping
+  // `BriefInput` has no first-class field for the goal, budget or UTM. Dropping
   // them would make a reloaded brief quietly less complete than the one the user approved.
   it('round-trips the planning fields that BriefInput has no named home for', async () => {
     proxyRequestWithResponse
@@ -637,7 +638,6 @@ describe('CampaignServiceClient.saveBrief', () => {
       campaignGoal: 'conversions',
       totalBudget: 5000,
       hsUtm: 'kubecon-eu-2026',
-      driveFolderUrl: 'https://drive.google.com/drive/folders/abc',
     });
   });
 
@@ -1228,6 +1228,24 @@ function storedBrief(overrides: Record<string, unknown> = {}): any {
   };
 }
 
+describe('briefDispatchEventName', () => {
+  it.each([
+    ['eventName before name', { event_details: { name: 'UI name', eventName: ' Stored ' } }, 'Stored'],
+    ['name when eventName is blank', { event_details: { eventName: ' ', name: ' UI name ' } }, 'UI name'],
+    ['event_details before copy', { event_details: { name: 'Details' }, copy: { eventName: 'Copy' } }, 'Details'],
+    ['copy when event_details has none', { event_details: { city: 'Paris' }, copy: { eventName: 'Copy' } }, 'Copy'],
+    ['a key in other capitals, the later one winning', { event_details: { eventName: 'First', EVENTNAME: 'Second' } }, 'Second'],
+    ['nothing from a blob Go cannot decode', { event_details: { name: 'Details', hsToken: 7 }, copy: { name: 'Copy' } }, 'Copy'],
+    ['nothing from a blob that is not an object', { event_details: ['Details'], copy: { name: 'Copy' } }, 'Copy'],
+    // Go's quirk: the raw whitespace name blocks copy's eventName, then copy's absent name replaces it.
+    ["a whitespace name, which keeps copy's eventName out", { event_details: { name: '  ' }, copy: { eventName: 'Copy' } }, ''],
+    ['a whitespace name raw when nothing follows', { event_details: { name: '  ' } }, '  '],
+    ['a whitespace name raw past a copy Go cannot decode', { event_details: { name: '  ' }, copy: ['Copy'] }, '  '],
+  ])('reads %s', (_label, found, expected) => {
+    expect(briefDispatchEventName(found)).toBe(expected);
+  });
+});
+
 describe('fromBriefResponse', () => {
   // The one property that matters most: what a save writes, a load must give back. Anything
   // this drops is work the user did in the Planning tab and would have to redo, without ever
@@ -1557,10 +1575,13 @@ describe('fromBriefResponse', () => {
       campaignGoal: null,
       totalBudget: null,
       hsUtm: null,
-      // '' not null: `driveFolderUrl` is a non-nullable string on `CampaignBriefOutput`, and the
-      // Implementation tab binds it straight into an input.
-      driveFolderUrl: '',
     });
+  });
+
+  // The Drive folder field was removed: nothing read it, and a brief saved before that still
+  // carries one in `targeting` (see `storedBrief`). Restoring must not hand it back.
+  it('does not restore the removed Drive folder from an older brief', () => {
+    expect(fromBriefResponse(storedBrief())).not.toHaveProperty('driveFolderUrl');
   });
 
   // `Infinity` and `NaN` are `typeof 'number'` and survive a bare typeof check. A budget of
@@ -1863,6 +1884,7 @@ describe('CampaignServiceClient.loadBrief', () => {
     await expect(new CampaignServiceClient().loadBrief(req, 'kubecon-eu-2026', 'tlf', 'email')).resolves.toMatchObject({
       status: 'loaded',
       briefId: 'b-1',
+      storedEventName: 'KubeCon EU 2026',
     });
   });
 
@@ -2014,6 +2036,7 @@ describe('CampaignServiceClient.loadBriefById', () => {
     expect(result.status).toBe('loaded');
     expect(result.briefId).toBe('b-1');
     expect(result.etag).toBe('"3"');
+    expect(result.storedEventName).toBe('KubeCon EU 2026');
     // No query at all: an id is exact identity upstream, so there is nothing to disambiguate.
     expect(proxyRequestWithResponse).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/briefs/b-1', 'GET');
   });
@@ -2416,7 +2439,35 @@ describe('CampaignServiceClient.createCampaigns', () => {
     );
   });
 
+  /** A Reddit community or interest campaign-service could not resolve (#6108 row 4) names the entry to fix. */
   it.each([
+    'invalid campaign config: redditConfig.subreddits: entry 2 ("synth_nowhere") is not a targetable Reddit community',
+    'invalid campaign config: redditConfig.interests: entry 1 (value withheld) names 3 Reddit interests; send the interest id instead',
+    'invalid campaign config: redditConfig.interests: entry 3 is blank',
+  ])('names a Reddit community or interest campaign-service could not resolve: %s', async (message) => {
+    bothFlagsOn();
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError(message, 400, 'campaign_service'));
+
+    const res = await new CampaignServiceClient().createCampaigns(req, 'b-1', 'tlf', ['reddit-ads'], { redditConfig: { budget: 100 } });
+
+    expect(res.error).toBe(`Campaign creation was rejected and nothing was created: ${message}`);
+  });
+
+  /** A Reddit region, city or DMA Reddit refused in campaign-service's live check (#6108 row 7) names the location to fix. */
+  it('names a Reddit location campaign-service could not validate', async () => {
+    const message = 'invalid campaign config: redditConfig.subCountryGeoTargets: entry 2 ("US-ZZ") is not a targetable Reddit geolocation';
+    bothFlagsOn();
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError(message, 400, 'campaign_service'));
+
+    const res = await new CampaignServiceClient().createCampaigns(req, 'b-1', 'tlf', ['reddit-ads'], { redditConfig: { budget: 100 } });
+
+    expect(res.error).toBe(`Campaign creation was rejected and nothing was created: ${message}`);
+  });
+
+  it.each([
+    // The sub-country cap names no entry, and the create route refuses it before campaign-service sees it.
+    ['the sub-country cap', 400, 'invalid campaign config: redditConfig.subCountryGeoTargets: at most 50 geolocation ids, got 51'],
+    ['another reddit field', 400, 'invalid campaign config: redditConfig.keywords: entry 1 is blank'],
     ['another config field', 400, 'invalid campaign config: metaConfig.budget: must be positive'],
     ['a googleAdsConfig bidding refusal', 400, 'invalid campaign config: googleAdsConfig.bidding: use googleAdsConfig.biddingStrategy'],
     ['a bidding message on a 409', 409, 'invalid campaign config: metaConfig.bidding: bidAmount must be greater than zero'],
@@ -3320,6 +3371,119 @@ describe('CampaignServiceClient.generateEmailCopy upstream messages', () => {
   });
 });
 
+/**
+ * A NEWSLETTER issue links to the addresses in its notes, on whatever sites its items live on.
+ * Judged by the host rule every other email gets (the button's host, or an LF-owned domain), all
+ * of them lost their href and the issue reached the preview with no links at all.
+ */
+describe('CampaignServiceClient.generateEmailCopy for a newsletter issue', () => {
+  const newsletterBrief = (sourceText: string): unknown =>
+    storedBrief({
+      delivery_type: 'newsletter',
+      stage: 'Newsletter',
+      event_slug: 'acme-newsletter-november-2026',
+      event_details: { name: 'Acme Newsletter - November 2026', slug: 'acme-newsletter-november-2026', sourceText, newsletterBrand: 'Acme' },
+    });
+  const issue = {
+    subject: 'Acme Newsletter: the guide is out',
+    preheader: 'New members too',
+    sections: [
+      { type: 'rich_text', html: '<h1>Acme Newsletter</h1><p>Read <a href="https://acme.example/blog/guide/">the guide</a>.</p>' },
+      {
+        type: 'rich_text',
+        html: '<h2>Members</h2><p><a href="https://acme.example/blog/invented">Meet them</a> or <a href="https://linuxfoundation.org/x">here</a>.</p>',
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockReset();
+    isServerFeatureEnabled.mockReturnValue(true);
+  });
+
+  it("keeps the links the brief's notes carry and drops every other link's href", async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(issue));
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(newsletterBrief('Guide is out: https://acme.example/blog/guide/.\nNew members joined')));
+
+    const result = await new CampaignServiceClient().generateEmailCopy(req, 'tlf', 'b-1', 'Newsletter');
+
+    expect(result.copy?.body).toContain('<a href="https://acme.example/blog/guide/">the guide</a>');
+    expect(result.copy?.body).toContain('<a>Meet them</a>');
+    // An LF-owned host is not vouched for either: a newsletter's links are its notes' and no others.
+    expect(result.copy?.body).toContain('<a>here</a>');
+    // The notes are read from the stored brief, by id.
+    expect(proxyRequestWithResponse.mock.calls[1]?.slice(1, 4)).toEqual(['LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/briefs/b-1', 'GET']);
+  });
+
+  it('vouches for nothing when the brief cannot be read, rather than failing the generation', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(issue));
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError('upstream timed out', 503, 'UNAVAILABLE'));
+
+    const result = await new CampaignServiceClient().generateEmailCopy(req, 'tlf', 'b-1', 'Newsletter');
+
+    expect(result.error).toBeUndefined();
+    expect(result.copy?.body).toContain('<a>the guide</a>');
+  });
+
+  it('takes the link rule from the stored brief, not the requested stage: a newsletter asked for with no stage keeps its note links', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(issue));
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(newsletterBrief('Guide is out: https://acme.example/blog/guide/.')));
+
+    const result = await new CampaignServiceClient().generateEmailCopy(req, 'tlf', 'b-1');
+
+    expect(result.copy?.body).toContain('<a href="https://acme.example/blog/guide/">the guide</a>');
+    expect(result.copy?.body).toContain('<a>Meet them</a>');
+  });
+
+  it('keeps the host rule for a brief that is read and is not a newsletter, whatever stage is named', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(apiResponse(issue));
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(
+        storedBrief({ delivery_type: 'email', stage: 'Final Countdown', event_details: { name: 'E', sourceText: 'https://acme.example/blog/guide/' } })
+      )
+    );
+
+    const result = await new CampaignServiceClient().generateEmailCopy(req, 'tlf', 'b-1', 'Newsletter');
+
+    // The notes do not vouch for an event email: the brand's link loses its href under the host rule.
+    expect(result.copy?.body).toContain('<a>the guide</a>');
+  });
+});
+
+describe('CampaignServiceClient.newsletterNoteLinks', () => {
+  beforeEach(() => {
+    proxyRequestWithResponse.mockReset();
+  });
+
+  it("returns the addresses in a newsletter brief's notes", async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(
+        storedBrief({
+          delivery_type: 'newsletter',
+          stage: 'Newsletter',
+          event_details: { name: 'N', sourceText: 'A: https://acme.example/a, B: https://acme.example/b.' },
+        })
+      )
+    );
+
+    await expect(new CampaignServiceClient().newsletterNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual(['https://acme.example/a', 'https://acme.example/b']);
+  });
+
+  it('answers null for a brief that is not a newsletter, so its body keeps the host rule', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(storedBrief({ delivery_type: 'email', stage: 'Final Countdown', event_details: { name: 'E', sourceText: 'https://acme.example/a' } }))
+    );
+
+    await expect(new CampaignServiceClient().newsletterNoteLinks(req, 'tlf', 'b-1')).resolves.toBeNull();
+  });
+
+  it('vouches for nothing when the read fails: a brief that may be a newsletter must not fall back to the looser host rule', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError('upstream timed out', 503, 'UNAVAILABLE'));
+
+    await expect(new CampaignServiceClient().newsletterNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual([]);
+  });
+});
+
 describe('CampaignServiceClient.generateEmailCopy', () => {
   // Upstream's real wire shape (LFXV2-2775): `sections`, not `body`/`cta`.
   const copy = {
@@ -3357,6 +3521,10 @@ describe('CampaignServiceClient.generateEmailCopy', () => {
       })
     );
 
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(storedBrief({ delivery_type: 'email', stage: 'Final Countdown', event_details: { name: 'E' } }))
+    );
+
     const result = await new CampaignServiceClient().generateEmailCopy(req, 'tlf', 'b-1');
 
     expect(result.copy?.body).toContain('href="https://events.linuxfoundation.org/x"');
@@ -3380,6 +3548,10 @@ describe('CampaignServiceClient.generateEmailCopy', () => {
           },
         ],
       })
+    );
+
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(storedBrief({ delivery_type: 'email', stage: 'Final Countdown', event_details: { name: 'E' } }))
     );
 
     const result = await new CampaignServiceClient().generateEmailCopy(req, 'tlf', 'b-1');
@@ -3818,6 +3990,26 @@ describe('CampaignServiceClient.searchHubSpotEmails', () => {
     // vanishing: `undefined` fifth with `{ q: '' }` sixth would send it as a discarded body.
     expect(call[4]).toBeUndefined();
     expect(call[5]).toBeUndefined();
+  });
+
+  it('sends a brand scope as repeated match params, never with q, and with the long search budget', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: { emails: [] } });
+
+    await new CampaignServiceClient().searchHubSpotEmails(req, 'tlf', '', ['kubecon', 'cloudnativecon']);
+
+    const call = proxyRequestWithResponse.mock.calls[0];
+    expect(call[4]).toEqual({ match: ['kubecon', 'cloudnativecon'] });
+    expect(call[5]).toBeUndefined();
+    expect(call[7]).toEqual({ timeoutMs: 45_000 });
+  });
+
+  it('never flags a scoped listing as the capped first screen, however long it is', async () => {
+    const emails = Array.from({ length: 500 }, (_, i) => ({ id: String(i + 1), name: `KubeCon ${i}` }));
+    proxyRequestWithResponse.mockResolvedValueOnce({ data: { emails } });
+
+    const result = await new CampaignServiceClient().searchHubSpotEmails(req, 'tlf', '', ['kubecon']);
+
+    expect(result.possiblyTruncated).toBe(false);
   });
 
   it('maps the wire shape onto the shared interface', async () => {
@@ -4778,10 +4970,37 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAssetUploadEnabled: false,
       // OFF with every flag off: only campaign-service reads a per-campaign pixel (#3484).
       redditConversionPixelEnabled: false,
+      redditConversionEventEnabled: false,
+      redditTargetingExclusionsEnabled: false,
+      redditSubCountryGeoEnabled: false,
+      googleGeoTargetTypeEnabled: false,
+      redditTargetingResolutionEnabled: false,
+      redditPlacementsEnabled: false,
+      redditBudgetTypeEnabled: false,
+      redditAdPerVariantEnabled: false,
+      redditDemographicsEnabled: false,
+      redditVideoEnabled: false,
+      redditPixelListEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,
       linkedInAssetUploadEnabled: false,
+      linkedInTargetingEditEnabled: false,
+      linkedInAccountSelectionEnabled: false,
+      linkedInDailyCapEnabled: false,
+      linkedInVariantCopyEnabled: false,
+      linkedInCallToActionEnabled: false,
+      linkedInTextAdsEnabled: false,
+      linkedInVideoAdsEnabled: false,
+      linkedInTargetCostEnabled: false,
+      linkedInTargetingEnabled: false,
+      linkedInConversionsEnabled: false,
+      linkedInLeadGenEnabled: false,
+      linkedInCarouselEnabled: false,
+      linkedInDocumentEnabled: false,
+      linkedInBoostEnabled: false,
+      linkedInDeliveryOptionsEnabled: false,
+      linkedInTrafficManualBidEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -4790,6 +5009,20 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
+      metaAudienceTargetingEnabled: false,
+      metaCallToActionEnabled: false,
+      metaConversionEventEnabled: false,
+      metaOptimizationGoalEnabled: false,
+      metaInterestTargetingEnabled: false,
+      metaBehaviorTargetingEnabled: false,
+      metaLocaleTargetingEnabled: false,
+      metaRegionTargetingEnabled: false,
+      metaDeviceTargetingEnabled: false,
+      metaOsTargetingEnabled: false,
+      metaAdScheduleEnabled: false,
+      metaFrequencyCapEnabled: false,
+      metaCarouselEnabled: false,
+      metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
       multiCampaignPlatforms: [],
@@ -4976,6 +5209,96 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       expect(result.metaInstagramDsaEnabled).toBe(expected);
       // Its own key, not the Microsoft schedule one: that flag is off in every row.
       expect(result.microsoftScheduleEnabled).toBe(false);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  // Meta audience targeting (#5905) needs the create cutover AND its own flag, as the Instagram/DSA one does.
+  it.each([
+    [{ cutover: true, targeting: true }, true],
+    [{ cutover: true, targeting: false }, false],
+    [{ cutover: false, targeting: true }, false],
+  ])('reports the meta audience targeting capability only when the cutover owns the create and the flag is on (%o)', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceMetaAudienceTargeting
+        ? flags.targeting
+        : flags.cutover && flag !== ServerFeatureFlag.CampaignServiceMetaInstagramDsa
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect(result.metaAudienceTargetingEnabled).toBe(expected);
+      expect(result.metaInstagramDsaEnabled).toBe(false);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  // The Meta ad choices (#5934) need the create cutover AND each its own flag.
+  it.each([
+    [{ cutover: true, own: true }, true],
+    [{ cutover: true, own: false }, false],
+    [{ cutover: false, own: true }, false],
+  ])('reports each meta ad choice capability only when the cutover owns the create and its flag is on (%o)', async (flags, expected) => {
+    const own = [
+      ServerFeatureFlag.CampaignServiceMetaCallToAction,
+      ServerFeatureFlag.CampaignServiceMetaConversionEvent,
+      ServerFeatureFlag.CampaignServiceMetaOptimizationGoal,
+    ];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect([result.metaCallToActionEnabled, result.metaConversionEventEnabled, result.metaOptimizationGoalEnabled]).toEqual([expected, expected, expected]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  it.each([
+    [{ cutover: true, own: true }, true],
+    [{ cutover: true, own: false }, false],
+    [{ cutover: false, own: true }, false],
+  ])('reports each meta device, OS and region capability only when the cutover owns the create and its flag is on (%o)', async (flags, expected) => {
+    const own = [
+      ServerFeatureFlag.CampaignServiceMetaDeviceTargeting,
+      ServerFeatureFlag.CampaignServiceMetaOsTargeting,
+      ServerFeatureFlag.CampaignServiceMetaRegionTargeting,
+    ];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect([result.metaDeviceTargetingEnabled, result.metaOsTargetingEnabled, result.metaRegionTargetingEnabled]).toEqual([expected, expected, expected]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  it.each([
+    [{ cutover: true, own: true }, true],
+    [{ cutover: true, own: false }, false],
+    [{ cutover: false, own: true }, false],
+  ])('reports each meta delivery and carousel capability only when the cutover owns the create and its flag is on (%o)', async (flags, expected) => {
+    const own = [
+      ServerFeatureFlag.CampaignServiceMetaAdSchedule,
+      ServerFeatureFlag.CampaignServiceMetaFrequencyCap,
+      ServerFeatureFlag.CampaignServiceMetaCarousel,
+    ];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (own.includes(flag as ServerFeatureFlag) ? flags.own : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect([result.metaAdScheduleEnabled, result.metaFrequencyCapEnabled, result.metaCarouselEnabled]).toEqual([expected, expected, expected]);
     } finally {
       isServerFeatureEnabled.mockImplementation(() => false);
     }
@@ -5237,6 +5560,406 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
+  /**
+   * The LinkedIn targeting-edit capability (#5546): the cutover alone. The legacy creator reads the
+   * ConfigMap and never the edit, and no asset flag has anything to do with it.
+   */
+  it.each([
+    [{ create: true, briefs: true, jobs: true, others: false }, true],
+    [{ create: false, briefs: true, jobs: true, others: true }, false],
+    [{ create: true, briefs: false, jobs: true, others: true }, false],
+    [{ create: true, briefs: true, jobs: false, others: true }, false],
+  ])('reports the LinkedIn targeting-edit capability from the cutover alone (%o)', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceCreate) return flags.create;
+      if (flag === ServerFeatureFlag.CampaignServiceBriefs) return flags.briefs;
+      if (flag === ServerFeatureFlag.CampaignServiceJobs) return flags.jobs;
+      return flags.others;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect(result.linkedInTargetingEditEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** The LinkedIn account-selection capability (#5809): the cutover AND its own flag, and not any sibling's. */
+  it.each([
+    [{ cutover: true, selection: true, others: false }, true],
+    [{ cutover: true, selection: false, others: true }, false],
+    [{ cutover: false, selection: true, others: true }, false],
+  ])('reports the LinkedIn account-selection capability from the cutover and its own flag (%o)', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (
+        flag === ServerFeatureFlag.CampaignServiceCreate ||
+        flag === ServerFeatureFlag.CampaignServiceBriefs ||
+        flag === ServerFeatureFlag.CampaignServiceJobs
+      )
+        return flags.cutover;
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInAccountSelection) return flags.selection;
+      return flags.others;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect(result.linkedInAccountSelectionEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** The LinkedIn variant capabilities (#5764 rows 16–17): name and description need the cutover, the call to action its flag too. */
+  it.each([
+    [{ cutover: true, callToAction: true }, true, true],
+    [{ cutover: true, callToAction: false }, true, false],
+    [{ cutover: false, callToAction: true }, false, false],
+  ])('reports the LinkedIn variant capabilities (%o): copy %s, call to action %s', async (flags, copy, callToAction) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInCallToAction ? flags.callToAction : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect(result.linkedInVariantCopyEnabled).toBe(copy);
+      expect(result.linkedInCallToActionEnabled).toBe(callToAction);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn Text Ads (#5764 row 19): the cutover, bidding (a text create needs a manual bid) and its own flag. */
+  it.each([
+    [{ cutover: true, bidding: true, textAds: true }, true],
+    [{ cutover: true, bidding: true, textAds: false }, false],
+    [{ cutover: true, bidding: false, textAds: true }, false],
+    [{ cutover: false, bidding: true, textAds: true }, false],
+  ])('reports LinkedIn Text Ads (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInTextAds) return flags.textAds;
+      if (flag === ServerFeatureFlag.CampaignServiceBidding) return flags.bidding;
+      return flags.cutover;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInTextAdsEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn video ads (#5764 row 18): the cutover, the LinkedIn asset flag (the video is a brief asset) and its own flag. */
+  it.each([
+    [{ cutover: true, assets: true, video: true }, true],
+    [{ cutover: true, assets: true, video: false }, false],
+    [{ cutover: true, assets: false, video: true }, false],
+    [{ cutover: false, assets: true, video: true }, false],
+  ])('reports LinkedIn video ads (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInVideo) return flags.video;
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInAssets) return flags.assets;
+      return flags.cutover;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInVideoAdsEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn target cost (campaign-service #674): bidding (the target travels inside `bidding`) and its own flag. */
+  it.each([
+    [{ bidding: true, targetCost: true }, true],
+    [{ bidding: false, targetCost: true }, false],
+  ])('reports LinkedIn target cost (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInTargetCost) return flags.targetCost;
+      if (flag === ServerFeatureFlag.CampaignServiceBidding) return flags.bidding;
+      return true;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInTargetCostEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn custom targeting (#5764 rows 8–11): the cutover and its own flag. Bidding plays no part. */
+  it.each([
+    [{ cutover: true, targeting: true }, true],
+    [{ cutover: true, targeting: false }, false],
+    [{ cutover: false, targeting: true }, false],
+  ])('reports LinkedIn custom targeting (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInTargeting ? flags.targeting : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInTargetingEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** Reddit targeting resolution (#6108 row 4): the cutover and its own flag. */
+  it.each([
+    [{ cutover: true, resolution: true }, true],
+    [{ cutover: true, resolution: false }, false],
+    [{ cutover: false, resolution: true }, false],
+  ])('reports Reddit targeting resolution (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceRedditTargetingResolution ? flags.resolution : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).redditTargetingResolutionEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), and Google's location targeting mode (#6557): the cutover and each one's own flag. */
+  it.each([
+    ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
+    ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
+    ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
+    ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
+    ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
+    ['redditPixelListEnabled', ServerFeatureFlag.CampaignServiceRedditPixelList],
+    ['redditAdPerVariantEnabled', ServerFeatureFlag.CampaignServiceRedditAdPerVariant],
+  ] as const)('reports %s from the cutover and %s', async (field, own) => {
+    const read = async (cutover: boolean, enabled: boolean): Promise<boolean | undefined> => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === own ? enabled : cutover));
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+      return (await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1'))[field];
+    };
+    try {
+      expect([await read(true, true), await read(true, false), await read(false, true)]).toEqual([true, false, false]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** Meta video ads (#6332): the cutover, the Meta assets flag and its own flag, all three. */
+  it('reports metaVideoEnabled only with the cutover, the Meta assets flag and its own flag', async () => {
+    const read = async (off: ServerFeatureFlag | null): Promise<boolean | undefined> => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== off);
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+      return (await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).metaVideoEnabled;
+    };
+    try {
+      const offs = [null, ServerFeatureFlag.CampaignServiceMetaVideo, ServerFeatureFlag.CampaignServiceMetaAssets, ServerFeatureFlag.CampaignServiceCreate];
+      const results = [];
+      for (const off of offs) results.push(await read(off));
+      expect(results).toEqual([true, false, false, false]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** Reddit video posts (#6108 row 8): the cutover, the Reddit assets flag (URL signing) and its own flag, all three. */
+  it('reports redditVideoEnabled only with the cutover, the Reddit assets flag and its own flag', async () => {
+    const read = async (off: ServerFeatureFlag | null): Promise<boolean | undefined> => {
+      isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== off);
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+      return (await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).redditVideoEnabled;
+    };
+    try {
+      const offs = [null, ServerFeatureFlag.CampaignServiceRedditVideo, ServerFeatureFlag.CampaignServiceRedditAssets, ServerFeatureFlag.CampaignServiceCreate];
+      const results = [];
+      for (const off of offs) results.push(await read(off));
+      expect(results).toEqual([true, false, false, false]);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** Reddit targeting exclusions (#6108 row 3): the cutover and its own flag. */
+  it.each([
+    [{ cutover: true, exclusions: true }, true],
+    [{ cutover: true, exclusions: false }, false],
+    [{ cutover: false, exclusions: true }, false],
+  ])('reports Reddit targeting exclusions (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceRedditTargetingExclusions ? flags.exclusions : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).redditTargetingExclusionsEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** The Reddit conversion event (#6108 row 2): the cutover and its own flag. */
+  it.each([
+    [{ cutover: true, event: true }, true],
+    [{ cutover: true, event: false }, false],
+    [{ cutover: false, event: true }, false],
+  ])('reports the Reddit conversion event (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceRedditConversionEvent ? flags.event : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).redditConversionEventEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn objective and conversions (#5764 rows 2 and 4): the cutover and its own flag. Bidding plays no part. */
+  it.each([
+    [{ cutover: true, conversions: true }, true],
+    [{ cutover: true, conversions: false }, false],
+    [{ cutover: false, conversions: true }, false],
+  ])('reports LinkedIn objective and conversions (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInConversions ? flags.conversions : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInConversionsEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn lead gen (campaign-service#664): the cutover and its own flag. */
+  it.each([
+    [{ cutover: true, leadGen: true }, true],
+    [{ cutover: true, leadGen: false }, false],
+    [{ cutover: false, leadGen: true }, false],
+  ])('reports LinkedIn lead gen (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === ServerFeatureFlag.CampaignServiceLinkedInLeadGen ? flags.leadGen : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInLeadGenEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn carousel ads (campaign-service#665): the cutover, the LinkedIn asset flag (each card image is a brief asset) and its own flag. */
+  it.each([
+    [{ cutover: true, assets: true, carousel: true }, true],
+    [{ cutover: true, assets: true, carousel: false }, false],
+    [{ cutover: true, assets: false, carousel: true }, false],
+    [{ cutover: false, assets: true, carousel: true }, false],
+  ])('reports LinkedIn carousel ads (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInCarousel) return flags.carousel;
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInAssets) return flags.assets;
+      return flags.cutover;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInCarouselEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn document ads (campaign-service#665): the cutover, the LinkedIn asset flag (the PDF is a brief asset) and its own flag. */
+  it.each([
+    [{ cutover: true, assets: true, document: true }, true],
+    [{ cutover: true, assets: true, document: false }, false],
+    [{ cutover: true, assets: false, document: true }, false],
+    [{ cutover: false, assets: true, document: true }, false],
+  ])('reports LinkedIn document ads (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInDocument) return flags.document;
+      if (flag === ServerFeatureFlag.CampaignServiceLinkedInAssets) return flags.assets;
+      return flags.cutover;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInDocumentEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** Boosting a LinkedIn post (campaign-service#673): the create cutover and its own flag; no asset path, since nothing is uploaded. */
+  it.each([
+    [{ cutover: true, boost: true }, true],
+    [{ cutover: true, boost: false }, false],
+    [{ cutover: false, boost: true }, false],
+  ])('reports LinkedIn boost (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => (flag === ServerFeatureFlag.CampaignServiceLinkedInBoost ? flags.boost : flags.cutover));
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInBoostEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn delivery options (campaign-service#667): the create cutover and its own flag, like the boost above. */
+  it.each([
+    [{ cutover: true, delivery: true }, true],
+    [{ cutover: true, delivery: false }, false],
+    [{ cutover: false, delivery: true }, false],
+  ])('reports LinkedIn delivery options (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInDeliveryOptions ? flags.delivery : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInDeliveryOptionsEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** LinkedIn traffic with a manual bid (campaign-service#676): the create cutover and its own flag. */
+  it.each([
+    [{ cutover: true, flag: true }, true],
+    [{ cutover: true, flag: false }, false],
+    [{ cutover: false, flag: true }, false],
+  ])('reports LinkedIn traffic with a manual bid (%o) as %s', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) =>
+      flag === ServerFeatureFlag.CampaignServiceLinkedInTrafficManualBid ? flags.flag : flags.cutover
+    );
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+    try {
+      expect((await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1')).linkedInTrafficManualBidEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
+  /** The LinkedIn daily-cap capability (#5774): the create cutover alone, like the targeting edit above. */
+  it.each([
+    [{ create: true, briefs: true, jobs: true, others: false }, true],
+    [{ create: false, briefs: true, jobs: true, others: true }, false],
+  ])('reports the LinkedIn daily-cap capability from the cutover alone (%o)', async (flags, expected) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => {
+      if (flag === ServerFeatureFlag.CampaignServiceCreate) return flags.create;
+      if (flag === ServerFeatureFlag.CampaignServiceBriefs) return flags.briefs;
+      if (flag === ServerFeatureFlag.CampaignServiceJobs) return flags.jobs;
+      return flags.others;
+    });
+    proxyRequest.mockResolvedValueOnce({ resources: [{ data: doc() }] });
+
+    try {
+      const result = await new CampaignServiceClient().listBriefCampaigns(req, 'tlf', 'b-1');
+
+      expect(result.linkedInDailyCapEnabled).toBe(expected);
+    } finally {
+      isServerFeatureEnabled.mockImplementation(() => false);
+    }
+  });
+
   /** The Microsoft upload capability: the cutover AND its own flag, and not any sibling's. */
   it.each([
     [{ create: true, briefs: true, jobs: true, microsoft: true, others: false }, true],
@@ -5303,10 +6026,37 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditAssetUploadEnabled: false,
       // OFF with every flag off: only campaign-service reads a per-campaign pixel (#3484).
       redditConversionPixelEnabled: false,
+      redditConversionEventEnabled: false,
+      redditTargetingExclusionsEnabled: false,
+      redditSubCountryGeoEnabled: false,
+      googleGeoTargetTypeEnabled: false,
+      redditTargetingResolutionEnabled: false,
+      redditPlacementsEnabled: false,
+      redditBudgetTypeEnabled: false,
+      redditAdPerVariantEnabled: false,
+      redditDemographicsEnabled: false,
+      redditVideoEnabled: false,
+      redditPixelListEnabled: false,
       googleAssetUploadEnabled: false,
       metaCreativeEnabled: false,
       metaAssetUploadEnabled: false,
       linkedInAssetUploadEnabled: false,
+      linkedInTargetingEditEnabled: false,
+      linkedInAccountSelectionEnabled: false,
+      linkedInDailyCapEnabled: false,
+      linkedInVariantCopyEnabled: false,
+      linkedInCallToActionEnabled: false,
+      linkedInTextAdsEnabled: false,
+      linkedInVideoAdsEnabled: false,
+      linkedInTargetCostEnabled: false,
+      linkedInTargetingEnabled: false,
+      linkedInConversionsEnabled: false,
+      linkedInLeadGenEnabled: false,
+      linkedInCarouselEnabled: false,
+      linkedInDocumentEnabled: false,
+      linkedInBoostEnabled: false,
+      linkedInDeliveryOptionsEnabled: false,
+      linkedInTrafficManualBidEnabled: false,
       microsoftAssetUploadEnabled: false,
       // OFF with every flag off: bidding needs the create cutover AND its own flag (#3299).
       biddingEnabled: false,
@@ -5315,6 +6065,20 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
+      metaAudienceTargetingEnabled: false,
+      metaCallToActionEnabled: false,
+      metaConversionEventEnabled: false,
+      metaOptimizationGoalEnabled: false,
+      metaInterestTargetingEnabled: false,
+      metaBehaviorTargetingEnabled: false,
+      metaLocaleTargetingEnabled: false,
+      metaRegionTargetingEnabled: false,
+      metaDeviceTargetingEnabled: false,
+      metaOsTargetingEnabled: false,
+      metaAdScheduleEnabled: false,
+      metaFrequencyCapEnabled: false,
+      metaCarouselEnabled: false,
+      metaVideoEnabled: false,
       googleAudienceSegmentsEnabled: false,
       googleGeoSearchEnabled: false,
       multiCampaignPlatforms: [],
@@ -5612,6 +6376,36 @@ describe('CampaignServiceClient google ads insight reads', () => {
   const audienceResult = { window: 'last_30_days', buckets: [], bucket_count: 0 };
 
   describe('HubSpot UTM transport', () => {
+    it('adds the campaigns a broad search finds that name the event, as related campaigns (#6505)', async () => {
+      const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' };
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) =>
+        query.q === 'Kubecon'
+          ? {
+              campaigns: [europe2028, { id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }, { id: '3', name: 'KubeCon-NA-2026', utm: 'na-2026' }],
+              capped: true,
+            }
+          : { campaigns: [europe2028], capped: false }
+      );
+
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      // The event search's answer comes back as it was; the broad search only adds related campaigns.
+      expect(payload).toEqual({ campaigns: [europe2028], capped: false });
+      expect(related.map((c) => c.name)).toEqual(['KubeCon-EU-2027']);
+    });
+
+    it('returns the event search answer and no related campaigns when the broad search fails', async () => {
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) => {
+        if (query.q === 'Kubecon') throw new Error('campaign-service unavailable');
+        return { campaigns: [{ id: '1', name: 'Kubecon Cloudnativecon Europe 2028' }], capped: false };
+      });
+
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      expect(payload.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
+      expect(related).toEqual([]);
+    });
+
     // These two are the ONE place in this service where argument POSITION carries meaning that
     // typechecking cannot: `q` must be the fifth argument (query) and `{ name }` the sixth
     // (body). A swap compiles cleanly, and the controller specs mock this layer -- so a POST
@@ -5979,6 +6773,50 @@ describe('CampaignServiceClient account monitors', () => {
     expect(proxyRequest.mock.calls[0]).toHaveLength(5);
   });
 
+  it.each([
+    ['getGoogleAdsAccountMonitor', 'google-ads', '8666746580'],
+    ['getLinkedInAdsAccountMonitor', 'linkedin-ads', '512345678'],
+    ['getMetaAdsAccountMonitor', 'meta-ads', 'act_100000000000001'],
+    ['getRedditAdsAccountMonitor', 'reddit-ads', 't2_abc123'],
+    ['getTwitterAdsAccountMonitor', 'twitter-ads', '18ce54d4x5t'],
+  ] as const)('%s sends scope=account when asked (campaign-service#672)', async (method, provider, accountId) => {
+    proxyRequest.mockResolvedValueOnce(monitor);
+
+    await new CampaignServiceClient()[method](req, 'cncf', accountId, 14, 'account');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', `/projects/cncf/connection-${provider}/account-monitor`, 'GET', {
+      account_id: accountId,
+      days: 14,
+      scope: 'account',
+    });
+  });
+
+  it('omits account_id for a Google Ads monitor read with no account, so campaign-service picks it (#5622)', async () => {
+    proxyRequest.mockResolvedValueOnce(monitor);
+
+    await new CampaignServiceClient().getGoogleAdsAccountMonitor(req, 'tlf', undefined, 30);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/connection-google-ads/account-monitor', 'GET', { days: 30 });
+  });
+
+  it('omits account_id for a LinkedIn monitor read with no account, so campaign-service picks it (#5889)', async () => {
+    proxyRequest.mockResolvedValueOnce(monitor);
+
+    await new CampaignServiceClient().getLinkedInAdsAccountMonitor(req, 'tlf', undefined, 30);
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/tlf/connection-linkedin-ads/account-monitor', 'GET', { days: 30 });
+  });
+
+  it.each(['getMetaAdsAccountMonitor', 'getRedditAdsAccountMonitor', 'getMicrosoftAdsAccountMonitor', 'getTwitterAdsAccountMonitor'] as const)(
+    '%s refuses a read with no account, which campaign-service requires, without calling the proxy',
+    async (method) => {
+      const caught = await new CampaignServiceClient()[method](req, 'tlf', undefined as unknown as string, 30).catch((e: unknown) => e);
+
+      expect((caught as ServiceValidationError).validationErrors[0].field).toBe('accountKey');
+      expect(proxyRequest).not.toHaveBeenCalled();
+    }
+  );
+
   it('encodes the project as a path segment', async () => {
     proxyRequest.mockResolvedValueOnce(monitor);
 
@@ -6141,6 +6979,274 @@ describe('CampaignServiceClient.listGoogleAdsConversionActions', () => {
     proxyRequest.mockRejectedValueOnce(upstream);
 
     await expect(new CampaignServiceClient().listGoogleAdsConversionActions(req, 'cncf')).rejects.toBe(upstream);
+  });
+});
+
+describe('CampaignServiceClient.listGoogleAdsUserLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's user-list read with no query or body", async () => {
+    const lists = { account_id: '1234567890', user_lists: [], user_list_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(lists);
+
+    const result = await new CampaignServiceClient().listGoogleAdsUserLists(req, 'lf/ai');
+
+    expect(result).toBe(lists);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/google-ads/user-lists', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listGoogleAdsUserLists(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('propagates an upstream failure untouched', async () => {
+    const upstream = new Error('503');
+    proxyRequest.mockRejectedValueOnce(upstream);
+
+    await expect(new CampaignServiceClient().listGoogleAdsUserLists(req, 'cncf')).rejects.toBe(upstream);
+  });
+});
+
+describe('CampaignServiceClient.listMetaCustomAudiences', () => {
+  const audiences = { account_id: 'act_100000001', audiences: [], audience_count: 0, truncated: false };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's custom-audience read, the project encoded, with no query", async () => {
+    proxyRequest.mockResolvedValueOnce(audiences);
+
+    expect(await new CampaignServiceClient().listMetaCustomAudiences(req, 'lf/ai')).toBe(audiences);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/custom-audiences', 'GET', undefined);
+  });
+
+  it('passes a search as q', async () => {
+    proxyRequest.mockResolvedValueOnce(audiences);
+
+    await new CampaignServiceClient().listMetaCustomAudiences(req, 'cncf', 'KubeCon');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/cncf/meta-ads/custom-audiences', 'GET', { q: 'KubeCon' });
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaCustomAudiences(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+/** The Reddit custom-audience read (#6108 row 1): wiring only. campaign-service takes no search, so none is sent. */
+describe('CampaignServiceClient.listRedditCustomAudiences', () => {
+  it("GETs the project's custom-audience read, the project encoded, with no query", async () => {
+    const audiences = { account_id: 't2_acct', audiences: [], audience_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(audiences);
+
+    expect(await new CampaignServiceClient().listRedditCustomAudiences(req, 'lf/ai')).toBe(audiences);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/custom-audiences', 'GET');
+  });
+});
+
+describe('CampaignServiceClient.listRedditPixels', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's pixel read, the project encoded", async () => {
+    const pixels = { account_id: 't2_acct', pixels: [], pixel_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(pixels);
+
+    expect(await new CampaignServiceClient().listRedditPixels(req, 'lf/ai')).toBe(pixels);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/reddit-ads/pixels', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listRedditPixels(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listLinkedInAudiences', () => {
+  const audiences = { account_id: '500000001', audiences: [], audience_count: 0, truncated: false };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's audience read, the project encoded, naming an account only when given", async () => {
+    proxyRequest.mockResolvedValue(audiences);
+
+    expect(await new CampaignServiceClient().listLinkedInAudiences(req, 'lf/ai')).toBe(audiences);
+    await new CampaignServiceClient().listLinkedInAudiences(req, 'cncf', '500000002');
+
+    expect(proxyRequest).toHaveBeenNthCalledWith(1, req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/linkedin-ads/audiences', 'GET', undefined);
+    expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/cncf/linkedin-ads/audiences', 'GET', {
+      account_id: '500000002',
+    });
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listLinkedInAudiences(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listLinkedInLeadForms', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's lead form read, the project encoded, naming an account only when given; never with no project", async () => {
+    const forms = { account_id: '500000001', forms: [], form_count: 0 };
+    proxyRequest.mockResolvedValue(forms);
+
+    expect(await new CampaignServiceClient().listLinkedInLeadForms(req, 'lf/ai')).toBe(forms);
+    await new CampaignServiceClient().listLinkedInLeadForms(req, 'cncf', '500000002');
+    const caught = await new CampaignServiceClient().listLinkedInLeadForms(req, '').catch((e: unknown) => e);
+
+    expect(proxyRequest).toHaveBeenNthCalledWith(1, req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/linkedin-ads/lead-forms', 'GET', undefined);
+    expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/cncf/linkedin-ads/lead-forms', 'GET', {
+      account_id: '500000002',
+    });
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CampaignServiceClient.listLinkedInConversions', () => {
+  const conversions = { account_id: '500000001', conversions: [], conversion_count: 0 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's conversion rule read, the project encoded, naming an account only when given", async () => {
+    proxyRequest.mockResolvedValue(conversions);
+
+    expect(await new CampaignServiceClient().listLinkedInConversions(req, 'lf/ai')).toBe(conversions);
+    await new CampaignServiceClient().listLinkedInConversions(req, 'cncf', '500000002');
+
+    expect(proxyRequest).toHaveBeenNthCalledWith(1, req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/linkedin-ads/conversions', 'GET', undefined);
+    expect(proxyRequest).toHaveBeenNthCalledWith(2, req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/cncf/linkedin-ads/conversions', 'GET', {
+      account_id: '500000002',
+    });
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listLinkedInConversions(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.listMetaLeadForms', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's lead form read, the project encoded", async () => {
+    const forms = { page_id: '104000000000001', forms: [], form_count: 0 };
+    proxyRequest.mockResolvedValueOnce(forms);
+
+    expect(await new CampaignServiceClient().listMetaLeadForms(req, 'lf/ai')).toBe(forms);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/lead-forms', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listMetaLeadForms(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('CampaignServiceClient.searchMetaTargetingOptions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's targeting search with the kind and query, the project encoded", async () => {
+    const answer = { type: 'interest', options: [], option_count: 0 };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().searchMetaTargetingOptions(req, 'lf/ai', 'interest', 'kubernetes')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/meta-ads/targeting-search', 'GET', {
+      type: 'interest',
+      query: 'kubernetes',
+    });
+  });
+});
+
+describe('CampaignServiceClient.searchLinkedInTargetingEntities', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's LinkedIn targeting entities with the facet and query, the project encoded", async () => {
+    const answer = { facet: 'locations', entities: [], entity_count: 0 };
+    proxyRequest.mockResolvedValueOnce(answer);
+
+    expect(await new CampaignServiceClient().searchLinkedInTargetingEntities(req, 'lf/ai', 'locations', 'berlin')).toBe(answer);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/linkedin-ads/targeting-entities', 'GET', {
+      facet: 'locations',
+      query: 'berlin',
+    });
+  });
+});
+
+describe('CampaignServiceClient.listGoogleAdsAudiences', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's Audience resources, type=audience, with the project encoded", async () => {
+    const audiences = { account_id: '1234567890', type: 'audience', audiences: [], audience_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(audiences);
+
+    const result = await new CampaignServiceClient().listGoogleAdsAudiences(req, 'lf/ai');
+
+    expect(result).toBe(audiences);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/google-ads/audiences', 'GET', { type: 'audience' });
+  });
+
+  it('GETs another type with q when given (#5262)', async () => {
+    proxyRequest.mockResolvedValueOnce({ account_id: '1', type: 'user_interest', audiences: [], audience_count: 0, truncated: false });
+
+    await new CampaignServiceClient().listGoogleAdsAudiences(req, 'cncf', 'user_interest', 'cloud');
+
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/cncf/google-ads/audiences', 'GET', {
+      type: 'user_interest',
+      q: 'cloud',
+    });
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listGoogleAdsAudiences(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect((caught as ServiceValidationError).validationErrors[0].field).toBe('project');
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it('propagates an upstream failure untouched', async () => {
+    const upstream = new Error('503');
+    proxyRequest.mockRejectedValueOnce(upstream);
+
+    await expect(new CampaignServiceClient().listGoogleAdsAudiences(req, 'cncf')).rejects.toBe(upstream);
   });
 });
 
@@ -6344,8 +7450,38 @@ describe('CampaignServiceClient creative-asset library reads', () => {
 
       const result = await new CampaignServiceClient().listCreativeAssets(req, 'tlf', BRIEF);
 
-      expect(result).toEqual({ assets: [mappedAsset], count: 1, countLimit: 100, bytesUsed: 12, bytesLimit: 536870912 });
+      expect(result).toEqual({ assets: [mappedAsset], videos: [], documents: [], count: 1, countLimit: 100, bytesUsed: 12, bytesLimit: 536870912 });
       expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', `/projects/tlf/briefs/${BRIEF}/creative-assets`, 'GET');
+    });
+
+    // A LinkedIn video (#5764 row 18) shares the store: it is left out of the images, and still counts toward the quota.
+    it('lists a stored MP4 apart from the images, keeping the quota as upstream counts it', async () => {
+      const VIDEO_ID = '9a7b1c2d-3e4f-4a6b-8c1e-5d4a3f2b4e6f';
+      const video = { ...upstreamAsset, id: VIDEO_ID, mime_type: 'video/mp4', byte_size: 102_400 };
+      proxyRequest.mockResolvedValueOnce({ ...upstreamList, assets: [upstreamAsset, video], count: 2, bytes_used: 102_412 });
+
+      const result = await new CampaignServiceClient().listCreativeAssets(req, 'tlf', BRIEF);
+
+      expect(result).toEqual({
+        assets: [mappedAsset],
+        videos: [{ id: VIDEO_ID, byteSize: 102_400, checksum: 'ab'.repeat(32) }],
+        documents: [],
+        count: 2,
+        countLimit: 100,
+        bytesUsed: 102_412,
+        bytesLimit: 536870912,
+      });
+    });
+
+    // A PDF (campaign-service#665) shares the store too: listed as a document, never as an image, so the read does not fail.
+    it('lists a stored PDF apart from the images and videos', async () => {
+      const PDF_ID = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
+      const pdf = { ...upstreamAsset, id: PDF_ID, mime_type: 'application/pdf', byte_size: 2048 };
+      proxyRequest.mockResolvedValueOnce({ ...upstreamList, assets: [upstreamAsset, pdf], count: 2, bytes_used: 2060 });
+
+      const result = await new CampaignServiceClient().listCreativeAssets(req, 'tlf', BRIEF);
+
+      expect(result).toMatchObject({ assets: [mappedAsset], videos: [], documents: [{ id: PDF_ID, byteSize: 2048, checksum: 'ab'.repeat(32) }], count: 2 });
     });
 
     // `width`/`height` are OPTIONAL upstream and absent means UNKNOWN, not 0 — the service began
@@ -6826,5 +7962,14 @@ describe('CampaignServiceClient — create another campaign', () => {
     expect(adapted.status === 'done' && adapted.platformResults?.[0]).toEqual(
       expect.objectContaining({ reused: true, slotVersion: 2, variant: 'demand-gen', funnelStage: 'mid', tactic: 'retargeting' })
     );
+  });
+});
+
+// The upload body is written chunk by chunk into one buffer (#5764 row 18); it must be exactly the JSON it replaced.
+describe('creativeAssetUploadBody', () => {
+  it.each([0, 1, 2, 3, 4, 3 * 256 * 1024 + 1])('matches JSON.stringify for %i bytes', (size) => {
+    const bytes = Buffer.from(Array.from({ length: size }, (_v, i) => (i * 37) % 256));
+    const expected = JSON.stringify({ content_type: 'video/mp4', bytes: bytes.toString('base64') });
+    expect(creativeAssetUploadBody('video/mp4', bytes).toString('utf8')).toBe(expected);
   });
 });

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Imported from source, not through the mocked '@lfx-one/shared/utils' barrel, so the SQL/JS
 // whitespace-agreement assertion below checks the real implementation.
@@ -17,8 +17,8 @@ const snowflakeMocks = vi.hoisted(() => ({
 
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('@lfx-one/shared/constants', async () => {
-  // Use the real travel fund aggregates and request tables so the SQL assertions can't drift from the source of truth.
-  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_OFFERED_AGG, TRAVEL_FUND_OPEN_ENDED_AGG, TRAVEL_FUND_LATEST_DEADLINE_AGG } = await vi.importActual<
+  // Use the real travel fund and request tables so the SQL assertions can't drift from the source of truth.
+  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE } = await vi.importActual<
     typeof import('../../../../../packages/shared/src/constants/events.constants')
   >('../../../../../packages/shared/src/constants/events.constants');
 
@@ -29,9 +29,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
-    TRAVEL_FUND_OFFERED_AGG,
-    TRAVEL_FUND_OPEN_ENDED_AGG,
-    TRAVEL_FUND_LATEST_DEADLINE_AGG,
+    TRAVEL_FUND_EVENTS_TABLE,
     VALID_EVENT_SORT_FIELDS: new Set(['EVENT_NAME', 'PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_CITY']),
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
     WHOLE_NUMBER_PATTERN: /^\d+$/,
@@ -47,10 +45,18 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const dateUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/date-time.utils')>(
     '../../../../../packages/shared/src/utils/date-time.utils'
   );
+  const linkUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/event-registration-link.utils')>(
+    '../../../../../packages/shared/src/utils/event-registration-link.utils'
+  );
   return {
     isBackfillEventSource: eventUtils.isBackfillEventSource,
+    extractEventSlugFromUrl: linkUtils.extractEventSlugFromUrl,
+    canonicalEventPageIdentity: linkUtils.canonicalEventPageIdentity,
+    toSafeHttpsUrl: linkUtils.toSafeHttpsUrl,
     normalizeToUrl: urlUtils.normalizeToUrl,
+    dateOnlyToUtcMidnightIso: dateUtils.dateOnlyToUtcMidnightIso,
     formatDateToUTC: dateUtils.formatDateToUTC,
+    isLocalDateOnlyString: dateUtils.isLocalDateOnlyString,
   };
 });
 vi.mock('./snowflake.service', () => ({
@@ -59,13 +65,21 @@ vi.mock('./snowflake.service', () => ({
 vi.mock('./user.service', () => ({
   UserService: class {},
 }));
+// The real resolver reaches Cvent and LaunchDarkly; this spec covers the events service, so the resolver is a controllable stub.
+const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
+vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
 const { EventsService } = await import('./events.service');
+const { logger } = await import('./logger.service');
 
 const USER_EMAIL = 'delegate@acme-motors.example';
+const SALESFORCE_ID = '003000000000001AAA';
+/** Salesforce ID lookup failed (or impersonation token missing): email-only match. */
+const REGISTRANT = { email: USER_EMAIL, userId: null };
+const ID_REGISTRANT = { email: USER_EMAIL, userId: SALESFORCE_ID };
 
 /** Minimal MyEventRow shaped like a PLATINUM_LFX_ONE.EVENT_REGISTRATIONS row. */
 function buildRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -111,7 +125,7 @@ describe('EventsService.getMyEvents status derivation', () => {
 
   async function statusFor(overrides: Record<string, unknown>): Promise<string> {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow(overrides)] });
-    const result = await service.getMyEvents({} as never, USER_EMAIL, { pageSize: 10, offset: 0 } as never);
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
     return result.data[0].status;
   }
 
@@ -142,6 +156,159 @@ describe('EventsService.getMyEvents status derivation', () => {
   });
 });
 
+describe('EventsService.getMyEvents registration', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveMany.mockReset();
+    service = new EventsService();
+  });
+
+  it('adds the resolved registration beside the legacy registrationUrl, deriving the slug from the event url', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' })],
+    });
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) =>
+      inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc?utm_source=lfx-one' }))
+    );
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0].registration).toEqual({ mode: 'cvent', url: 'https://cvent.me/abc?utm_source=lfx-one' });
+    expect(result.data[0].registrationUrl).toBe('https://cvent.me/abc');
+    expect(resolveMany.mock.calls[0][1]).toEqual([
+      { slug: 'my-event-2027', eventUrl: 'https://events.example.org/my-event-2027/', registrationUrl: 'https://cvent.me/abc' },
+    ]);
+  });
+
+  it('returns the events without registration when resolution fails', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({})] });
+    resolveMany.mockRejectedValue(new Error('boom'));
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].registration).toBeUndefined();
+  });
+});
+
+describe('EventsService.getEventLinksBySlug', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new EventsService();
+  });
+
+  it('returns the matching event links and ignores rows whose url slug differs', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/other-event/', EVENT_REGISTRATION_URL: 'https://cvent.me/no' },
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'https://events.example.org/my-event-2027/',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+    expect(snowflakeMocks.execute.mock.calls[0][1]).toEqual(['%/my-event-2027']);
+  });
+
+  it('returns null when many rows for page A hide an older row for page B', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        ...Array.from({ length: 25 }, () => ({ EVENT_URL: 'https://events.example.org/a/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/a' })),
+        { EVENT_URL: 'https://other.example.org/b/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/b' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+    expect(snowflakeMocks.execute.mock.calls[0][0]).not.toContain('LIMIT');
+  });
+
+  it('matches on the URL path, not the raw string: query and fragment are cut before the suffix match', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://events.example.org/other-event#my-event-2027', EVENT_REGISTRATION_URL: null },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'https://events.example.org/my-event-2027/?utm_source=email',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+    const sql = snowflakeMocks.execute.mock.calls[0][0] as string;
+    expect(sql).toContain("REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', '')");
+    expect(sql).toContain('RTRIM(');
+    await expect(service.getEventLinksBySlug({} as never, 'other-event')).resolves.toMatchObject({
+      eventUrl: 'https://events.example.org/other-event#my-event-2027',
+    });
+  });
+
+  it('treats the same page with and without a query, fragment or trailing slash as one page', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=email', EVENT_REGISTRATION_URL: null },
+        { EVENT_URL: 'https://Events.Example.org/my-event-2027#agenda', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
+  });
+
+  it('prefers a row with a usable https registration url over a newer row with an http one', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'http://cvent.me/stale' },
+        { EVENT_URL: 'https://events.example.org/my-event-2027', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toMatchObject({ registrationUrl: 'https://cvent.me/abc' });
+  });
+
+  it('resolves an http event url with an https registration url', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [{ EVENT_URL: 'http://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' }],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toEqual({
+      eventUrl: 'http://events.example.org/my-event-2027/',
+      registrationUrl: 'https://cvent.me/abc',
+    });
+  });
+
+  it('still returns null for two genuinely different pages that share the slug', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/?utm_source=a', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://events.example.org/archive/my-event-2027', EVENT_REGISTRATION_URL: 'https://cvent.me/def' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+  });
+
+  it('returns null when two different event pages share the slug', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        { EVENT_URL: 'https://events.example.org/my-event-2027/', EVENT_REGISTRATION_URL: 'https://cvent.me/abc' },
+        { EVENT_URL: 'https://other.example.net/my-event-2027', EVENT_REGISTRATION_URL: 'https://example.net/register' },
+      ],
+    });
+    await expect(service.getEventLinksBySlug({} as never, 'my-event-2027')).resolves.toBeNull();
+  });
+
+  it('skips registration resolution for past events', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({})] });
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: true, pageSize: 10, offset: 0 } as never);
+    expect(resolveMany).not.toHaveBeenCalled();
+  });
+
+  it('returns null when nothing matches or the query fails', async () => {
+    snowflakeMocks.execute.mockResolvedValueOnce({ rows: [] });
+    await expect(service.getEventLinksBySlug({} as never, 'nope')).resolves.toBeNull();
+    snowflakeMocks.execute.mockRejectedValueOnce(new Error('down'));
+    await expect(service.getEventLinksBySlug({} as never, 'nope')).resolves.toBeNull();
+  });
+});
+
 describe('EventsService.getMyEvents query failures', () => {
   let service: InstanceType<typeof EventsService>;
 
@@ -155,14 +322,14 @@ describe('EventsService.getMyEvents query failures', () => {
     const error = new Error('Snowflake unavailable');
     snowflakeMocks.execute.mockRejectedValueOnce(error);
 
-    await expect(service.getMyEvents({} as never, USER_EMAIL, { isPast: false, registeredOnly: true, pageSize, offset: 0, sortOrder: 'ASC' })).rejects.toBe(
+    await expect(service.getMyEvents({} as never, REGISTRANT, { isPast: false, registeredOnly: true, pageSize, offset: 0, sortOrder: 'ASC' })).rejects.toBe(
       error
     );
   });
 
   it('returns a genuine zero when the registered-count query succeeds without rows', async () => {
     await expect(
-      service.getMyEvents({} as never, USER_EMAIL, { isPast: false, registeredOnly: true, pageSize: 1, offset: 0, sortOrder: 'ASC' })
+      service.getMyEvents({} as never, REGISTRANT, { isPast: false, registeredOnly: true, pageSize: 1, offset: 0, sortOrder: 'ASC' })
     ).resolves.toEqual({ data: [], total: 0, pageSize: 1, offset: 0 });
   });
 
@@ -174,7 +341,7 @@ describe('EventsService.getMyEvents query failures', () => {
   ])('preserves the empty fallback for isPast=$isPast, registeredOnly=$registeredOnly', async (scope) => {
     snowflakeMocks.execute.mockRejectedValueOnce(new Error('Snowflake unavailable'));
 
-    await expect(service.getMyEvents({} as never, USER_EMAIL, { ...scope, pageSize: 25, offset: 10, sortOrder: 'ASC' })).resolves.toEqual({
+    await expect(service.getMyEvents({} as never, REGISTRANT, { ...scope, pageSize: 25, offset: 10, sortOrder: 'ASC' })).resolves.toEqual({
       data: [],
       total: 0,
       pageSize: 25,
@@ -193,7 +360,7 @@ describe('EventsService.getMyEvents past-event SQL', () => {
   });
 
   async function sqlFor(options: Record<string, unknown>): Promise<string> {
-    await service.getMyEvents({} as never, USER_EMAIL, { pageSize: 10, offset: 0, ...options } as never);
+    await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, ...options } as never);
     return snowflakeMocks.execute.mock.calls[0][0] as string;
   }
 
@@ -270,7 +437,7 @@ describe('EventsService.getMyEvents co-located exclusion', () => {
   });
 
   async function queryFor(options: Record<string, unknown>): Promise<{ sql: string; binds: string[] }> {
-    await service.getMyEvents({} as never, USER_EMAIL, { pageSize: 10, offset: 0, ...options } as never);
+    await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0, ...options } as never);
     const [sql, binds] = snowflakeMocks.execute.mock.calls[0] as [string, string[]];
     return { sql, binds };
   }
@@ -309,6 +476,7 @@ describe('EventsService.getMyEvents co-located exclusion', () => {
   it.each([
     ['no affiliated slugs', {}],
     ['an eventId and slugs', { eventId: 'evt-1', affiliatedProjectSlugs: ['a', 'b'] }],
+    ['a visa-mode eventId and slugs', { eventId: 'evt-1', affiliatedProjectSlugs: ['a', 'b'], registeredOnly: true, isVisaRequestAccepted: true }],
   ])('keeps the bind count equal to the placeholder count with %s', async (_label, options) => {
     const { sql, binds } = await queryFor({ isPast: false, ...options });
 
@@ -332,7 +500,7 @@ describe('EventsService.getEventOrganizations registration scope', () => {
   });
 
   async function queryFor(options: Record<string, unknown>) {
-    await service.getEventOrganizations({} as never, USER_EMAIL, options);
+    await service.getEventOrganizations({} as never, REGISTRANT, options);
     const [sql, binds] = snowflakeMocks.execute.mock.calls[0] as [string, string[]];
     expect(binds).toHaveLength((sql.match(/\?/g) ?? []).length);
     return { sql, binds };
@@ -390,7 +558,7 @@ describe('EventsService.getMyEvents upcoming eligibility filters', () => {
   });
 
   async function sqlFor(options: Record<string, unknown>): Promise<string> {
-    await service.getMyEvents({} as never, USER_EMAIL, { isPast: false, pageSize: 10, offset: 0, ...options } as never);
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: false, pageSize: 10, offset: 0, ...options } as never);
     return snowflakeMocks.execute.mock.calls[0][0] as string;
   }
 
@@ -401,10 +569,12 @@ describe('EventsService.getMyEvents upcoming eligibility filters', () => {
     expect(sql).not.toMatch(/WHERE USER_EMAIL = \?/);
   });
 
-  it('keeps one registration per event, preferring Accepted', async () => {
+  it('keeps one registration per event, preferring Accepted then attended', async () => {
     const sql = await sqlFor({ registeredOnly: true });
 
-    expect(sql).toContain("QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1)) = 1");
+    expect(sql).toContain(
+      "QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1"
+    );
   });
 
   it('requires an Accepted registration by default (visa letters)', async () => {
@@ -412,6 +582,83 @@ describe('EventsService.getMyEvents upcoming eligibility filters', () => {
 
     expect(sql.match(/AND REGISTRATION_STATUS = 'Accepted'/g)).toHaveLength(2);
     expect(sql).toContain('AND r.IS_VISA_REQUEST_ACCEPTED = TRUE');
+  });
+});
+
+describe('EventsService.getMyEvents visa letter event ID', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    service = new EventsService();
+  });
+
+  async function callFor(options: Record<string, unknown>): Promise<[string, string[]]> {
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: false, pageSize: 10, offset: 0, ...options } as never);
+    return snowflakeMocks.execute.mock.calls[0] as [string, string[]];
+  }
+
+  const VISA = { registeredOnly: true, isVisaRequestAccepted: true };
+
+  it('keys visa picker rows on the Salesforce event ID, falling back to EVENT_ID, and keeps the platform ID', async () => {
+    const [sql] = await callFor(VISA);
+
+    expect(sql).toContain('COALESCE(e.SALESFORCE_EVENT_ID, e.EVENT_ID) AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,');
+    expect(sql.match(/EVENT_REGISTRATION_URL,\s*SALESFORCE_EVENT_ID,\s*IS_VISA_REQUEST_ACCEPTED\s*FROM/g)).toHaveLength(2);
+    // The registration join still uses the platform event ID.
+    expect(sql).toContain('LEFT JOIN user_reg r ON e.EVENT_ID = r.EVENT_ID');
+  });
+
+  it('dedupes visa picker rows on the visa event ID, keeping the registered, then visa-eligible, then Salesforce-matched row', async () => {
+    const [sql] = await callFor(VISA);
+
+    // The dedupe runs before the eligibility filter, so it must rank an eligible row above an ineligible one sharing the key.
+    expect(sql).toContain(
+      'QUALIFY ROW_NUMBER() OVER (PARTITION BY COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) ORDER BY SOURCE_PRIORITY, IFF(COALESCE(IS_VISA_REQUEST_ACCEPTED, FALSE), 0, 1), IFF(SALESFORCE_EVENT_ID IS NULL, 1, 0), EVENT_ID) = 1'
+    );
+    expect(sql).not.toContain('PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY)');
+  });
+
+  it('matches a visa deep link on the Salesforce event ID or EVENT_ID in both event CTEs', async () => {
+    const [sql, binds] = await callFor({ ...VISA, eventId: 'sf-1' });
+
+    expect(sql.match(/AND \(SALESFORCE_EVENT_ID = \? OR EVENT_ID = \?\)/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/AND EVENT_ID = \?/);
+    expect(binds).toEqual(['sf-1', 'sf-1', USER_EMAIL, 'sf-1', 'sf-1', USER_EMAIL]);
+  });
+
+  it('leaves the non-visa upcoming list keyed on EVENT_ID', async () => {
+    const [sql, binds] = await callFor({ registeredOnly: true, eventId: 'evt-1' });
+
+    expect(sql).not.toContain('SALESFORCE_EVENT_ID');
+    expect(sql).not.toContain('AS PLATFORM_EVENT_ID');
+    expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1');
+    // Neither event CTE adds the visa-only columns (user_reg still reads its own IS_VISA_REQUEST_ACCEPTED).
+    expect(sql.match(/EVENT_REGISTRATION_URL\s*FROM/g)).toHaveLength(2);
+    expect(sql.match(/AND EVENT_ID = \?/g)).toHaveLength(2);
+    expect(binds).toEqual(['evt-1', USER_EMAIL, 'evt-1', USER_EMAIL]);
+  });
+
+  it('returns the Salesforce ID as the event id and the platform ID alongside', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        {
+          EVENT_ID: 'sf-1',
+          PLATFORM_EVENT_ID: 'platform-1',
+          EVENT_NAME: 'Event',
+          EVENT_START_DATE: '2099-01-01',
+          EVENT_END_DATE: '2099-01-02',
+          IS_REGISTERED: true,
+          REGISTRATION_STATUS: 'Accepted',
+          TOTAL_RECORDS: 1,
+        },
+      ],
+    });
+
+    const result = await service.getMyEvents({} as never, REGISTRANT, { isPast: false, pageSize: 10, offset: 0, ...VISA } as never);
+
+    expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });
   });
 });
 
@@ -429,23 +676,63 @@ describe('EventsService.getTravelFundEvents', () => {
     return snowflakeMocks.execute.mock.calls[0] as [string, unknown[]];
   }
 
-  it('is independent of the signed-in user and requires an open travel fund event', async () => {
+  it('is independent of the signed-in user and rechecks the deadline the hourly table may have missed', async () => {
     const [sql, binds] = await callFor();
 
     expect(sql).not.toContain('USER_EMAIL');
-    expect(sql).toContain('BOOLOR_AGG(IS_TRAVEL_FUND_ACCEPTED)');
-    expect(sql).toContain('IS NULL OR');
-    expect(sql).toContain('>= CURRENT_TIMESTAMP()');
-    expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1');
+    expect(sql).toContain("(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)");
     expect(binds).not.toContain(USER_EMAIL);
   });
 
-  it('treats an open-ended flagged row as an open deadline even when another flagged row has expired', async () => {
+  it('reads the travel fund table, which already applies the status rule', async () => {
     const [sql] = await callFor();
 
-    expect(sql).toContain(
-      'IFF(BOOLOR_AGG(IS_TRAVEL_FUND_ACCEPTED AND TRAVEL_FUND_END_TS IS NULL) OVER (PARTITION BY EVENT_ID), NULL, MAX(IFF(IS_TRAVEL_FUND_ACCEPTED, TRAVEL_FUND_END_TS, NULL)) OVER (PARTITION BY EVENT_ID))'
-    );
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
+    expect(sql).not.toContain('EVENT_REGISTRATIONS');
+    expect(sql).not.toContain('EVENT_STATUS IN');
+    expect(sql).not.toContain('IS_TRAVEL_FUND_ACCEPTED');
+  });
+
+  it('uses the Salesforce event ID, which the user-service validates, and carries the platform ID', async () => {
+    const [sql] = await callFor();
+
+    expect(sql).toContain('SALESFORCE_EVENT_ID AS EVENT_ID');
+    expect(sql).toContain('PLATFORM_EVENT_ID,');
+    expect(sql).toContain('NULL AS EVENT_SOURCE');
+  });
+
+  it('maps the platform event ID for deep-link matching', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'sf-1', PLATFORM_EVENT_ID: 'platform-1' })] });
+
+    const result = await service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0]).toMatchObject({ id: 'sf-1', platformEventId: 'platform-1' });
+    expect(result.data[0]).not.toHaveProperty('isCommunityEvent');
+  });
+
+  it('lists the community event after all dated events', async () => {
+    const [sql] = await callFor();
+
+    expect(sql).toContain('ORDER BY IS_COMMUNITY_EVENT ASC, EVENT_START_DATE ASC, EVENT_ID ASC');
+  });
+
+  it('keeps the community event under the time filter', async () => {
+    const [sql, binds] = await callFor({ startDateFrom: '2026-12-01T00:00:00.000Z', startDateTo: '2026-12-31T00:00:00.000Z' });
+
+    expect(sql).toContain('AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE >= ?)');
+    expect(sql).toContain('AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE <= ?)');
+    expect(binds).toEqual(['2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z']);
+  });
+
+  it('maps the undated community event with no date', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ EVENT_ID: 'sf-community', PLATFORM_EVENT_ID: null, IS_COMMUNITY_EVENT: true, EVENT_START_DATE: null, EVENT_END_DATE: null })],
+    });
+
+    const result = await service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0]).toMatchObject({ id: 'sf-community', isCommunityEvent: true, startDate: null, date: '' });
+    expect(result.data[0]).not.toHaveProperty('platformEventId');
   });
 
   it('maps rows to events with the travel fund deadline and no registration', async () => {
@@ -466,11 +753,11 @@ describe('EventsService.getTravelFundEvents', () => {
     await expect(service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never)).rejects.toThrow('snowflake down');
   });
 
-  it('filters by event id for the deep link', async () => {
+  it('filters the deep link by platform or Salesforce event ID', async () => {
     const [sql, binds] = await callFor({ eventId: 'evt-1' });
 
-    expect(sql).toContain('EVENT_ID = ?');
-    expect(binds).toContain('evt-1');
+    expect(sql).toContain('AND (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(binds).toEqual(['evt-1', 'evt-1']);
   });
 });
 
@@ -490,14 +777,14 @@ describe('EventsService filter options use the same past-event predicate', () =>
   // These feed the tab-scoped filter dropdowns. If they kept the raw column, a backfill event could
   // sit in the Past tab while its foundation stayed in the Upcoming dropdown.
   it('applies the predicate to the past foundations query', async () => {
-    await service.getEventOrganizations({} as never, USER_EMAIL, { isPast: true } as never);
+    await service.getEventOrganizations({} as never, REGISTRANT, { isPast: true } as never);
 
     expect(lastSql()).toContain("AND (CASE WHEN LOWER(TRIM(EVENT_SOURCE, ' \\t\\n\\r')) = 'backfill'");
     expect(lastSql()).not.toContain('IS_PAST_EVENT = TRUE');
   });
 
   it('applies the negated predicate to the upcoming foundations query', async () => {
-    await service.getEventOrganizations({} as never, USER_EMAIL, { isPast: false, affiliatedProjectSlugs: ['example'] } as never);
+    await service.getEventOrganizations({} as never, REGISTRANT, { isPast: false, affiliatedProjectSlugs: ['example'] } as never);
 
     expect(lastSql()).toContain('WHERE NOT (CASE WHEN');
     expect(lastSql()).not.toContain('IS_PAST_EVENT = FALSE');
@@ -509,6 +796,16 @@ describe('EventsService filter options use the same past-event predicate', () =>
 
     expect(lastSql()).toContain('WHERE NOT (CASE WHEN');
     expect(lastSql()).not.toContain('IS_PAST_EVENT = FALSE');
+    expect(lastSql()).toContain("AND NULLIF(TRIM(EVENT_COUNTRY), '') IS NOT NULL");
+  });
+
+  it('lists travel fund countries from the same events and rule as the picker', async () => {
+    await service.getUpcomingCountries({} as never, 'travel-fund');
+
+    expect(lastSql()).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
+    expect(lastSql()).not.toContain('EVENT_REGISTRATIONS');
+    expect(lastSql()).toContain("(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)");
+    expect(lastSql()).toContain("AND NULLIF(TRIM(EVENT_COUNTRY), '') IS NOT NULL");
   });
 });
 
@@ -525,16 +822,18 @@ describe('EventsService past and request lists match email case-insensitively', 
     return snowflakeMocks.execute.mock.calls[0][0] as string;
   }
 
-  it('dedups the past list per event, preferring Accepted', async () => {
-    await service.getMyEvents({} as never, USER_EMAIL, { isPast: true, pageSize: 10, offset: 0 } as never);
+  it('dedups the past list per event, preferring Accepted then attended', async () => {
+    await service.getMyEvents({} as never, REGISTRANT, { isPast: true, pageSize: 10, offset: 0 } as never);
 
     expect(lastSql()).toContain('WHERE LOWER(USER_EMAIL) = ?');
-    expect(lastSql()).toContain("QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1)) = 1");
+    expect(lastSql()).toContain(
+      "QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY IFF(REGISTRATION_STATUS = 'Accepted', 0, 1), USER_ATTENDED DESC NULLS LAST) = 1"
+    );
     expect(lastSql()).not.toMatch(/WHERE USER_EMAIL = \?/);
   });
 
   it('matches the past foundations query case-insensitively', async () => {
-    await service.getEventOrganizations({} as never, USER_EMAIL, { isPast: true } as never);
+    await service.getEventOrganizations({} as never, REGISTRANT, { isPast: true } as never);
 
     expect(lastSql()).toContain('WHERE LOWER(USER_EMAIL) = ?');
   });
@@ -543,11 +842,76 @@ describe('EventsService past and request lists match email case-insensitively', 
     ['getVisaRequests', 'ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS', 'VL_APPLICATION_DATE'],
     ['getTravelFundRequests', 'ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_REQUESTS', 'TF_APPLICATION_DATE'],
   ] as const)('%s reads %s and keeps the latest request per event', async (method, table, dateColumn) => {
-    await service[method]({} as never, USER_EMAIL, { pageSize: 10, offset: 0 } as never);
+    await service[method]({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
     expect(lastSql()).toContain(`FROM ${table}`);
     expect(lastSql()).toContain('AND LOWER(USER_EMAIL) = ?');
     expect(lastSql()).toContain(`QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY ${dateColumn} DESC NULLS LAST) = 1`);
+  });
+});
+
+describe('EventsService matches registrations on Salesforce ID or email', () => {
+  const ID_OR_EMAIL = '(USER_ID = ? OR LOWER(USER_EMAIL) = ?)';
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    service = new EventsService();
+  });
+
+  function lastCall(): [string, string[]] {
+    return snowflakeMocks.execute.mock.calls[0] as [string, string[]];
+  }
+
+  function expectBindsMatchPlaceholders(sql: string, binds: string[]): void {
+    expect((sql.match(/\?/g) ?? []).length).toBe(binds.length);
+  }
+
+  it('binds the ID then the email ahead of the past-list filters', async () => {
+    await service.getMyEvents({} as never, ID_REGISTRANT, { isPast: true, eventId: 'evt-1', pageSize: 10, offset: 0 } as never);
+
+    const [sql, binds] = lastCall();
+    expect(sql).toContain(`WHERE ${ID_OR_EMAIL}`);
+    expect(binds).toEqual([SALESFORCE_ID, USER_EMAIL, 'evt-1']);
+    expectBindsMatchPlaceholders(sql, binds);
+  });
+
+  it('binds the ID and email in both upcoming user CTEs after the affiliated slugs', async () => {
+    await service.getMyEvents({} as never, ID_REGISTRANT, { isPast: false, affiliatedProjectSlugs: ['a'], pageSize: 10, offset: 0 } as never);
+
+    const [sql, binds] = lastCall();
+    expect(sql.match(/WHERE \(USER_ID = \? OR LOWER\(USER_EMAIL\) = \?\)/g)).toHaveLength(2);
+    expect(binds).toEqual(['a', SALESFORCE_ID, USER_EMAIL, SALESFORCE_ID, USER_EMAIL]);
+    expectBindsMatchPlaceholders(sql, binds);
+  });
+
+  it.each([true, false])('binds the ID and email in the foundations query (isPast=%s)', async (isPast) => {
+    await service.getEventOrganizations({} as never, ID_REGISTRANT, { isPast, projectName: 'Example Foundation' } as never);
+
+    const [sql, binds] = lastCall();
+    expect(sql).toContain(ID_OR_EMAIL);
+    expect(binds).toEqual([SALESFORCE_ID, USER_EMAIL, 'Example Foundation']);
+    expectBindsMatchPlaceholders(sql, binds);
+  });
+
+  it.each(['getVisaRequests', 'getTravelFundRequests'] as const)('%s binds the ID and email ahead of the list filters', async (method) => {
+    await service[method]({} as never, ID_REGISTRANT, { status: 'Approved', pageSize: 10, offset: 0 } as never);
+
+    const [sql, binds] = lastCall();
+    expect(sql).toContain(`AND ${ID_OR_EMAIL}`);
+    expect(binds).toEqual([SALESFORCE_ID, USER_EMAIL, 'Approved']);
+    expectBindsMatchPlaceholders(sql, binds);
+  });
+
+  it('binds the ID and email for visa eligibility', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ ELIGIBLE: 1 }] });
+
+    await expect(service.isEligibleForEventRequest({} as never, ID_REGISTRANT, 'evt-1', 'visa')).resolves.toBe(true);
+
+    const [sql, binds] = lastCall();
+    expect(sql).toContain(`WHERE ${ID_OR_EMAIL}`);
+    expect(binds).toEqual([SALESFORCE_ID, USER_EMAIL, 'evt-1']);
   });
 });
 
@@ -566,40 +930,58 @@ describe('EventsService.isEligibleForEventRequest', () => {
   it('requires an accepted registration and visa requests for visa letters', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [{ ELIGIBLE: 1 }] });
 
-    await expect(service.isEligibleForEventRequest({} as never, USER_EMAIL, 'evt-1', 'visa')).resolves.toBe(true);
+    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'visa')).resolves.toBe(true);
 
     const [sql, binds] = lastCall();
     expect(sql).toContain('WHERE LOWER(USER_EMAIL) = ?');
+    // The same key the visa picker returns: the Salesforce event ID, else EVENT_ID.
+    expect(sql).toContain('AND COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) = ?');
     expect(sql).toContain('AND NOT (CASE WHEN');
     expect(sql).toContain("AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE");
     expect(binds).toEqual([USER_EMAIL, 'evt-1']);
   });
 
   it('checks the event, not the user, for travel funding and requires an open deadline', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ ELIGIBLE: 1 }] });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'evt-1', IS_COMMUNITY_EVENT: false }] });
 
-    await expect(service.isEligibleForEventRequest({} as never, USER_EMAIL, 'evt-1', 'travel-fund')).resolves.toBe(true);
+    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'travel-fund')).resolves.toBe(true);
 
     const [sql, binds] = lastCall();
     expect(sql).not.toContain('USER_EMAIL');
-    expect(sql).toContain('BOOLOR_AGG(IS_TRAVEL_FUND_ACCEPTED)');
-    expect(sql).toContain(
-      'IFF(BOOLOR_AGG(IS_TRAVEL_FUND_ACCEPTED AND TRAVEL_FUND_END_TS IS NULL), NULL, MAX(IFF(IS_TRAVEL_FUND_ACCEPTED, TRAVEL_FUND_END_TS, NULL)))'
-    );
-    expect(sql).toContain('>= CURRENT_TIMESTAMP()');
-    expect(binds).toEqual(['evt-1']);
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS');
+    expect(sql).not.toContain('EVENT_REGISTRATIONS');
+    expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(sql).toContain("(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)");
+    expect(binds).toEqual(['evt-1', 'evt-1']);
   });
 
   it('returns false when no registration matches', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
-    await expect(service.isEligibleForEventRequest({} as never, USER_EMAIL, 'evt-1', 'visa')).resolves.toBe(false);
+    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'visa')).resolves.toBe(false);
+  });
+
+  it('resolves a platform or Salesforce event ID to the open Salesforce event', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-1', IS_COMMUNITY_EVENT: true }] });
+
+    await expect(service.getOpenTravelFundEvent({} as never, 'platform-1')).resolves.toEqual({ salesforceEventId: 'sf-1', isCommunityEvent: true });
+
+    const [sql, binds] = lastCall();
+    expect(sql).toContain('SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT');
+    expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(binds).toEqual(['platform-1', 'platform-1']);
+  });
+
+  it('returns null when no open travel fund event matches', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await expect(service.getOpenTravelFundEvent({} as never, 'evt-1')).resolves.toBeNull();
   });
 
   it('propagates Snowflake errors instead of reporting ineligible', async () => {
     snowflakeMocks.execute.mockRejectedValue(new Error('snowflake down'));
 
-    await expect(service.isEligibleForEventRequest({} as never, USER_EMAIL, 'evt-1', 'travel-fund')).rejects.toThrow('snowflake down');
+    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'travel-fund')).rejects.toThrow('snowflake down');
   });
 });
 
@@ -630,7 +1012,7 @@ describe('EventsService.getVisaRequests event-ended gate', () => {
   it('selects EVENT_ENDED from the end date, falling back to the start date', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
-    await service.getVisaRequests({} as never, USER_EMAIL, { pageSize: 10, offset: 0 } as never);
+    await service.getVisaRequests({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
     expect(snowflakeMocks.execute.mock.calls[0][0]).toContain('COALESCE(EVENT_END_DATE, EVENT_START_DATE) < CURRENT_DATE() AS EVENT_ENDED');
   });
@@ -642,8 +1024,174 @@ describe('EventsService.getVisaRequests event-ended gate', () => {
   ])('maps EVENT_ENDED %j to eventEnded %j', async (eventEnded, expected) => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [visaRow(eventEnded)] });
 
-    const result = await service.getVisaRequests({} as never, USER_EMAIL, { pageSize: 10, offset: 0 } as never);
+    const result = await service.getVisaRequests({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
     expect(result.data[0].eventEnded).toBe(expected);
+  });
+});
+
+// #6052: user-service keeps only the UTC day of the value it gets, so the picked calendar day must go
+// out as UTC midnight rather than the applicant's local midnight.
+describe('EventsService.submitVisaRequestApplication dates', () => {
+  let service: InstanceType<typeof EventsService>;
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('API_GW_AUDIENCE', 'https://api-gw.example/');
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockResolvedValue({ ok: true });
+    service = new EventsService();
+    (service as unknown as { userService: unknown }).userService = {
+      getApiGatewayProfile: vi.fn().mockResolvedValue({ ID: SALESFORCE_ID }),
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function submit(dates: { birthDate: string | null; passportExpiryDate: string | null }): Promise<Record<string, unknown>> {
+    const applicantInfo = {
+      firstName: 'Ada',
+      lastName: 'Example',
+      email: USER_EMAIL,
+      passportNumber: 'X0000000',
+      citizenshipCountry: 'Example Country',
+      embassyCity: 'Example City',
+      organizationID: 'org-1',
+      company: 'Example Account',
+      mailingAddress: '1 Example Street',
+      attendeeAccommodationPaidBy: 'delegate',
+      attendeeType: 'attendee',
+      ...dates,
+    };
+    await service.submitVisaRequestApplication(
+      { apiGatewayToken: 'token' } as never,
+      {
+        eventId: 'evt-1',
+        eventName: 'Example Community Summit',
+        termsAccepted: true,
+        userId: '',
+        applicantInfo,
+      } as never
+    );
+    return JSON.parse(fetchMock.mock.calls[0][1].body);
+  }
+
+  it('sends calendar dates as UTC midnight', async () => {
+    const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-01-31' });
+
+    expect(body['birthDate']).toBe('1990-05-10T00:00:00.000Z');
+    expect(body['passportExpiryDate']).toBe('2030-01-31T00:00:00.000Z');
+    expect(logger.warning).not.toHaveBeenCalled();
+  });
+
+  it('rejects an impossible birth date instead of rolling it into the next month', async () => {
+    await expect(submit({ birthDate: '1990-02-31', passportExpiryDate: null })).rejects.toMatchObject({ code: 'INVALID_REQUEST_FIELDS' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an impossible passport expiry instead of sending it as null', async () => {
+    await expect(submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-02-31' })).rejects.toMatchObject({
+      code: 'INVALID_REQUEST_FIELDS',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still accepts a full timestamp from an older client and warns without logging the value', async () => {
+    const body = await submit({ birthDate: '1990-05-09T23:00:00.000Z', passportExpiryDate: null });
+
+    expect(body['birthDate']).toBe('1990-05-09T23:00:00.000Z');
+    expect(body).not.toHaveProperty('passportExpiryDate');
+    expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'submit_visa_request_application', expect.any(String), { field: 'birthDate' });
+  });
+});
+
+describe('EventsService.submitTravelFundApplication', () => {
+  let service: InstanceType<typeof EventsService>;
+  const fetchMock = vi.fn();
+  const communityEvent = {
+    name: 'Example Meetup',
+    country: 'Example Country',
+    address: '1 Example Street',
+    city: 'Example City',
+    state: 'Example State',
+    zip: '00000',
+    startDate: '2027-03-01',
+    endDate: '2027-03-02',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('API_GW_AUDIENCE', 'https://api-gw.example/');
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+    service = new EventsService();
+    (service as unknown as { userService: unknown }).userService = {
+      getApiGatewayProfile: vi.fn().mockResolvedValue({ ID: SALESFORCE_ID }),
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  async function submit(travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean }, extra: Record<string, unknown> = {}) {
+    await service
+      .submitTravelFundApplication(
+        { apiGatewayToken: 'token' } as never,
+        {
+          eventId: 'platform-1',
+          eventName: 'Example Community Summit',
+          termsAccepted: true,
+          userId: '',
+          aboutMe: {
+            firstName: 'Ada',
+            lastName: 'Example',
+            email: USER_EMAIL,
+            citizenshipCountry: 'Example Country',
+            organizationID: 'org-1',
+            travelFromCountry: 'Example Country',
+            accommodationNumberOfNights: 2,
+            openSourceInvolvement: 'Maintainer of an example project',
+          },
+          expenses: { estimatedTotal: 100 },
+          ...extra,
+        } as never,
+        travelFundEvent
+      )
+      .catch(() => undefined);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    return JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
+  }
+
+  it('submits the resolved Salesforce event ID, not the client ID', async () => {
+    const body = await submit({ salesforceEventId: 'sf-1', isCommunityEvent: false }, { communityEvent });
+
+    expect(body['eventID']).toBe('sf-1');
+    expect(body).not.toHaveProperty('isCommunityEvent');
+    expect(body).not.toHaveProperty('communityEventName');
+  });
+
+  it('sends the community event fields as openprofile does', async () => {
+    const body = await submit({ salesforceEventId: 'sf-community', isCommunityEvent: true }, { communityEvent });
+
+    expect(body).toMatchObject({
+      eventID: 'sf-community',
+      isCommunityEvent: true,
+      communityEventName: 'Example Meetup',
+      communityEventLocationName: '',
+      communityEventLocationAddress: '1 Example Street',
+      communityEventLocationCity: 'Example City',
+      communityEventLocationState: 'Example State',
+      communityEventLocationZip: '00000',
+      communityEventLocationCountry: 'Example Country',
+      communityEventStartDate: '2027-03-01T00:00:00Z',
+      communityEventEndDate: '2027-03-02T00:00:00Z',
+      communityEventJustificationForFunding: 'Maintainer of an example project',
+    });
   });
 });

@@ -38,6 +38,8 @@ import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { Observable, pairwise, switchMap, take } from 'rxjs';
 
+import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
+import { MeetingsHomeFeed } from '../../services/meetings-home-feed';
 import { MeetingsHomeResizeService } from '../../services/meetings-home-resize.service';
 
 import { MeetingDateTileComponent } from '../meeting-date-tile/meeting-date-tile.component';
@@ -45,8 +47,9 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
 import { MeetingRsvpControlsComponent } from '../meeting-rsvp-controls/meeting-rsvp-controls.component';
 
 /**
- * Pending RSVPs button of the meetings home header, with the number of dates to answer, and its drawer listing them.
- * @description Each date answers through the list's RSVP controls; an answered date leaves the list. Hidden when nothing is pending.
+ * Pending RSVPs button of the meetings home header, with the number of meetings to answer, and its drawer listing them.
+ * @description Each date answers through the list's RSVP controls; an answered date leaves the list, or gives way to its series' next one.
+ * Hidden when nothing is pending.
  * When the list empties the drawer closes with the button gone, and focus moves to `fallbackFocus`.
  */
 @Component({
@@ -70,14 +73,17 @@ export class PendingRsvpsComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly drawerService = inject(UiDrawerService);
   private readonly resize = inject(MeetingsHomeResizeService);
+  private readonly details = inject(MeetingsHomeDetailsService);
   private readonly destroyRef = inject(DestroyRef);
+  // A single project's list names no project on its items.
+  private readonly feed = inject(MeetingsHomeFeed, { optional: true });
   private readonly drawerTemplate = viewChild.required<TemplateRef<unknown>>('drawer');
   private readonly panelList = viewChild<ElementRef<HTMLElement>>('panelList');
   private readonly rowElements = viewChildren<ElementRef<HTMLElement>>('rowElement');
   private readonly rowTitles = viewChildren<ElementRef<HTMLElement>>('rowTitle');
   private readonly projectNames = viewChildren<ElementRef<HTMLElement>>('projectName');
 
-  /** Dates the viewer still has to answer, soonest first. */
+  /** Dates the viewer still has to answer, one per series, soonest first. */
   public readonly rows = input.required<MeetingHomeRow[]>();
   /** Takes focus when the last date is answered from the drawer, since the button then hides. */
   public readonly fallbackFocus = input<UiFocusable | null>(null);
@@ -112,7 +118,17 @@ export class PendingRsvpsComponent {
     });
   }
 
-  /** An answered date leaves the list with the focused button; focus goes to the next date left, or out of the drawer once it is empty. */
+  /** A plain click on a title swaps this drawer for the meeting's details; a modified click keeps the link's own behaviour. */
+  protected openDetails(event: MouseEvent, row: MeetingHomeRow): void {
+    const ref = this.drawerRef;
+    if (!ref || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    // Opens once this drawer has slid out and handed focus back, so the details drawer returns focus to the Pending RSVPs button.
+    ref.closed.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.details.open(row, 'pending_rsvps', { tab: 'guests' }));
+    ref.close();
+  }
+
+  /** An answered date leaves the list with the focused button; focus goes to its series' next date, else the next date left, or out of the drawer. */
   private initFocusRestore(): void {
     toObservable(this.rows)
       .pipe(pairwise(), takeUntilDestroyed())
@@ -134,7 +150,9 @@ export class PendingRsvpsComponent {
             .slice(0, origin)
             .reverse()
             .find((row) => kept.has(row.key));
-        const target = next ? rows.findIndex((row) => row.key === next.key) : -1;
+        const answered = previous[origin]?.meeting.id;
+        const replacement = rows.findIndex((row) => row.meeting.id === answered && !previous.some((old) => old.key === row.key));
+        const target = replacement >= 0 || !next ? replacement : rows.findIndex((row) => row.key === next.key);
         afterNextRender(() => this.restoreFocus(target), { injector: this.injector });
       });
   }
@@ -176,7 +194,7 @@ export class PendingRsvpsComponent {
   private toItem(row: MeetingHomeRow): MeetingPendingRsvpItem {
     return {
       row,
-      project: getMeetingHomeRowProject(row.meeting),
+      project: this.feed?.showsProject() === false ? null : getMeetingHomeRowProject(row.meeting),
       link: getMeetingHomeRowLink(row, 'upcoming'),
       // Public is the default, so only Private and Restricted get a badge.
       visibilityBadges: getMeetingVisibilityBadges(row.meeting).filter((badge) => badge.kind !== MeetingVisibilityKind.PUBLIC),

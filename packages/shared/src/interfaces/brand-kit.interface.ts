@@ -25,8 +25,9 @@ import {
   BRAND_KIT_TYPE_STEPS,
   BRAND_KIT_WEB_VIEW_TABS,
 } from '../constants/brand-kit.constants';
+import type { BrandKitIconColours } from './brand-kit-icons.interface';
 import type { MktgArtifactPersistReceipt, MktgArtifactStoredResponse } from './mktg-artifact.interface';
-import type { MktgAssetReport } from './mktg-asset.interface';
+import type { MktgAssetReport, MktgPreviousRun } from './mktg-asset.interface';
 import type {
   MktgIntakeLogoFile,
   MktgRunAnswer,
@@ -312,6 +313,8 @@ export interface BrandKitApproveFailedItem {
   title: string;
   text: string;
   detail: string | null;
+  /** On a row the revision inherited: "Could not be read in version N". Absent on the run's own. */
+  marker?: string;
 }
 
 /** A missing asset as the approve dialog lists it: the asset's label, the agent's plain reason and, when it names one, the fix. */
@@ -319,9 +322,11 @@ export interface BrandKitApproveMissingItem {
   title: string;
   text: string;
   fix: string | null;
+  /** On a row the revision inherited: "Missing in version N". Absent on the run's own. */
+  marker?: string;
 }
 
-/** What a v2 report's approve dialog lists first, in the Sources tab's words; both empty for a v1 report. */
+/** What the approve dialog lists first, in the Sources tab's words: the run's own rows, then the inherited ones; both empty for a v1 report that inherited nothing. */
 export interface BrandKitApproveFindings {
   failed: BrandKitApproveFailedItem[];
   missing: BrandKitApproveMissingItem[];
@@ -389,8 +394,8 @@ export interface BrandKitSourcesView {
 
 /**
  * The skill's report: shown to the reviewer, never stored as content. The v1 fields are always there; the v2 fields
- * (brand-kit ≥ 2.2.0) are optional. A v1 report shows its legacy sources_failed list under Failed sources, and the
- * v2 groups show their empty lines.
+ * (brand-kit ≥ 2.2.0) are optional. A v1 report shows its legacy sources_failed list under Failed sources, and each
+ * v2 group shows its empty line unless the revision inherited a row into it.
  */
 export interface BrandKitReport extends MktgAssetReport {
   version?: typeof BRAND_KIT_REPORT_V2;
@@ -538,6 +543,8 @@ export interface BrandKitRedraftFormPayload {
   /** Required by the agent even though its schema permits an omitted framework. */
   messaging_framework: Record<string, unknown>;
   comments: { passage: string; comment: string }[];
+  /** The stored version's own run (`{ report, quality? }`): rendered as the PREVIOUS RUN block, so the new version carries its sources as inherited. */
+  previous_run?: MktgPreviousRun;
 }
 
 /** What the BFF layers onto the validated answers to build the form. */
@@ -627,6 +634,8 @@ export interface BrandKitLogoImage {
   name: string;
   /** A data URL of the SVG, or null when the file is not an SVG (a PNG or a ZIP member the envelope carries no bytes for) or there is no file. */
   src: string | null;
+  /** The artwork's width over its height, from the SVG's viewBox (the crop's when cropped); null when unknown (a PNG, no viewBox). */
+  aspect?: number | null;
 }
 
 /** One colorway tile of the book: the ground it sits on and how the logo is drawn on it. */
@@ -636,12 +645,30 @@ export interface BrandKitColorwayTile {
   ground: string;
   /** True when the tile is white or light and needs a hairline border. */
   light: boolean;
-  /** The artwork drawn on the tile: the supplied reversed file on the reversed tile when there is one, else the primary lockup. */
+  /** The artwork drawn on the tile: the supplied reversed file on the reversed tile when there is one, else the primary lockup; null when the tile's colorway is neither supplied nor derivable. */
   logo: BrandKitLogoImage | null;
+  /** The plain line a tile prints in place of artwork it has none of ("Not supplied"); '' when it draws its logo. */
+  missing: string;
   /** CSS filter drawing the primary lockup reversed (white) or one-colour black; '' for full colour or supplied reversed artwork. */
   logoFilter: string;
   /** CSS filter for the symbol on this tile: the symbol is never the supplied reversed lockup, so it keeps the tile's reversal or one-colour filter. */
   symbolFilter: string;
+}
+
+/** A named colour a text ink is chosen from (`brandKitBestInkOn`): white, or a palette entry. */
+export interface BrandKitInkCandidate {
+  name: string;
+  hex: string;
+}
+
+/**
+ * The text ink chosen for a ground (`brandKitBestInkOn`): the candidate with
+ * the highest WCAG contrast there, and whether it reaches AA (4.5:1). `ratio`
+ * is unrounded: compared as it is, printed through `brandKitRatioLabel`.
+ */
+export interface BrandKitTextInk extends BrandKitInkCandidate {
+  ratio: number;
+  readable: boolean;
 }
 
 /** One palette card of the book. */
@@ -695,9 +722,14 @@ export interface BrandKitTypeScaleView {
   letterSpacing: string;
 }
 
+/** The distortion a watchout tile shows, in the mock's order: the print keys its own draw by it, never by the screen's CSS. */
+export type BrandKitWatchoutKind = 'stretched' | 'recolored' | 'rotated' | 'shadowed' | 'busy' | 'retyped';
+
 /** One watchout tile: the rule and the illustrative distortion the tile draws. */
 export interface BrandKitWatchoutView {
   label: string;
+  /** The distortion the tile shows. */
+  kind: BrandKitWatchoutKind;
   /** CSS transform applied to the logo, '' for none. */
   transform: string;
   /** CSS filter applied to the logo, '' for none. */
@@ -740,6 +772,14 @@ export interface BrandKitWebViewTab {
  * The book as the kit view lays it out: every string and colour the 16 pages
  * bind, computed once from the kit so the template binds properties only.
  */
+/** Which of the book's filtered slots may be derived from by filter (`BrandKitBookView.derivable`). */
+export interface BrandKitDerivable {
+  /** The horizontal lockup: the primary file. */
+  lockup: boolean;
+  /** The symbol: its own file, or the primary it is cropped out of. */
+  symbol: boolean;
+}
+
 export interface BrandKitBookView {
   projectName: string;
   /** The project name in capitals, for the covers' eyebrows. */
@@ -754,9 +794,10 @@ export interface BrandKitBookView {
   runningHead: string;
   /** The footer of every chapter page: `Jupyter Foundation · a Linux Foundation project`. */
   footer: string;
-  /** The primary dark, the accent, the light tint and the light gray (or the tint again), as CSS colours. */
+  /** The primary dark, the accent, the spark (the kit's secondary accent), the light tint and the light gray (or the tint again), as CSS colours. */
   dark: string;
   accent: string;
+  spark: string;
   tint: string;
   lightGray: string;
   /** The names the kit gives the dark and the accent, for the colorway captions and the prose. */
@@ -773,6 +814,16 @@ export interface BrandKitBookView {
   logos: Record<BrandKitLogoSlot, BrandKitLogoImage | null>;
   /** The symbol as drawn: the symbol file, or the primary lockup cropped to the symbol. */
   symbol: BrandKitLogoImage | null;
+  /**
+   * Per slot, whether a reversed or one-colour mark the kit did not supply
+   * may be derived from the slot's own artwork by filter: true when that
+   * artwork is one resolvable ink with no background (`brandKitSvgIsMonochrome`).
+   * The book never filters artwork that is not (it would flatten to one
+   * shape): dark grounds then draw it in full colour and the derived tiles
+   * say "Not supplied". `lockup` reads the primary file; `symbol` the symbol
+   * file, or the primary it is cropped from.
+   */
+  derivable: BrandKitDerivable;
   placeholder: boolean;
   logo: BrandKitLogoChapter;
   colorways: BrandKitColorwayTile[];
@@ -788,6 +839,8 @@ export interface BrandKitBookView {
   /** The alphabet line. */
   specimen: string;
   visual: BrandKitVisualChapter;
+  /** The colours the Visual chapter's iconography samples take from the kit (`brandKitIconColours`). */
+  iconColours: BrandKitIconColours;
   usage: BrandKitUsageChapter;
   usageTiles: BrandKitUsageView[];
   voice: BrandKitVoiceChapter;

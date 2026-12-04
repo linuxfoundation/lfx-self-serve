@@ -4,7 +4,7 @@ description: Frequently asked questions about LFX events.
 audience: [all]
 product_area: Events
 tags: [events, faq, attendance]
-last_updated: 2026-11-05
+last_updated: 2026-12-03
 intercom_collection: Events
 ---
 
@@ -45,7 +45,7 @@ Open the [**Travel Funding**](../travel-funding/) tab on the Events page and sel
 The **Choose an Event** step depends on what you are applying for:
 
 - **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted, and the event must offer visa letters.
-- **Travel funding** — lists every upcoming event that offers travel funding and is still accepting applications, whether or not you are registered. If an event is missing, its travel fund application deadline may have passed.
+- **Travel funding** — lists every event that offers travel funding and is still accepting applications, whether or not you are registered, followed by a standing community option for events outside the Linux Foundation calendar. If an event is missing, its travel fund application deadline may have passed.
 
 If your visa letter event is still missing, check that you registered with the same email address, or contact the event organizer.
 
@@ -55,7 +55,7 @@ Open the **Past** tab on the Events page, find the event, and select **Download 
 
 ## Who do I contact about a specific event?
 
-Select the event in your list to open its event page, or reach out to LFX support.
+Contact the event team using the contact information on the event's website. For invoices, including VAT-compliant invoices and billing name or address changes, use the request link printed on the invoice receipt PDF from your registration confirmation email, or contact the event team. LFX Self Serve can't change event registrations or invoices.
 
 ## Can I see my foundation's events?
 
@@ -63,4 +63,4 @@ Yes, if you have access to a foundation in the Foundation lens. Select **Events*
 
 ## Can I see my company's events?
 
-Yes, in the Organization lens. Select **Events** in the Organization lens sidebar to see the events your company's people registered for, spoke at, or sponsored. See [Events and Event Attendees](../../organization/org-events/).
+Yes, in the Company lens. Select **Events** in the Company lens sidebar to see the events your company's people registered for, spoke at, or sponsored. See [Events and Event Attendees](../../company/company-events/).

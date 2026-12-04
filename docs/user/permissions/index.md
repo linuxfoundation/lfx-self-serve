@@ -4,7 +4,7 @@ description: See who has access to a project or foundation in LFX Self Serve, wh
 audience: [all]
 product_area: Permissions
 tags: [permissions, access, manage, view, meeting-coordinator, maintainer, contributor, roles]
-last_updated: 2026-11-05
+last_updated: 2026-12-02
 intercom_collection: Permissions
 ---
 
@@ -25,7 +25,7 @@ Project-wide access is set by your role on the project's **Permissions** page. T
 2. Switch to the **Projects** or **Foundation** lens and select the project or foundation.
 3. In the left navigation, under **Governance**, select **Permissions** (`/project/settings` for a project, `/foundation/settings` for a foundation).
 
-The list shows each person with access and their **Role**, and can be filtered by role.
+The list shows each person who has been given a role and their **Role**, and can be filtered by role. A person who has no LFX account yet shows a **Pending invite** tag in the **Username** column instead of a username. The tag means they don't have this access yet; see [Add a user](#add-a-user).
 
 If you don't have **Manage** access, the page is read-only and shows: _You have view-only access to this project's settings. Contact a project manager to make changes._
 
@@ -54,9 +54,11 @@ These options appear only if you have **Manage** access.
 3. Choose a **Role**: **View**, **Manage**, or **Meeting Coordinator**.
 4. Select **Add User**.
 
-The person is added straight away; there is no invitation for them to accept.
+If the person already has an LFX account, they are added straight away. If they don't have an account yet, their row shows **Pending invite** in the **Username** column. The role applies once they sign up with that email address and verify it, and until then they don't have this access.
 
 If no account matches the email, a **User Not Found** dialog asks whether to add them anyway. Select **Yes, Continue**, enter their **Full Name** (and optionally an avatar URL), then select **Add User**.
+
+If the person is already on the project, **Add User** does not change their role. A message tells you so: "This person is already on the project. To change their role, use the Actions (⋮) menu on their row and choose Edit." Change their role as described in the next section.
 
 ### Change a user's role
 

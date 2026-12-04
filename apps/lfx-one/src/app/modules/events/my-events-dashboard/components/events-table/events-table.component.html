@@ -146,7 +146,7 @@
       @if (!isPastEvents()) {
         <td>
           <div class="flex justify-end">
-            @if (!event.isRegistered && event.registrationUrl) {
+            @if (!event.isRegistered && registerTargets().get(event.id)) {
               <lfx-button
                 label="Register"
                 icon="fa-light fa-ticket"
@@ -154,7 +154,7 @@
                 [outlined]="true"
                 size="small"
                 styleClass="whitespace-nowrap w-[112px]"
-                (onClick)="$event.stopPropagation(); openUrl(event.registrationUrl!)"
+                (onClick)="$event.stopPropagation(); register(event)"
                 [attr.data-testid]="'event-register-button-' + event.id" />
             }
           </div>

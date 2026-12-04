@@ -17,7 +17,7 @@ vi.mock('date-fns', () => {
   throw new Error('date-fns must not be imported by the Node-safe vote utils');
 });
 
-const NODE_SAFE_FILES = ['vote-participation.utils.ts', 'vote-results.utils.ts'];
+const NODE_SAFE_FILES = ['vote-participation.utils.ts', 'vote-results.utils.ts', 'majority-results.utils.ts'];
 
 describe('Node-safe vote utils', () => {
   it('load without @angular/forms or date-fns', async () => {

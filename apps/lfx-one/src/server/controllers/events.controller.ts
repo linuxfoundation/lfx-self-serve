@@ -7,6 +7,7 @@ import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
+import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
 import { getValidatedIsoDateQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { CertificateService } from '../services/certificate.service';
@@ -14,11 +15,13 @@ import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
+  TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
 } from '@lfx-one/shared/constants';
 import {
+  EventRegistrantIdentity,
   EventSortOrder,
   EventStatusFilter,
   GetEventOrganizationsOptions,
@@ -27,12 +30,15 @@ import {
   GetUpcomingCountriesResponse,
   OrgSearchResponse,
   TravelFundApplication,
+  TravelFundCommunityEvent,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
+import { parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
 import { EventsService } from '../services/events.service';
 import { PersonaDetectionService } from '../services/persona-detection.service';
+import { UserService } from '../services/user.service';
 import { getEffectiveEmail, getEffectiveName } from '../utils/auth-helper';
 
 export class EventsController {
@@ -40,6 +46,7 @@ export class EventsController {
   private readonly certificateService = new CertificateService();
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
+  private readonly userService = new UserService();
 
   /**
    * GET /api/events
@@ -85,12 +92,13 @@ export class EventsController {
       }
 
       // Only discovery needs affiliations; resolve slugs server-side rather than trusting client scope.
-      let affiliatedProjectSlugs: string[] | undefined;
-      if (isPast === false && !registeredOnly) {
-        affiliatedProjectSlugs = await this.personaDetectionService.getAffiliatedProjectSlugs(req);
-      }
+      const needsAffiliations = isPast === false && !registeredOnly;
+      const [registrant, affiliatedProjectSlugs] = await Promise.all([
+        resolveEventRegistrant(req, this.userService, userEmail),
+        needsAffiliations ? this.personaDetectionService.getAffiliatedProjectSlugs(req) : Promise.resolve(undefined),
+      ]);
 
-      const response = await this.eventsService.getMyEvents(req, userEmail, {
+      const response = await this.eventsService.getMyEvents(req, registrant, {
         isPast,
         eventId,
         projectName,
@@ -210,10 +218,11 @@ export class EventsController {
 
       const registeredOnly = req.query['registeredOnly'] === 'true';
       // Affiliated discovery is unnecessary for My Registrations and Past.
-      let affiliatedProjectSlugs: string[] | undefined;
-      if (isPast === false && !registeredOnly) {
-        affiliatedProjectSlugs = await this.personaDetectionService.getAffiliatedProjectSlugs(req);
-      }
+      const needsAffiliations = isPast === false && !registeredOnly;
+      const [registrant, affiliatedProjectSlugs] = await Promise.all([
+        resolveEventRegistrant(req, this.userService, userEmail),
+        needsAffiliations ? this.personaDetectionService.getAffiliatedProjectSlugs(req) : Promise.resolve(undefined),
+      ]);
 
       const options: GetEventOrganizationsOptions = {
         projectName: req.query['projectName'] ? String(req.query['projectName']) : undefined,
@@ -222,7 +231,7 @@ export class EventsController {
         affiliatedProjectSlugs,
       };
 
-      const response = await this.eventsService.getEventOrganizations(req, userEmail, options);
+      const response = await this.eventsService.getEventOrganizations(req, registrant, options);
 
       logger.success(req, 'get_event_organizations', startTime, {
         result_count: response.data.length,
@@ -285,7 +294,9 @@ export class EventsController {
    *               sortField (string), pageSize (number), offset (number), sortOrder (ASC|DESC)
    */
   public async getVisaRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
-    return this.handleEventRequestsEndpoint(req, res, next, 'get_visa_requests', (r, email, opts) => this.eventsService.getVisaRequests(r, email, opts));
+    return this.handleEventRequestsEndpoint(req, res, next, 'get_visa_requests', (r, registrant, opts) =>
+      this.eventsService.getVisaRequests(r, registrant, opts)
+    );
   }
 
   /**
@@ -295,20 +306,22 @@ export class EventsController {
    *               sortField (string), pageSize (number), offset (number), sortOrder (ASC|DESC)
    */
   public async getTravelFundRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
-    return this.handleEventRequestsEndpoint(req, res, next, 'get_travel_fund_requests', (r, email, opts) =>
-      this.eventsService.getTravelFundRequests(r, email, opts)
+    return this.handleEventRequestsEndpoint(req, res, next, 'get_travel_fund_requests', (r, registrant, opts) =>
+      this.eventsService.getTravelFundRequests(r, registrant, opts)
     );
   }
 
   /**
    * GET /api/events/countries
    * Get distinct country names for upcoming events (for the location filter dropdown)
+   * Query params: requestType ('travel-fund' limits the list to events open for travel funding)
    */
   public async getUpcomingCountries(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const startTime = logger.startOperation(req, 'get_upcoming_countries', {});
+    const requestType = req.query['requestType'] === 'travel-fund' ? 'travel-fund' : undefined;
+    const startTime = logger.startOperation(req, 'get_upcoming_countries', { request_type: requestType });
 
     try {
-      const response: GetUpcomingCountriesResponse = await this.eventsService.getUpcomingCountries(req);
+      const response: GetUpcomingCountriesResponse = await this.eventsService.getUpcomingCountries(req, requestType);
 
       logger.success(req, 'get_upcoming_countries', startTime, { result_count: response.data.length });
 
@@ -346,10 +359,11 @@ export class EventsController {
       }
 
       const userName = getEffectiveName(req) || userEmail;
+      const registrant = await resolveEventRegistrant(req, this.userService, userEmail);
 
       const { pdf, fileName } = await this.certificateService.generateCertificate(req, {
         eventId,
-        userEmail,
+        registrant,
         userName,
       });
 
@@ -456,7 +470,8 @@ export class EventsController {
       }
 
       // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
-      if (!(await this.eventsService.isEligibleForEventRequest(req, userEmail, payload.eventId, 'visa'))) {
+      const registrant = await resolveEventRegistrant(req, this.userService, userEmail);
+      if (!(await this.eventsService.isEligibleForEventRequest(req, registrant, payload.eventId, 'visa'))) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for a visa letter for this event', {
           operation: 'submit_visa_request_application',
         });
@@ -505,18 +520,26 @@ export class EventsController {
         throw ServiceValidationError.forField('expenses', 'expenses is required', { operation: 'submit_travel_fund_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
-      if (!(await this.eventsService.isEligibleForEventRequest(req, userEmail, payload.eventId, 'travel-fund'))) {
+      // Enforce the step 1 event picker rules server-side and resolve the client ID (platform or Salesforce) to the Salesforce ID.
+      const travelFundEvent = await this.eventsService.getOpenTravelFundEvent(req, payload.eventId);
+      if (!travelFundEvent) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for travel funding for this event', {
           operation: 'submit_travel_fund_application',
         });
       }
 
+      if (travelFundEvent.isCommunityEvent) {
+        validateCommunityEvent(payload.communityEvent);
+      }
+
       // Overwrite client-provided email with session email for data integrity
       payload.aboutMe.email = userEmail;
 
-      const result = await this.eventsService.submitTravelFundApplication(req, payload);
-      logger.success(req, 'submit_travel_fund_application', startTime, { event_id: payload.eventId });
+      const result = await this.eventsService.submitTravelFundApplication(req, payload, travelFundEvent);
+      logger.success(req, 'submit_travel_fund_application', startTime, {
+        event_id: travelFundEvent.salesforceEventId,
+        is_community_event: travelFundEvent.isCommunityEvent,
+      });
       res.json(result);
     } catch (error) {
       next(error);
@@ -528,7 +551,7 @@ export class EventsController {
     res: Response,
     next: NextFunction,
     operationName: string,
-    fetchFn: (req: Request, userEmail: string, options: GetEventRequestsOptions) => Promise<VisaRequestsResponse | TravelFundRequestsResponse>
+    fetchFn: (req: Request, registrant: EventRegistrantIdentity, options: GetEventRequestsOptions) => Promise<VisaRequestsResponse | TravelFundRequestsResponse>
   ): Promise<void> {
     const startTime = logger.startOperation(req, operationName, {
       has_query: Object.keys(req.query).length > 0,
@@ -557,7 +580,8 @@ export class EventsController {
         sortOrder,
       };
 
-      const response = await fetchFn(req, userEmail, options);
+      const registrant = await resolveEventRegistrant(req, this.userService, userEmail);
+      const response = await fetchFn(req, registrant, options);
 
       logger.success(req, operationName, startTime, {
         result_count: response.data.length,
@@ -568,5 +592,37 @@ export class EventsController {
     } catch (error) {
       next(error);
     }
+  }
+}
+
+/**
+ * Mirrors openprofile's community event rules: every field required, real YYYY-MM-DD dates, end not before start.
+ * The form requires a start after the local today; here the start may not precede today in UTC, which no time zone's tomorrow does.
+ */
+function validateCommunityEvent(community: TravelFundCommunityEvent | undefined): void {
+  const operation = 'submit_travel_fund_application';
+  if (!community) {
+    throw ServiceValidationError.forField('communityEvent', 'communityEvent is required for the community event', { operation });
+  }
+
+  for (const field of TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS) {
+    if (typeof community[field] !== 'string' || !community[field].trim()) {
+      throw ServiceValidationError.forField(`communityEvent.${field}`, `communityEvent.${field} is required`, { operation });
+    }
+  }
+
+  const start = typeof community.startDate === 'string' ? parseIsoDateAsUtcMidnight(community.startDate) : null;
+  const end = typeof community.endDate === 'string' ? parseIsoDateAsUtcMidnight(community.endDate) : null;
+  if (!start || !end) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent dates must be valid YYYY-MM-DD dates', { operation });
+  }
+
+  const now = new Date();
+  if (start < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent.startDate must not be in the past', { operation });
+  }
+
+  if (end < start) {
+    throw ServiceValidationError.forField('communityEvent.endDate', 'communityEvent.endDate must not be before startDate', { operation });
   }
 }

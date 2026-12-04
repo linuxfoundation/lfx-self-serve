@@ -8,8 +8,10 @@ import {
   isMailtoSafeEmail,
   isMeetingInvitePrimarySentinel,
   isValidEmail,
+  maskEmailForDisplay,
   maskEmailForLogs,
   parseEmailList,
+  parseNamedEmailList,
   redactEmailAddresses,
 } from './email.utils';
 
@@ -171,5 +173,75 @@ describe('maskEmailForLogs', () => {
   // the log is exactly the leak the helper exists to prevent.
   it.each(['notanemail', '@example.com', 'ada@', 'ada@example@com'])('collapses non-addresses (%p)', (value) => {
     expect(maskEmailForLogs(value)).toBe('[redacted-email]');
+  });
+});
+
+describe('maskEmailForDisplay', () => {
+  it('keeps the start of the mailbox and host and the top-level domain', () => {
+    expect(maskEmailForDisplay('jane.doe+news@example.org')).toBe('ja***@exam***.org');
+  });
+
+  it('shows less of a short mailbox or host', () => {
+    expect(maskEmailForDisplay('abc@acme.test')).toBe('a***@a***.test');
+    expect(maskEmailForDisplay('ab@xy.test')).toBe('a***@x***.test');
+  });
+
+  it('shows nothing of a one-character mailbox or host', () => {
+    expect(maskEmailForDisplay('a@x.test')).toBe('***@***.test');
+    expect(maskEmailForDisplay('a@example.test')).toBe('***@exam***.test');
+  });
+
+  it('keeps only the last label of a multi-label domain', () => {
+    expect(maskEmailForDisplay('jane.doe@mail.example.test')).toBe('ja***@mail***.test');
+  });
+
+  it('lowercases the domain and trims whitespace', () => {
+    expect(maskEmailForDisplay('  Ada@Example.COM ')).toBe('A***@exam***.com');
+  });
+
+  it('collapses anything that is not an address to ***', () => {
+    expect(maskEmailForDisplay('')).toBe('***');
+    expect(maskEmailForDisplay(null)).toBe('***');
+    expect(maskEmailForDisplay('not-an-email')).toBe('***');
+    expect(maskEmailForDisplay('a@b@example.com')).toBe('***');
+    expect(maskEmailForDisplay('@example.com')).toBe('***');
+    expect(maskEmailForDisplay('ada@localhost')).toBe('***');
+  });
+});
+
+describe('parseNamedEmailList', () => {
+  it.each([
+    ['a@acme.example, b@acme.example', ['a@acme.example', 'b@acme.example']],
+    ['a@acme.example;b@acme.example', ['a@acme.example', 'b@acme.example']],
+    ['a@acme.example b@acme.example\nc@acme.example', ['a@acme.example', 'b@acme.example', 'c@acme.example']],
+    ['(a@acme.example), "b@acme.example".', ['a@acme.example', 'b@acme.example']],
+    ['hello world, not-an-address', []],
+    ['oops@, ok@acme.example', ['oops@', 'ok@acme.example']],
+    ["'team@acme.example, o'neil@acme.example", ["'team@acme.example", "o'neil@acme.example"]],
+    ["'quoted@acme.example'", ['quoted@acme.example']],
+  ])('reads the addresses in %j', (raw, emails) => {
+    expect(parseNamedEmailList(raw).map((entry) => entry.email)).toEqual(emails);
+  });
+
+  it('keeps the name of a Name <email> entry, in order with bare addresses', () => {
+    expect(parseNamedEmailList('x@acme.example, Ada Lovelace <ada@acme.example>; "Grace Hopper" <grace@acme.example>, <anon@acme.example>')).toEqual([
+      { name: '', email: 'x@acme.example' },
+      { name: 'Ada Lovelace', email: 'ada@acme.example' },
+      { name: 'Grace Hopper', email: 'grace@acme.example' },
+      { name: '', email: 'anon@acme.example' },
+    ]);
+  });
+
+  it('ends a name at a bare address before it, and keeps a quoted name with a comma whole', () => {
+    expect(parseNamedEmailList('a@acme.example Ada <ada@acme.example>, "Lovelace, Ada" <ada2@acme.example>')).toEqual([
+      { name: '', email: 'a@acme.example' },
+      { name: 'Ada', email: 'ada@acme.example' },
+      { name: 'Lovelace, Ada', email: 'ada2@acme.example' },
+    ]);
+  });
+
+  it('returns nothing for empty input', () => {
+    expect(parseNamedEmailList(null)).toEqual([]);
+    expect(parseNamedEmailList('')).toEqual([]);
   });
 });

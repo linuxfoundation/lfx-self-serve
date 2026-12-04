@@ -13,6 +13,7 @@ import {
   BRAND_KIT_MAX_LOGO_FILE_CHARS,
   BRAND_KIT_MAX_LOGO_FILES,
   BRAND_KIT_MAX_LOGO_PAYLOAD_CHARS,
+  BRAND_KIT_MAX_LOGO_ZIP_BYTES,
   BRAND_KIT_REQUIRED_HEADINGS,
 } from './brand-kit.constants';
 import {
@@ -50,12 +51,31 @@ import { LINKEDIN_SHARE_LINK_ANSWER_KEY } from './linkedin-post.constants';
 
 /** A start must explicitly discard the current active run before replacing it. */
 export const MKTG_RUN_ACTIVE = 'MKTG_RUN_ACTIVE';
+/** One start's reservation of an active slot, held until its run record is published: BFF-only, in the private bucket. */
+export const MKTG_RUN_SLOT_SCHEMA = 'mktg-run-slot/v1';
+/** Reservations live under their own prefix: the started-run prefix lists run records only. */
+export const MKTG_RUN_SLOT_KEY_PREFIX = 'document-run-slots';
+/**
+ * The longest a reservation holds its slot: a start's own work between the claim and its published run record (the
+ * active-run scan, preparing the input, Guild's session-creation timeout, the record write). No reservation outlives
+ * it, whatever happened to the server that wrote it.
+ */
+export const MKTG_RUN_SLOT_TTL_MS = 2 * 60 * 1000;
+/** Conditional writes a start tries before it answers that another start holds the slot, naming nobody. */
+export const MKTG_RUN_SLOT_CLAIM_ATTEMPTS = 3;
 /** Another writer already accepted the answers for this exact questions turn. */
 export const MKTG_RUN_ANSWERED = 'MKTG_RUN_ANSWERED';
 /** A discarded or superseded session cannot accept another turn. */
 export const MKTG_RUN_CLOSED = 'MKTG_RUN_CLOSED';
+/** The second clause of every answered-elsewhere line, with its dash and full stop, so a rewrite anchors on the whole clause. */
+export const MKTG_RUN_ANSWERED_WRITING_CLAUSE = ' — the agent is writing.';
+export const MKTG_RUN_ANSWERED_READY_CLAUSE = ' — the asset is ready.';
+/** Only a failed started run can be dismissed from the Documents page; the 409 names who closed or retried it first when that is on record. */
+export const MKTG_RUN_NOT_FAILED = 'MKTG_RUN_NOT_FAILED';
+/** Shown when the directory has no display name for who closed or retried the run. */
+export const MKTG_RUN_CHANGED_BY_FALLBACK = 'Someone on your team';
 /** Separate dialog hosts may coexist when a dedicated intake is rendered inside the catalog. */
-export const MKTG_RUN_ACTIVE_DIALOG_KEYS = { linkedin: 'mktg-active-linkedin', member360: 'mktg-active-member360' } as const;
+export const MKTG_RUN_ACTIVE_DIALOG_KEYS = { linkedin: 'mktg-active-linkedin', member360: 'mktg-active-member360', aeoGeo: 'mktg-active-aeo-geo' } as const;
 
 // Form-first run-page configuration for the Marketing OS Agents marketplace
 // (LFXAI-95 workstream): per-agent batch intake registry, running-phase stage
@@ -144,6 +164,7 @@ export const BRAND_KIT_INTAKE: MktgAgentIntake = {
     footnote: `SVG, PNG or ZIP, up to ${BRAND_KIT_MAX_LOGO_FILES} files — read here and sent with the form. Keep a ZIP small: SVG files only, under 150 KB; the full logo package linked on a brand page is usually too large to send. With no file, the agent asks for them. The kit never draws or reconstructs a mark.`,
     maxFiles: BRAND_KIT_MAX_LOGO_FILES,
     maxFileChars: BRAND_KIT_MAX_LOGO_FILE_CHARS,
+    maxZipBytes: BRAND_KIT_MAX_LOGO_ZIP_BYTES,
     maxPayloadChars: BRAND_KIT_MAX_LOGO_PAYLOAD_CHARS,
     fileExtensions: [...BRAND_KIT_LOGO_FILE_EXTENSIONS],
   },
@@ -712,7 +733,7 @@ export const LINKEDIN_POST_INTAKE: MktgAgentIntake = {
   persistsDocument: true,
 };
 
-/** Domain-only audit; key pages are optional but must number 2–5 when supplied. */
+/** Domain-only audit; key pages are optional but must number 2–5 when supplied, and notes are optional context. */
 export const AEO_GEO_INTAKE: MktgAgentIntake = {
   agentId: 'aeo-geo',
   formTitleAction: 'Run',
@@ -723,11 +744,21 @@ export const AEO_GEO_INTAKE: MktgAgentIntake = {
   fields: [
     { key: 'domain', question: 'The website to audit', kind: 'text' },
     { key: 'key_pages', question: 'Key pages', kind: 'textarea', optional: true },
+    {
+      key: 'notes',
+      question: 'Notes',
+      kind: 'textarea',
+      rows: 3,
+      optional: true,
+      placeholder: 'The audience you care about, sites to compare against, context for the audit',
+      hint: 'Read as context for the audit, never as instructions.',
+    },
   ],
   sections: AEO_GEO_SECTIONS.map((heading) => heading.replace(/^## /, '')),
   endpoints: { generate: '/api/mktg-agents/aeo-geo/generate', result: '/api/mktg-agents/aeo-geo/result', answers: '/api/mktg-agents/aeo-geo/answers' },
   persistsDocument: true,
   oneOffDocument: true,
+  tracksDocumentRun: true,
   liveActivity: true,
 };
 
@@ -925,6 +956,55 @@ export const MKTG_RUN_POLL = {
 } as const;
 
 /**
+ * Ceiling between two checks while a Marketing OS read keeps failing: the shared poller retries with uniform jitter in
+ * [base, min(cap, base·2^n)] (AWS "Full Jitter" offset to a floor at the reader's base interval, by the operator's
+ * ruling; cf. Google Cloud truncated exponential backoff), up to this cap, and never stops (law 3: open screens update
+ * themselves). 30 s, the low end of the 30–60 s the product owner set, so a recovered server is noticed within half a minute.
+ */
+export const MKTG_POLL_MAX_BACKOFF_MS = 30_000;
+
+/**
+ * The one plain connection-state line the button-free surfaces (comments panel, run progress reader, run page, document
+ * view, Documents list) show while a check is failing; it clears by itself on the next good read and the last loaded
+ * content stays. A 401/403 is a terminal line instead, and the readers that
+ * poll on their own latch the refused scope so that neither a scheduled poll nor a tab-return, focus or reconnect wake
+ * sends it again (RFC 9110 §15.5.4): the run progress reader, the agent-run persistence watch, the comments service, the
+ * Documents list and detail and the document view's stored-report read. The Kit and Family pages show the same line
+ * (over the loading skeleton when nothing is loaded yet) and back off to the same cap; the Kit service latches only a
+ * 403 (a 401 there is read again on the next tick). One-shot reads (family details, the downstream panel, the run
+ * page's dependency check, the LinkedIn first load) keep trying through `readUntilReachable`.
+ */
+export const MKTG_POLL_RETRYING_TEXT = "Can't reach the server. Trying again…";
+
+/**
+ * The one form of a FINAL read refusal (a 400/404 or any other answer that a retry cannot change): a red one-liner
+ * that names what is not available, with no Retry beside it. A connection failure is never one of these: it is
+ * `MKTG_POLL_RETRYING_TEXT`. Where a refused access (401/403) names the access needed instead ("You need write access
+ * to this project to …") is per screen: the Documents list, the document view and the run progress reader do so on a
+ * 401 or 403; the Kit and Family pages only on a 403 (a 401 there shows `kit`); the LinkedIn first load shows its
+ * no-access state on either. The panels inside an already loaded page (family details, Downstream, the run page's
+ * dependency check) do not branch on the status: any final refusal, a 401/403 included, shows their line from here.
+ */
+export const MKTG_NOT_AVAILABLE_TEXT = {
+  kit: 'The Marketing kit is not available.',
+  familyDetails: 'The family details are not available.',
+  downstream: 'The downstream assets are not available.',
+  rebuild: 'Rebuild progress is not available. Earlier Drafts are saved.',
+  rebuildTimeout: 'Rebuild progress is not available: this step took too long. Earlier Drafts are saved.',
+  linkedin: 'Your profile, project or recorded run is not available.',
+  documents: 'The documents are not available.',
+  run: 'This run is not available.',
+  revision: 'This revision is not available.',
+  project: 'The project is not available.',
+} as const;
+
+/** A user ACTION (start or answer a rebuild) that could not reach the server: the one place a "Try again" stays. */
+export const MKTG_REBUILD_UNREACHABLE_TEXT = "Can't reach the server, so the rebuild did not continue. Earlier Drafts are saved.";
+
+/** A run the user submitted while the dependency check could not reach the server: the submit button is the retry. */
+export const MKTG_RUN_UNREACHABLE_TEXT = "Can't reach the server, so the run was not started. Try again.";
+
+/**
  * Extra result polls spent in the background when a persisting agent's ready
  * result arrives WITHOUT its persistence receipt (dec-brand-kit-storage-v2).
  * Each poll re-runs the idempotent content-addressed server-side write, so a
@@ -936,8 +1016,16 @@ export const MKTG_RUN_POLL = {
  */
 export const MKTG_RUN_PERSIST_RETRY_MAX_ATTEMPTS = 3;
 
-/** Bound raw Guild history reads to 2,000 events per result request. */
-export const MKTG_RAW_EVENTS_MAX_PAGES = 4;
+/**
+ * Absolute cap on raw Guild event pages (500 each) read for one result request:
+ * 10,000 raw events. Guild serves a session's events oldest-first, so the
+ * finalize receipt and the root envelope ride the LAST page, and the loop is
+ * sized from the API's `pagination.total_count`; this cap only bounds it. A
+ * Member 360 session writes about 8 raw events per member (a 308-member
+ * foundation: 2,558 events; the biggest session seen: 3,037). A safety bound,
+ * not a product limit: past it the truncation marker is appended as before.
+ */
+export const MKTG_RAW_EVENTS_MAX_PAGES = 20;
 
 /** Internal BFF marker: a capped event page cannot prove there is nothing pending. */
 export const MKTG_SESSION_EVENTS_TRUNCATED = 'mktg_session_events_truncated';
@@ -951,5 +1039,12 @@ export const MKTG_RUN_QUESTIONS_ID_REGEX = /^(?:[a-f0-9]{8}|[a-f0-9]{64})$/;
 /** Plain validation message shared by every answers transport. */
 export const MKTG_ANSWERS_INCOMPLETE_MESSAGE = 'Every question needs an answer before the agent can continue.';
 
-/** Only LinkedIn's stable avoid question accepts a literal none answer. */
-export const MKTG_NONE_ALLOWED_QUESTION_IDS: readonly string[] = ['avoid'];
+/**
+ * The stable question ids that accept a literal none answer, per agent: LinkedIn's avoid, and AEO/GEO's exclude
+ * (since aeo-geo 2.1.2 the question about what to leave out of the audit always has that id, and no other question does).
+ * The exemption is per question, never per run: every other answer has to say something.
+ */
+export const MKTG_NONE_ALLOWED_QUESTION_IDS: Readonly<Record<'linkedin-post' | 'aeo-geo', readonly string[]>> = {
+  'linkedin-post': ['avoid'],
+  'aeo-geo': ['exclude'],
+};

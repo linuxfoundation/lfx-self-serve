@@ -4,7 +4,7 @@ description: Request travel funding to attend a Linux Foundation event that is a
 audience: [all]
 product_area: Events
 tags: [events, travel-funding, travel-fund, attendance]
-last_updated: 2026-11-05
+last_updated: 2026-12-03
 intercom_collection: Events
 ---
 
@@ -18,9 +18,9 @@ The Travel Fund helps open-source developers and community members attend Linux 
 2. Select **Events** from the left navigation sidebar.
 3. Open the **Travel Funding** tab.
 4. Select **New Funding Application**.
-5. **Choose an Event** — select the event you want to attend, then select **Next Step**. The list shows upcoming events that offer travel funding and are still accepting applications. You do not need to be registered for the event.
+5. **Choose an Event** — select the event you want to attend, then select **Next Step**. The list shows events that offer travel funding and are still accepting applications. You do not need to be registered for the event. A standing community option, for events outside the Linux Foundation calendar, appears last with no dates and stays in the list whatever time filter you pick.
 6. **Terms and Conditions** — review them and select **I Agree**.
-7. **About Me** — fill in your details (see [About Me fields](#about-me-fields)), then select **Next Step**.
+7. **About Me** — fill in your details (see [About Me fields](#about-me-fields)), then select **Next Step**. If you chose the community option, this step first asks about that event (see [Community event fields](#community-event-fields)).
 8. **Expenses** — enter your estimated costs (see [Expenses fields](#expenses-fields)).
 9. Select **Submit Application**. Use **Previous Step** to go back and change an earlier step.
 
@@ -32,14 +32,23 @@ Fields marked `*` are required.
 - **Email**
 - **What country are you a citizen of?** \*
 - **Link to your LinkedIn, personal website or GitHub page** \*
-- **Company / Organization** \* — search for your organization
-- **Can you receive funds from your organization?** \*
+- **Company** \* — search for your company
+- **Can you receive funds from your company?** \*
 - **What country would you be travelling from?** \*
 - **Briefly describe your involvement in open source communities and why you'd like to attend** \*
 - **Do you belong to an underrepresented and/or marginalized group? Check all that apply:** — **LGBTQIA+**, **Woman**, **Person with Disability**, **Other**, or **Prefer not to answer** (optional)
 - **Are you attending on behalf of a company?** \*
 - **Are you willing to write a blog about the event?** \*
 - **How many nights of accommodation do you need?** \* — a whole number, up to 4 nights
+
+### Community event fields
+
+If you chose the community option, the **About Me** step starts with a **Community Event** section. All of its fields are required:
+
+- **Event name**
+- **Event location - Country**, **Event location - Street Address**, **Event location - City**, **Event location - State/Province**, and **Event location - Postal code**
+- **Event start date** — the event must start after today
+- **Event end date** — on or after the start date
 
 ### Expenses fields
 

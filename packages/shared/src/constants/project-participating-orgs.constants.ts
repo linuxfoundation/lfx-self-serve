@@ -54,7 +54,7 @@ export const PROJECT_PARTICIPATING_ORGS_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,
 
 /** CSV export columns, in order. */
 export const PROJECT_PARTICIPATING_ORGS_EXPORT_CSV_HEADER: readonly string[] = [
-  'Organization',
+  'Company',
   'Membership',
   'Tier',
   'Unidentified',
@@ -86,6 +86,12 @@ export const PROJECT_PARTICIPATING_ORGS_NO_ORG_LENS_ACCESS_TOOLTIP = "Ask the co
 /** Query param carrying the comma-separated member account ids of the shown page for the Org Lens links read. */
 export const PROJECT_PARTICIPATING_ORGS_LINKS_ACCOUNT_IDS_PARAM = 'accountIds';
 
+/** Query param carrying the comma-separated non-member account ids of the shown page for the links read. */
+export const PROJECT_PARTICIPATING_ORGS_LINKS_NON_MEMBER_ACCOUNT_IDS_PARAM = 'nonMemberAccountIds';
+
+/** Query param carrying the comma-separated CDP ids (Unidentified rows' crowd.dev organization ids) of the shown page. */
+export const PROJECT_PARTICIPATING_ORGS_LINKS_CDP_IDS_PARAM = 'cdpIds';
+
 /** 503 copy when the authorizer cannot decide the project gate. */
 export const PROJECT_PARTICIPATING_ORGS_UNAVAILABLE_MESSAGE = 'Unable to verify access to this project right now. Please try again.';
 
@@ -95,11 +101,11 @@ export const PROJECT_PARTICIPATING_ORGS_EXPORT_TRUNCATED_HEADER = 'X-Export-Trun
 /** Download name when the export response carries no `Content-Disposition` filename. */
 export const PROJECT_PARTICIPATING_ORGS_EXPORT_FALLBACK_FILENAME = 'participating-orgs.csv';
 
-export const PROJECT_PARTICIPATING_ORGS_EXPORT_EMPTY_MESSAGE = 'No organizations match these filters, so there is nothing to export.';
+export const PROJECT_PARTICIPATING_ORGS_EXPORT_EMPTY_MESSAGE = 'No companies match these filters, so there is nothing to export.';
 
-export const PROJECT_PARTICIPATING_ORGS_EXPORT_ERROR_MESSAGE = 'Unable to export participating organizations. Please try again.';
+export const PROJECT_PARTICIPATING_ORGS_EXPORT_ERROR_MESSAGE = 'Unable to export participating companies. Please try again.';
 
-export const PROJECT_PARTICIPATING_ORGS_EXPORT_TRUNCATED_MESSAGE = `The export holds only the first ${PROJECT_PARTICIPATING_ORGS_EXPORT_MAX_ROWS.toLocaleString('en-US')} organizations.`;
+export const PROJECT_PARTICIPATING_ORGS_EXPORT_TRUNCATED_MESSAGE = `The export holds only the first ${PROJECT_PARTICIPATING_ORGS_EXPORT_MAX_ROWS.toLocaleString('en-US')} companies.`;
 
 export const PROJECT_PARTICIPATING_ORGS_SEARCH_DEBOUNCE_MS = 300;
 

@@ -10,10 +10,11 @@ import {
   VOTE_BALLOT_READ_RETRY_DELAY_MS,
   VOTE_CREATE_COMPLETED_AT_HEADER,
   VOTE_DETAIL_CACHE_TTL_MS,
+  VOTE_DELETE_ENDED,
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_SPECULATIVE_DELETE_RETRY_DELAY_MS,
 } from '@lfx-one/shared/constants';
-import { PollStatus, VoteRowParticipationState } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteRowParticipationState, VoteSort } from '@lfx-one/shared/enums';
 import {
   CommentResponseInput,
   CreateVoteRequest,
@@ -24,6 +25,7 @@ import {
   MyVoteBallot,
   MyVoteResponse,
   MyVotesApiResponse,
+  MyVoteWouldEndVote,
   MyVotesResponse,
   PaginatedResponse,
   QueryServiceCountResponse,
@@ -31,6 +33,7 @@ import {
   SendVoteReminderRequest,
   SendVoteReminderResponse,
   SendVoteSummaryResponse,
+  UpdateMyVoteResponseRequest,
   UpdateVoteRequest,
   Vote,
   VoteAnswerInput,
@@ -46,8 +49,8 @@ import {
   VoteSummaryPreviewResponse,
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
-import { computeVoteRowParticipation, isVoteClosingSoon } from '@lfx-one/shared/utils';
-import { catchError, map, Observable, of, retry, shareReplay, switchMap, take, tap, throwError, timer } from 'rxjs';
+import { computeVoteRowParticipation, isVoteClosingSoon, matchesVotePollTypeFilter } from '@lfx-one/shared/utils';
+import { catchError, defer, EMPTY, finalize, map, Observable, of, retry, shareReplay, Subject, switchMap, take, tap, throwError, timer } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -62,6 +65,14 @@ export class VoteService {
   // (GH-4078), so a later stale Draft row is overlaid with it (e.g. Ended) instead of being reopened as Active.
   private readonly recentlyOpenedConfirmedStatus = new Map<string, PollStatus>();
   private readonly recentlyCreatedVotes: WritableSignal<Map<string, { vote: Vote; markedAt: number }>> = signal(new Map());
+  private readonly confirmedEndedVotes = new Set<string>();
+  // Both carrier merges run in sequence: our own ENDED copies are not proof of index convergence.
+  private readonly endedVoteOverlays = new WeakSet<Vote>();
+  private readonly cancellingVotes = signal<ReadonlySet<string>>(new Set());
+  private readonly voteCancellationCompleted = new Subject<void>();
+  public readonly cancellingVoteUids = this.cancellingVotes.asReadonly();
+  /** Surviving management hosts refresh even when the initiating table has been destroyed. */
+  public readonly voteCancellationCompleted$ = this.voteCancellationCompleted.asObservable();
 
   /**
    * Single active speculative-create slot (GH-2826) — service-owned, not component-owned, so
@@ -95,7 +106,8 @@ export class VoteService {
     pageToken?: string,
     searchName?: string,
     filters?: string[],
-    closingOnly?: boolean
+    closingOnly?: boolean,
+    sort?: VoteSort
   ): Observable<VoteListResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
 
@@ -118,6 +130,7 @@ export class VoteService {
     }
 
     if (closingOnly !== undefined) params = params.set('closing_soon', String(closingOnly));
+    if (sort) params = params.set('sort', sort);
 
     // Deliberately carries no catchError fallback: the votes dashboard's cursor walk must distinguish a
     // failed request from cursor exhaustion (empty result with no token), so HTTP errors propagate to the caller.
@@ -139,12 +152,13 @@ export class VoteService {
   }
 
   /** Status-tab count failures propagate: unavailable counts must never appear as confirmed zeros. */
-  public getVoteStatusCountsByProject(projectUid: string, searchName?: string, group?: string): Observable<VoteStatusCounts> {
+  public getVoteStatusCountsByProject(projectUid: string, searchName?: string, group?: string, pollType?: PollType | null): Observable<VoteStatusCounts> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
     const name = searchName?.trim();
     if (name) params = params.set('name', name);
     const groupName = group?.trim();
     if (groupName) params = params.set('group', groupName);
+    if (pollType) params = params.set('poll_type', pollType);
     return this.http.get<VoteStatusCounts>('/api/votes/status-counts', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote status counts', {
@@ -314,10 +328,60 @@ export class VoteService {
       take(1),
       tap(() => {
         this.voteDetailCache.delete(voteUid);
+        this.confirmedEndedVotes.delete(voteUid);
         // Otherwise a deleted synthesized draft (GH-4007) keeps reappearing in the list until its TTL expires.
         this.evictRecentlyCreatedVote(voteUid);
       })
     );
+  }
+
+  /** Records confirmed ended state until the index agrees, independently of the optimistic carriers' TTLs. */
+  public markVoteEnded(voteUid: string): void {
+    this.voteDetailCache.delete(voteUid);
+    this.confirmedEndedVotes.add(voteUid);
+    this.updateRecentlyCreatedVoteStatus(voteUid, PollStatus.ENDED);
+    // An ENDED carrier inserted into an empty page is still local, not evidence that the index has caught up.
+    const carried = this.recentlyCreatedVotes().get(voteUid)?.vote;
+    if (carried) this.endedVoteOverlays.add(carried);
+    if (this.recentlyOpenedVotes().has(voteUid)) this.recentlyOpenedConfirmedStatus.set(voteUid, PollStatus.ENDED);
+  }
+
+  /** Cancellation-only lifecycle: pending guards and completion outlive a table or group tab. */
+  public cancelVote(voteUid: string): Observable<void> {
+    return defer(() => {
+      if (this.cancellingVotes().has(voteUid)) return EMPTY;
+      this.cancellingVotes.update((ids) => new Set(ids).add(voteUid));
+      return this.deleteVote(voteUid).pipe(
+        take(1),
+        tap({
+          next: () => this.voteCancellationCompleted.next(),
+          error: (error: unknown) => {
+            if (!(error instanceof HttpErrorResponse)) return;
+            const code = (error.error as { code?: unknown } | null)?.code;
+            if (error.status === 404) {
+              this.voteDetailCache.delete(voteUid);
+              this.confirmedEndedVotes.delete(voteUid);
+              this.evictRecentlyCreatedVote(voteUid);
+              this.evictRecentlyOpenedVote(voteUid);
+            } else if (error.status === 409 && code === VOTE_DELETE_ENDED) {
+              this.markVoteEnded(voteUid);
+            } else {
+              return;
+            }
+            this.voteCancellationCompleted.next();
+          },
+        }),
+        finalize(() =>
+          this.cancellingVotes.update((ids) => {
+            const next = new Set(ids);
+            next.delete(voteUid);
+            return next;
+          })
+        ),
+        // Once sent, the write and its host notification survive view unsubscription.
+        shareReplay({ bufferSize: 1, refCount: false })
+      );
+    });
   }
 
   /**
@@ -369,6 +433,20 @@ export class VoteService {
    */
   public getLinkBallot(voteToken: string): Observable<VoteLinkBallot> {
     return this.http.post<VoteLinkBallot>('/public/api/votes/link-ballot', { vote_token: voteToken }).pipe(take(1));
+  }
+
+  /**
+   * Re-reads the link ballot at submit time: whether this first submission would end the vote (#4726).
+   * Advisory and fail-open — a failed read emits false so voting is never blocked. Logs the status only, never the token.
+   */
+  public getLinkWouldEndVote(voteToken: string): Observable<boolean> {
+    return this.getLinkBallot(voteToken).pipe(
+      map((ballot) => ballot?.ballot?.would_end_vote === true),
+      catchError((error: unknown) => {
+        console.warn('Last-voter check failed; submitting without confirmation', error instanceof HttpErrorResponse ? error.status : 'unknown');
+        return of(false);
+      })
+    );
   }
 
   /** Anonymous branding lookup for the vote link page (#4692); a 404 (hidden or unknown project) is a branding miss, not an error. */
@@ -475,6 +553,7 @@ export class VoteService {
    * overlaid with it (e.g. Ended) rather than reopened as Active.
    */
   public mergeRecentlyOpenedVotes(votes: Vote[]): Vote[] {
+    votes = this.reconcileConfirmedEndedVotes(votes);
     const recentlyOpened = this.getLiveRecentlyOpenedVotes();
     if (recentlyOpened.size === 0) {
       return votes;
@@ -560,6 +639,8 @@ export class VoteService {
    * - `searchName`/`group` mirror the same free-text search and Group dropdown the fetch itself is
    *   scoped to (dealako, GH-4007 round 2) — without these a carried vote would insert into a page
    *   the user has filtered to a different search term or committee, one the fetched rows all honor.
+   * - `pollType` mirrors the Voting Type dropdown (#6361): a carried vote of another method stays out,
+   *   and a carried vote with no `poll_type` matches Plurality, the same normalization the BFF applies.
    * - `isFirstPage` (default `true`) limits insertion to the first page of a paginated fetch so the
    *   same optimistic row isn't prepended to every page.
    *
@@ -582,10 +663,12 @@ export class VoteService {
       nowMs?: number;
       searchName?: string;
       group?: string;
+      pollType?: PollType | null;
       isFirstPage?: boolean;
     } = {}
   ): Vote[] {
-    const { projectUid, committeeUid, statusFilter, closingOnly, nowMs = Date.now(), searchName, group, isFirstPage = true } = options;
+    const { projectUid, committeeUid, statusFilter, closingOnly, nowMs = Date.now(), searchName, group, pollType, isFirstPage = true } = options;
+    votes = this.reconcileConfirmedEndedVotes(votes, statusFilter);
     const recentlyCreated = this.getLiveRecentlyCreatedVotes();
     if (recentlyCreated.size === 0) {
       return votes;
@@ -622,6 +705,7 @@ export class VoteService {
       if (closingOnly && !isVoteClosingSoon(vote, nowMs)) continue;
       if (searchName && !vote.name.toLowerCase().includes(searchName.toLowerCase())) continue;
       if (group && vote.committee_name !== group) continue;
+      if (!matchesVotePollTypeFilter(vote, pollType)) continue;
       missing.push(vote);
     }
 
@@ -630,6 +714,11 @@ export class VoteService {
 
   public createVoteResponse(payload: CreateVoteResponseRequest): Observable<void> {
     return this.http.post<void>('/api/votes/responses', payload).pipe(take(1));
+  }
+
+  /** Changes the caller's own submitted ballot (#4723); the BFF resolves which ballot from the caller's identity. */
+  public updateMyResponse(voteUid: string, body: UpdateMyVoteResponseRequest): Observable<void> {
+    return this.http.put<void>(`/api/votes/${encodeURIComponent(voteUid)}/my-response`, body).pipe(take(1));
   }
 
   /**
@@ -665,6 +754,21 @@ export class VoteService {
         if (err?.status === 404) return of(null);
         console.error(`Failed to load my-response for vote ${voteUid}:`, err);
         return throwError(() => err);
+      })
+    );
+  }
+
+  /**
+   * Whether the caller's first submission would end the vote (#4726), read at submit time.
+   * Advisory and fail-open — a failed read emits false so voting is never blocked. Logs the status only.
+   */
+  public getMyWouldEndVote(voteUid: string): Observable<boolean> {
+    return this.http.get<MyVoteWouldEndVote>(`/api/votes/${encodeURIComponent(voteUid)}/my-response/would-end-vote`).pipe(
+      take(1),
+      map((response) => response?.would_end_vote === true),
+      catchError((error: unknown) => {
+        console.warn('Last-voter check failed; submitting without confirmation', error instanceof HttpErrorResponse ? error.status : 'unknown');
+        return of(false);
       })
     );
   }
@@ -770,6 +874,33 @@ export class VoteService {
         this.voteDetailCache.delete(key);
       }
     }
+  }
+
+  /** A definitive ended response wins over stale indexed statuses until a real indexed ENDED row catches up. */
+  private reconcileConfirmedEndedVotes(votes: Vote[], statusFilter?: PollStatus | null): Vote[] {
+    if (this.confirmedEndedVotes.size === 0) return votes;
+    let changed = false;
+    const reconciled: Vote[] = [];
+    for (const vote of votes) {
+      if (!this.confirmedEndedVotes.has(vote.uid)) {
+        reconciled.push(vote);
+        continue;
+      }
+      if (vote.status === PollStatus.ENDED && !this.endedVoteOverlays.has(vote)) this.confirmedEndedVotes.delete(vote.uid);
+      if (statusFilter != null && statusFilter !== PollStatus.ENDED) {
+        changed = true;
+        continue;
+      }
+      if (vote.status === PollStatus.ENDED) {
+        reconciled.push(vote);
+      } else {
+        const ended = { ...vote, status: PollStatus.ENDED };
+        this.endedVoteOverlays.add(ended);
+        reconciled.push(ended);
+        changed = true;
+      }
+    }
+    return changed ? reconciled : votes;
   }
 
   /** Returns the live recently-created map (uid → Vote), pruning entries older than RECENTLY_OPENED_VOTE_TTL_MS. */

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EnrichedPastMeetingParticipant, Meeting, PastMeeting, PastMeetingRecording, PastParticipantFilters } from '../interfaces';
+import { EnrichedPastMeetingParticipant, Meeting, PastMeeting, PastMeetingParticipant, PastMeetingRecording, PastParticipantFilters } from '../interfaces';
 import { firstValidTimestampMs } from './iso-timestamp.utils';
 
 // scheduled_start_time can be absent or a Go zero-date depending on the row's source — fall back to
@@ -95,4 +95,26 @@ export function filterPastMeetingParticipants(
 
     return matchesSearch && matchesAttendance && matchesInvitation && matchesGroup;
   });
+}
+
+/** Photo URL per transcript speaker, keyed by both the participant's full name and their Zoom name. */
+export function getTranscriptSpeakerPhotos(participants: PastMeetingParticipant[]): Map<string, string> {
+  const photos = new Map<string, string>();
+  for (const participant of participants) {
+    if (!participant.avatar_url) continue;
+    for (const name of [`${participant.first_name ?? ''} ${participant.last_name ?? ''}`, participant.zoom_user_name]) {
+      const key = toSpeakerKey(name);
+      if (key && !photos.has(key)) photos.set(key, participant.avatar_url);
+    }
+  }
+  return photos;
+}
+
+/** The photo for a transcript speaker, or `''` when no participant with a photo carries that name. */
+export function getTranscriptSpeakerPhoto(photos: Map<string, string>, speaker: string): string {
+  return photos.get(toSpeakerKey(speaker)) ?? '';
+}
+
+function toSpeakerKey(name: string | undefined): string {
+  return (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }

@@ -316,3 +316,35 @@ describe('coerceCampaignEventDetails', () => {
     });
   });
 });
+
+describe('coerceCampaignEventDetails newsletter fields', () => {
+  it('keeps the newsletter brand, issue and reference ids', () => {
+    const details = coerceCampaignEventDetails({ newsletterBrand: 'OpenSSF', newsletterIssue: 'November 2026', referenceEmailIds: ['123', 4, '456'] });
+    expect(details.newsletterBrand).toBe('OpenSSF');
+    expect(details.newsletterIssue).toBe('November 2026');
+    expect(details.referenceEmailIds).toEqual(['123', '456']);
+  });
+
+  it('leaves an event brief without them', () => {
+    const details = coerceCampaignEventDetails({ name: 'KubeCon' });
+    expect('newsletterBrand' in details).toBe(false);
+    expect('referenceEmailIds' in details).toBe(false);
+  });
+});
+
+describe('coerceCampaignEventDetails eventPageUrl', () => {
+  it('keeps the event page the brief was planned from', () => {
+    expect(coerceCampaignEventDetails({ eventPageUrl: 'https://events.example.org/synthetic-summit/' }).eventPageUrl).toBe(
+      'https://events.example.org/synthetic-summit/'
+    );
+  });
+
+  it('leaves the key out when the brief has none, so an older blob is unchanged', () => {
+    expect('eventPageUrl' in coerceCampaignEventDetails({ name: 'Synthetic Summit' })).toBe(false);
+    expect('eventPageUrl' in coerceCampaignEventDetails({ eventPageUrl: '' })).toBe(false);
+  });
+
+  it('drops a value that is not an http(s) address', () => {
+    expect('eventPageUrl' in coerceCampaignEventDetails({ eventPageUrl: 'javascript:alert(1)' })).toBe(false);
+  });
+});

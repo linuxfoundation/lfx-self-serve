@@ -25,9 +25,12 @@ import {
   VOTE_DETAIL_SUMMARY_CARD_SUB_LINE_CLASS,
   VOTE_OVERVIEW_COMMENT_PREVIEW_LIMIT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import {
   CommentResponseView,
+  CondorcetBallotsKey,
+  CondorcetBallotsRead,
+  CondorcetQuestionView,
   MyVoteBallot,
   MyVoteResponse,
   PollCommentPrompt,
@@ -43,17 +46,30 @@ import {
   VoteDetailSummaryCardAction,
   VoteDetailTab,
   VoteDetailTabOption,
+  VoteMajorityQuestionOutcome,
+  VoteMajorityQuorumStatus,
+  VoteMajorityRules,
+  VoteOverviewOutcome,
   VoteParticipationStats,
   VoteResultsQuestion,
   VoteResultsResponse,
   VoteResultsSummaryLine,
   VoterResultsState,
+  VoteVoter,
 } from '@lfx-one/shared/interfaces';
 import {
+  applyMajorityOutcomeToQuestions,
+  buildCondorcetOverviewOutcome,
+  buildCondorcetQuestionViews,
+  condorcetBallotsMatchResults,
+  buildRankedOverviewOutcome,
+  buildMajorityOverviewOutcome,
+  buildMajorityQuestionOutcomes,
   buildRankedQuestionViews,
   buildVoteResultsQuestions,
   buildVoteResultsSummary,
   canVoterFetchVoteResults,
+  computeMajorityQuorumStatus,
   computeParticipationSegments,
   computeVoteParticipationStats,
   getRecentCommentResponses,
@@ -62,6 +78,7 @@ import {
   normalizePollStatus,
   resolveVoterResultsState,
   toAbsoluteUrl,
+  toMajorityRules,
   votePermalinkPath,
   votePresenterPath,
 } from '@lfx-one/shared/utils';
@@ -76,7 +93,6 @@ import { createVisibilityPoll } from '@shared/utils/visibility-poll.util';
 import { resolveVoteCanManage } from '@shared/utils/write-access.util';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { PaginatorState } from 'primeng/paginator';
 import { SkeletonModule } from 'primeng/skeleton';
 import {
   BehaviorSubject,
@@ -104,10 +120,14 @@ import { VoteAbstainResultComponent } from '../components/vote-abstain-result/vo
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
 import { VoteCommentItemComponent } from '../components/vote-comment-item/vote-comment-item.component';
 import { VoteCommentResultsComponent } from '../components/vote-comment-results/vote-comment-results.component';
+import { VoteCondorcetResultsComponent } from '../components/vote-condorcet-results/vote-condorcet-results.component';
 import { VoteDetailFactsComponent } from '../components/vote-detail-facts/vote-detail-facts.component';
 import { VoteDetailHeaderComponent } from '../components/vote-detail-header/vote-detail-header.component';
+import { VoteMajorityOutcomeComponent } from '../components/vote-majority-outcome/vote-majority-outcome.component';
+import { VoteMajorityQuorumComponent } from '../components/vote-majority-quorum/vote-majority-quorum.component';
 import { VoteMyBallotComponent } from '../components/vote-my-ballot/vote-my-ballot.component';
 import { VoteOptionResultsComponent } from '../components/vote-option-results/vote-option-results.component';
+import { VoteOverviewOutcomeComponent } from '../components/vote-overview-outcome/vote-overview-outcome.component';
 import { VoteParticipationCardComponent } from '../components/vote-participation-card/vote-participation-card.component';
 import { VoteRankedQuestionResultsComponent } from '../components/vote-ranked-question-results/vote-ranked-question-results.component';
 import { VoteReminderDialogComponent } from '../components/vote-reminder-dialog/vote-reminder-dialog.component';
@@ -154,10 +174,14 @@ import { VoteVotersComponent } from '../components/vote-voters/vote-voters.compo
     VoteCastDrawerComponent,
     VoteCommentItemComponent,
     VoteCommentResultsComponent,
+    VoteCondorcetResultsComponent,
     VoteDetailFactsComponent,
     VoteDetailHeaderComponent,
+    VoteMajorityOutcomeComponent,
+    VoteMajorityQuorumComponent,
     VoteMyBallotComponent,
     VoteOptionResultsComponent,
+    VoteOverviewOutcomeComponent,
     VoteParticipationCardComponent,
     VoteRankedQuestionResultsComponent,
     ShareSlideComponent,
@@ -213,8 +237,8 @@ export class VoteDetailComponent {
   private readonly refreshTick = signal<number>(0);
   /** The vote a ballot was cast on from this page — it reads as submitted before the refreshed (indexed) response catches up. */
   private readonly submittedBallotFor = signal<string | null>(null);
-  /** Comment paginator state owned here so a page survives switching tabs (bound two-way into lfx-vote-comment-results). */
-  protected readonly commentPaginatorState = signal<Map<string, PaginatorState>>(new Map());
+  /** Comment-question expansion choices survive tab switches and same-vote refreshes. */
+  protected readonly commentExpansionState = signal<Map<string, boolean>>(new Map());
 
   // === Route Params (toSignal) ===
   protected readonly voteId: Signal<string | null> = this.initVoteId();
@@ -309,14 +333,66 @@ export class VoteDetailComponent {
     () => !this.voteResultsError() && (!!this.vote()?.allow_abstain || this.participationStats().abstainedVoters > 0)
   );
   protected readonly isVoteClosed: Signal<boolean> = this.initIsVoteClosed();
-  /** Overview results tag — a draft reads "Not open yet", never "Voting in progress". */
-  protected readonly resultsStatusTag: Signal<{ value: string; severity: 'success' | 'secondary' }> = this.initResultsStatusTag();
-  protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = computed(() => buildVoteResultsQuestions(this.voteResults(), this.isVoteClosed()));
-  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.voteResults()));
-  /** One leader/winner line per question for the Overview results card; the full breakdown stays on the Results tab. */
-  protected readonly overviewSummary: Signal<VoteResultsSummaryLine[]> = computed(() =>
-    buildVoteResultsSummary(this.questionsWithResults(), this.rankedQuestions(), this.isGenericPoll(), this.isVoteClosed())
+  /** Overview results tag — a draft reads "Not open yet", never "Voting in progress"; final results read as complete (#6124). */
+  protected readonly resultsStatusTag: Signal<{ value: string; severity: 'success' | 'secondary'; icon?: string }> = this.initResultsStatusTag();
+  /** Majority votes (#6392) are judged here against their quorum and winning threshold, because upstream computes no winner. */
+  protected readonly isMajorityPoll: Signal<boolean> = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
+  protected readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
+  protected readonly majorityQuorum: Signal<VoteMajorityQuorumStatus> = computed(() => computeMajorityQuorumStatus(this.voteResults(), this.majorityRules()));
+  /** A Majority verdict waits for ended status and released final totals: 100% turnout on an open vote declares nothing. */
+  protected readonly showMajorityVerdict: Signal<boolean> = computed(
+    () => this.isMajorityPoll() && this.isEnded() && this.isVoteClosed() && !this.resultsHeld()
   );
+  /** Majority outcomes by question id; every outcome is "none" until {@link showMajorityVerdict}. */
+  protected readonly majorityOutcomes: Signal<Map<string, VoteMajorityQuestionOutcome>> = computed(
+    () =>
+      new Map(
+        buildMajorityQuestionOutcomes(this.voteResults(), this.majorityRules(), this.showMajorityVerdict()).map((outcome) => [outcome.questionId, outcome])
+      )
+  );
+  /** Plurality tags follow the most votes; Majority tags follow the verdict, so a missed quorum or threshold shows no Winner. */
+  protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = this.initQuestionsWithResults();
+  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type));
+  /** Ranked outcomes from main wait for ended status and released final totals. */
+  protected readonly showRankedOutcome: Signal<boolean> = computed(() => this.isEnded() && this.isVoteClosed());
+  /** Condorcet IRV gets its own results layout (#5969); other ranked methods retain main's outcome and standings. */
+  protected readonly isCondorcetPoll: Signal<boolean> = computed(() => this.vote()?.poll_type === PollType.CONDORCET_IRV);
+  /** Managers on Results only; `closed` here means voting ended and final totals were released, not 100% participation. */
+  private readonly condorcetBallotsKey: Signal<CondorcetBallotsKey | null> = this.initCondorcetBallotsKey();
+  private readonly condorcetBallotsRead: Signal<CondorcetBallotsRead | null> = this.initCondorcetBallotsRead();
+  private readonly condorcetBallots: Signal<VoteVoter[] | null> = computed(() => {
+    const read = this.condorcetBallotsRead();
+    if (!this.condorcetBallotsKey()?.active || !read || read.uid !== this.vote()?.uid) return null;
+    return read.voters;
+  });
+  protected readonly condorcetBallotsLoading: Signal<boolean> = computed(() => {
+    const key = this.condorcetBallotsKey();
+    return !!key?.active && this.condorcetBallotsRead()?.uid !== key.uid;
+  });
+  protected readonly condorcetBallotsStale: Signal<boolean> = computed(() => this.condorcetBallots() !== null && this.condorcetBallotsRead()?.stale === true);
+  protected readonly condorcetBallotsConfirming: Signal<boolean> = computed(
+    () => !!this.condorcetBallotsKey()?.active && this.condorcetBallotsRead()?.confirming === true
+  );
+  protected readonly condorcetBallotsMismatch: Signal<boolean> = computed(() => {
+    const ballots = this.condorcetBallots();
+    const results = this.voteResults();
+    return this.condorcetBallotsKey()?.closed === true && ballots !== null && !!results && !condorcetBallotsMatchResults(results, ballots);
+  });
+  protected readonly condorcetQuestions: Signal<CondorcetQuestionView[]> = computed(() =>
+    buildCondorcetQuestionViews(this.voteResults(), this.condorcetBallots())
+  );
+  /** One leader line per question for the Overview results card; `overviewOutcomes` replaces it once a ranked vote is final (#6124). */
+  protected readonly overviewSummary: Signal<VoteResultsSummaryLine[]> = computed(() =>
+    // A Majority vote reads as live ("leads with") until its verdict, so an open vote at 100% turnout never names a winner.
+    buildVoteResultsSummary(
+      this.questionsWithResults(),
+      this.rankedQuestions(),
+      this.isGenericPoll(),
+      this.isMajorityPoll() ? this.showMajorityVerdict() : this.isVoteClosed()
+    )
+  );
+  /** Final ranked (#6124) or multi-question Majority (#6392) outcomes for the Overview results card by question id; empty until the vote has ended with final results. */
+  protected readonly overviewOutcomes: Signal<Map<string, VoteOverviewOutcome>> = this.initOverviewOutcomes();
   /** The lone generic question that renders as bars on the Overview results card; null for ranked and multi-question votes (#4769). */
   protected readonly overviewQuestion: Signal<VoteResultsQuestion | null> = computed(() => {
     const questions = this.questionsWithResults();
@@ -335,6 +411,10 @@ export class VoteDetailComponent {
     getRecentCommentResponses(this.commentResults(), VOTE_OVERVIEW_COMMENT_PREVIEW_LIMIT)
   );
   protected readonly hasZeroVotes: Signal<boolean> = this.initHasZeroVotes();
+  /** Overview's empty state; a final Majority vote with no ballots shows its "No winner" verdict instead (#6392). */
+  protected readonly showOverviewEmpty: Signal<boolean> = computed(
+    () => this.hasZeroVotes() && !(this.showMajorityVerdict() && this.majorityOutcomes().size > 0)
+  );
   /** Generic results render as live tallies for an open vote's manager, final otherwise; voters only ever see final results. */
   protected readonly optionVariant: Signal<'live' | 'final' | 'voter-final'> = this.initOptionVariant();
   protected readonly notVotedCount: Signal<number> = computed(() => {
@@ -457,7 +537,7 @@ export class VoteDetailComponent {
       this.route.paramMap.pipe(
         map((params) => params.get('id')),
         distinctUntilChanged(),
-        tap(() => this.commentPaginatorState.set(new Map()))
+        tap(() => this.commentExpansionState.set(new Map()))
       ),
       { initialValue: null }
     );
@@ -795,17 +875,120 @@ export class VoteDetailComponent {
     });
   }
 
-  private initResultsStatusTag(): Signal<{ value: string; severity: 'success' | 'secondary' }> {
+  private initResultsStatusTag(): Signal<{ value: string; severity: 'success' | 'secondary'; icon?: string }> {
     return computed(() => {
       // Closure alone cannot finalize retained live counts; wait for released post-closure results.
       if (this.isEnded() && !this.isVoteClosed()) {
         return { value: 'Totals pending', severity: 'secondary' };
       } else if (!this.resultsHeld() && this.isVoteClosed()) {
-        return { value: 'Final results', severity: 'secondary' };
+        // An active vote at 100% participation can still change, so only an ended vote reads as complete (#6124).
+        if (!this.isEnded()) return { value: 'Final results', severity: 'secondary' };
+        return { value: 'Final results', severity: 'success', icon: 'fa-light fa-circle-check' };
       }
       if (this.isActive()) return { value: 'Voting in progress', severity: 'success' };
       return { value: 'Not open yet', severity: 'secondary' };
     });
+  }
+
+  private initQuestionsWithResults(): Signal<VoteResultsQuestion[]> {
+    return computed(() => {
+      const questions = buildVoteResultsQuestions(this.voteResults(), this.isVoteClosed());
+      return this.isMajorityPoll() ? applyMajorityOutcomeToQuestions(questions, [...this.majorityOutcomes().values()]) : questions;
+    });
+  }
+
+  /** Condorcet IRV reads the same view as its Results tab (#5969); IRV and Meek STV read the ranked views; Majority reads its verdict (#6392). */
+  private initOverviewOutcomes(): Signal<Map<string, VoteOverviewOutcome>> {
+    return computed(() => {
+      const outcomes = new Map<string, VoteOverviewOutcome>();
+      if (this.showMajorityVerdict()) {
+        // A one-question Majority vote shows its verdict under the bars, so it keeps the bar layout and the Abstain bar row.
+        if (this.overviewQuestion()) return outcomes;
+        for (const question of this.questionsWithResults()) {
+          const outcome = this.majorityOutcomes().get(question.questionId);
+          if (outcome) outcomes.set(question.questionId, buildMajorityOverviewOutcome(question, outcome));
+        }
+        return outcomes;
+      }
+      if (!this.showRankedOutcome() || this.isGenericPoll()) return outcomes;
+      if (this.isCondorcetPoll()) {
+        for (const view of this.condorcetQuestions()) outcomes.set(view.questionId, buildCondorcetOverviewOutcome(view));
+        return outcomes;
+      }
+      for (const view of this.rankedQuestions()) {
+        const outcome = buildRankedOverviewOutcome(view);
+        if (outcome) outcomes.set(view.questionId, outcome);
+      }
+      return outcomes;
+    });
+  }
+
+  /**
+   * Only managers of named Condorcet votes on Results can read ballots (#5969). A draft skips the voters endpoint
+   * (409). Aggregate counts cannot identify all revised ballot patterns, so eligible live ballots poll independently.
+   */
+  private initCondorcetBallotsKey(): Signal<CondorcetBallotsKey | null> {
+    return computed(() => {
+      const uid = this.vote()?.uid;
+      if (!uid || !this.voteResults() || !this.isCondorcetPoll() || this.audience() !== 'creator' || this.isPseudoAnonymous() || !this.showsResults())
+        return null;
+      return {
+        uid,
+        active: this.activeTab() === 'results',
+        tick: this.refreshTick(),
+        closed: this.isEnded() && this.isVoteClosed(),
+        draft: !this.showVotersTab(),
+      };
+    });
+  }
+
+  /**
+   * Indexed ballots can lag released final totals, so ended votes read through the entire bounded finalization
+   * window, including successful reads. Active votes keep polling even at 100% participation. Visibility wakes
+   * cannot reset the budget. Temporary failures retry with backoff; tab/access/route changes cancel all reads.
+   */
+  private initCondorcetBallotsRead(): Signal<CondorcetBallotsRead | null> {
+    let last: CondorcetBallotsRead | null = null;
+    return toSignal(
+      toObservable(this.condorcetBallotsKey).pipe(
+        distinctUntilChanged((a, b) => a?.uid === b?.uid && a?.active === b?.active && a?.tick === b?.tick && a?.closed === b?.closed && a?.draft === b?.draft),
+        switchMap((key) => {
+          // Tab changes preserve the same eligible vote's cache; route and privacy changes discard it.
+          if (!key || last?.uid !== key.uid) last = null;
+          if (!key?.active) return of(null);
+          if (key.draft) return of({ uid: key.uid, voters: [], stale: false, confirming: false });
+          let attempts = 0;
+          const browser = isPlatformBrowser(this.platformId);
+          const transient = (error: unknown): boolean =>
+            error instanceof HttpErrorResponse && (error.status === 0 || (error.status >= 500 && error.status < 600));
+          const load = () => this.voteService.getVoteVoters(key.uid);
+          const requests = browser
+            ? createVisibilityPoll(this.document, load, VOTE_DETAIL_RESULTS_POLL_OPTIONS)
+            : load().pipe(
+                map((value) => ({ kind: 'ok' as const, value })),
+                catchError((error: unknown) => of({ kind: 'error' as const, error }))
+              );
+          return requests.pipe(
+            takeWhile((event) => {
+              attempts++;
+              const withinBudget = !key.closed || attempts < VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS;
+              return withinBudget && (event.kind === 'ok' || transient(event.error));
+            }, true),
+            map((event) => {
+              const confirming = browser && key.closed && attempts < VOTE_DETAIL_RESULTS_FINALIZATION_MAX_ATTEMPTS;
+              if (event.kind === 'ok') {
+                last = { uid: key.uid, voters: event.value.filter((voter): voter is VoteVoter => 'uid' in voter), stale: false, confirming };
+                return last;
+              }
+              console.error('Failed to load Condorcet ballots', { status: event.error instanceof HttpErrorResponse ? event.error.status : undefined });
+              const voters = last?.uid === key.uid ? last.voters : null;
+              return { uid: key.uid, voters, stale: voters !== null, confirming: confirming && transient(event.error) };
+            })
+          );
+        })
+      ),
+      { initialValue: null }
+    );
   }
 
   /** A failed results fetch suppresses comments entirely, so a load failure never reads as "no responses yet". */

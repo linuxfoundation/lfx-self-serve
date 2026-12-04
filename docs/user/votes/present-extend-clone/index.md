@@ -3,8 +3,8 @@ title: Present, Extend, Clone, and Send a Summary
 description: How to present a vote on screen, extend its deadline, send the results summary, and clone a vote in LFX Self Serve.
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
-tags: [votes, present, extend, clone, summary, qr-code, deadline]
-last_updated: 2026-11-03
+tags: [votes, present, extend, clone, summary, qr-code, deadline, majority]
+last_updated: 2026-11-30
 intercom_collection: Votes
 ---
 
@@ -23,7 +23,7 @@ You need permission to manage the vote. If you don't have it, **Present** isn't 
 
 ### While the vote is open
 
-The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends.
+The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet**, which changes to **Reached** once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable.
 
 Descriptions follow the same [formatting rules](../create-vote/#description-formatting) as the ballot and vote page, including a literal fallback for mixed unsupported placeholders and HTML.
 
@@ -37,13 +37,21 @@ After you confirm, the presenter switches to the final results within a few seco
 
 You can also close an open vote from the votes list: select **⋮ → Close vote** on its row. It asks the same question. After you confirm, the row shows as ended and a **Vote closed** message appears; if the vote can't be closed, LFX shows the reason and the row stays as it was.
 
+Closing keeps the vote and its results. To delete an open vote and all its responses instead, use [Cancel vote](../manage-votes/#cancel-an-active-vote).
+
 ### Leave the presenter
 
 While the vote is open, **Exit** (or **Esc**) asks **Leave the presenter? The vote stays open.** Select **Leave** to go to the vote's page, or **Stay** to keep presenting. Pressing **Esc** or clicking outside the question also keeps you on the presenter. The same goes for the questions from **Close vote** and **Send ballots now**: **Esc** only dismisses the question. If you dismiss the question, focus goes back to the button you used. After you close the vote, focus moves to **Exit**.
 
 ### After the vote ends
 
-The same page switches to the final results: the tally for each question, abstentions when the vote allowed them, turnout (how many cast a vote out of those eligible, and how many didn't), and when the vote closed.
+The same page switches to the final results: the tally for each question, abstentions when the vote allowed them, turnout (how many cast a vote out of those eligible, and how many didn't), and when the vote closed. For a ranked vote, each question shows its winner banner and standings above the rank breakdown and its collapsible **View exact rank counts** table, as described in [Ranked questions](../vote-results/#ranked-questions). Instant Runoff questions, and Condorcet IRV questions that fell back to instant-runoff elimination, also show the **Round-by-round count** after the standings: each option's votes per round, who was eliminated, where their ballots moved when transfer details are available, and the service's declared outcome. Definitions explain continuing and exhausted ballots and the majority needed, and **How each round was decided** cards make the elimination and transfer sequence easier to follow. Missing transfer details are labelled **Transfer details were not provided.**, not counted as exhausted ballots.
+
+If a ranked question's final results contain no rankings, it shows **Final results** and **Voting has ended. No rankings were recorded for this question.** instead of a winner or standings. Its exact-count table keeps every option with zero counts.
+
+For Condorcet IRV, the presenter and the vote's page use the same outcome interpretation. If the voting service returns every option without selecting a winner, both say no winner could be determined rather than marking every option **Tied**. A tie among only some options still names and marks those options **Tied**, including a service-selected option missing from the result tables. For instant-runoff fallback, both views order remaining non-winning options by final-round vote counts and use their head-to-head comparison when counts match. Configured option names are kept even if the service supplies different winner text.
+
+For a Majority vote with one question, the banner shows the verdict once the final results load: **Winner:** followed by the winning option and how it met the threshold, **Tied**, or **No winner** with the reason (**Quorum not met**, **Threshold not met**, **Quorum and threshold not met**, or **No votes were cast for an option**). Only a winning option's bar is green. A Majority vote with several questions keeps the **Vote ended** banner and shows each question's verdict under its heading. See [Majority results](../vote-results/#majority-results).
 
 If results are still being finalized, the presenter keeps tallies, abstentions, and turnout hidden and checks again for a limited time. A failed check during that wait does not interrupt the finalizing message or stop the remaining checks. If results are still unavailable after the automatic checks stop, exit and reopen the presenter to try again.
 
@@ -99,11 +107,11 @@ If you try to send before the vote has closed, LFX says the vote hasn't closed y
 
 ## Clone a vote
 
-**Clone** starts a new vote from an existing one, so you don't have to retype the questions. It is available from the menu of active and ended votes, to people with project or foundation access to manage votes, and to people who can edit a group's votes from its **Votes** tab. Ranked-choice and secret-ballot votes can't be cloned yet. See [Create a vote from an existing one](../create-vote/#create-a-vote-from-an-existing-one) for what is copied.
+**Clone** starts a new vote from an existing one, so you don't have to retype the questions. It is available from the menu of active and ended votes, to people with project or foundation access to manage votes, and to people who can edit a group's votes from its **Votes** tab. Ranked-choice and secret-ballot votes can't be cloned yet. A Majority vote is cloned with its quorum and winning threshold. See [Create a vote from an existing one](../create-vote/#create-a-vote-from-an-existing-one) for what is copied.
 
 ## Delete a draft
 
-Drafts have no **⋮** menu. Select **Delete** on the draft's row and confirm. Deleting can't be undone. See [Manage Votes](../manage-votes/#edit-or-delete-a-draft).
+Drafts have no **⋮** menu. Select **Delete** on the draft's row and confirm. Deleting can't be undone. See [Manage Votes](../manage-votes/#edit-or-delete-a-draft). To delete a vote that is already open, use [Cancel vote](../manage-votes/#cancel-an-active-vote).
 
 ## Related
 

@@ -3,7 +3,7 @@
 
 import { MEETING_INVITE_PRIMARY_SENTINEL } from '../constants/profile.constants';
 import { EMAIL_REGEX, MAILTO_SAFE_EMAIL_REGEX } from '../constants/regex.constants';
-import type { EmailListParseResult } from '../interfaces';
+import type { EmailListParseResult, NamedEmailAddress } from '../interfaces';
 
 /** True when `value` is a syntactically valid email address. Trims before testing. */
 export function isValidEmail(value: string | null | undefined): boolean {
@@ -79,6 +79,44 @@ export function maskEmailForLogs(email: string | null | undefined): string {
   }
 
   return `***@${trimmed.slice(at + 1).toLowerCase()}`;
+}
+
+/**
+ * Mask an address for display to someone who may not own it, e.g. on a page opened from a forwarded
+ * invite link: enough to recognise your own address, not enough to read someone else's
+ * (`jane.doe+news@example.org` → `ja***@exam***.org`). The local part keeps two characters (one
+ * when it is two or three long); the host before the last dot keeps four (one when it is two to six
+ * long); a one-character part shows nothing, so `***` never stands in front of a complete part. The
+ * top-level domain stays. Anything that is not a single-`@` address with a dotted domain collapses
+ * to `***`.
+ */
+export function maskEmailForDisplay(email: string | null | undefined): string {
+  const trimmed = (email ?? '').trim();
+  const at = trimmed.indexOf('@');
+  if (at <= 0 || at !== trimmed.lastIndexOf('@')) {
+    return '***';
+  }
+
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1).toLowerCase();
+  const dot = domain.lastIndexOf('.');
+  if (dot <= 0 || dot === domain.length - 1) {
+    return '***';
+  }
+
+  const host = domain.slice(0, dot);
+  const tld = domain.slice(dot + 1);
+  const shownLocal = local.slice(0, visiblePrefixLength(local.length, 3, 2));
+  const shownHost = host.slice(0, visiblePrefixLength(host.length, 6, 4));
+  return `${shownLocal}***@${shownHost}***.${tld}`;
+}
+
+/** How many leading characters of a `length`-long address part to show: `longKeep` above `shortMax`, one for a short part, none for a single character. */
+function visiblePrefixLength(length: number, shortMax: number, longKeep: number): number {
+  if (length <= 1) {
+    return 0;
+  }
+  return length > shortMax ? longKeep : 1;
 }
 
 /**
@@ -158,4 +196,65 @@ export function parseEmailList(raw: string | null | undefined): EmailListParseRe
   }
 
   return result;
+}
+
+/**
+ * Read every address-like token out of a pasted guest list, in order: `Name <email>` entries keep their name, and the rest of the text is
+ * split on commas, semicolons and whitespace, keeping the tokens with an `@`. Tokens are not validated or de-duplicated here.
+ */
+export function parseNamedEmailList(raw: string | null | undefined): NamedEmailAddress[] {
+  const text = raw ?? '';
+  const found: NamedEmailAddress[] = [];
+  let cursor = 0;
+
+  for (const match of text.matchAll(/<([^<>\s]{1,320})>/g)) {
+    const { rest, name } = splitTrailingName(text.slice(cursor, match.index));
+    found.push(...bareAddresses(rest), { name, email: match[1] });
+    cursor = match.index + match[0].length;
+  }
+
+  found.push(...bareAddresses(text.slice(cursor)));
+  return found;
+}
+
+/** Splits the display name off the end of the text before a `<email>`: a quoted name whole, else back to a separator or a bare address. */
+function splitTrailingName(before: string): { rest: string; name: string } {
+  const trimmed = before.trimEnd();
+  if (trimmed.endsWith('"')) {
+    const open = trimmed.lastIndexOf('"', trimmed.length - 2);
+    if (open >= 0) {
+      return { rest: trimmed.slice(0, open), name: trimmed.slice(open + 1, -1).trim() };
+    }
+  }
+
+  const split = Math.max(before.lastIndexOf(','), before.lastIndexOf(';'), before.lastIndexOf('\n'));
+  const words = before.slice(split + 1).split(/\s+/);
+  const lastAddress = words.map((word) => word.includes('@')).lastIndexOf(true);
+  return {
+    rest: `${before.slice(0, split + 1)} ${words.slice(0, lastAddress + 1).join(' ')}`,
+    name: trimWrapping(words.slice(lastAddress + 1).join(' '), '"\'', '"\''),
+  };
+}
+
+function bareAddresses(text: string): NamedEmailAddress[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((token) => unquote(trimWrapping(token, '<([', '>)].:')))
+    .filter((token) => token.includes('@'))
+    .map((email) => ({ name: '', email }));
+}
+
+/** Drops one matching pair of quotes; a lone apostrophe can be part of the address. */
+function unquote(token: string): string {
+  const quoted = token.length > 1 && (token[0] === '"' || token[0] === "'") && token.endsWith(token[0]);
+  return quoted ? token.slice(1, -1) : token;
+}
+
+/** Drops leading characters in `head` and trailing ones in `tail`; a loop, as an end-anchored regex backtracks on long runs. */
+function trimWrapping(value: string, head: string, tail: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && head.includes(value[start])) start++;
+  while (end > start && tail.includes(value[end - 1])) end--;
+  return value.slice(start, end).trim();
 }

@@ -1,0 +1,156 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact px throughout: the 14px root shrinks the rem scale. -->
+<div class="flex min-w-0 flex-col gap-[8px]" (focusout)="onFocusOut($event)" data-testid="composer-guests-input">
+  <div class="relative">
+    <div
+      #field
+      class="edge-control flex min-h-[40px] cursor-text items-start rounded-[12px] bg-white transition-shadow focus-within:shadow-[0_0_0_1px_theme(colors.blue.500),0_0_0_4px_theme(colors.blue.100)] motion-reduce:transition-none"
+      (click)="onFieldClick($event)"
+      data-testid="composer-guests-input-field">
+      <div
+        class="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] overflow-y-auto py-[7px] pl-[12px] pr-[8px] max-h-[80px]"
+        data-testid="composer-guests-input-chips">
+        @for (chip of chips(); track chip.email) {
+          @if (chip.kind === 'invalid') {
+            <!-- Not lfx-ui-chip: its label can't be a button, and editing an invalid address must work from the keyboard. -->
+            <lfx-ui-badge class="max-w-full min-w-0" tone="danger" variant="subtle" size="md" data-testid="composer-guests-input-chip-invalid">
+              <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>
+              <button
+                type="button"
+                class="min-w-0 cursor-pointer truncate rounded-[4px] focus-visible:shadow-focus focus-visible:outline-none"
+                [attr.aria-label]="'Edit invalid email ' + chip.email"
+                [attr.title]="'Invalid email: ' + chip.email"
+                (click)="onEditChip(chip)"
+                data-testid="composer-guests-input-chip-edit">
+                {{ chip.label }}
+              </button>
+              <button
+                type="button"
+                class="relative -mr-[8px] inline-flex h-[20px] w-[20px] shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-red-200 focus-visible:shadow-focus focus-visible:outline-none"
+                [attr.aria-label]="'Remove ' + chip.label"
+                (click)="onRemoveChip(chip)"
+                data-testid="composer-guests-input-chip-remove">
+                <i class="fa-light fa-xmark" aria-hidden="true"></i>
+              </button>
+            </lfx-ui-badge>
+          } @else {
+            <lfx-ui-chip
+              size="md"
+              variant="outline"
+              [label]="chip.label"
+              [attr.title]="chip.email"
+              (dismissed)="onRemoveChip(chip)"
+              [attr.data-testid]="'composer-guests-input-chip-' + chip.kind">
+              @if (chip.kind === 'person') {
+                <lfx-ui-avatar slot="icon" decorative [size]="16" [name]="chip.label" [initials]="chip.initials" />
+              }
+            </lfx-ui-chip>
+          }
+        }
+        <input
+          #textInput
+          type="text"
+          role="combobox"
+          autocomplete="off"
+          class="h-[24px] min-w-[120px] flex-[1_0_160px] border-0 bg-transparent p-0 text-[14px] leading-[20px] text-gray-900 outline-none placeholder:text-gray-400"
+          [id]="inputId()"
+          [value]="query()"
+          [placeholder]="placeholder()"
+          [attr.aria-label]="ariaLabel()"
+          [attr.aria-describedby]="hintId"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="panelOpen()"
+          [attr.aria-controls]="panelOpen() && rowCount() ? panelId : null"
+          [attr.aria-activedescendant]="activeId()"
+          (input)="onInput($any($event.target).value)"
+          (focus)="onFocus()"
+          (keydown)="onKeydown($event)"
+          (paste)="onPaste($event)"
+          data-testid="composer-guests-input-text" />
+      </div>
+      <lfx-ui-button
+        class="mr-[6px] mt-[6px] flex-none"
+        variant="primary"
+        size="small"
+        [disabled]="!canAdd()"
+        (click)="onAdd()"
+        data-testid="composer-guests-input-add">
+        Add guests
+      </lfx-ui-button>
+    </div>
+
+    @if (panelOpen()) {
+      <!-- In the form's flow, not an overlay, so it scrolls with the field; its height is capped to the room on screen so it never grows the form. -->
+      <div
+        #panel
+        class="absolute inset-x-0 z-[20] flex flex-col overflow-y-auto rounded-[12px] border border-gray-200 bg-white p-[4px] shadow-menu"
+        [style.top]="placement().up ? null : 'calc(100% + 4px)'"
+        [style.bottom]="placement().up ? 'calc(100% + 4px)' : null"
+        [style.max-height.px]="placement().maxHeight"
+        (mousedown)="$event.preventDefault()"
+        data-testid="composer-guests-input-panel">
+        @if (rowCount()) {
+          <div role="listbox" aria-multiselectable="true" aria-label="People" class="flex flex-col" [id]="panelId">
+            @if (useText()) {
+              <div
+                role="option"
+                aria-selected="false"
+                class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100"
+                [class.bg-gray-100]="activeIndex() === 0"
+                [id]="rowId(0)"
+                (click)="onUse()"
+                data-testid="composer-guests-input-use">
+                <i class="fa-light fa-envelope w-[16px] flex-none text-center text-[13px] text-gray-500" aria-hidden="true"></i>
+                <span class="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px] text-gray-800" [attr.title]="useText()">Use “{{ useText() }}”</span>
+              </div>
+            }
+            @for (option of options(); track option.email; let i = $index) {
+              <div
+                role="option"
+                class="flex w-full flex-none cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] py-[7px] hover:bg-gray-100 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
+                [class.bg-gray-100]="activeIndex() === i + rowOffset()"
+                [id]="rowId(i + rowOffset())"
+                [attr.aria-selected]="option.selected"
+                [attr.aria-disabled]="option.invited"
+                (click)="onToggle(option)"
+                [attr.data-testid]="'composer-guests-input-option-' + option.email">
+                <!-- inert: the row is the option; the box only shows its state. -->
+                <span class="inline-flex flex-none" inert aria-hidden="true">
+                  <lfx-ui-checkbox [checked]="option.selected" [disabled]="option.invited" />
+                </span>
+                <lfx-ui-avatar class="flex-none" decorative [size]="28" [name]="option.name" [initials]="option.initials" />
+                <span class="flex min-w-0 flex-1 flex-col gap-[2px]">
+                  <span class="truncate text-[13px] leading-[18px] text-gray-800" [attr.title]="option.name">{{ option.name }}</span>
+                  <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="option.subline">{{ option.subline }}</span>
+                </span>
+                @if (option.invited) {
+                  <span class="flex-none text-[12px] leading-[16px] text-gray-500">Invited</span>
+                }
+              </div>
+            }
+          </div>
+        }
+        @if (searching() && !options().length) {
+          <p aria-live="polite" class="m-0 px-[12px] py-[10px] text-[13px] text-gray-500" data-testid="composer-guests-input-searching">Searching…</p>
+        }
+        @if (noResults()) {
+          <div class="flex flex-col gap-[8px] px-[12px] py-[10px]" data-testid="composer-guests-input-empty">
+            <span aria-live="polite" class="text-[13px] text-gray-600">No people match “{{ query() }}”.</span>
+            <lfx-ui-button
+              class="self-start"
+              variant="secondary"
+              size="small"
+              icon="fa-light fa-user-plus"
+              (click)="onManualEntry()"
+              data-testid="composer-guests-input-manual">
+              Add guest manually
+            </lfx-ui-button>
+          </div>
+        }
+      </div>
+    }
+  </div>
+  <p class="m-0 text-[12px] leading-[16px] text-gray-500" [id]="hintId" data-testid="composer-guests-input-hint">{{ hint() }}</p>
+</div>

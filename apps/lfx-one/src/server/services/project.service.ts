@@ -3,6 +3,10 @@
 
 import {
   CLASSIFICATION_TO_EMAIL_TYPES,
+  DOCUMENT_DELETE_TYPES,
+  DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE,
+  DOCUMENT_UPDATE_TYPES,
+  DOCUMENT_UPSTREAM_PATH_SEGMENTS,
   EMAIL_CAMPAIGN_LIMIT,
   EVENT_GROWTH_TOP_EVENTS_LIMIT,
   FOUNDATION_DESCENDANT_TRAVERSAL_MAX_DEPTH,
@@ -19,10 +23,17 @@ import {
   PENDING_ACTION_SEVERITY,
   PENDING_ACTION_SURVEYS_ROW_LIMIT,
   PROJECT_SETTINGS_NOT_FOUND_CODE,
+  PROJECT_USER_ALREADY_ON_PROJECT_CODE,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   ROOT_PROJECT_SLUG,
   getYearForRange,
   isHealthMetricsRange,
+  KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_EDITION_YEAR_PATTERN,
+  KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS,
+  KEYWORD_HISTORY_MAX_ROWS,
+  KEYWORD_HISTORY_MIN_CLICKS,
+  KEYWORD_HISTORY_MIN_IMPRESSIONS,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -119,6 +130,7 @@ import {
   ProjectCodeCommitsDailyRow,
   ProjectDocument,
   ProjectDocumentQueryResult,
+  ProjectDocumentType,
   ProjectDocumentUpstreamResponse,
   ProjectHealthEventsMonthlyRow,
   ProjectHealthMetricsDailyRow,
@@ -146,8 +158,10 @@ import {
   UniqueContributorsDailyResponse,
   UniqueContributorsWeeklyResponse,
   UniqueContributorsWeeklyRow,
+  UpdateDocumentRequest,
   UpdateProjectStaffRequest,
   UploadProjectDocumentRequest,
+  UpstreamDocumentRecord,
   AuditUserProfile,
   CommitteeDocumentQueryResult,
   CommitteeLinkQueryResult,
@@ -165,6 +179,7 @@ import {
 import type {
   AccessCheckRequest,
   ApiRequestOptions,
+  KeywordHistoryRow,
   MoMDirection,
   PaidProjectPerformance,
   ResolvedPeriodRange,
@@ -174,6 +189,8 @@ import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
   isPubliclyDiscoverableProject,
+  keywordHistoryCampaignNamePattern,
+  keywordHistoryStartDate,
   maskEmailForLogs,
   maskIdentifierForLogs,
   normalizeHealthScoreCategoryV2,
@@ -195,12 +212,14 @@ import {
   ResourceNotFoundError,
   ServiceValidationError,
 } from '../errors';
+import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { resolveAuditUserDisplayName } from '../utils/auth-helper';
+import { generateM2MToken } from '../utils/m2m-token.util';
 import { AccessCheckService } from './access-check.service';
 import { ETagService } from './etag.service';
 import { logger } from './logger.service';
@@ -384,6 +403,17 @@ export class ProjectService {
     // so the caller receives an error and can surface it rather than returning a stale/false view.
     const filtered = await this.fetchAllProjectsFiltered(req, {}, true);
     return filtered.map((p) => p.slug);
+  }
+
+  /**
+   * Reads a project's own record with an M2M token, for a caller that has authorised the user by other
+   * means and needs only the project's identity. Return no more than that identity to the user.
+   */
+  public async getProjectWithM2M(req: Request, uid: string): Promise<Project> {
+    const m2mToken = await generateM2MToken(req);
+    return this.microserviceProxy.proxyRequest<Project>(req, 'LFX_V2_SERVICE', `/projects/${uid}`, 'GET', undefined, undefined, undefined, {
+      bearerToken: m2mToken,
+    });
   }
 
   /**
@@ -820,7 +850,7 @@ export class ProjectService {
 
     // See the method doc: an add of someone already listed is a conflict, never a silent re-file.
     if (operation === 'add' && existingUserInfo) {
-      throw new ConflictError('This person is already on the project', 'ALREADY_ON_PROJECT', {
+      throw new ConflictError('This person is already on the project', PROJECT_USER_ALREADY_ON_PROJECT_CODE, {
         operation: 'add_user_project_permissions',
         service: 'project_service',
       });
@@ -7323,8 +7353,11 @@ export class ProjectService {
    * @param foundationUid - The foundation UID to resolve descendant project UIDs for
    * @returns Array of UIDs including the foundation itself and every project discovered while
    *   walking its full descendant tree, up to the depth/node caps above
+   * @param options.onIncomplete - Called when a container's child lookup fails and its children are
+   *   left out. The cap-bounded result above is stable, but this one is transient, so a caller that
+   *   caches the UIDs uses it to avoid storing a scope that a retry would complete.
    */
-  public async getFoundationProjectUids(req: Request, foundationUid: string): Promise<string[]> {
+  public async getFoundationProjectUids(req: Request, foundationUid: string, options: { onIncomplete?: () => void } = {}): Promise<string[]> {
     logger.debug(req, 'get_foundation_project_uids', 'Resolving descendant projects for foundation', { foundation_uid: foundationUid });
 
     const uids = new Set<string>([foundationUid]);
@@ -7373,6 +7406,7 @@ export class ProjectService {
         } catch (error) {
           // If one container's child lookup fails, keep the rest — a partial result across
           // a wide descendant tree is better than dropping all of them.
+          options.onIncomplete?.();
           logger.warning(req, 'get_foundation_project_uids', 'Failed to resolve children for a container, omitting its direct children', {
             foundation_uid: foundationUid,
             container_uid: containerUid,
@@ -7737,50 +7771,16 @@ export class ProjectService {
       }),
     ]);
 
-    const folderDocs: ProjectDocument[] = (folders || []).map((f) => ({
-      uid: f.uid,
-      type: 'folder' as const,
-      name: f.name,
-      created_at: f.created_at,
-      updated_at: f.updated_at,
-      uploaded_by: resolveAuditUserDisplayName(f.created_by, f.created_by_username),
-      project_uid: f.project_uid,
-      document_source: 'project' as const,
-    }));
+    const folderDocs: ProjectDocument[] = (folders || []).map((f) => ({ ...this.toFolderDocument(f), document_source: 'project' as const }));
 
-    const linkDocs: ProjectDocument[] = (links || []).map((l) => ({
-      uid: l.uid,
-      type: 'link' as const,
-      name: l.name,
-      url: l.url,
-      description: l.description,
-      created_at: l.created_at,
-      updated_at: l.updated_at,
-      uploaded_by: resolveAuditUserDisplayName(l.created_by, l.created_by_username),
-      parent_uid: l.folder_uid,
-      project_uid: l.project_uid,
-      document_source: 'project' as const,
-    }));
+    const linkDocs: ProjectDocument[] = (links || []).map((l) => ({ ...this.toLinkDocument(l), document_source: 'project' as const }));
 
-    const fileDocs: ProjectDocument[] = (files || []).map((f) => ({
-      uid: f.uid,
-      type: 'file' as const,
-      name: f.name,
-      description: f.description,
-      file_size: f.file_size,
-      mime_type: f.content_type,
-      created_at: f.created_at,
-      updated_at: f.updated_at,
-      uploaded_by: resolveAuditUserDisplayName(f.created_by, f.uploaded_by_username),
-      parent_uid: f.folder_uid,
-      project_uid: f.project_uid,
-      document_source: 'project' as const,
-    }));
+    const fileDocs: ProjectDocument[] = (files || []).map((f) => ({ ...this.toFileDocument(f), document_source: 'project' as const }));
 
     // Resolve mailing list titles for groupsio artifacts. Query by project_uid, then
     // match on the numeric group_id field (groupsio_mailing_list_uid tags hold the
     // mailing list's UUID uid, not the numeric group_id).
-    const mailingListTitleByGroupId = new Map<number, string>();
+    const mailingListByGroupId = new Map<number, { title: string; uid: string }>();
     if (groupsioArtifacts && groupsioArtifacts.length > 0) {
       const mlResults = await fetchAllQueryResources<GroupsIOMailingList>(
         req,
@@ -7800,13 +7800,14 @@ export class ProjectService {
       });
       for (const ml of mlResults) {
         if (ml.group_id != null && ml.title) {
-          mailingListTitleByGroupId.set(ml.group_id, ml.title);
+          mailingListByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
         }
       }
     }
 
     const groupsioDocs: ProjectDocument[] = (groupsioArtifacts || []).map((a) => {
-      const mailingListTitle = a.group_id ? mailingListTitleByGroupId.get(a.group_id) : undefined;
+      const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
+      const mailingListTitle = mailingList?.title;
       return {
         uid: `groupsio_artifact:${a.artifact_id}`,
         type: 'link' as const,
@@ -7817,6 +7818,7 @@ export class ProjectService {
         project_uid: a.project_uid,
         document_source: 'mailing_list' as const,
         document_source_name: mailingListTitle ?? '',
+        mailing_list_uid: mailingList?.uid,
         document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
       };
     });
@@ -7831,6 +7833,7 @@ export class ProjectService {
         created_at: l.created_at,
         document_source: 'committee' as const,
         document_source_name: l.committee_uid ? (committeeNameByUid.get(l.committee_uid) ?? '') : '',
+        committee_uid: l.committee_uid,
       }));
 
     const committeeFileDocs: ProjectDocument[] = (committeeDocs || []).map((f) => ({
@@ -7880,6 +7883,7 @@ export class ProjectService {
       created_at: r.start_time || r.created_at,
       document_source: 'recording' as const,
       document_source_name: r.title || '',
+      past_meeting_id: r.meeting_and_occurrence_id,
     }));
 
     const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || []).map((t) => ({
@@ -7890,6 +7894,7 @@ export class ProjectService {
       created_at: t.start_time || t.created_at,
       document_source: 'transcript' as const,
       document_source_name: t.title || '',
+      past_meeting_id: t.meeting_and_occurrence_id,
     }));
 
     const pastSummaryDocs: ProjectDocument[] = (pastSummaries || []).map((s) => ({
@@ -7899,6 +7904,7 @@ export class ProjectService {
       created_at: s.summary_start_time || s.created_at,
       document_source: 'summary' as const,
       document_source_name: s.zoom_meeting_topic || '',
+      past_meeting_id: s.meeting_and_occurrence_id,
       summary_uid: s.id,
       // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
       summary_content: s.edited_content || s.content,
@@ -7988,15 +7994,7 @@ export class ProjectService {
         metadata: { project_uid: projectId, folder_uid: folder.uid },
       });
 
-      return {
-        uid: folder.uid,
-        type: 'folder',
-        name: folder.name,
-        created_at: folder.created_at,
-        updated_at: folder.updated_at,
-        uploaded_by: resolveAuditUserDisplayName(folder.created_by, folder.created_by_username),
-        project_uid: folder.project_uid,
-      };
+      return this.toFolderDocument(folder);
     }
 
     // Link
@@ -8041,18 +8039,7 @@ export class ProjectService {
       metadata: { project_uid: projectId, link_uid: link.uid },
     });
 
-    return {
-      uid: link.uid,
-      type: 'link',
-      name: link.name,
-      url: link.url,
-      description: link.description,
-      created_at: link.created_at,
-      updated_at: link.updated_at,
-      uploaded_by: resolveAuditUserDisplayName(link.created_by, link.created_by_username),
-      parent_uid: link.folder_uid,
-      project_uid: link.project_uid,
-    };
+    return this.toLinkDocument(link);
   }
 
   /**
@@ -8184,20 +8171,25 @@ export class ProjectService {
   }
 
   /**
-   * Deletes a project folder or link using ETag for concurrency control.
-   * @param documentType 'folder' or 'link' — determines which upstream endpoint to call
+   * Deletes a project folder, link or uploaded file using ETag for concurrency control.
+   * A folder is only deleted when it is empty.
+   * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
    */
-  public async deleteProjectDocument(req: Request, projectId: string, documentId: string, documentType: string): Promise<void> {
-    // Defense-in-depth: controller validates this too, but a typo like `type=file` should
-    // never silently fall through to the link path on a destructive route.
-    if (documentType !== 'folder' && documentType !== 'link') {
-      throw ServiceValidationError.forField('type', `Unsupported document type: ${documentType}. Only 'folder' and 'link' are supported.`, {
+  public async deleteProjectDocument(req: Request, projectId: string, documentId: string, documentType: ProjectDocumentType): Promise<void> {
+    // Defense-in-depth: controller validates this too, but an unknown type must never
+    // silently fall through to another resource's path on a destructive route.
+    if (!DOCUMENT_DELETE_TYPES.includes(documentType)) {
+      throw ServiceValidationError.forField('type', `Unsupported document type: ${documentType}. Must be one of: ${DOCUMENT_DELETE_TYPES.join(', ')}.`, {
         operation: 'delete_project_document',
         service: 'project_service',
       });
     }
 
-    const resourcePath = documentType === 'folder' ? `/projects/${projectId}/folders/${documentId}` : `/projects/${projectId}/links/${documentId}`;
+    if (documentType === 'folder') {
+      await this.assertProjectFolderEmpty(req, projectId, documentId);
+    }
+
+    const resourcePath = `/projects/${projectId}/${DOCUMENT_UPSTREAM_PATH_SEGMENTS[documentType]}/${documentId}`;
 
     // Step 1: Fetch resource with ETag
     const { etag } = await this.etagService.fetchWithETag<ProjectDocument>(req, 'LFX_V2_SERVICE', resourcePath, 'delete_project_document');
@@ -8210,6 +8202,65 @@ export class ProjectService {
       document_uid: documentId,
       document_type: documentType,
     });
+  }
+
+  /**
+   * Renames and/or moves a project folder, link or uploaded file. The upstream update replaces every editable field, so the
+   * record is read first, with its ETag, and what is not changing is carried over; the ETag makes the write fail with a
+   * conflict if the record changed in between. The project service ignores `X-Sync` (it is deprecated there), so the write
+   * does not wait for the indexer that the Documents tab lists from: a list read straight after can still show the old name
+   * or folder, and the caller should apply the returned document instead of refetching the list. A name another record
+   * holds, or a folder that is not the project's, is refused upstream and passed on as it is.
+   * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
+   */
+  public async updateProjectDocument(
+    req: Request,
+    projectId: string,
+    documentId: string,
+    documentType: ProjectDocumentType,
+    changes: UpdateDocumentRequest
+  ): Promise<ProjectDocument> {
+    // Defense-in-depth: the controller validates this too, but an unknown type must never fall through to another resource's path.
+    if (!DOCUMENT_UPDATE_TYPES.includes(documentType)) {
+      throw ServiceValidationError.forField('type', `Unsupported document type: ${documentType}. Must be one of: ${DOCUMENT_UPDATE_TYPES.join(', ')}.`, {
+        operation: 'update_project_document',
+        service: 'project_service',
+      });
+    }
+
+    const resourcePath = `/projects/${projectId}/${DOCUMENT_UPSTREAM_PATH_SEGMENTS[documentType]}/${documentId}`;
+
+    // Step 1: Fetch the record with its ETag
+    const { data: current, etag } = await this.etagService.fetchWithETag<UpstreamDocumentRecord>(
+      req,
+      'LFX_V2_SERVICE',
+      resourcePath,
+      'update_project_document'
+    );
+
+    // Step 2: Replace it with the change applied, guarded by the ETag
+    const updated = await this.etagService.updateWithETag<ProjectFolder | ProjectLink | ProjectDocumentUpstreamResponse>(
+      req,
+      'LFX_V2_SERVICE',
+      resourcePath,
+      etag,
+      buildDocumentUpdateBody(documentType, current, changes),
+      'update_project_document'
+    );
+
+    logger.debug(req, 'update_project_document', `Project ${documentType} updated successfully`, {
+      project_uid: projectId,
+      document_uid: documentId,
+      document_type: documentType,
+    });
+
+    if (documentType === 'folder') {
+      return this.toFolderDocument(updated as ProjectFolder);
+    }
+    if (documentType === 'link') {
+      return this.toLinkDocument(updated as ProjectLink);
+    }
+    return this.toFileDocument(updated as ProjectDocumentUpstreamResponse);
   }
 
   /**
@@ -8387,6 +8438,85 @@ export class ProjectService {
         service: 'snowflake',
         originalError: error instanceof Error ? error : new Error(String(error)),
       });
+    }
+  }
+
+  /**
+   * Google Ads keyword traffic from earlier campaigns of one event series (#6559), for the brief's keyword prompt.
+   * A campaign belongs to the series when its name contains the series ("KubeCon" matches "Events | KubeCon +
+   * CloudNativeCon Europe 2027 | …" and the older "KubeCon NA 2024"), over the last
+   * KEYWORD_HISTORY_LOOKBACK_YEARS years, within the brief's foundation.
+   *
+   * Always scoped to the literal `FOUNDATION_SLUG`, never through `buildFoundationFilter`: its umbrella case drops the
+   * filter for `tlf`, which would let a campaign manager on `tlf` read every foundation's keyword history. A `tlf`
+   * brief therefore sees only campaigns attributed to `tlf` itself.
+   *
+   * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
+   * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
+   * and computes click-through rate. Rows are grouped on the helpers' own keyword key (case, spacing and edition
+   * year ignored, {@link KEYWORD_HISTORY_EDITION_YEAR_PATTERN}) BEFORE the floors and caps, so "kubecon 2024" and
+   * "kubecon 2025" count toward one keyword rather than each falling under a floor alone; each key is returned as
+   * its most-shown daily variant. Only keys that can qualify for either list are kept (the helpers' own floors). Two bounded pools survive the row cap: the most-clicked keywords, which the
+   * proven ranking orders by clicks, and the most-shown ones, which the low-performer ranking needs. One cap by
+   * impressions alone could drop a keyword with many clicks on fewer impressions.
+   *
+   * Best effort: a missed deadline or any other error is logged and answers `[]`, so the brief generates its
+   * keywords without history rather than failing. The deadline is `expectTimeout`, so a slow statement does not
+   * count toward the shared circuit breaker.
+   */
+  public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
+    try {
+      const query = `
+      WITH VARIANTS AS (
+        SELECT
+          LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT,
+          CLICKS,
+          IMPRESSIONS,
+          SPEND
+        FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
+        WHERE RECORD_TYPE = 'keyword'
+          AND CHANNEL = 'google_ads'
+          AND DATE_DAY >= TO_DATE(?)
+          AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
+          AND FOUNDATION_SLUG = ?
+      )
+      SELECT
+        MAX_BY(VARIANT, IMPRESSIONS) AS KEYWORD_TEXT,
+        SUM(CLICKS) AS CLICKS,
+        SUM(IMPRESSIONS) AS IMPRESSIONS,
+        SUM(SPEND) AS SPEND
+      FROM VARIANTS
+      GROUP BY REGEXP_REPLACE(VARIANT, '${KEYWORD_HISTORY_EDITION_YEAR_PATTERN}', '{year}')
+      HAVING SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_MIN_IMPRESSIONS}
+        AND (SUM(CLICKS) >= ${KEYWORD_HISTORY_MIN_CLICKS} OR SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS})
+      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+      `;
+      const result = await this.snowflakeService.execute<KeywordHistoryRow>(
+        query,
+        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), foundationSlug],
+        // Never run against live Snowflake before merge (see the PR): a wrong table or column name is answered as
+        // "no history" without booking a failure on the pod-wide circuit breaker other features share.
+        {
+          timeout: KEYWORD_HISTORY_DEADLINE_MS,
+          expectTimeout: true,
+          expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE',
+          expectInvalidIdentifier: ['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'SPEND', 'RECORD_TYPE', 'CHANNEL', 'DATE_DAY', 'CAMPAIGN_NAME', 'FOUNDATION_SLUG'],
+        }
+      );
+      logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {
+        foundation_slug: foundationSlug,
+        series,
+        row_count: result.rows.length,
+      });
+      return result.rows;
+    } catch (error) {
+      logger.warning(req, 'get_keyword_history_for_series', 'Keyword history unavailable, generating keywords without it', {
+        foundation_slug: foundationSlug,
+        series,
+        err: error,
+      });
+      return [];
     }
   }
 
@@ -9371,5 +9501,95 @@ export class ProjectService {
       });
       return unavailable;
     }
+  }
+
+  /**
+   * Rejects (409) when a project folder still holds a link or an uploaded file. The upstream folder delete
+   * enforces this too, but its 409 is shared with revision mismatches, so the BFF checks first to give a clear
+   * message. Unlike the list view, a lookup failure is not swallowed into "empty": a destructive call must fail closed.
+   *
+   * Links and files are looked up by the folder's own `folder_uid` tag (with the project's, so another project can never
+   * match), not by listing every link and file of the project, so a large unrelated collection cannot hit the pagination
+   * cap and make an empty folder undeletable. The query service checks access after it paginates, so a page can come back
+   * with no visible rows while more remain: the pages are followed, stopping at the first match, rather than trusting one.
+   */
+  private async assertProjectFolderEmpty(req: Request, projectId: string, folderId: string): Promise<void> {
+    const [links, files] = await Promise.all([
+      fetchAllQueryResources<ProjectLinkQueryResult>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<ProjectLinkQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type: 'project_link',
+            tags_all: [`project_uid:${projectId}`, `folder_uid:${folderId}`],
+            ...(pageToken && { page_token: pageToken }),
+          }),
+        { failOnPartial: true, maxResults: 0 }
+      ),
+      fetchAllQueryResources<ProjectDocumentQueryResult>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<ProjectDocumentQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type: 'project_document',
+            tags_all: [`project_uid:${projectId}`, `folder_uid:${folderId}`],
+            ...(pageToken && { page_token: pageToken }),
+          }),
+        { failOnPartial: true, maxResults: 0 }
+      ),
+    ]);
+
+    if (links.some((link) => link.folder_uid === folderId) || files.some((file) => file.folder_uid === folderId)) {
+      throw new ConflictError(DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE, 'FOLDER_NOT_EMPTY', {
+        operation: 'delete_project_document',
+        service: 'project_service',
+        details: { project_uid: projectId, folder_uid: folderId },
+        clientMessage: DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE,
+      });
+    }
+  }
+
+  /** Maps an upstream folder to the shape the Documents tab lists. */
+  private toFolderDocument(folder: ProjectFolder): ProjectDocument {
+    return {
+      uid: folder.uid,
+      type: 'folder',
+      name: folder.name,
+      created_at: folder.created_at,
+      updated_at: folder.updated_at,
+      uploaded_by: resolveAuditUserDisplayName(folder.created_by, folder.created_by_username),
+      project_uid: folder.project_uid,
+    };
+  }
+
+  /** Maps an upstream link to the shape the Documents tab lists. */
+  private toLinkDocument(link: ProjectLink): ProjectDocument {
+    return {
+      uid: link.uid,
+      type: 'link',
+      name: link.name,
+      url: link.url,
+      description: link.description,
+      created_at: link.created_at,
+      updated_at: link.updated_at,
+      uploaded_by: resolveAuditUserDisplayName(link.created_by, link.created_by_username),
+      parent_uid: link.folder_uid,
+      project_uid: link.project_uid,
+    };
+  }
+
+  /** Maps an upstream uploaded file, from the upstream or the indexer, to the shape the Documents tab lists. */
+  private toFileDocument(file: ProjectDocumentQueryResult): ProjectDocument {
+    return {
+      uid: file.uid,
+      type: 'file',
+      name: file.name,
+      description: file.description,
+      file_size: file.file_size,
+      mime_type: file.content_type,
+      created_at: file.created_at,
+      updated_at: file.updated_at,
+      uploaded_by: resolveAuditUserDisplayName(file.created_by, file.uploaded_by_username),
+      parent_uid: file.folder_uid,
+      project_uid: file.project_uid,
+    };
   }
 }

@@ -52,3 +52,12 @@ export const IDLE_SWEEP_FALLBACK_DELAY_MS = 2000;
  * sequential, not shared — the sweep's own ceiling only starts once this one has already ended.
  */
 export const WRITER_SUMMARY_TIMEOUT_MS = 10000;
+
+/**
+ * Route `data` key that defers `WriterGrantsService`'s lookup (#6418, epic #6417). A route whose
+ * `data[DEFER_WRITER_GRANTS_ROUTE_DATA_KEY] === true` (at any level of the active route tree) does
+ * not start the writer-summary fast path or the full project sweep; both start on the first
+ * `NavigationEnd` that lands on an unflagged route. Only set on pages that never read the grants
+ * (the top-level meeting join and meeting not-found pages).
+ */
+export const DEFER_WRITER_GRANTS_ROUTE_DATA_KEY = 'deferWriterGrants';

@@ -230,6 +230,24 @@ export class MktgRunAttemptService {
     }
   }
 
+  /**
+   * Clears ONE send, named by its `clientRequestId`, and nothing else under the revision's key: another window may have
+   * stored a newer send for the same revision since. This window's memory copy and the stored copy are compared with
+   * the id separately, because {@link loadRedraft} answers for storage with this window's (possibly older) memory copy.
+   */
+  public clearRedraftSend(scope: MktgDocumentCommentScope, clientRequestId: string): void {
+    const subject = this.subject();
+    if (!isPlatformBrowser(this.platformId) || !subject) return;
+    const key = this.redraftKey(scope, subject);
+    if (this.redrafts.get(key)?.clientRequestId === clientRequestId) this.redrafts.delete(key);
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(key) ?? 'null') as Partial<MktgPendingRedraftIntent> | null;
+      if (stored?.clientRequestId === clientRequestId) window.localStorage.removeItem(key);
+    } catch {
+      /* An unreadable stored entry is not known to be this send; loadRedraft validates it on the next read. */
+    }
+  }
+
   public reserve(request: MktgGenerateRequest): MktgPendingGeneration {
     const pending: MktgPendingGeneration = { request, state: 'draft', updatedAt: new Date().toISOString() };
     this.save(pending);
@@ -377,6 +395,30 @@ export class MktgRunAttemptService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The answered round this profile's STORED attempt carries for the given block, read past this window's memory copy:
+   * another window's accepted send reaches shared storage, never this cache. Nothing is restored or cached by the look.
+   * A save that retires that block spreads the result in, so the sibling's marker (its resume's ignore-id) survives the
+   * rewrite; an older round's marker is not carried, since a resume would take its id as the ignore-id.
+   */
+  public storedAnswered(project: string, agentId: string, questionsId: string): Pick<MktgPendingGeneration, 'answered'> {
+    if (!this.subject() || !isPlatformBrowser(this.platformId)) {
+      return { answered: undefined };
+    }
+    try {
+      const raw = window.localStorage.getItem(this.key(project, agentId, this.subject()));
+      const answered = raw ? (JSON.parse(raw) as MktgStoredPendingGeneration).answered : undefined;
+      return { answered: answered?.questionsId === questionsId ? answered : undefined };
+    } catch {
+      return { answered: undefined };
+    }
+  }
+
+  /** Whether this profile answered the block in ANOTHER window (its stored attempt says so; this window's copy cannot). */
+  public answeredInAnotherWindow(project: string, agentId: string, questionsId: string): boolean {
+    return !!this.storedAnswered(project, agentId, questionsId).answered;
   }
 
   public clear(project: string, agentId: string, subject = this.subject(), documentId?: string): void {

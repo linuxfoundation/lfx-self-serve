@@ -10,11 +10,13 @@ import { MktgSkeletonComponent } from '@components/mktg-skeleton/mktg-skeleton.c
 import {
   MKTG_KIT_FAMILIES,
   MKTG_KIT_POSITIONING_FAMILY_ID,
+  MKTG_POLL_MAX_BACKOFF_MS,
+  MKTG_POLL_RETRYING_TEXT,
   MKTG_REBUILD_NAVIGATION_STATE_KEY,
   MKTG_RUN_NEW_MODE,
   MKTG_RUN_POLL,
 } from '@lfx-one/shared/constants';
-import { MktgRebuildNavigationIntent } from '@lfx-one/shared/interfaces';
+import { MktgRebuildNavigationIntent, MktgRunCapabilityLookup } from '@lfx-one/shared/interfaces';
 import {
   isMktgKitFamilyLive,
   mktgFamilyExportAgentKeys,
@@ -23,6 +25,7 @@ import {
   resolveMktgFamilyRun,
 } from '@lfx-one/shared/utils';
 import { MktgKitService } from '@services/mktg-kit.service';
+import { MktgPendingDocumentService } from '@services/mktg-pending-document.service';
 import { catchError, distinctUntilChanged, EMPTY, map, of, switchMap } from 'rxjs';
 import { MktgFamilyExportService } from '@services/mktg-family-export.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -59,6 +62,7 @@ export class MktgFamilyComponent {
   private readonly location = inject(Location);
   private readonly exports = inject(MktgFamilyExportService);
   private readonly context = inject(ProjectContextService);
+  private readonly pendingDocuments = inject(MktgPendingDocumentService);
   protected readonly kit = inject(MktgKitService);
 
   // Writable signals
@@ -66,6 +70,7 @@ export class MktgFamilyComponent {
   protected readonly rebuildPanel = viewChild(MktgRebuildComponent);
   protected readonly exportPanels = viewChildren(MktgFamilyExportActionsComponent);
   protected readonly rebuildFamilyId = MKTG_KIT_POSITIONING_FAMILY_ID;
+  protected readonly retryingText = MKTG_POLL_RETRYING_TEXT;
   protected readonly hasStale = computed(() => this.family()?.rows.some((row) => row.state === 'needs-rebuild') ?? false);
   private readonly familyId = toSignal(this.route.paramMap.pipe(map((params) => params.get('familyId'))), { initialValue: '' });
   protected readonly definition = computed(() => MKTG_KIT_FAMILIES.find((family) => family.id === this.familyId()));
@@ -77,13 +82,15 @@ export class MktgFamilyComponent {
     if (header?.link) return { ...this.runQueryParams().plain, ...header.link.queryParams };
     return header?.mode ? this.runQueryParams().fresh : this.runQueryParams().plain;
   });
-  protected readonly rows = computed(() =>
-    Object.values(this.actions()?.rows ?? {}).map((entry) => {
-      const run = resolveMktgFamilyRun(entry.row.asset.agentKey, this.kit.documents()?.runs, ['../../'], entry.row.document);
+  protected readonly rows = computed(() => {
+    // An audit waiting for answers links to its questions only in the browser that holds its capability.
+    const capability: MktgRunCapabilityLookup = (project, documentId) => this.pendingDocuments.load(project, documentId);
+    return Object.values(this.actions()?.rows ?? {}).map((entry) => {
+      const run = resolveMktgFamilyRun(entry.row.asset.agentKey, this.kit.documents()?.runs, ['../../'], entry.row.document, capability);
       const link = run?.link;
       return { ...entry, run: link ? { ...run, link: { ...link, queryParams: { ...this.kit.projectQueryParams(), ...link.queryParams } } } : null };
-    })
-  );
+    });
+  });
   protected readonly headerRun = this.initHeaderRun();
   /** Replace (never merge) query params: no creator/revision selectors travel to a new run. */
   protected readonly runQueryParams = computed(
@@ -118,7 +125,7 @@ export class MktgFamilyComponent {
               : createVisibilityPoll(this.document, (poll) => this.kit.refresh(poll), {
                   intervalMs: MKTG_RUN_POLL.intervalMs,
                   backoffBaseMs: MKTG_RUN_POLL.intervalMs,
-                  backoffMaxMs: MKTG_RUN_POLL.intervalMs,
+                  backoffMaxMs: MKTG_POLL_MAX_BACKOFF_MS,
                   shouldContinue: () => !this.kit.accessDenied() && !this.kit.refreshDenied(),
                 })
           ),

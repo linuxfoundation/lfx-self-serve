@@ -13,6 +13,9 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
+import { MeetingsHomeFeed } from '../../services/meetings-home-feed';
+
 import { PendingRsvpsComponent } from './pending-rsvps.component';
 
 const START = new Date(2026, 9, 1, 9, 0);
@@ -40,6 +43,7 @@ function buildRow(id: string, overrides: Partial<Meeting> = {}): MeetingHomeRow 
 }
 
 describe('PendingRsvpsComponent', () => {
+  const feedScope = { showsProject: signal(true) };
   let fixture: ComponentFixture<PendingRsvpsComponent>;
   let fallback: HTMLButtonElement;
   let submit: ReturnType<typeof vi.fn>;
@@ -47,6 +51,7 @@ describe('PendingRsvpsComponent', () => {
   let closed: Subject<RsvpScope | undefined>;
   let openDrawer: ReturnType<typeof vi.fn>;
   let closeDrawer: ReturnType<typeof vi.fn<() => void>>;
+  let openDetails: ReturnType<typeof vi.fn>;
 
   const byTestId = (testId: string): HTMLElement | null => document.querySelector(`[data-testid="${testId}"]`);
   const all = (testId: string): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`));
@@ -89,6 +94,7 @@ describe('PendingRsvpsComponent', () => {
     openModal = vi.fn(() => ({ closed, close: () => closed.next(undefined) }));
     // Renders the drawer template straight into the page; the uikit drawer has its own spec.
     closeDrawer = vi.fn();
+    openDetails = vi.fn();
     openDrawer = vi.fn((template: TemplateRef<unknown>) => {
       const appRef = TestBed.inject(ApplicationRef);
       const view = template.createEmbeddedView({});
@@ -113,11 +119,14 @@ describe('PendingRsvpsComponent', () => {
         { provide: UiModalService, useValue: { open: openModal } },
         { provide: UiDrawerService, useValue: { open: openDrawer } },
         { provide: UiToastService, useValue: { show: vi.fn() } },
+        { provide: MeetingsHomeDetailsService, useValue: { open: openDetails } },
+        { provide: MeetingsHomeFeed, useValue: feedScope },
       ],
     });
   });
 
   afterEach(() => {
+    feedScope.showsProject.set(true);
     fixture.destroy();
     fallback.remove();
     vi.restoreAllMocks();
@@ -161,6 +170,23 @@ describe('PendingRsvpsComponent', () => {
     expect(openDrawer).toHaveBeenCalledTimes(1);
   });
 
+  it('names no project on the items of a single project list', async () => {
+    feedScope.showsProject.set(false);
+    await render([buildRow('a')]);
+    await open();
+
+    expect(all('meetings-home-pending-rsvps-row')[0].querySelector('[data-testid="meetings-home-pending-rsvps-row-project"]')).toBeNull();
+  });
+
+  it('names the project on its items once the list starts naming them, as on a foundation', async () => {
+    feedScope.showsProject.set(false);
+    await render([buildRow('a')]);
+    feedScope.showsProject.set(true);
+    await open();
+
+    expect(all('meetings-home-pending-rsvps-row')[0].querySelector('[data-testid="meetings-home-pending-rsvps-row-project"]')).toBeTruthy();
+  });
+
   it('lists each pending date with its date tile, project, title, time and 28px RSVP buttons', async () => {
     await render([buildRow('a'), buildRow('b', { recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 } })]);
     await open();
@@ -178,18 +204,36 @@ describe('PendingRsvpsComponent', () => {
     expect(rows[0].querySelector('[data-testid="meetings-home-pending-rsvps-row-date"]')?.classList).toContain('w-[46px]');
   });
 
-  it('keeps the drawer open when a title is followed, since it links to the meeting page', async () => {
+  it('swaps the drawer for the meeting details once it has closed when a title is clicked', async () => {
+    const row = buildRow('a');
+    await render([row]);
+    await open();
+
+    const title = byTestId('meetings-home-pending-rsvps-row-title') as HTMLAnchorElement;
+    expect(title.getAttribute('href')).toBeTruthy();
+    expect(title.getAttribute('target')).toBe('_blank');
+    expect(title.getAttribute('rel')).toBe('noopener noreferrer');
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    openDetails.mockImplementation(() => expect(closeDrawer).toHaveBeenCalled());
+    title.dispatchEvent(click);
+    await settle();
+
+    expect(click.defaultPrevented).toBe(true);
+    expect(openDetails).toHaveBeenCalledWith(row, 'pending_rsvps', { tab: 'guests' });
+  });
+
+  it('keeps the drawer open and leaves a modified title click to the link', async () => {
     await render([buildRow('a')]);
     await open();
 
     const title = byTestId('meetings-home-pending-rsvps-row-title') as HTMLAnchorElement;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+    // jsdom would follow the link otherwise.
     title.addEventListener('click', (event) => event.preventDefault());
-    title.click();
+    title.dispatchEvent(click);
     await settle();
 
-    expect(title.getAttribute('href')).toBeTruthy();
-    expect(title.getAttribute('target')).toBe('_blank');
-    expect(title.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(openDetails).not.toHaveBeenCalled();
     expect(closeDrawer).not.toHaveBeenCalled();
   });
 
@@ -256,6 +300,17 @@ describe('PendingRsvpsComponent', () => {
     await setRows([rows[1], rows[3]]);
 
     expect(document.activeElement?.textContent?.trim()).toBe('Synthetic c9');
+  });
+
+  it('moves focus to the next date of a series answered for one date only', async () => {
+    const series = buildRow('s', { recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 } });
+    await render([series, buildRow('b')]);
+    await open();
+
+    (all('meetings-home-pending-rsvps-row')[0].querySelector('[data-testid="meetings-home-rsvp-accepted"] button') as HTMLButtonElement).focus();
+    await setRows([{ ...series, key: 's:next', title: 'Series next' }, buildRow('b')]);
+
+    expect(document.activeElement?.textContent?.trim()).toBe('Series next');
   });
 
   it('closes and hides once the last date is answered, handing focus to the fallback', async () => {

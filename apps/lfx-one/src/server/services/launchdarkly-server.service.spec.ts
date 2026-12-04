@@ -3,11 +3,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { init, initialized, waitForInitialization, boolVariation, flush, close, loggerWarning, getEffectiveUsername } = vi.hoisted(() => ({
+const { init, initialized, waitForInitialization, boolVariation, jsonVariation, flush, close, loggerWarning, getEffectiveUsername } = vi.hoisted(() => ({
   init: vi.fn(),
   initialized: vi.fn(),
   waitForInitialization: vi.fn(),
   boolVariation: vi.fn(),
+  jsonVariation: vi.fn(),
   flush: vi.fn(),
   close: vi.fn(),
   loggerWarning: vi.fn(),
@@ -34,18 +35,19 @@ describe('LaunchDarklyServerService', () => {
     process.env['LD_SDK_KEY'] = 'sdk-test-key';
     // Mirrors the SDK: `initialized()` turns true once the initial connection succeeds.
     let ready = false;
-    init.mockReset().mockReturnValue({ initialized, waitForInitialization, boolVariation, flush, close });
+    init.mockReset().mockReturnValue({ initialized, waitForInitialization, boolVariation, jsonVariation, flush, close });
     initialized.mockReset().mockImplementation(() => ready);
     waitForInitialization.mockReset().mockImplementation(() => {
       ready = true;
       return Promise.resolve();
     });
     boolVariation.mockReset().mockResolvedValue(true);
+    jsonVariation.mockReset();
     flush.mockReset().mockResolvedValue(undefined);
+    LaunchDarklyServerService.resetInstance();
     close.mockReset();
     loggerWarning.mockReset();
     getEffectiveUsername.mockReset().mockReturnValue('jdoe');
-    LaunchDarklyServerService.resetInstance();
     service = LaunchDarklyServerService.getInstance();
   });
 
@@ -59,6 +61,12 @@ describe('LaunchDarklyServerService', () => {
     expect(init).toHaveBeenCalledWith('sdk-test-key');
     expect(waitForInitialization).toHaveBeenCalledWith({ timeout: 3 });
     expect(boolVariation).toHaveBeenCalledWith('insights-public-api-token-access', { kind: 'user', key: 'jdoe' }, false);
+  });
+
+  it('evaluates with a given context instead of the session username', async () => {
+    await service.isFlagEnabled(req, 'meetings-redesign', false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
+
+    expect(boolVariation).toHaveBeenCalledWith('meetings-redesign', { kind: 'user', key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' }, false);
   });
 
   it('connects once and reuses the client across evaluations', async () => {
@@ -159,6 +167,32 @@ describe('LaunchDarklyServerService', () => {
     delete process.env['LD_SDK_KEY'];
 
     expect(await service.isFlagEnabled(req, 'insights-public-api-token-access', true)).toBe(true);
+  });
+
+  describe('getJsonFlag', () => {
+    beforeEach(() => {
+      getEffectiveUsername.mockReturnValue('jdoe');
+    });
+
+    it('returns the JSON variation evaluated for the LFID context', async () => {
+      jsonVariation.mockReset().mockResolvedValue({ 'some-event': { enabled: true } });
+
+      expect(await service.getJsonFlag(req, 'event-registration', {})).toEqual({ 'some-event': { enabled: true } });
+      expect(jsonVariation).toHaveBeenCalledWith('event-registration', { kind: 'user', key: 'jdoe' }, {});
+    });
+
+    it('returns the default without evaluating when there is no SDK key', async () => {
+      delete process.env['LD_SDK_KEY'];
+
+      expect(await service.getJsonFlag(req, 'event-registration', { fallback: true })).toEqual({ fallback: true });
+      expect(jsonVariation).not.toHaveBeenCalled();
+    });
+
+    it('returns the default when evaluation throws', async () => {
+      jsonVariation.mockReset().mockRejectedValue(new Error('boom'));
+
+      expect(await service.getJsonFlag(req, 'event-registration', {})).toEqual({});
+    });
   });
 
   it('does not create a client just to close it on shutdown', async () => {
