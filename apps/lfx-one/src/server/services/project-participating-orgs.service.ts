@@ -114,7 +114,7 @@ export class ProjectParticipatingOrgsService {
    * - non-member account ids: one batched `b2b_org` read of the Company Lens index with the caller's own token — the
    *   read `/company/{segment}` resolves through — so an access grant on an account with no indexed company never links;
    * - CDP ids: only after the strict CDP audience check passes (never while impersonating), from one bound read of the
-   *   addressable CDP companies. Outside the audience the answer is `[]` with the same shape.
+   *   addressable CDP companies (a small group, 1 contributor, for LF staff only). Outside the audience the answer is `[]` with the same shape.
    */
   public async getOrgLensLinks(req: Request, query: ProjectParticipatingOrgsLinksQuery): Promise<ProjectParticipatingOrgsOrgLensLinksResponse> {
     const [members, nonMembers, cdpCompanyIds] = await Promise.all([

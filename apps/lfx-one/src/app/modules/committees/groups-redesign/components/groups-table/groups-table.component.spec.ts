@@ -38,9 +38,10 @@ describe('GroupsTableComponent', () => {
   let probeAccess: ReturnType<typeof vi.fn>;
   let openRun: ReturnType<typeof vi.fn>;
 
-  const render = async (groups: MyCommittee[]): Promise<ComponentFixture<GroupsTableComponent>> => {
+  const render = async (groups: MyCommittee[], projectScope = false): Promise<ComponentFixture<GroupsTableComponent>> => {
     const fixture = TestBed.createComponent(GroupsTableComponent);
     fixture.componentRef.setInput('groups', groups);
+    fixture.componentRef.setInput('projectScope', projectScope);
     await fixture.whenStable();
     return fixture;
   };
@@ -95,6 +96,16 @@ describe('GroupsTableComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="groups-table-name"]')?.getAttribute('href')).toBe('/project/groups/a?project=synthetic-proj');
   });
 
+  it('sends the list state it is given, so Back returns to a project page', async () => {
+    const fixture = await render([group('a')]);
+    const state = { backLabel: 'Groups', backPath: '/groups', fromMeLens: false, backLens: 'project' as const, backProject: 'synthetic-proj' };
+    fixture.componentRef.setInput('linkState', state);
+    await fixture.whenStable();
+
+    rows(fixture)[0].click();
+    expect(navigate).toHaveBeenCalledWith(['/', 'project', 'groups', 'a'], { queryParams: { project: 'synthetic-proj' }, state });
+  });
+
   it.each(['importing', 'paused', 'stopping', 'settled'] as const)(
     'shows authorized %s status beneath the unchanged count and reopens without row navigation',
     async (phase) => {
@@ -123,4 +134,20 @@ describe('GroupsTableComponent', () => {
       }
     }
   );
+
+  it('drops the My Role column and shows the role badge with the last word and the description on a project page', async () => {
+    const fixture = await render(
+      [group('a', { name: 'Docs Working Group', description: '  Writes the docs ' }), group('b', { my_role: undefined, description: ' ' })],
+      true
+    );
+    const headers = Array.from(fixture.nativeElement.querySelectorAll('th')).map((cell) => (cell as HTMLElement).textContent?.trim());
+    const [first, second] = rows(fixture);
+
+    expect(headers).not.toContain('My Role');
+    expect(first.querySelector('lfx-group-scope-link')).toBeNull();
+    expect(first.querySelector('[data-testid="groups-table-role"]')?.parentElement?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Group Chair');
+    expect(first.querySelector('[data-testid="groups-table-description"]')?.textContent).toBe('Writes the docs');
+    expect(second.querySelector('[data-testid="groups-table-role"]')).toBeNull();
+    expect(second.querySelector('[data-testid="groups-table-description"]')).toBeNull();
+  });
 });

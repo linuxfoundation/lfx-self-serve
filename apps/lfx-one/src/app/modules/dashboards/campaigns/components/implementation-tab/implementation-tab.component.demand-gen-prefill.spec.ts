@@ -213,27 +213,28 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
   });
 
   /**
-   * #5262: the Search assets are never seeded, not even the business name the other three channels take
-   * from the brief. campaign-service links them before the ad groups and returns on a refusal there,
-   * leaving the campaign without its ads, so they are sent only when the operator adds them.
+   * #6483: Search takes the brief's business name, as the other three channels do, with its prefill
+   * notice. Its images (#5262) stay empty: campaign-service links them before the ad groups and a
+   * refused one leaves the campaign without its ads, so they are sent only when the operator adds them.
    */
-  it('leaves the Search assets empty, with no notice, while the other channels take the business name', () => {
+  it('fills only the Search business name, with its notice, as the other channels take it', () => {
     seed(brief(generated));
 
-    expect(group('searchAssets')).toEqual({ businessName: '', adImages: '', landscapeAdImages: '', businessLogoImages: '' });
-    expect(prefilled('search')).toBe(false);
+    expect(group('searchAssets')).toEqual({ businessName: 'CNCF', adImages: '', landscapeAdImages: '', businessLogoImages: '' });
+    expect(prefilled('search')).toBe(true);
     expect(group('demandGenCreative')['businessName']).toBe('CNCF');
     expect(group('displayCreative')['businessName']).toBe('CNCF');
     expect(component()['campaignForm'].controls.performanceMaxCreative.getRawValue()['businessName']).toBe('CNCF');
     fixture.componentRef.setInput('demandGenEnabled', true);
     fixture.componentRef.setInput('googleChannelsEnabled', true);
     fixture.componentRef.setInput('googleCreativeEnabled', true);
-    component()['campaignForm'].patchValue({ includeSearch: true });
+    // The brief plans Demand Gen too, so it opens with both channels (#6655); this test is about Search alone.
+    component()['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: false });
     fixture.detectChanges();
     const sections: { channel: string }[] = component()['googleCreativeSections']();
     expect(sections.map((section) => section.channel)).toEqual(['search']);
-    expect(notice('search')).toBeUndefined();
-    expect(component()['googleCreativeWirePayload']()).toEqual({});
+    expect(notice('search')).toContain('business name is filled in from the brief');
+    expect(component()['googleCreativeWirePayload']()).toEqual({ searchAssets: { businessName: 'CNCF' } });
   });
 
   it('fills the display ad, taking as long headline the first Demand Gen headline the headlines did not take', STATE_ONLY, () => {

@@ -282,7 +282,7 @@ describe('OrgLensEmptyStateComponent', () => {
     // #4314 `affiliated-non-member` is also a first-visit state, but its approved copy opens on the
     // "Company" section of LFX Self-Serve rather than the FR-002 sentence, so it sits with the rest.
     const others = (Object.keys(ORG_LENS_EMPTY_STATE_COPY) as OrgLensEmptyStateName[]).filter((name) => !firstVisit.includes(name));
-    expect(others).toHaveLength(15);
+    expect(others).toHaveLength(14);
     for (const name of others) {
       const fixture = render(name, { orgList: ORG_LIST, filterActive: true });
       expect(byTestId(fixture, 'description')?.textContent, name).not.toContain('Company Lens shows');

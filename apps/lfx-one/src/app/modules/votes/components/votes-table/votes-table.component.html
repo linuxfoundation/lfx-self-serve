@@ -73,6 +73,50 @@
             data-testid="votes-type-filter"></lfx-select>
         </div>
 
+        <!-- Sort (#6568): a borderless trigger, so it reads as ordering rather than another filter. lfx-menu supplies keyboard and
+             outside-click handling; the selected option's PrimeNG aria-label carries its state, and onSortSelect announces the change. -->
+        <div class="w-full sm:w-auto sm:shrink-0">
+          <button
+            type="button"
+            class="inline-flex w-full items-center gap-2 h-9 px-3.5 rounded-lg text-sm font-medium text-gray-600 whitespace-nowrap hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:w-auto"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="sortMenuOpen()"
+            [attr.aria-label]="'Sort: ' + sortLabel() + ', sort votes'"
+            (click)="sortMenu.toggle($event)"
+            data-testid="votes-sort-button">
+            <i class="fa-light fa-arrow-down-wide-short" aria-hidden="true"></i>
+            <span>Sort: {{ sortLabel() }}</span>
+            <i class="fa-light fa-chevron-down text-xs ml-auto sm:ml-0" aria-hidden="true"></i>
+          </button>
+          <lfx-menu
+            #sortMenu
+            [model]="sortMenuItems()"
+            [popup]="true"
+            appendTo="body"
+            ariaLabel="Sort votes"
+            (onShow)="sortMenuOpen.set(true)"
+            (onHide)="sortMenuOpen.set(false)"
+            styleClass="mt-1.5 min-w-52 max-w-[calc(100vw-16px)]"
+            data-testid="votes-sort-menu">
+            <ng-template #item let-item>
+              <!-- A `<button>` with no (click) of its own, as in vote-create-menu: PrimeNG's Enter handling clicks it and its wrapper runs item.command. -->
+              <button
+                type="button"
+                tabindex="-1"
+                class="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left text-sm"
+                [class.font-semibold]="item.selected"
+                [class.text-blue-600]="item.selected"
+                [class.text-gray-700]="!item.selected"
+                [attr.data-testid]="item.testId">
+                <span>{{ item.optionLabel }}</span>
+                @if (item.selected) {
+                  <i class="fa-light fa-check" aria-hidden="true"></i>
+                }
+              </button>
+            </ng-template>
+          </lfx-menu>
+        </div>
+
         <ng-content select="[tableActions]"></ng-content>
       </div>
     </div>

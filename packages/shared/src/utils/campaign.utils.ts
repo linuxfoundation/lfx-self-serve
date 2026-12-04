@@ -320,12 +320,18 @@ export function newsletterBriefName(brand: string, issue: string): string {
  *
  * Empty when the slug is empty or already ends in a four-digit year (`open-source-summit-europe-2027`):
  * the URL then names the edition itself, so the bare lookup is the only one that can be right.
+ *
+ * `postEvent` looks back instead, for a Post-Event send: its edition is the one that just ran, this
+ * year's or, in January, last year's, never a later one (#6654).
  */
-export function briefSlugYearCandidates(slug: string, currentYear: number): string[] {
+export function briefSlugYearCandidates(slug: string, currentYear: number, postEvent = false): string[] {
   if (slug === '' || /-\d{4}$/.test(slug)) {
     return [];
   }
-  return Array.from({ length: CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD + 1 }, (_, index) => `${slug}-${currentYear + CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD - index}`);
+  const years = postEvent
+    ? [currentYear, currentYear - 1]
+    : Array.from({ length: CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD + 1 }, (_, index) => currentYear + CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD - index);
+  return years.map((year) => `${slug}-${year}`);
 }
 
 /**

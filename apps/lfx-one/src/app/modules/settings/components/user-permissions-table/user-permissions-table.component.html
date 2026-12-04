@@ -65,7 +65,15 @@
 
             <!-- Username Column -->
             <td>
-              <div class="text-sm font-inter text-gray-700">{{ user.username }}</div>
+              @if (user.pendingInvite) {
+                <lfx-tag
+                  value="Pending invite"
+                  severity="warn"
+                  tooltip="No LFX account is linked to this email yet. The role applies once they sign up with this email and verify it."
+                  data-testid="permissions-pending-invite-tag"></lfx-tag>
+              } @else {
+                <div class="text-sm font-inter text-gray-700">{{ user.username }}</div>
+              }
             </td>
 
             <!-- Email Column -->

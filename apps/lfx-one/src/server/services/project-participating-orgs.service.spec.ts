@@ -3,9 +3,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { execute, filterConfirmedReadableAccountIds, withCache } = vi.hoisted(() => ({
+const { execute, filterConfirmedReadableAccountIds, withCache, resolveCdpAudience, filterAddressableCdpIds } = vi.hoisted(() => ({
   execute: vi.fn(),
   filterConfirmedReadableAccountIds: vi.fn(),
+  resolveCdpAudience: vi.fn(),
+  filterAddressableCdpIds: vi.fn(),
   // Pass-through: these tests cover the reads; the key only has to separate every query that reads different rows.
   withCache: vi.fn((_slug: string, _resource: string, _discriminator: unknown[], fetcher: () => Promise<unknown>) => fetcher()),
 }));
@@ -22,6 +24,12 @@ vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 vi.mock('../helpers/org-analytics-access.helper', () => ({ filterConfirmedReadableAccountIds }));
+vi.mock('../helpers/cdp-audience.helper', () => ({ resolveCdpAudience }));
+vi.mock('./cdp-company.service', () => ({
+  CdpCompanyService: class {
+    public filterAddressableCdpIds = filterAddressableCdpIds;
+  },
+}));
 vi.mock('./valkey.service', () => ({ withProjectParticipatingOrgsCache: withCache }));
 // `validation.helper` reaches the `@lfx-one/shared/utils` barrel, which cannot load in this server-only runtime.
 vi.mock('@lfx-one/shared/utils', () => ({}));
@@ -332,5 +340,34 @@ describe('ProjectParticipatingOrgsService.getSummary', () => {
       allCommits: 5,
       memberCommitShareOfCompanyCommits: null,
     });
+  });
+});
+
+describe('ProjectParticipatingOrgsService.getOrgLensLinks CDP links follow the caller audience', () => {
+  const service = new ProjectParticipatingOrgsService();
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const query = { accountIds: [], nonMemberAccountIds: [], cdpIds: [CDP_ID] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    filterAddressableCdpIds.mockResolvedValue([CDP_ID]);
+  });
+
+  it('asks the warehouse for the CDP ids of a caller in the audience, small groups included', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'in' });
+
+    const links = await service.getOrgLensLinks(req, query);
+
+    expect(filterAddressableCdpIds).toHaveBeenCalledWith([CDP_ID]);
+    expect(links.cdpCompanyIds).toEqual([CDP_ID]);
+  });
+
+  it('gives no CDP link, and reads nothing, to a caller outside the audience', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'out' });
+
+    const links = await service.getOrgLensLinks(req, query);
+
+    expect(links.cdpCompanyIds).toEqual([]);
+    expect(filterAddressableCdpIds).not.toHaveBeenCalled();
   });
 });

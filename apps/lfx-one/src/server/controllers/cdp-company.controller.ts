@@ -5,18 +5,17 @@ import {
   CDP_COMPANY_ERROR_CODES,
   CDP_COMPANY_ID_PATTERN,
   CDP_COMPANY_SEARCH_MAX_CHARS,
-  CDP_COMPANY_SECTION_KEYS,
+  CDP_COMPANY_DATA_SECTION_KEYS,
   CDP_VIEW_OUTCOME_LOCALS_KEY,
   ORG_CATALOGUE_SEARCH_MIN_CHARS,
 } from '@lfx-one/shared/constants';
-import type { CdpCompanyAvailability, CdpCompanyErrorBody, CdpCompanyServiceResult, CdpSectionKey } from '@lfx-one/shared/interfaces';
+import type { CdpCompanyAvailability, CdpCompanyErrorBody, CdpCompanyServiceResult, CdpDataSectionKey } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { resolveCdpAudience } from '../helpers/cdp-audience.helper';
 import { logCdpCompanyViewOnFinish } from '../helpers/cdp-company-view-log.helper';
 import { getStrictStringQueryParam } from '../helpers/strict-query-param.helper';
-import { cdpAudienceOf } from '../middleware/require-cdp-audience.middleware';
 import { CdpCompanySearchService } from '../services/cdp-company-search.service';
 import { CdpCompanyService } from '../services/cdp-company.service';
 import { logger } from '../services/logger.service';
@@ -108,7 +107,7 @@ export class CdpCompanyController {
       }
       logCdpCompanyViewOnFinish(req, res, cdpId, section);
 
-      const result = await this.service.getSection(req, cdpAudienceOf(res), cdpId, section);
+      const result = await this.service.getSection(req, cdpId, section);
 
       logger.success(req, operation, startTime, { section, outcome: result.outcome });
       sendResult(res, result);
@@ -124,8 +123,8 @@ function parseCdpId(req: Request): string | null {
   return typeof raw === 'string' && CDP_COMPANY_ID_PATTERN.test(raw) ? raw : null;
 }
 
-function isSectionKey(value: unknown): value is CdpSectionKey {
-  return typeof value === 'string' && (CDP_COMPANY_SECTION_KEYS as readonly string[]).includes(value);
+function isSectionKey(value: unknown): value is CdpDataSectionKey {
+  return typeof value === 'string' && (CDP_COMPANY_DATA_SECTION_KEYS as readonly string[]).includes(value);
 }
 
 function sendResult<T>(res: Response, result: CdpCompanyServiceResult<T>): void {

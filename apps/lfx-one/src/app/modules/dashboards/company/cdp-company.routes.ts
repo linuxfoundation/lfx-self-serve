@@ -5,21 +5,29 @@ import { Routes } from '@angular/router';
 import { CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_SECTION_META } from '@lfx-one/shared/constants';
 
 /**
- * Sections of a CDP company page, `/company/{CDP id}/{section}`. Every section is routable: which ones
- * are off is the server's answer, delivered with the page, so an off section renders "off by design" in place.
+ * Pages of a CDP company, `/company/{CDP id}/{page}`. `overview` is the Company Lens Overview itself, the page a
+ * non-member company with an account gets, reading the same endpoints by the CDP id. Every other section is routable:
+ * which ones are off is the server's answer, delivered with the page, so an off section renders "off by design" in place.
  * Titles are static — a CDP company's name never reaches the document title before the server has answered.
  */
 export const CDP_COMPANY_ROUTES: Routes = [
   { path: '', pathMatch: 'full', redirectTo: CDP_COMPANY_DEFAULT_SECTION },
   {
-    path: 'dashboard',
-    data: { lens: 'org', title: CDP_COMPANY_SECTION_META.dashboard.label },
-    loadComponent: () => import('./cdp-company-dashboard/cdp-company-dashboard.component').then((m) => m.CdpCompanyDashboardComponent),
+    path: 'overview',
+    data: { lens: 'org', title: CDP_COMPANY_SECTION_META.overview.label },
+    loadComponent: () => import('../org/org-overview/org-overview.component').then((m) => m.OrgOverviewComponent),
   },
+  // The former CDP Dashboard: its address opens the Overview.
+  { path: 'dashboard', pathMatch: 'full', redirectTo: CDP_COMPANY_DEFAULT_SECTION },
   {
     path: 'projects',
     data: { lens: 'org', title: CDP_COMPANY_SECTION_META.projects.label },
     loadComponent: () => import('./cdp-company-projects/cdp-company-projects.component').then((m) => m.CdpCompanyProjectsComponent),
+  },
+  {
+    path: 'contributions',
+    data: { lens: 'org', title: CDP_COMPANY_SECTION_META.contributions.label },
+    loadComponent: () => import('./cdp-company-contributions/cdp-company-contributions.component').then((m) => m.CdpCompanyContributionsComponent),
   },
   {
     path: 'profile',
@@ -46,6 +54,6 @@ export const CDP_COMPANY_ROUTES: Routes = [
     data: { lens: 'org', title: CDP_COMPANY_SECTION_META.groups.label },
     loadComponent: () => import('./cdp-company-groups/cdp-company-groups.component').then((m) => m.CdpCompanyGroupsComponent),
   },
-  // A Company Lens page a CDP company has no route for (`/company/{CDP id}/memberships`) opens its Dashboard.
+  // A Company Lens page a CDP company has no route for (`/company/{CDP id}/memberships`) opens its Overview.
   { path: '**', redirectTo: CDP_COMPANY_DEFAULT_SECTION },
 ];

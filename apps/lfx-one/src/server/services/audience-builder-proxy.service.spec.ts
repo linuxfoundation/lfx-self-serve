@@ -858,6 +858,67 @@ describe('AudienceBuilderProxyService newsletter brands and issues', () => {
     service = new AudienceBuilderProxyService();
   });
 
+  it('reads the upcoming events and maps every wire field', async () => {
+    proxyRequest.mockResolvedValue({
+      stale: true,
+      events: [
+        {
+          id: '31',
+          name: ' Synthetic Summit Japan ',
+          url: 'https://events.example.org/synthetic-summit-japan/',
+          start_date: '2027-03-09',
+          end_date: '2027-03-11',
+          city: 'Tokyo',
+          country: 'Japan',
+          virtual: false,
+        },
+        { id: '12', name: 'Build Day', url: 'https://events.example.org/build-day/', virtual: true },
+      ],
+    });
+
+    const result = await service.getUpcomingEvents(req, 'tlf');
+
+    const call = proxyRequest.mock.calls[0];
+    expect(call[2]).toBe('/projects/tlf/audience-builder/events');
+    expect(call[3]).toBe('GET');
+    expect(result).toEqual({
+      stale: true,
+      events: [
+        {
+          id: '31',
+          name: 'Synthetic Summit Japan',
+          url: 'https://events.example.org/synthetic-summit-japan/',
+          startDate: '2027-03-09',
+          endDate: '2027-03-11',
+          city: 'Tokyo',
+          country: 'Japan',
+          virtual: false,
+        },
+        { id: '12', name: 'Build Day', url: 'https://events.example.org/build-day/', virtual: true },
+      ],
+    });
+  });
+
+  it('drops an upcoming event it could not show or draft from, and a malformed date', async () => {
+    proxyRequest.mockResolvedValue({
+      events: [
+        { id: '1', name: '   ', url: 'https://events.example.org/unnamed/' },
+        { id: '2', name: 'No Page Day', url: 'javascript:alert(1)' },
+        { id: '3', name: 'Odd Date Day', url: 'https://events.example.org/odd/', start_date: '2027/03/09', city: '  ' },
+      ],
+    });
+
+    const result = await service.getUpcomingEvents(req, 'tlf');
+
+    expect(result).toEqual({ stale: false, events: [{ id: '3', name: 'Odd Date Day', url: 'https://events.example.org/odd/', virtual: false }] });
+  });
+
+  it('answers no upcoming events when upstream sends none', async () => {
+    proxyRequest.mockResolvedValue({});
+
+    expect(await service.getUpcomingEvents(req, 'tlf')).toEqual({ events: [], stale: false });
+  });
+
   it('reads newsletter-brands and maps every wire field', async () => {
     proxyRequest.mockResolvedValue({
       brands: [

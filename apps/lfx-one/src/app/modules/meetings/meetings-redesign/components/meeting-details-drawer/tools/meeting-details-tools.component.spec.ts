@@ -74,6 +74,8 @@ describe('MeetingDetailsToolsComponent', () => {
   let modalOpen: ReturnType<typeof vi.fn>;
   let participantsVersion: WritableSignal<number>;
   let refreshParticipants: ReturnType<typeof vi.fn>;
+  let startTime: WritableSignal<string>;
+  let now: WritableSignal<Date>;
 
   const settle = async (): Promise<void> => {
     await fixture.whenStable();
@@ -125,13 +127,15 @@ describe('MeetingDetailsToolsComponent', () => {
     modalOpen = vi.fn(() => ({ closed: new Subject<void>(), close: vi.fn() }));
     participantsVersion = signal(0);
     refreshParticipants = vi.fn();
+    startTime = signal('2026-11-05T18:00:00Z');
+    now = signal(new Date());
     const row = computed<MeetingHomeRow>(() => ({
       key: meeting().id,
       meeting: meeting(),
       occurrence: null,
       title: meeting().title,
       occurrenceId: null,
-      startTime: '2026-11-05T18:00:00Z',
+      startTime: startTime(),
       durationMinutes: 60,
     }));
     const context = {
@@ -139,6 +143,7 @@ describe('MeetingDetailsToolsComponent', () => {
       meeting,
       shownRow: row,
       state,
+      now,
       organizer: computed(() => meeting().organizer === true),
       fullAccess: computed(() => hasMeetingFullAccess(meeting(), { organizer: meeting().organizer === true, member: !!meeting().invited })),
       signedIn,
@@ -183,14 +188,41 @@ describe('MeetingDetailsToolsComponent', () => {
     TestBed.inject(OverlayContainer).ngOnDestroy();
   });
 
-  describe('host controls', () => {
-    it('mounts host controls with the key the BFF sends', async () => {
-      await render({ can_view_host_key: true, host_key: '482193' });
+  describe('host key', () => {
+    const KEY = { organizer: true, can_view_host_key: true, host_key: '482193' };
+    const minutesFromNow = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+
+    beforeEach(() => startTime.set(minutesFromNow(-10)));
+
+    it('shows the organizer the key the BFF sends while Join shows', async () => {
+      await render(KEY, 'soon');
+      expect(find('meeting-details-host-key')).not.toBeNull();
+      await render(KEY, 'live');
       expect(find('meeting-details-host-key')).not.toBeNull();
     });
 
-    it('stays hidden unless the BFF marks the viewer and sends a key', async () => {
-      await render({ can_view_host_key: false, host_key: '482193' });
+    it('stays hidden outside the join window, for anyone but the organizer, and without a key from the BFF', async () => {
+      await render(KEY, 'far');
+      expect(find('meeting-details-host-key')).toBeNull();
+      await render(KEY, 'ended');
+      expect(find('meeting-details-host-key')).toBeNull();
+      await render({ ...KEY, organizer: false }, 'soon');
+      expect(find('meeting-details-host-key')).toBeNull();
+      await render({ ...KEY, can_view_host_key: false }, 'soon');
+      expect(find('meeting-details-host-key')).toBeNull();
+    });
+
+    it('hides once the scheduled end passes, while Join stays open in its buffer', async () => {
+      startTime.set(minutesFromNow(-70));
+      await render(KEY, 'live');
+      expect(find('meeting-details-host-key')).toBeNull();
+
+      startTime.set(minutesFromNow(-10));
+      await settle();
+      expect(find('meeting-details-host-key')).not.toBeNull();
+
+      now.set(new Date(Date.now() + 60 * 60_000));
+      await settle();
       expect(find('meeting-details-host-key')).toBeNull();
     });
   });

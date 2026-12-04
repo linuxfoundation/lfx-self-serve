@@ -451,12 +451,18 @@ export class MentorshipAdminService {
   }
 
   /**
-   * Accepts, declines or graduates one application, undoes a graduation (an accept with no `attendanceType`, so
-   * upstream keeps the stored one), or re-opens a declined or withdrawn one (`pending`). `attendanceType` rides along
-   * only with an accept. Upstream's 409 and 422 pass through.
+   * Accepts, declines or graduates one application, ends an accepted mentee's mentorship without graduating them,
+   * returns a graduated or ended mentorship to accepted (an accept with no `attendanceType`, so upstream keeps the stored
+   * one), or re-opens a declined or withdrawn one (`pending`). `attendanceType` rides along only with an accept; `note`,
+   * the reason for ending a mentorship, with any status, and upstream appends it to the reviewer note. The note is never
+   * logged. Upstream's 400, 409 and 422 pass through.
    */
   public async updateApplicationStatus(req: Request, applicationId: string, body: MentorshipAdminApplicationStatusUpdate): Promise<void> {
-    logger.debug(req, 'mentorship_admin_update_application_status', 'Updating application status', { applicationId, status: body.status });
+    logger.debug(req, 'mentorship_admin_update_application_status', 'Updating application status', {
+      applicationId,
+      status: body.status,
+      hasNote: body.note !== undefined,
+    });
 
     await proxyMentorshipRequest<unknown>(
       this.microserviceProxy,
@@ -464,7 +470,11 @@ export class MentorshipAdminService {
       `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/status`,
       'PATCH',
       undefined,
-      { status: body.status, ...(body.status === 'accepted' && body.attendanceType ? { attendance_type: body.attendanceType } : {}) }
+      {
+        status: body.status,
+        ...(body.status === 'accepted' && body.attendanceType ? { attendance_type: body.attendanceType } : {}),
+        ...(body.note ? { note: body.note } : {}),
+      }
     );
   }
 
@@ -478,8 +488,9 @@ export class MentorshipAdminService {
   }
 
   /**
-   * Withdraws a mentee's application on their behalf. Upstream's withdraw-for-mentee has no status guard, so the
-   * application is read first and anything other than `pending`, `hold` or `accepted` is a 409 with no write.
+   * Withdraws a mentee's application on their behalf. The application is read first and anything other than `pending`
+   * or `hold` is a 409 with no write, so a stale row never reaches upstream's own guard. An accepted mentee's mentorship
+   * ends without graduating instead (`updateApplicationStatus` with `admin_withdrawn`).
    */
   public async withdrawApplication(req: Request, applicationId: string): Promise<void> {
     const path = `${MENTORSHIP_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}`;

@@ -100,6 +100,34 @@ describe('CommitteeSettingsTabComponent — Slack webhook (LFXV2-3080)', () => {
     expect(updateCommittee.mock.calls[0][1].members_can_view_social_listening).toBe(false);
   });
 
+  it('loads the repository and saves it trimmed, leaving the website out of the payload', async () => {
+    fixture.componentRef.setInput('committee', { ...COMMITTEE, uid: 'committee-2', website: 'https://example.org', repository: 'https://github.com/org/repo' });
+    await fixture.whenStable();
+    expect(component.form.controls.repository.value).toBe('https://github.com/org/repo');
+
+    component.form.controls.repository.setValue('  https://gitlab.com/org/repo  ');
+    component.saveSettings();
+
+    const payload = updateCommittee.mock.calls[0][1];
+    expect(payload.repository).toBe('https://gitlab.com/org/repo');
+    expect(payload).not.toHaveProperty('website');
+  });
+
+  it('saves a cleared repository as null', () => {
+    component.form.controls.repository.setValue('');
+
+    component.saveSettings();
+
+    expect(updateCommittee.mock.calls[0][1].repository).toBeNull();
+  });
+
+  it('marks an invalid repository URL invalid', () => {
+    component.form.controls.repository.setValue('github.com/org/repo');
+
+    expect(component.form.controls.repository.hasError('pattern')).toBe(true);
+    expect(component.form.invalid).toBe(true);
+  });
+
   it('omits chat_webhook_url from the save payload when the control is pristine', () => {
     component.saveSettings();
 

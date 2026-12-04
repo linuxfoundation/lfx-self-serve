@@ -20,5 +20,8 @@ export const AVATAR_UPLOAD_COPY = {
   tooLarge: 'Image must be 2MB or smaller.',
   updated: 'Profile picture updated',
   failed: 'Failed to upload profile picture. Please try again.',
+  removeLabel: 'Remove photo',
+  removed: 'Profile photo removed',
+  removeFailed: 'Failed to remove profile photo. Please try again.',
   impersonating: 'Profile editing is unavailable while impersonating another user.',
 } as const;

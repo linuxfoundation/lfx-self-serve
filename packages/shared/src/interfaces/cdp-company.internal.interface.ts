@@ -6,19 +6,24 @@
 // Read by the BFF only; the client contract lives in `cdp-company.interface.ts`.
 
 import type { CdpCompanyErrorCode, CdpCompanyItem } from './cdp-company.interface';
+import type { OrgLensFoundationsRawRow } from './company-overview-foundations.internal.interface';
 
 /**
- * The strict CDP audience answer for one request: `in` admits the caller to every CDP
- * read, `out` is answered as an unknown address, `unverifiable` as "could not verify". `lfStaff` is the
- * `team:lf-staff#member` answer of the same batch, read by Meetings and Groups; false unless `in`.
+ * The strict CDP audience answer for one request: `in` (an LF staff member) admits the caller to every CDP
+ * read, `out` is answered as an unknown address, `unverifiable` as "could not verify".
  */
 export interface CdpAudienceAnswer {
   status: 'in' | 'out' | 'unverifiable';
-  lfStaff: boolean;
+}
+
+/** The CDP company an Overview read is for, as the Overview key resolver stores it after the audience and page checks. */
+export interface CdpOverviewCompany {
+  cdpId: string;
+  name: string;
 }
 
 /** The `outcome` of one `cdp_company_view` log event. */
-export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'off_by_design' | 'no_access' | 'could_not_verify' | 'could_not_load' | 'error';
+export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'off_by_design' | 'could_not_verify' | 'could_not_load' | 'error';
 
 /** What a CDP company service read answers: the value, or the refusal the controller sends as `{ code }`. */
 export type CdpCompanyServiceResult<T> =
@@ -48,11 +53,11 @@ export interface CdpCompanyProfileRow {
   TOP_PROJECT_NAME: string | null;
   LAST_ACTIVE_MONTH: string | Date | null;
   IS_SEARCHABLE: boolean | null;
+  /** Exactly 1 contributor in the last 730 days: listed and served like a searchable company. */
+  IS_SMALL_GROUP: boolean | null;
   IS_ADDRESSABLE: boolean | null;
   /** Any counted activity in the last 730 days; tells the two low-activity states apart. */
   HAS_ACTIVITY_730D: boolean | null;
-  CONTRIBUTORS_730D: number | null;
-  ACTIVITIES_730D: number | null;
 }
 
 /** One `CDP_COMPANY_REDIRECTS` row. */
@@ -67,6 +72,19 @@ export interface CdpCompanyProjectsRow {
   PROJECT_NAME: string | null;
   CONTRIBUTORS: number | null;
   ACTIVITIES: number | null;
+}
+
+/** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */
+export interface CdpCompanyContributionsRow {
+  PROJECT_ID: string | null;
+  PROJECT_SLUG: string | null;
+  PROJECT_NAME: string | null;
+  REPOSITORY_PATH: string | null;
+  SOURCE: string | null;
+  CONTRIBUTORS: number | null;
+  CODE_ACTIVITIES: number | null;
+  COMMITS: number | null;
+  LAST_ACTIVITY_DATE: string | Date | null;
 }
 
 /** One `CDP_COMPANY_EVENTS` row. */
@@ -115,9 +133,9 @@ export interface CdpCompanyCachedProfile {
   topProjectName: string | null;
   lastActiveMonth: string | null;
   isSearchable: boolean;
+  /** Exactly 1 contributor in the last 730 days, published by the warehouse: served like a searchable company. */
+  isSmallGroup: boolean;
   hasActivity730d: boolean;
-  contributors730d: number | null;
-  activities730d: number | null;
 }
 
 /** Cached Projects rows, slugs kept for the per-caller `project#viewer` filter applied after the cache. */
@@ -126,4 +144,74 @@ export interface CdpCompanyCachedProjectRow {
   projectName: string;
   contributors: number;
   activities: number;
+}
+
+/** One cached contributions row: unfiltered, with the slug the per-caller viewer check needs. */
+export interface CdpCompanyCachedContributionRow {
+  projectSlug: string;
+  projectName: string;
+  repositoryPath: string | null;
+  source: string | null;
+  contributors: number;
+  codeActivities: number;
+  commits: number;
+  lastActivityDate: string | null;
+}
+
+/** One `CDP_OVERVIEW_FOUNDATION_COVERAGE` row. */
+export interface CdpOverviewCoverageRow {
+  FOUNDATION_ID: string;
+  FOUNDATION_SLUG: string;
+  FOUNDATION_NAME: string;
+  FOUNDATION_COUNT: number | null;
+}
+
+/** The `CDP_OVERVIEW_CONTRIBUTORS` row of a company: its 2-year Active Contributors headline. */
+export interface CdpOverviewContributorsHeadlineRow {
+  ACTIVE_CONTRIBUTORS: number | null;
+}
+
+/** One `CDP_OVERVIEW_CONTRIBUTORS_MONTHLY` row, the count without CDP team members read as `UNIQUE_CONTRIBUTORS`. */
+export interface CdpOverviewContributorsMonthlyRow {
+  MONTH_START_DATE: Date | string;
+  UNIQUE_CONTRIBUTORS: number | null;
+}
+
+/** One `CDP_OVERVIEW_MAINTAINER_ROLES` row: the company's roles on one project over the last 2 years. */
+export interface CdpOverviewMaintainerRolesRow {
+  PROJECT_ID: string | null;
+  IS_LF_PROJECT: boolean | null;
+  MAINTAINER_ROLES: number | null;
+}
+
+/** One `CDP_OVERVIEW_MAINTAINER_ROLES_MONTHLY` row, the count without CDP team members' roles read as `ACTIVE_ROLES`. */
+export interface CdpOverviewMaintainerRolesMonthlyRow {
+  METRIC_MONTH: Date | string;
+  ACTIVE_ROLES: number | null;
+}
+
+/** One `CDP_OVERVIEW_EVENT_PARTICIPATION_MONTHLY` row; the totals repeat on every row of the company. */
+export interface CdpOverviewEventsMonthlyRow {
+  MONTH_START_DATE: Date | string;
+  ATTENDEES: number | null;
+  SPEAKERS: number | null;
+  TOTAL_ATTENDEES: number | null;
+  TOTAL_SPEAKERS: number | null;
+}
+
+/** The `CDP_OVERVIEW_TRAINING_STATS` row of a company. */
+export interface CdpOverviewTrainingStatsRow {
+  PEOPLE_WITH_TRAINING_ACTIVITY: number | null;
+  COURSES_TAKEN: number | null;
+  CERTIFICATIONS: number | null;
+  CERTIFIED_PEOPLE: number | null;
+  TRAININGS_COMPLETED: number | null;
+  PEOPLE_IN_TRAINING: number | null;
+  AS_OF_TS: Date | string | null;
+}
+
+/** The cached Foundations and Projects rows of a CDP company, unfiltered; `missing` (a table not built yet) is never stored. */
+export interface CdpOverviewFoundationsCacheEntry {
+  rows: OrgLensFoundationsRawRow[];
+  missing: boolean;
 }

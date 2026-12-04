@@ -987,6 +987,16 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
+        // Register deep link (#6530): placeholder until the real flow (#6531). Mounted ahead of the generic events mount and, like the vote
+        // permalink, without lensRedirectGuard / project guards so the persisted lens (Project, Foundation) cannot rewrite the canonical URL.
+        path: 'events/:slug/register',
+        pathMatch: 'full',
+        title: 'Register',
+        data: { preload: false },
+        canActivate: [authGuard],
+        loadComponent: () => import('./modules/events/event-register/event-register.component').then((m) => m.EventRegisterComponent),
+      },
+      {
         path: 'events',
         title: 'Events',
         canActivate: [openprofileMeLensGuard, myEventsRequestLensGuard, lensRedirectGuard, projectQueryParamGuard],

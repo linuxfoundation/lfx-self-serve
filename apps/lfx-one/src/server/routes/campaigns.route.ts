@@ -341,6 +341,7 @@ router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optim
 // `compose-master` creates real contact lists in the production HubSpot portal, and nothing here
 // gates that beyond the campaign-manager check — the caller's authorization IS the control.
 router.get('/audience-builder/capabilities', (req, res, next) => audienceBuilderController.getCapabilities(req, res, next));
+router.get('/audience-builder/events', (req, res, next) => audienceBuilderController.getUpcomingEvents(req, res, next));
 router.post('/audience-builder/discover', (req, res, next) => audienceBuilderController.discover(req, res, next));
 router.get('/audience-builder/lists/search', (req, res, next) => audienceBuilderController.searchLists(req, res, next));
 router.get('/audience-builder/suppression-lists', (req, res, next) => audienceBuilderController.getSuppressionLists(req, res, next));

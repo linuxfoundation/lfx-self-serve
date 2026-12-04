@@ -52,13 +52,13 @@ const CERTIFICATE_PREFIX = 'certificate-of-attendance';
 const CERTIFICATE_EXTENSION = '.pdf';
 
 /**
- * Unicode-aware slug for the certificate filename: keeps letters, digits, and combining marks
+ * Unicode-aware slug for a filename: keeps letters, digits, and combining marks
  * from any script (unlike the ASCII-only `slugify()` in string.utils.ts). Marks matter for
  * scripts like Devanagari, where they're required characters, not decoration — dropping them
  * (as a `\p{L}`/`\p{N}`-only filter would) reduces e.g. "हिन्दी" to the unreadable "ह-न-द" and can
- * collide distinct names. `sanitizeFilename()` still runs over the final joined result.
+ * collide distinct names. It does not cap the length; the certificate name runs `sanitizeFilename()` over its result.
  */
-function slugifyEventName(text: string): string {
+export function slugifyEventName(text: string): string {
   const slug = text
     .normalize('NFKC')
     .toLocaleLowerCase()

@@ -856,6 +856,8 @@ describe('ImplementationTabComponent create another campaign', () => {
     createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(NEVER);
     fixture = TestBed.createComponent(tabComponentUnderTest());
     fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true } as CampaignBriefPersistenceState);
+    // The create-capability read has answered (#6655); these tests are about the repeat create.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
     fixture.detectChanges();
     await fixture.whenStable();
     makeGoogleSearchValid();
@@ -1051,11 +1053,14 @@ describe('ImplementationTabComponent create another campaign', () => {
     expect(c().canSubmit()).toBe(true);
   });
 
-  it('says when campaign-service returned an existing campaign instead of creating one', () => {
+  it('says when campaign-service returned an existing campaign instead of creating one, and when it was made', () => {
+    fixture.componentRef.setInput('briefCampaigns', [{ ...doc('g9', 1), platform_campaign_id: '9', created_at: '2026-12-03T04:05:06Z' }]);
     c().step.set('results');
     c().platformResults.set([{ platform: 'google-ads', ok: true, campaignId: '9', reused: true, funnelStage: 'mid' }]);
     fixture.detectChanges();
 
     expect(q('implementation-platform-result-reused')?.textContent?.trim()).toBe('Existing mid-funnel campaign returned; nothing new was created.');
+    // The note itself is `campaignReusedCampaignNote`'s (#6654); this only checks that the listed campaign reaches it.
+    expect(q('implementation-platform-result-reused-note')?.textContent).toContain('First created 3 Dec 2026.');
   });
 });

@@ -193,6 +193,12 @@ export interface StagedCommitteeMemberRequest extends CreateCommitteeMemberReque
   importSource?: StagedMemberImportSource;
 }
 
+/** One bulk member create request built from staged members, all with one notification choice. */
+export interface StagedMemberBatch {
+  skipNotification: boolean;
+  rows: CreateCommitteeMemberRequest[];
+}
+
 /**
  * Voting-status option for the member form select
  * @description Legacy values excluded from MEMBER_FORM_VOTING_STATUSES (e.g. None) are

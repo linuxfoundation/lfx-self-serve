@@ -46,7 +46,7 @@
       </button>
     </div>
   } @else {
-    <lfx-foundations-stat-strip [strip]="statStrip()" />
+    <lfx-foundations-stat-strip [strip]="statStrip()" [membershipAvailable]="membershipAvailable()" />
 
     @if (isEmpty()) {
       <p class="italic text-gray-500 text-sm" data-testid="org-overview-foundations-and-projects-empty">No foundations or projects yet.</p>
@@ -60,8 +60,34 @@
                 <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-board-member-header">Board Member</th>
                 <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-committee-member-header">Committee Member</th>
               } @else {
-                <th class="px-4 py-2 font-medium">Company Role</th>
-                <th class="px-4 py-2 font-medium">Voting Status</th>
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-company-role-header">
+                  <span class="inline-flex items-center gap-2">
+                    Company Role
+                    @if (!membershipAvailable()) {
+                      <lfx-tag
+                        [value]="membershipUnavailableTag"
+                        [tooltip]="membershipUnavailableTooltip"
+                        [outlined]="true"
+                        [rounded]="true"
+                        styleClass="normal-case tracking-normal"
+                        data-testid="org-overview-foundations-and-projects-company-role-not-available" />
+                    }
+                  </span>
+                </th>
+                <th class="px-4 py-2 font-medium" data-testid="org-overview-foundations-and-projects-voting-status-header">
+                  <span class="inline-flex items-center gap-2">
+                    Voting Status
+                    @if (!membershipAvailable()) {
+                      <lfx-tag
+                        [value]="membershipUnavailableTag"
+                        [tooltip]="membershipUnavailableTooltip"
+                        [outlined]="true"
+                        [rounded]="true"
+                        styleClass="normal-case tracking-normal"
+                        data-testid="org-overview-foundations-and-projects-voting-status-not-available" />
+                    }
+                  </span>
+                </th>
                 <th class="px-4 py-2 font-medium">Governance Participation</th>
               }
             </tr>
@@ -130,10 +156,10 @@
                           @for (project of row.projects; track project.projectId) {
                             <tr
                               class="border-b border-gray-100"
-                              [class.cursor-pointer]="project.isLfProject"
-                              [attr.role]="project.isLfProject ? 'button' : null"
-                              [attr.tabindex]="project.isLfProject ? 0 : null"
-                              [attr.aria-label]="project.isLfProject ? 'View project details for ' + project.projectName : null"
+                              [class.cursor-pointer]="project.isLfProject && !isCdp()"
+                              [attr.role]="project.isLfProject && !isCdp() ? 'button' : null"
+                              [attr.tabindex]="project.isLfProject && !isCdp() ? 0 : null"
+                              [attr.aria-label]="project.isLfProject && !isCdp() ? 'View project details for ' + project.projectName : null"
                               (click)="onProjectRowClick(project)"
                               (keydown)="onProjectRowKeydown($event, project)"
                               [attr.data-testid]="

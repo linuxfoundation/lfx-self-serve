@@ -659,12 +659,16 @@ export const ORG_CLA_APPROVAL_CRITERIA = [
  * Cap on the entries one approval-list change may carry.
  *
  * Shared so the modal stops accepting rows at the same point the server stops accepting them,
- * rather than letting someone fill in 120 entries and lose all of them to a 400. The producer
- * declares no limit of its own — but every removal in a request fans out into an
- * acknowledgement-invalidation pass, so an unbounded write is an unbounded amount of work inside
- * one synchronous request.
+ * rather than letting someone fill in 30 entries and lose all of them to a 400.
+ *
+ * The producer declares no limit of its own. It updates the signature first, then writes each entry
+ * to its approvals table one at a time, at about one write per second, before it responds. In dev a
+ * 40-entry update took 49 s to answer, against the BFF's 30 s upstream timeout
+ * (`API_GW_TIMEOUT_MS`). A request the timeout cuts off has still changed the approval list, but the
+ * user sees an error. Every removal also fans out into an acknowledgement-invalidation pass. The
+ * upstream fix is tracked in linuxfoundation/easycla#5360.
  */
-export const ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES = 100;
+export const ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES = 20;
 
 /**
  * Cap on the named-signatory field for send-by-email (#2365).

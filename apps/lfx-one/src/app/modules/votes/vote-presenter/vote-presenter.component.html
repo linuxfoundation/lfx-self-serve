@@ -130,22 +130,46 @@
                           <span class="break-words">{{ row.text }}</span>
                           <span class="shrink-0">{{ row.count }} · {{ row.percent }}%</span>
                         </div>
-                        <div class="h-7 overflow-hidden rounded-lg bg-gray-800">
-                          <div class="h-full" [class]="row.barClass" [style.width.%]="row.percent"></div>
+                        <div class="relative">
+                          <div class="h-7 overflow-hidden rounded-lg bg-gray-800">
+                            <div class="h-full" [class]="row.barClass" [style.width.%]="row.barPercent"></div>
+                          </div>
+                          @if (question.thresholdPercent !== null) {
+                            <span
+                              aria-hidden="true"
+                              class="absolute -inset-y-1 w-1 -translate-x-1/2 rounded-full bg-white"
+                              [style.left.%]="question.thresholdPercent"
+                              [attr.data-testid]="'vote-presenter-option-' + row.id + '-threshold'"></span>
+                          }
                         </div>
                       </div>
+                    }
+                    <!-- Majority winning threshold (#6485): one legend per question; the per-bar ticks are decorative. -->
+                    @if (question.thresholdPercent !== null) {
+                      <p class="m-0 flex items-center gap-3 text-lg text-gray-300" [attr.data-testid]="'vote-presenter-threshold-' + question.questionId">
+                        <span aria-hidden="true" class="inline-block h-5 w-1 rounded-full bg-white"></span>
+                        Winning threshold: {{ question.thresholdPercent }}% or more
+                      </p>
                     }
                   }
                 }
                 @if (showAbstain()) {
                   <div class="flex flex-col gap-2 text-gray-300" data-testid="vote-presenter-abstain">
-                    <div class="flex justify-between gap-4 text-2xl font-bold">
-                      <span>Abstain</span>
-                      <span>{{ stats().abstainedVoters }} · {{ stats().abstainedRate }}%</span>
-                    </div>
-                    <div class="h-7 overflow-hidden rounded-lg bg-gray-800">
-                      <div class="h-full bg-gray-400" [style.width.%]="stats().abstainedRate"></div>
-                    </div>
+                    <!-- Majority (#6485): option percentages exclude abstentions, so this row shows the count only, with no share or bar. -->
+                    @if (isMajority()) {
+                      <div class="flex justify-between gap-4 text-2xl font-bold">
+                        <span>Abstain</span>
+                        <span>{{ stats().abstainedVoters }}</span>
+                      </div>
+                    } @else {
+                      <div class="flex justify-between gap-4 text-2xl font-bold">
+                        <span>Abstain</span>
+                        <span>{{ stats().abstainedVoters }} · {{ stats().abstainedRate }}%</span>
+                      </div>
+                      <div class="h-7 overflow-hidden rounded-lg bg-gray-800">
+                        <div class="h-full bg-gray-400" [style.width.%]="stats().abstainedRate"></div>
+                      </div>
+                    }
                   </div>
                 }
               </div>

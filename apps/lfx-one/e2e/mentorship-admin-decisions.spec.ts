@@ -174,6 +174,27 @@ test.describe('Admin Current Mentees — application decisions', () => {
     expect(requests.tasks).toHaveLength(0);
   });
 
+  test('ends an accepted mentorship without graduating once a reason is given, sending the reason and the additional note', async ({ page }) => {
+    await open(page, requests, decisions);
+
+    await pickAction(page, ACCEPTED_ID, 'End without graduating');
+    const dialog = page.getByTestId('mentorship-admin-end-mentorship-dialog');
+    await expect(dialog).toContainText("Don't include health or family details");
+
+    await dialog.getByTestId('mentorship-admin-end-mentorship-confirm').getByRole('button').click();
+    await expect(dialog.getByTestId('mentorship-admin-end-mentorship-reason-error')).toBeVisible();
+    expect(decisions.status).toHaveLength(0);
+
+    await dialog.getByText('The mentee left or stopped responding', { exact: true }).click();
+    await dialog.locator('[data-test="mentorship-admin-end-mentorship-note"]').fill('Stopped responding after week 3.');
+    await dialog.getByTestId('mentorship-admin-end-mentorship-confirm').getByRole('button').click();
+
+    await expect(page.getByText('Mentee marked Dropped out')).toBeVisible();
+    expect(decisions.status.map((entry) => entry.body)).toEqual([
+      { status: 'dropped_out', note: 'The mentee left or stopped responding Stopped responding after week 3.' },
+    ]);
+  });
+
   test('declines every pending application in the picked term and reports the count', async ({ page }) => {
     await open(page, requests, decisions);
 

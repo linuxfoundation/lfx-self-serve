@@ -83,7 +83,7 @@ export class CreativeSlotGridComponent {
    */
   public readonly formFilled = input<Readonly<Record<string, number>>>({});
   /**
-   * Plan groups, as `platform/channel`, the host sends no images for (#1614). campaign-service plans
+   * Plan groups, as `platform/channel`, the host sends no images for or does not show (#1614, #6483). campaign-service plans
    * every slot it publishes — Google Search's three optional asset slots among them — whether or not
    * the host has a control that could send them, and listing a slot the campaign will never carry as
    * "Covered" claims an image that is not going anywhere. Their rows and gaps are left out.

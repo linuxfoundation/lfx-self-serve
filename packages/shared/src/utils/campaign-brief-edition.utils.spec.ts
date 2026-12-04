@@ -1,0 +1,112 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import {
+  campaignBriefIsEarlierEdition,
+  campaignEditedEditionSlug,
+  campaignEditionBriefSlug,
+  campaignEventEditionYear,
+  campaignGeneratedBriefSlug,
+} from './campaign-brief-edition.utils';
+
+const facts = (overrides: Partial<CampaignBriefEditionFacts> = {}): CampaignBriefEditionFacts => ({
+  dates: '',
+  name: '',
+  slug: 'kubecon-cloudnativecon-europe',
+  ...overrides,
+});
+
+describe('campaignEventEditionYear', () => {
+  it('reads the year from the dates first', () => {
+    expect(campaignEventEditionYear(facts({ dates: 'March 23-26, 2027', name: 'KubeCon 2026' }))).toBe(2027);
+  });
+
+  it('takes the starting year of a run across New Year, however the year is written', () => {
+    expect(campaignEventEditionYear(facts({ dates: 'December 30, 2026 - January 2' }))).toBe(2026);
+    expect(campaignEventEditionYear(facts({ dates: 'December 30 - January 2, 2027' }))).toBe(2026);
+  });
+
+  it('falls back to the name, then to a year segment of the slug', () => {
+    expect(campaignEventEditionYear(facts({ name: 'Open Source Summit Japan 2027' }))).toBe(2027);
+    expect(campaignEventEditionYear(facts({ slug: 'open-source-summit-europe-2028' }))).toBe(2028);
+    expect(campaignEventEditionYear(facts({ slug: 'open-source-summit-2028-japan' }))).toBe(2028);
+  });
+
+  it('is null when nothing names a year', () => {
+    expect(campaignEventEditionYear(facts({ dates: 'TBA', name: 'KubeCon Europe' }))).toBeNull();
+  });
+});
+
+describe('campaignEditionBriefSlug', () => {
+  it('appends the edition year', () => {
+    expect(campaignEditionBriefSlug('kubecon-cloudnativecon-europe', 2027)).toBe('kubecon-cloudnativecon-europe-2027');
+  });
+
+  it('leaves an empty slug, a slug that already names a year, or an unknown year alone', () => {
+    expect(campaignEditionBriefSlug('', 2027)).toBe('');
+    expect(campaignEditionBriefSlug('kubecon-europe-2027', 2027)).toBe('kubecon-europe-2027');
+    expect(campaignEditionBriefSlug('open-source-summit-2027-japan', 2027)).toBe('open-source-summit-2027-japan');
+    expect(campaignEditionBriefSlug('kubecon-europe', null)).toBe('kubecon-europe');
+  });
+});
+
+describe('campaignEditedEditionSlug', () => {
+  it('moves a year segment to the corrected year, and leaves anything else alone', () => {
+    expect(campaignEditedEditionSlug('kubecon-europe-2026', 2026, 2027)).toBe('kubecon-europe-2027');
+    expect(campaignEditedEditionSlug('kubecon-europe', 2026, 2027)).toBe('kubecon-europe');
+    expect(campaignEditedEditionSlug('kubecon-europe-2026', 2026, 2026)).toBe('kubecon-europe-2026');
+    expect(campaignEditedEditionSlug('kubecon-europe-2026', null, 2027)).toBe('kubecon-europe-2026');
+  });
+});
+
+describe('campaignBriefIsEarlierEdition', () => {
+  const december2026 = new Date(2026, 11, 4);
+
+  it('is true for an edition that has already started, this calendar year included', () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'April 1-4, 2025' }), december2026)).toBe(true);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'March 23-26, 2026' }), december2026)).toBe(true);
+  });
+
+  it('is false for an edition still to come', () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'December 4-5, 2026' }), december2026)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'March 23-26, 2027' }), december2026)).toBe(false);
+  });
+
+  it('falls back to the year when the dates name no day, and skips nothing that names no year', () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Spring 2025' }), december2026)).toBe(true);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Spring 2026' }), december2026)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'TBA', name: 'KubeCon' }), december2026)).toBe(false);
+  });
+
+  it("keeps the edition that just ran on offer for a Post-Event send, but not last year's", () => {
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'November 10-13, 2026' }), december2026, true)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'November 12-15, 2025' }), december2026, true)).toBe(true);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Fall 2025' }), new Date(2026, 0, 10), true)).toBe(false);
+    expect(campaignBriefIsEarlierEdition(facts({ dates: 'Fall 2024' }), new Date(2026, 0, 10), true)).toBe(true);
+  });
+});
+
+describe('campaignGeneratedBriefSlug', () => {
+  const generated = facts({ dates: 'March 23-26, 2027' });
+
+  it('uses the edition slug when nothing was offered', () => {
+    expect(campaignGeneratedBriefSlug(generated, null)).toBe('kubecon-cloudnativecon-europe-2027');
+  });
+
+  it('keeps a pre-edition brief key when the offered brief is for the same edition', () => {
+    expect(campaignGeneratedBriefSlug(generated, facts({ dates: 'March 2027' }))).toBe('kubecon-cloudnativecon-europe');
+    expect(campaignGeneratedBriefSlug(generated, facts({ dates: 'TBA' }))).toBe('kubecon-cloudnativecon-europe');
+  });
+
+  it('files a new edition separately from an offered brief for another edition or slug', () => {
+    expect(campaignGeneratedBriefSlug(generated, facts({ dates: 'April 1-4, 2026' }))).toBe('kubecon-cloudnativecon-europe-2027');
+    expect(campaignGeneratedBriefSlug(generated, facts({ slug: 'kubecon-japan', dates: '2027' }))).toBe('kubecon-cloudnativecon-europe-2027');
+  });
+
+  it('leaves a slug with no known year as generated', () => {
+    expect(campaignGeneratedBriefSlug(facts(), null)).toBe('kubecon-cloudnativecon-europe');
+  });
+});

@@ -4,7 +4,7 @@ description: View and manage a company's corporate CLAs in the Company lens — 
 audience: [all]
 product_area: Company
 tags: [company, easycla, cla, ccla, cla-manager, approval-list, signing]
-last_updated: 2026-11-26
+last_updated: 2026-12-03
 intercom_collection: Company
 ---
 
@@ -153,6 +153,8 @@ You can add, edit, and delete entries when you are a CLA Manager named on this a
 | **GitLab username** | One GitLab username                            |
 
 Search uses **Search approval list…**. Select **Add entries** to add rules.
+
+You can add up to 20 entries at a time with **Add entries**. When the form reaches 20, **Add another entry** is no longer offered. To add more, select **Add to approval list**, then select **Add entries** again.
 
 Editing an entry warns, before you save: **Contributors covered only by the previous value will show as Not Authorized until you add it back.** Removing an entry reports: **The entry was removed. Acknowledgments it covered now show as Not Authorized.** **Not Authorized** means the rule that covered that person was removed. It is not the same as **Invalidate**, which is a deliberate revocation on the Contributor Acknowledgments tab.
 

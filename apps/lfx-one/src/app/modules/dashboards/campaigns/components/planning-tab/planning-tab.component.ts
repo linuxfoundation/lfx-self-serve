@@ -25,6 +25,8 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { SelectComponent } from '@components/select/select.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
+
+import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 import {
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
@@ -40,6 +42,10 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
+  campaignBriefIsEarlierEdition,
+  campaignEditedEditionSlug,
+  campaignEventEditionYear,
+  campaignGeneratedBriefSlug,
   campaignSurveySourceTextLength,
   campaignSurveySourceTextTooLong,
   canonicalHttpUrl,
@@ -47,6 +53,8 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  googleBriefTargeting,
+  hubSpotUtmTokenFromInput,
   normaliseForMatch,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -69,6 +77,8 @@ import {
   take,
 } from 'rxjs';
 
+import { CampaignBriefTargetingComponent } from '../campaign-brief-targeting/campaign-brief-targeting.component';
+
 import type {
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
@@ -77,6 +87,8 @@ import type {
   CampaignBriefLoadResult,
   CampaignBriefLookupHit,
   CampaignBriefOutput,
+  CampaignEventEntryMode,
+  CampaignUpcomingEvent,
   CampaignBriefRefineRequest,
   CampaignDeliveryType,
   CampaignSendStage,
@@ -89,6 +101,7 @@ import type {
   CampaignSavedBriefOffer,
   CampaignSitelink,
   CampaignSSEEventType,
+  GoogleBriefTargeting,
   HubSpotUtmLookupResult,
   LinkedInBriefCopy,
   LinkedInCreativeVariant,
@@ -140,7 +153,17 @@ type PlanningStep = 'input' | 'generating' | 'review';
 
 @Component({
   selector: 'lfx-planning-tab',
-  imports: [ReactiveFormsModule, ButtonComponent, InputTextComponent, SelectComponent, TextareaComponent, UiCheckboxComponent, NgClass],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    InputTextComponent,
+    SelectComponent,
+    TextareaComponent,
+    UiCheckboxComponent,
+    NgClass,
+    CampaignEventPickerComponent,
+    CampaignBriefTargetingComponent,
+  ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
 })
@@ -263,6 +286,7 @@ export class PlanningTabComponent implements OnInit {
    * Derived from `deliveryType` because that is what actually distinguishes the two instances.
    */
   protected readonly utmFieldId = computed(() => `planning-hubspot-utm-value-${this.deliveryType()}`);
+  protected readonly manualUtmFieldId = computed(() => `planning-hubspot-manual-utm-${this.deliveryType()}`);
 
   /**
    * Whether Refine can change anything. An X-only brief has nothing generated: the generator writes
@@ -309,6 +333,19 @@ export class PlanningTabComponent implements OnInit {
     this.handoffTarget() === 'audience' ? 'Save edits and choose the send audience' : 'Save edits and proceed to implement'
   );
 
+  /**
+   * How the event page is given on an events campaign: picked from the upcoming events (the
+   * default) or typed. Typing stays available for an event that is not listed: a past edition, a
+   * community event, a page that is not live yet.
+   */
+  protected readonly eventEntry = signal<CampaignEventEntryMode>('pick');
+  /** The upcoming events could not be offered (the list failed to load or is empty), so only the URL field is shown. */
+  protected readonly eventListUnavailable = signal(false);
+  /** Whether this planner offers the event picker at all: an events campaign, not a survey or a newsletter. */
+  protected readonly offersEventPicker = computed(() => this.programTypeConfig().id === 'events' && !this.isSurvey() && !this.isNewsletter());
+  protected readonly showEventPicker = computed(() => this.offersEventPicker() && !this.eventListUnavailable() && this.eventEntry() === 'pick');
+  /** The project the picker's request is made under. */
+  protected readonly eventPickerProject = computed(() => this.projectContextService.activeContext()?.slug ?? '');
   /**
    * The URL card's wording. On survey the field is not a page to scrape but the link the call to
    * action opens, so the event copy would describe work this surface does not do.
@@ -380,8 +417,16 @@ export class PlanningTabComponent implements OnInit {
     valueProp: [''],
     totalBudget: [''],
   });
+  /** The url control as a signal, for the event picker: the template must not read the control's value directly under zoneless change detection. */
+  protected readonly eventUrlValue = toSignal(this.briefForm.controls.url.valueChanges, { initialValue: this.briefForm.controls.url.value });
+  /** Whether the url control holds anything, so the picker can show the page it stands for. */
+  protected readonly hasEventUrl = computed(() => this.eventUrlValue().trim() !== '');
+
   /** The pages the suggestions panel reads, as typed. Its own form: it is not part of the brief. */
   protected readonly suggestionsForm = this.fb.nonNullable.group({ sources: [''] });
+
+  /** Set once the user picks an entry mode themselves; see `onEventUnmatched`. */
+  private eventEntryChosen = false;
 
   // === WritableSignals ===
   protected readonly step = signal<PlanningStep>('input');
@@ -545,6 +590,17 @@ export class PlanningTabComponent implements OnInit {
   protected readonly copyBuffer = signal('');
   protected readonly structuredCopy = signal<Record<string, unknown> | null>(null);
   protected readonly hsUtm = signal<string | null>(null);
+  /**
+   * The token the operator is typing because the lookup missed it (#6552), as a FormGroup for the
+   * `lfx-input-text` wrapper (frontend-checklist 14.1), and why it was refused.
+   */
+  protected readonly hsManualForm = this.fb.group({ token: [''] });
+  protected readonly hsManualError = signal<string | null>(null);
+  /**
+   * Whether the operator chose the current token, by picking a match or typing it (#6552). While set,
+   * the token generation's own HubSpot answer does not replace it; a new lookup or a reset clears it.
+   */
+  private hsUtmChosenByOperator = false;
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -949,6 +1005,13 @@ export class PlanningTabComponent implements OnInit {
   private readonly slugInput$ = new Subject<string>();
 
   /**
+   * The generation's event details as the generator wrote them, and the key `withEditionSlug` gave
+   * them (#6654). Kept so the key can be decided again when the URL lookup answers after the
+   * generation did (`rekeyGeneratedBrief`); only a key this page set is ever changed.
+   */
+  private generatedEdition: { details: CampaignEventDetails; slug: string; urlSlug: string } | null = null;
+
+  /**
    * The slug the page is currently showing, as opposed to the one a given lookup was issued for.
    *
    * Read by the lookup subscription to drop a response whose key is no longer current. Kept as a
@@ -1044,6 +1107,12 @@ export class PlanningTabComponent implements OnInit {
     const nested = copy['platforms'] as Record<string, unknown> | undefined;
     return (copy['linkedin_sponsored'] as Record<string, unknown>) ?? (nested?.['linkedin_sponsored'] as Record<string, unknown>) ?? null;
   });
+  /**
+   * The review step's Google targeting block (#6560): locations, audience and assets note read from the Google Search
+   * copy by `googleBriefTargeting`, which owns the rules. Read from `structuredCopy`, so a restored brief shows what it
+   * saved; `null` (no Google copy, or one that says nothing about targeting) hides the block.
+   */
+  protected readonly googleTargeting = computed<GoogleBriefTargeting | null>(() => googleBriefTargeting(this.getSearchCopy()));
 
   // === Private State ===
   private briefSubscription: Subscription | null = null;
@@ -1314,7 +1383,13 @@ export class PlanningTabComponent implements OnInit {
         if (generatedOffer !== null && generatedOffer.readAt === token) {
           return;
         }
+        // Once a brief has been generated, a late answer for another edition is not offered (#6654):
+        // it would bring back an offer a date correction has just dropped.
+        if (this.isOtherEdition(hit.result)) {
+          return;
+        }
         this.applySavedBrief(hit.result, token, hit.matchedSlug);
+        this.rekeyGeneratedBrief();
       });
 
     // Clear the offer the MOMENT the foundation changes, not when the re-lookup answers. Between
@@ -1428,10 +1503,13 @@ export class PlanningTabComponent implements OnInit {
         // stage change touches, and nothing re-runs the lookup afterwards (`lastLookedUpEvent` is
         // unchanged, so it early-returns). Losing it silently drops attribution from every brief
         // generated after a stage switch. Carried across rather than reordering `reset()`, whose
-        // other callers -- Cancel and New Brief -- do want it cleared.
+        // other callers -- Cancel and New Brief -- do want it cleared. Whether the operator chose the
+        // token (#6552) travels with it, or the next generation's `hubspot_utm` would replace it.
         const hsUtm = this.hsUtm();
+        const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
         this.reset();
         this.hsUtm.set(hsUtm);
+        this.hsUtmChosenByOperator = hsUtmChosenByOperator;
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
@@ -1468,10 +1546,14 @@ export class PlanningTabComponent implements OnInit {
     this.step.set('input');
     this.statusMessages.set([]);
     this.eventDetails.set(null);
+    this.generatedEdition = null;
     this.isEditingEmailBrief.set(false);
     this.copyBuffer.set('');
     this.structuredCopy.set(null);
     this.hsUtm.set(null);
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = false;
+    this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
@@ -1482,6 +1564,13 @@ export class PlanningTabComponent implements OnInit {
     // Brief with the old event's copy (LFX-Campaigns-Email-QA-Report B5). The url stays -- see the
     // restore-offer note below for why blanking it would strand that offer.
     this.briefForm.patchValue({ targetAudience: '', valueProp: '' });
+    // How the event is entered starts over with the brief. Left as they were, one failed read of
+    // the events list hid the picker for as long as the planner stayed mounted, and a switch to
+    // the URL field made for one brief carried into the next. The url stays, so a page that is
+    // not a listed event still lands in the URL field once the list has loaded.
+    this.eventListUnavailable.set(false);
+    this.eventEntry.set('pick');
+    this.eventEntryChosen = false;
     // The restore offer is deliberately NOT cleared here, unlike everything above it.
     //
     // Cancel and New Brief discard the GENERATED brief. They say nothing about the STORED one,
@@ -1615,6 +1704,44 @@ export class PlanningTabComponent implements OnInit {
     this.excludedReferenceIds.set(next);
   }
 
+  /** An event was picked from the list: its page becomes the URL, exactly as if it had been pasted. */
+  protected onEventPicked(event: CampaignUpcomingEvent): void {
+    const url = this.briefForm.controls.url;
+    url.setValue(event.url);
+    url.markAsDirty();
+    url.markAsTouched();
+    this.onUrlInput();
+  }
+
+  protected onEventListUnavailable(): void {
+    this.eventListUnavailable.set(true);
+  }
+
+  /**
+   * The page already in the form is not one of the listed events (a restored brief, a deep link,
+   * a pasted community page): show it in the URL field rather than behind an empty picker. Only
+   * until the user chooses a mode themselves, so "Choose from upcoming events" is not undone.
+   */
+  protected onEventUnmatched(): void {
+    if (!this.eventEntryChosen) {
+      this.eventEntry.set('url');
+    }
+  }
+
+  protected setEventEntry(mode: CampaignEventEntryMode): void {
+    this.eventEntryChosen = true;
+    this.eventEntry.set(mode);
+  }
+
+  /**
+   * Offer the upcoming events again after the list could not be loaded. Showing the picker again
+   * makes it read the list afresh (a failed read is not kept), and it reports back if that fails too.
+   */
+  protected retryEventList(): void {
+    this.eventListUnavailable.set(false);
+    this.setEventEntry('pick');
+  }
+
   protected onUrlInput(): void {
     const url = this.briefForm.controls.url.value.trim();
     const eventName = this.extractEventName(url);
@@ -1631,11 +1758,12 @@ export class PlanningTabComponent implements OnInit {
     // (the KubeCon Europe page is stored as `kubecon-cloudnativecon-europe-2027`), and then the
     // bare lookup misses a brief that exists (#5492).
     //
-    // Two things close most of that gap without changing the key. `findSavedBrief` retries a
-    // miss with the year-suffixed slugs, and `lookUpGeneratedSlug` looks the generated slug up
-    // once generation finishes, so the offer appears on the review step at the latest. The key
-    // stays the generated slug on purpose: a URL reused every year would otherwise put each
-    // edition on last year's row, campaigns included.
+    // Two things close most of that gap. `findSavedBrief` retries a miss with the year-suffixed
+    // slugs, and `lookUpGeneratedSlug` looks the save key up once generation finishes, so the
+    // offer appears on the review step at the latest. The save key is the generated slug with the
+    // edition year added (`withEditionSlug`, #6654), on purpose: a URL reused every year would
+    // otherwise put each edition on last year's row, campaigns included. For the same reason the
+    // lookup skips a brief for an edition that has already started.
     //
     // A miss no longer loses work either way. The save runs its own `findBrief` on the generated
     // slug and REFUSES a brief this page does not own (LFXV2-3200); it does not save over it. On
@@ -1679,8 +1807,26 @@ export class PlanningTabComponent implements OnInit {
   }
 
   protected selectHsMatch(hsUtm: string, name: string): void {
+    this.hsUtmChosenByOperator = true;
     this.hsUtm.set(hsUtm);
     this.hsStatus.set(`Selected: ${name}`);
+  }
+
+  /**
+   * Use the token the operator typed (#6552), for a campaign the lookup did not find. The rule is
+   * `hubSpotUtmTokenFromInput`; a refused token keeps the field as typed and shows why.
+   */
+  protected useManualHsToken(): void {
+    const { token, error } = hubSpotUtmTokenFromInput(this.hsManualForm.controls.token.value ?? '');
+    if (token === null) {
+      this.hsManualError.set(error);
+      return;
+    }
+    this.hsManualError.set(null);
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = true;
+    this.hsUtm.set(token);
+    this.hsStatus.set(`Using the token you entered: ${token}`);
   }
 
   /**
@@ -2078,7 +2224,11 @@ export class PlanningTabComponent implements OnInit {
     //
     // Empty instead. `countryNameFor` maps an unknown code to '' rather than a raw code, so the
     // builder receives no country filter rather than the wrong one.
-    const details: CampaignEventDetails = this.eventDetails() ?? coerceCampaignEventDetails({ name: fallbackName, registrationUrl: url, slug: fallbackSlug });
+    const scraped: CampaignEventDetails = this.eventDetails() ?? coerceCampaignEventDetails({ name: fallbackName, registrationUrl: url, slug: fallbackSlug });
+    // The event page itself, kept beside the scraped registration link: the Audience tab drafts
+    // from this page and finds its visitors, and the registration link is often another site or
+    // empty. Events only: a survey's URL is the link being promoted, and a newsletter has none.
+    const details: CampaignEventDetails = this.offersEventPicker() && isHttpUrl(url) ? { ...scraped, eventPageUrl: url } : scraped;
     const budgetRaw2 = this.briefForm.controls.totalBudget.value;
     const budgetStr = typeof budgetRaw2 === 'string' ? budgetRaw2.trim() : String(budgetRaw2 ?? '');
     const built: CampaignBriefOutput = {
@@ -2241,6 +2391,7 @@ export class PlanningTabComponent implements OnInit {
       audience: (this.emailEditForm.controls.audience.value ?? '').trim(),
       registrationUrl: (this.emailEditForm.controls.registrationUrl.value ?? '').trim(),
     });
+    this.rekeyEditedEdition(d.slug);
     // The lookup reads the planning form, so it follows the edit or it asks under the old slug.
     // The URL first and silently: the source text's change is what re-runs the lookup, on both.
     if (this.isSurvey()) {
@@ -2891,19 +3042,21 @@ export class PlanningTabComponent implements OnInit {
    * A brief is saved under the generator's `eventDetails.slug`, which often adds the event's year
    * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
-   * found, unreadable or failed answer is the answer. A survey is skipped, since its slug is not a
-   * URL segment and the generator does not write it.
+   * found, unreadable or failed answer is the answer, except that a brief for an edition that has
+   * already started counts as a miss (`skipEarlierEdition`, #6654). A survey is skipped, since its
+   * slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
    */
   private findSavedBrief(slug: string, project: string, delivery: CampaignDeliveryType, stage: CampaignSendStage | ''): Observable<CampaignBriefLookupHit> {
+    const now = new Date();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result, matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipEarlierEdition(result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
-    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, new Date().getFullYear());
+    const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear(), stage === 'Post-Event');
     return candidates.reduce(
       (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
       lookup(slug)
@@ -2911,8 +3064,9 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * After a generation finishes, look for a brief stored under the slug the generator wrote, when
-   * that differs from the one the URL lookup used (#5492).
+   * After a generation finishes, look for a brief stored under the generated brief's save key (the
+   * generator's slug with the edition year, see `withEditionSlug`), when that differs from the one
+   * the URL lookup used (#5492).
    *
    * The save is keyed on the generated slug, so a brief the URL lookup could not find is still
    * found here, and offered on the review step before the user proceeds rather than only surfacing
@@ -2921,6 +3075,11 @@ export class PlanningTabComponent implements OnInit {
    * takes its place, being the one Proceed would be refused over. Skipped when the offer is
    * already for the generated slug, in existing-brief mode, and for a survey (see `findSavedBrief`).
    *
+   * When the key carries an edition year and nothing is stored under it, the year-less slug the page
+   * gave is asked next (#6654): a brief saved there before edition years, for this same edition,
+   * takes the key back so the save meets it. That covers a page slug that differs from the URL's,
+   * and a URL lookup that failed or had not answered when generation finished.
+   *
    * Only a found or unreadable brief is applied. A miss or a failed request leaves the page as it
    * is: the save runs its own lookup on this slug and refuses an unowned brief either way, so a
    * warning here would add nothing.
@@ -2928,14 +3087,18 @@ export class PlanningTabComponent implements OnInit {
   private lookUpGeneratedSlug(): void {
     const generatedSlug = this.eventDetails()?.slug ?? '';
     const urlSlug = this.currentSlug;
-    if (
-      this.isSurvey() ||
-      this.isNewsletter() ||
-      generatedSlug.trim() === '' ||
-      generatedSlug === urlSlug ||
-      this.offerIsFor(generatedSlug) ||
-      this.editingExistingBrief()
-    ) {
+    if (this.isSurvey() || this.isNewsletter() || generatedSlug.trim() === '' || this.editingExistingBrief()) {
+      return;
+    }
+    // The year-less slug the page gave, when the key is its edition slug (#6654). A brief saved under
+    // it before edition years is this edition's when its dates say so, and the save must meet it
+    // rather than file a second one. The URL lookup may not have asked for it (the page's slug can
+    // differ from the URL's), or may have failed or not answered yet, so it is asked here too.
+    const edition = this.generatedEdition;
+    const baseSlug = edition !== null && edition.slug === generatedSlug ? edition.details.slug : generatedSlug;
+    const lookUpKey = generatedSlug !== urlSlug && !this.offerIsFor(generatedSlug);
+    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug);
+    if (!lookUpKey && !lookUpBase) {
       return;
     }
     const project = this.activeFoundationSlug();
@@ -2943,18 +3106,26 @@ export class PlanningTabComponent implements OnInit {
     const stage = this.emailStage();
     const token = this.savedBriefRefreshToken();
     const generation = this.generateGeneration;
-    this.campaignService
-      .loadBrief(generatedSlug, project, delivery, stage)
+    const now = new Date();
+    const load = (slug: string): Observable<CampaignBriefLoadResult | null> =>
+      this.campaignService.loadBrief(slug, project, delivery, stage).pipe(catchError(() => of(null)));
+    (lookUpKey ? load(generatedSlug) : of(null))
       .pipe(
-        catchError(() => of(null)),
+        switchMap((keyResult) =>
+          (keyResult !== null && keyResult.status !== 'none') || !lookUpBase
+            ? of({ result: keyResult, slug: generatedSlug })
+            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipEarlierEdition(result, now), slug: baseSlug })))
+        ),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe((result) => {
+      .subscribe(({ result, slug }) => {
         // Dropped once the page has moved on (a new generation, another event, foundation or send),
-        // or once an offer for this same slug has gone up in the meantime.
+        // once the key has changed since the request went out (a late URL lookup re-keyed it, or an
+        // edit did), or once an offer for this same slug has gone up in the meantime.
         const moved =
-          this.offerIsFor(generatedSlug) ||
+          this.offerIsFor(slug) ||
           generation !== this.generateGeneration ||
+          this.eventDetails()?.slug !== generatedSlug ||
           urlSlug !== this.currentSlug ||
           project !== this.activeFoundationSlug() ||
           delivery !== this.deliveryType() ||
@@ -2962,9 +3133,129 @@ export class PlanningTabComponent implements OnInit {
         if (moved || result === null || result.status === 'none') {
           return;
         }
-        this.applySavedBrief(result, token, generatedSlug);
+        if (slug !== generatedSlug) {
+          // Only a readable brief for this same edition takes the key back; any other stays where
+          // it is, and the edition key collides with nothing.
+          if (edition === null || result.status !== 'loaded' || result.brief === null) {
+            return;
+          }
+          if (campaignGeneratedBriefSlug(edition.details, result.brief.eventDetails) !== slug) {
+            return;
+          }
+          this.generatedEdition = { ...edition, slug };
+          this.eventDetails.update((current) => (current === null ? current : { ...current, slug }));
+        }
+        this.applySavedBrief(result, token, slug);
         this.generatedSlugOffer.set({ readAt: token });
       });
+  }
+
+  /**
+   * The generated event details with the slug the brief will be saved under: the edition slug, or
+   * the key of the offered brief when that is a pre-edition brief for this same edition (#6654,
+   * see `campaignGeneratedBriefSlug`). A survey and a newsletter keep their own slug, which already
+   * names the issue.
+   */
+  private withEditionSlug(details: CampaignEventDetails): CampaignEventDetails {
+    if (this.isSurvey() || this.isNewsletter()) {
+      this.generatedEdition = null;
+      return details;
+    }
+    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
+    this.generatedEdition = { details, slug, urlSlug: this.currentSlug };
+    return { ...details, slug };
+  }
+
+  /**
+   * Decide the generated brief's key again once the URL lookup has answered (#6654). The lookup is
+   * debounced and can take several requests, so Generate can finish first: the key was then chosen
+   * with no offer in hand, and a brief saved before edition years for this same edition would be
+   * filed again under the year key, campaigns and all. Only a key `withEditionSlug` set and nobody has
+   * changed since, and never in existing-brief mode, where the stored brief's key is fixed.
+   */
+  private rekeyGeneratedBrief(): void {
+    const generated = this.generatedEdition;
+    const current = this.eventDetails();
+    if (generated === null || current === null || current.slug !== generated.slug || this.editingExistingBrief()) {
+      return;
+    }
+    const slug = campaignGeneratedBriefSlug(generated.details, this.savedBrief()?.eventDetails ?? null);
+    if (slug !== generated.slug) {
+      this.generatedEdition = { ...generated, slug };
+      this.eventDetails.set({ ...current, slug });
+    }
+  }
+
+  /**
+   * Re-derive a generated brief's edition key after its dates or name were corrected on the review
+   * step (#6654): a 2026 date corrected to 2027 would otherwise keep the `-2026` key and meet the
+   * wrong edition's brief. Only a key `withEditionSlug` set and nobody has changed since, never in
+   * existing-brief mode, and then the save key is looked up again.
+   */
+  private rekeyEditedEdition(previousSlug: string): void {
+    const edition = this.generatedEdition;
+    const current = this.eventDetails();
+    if (edition === null || current === null || previousSlug !== edition.slug || this.editingExistingBrief()) {
+      return;
+    }
+    const edited = { ...edition.details, dates: current.dates, name: current.name };
+    // A page slug that names the old year moves with the correction (see `campaignEditedEditionSlug`).
+    const details = {
+      ...edited,
+      slug: campaignEditedEditionSlug(edition.details.slug, campaignEventEditionYear(edition.details), campaignEventEditionYear(edited)),
+    };
+    const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
+    this.generatedEdition = { ...edition, details, slug };
+    if (slug !== current.slug) {
+      // The brief offered under the old key is another edition's now: a miss on the new key must
+      // not leave it on screen for Restore to pin the save back onto.
+      if (this.offerIsFor(previousSlug)) {
+        this.applySavedBrief({ status: 'none', briefId: null, brief: null, etag: null, approved: false }, this.savedBriefRefreshToken(), slug);
+      }
+      this.eventDetails.set({ ...current, slug });
+      this.lookUpGeneratedSlug();
+    }
+  }
+
+  /**
+   * A loaded brief for an edition that has already started, reported as a miss (#6654). The URL
+   * lookup runs before generation and cannot know the edition being planned, but one that has
+   * already happened cannot be it, and offering it to edit filed this edition's campaigns on it.
+   * Event briefs only; the rule is `campaignBriefIsEarlierEdition`.
+   */
+  private skipEarlierEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
+    if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
+      return result;
+    }
+    // A Post-Event send is planned once its edition has started, so that edition stays on offer.
+    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, now, this.emailStage() === 'Post-Event')) {
+      return result;
+    }
+    return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+  }
+
+  /**
+   * Whether a loaded brief names an edition year other than the generated draft on the page, for this
+   * same URL. A URL typed since then is another event, and a discarded draft decides nothing, so both
+   * apply the lookup as usual. Never for a Post-Event send, whose edition is the one that just ran,
+   * whatever year the event page has moved on to.
+   */
+  private isOtherEdition(result: CampaignBriefLoadResult | null): boolean {
+    const edition = this.generatedEdition;
+    if (
+      edition === null ||
+      edition.urlSlug !== this.currentSlug ||
+      this.eventDetails()?.slug !== edition.slug ||
+      this.emailStage() === 'Post-Event' ||
+      result === null ||
+      result.status !== 'loaded' ||
+      result.brief === null
+    ) {
+      return false;
+    }
+    const offered = campaignEventEditionYear(result.brief.eventDetails);
+    const generated = campaignEventEditionYear(edition.details);
+    return offered !== null && generated !== null && offered !== generated;
   }
 
   /** Whether the brief on offer is the one stored under `slug` (the stored slug is the row's key). */
@@ -3296,6 +3587,9 @@ export class PlanningTabComponent implements OnInit {
     // The lookup is what RESOLVES the unknown, so the unconfirmed state clears when one starts.
     this.hsUnconfirmed.set(false);
     this.hsUtm.set(null);
+    this.hsManualForm.controls.token.setValue('');
+    this.hsUtmChosenByOperator = false;
+    this.hsManualError.set(null);
 
     const capturedEvent = eventName;
     const capturedFoundation = this.activeFoundationSlug();
@@ -3515,7 +3809,7 @@ export class PlanningTabComponent implements OnInit {
         this.statusMessages.update((msgs) => [...msgs, event.data as string]);
         break;
       case 'event':
-        this.eventDetails.set(normalizeEventDetails(event.data));
+        this.eventDetails.set(this.withEditionSlug(normalizeEventDetails(event.data)));
         break;
       case 'copy_token':
         this.copyBuffer.update((buf) => buf + (event.data as string));
@@ -3533,6 +3827,9 @@ export class PlanningTabComponent implements OnInit {
         break;
       }
       case 'hubspot_utm': {
+        // A token the operator chose (a picked match or a typed one, #6552) is not replaced by the
+        // generation's own HubSpot answer, which is the same lookup that missed or offered choices.
+        if (this.hsUtmChosenByOperator) break;
         const utmData = event.data as { hsUtm?: string } | string;
         this.hsUtm.set(typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null));
         break;
@@ -3636,4 +3933,14 @@ function normalizeEventDetails(data: unknown): CampaignEventDetails {
   // stopped carrying `heroImageUrl` and `sponsors`. This wrapper stays so the reasoning above sits
   // next to the SSE call sites that depend on it.
   return coerceCampaignEventDetails(data);
+}
+
+/** Whether value is an absolute http(s) address. */
+function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
 }

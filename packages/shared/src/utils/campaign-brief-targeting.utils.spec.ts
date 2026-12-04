@@ -1,0 +1,107 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { GOOGLE_BRIEF_TARGETING_LIMITS } from '../constants/campaign.constants';
+import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
+import {
+  googleBriefTargeting,
+  normalizeGoogleBriefAssetsNote,
+  normalizeGoogleBriefAudience,
+  normalizeGoogleBriefTargetingFields,
+} from './campaign-brief-targeting.utils';
+
+const words = (count: number): string => Array.from({ length: count }, () => 'cloud').join(' ');
+const segments = (count: number): string[] => Array.from({ length: count }, (_, i) => `Custom segment ${i + 1}`);
+
+describe('normalizeGoogleBriefAudience', () => {
+  it.each<[string, unknown, GoogleBriefAudience | null]>([
+    [
+      'keeps a well-formed recommendation',
+      { approach: 'both', segments: ['Customer list: past attendees'], rationale: 'Conversions lean on people we know.' },
+      { approach: 'both', segments: ['Customer list: past attendees'], rationale: 'Conversions lean on people we know.' },
+    ],
+    [
+      'reads the approach trimmed and case-insensitively',
+      { approach: ' Target_Lists ', segments: [], rationale: '' },
+      { approach: 'target_lists', segments: [], rationale: '' },
+    ],
+    [
+      'drops an unknown approach but keeps the rest',
+      { approach: 'lookalike', segments: ['In-market: Software'] },
+      { approach: null, segments: ['In-market: Software'], rationale: '' },
+    ],
+    [
+      'trims, collapses spaces, drops blanks, non-strings and repeats',
+      { approach: 'prospecting', segments: ['  Website  visitors ', '', 42, 'website visitors', 'In-market: Cloud'] },
+      { approach: 'prospecting', segments: ['Website visitors', 'In-market: Cloud'], rationale: '' },
+    ],
+    [
+      `caps the segments at ${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments}`,
+      { approach: 'prospecting', segments: segments(9) },
+      { approach: 'prospecting', segments: segments(GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments), rationale: '' },
+    ],
+    ['is null when nothing usable is left', { approach: 'nope', segments: ['  '], rationale: 3 }, null],
+    ['is null for a non-object', ['prospecting'], null],
+    ['is null when absent', undefined, null],
+  ])('%s', (_label, raw, expected) => {
+    expect(normalizeGoogleBriefAudience(raw)).toEqual(expected);
+  });
+
+  it.each<[string, number]>([
+    ['rationale', GOOGLE_BRIEF_TARGETING_LIMITS.rationaleLength],
+    ['segment', GOOGLE_BRIEF_TARGETING_LIMITS.segmentLength],
+  ])('cuts a long %s on a word boundary within %i', (field, max) => {
+    const audience = normalizeGoogleBriefAudience(field === 'rationale' ? { rationale: words(60) } : { segments: [words(60)] });
+    const text = field === 'rationale' ? audience?.rationale : audience?.segments[0];
+    expect(text?.length).toBeLessThanOrEqual(max);
+    expect(text?.endsWith('cloud')).toBe(true);
+  });
+});
+
+describe('normalizeGoogleBriefAssetsNote', () => {
+  it.each<[string, unknown, string]>([
+    ['trims a note', '  Images and a logo for Demand Gen.  ', 'Images and a logo for Demand Gen.'],
+    ['is empty for a non-string', { note: 'x' }, ''],
+    ['cuts a long note within its limit', words(60), words(33)],
+  ])('%s', (_label, raw, expected) => {
+    expect(normalizeGoogleBriefAssetsNote(raw)).toBe(expected);
+  });
+});
+
+describe('normalizeGoogleBriefTargetingFields', () => {
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      'replaces the fields with their normalized form and leaves the rest',
+      { headlines: ['A'], recommended_geos: ['es'], recommended_audience: { approach: 'BOTH', segments: [' A '] }, assets_note: ' Logo ' },
+      { headlines: ['A'], recommended_geos: ['es'], recommended_audience: { approach: 'both', segments: ['A'], rationale: '' }, assets_note: 'Logo' },
+    ],
+    ['removes fields with nothing usable', { headlines: ['A'], recommended_audience: { approach: 'x' }, assets_note: '  ' }, { headlines: ['A'] }],
+  ])('%s', (_label, search, expected) => {
+    normalizeGoogleBriefTargetingFields(search);
+    expect(search).toEqual(expected);
+  });
+});
+
+describe('googleBriefTargeting', () => {
+  it.each<[string, unknown, GoogleBriefTargeting | null]>([
+    [
+      'names the seeded countries and carries the audience and note',
+      { recommended_geos: ['es', 'ZZ', 'FR'], recommended_audience: { approach: 'prospecting', segments: ['In-market: Cloud'] }, assets_note: 'Logo' },
+      {
+        locations: [
+          { code: 'ES', name: 'Spain' },
+          { code: 'FR', name: 'France' },
+        ],
+        audience: { approach: 'prospecting', segments: ['In-market: Cloud'], rationale: '' },
+        assetsNote: 'Logo',
+      },
+    ],
+    ['shows locations alone', { recommended_geos: ['US'] }, { locations: [{ code: 'US', name: 'United States' }], audience: null, assetsNote: '' }],
+    ['is null when the copy says nothing about targeting', { headlines: ['A'] }, null],
+    ['is null for no copy', null, null],
+  ])('%s', (_label, search, expected) => {
+    expect(googleBriefTargeting(search)).toEqual(expected);
+  });
+});

@@ -26,7 +26,8 @@ import {
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
-import { canGroupGrantSocialListening, getMailingListCommitteeSync } from '@lfx-one/shared/utils';
+import { buildMailingListUpdatePayload, canGroupGrantSocialListening, getMailingListCommitteeSync } from '@lfx-one/shared/utils';
+import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { MailingListService } from '@services/mailing-list.service';
@@ -211,7 +212,7 @@ export class CommitteeSettingsTabComponent {
     show_meeting_attendees: new FormControl(false),
     members_can_view_social_listening: new FormControl(false),
     chat_channel: new FormControl<string | null>(null),
-    website: new FormControl<string | null>(null),
+    repository: new FormControl<string | null>(null, groupLinkUrl()),
     // Write-only — never patched from the committee (Committee.has_slack_webhook is the only
     // read signal). Reset to null when `committee` refreshes, unless the control has an unsaved
     // (dirty) edit in progress; see the constructor.
@@ -438,7 +439,7 @@ export class CommitteeSettingsTabComponent {
           show_meeting_attendees: c.show_meeting_attendees || false,
           members_can_view_social_listening: c.members_can_view_social_listening || false,
           chat_channel: c.chat_channel ?? null,
-          website: c.website ?? null,
+          repository: c.repository ?? null,
           ...(preserveWebhookEdit ? {} : { chat_webhook_url: null }),
         };
         // On a same-committee refresh (e.g. after a reverse mailing-list sync via openSyncPreviewDialog),
@@ -797,7 +798,7 @@ export class CommitteeSettingsTabComponent {
         members_can_view_social_listening:
           canGroupGrantSocialListening(values.category || committee.category) && (values.members_can_view_social_listening ?? false),
         chat_channel: values.chat_channel || null,
-        website: values.website || null,
+        repository: values.repository?.trim() || null,
         ...(chatWebhookUrlIncludedInSave ? { chat_webhook_url: values.chat_webhook_url || null } : {}),
       })
       .pipe(finalize(() => this.saving.set(false)))
@@ -1307,22 +1308,12 @@ export class CommitteeSettingsTabComponent {
       committeeRoleFilters = [];
     }
 
-    return {
-      name: ml.group_name,
-      public: ml.public,
-      type: ml.type,
-      audience_access: ml.audience_access,
-      description: ml.description,
-      title: ml.title,
-      service_id: ml.service_uid,
+    return buildMailingListUpdatePayload(ml, {
       committee_uid: committeeUid,
-      subject_tag: ml.subject_tag,
-      writers: ml.writers,
-      auditors: ml.auditors,
       sync_mode: syncMode,
       committee_filters: committeeFilters,
       committee_role_filters: committeeRoleFilters,
-    };
+    });
   }
 
   // See associatedMailingLists' doc comment above for the pending-row invariant this enforces.

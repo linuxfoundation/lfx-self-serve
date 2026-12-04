@@ -80,7 +80,8 @@ export class CdpCompanySearchService {
   /**
    * One statement: the list's build metadata — a single row from the whole table, so a term that matches nothing is
    * still age-checked and a fresh list with no match is told apart from an empty or stale one — left-joined to at
-   * most 20 matches: names starting with the term first, then name, then id. No counts, domains, people or project
+   * most 20 matches: names starting with the term first, then name, then id. Every listed company matches, a small group
+   * included: the audience is LF staff only. No counts, domains, people or project
    * columns are selected for a company. An empty table yields no build time and so answers unavailable.
    */
   private async read(normalized: string): Promise<CdpCompanySearchCacheEntry> {

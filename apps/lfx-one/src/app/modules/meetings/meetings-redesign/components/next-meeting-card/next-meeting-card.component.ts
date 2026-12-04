@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, computed, inject, input, Signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { DEFAULT_EARLY_JOIN_TIME, MEETING_VISIBILITY_BG_CLASSES } from '@lfx-one/shared/constants';
 import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
@@ -35,6 +35,7 @@ import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { MeetingsHomeDetailsService } from '../../services/meetings-home-details.service';
 import { MeetingsHomeJoinService } from '../../services/meetings-home-join.service';
 import { MeetingHomeAttendanceComponent } from '../meeting-home-attendance/meeting-home-attendance.component';
+import { MeetingHostKeyComponent } from '../meeting-host-key/meeting-host-key.component';
 import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-project-logo.component';
 
 /**
@@ -48,6 +49,7 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
   imports: [
     DatePipe,
     MeetingHomeAttendanceComponent,
+    MeetingHostKeyComponent,
     MeetingProjectLogoComponent,
     UiBadgeComponent,
     UiButtonComponent,
@@ -58,7 +60,8 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
   templateUrl: './next-meeting-card.component.html',
   styleUrl: './next-meeting-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  // Fills a stretched grid cell, so the folded cards keep equal heights.
+  host: { class: 'flex flex-auto flex-col [&>*]:flex-auto' },
 })
 export class NextMeetingCardComponent {
   private readonly router = inject(Router);
@@ -75,6 +78,10 @@ export class NextMeetingCardComponent {
   public readonly joinable = input(false);
   /** Join link built for the viewer; null falls back to the meeting page. */
   public readonly joinUrl = input<string | null>(null);
+  /** The organizer's host key while the date is joinable; null shows no host key. */
+  public readonly hostKey = input<string | null>(null);
+  /** The copy folded into the centre: once its grid sits the cards side by side, a Host key button beside Join replaces the full section. */
+  public readonly folded = input(false, { transform: booleanAttribute });
 
   protected readonly link: Signal<MeetingHomeRowLink | null> = this.fromRow((row) => getMeetingHomeRowLink(row, 'upcoming'));
   // Public needs no badge on the tile, as on the list rows.

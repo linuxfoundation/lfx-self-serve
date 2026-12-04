@@ -4,10 +4,23 @@
 import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getProjects, getWorkspaces, getEmployeeViewWorkspaces, getOrgLensViewMode, redactWorkspacesForEmployeeView, logger } = vi.hoisted(() => ({
+const {
+  getProjects,
+  getFamilyProjects,
+  searchProjects,
+  getWorkspaces,
+  getEmployeeViewWorkspaces,
+  getOrgLensViewMode,
+  resolveOrgLensRollUp,
+  redactWorkspacesForEmployeeView,
+  logger,
+} = vi.hoisted(() => ({
   getProjects: vi.fn(),
+  getFamilyProjects: vi.fn(),
+  searchProjects: vi.fn(),
   getWorkspaces: vi.fn(),
   getEmployeeViewWorkspaces: vi.fn(),
+  resolveOrgLensRollUp: vi.fn(),
   getOrgLensViewMode: vi.fn(() => 'full'),
   redactWorkspacesForEmployeeView: vi.fn((_req: unknown, _org: string, response: unknown) => response),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -24,11 +37,20 @@ vi.mock('@lfx-one/shared/utils', async () => ({
 vi.mock('../services/org-lens-projects.service', () => ({
   OrgLensProjectsService: class {
     public getProjects = getProjects;
+    public getFamilyProjects = getFamilyProjects;
+    public searchProjects = searchProjects;
     public getWorkspaces = getWorkspaces;
     public getEmployeeViewWorkspaces = getEmployeeViewWorkspaces;
+    public familyScope = (rollUp: { rollUpKey: string; members: { accountId: string }[] }, company?: string) => ({
+      rollUpKey: rollUp.rollUpKey,
+      members: company ? rollUp.members.filter((member) => member.accountId === company) : rollUp.members,
+      organizations: rollUp.members,
+      coverage: { complete: true, excludedCount: 0 },
+    });
   },
 }));
 vi.mock('../services/org-role-grants.service', () => ({ OrgRoleGrantsService: class {} }));
+vi.mock('../helpers/org-lens-roll-up.helper', () => ({ resolveOrgLensRollUp }));
 vi.mock('../helpers/org-lens-read-access.helper', () => ({ getOrgLensViewMode }));
 vi.mock('../helpers/org-lens-projects-employee-view.helper', () => ({
   redactProjectsForEmployeeView: (_req: unknown, _org: string, response: unknown) => response,
@@ -144,5 +166,120 @@ describe('OrgLensProjectsController workspaces in the all employee view (epic #5
 
     expect(getWorkspaces).toHaveBeenCalled();
     expect(getEmployeeViewWorkspaces).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgLensProjectsController — a family roll-up key (lfx-self-serve#5396)', () => {
+  const controller = new OrgLensProjectsController();
+  const ROLL_UP_KEY = 'family-001410000000000TOP';
+  const SIBLING = '001410000000000SIB';
+  const OUTSIDER = '001410000000000OUT';
+  const members = [
+    { uid: ORG_UID, accountId: ORG_UID, name: 'Acme', logoUrl: null },
+    { uid: SIBLING, accountId: SIBLING, name: 'Acme Labs', logoUrl: null },
+  ];
+  const rollUpReq = (query: Record<string, unknown>): Request => ({ params: { orgUid: ROLL_UP_KEY }, query, path: '/test' }) as unknown as Request;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveOrgLensRollUp.mockResolvedValue({ rollUpKey: ROLL_UP_KEY, rootUid: '001410000000000TOP', members, complete: true, excludedCount: 0 });
+    getFamilyProjects.mockResolvedValue({ orgSlug: 'acme', orgName: 'Acme', dataUpdatedAt: '2026-12-01T00:00:00Z', projects: [] });
+  });
+
+  it('serves the family read through the roll-up gate with the scope picks, never the single-company read', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({ orgName: 'All Acme Companies', orgScope: 'all', teamMembers: 'include' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(resolveOrgLensRollUp.mock.calls[0][1]).toBe(ROLL_UP_KEY);
+    expect(getFamilyProjects.mock.calls[0][1].members).toEqual(members);
+    expect(getFamilyProjects.mock.calls[0].slice(2)).toEqual(['All Acme Companies', 'all', 'include']);
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(getProjects).not.toHaveBeenCalled();
+  });
+
+  it('narrows the read to the company the Company filter names, and refuses one outside the roll-up', async () => {
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({ company: SIBLING }), buildRes(), next);
+    expect(next).not.toHaveBeenCalled();
+    expect(getFamilyProjects.mock.calls[0][1].members.map((member: { accountId: string }) => member.accountId)).toEqual([SIBLING]);
+    expect(getFamilyProjects.mock.calls[0][1].organizations).toEqual(members);
+
+    await controller.getProjects(rollUpReq({ company: OUTSIDER }), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect((next.mock.calls[0][0] as Error).message).toContain('company');
+    expect(getFamilyProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['repeated', { company: [ORG_UID, SIBLING] }],
+    ['empty', { company: '' }],
+  ])('refuses a %s company instead of widening to the whole family', async (_name, query) => {
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq(query), buildRes(), next);
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(getFamilyProjects).not.toHaveBeenCalled();
+  });
+
+  it.each([['k8s'], ['']])('refuses slugs=%j with a roll-up key before the gate runs, since a roll-up reads no workspace', async (slugs) => {
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({ slugs }), buildRes(), next);
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect((next.mock.calls[0][0] as Error).message).toContain('slugs');
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
+    expect(getFamilyProjects).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown scope pick with a 400 before the family read', async () => {
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({ orgScope: 'every' }), buildRes(), next);
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect((next.mock.calls[0][0] as Error).message).toContain('orgScope');
+    expect(getFamilyProjects).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown team members pick with a 400 before the family read', async () => {
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({ teamMembers: 'every' }), buildRes(), next);
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect((next.mock.calls[0][0] as Error).message).toContain('teamMembers');
+    expect(getFamilyProjects).not.toHaveBeenCalled();
+  });
+
+  it('keeps refusing a roll-up key on project search and on the workspaces read', async () => {
+    const next = vi.fn();
+
+    await controller.searchProjects(rollUpReq({ q: 'kube' }), buildRes(), next);
+    await controller.getWorkspaces(rollUpReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(next.mock.calls.every(([error]) => error instanceof ServiceValidationError)).toBe(true);
+    expect([searchProjects, getWorkspaces, getEmployeeViewWorkspaces, getFamilyProjects].every((fn) => fn.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('stops before the service when the roll-up gate refuses the caller, and passes a failed read on as an error', async () => {
+    resolveOrgLensRollUp.mockRejectedValueOnce(new Error('forbidden'));
+    const next = vi.fn();
+
+    await controller.getProjects(rollUpReq({}), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(getFamilyProjects).not.toHaveBeenCalled();
+
+    getFamilyProjects.mockRejectedValueOnce(new Error('Warehouse timeout'));
+    await controller.getProjects(rollUpReq({}), buildRes(), next);
+    expect(next).toHaveBeenCalledTimes(2);
+    expect((next.mock.calls[1][0] as Error).message).toBe('Warehouse timeout');
   });
 });

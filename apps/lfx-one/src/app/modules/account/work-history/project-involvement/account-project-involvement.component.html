@@ -1,0 +1,189 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values throughout: rem undershoots at the 14px root. -->
+<lfx-account-card [heading]="copy.involvementTitle" [subtitle]="copy.involvementSubtitle" testId="account-project-involvement">
+  @if (loading()) {
+    <div class="grid grid-cols-1 gap-[8px] @container" aria-hidden="true" data-testid="account-project-involvement-loading">
+      @for (card of [1, 2, 3]; track card) {
+        <lfx-ui-skeleton width="100%" height="88px" />
+      }
+    </div>
+  } @else if (isEmpty()) {
+    <lfx-ui-empty-state
+      size="small"
+      icon="fa-light fa-code-branch"
+      [heading]="hasProfileSetup() ? copy.noContributionsTitle : copy.noSetupTitle"
+      [description]="hasProfileSetup() ? copy.noContributionsText : copy.noSetupText"
+      data-testid="account-project-involvement-empty">
+      <!-- A disabled button drops its tooltip, so the reason it's off sits on a focusable wrapper. -->
+      <span
+        empty-state-action
+        class="inline-flex flex-row flex-wrap justify-center gap-[8px]"
+        [attr.tabindex]="impersonating() ? 0 : null"
+        [lfxUiTooltip]="impersonating() ? copy.impersonating : ''">
+        <lfx-ui-button
+          variant="secondary"
+          icon="fa-light fa-fingerprint"
+          [disabled]="impersonating()"
+          (click)="navigateToIdentities()"
+          data-testid="account-project-involvement-verify-identities">
+          {{ copy.verifyIdentities }}
+        </lfx-ui-button>
+        <lfx-ui-button
+          variant="secondary"
+          icon="fa-light fa-briefcase"
+          [disabled]="impersonating()"
+          (click)="addWorkExperience.emit()"
+          data-testid="account-project-involvement-add-work">
+          {{ copy.addButton }}
+        </lfx-ui-button>
+      </span>
+    </lfx-ui-empty-state>
+  } @else {
+    <!-- Three across while the card's content is wider than 700px, one below; cards in a row share a height. -->
+    <div class="@container">
+      <ul class="m-0 grid list-none grid-cols-1 items-stretch gap-[8px] p-0 @[701px]:grid-cols-3" data-testid="account-project-involvement-grid">
+        @for (group of sortedProjectGroups(); track group.id) {
+          <li
+            class="group flex min-w-0 flex-col gap-[8px] rounded-ui-sm bg-ui-background-100 px-[12px] py-[10px] edge"
+            [attr.data-testid]="'account-project-card-' + group.id">
+            <div class="flex min-w-0 flex-row items-start gap-[6px]">
+              <span class="flex min-w-0 flex-1 flex-row items-start gap-[8px]">
+                <span class="grid size-[28px] flex-none place-items-center overflow-hidden rounded-ui-xs bg-ui-background-100 shadow-small" aria-hidden="true">
+                  @if (group.projectLogo) {
+                    <img [src]="group.projectLogo" alt="" loading="lazy" class="size-full object-contain" />
+                  } @else {
+                    <i class="fa-light fa-code text-[12px] text-ui-neutral-500"></i>
+                  }
+                </span>
+                <span class="flex min-h-[28px] min-w-0 flex-row flex-wrap items-center gap-x-[6px] gap-y-[2px]">
+                  <span class="text-[13px] font-semibold leading-[18px] text-ui-neutral-900 [overflow-wrap:anywhere]">{{ group.projectName }}</span>
+                  <!-- The role is stored on each company period, so a project with none shows the add-one action below instead. -->
+                  @if (group.segments[0]; as segment) {
+                    @if (impersonating()) {
+                      <!-- Read-only while impersonating: no confirm or role change. -->
+                      <lfx-ui-badge tone="accent" size="sm" class="!h-[18px] !text-[10.5px]" [attr.data-testid]="'account-project-role-' + group.id">
+                        {{ segment.role }}
+                      </lfx-ui-badge>
+                    } @else if (segment.needsConfirmation && segment.roleSource === 'cdp-detected') {
+                      <!-- A maintainer role detected automatically: confirm it. -->
+                      <lfx-ui-badge
+                        tone="warning"
+                        size="sm"
+                        interactive
+                        class="!h-[18px] !text-[10.5px]"
+                        (activated)="openMaintainerConfirmation(group)"
+                        [attr.data-testid]="'account-project-confirm-role-' + group.id">
+                        <i slot="icon" class="fa-light fa-circle-question" aria-hidden="true"></i>{{ segment.role }}
+                      </lfx-ui-badge>
+                    } @else if (segment.role === 'Maintainer') {
+                      <lfx-ui-badge
+                        tone="accent"
+                        size="sm"
+                        interactive
+                        class="!h-[18px] !text-[10.5px]"
+                        [cdkMenuTriggerFor]="roleMenu"
+                        [attr.data-testid]="'account-project-role-menu-' + group.id">
+                        {{ segment.role }}<i class="fa-light fa-chevron-down ml-[2px] text-[8px]" aria-hidden="true"></i>
+                      </lfx-ui-badge>
+                      <ng-template #roleMenu>
+                        <lfx-ui-menu [ariaLabel]="copy.roleMenu">
+                          <lfx-ui-menu-item
+                            (triggered)="handleRoleChange(group.id, 'Contributor')"
+                            [attr.data-testid]="'account-project-role-contributor-' + group.id">
+                            {{ copy.contributor }}
+                          </lfx-ui-menu-item>
+                        </lfx-ui-menu>
+                      </ng-template>
+                    } @else {
+                      <lfx-ui-badge tone="accent" size="sm" class="!h-[18px] !text-[10.5px]" [attr.data-testid]="'account-project-role-' + group.id">
+                        {{ segment.role }}
+                      </lfx-ui-badge>
+                    }
+                    <!-- Shown on hover or focus for a maintainer role read from a repository file; always shown on touch screens, which have no hover. -->
+                    @if (segment.role === 'Maintainer' && segment.roleSource === 'repo-file' && segment.roleSourceUrl; as url) {
+                      <a
+                        class="inline-flex h-[18px] items-center gap-[4px] rounded-[6px] px-[4px] text-[11px] font-medium text-ui-neutral-600 opacity-0 transition-opacity duration-ui-fast ease-ui-standard hover:text-ui-neutral-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus group-hover:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+                        [href]="url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        [attr.data-testid]="'account-project-source-' + group.id">
+                        {{ copy.source }}<i class="fa-light fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i>
+                      </a>
+                    }
+                  }
+                </span>
+              </span>
+              <span class="inline-flex" [attr.tabindex]="impersonating() ? 0 : null" [lfxUiTooltip]="impersonating() ? copy.impersonating : ''">
+                <lfx-ui-button
+                  variant="tertiary"
+                  size="small"
+                  icon="fa-light fa-ellipsis"
+                  iconOnly
+                  [disabled]="impersonating()"
+                  [ariaLabel]="copy.actionsFor + ' ' + group.projectName"
+                  [menu]="projectMenu"
+                  menuAlign="end"
+                  [attr.data-testid]="'account-project-menu-' + group.id" />
+              </span>
+              <ng-template #projectMenu>
+                <lfx-ui-menu [ariaLabel]="copy.projectActions">
+                  <lfx-ui-menu-item
+                    icon="fa-light fa-pen"
+                    (triggered)="openSingleProjectTimeline(group)"
+                    [attr.data-testid]="'account-project-edit-' + group.id">
+                    {{ copy.editAffiliation }}
+                  </lfx-ui-menu-item>
+                </lfx-ui-menu>
+              </ng-template>
+            </div>
+
+            @if (group.segments.length === 0) {
+              <span
+                class="-ml-[8px] inline-flex self-start"
+                [attr.tabindex]="impersonating() ? 0 : null"
+                [lfxUiTooltip]="impersonating() ? copy.impersonating : ''">
+                <lfx-ui-button
+                  variant="tertiary-accent"
+                  size="small"
+                  icon="fa-light fa-plus"
+                  class="[&_button]:h-auto [&_button]:min-h-[24px] [&_button]:whitespace-normal [&_button]:text-left [&_button]:text-[12px] [&_button]:leading-[16px]"
+                  [disabled]="impersonating()"
+                  (click)="openSingleProjectTimeline(group)"
+                  [attr.data-testid]="'account-project-add-affiliation-' + group.id">
+                  {{ copy.addAffiliation }}
+                </lfx-ui-button>
+              </span>
+            } @else {
+              <ul class="m-0 flex list-none flex-col p-0 shadow-[inset_0_1px_0] shadow-ui-neutral-alpha-200">
+                @for (segment of group.segments; track segment.id || $index; let first = $first) {
+                  <li
+                    class="flex min-w-0 flex-row items-center gap-[8px] pt-[6px] text-[12px] leading-[16px] text-ui-neutral-900"
+                    [class.mt-[6px]]="!first"
+                    [class.shadow-[inset_0_1px_0]]="!first"
+                    [class.shadow-ui-neutral-100]="!first"
+                    [attr.data-testid]="'account-project-segment-' + segment.id">
+                    <span
+                      class="grid size-[18px] flex-none place-items-center overflow-hidden rounded-[4px] bg-ui-background-100 shadow-small"
+                      aria-hidden="true">
+                      @if (segment.organizationLogo) {
+                        <img [src]="segment.organizationLogo" alt="" loading="lazy" class="size-full object-contain" />
+                      } @else {
+                        <i class="fa-light fa-building text-[9px] text-ui-neutral-500"></i>
+                      }
+                    </span>
+                    <span class="flex min-w-0 flex-col">
+                      <span class="truncate font-medium" [title]="segment.organization">{{ segment.organization }}</span>
+                      <span class="text-[11px] leading-[14px] text-ui-neutral-500">{{ segment.startDate }} – {{ segment.endDate || copy.present }}</span>
+                    </span>
+                  </li>
+                }
+              </ul>
+            }
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</lfx-account-card>

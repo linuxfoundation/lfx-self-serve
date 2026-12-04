@@ -12,7 +12,12 @@ import { Component, inject, input } from '@angular/core';
 @Component({
   selector: 'lfx-account-card',
   templateUrl: './account-card.component.html',
-  host: { class: 'block' },
+  // At 640px and below the cards become plain sections, split by a hairline with 32px above (the page's gap) and below: between two
+  // cards, or before a card that opens the element right after one, such as the Developer settings tokens section.
+  host: {
+    class:
+      'block max-[640px]:[lfx-account-card+&]:border-t max-[640px]:[lfx-account-card+&]:border-ui-neutral-alpha-200 max-[640px]:[lfx-account-card+&]:pt-[32px] max-[640px]:[lfx-account-card+*>&:first-child]:border-t max-[640px]:[lfx-account-card+*>&:first-child]:border-ui-neutral-alpha-200 max-[640px]:[lfx-account-card+*>&:first-child]:pt-[32px]',
+  },
 })
 export class AccountCardComponent {
   public readonly heading = input.required<string>();

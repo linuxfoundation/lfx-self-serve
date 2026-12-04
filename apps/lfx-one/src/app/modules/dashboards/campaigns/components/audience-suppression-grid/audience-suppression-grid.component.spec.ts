@@ -100,7 +100,7 @@ describe('AudienceSuppressionGridComponent', () => {
     expect(host().querySelector('[data-testid="audience-suppression-grid-link-202"]'), 'a blank URL rendered a link back to this app').toBeNull();
   });
 
-  it('orders groups current registrants first, then event-specific, brand and the standard entry', () => {
+  it("groups this event's exclusions together, registrants first, then brand and the standard entry", () => {
     render([
       suppression({ key: 's', listId: '1', category: 'standard' }),
       suppression({ key: 'e', listId: '2', category: 'event_specific' }),
@@ -109,12 +109,12 @@ describe('AudienceSuppressionGridComponent', () => {
     ]);
 
     const rendered = [...host().querySelectorAll('[data-testid^="audience-suppression-group-"]')].map((element) => element.getAttribute('data-testid'));
-    expect(rendered).toEqual([
-      'audience-suppression-group-current_registrants',
-      'audience-suppression-group-event_specific',
-      'audience-suppression-group-brand',
-      'audience-suppression-group-standard',
-    ]);
+    expect(rendered).toEqual(['audience-suppression-group-event', 'audience-suppression-group-brand', 'audience-suppression-group-standard']);
+    // One group for everything about this event, the edition's own registrants first.
+    const eventRows = [...host().querySelectorAll('[data-testid="audience-suppression-group-event"] [data-testid^="audience-suppression-grid-toggle-"]')].map(
+      (element) => element.getAttribute('data-testid')
+    );
+    expect(eventRows).toEqual(['audience-suppression-grid-toggle-r', 'audience-suppression-grid-toggle-e']);
   });
 
   it('omits a category with no lists instead of rendering an empty group header', () => {

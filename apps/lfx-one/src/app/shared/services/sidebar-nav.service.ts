@@ -326,14 +326,13 @@ export class SidebarNavService {
     };
     const engagement = [
       off(CDP_COMPANY_OFF_NAV_ITEMS.people),
-      off(CDP_COMPANY_OFF_NAV_ITEMS.contributions),
       ...CDP_COMPANY_ENGAGEMENT_SECTION_KEYS.map((key) => sectionItem(key)),
       off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
       // Donations stays dark-launched here as on B2B pages.
       ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
     ];
     const items: SidebarMenuItem[] = [
-      sectionItem('dashboard'),
+      sectionItem('overview'),
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },

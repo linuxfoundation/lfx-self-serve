@@ -777,8 +777,9 @@ export function buildCdpCompanyCacheKey(cdpId: string, subResource: string): str
 }
 
 /**
- * CDP search cache key for one normalized term, `cdp-company:v1:search:<digest>`. The term is sha256-hashed,
- * not concatenated, so a typed value can't corrupt the key (as the participating-orgs search key does).
+ * CDP search cache key for one normalized term, `cdp-company:v1:search:<digest>`. The term is sha256-hashed, not
+ * concatenated, so a typed value can't corrupt the key (as the participating-orgs search key does). One entry per
+ * term: every caller in the audience is LF staff and is offered the same companies.
  */
 export function buildCdpCompanySearchCacheKey(normalizedTerm: string): string {
   const digest = createHash('sha256').update(normalizedTerm).digest('hex').slice(0, 32);
