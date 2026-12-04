@@ -3675,6 +3675,27 @@ describe('Meek STV seats (#6630)', () => {
       expect(build(meek({ num_winners: 50, questions: [] }), 'project-uid').poll_questions?.[0]?.choices).toEqual(options(2));
     });
 
+    // ITX keeps the stored count when an invalid one is omitted, then rejects more seats than options.
+    it('pads an edited draft to its stored seat count when the form count is invalid', () => {
+      const question = { question: 'Board', response_type: 'single' as const, options: ['Alice', 'Bob', 'Carol'] };
+      const request = buildDraftUpdateVoteRequest(meek({ num_winners: null, questions: [question] }), 'project-uid', 5);
+
+      expect(request).not.toHaveProperty('num_winners');
+      expect(request.poll_questions?.[0]?.choices?.map((choice) => choice.choice_text)).toEqual(['Alice', 'Bob', 'Carol', 'Option 1', 'Option 2']);
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 11, questions: [] }), 'project-uid', 5).poll_questions?.[0]?.choices).toEqual(options(5));
+    });
+
+    it('pads an edited draft to a valid form count rather than its stored one', () => {
+      const request = buildDraftUpdateVoteRequest(meek({ num_winners: 3, questions: [] }), 'project-uid', 5);
+
+      expect(request.num_winners).toBe(3);
+      expect(request.poll_questions?.[0]?.choices).toEqual(options(3));
+    });
+
+    it.each([undefined, null, 0])('pads an edited draft with a stored count of %j to the default', (stored) => {
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 50, questions: [] }), 'project-uid', stored).poll_questions?.[0]?.choices).toEqual(options(2));
+    });
+
     it('drops a padded placeholder on reopen, for Meek STV only', () => {
       const placeholder: PollQuestion = {
         question_id: 'q1',

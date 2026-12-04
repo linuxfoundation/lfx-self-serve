@@ -518,6 +518,17 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     expect(element('vote-basics-seats')).not.toBeNull();
   });
 
+  it('appends an unrecognized existing method, with its keep-method description, in edit mode', async () => {
+    form.get('poll_type')?.disable();
+    await render('ranked_pairs' as PollType, { isEditMode: true });
+
+    expect(fixture.componentInstance.methodDisplayOptions()).toEqual([
+      ...fixture.componentInstance.methodOptions,
+      { label: 'ranked_pairs', value: 'ranked_pairs', description: 'This vote keeps its original voting method.', icon: '' },
+    ]);
+    expect(element('vote-method-description')?.textContent).toContain('This vote keeps its original voting method.');
+  });
+
   it('keeps an existing Majority vote on its offered option in edit mode (#6303)', async () => {
     form.get('poll_type')?.disable();
     await render(PollType.MAJORITY, { isEditMode: true });

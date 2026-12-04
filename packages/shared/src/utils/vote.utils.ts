@@ -473,19 +473,23 @@ function draftOptionLabel(n: number): string {
   return `Option ${n}`;
 }
 
-/** Options a draft question needs: two, or for Meek STV at least the seat count, so ITX never rejects more seats than options (#6630). */
-function draftMinOptions(pollType: PollType, numWinners: unknown): number {
+/**
+ * Options a draft question needs: two, or for Meek STV at least the seat count that takes effect, so ITX never rejects more seats
+ * than options (#6630). An invalid form count is omitted from the request, so the fallback is the count ITX will apply instead: the
+ * create default, or an edited draft's stored count.
+ */
+function draftMinOptions(pollType: PollType, numWinners: unknown, fallbackSeats: number): number {
   if (pollType !== PollType.MEEK_STV) return 2;
-  return Math.max(2, parseMeekStvSeats(numWinners) ?? VOTE_MEEK_STV_DEFAULT_SEATS);
+  return Math.max(2, parseMeekStvSeats(numWinners) ?? fallbackSeats);
 }
 
 /**
  * The draft placeholder question for a voting method — a ranked vote's placeholder must be `multiple_choice` too, and a Meek STV
  * placeholder carries `Option 1..N` for its seat count (#6630).
  */
-function draftPlaceholderQuestion(pollType: PollType, numWinners?: unknown): CreatePollQuestion {
+function draftPlaceholderQuestion(pollType: PollType, numWinners?: unknown, fallbackSeats: number = VOTE_MEEK_STV_DEFAULT_SEATS): CreatePollQuestion {
   if (!isRankedPollType(pollType)) return DRAFT_VOTE_PLACEHOLDER_QUESTION;
-  const optionCount = draftMinOptions(pollType, numWinners);
+  const optionCount = draftMinOptions(pollType, numWinners, fallbackSeats);
   const choices = Array.from({ length: optionCount }, (_, index) => ({ choice_text: draftOptionLabel(index + 1) }));
   return { ...DRAFT_VOTE_PLACEHOLDER_QUESTION, type: 'multiple_choice', choices };
 }
@@ -583,11 +587,11 @@ function hasDraftQuestionInput(question: QuestionFormValue): boolean {
 }
 
 /** Preserves in-progress draft work by padding missing prompt/options instead of dropping partial questions (to the seat count for Meek STV, #6630). */
-function normalizeDraftQuestion(question: QuestionFormValue, pollType: PollType, numWinners: unknown): CreatePollQuestion {
+function normalizeDraftQuestion(question: QuestionFormValue, pollType: PollType, numWinners: unknown, fallbackSeats: number): CreatePollQuestion {
   const trimmedPrompt = question.question?.trim() ?? '';
   const nonEmptyOptions = (question.options ?? []).map((option) => option?.trim() ?? '').filter((option) => option !== '');
   const paddedOptions = [...nonEmptyOptions];
-  const minOptions = draftMinOptions(pollType, numWinners);
+  const minOptions = draftMinOptions(pollType, numWinners, fallbackSeats);
 
   for (let n = 1; paddedOptions.length < minOptions; n++) {
     const label = draftOptionLabel(n);
@@ -601,14 +605,18 @@ function normalizeDraftQuestion(question: QuestionFormValue, pollType: PollType,
   };
 }
 
-function prepareDraftQuestions(questions: QuestionFormValue[], pollType: PollType, numWinners: unknown): CreatePollQuestion[] {
-  return questions.filter(hasDraftQuestionInput).map((question) => normalizeDraftQuestion(question, pollType, numWinners));
+function prepareDraftQuestions(questions: QuestionFormValue[], pollType: PollType, numWinners: unknown, fallbackSeats: number): CreatePollQuestion[] {
+  return questions.filter(hasDraftQuestionInput).map((question) => normalizeDraftQuestion(question, pollType, numWinners, fallbackSeats));
 }
 
-/** Draft poll_questions: the prepared questions, else the method's placeholder so the upstream-required list is never empty. */
-function resolveDraftQuestions(formValue: VoteFormValue): CreatePollQuestion[] {
-  const preparedQuestions = prepareDraftQuestions(formValue.questions, formValue.poll_type, formValue.num_winners);
-  return preparedQuestions.length > 0 ? preparedQuestions : [draftPlaceholderQuestion(formValue.poll_type, formValue.num_winners)];
+/**
+ * Draft poll_questions: the prepared questions, else the method's placeholder so the upstream-required list is never empty.
+ * @param fallbackSeats - Meek STV seats ITX applies when the form count is invalid and omitted (#6630)
+ */
+function resolveDraftQuestions(formValue: VoteFormValue, fallbackSeats: number = VOTE_MEEK_STV_DEFAULT_SEATS): CreatePollQuestion[] {
+  const { questions, poll_type: pollType, num_winners: numWinners } = formValue;
+  const preparedQuestions = prepareDraftQuestions(questions, pollType, numWinners, fallbackSeats);
+  return preparedQuestions.length > 0 ? preparedQuestions : [draftPlaceholderQuestion(pollType, numWinners, fallbackSeats)];
 }
 
 /** Draft end_time: the combined deadline when date+time combine cleanly, else the default-duration fallback — never an empty required field. */
@@ -801,8 +809,17 @@ export function buildUpdateVoteRequest(formValue: VoteFormValue, projectUid: str
   };
 }
 
-/** Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft. Like buildUpdateVoteRequest, never sends `poll_type` and always resends Majority rules and the Meek STV seat count. */
-export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid: string): UpdateVoteRequest {
+/**
+ * Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft.
+ * Like buildUpdateVoteRequest, never sends `poll_type` and always resends Majority rules and the Meek STV seat count.
+ * @param formValue - The vote form values
+ * @param projectUid - The project UID from context
+ * @param storedNumWinners - The draft's stored Meek STV seat count. ITX keeps it when an invalid form count is omitted, so draft
+ * padding must reach it too (#6630); a missing or non-positive count falls back to the default, as hydration does.
+ * @returns UpdateVoteRequest for the PUT API endpoint
+ */
+export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid: string, storedNumWinners?: number | null): UpdateVoteRequest {
+  const fallbackSeats = storedNumWinners && storedNumWinners > 0 ? storedNumWinners : VOTE_MEEK_STV_DEFAULT_SEATS;
   return {
     name: formValue.title.trim(),
     description: normalizeDescription(formValue.description),
@@ -813,7 +830,7 @@ export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid
     committee_filters: mapEligibilityToFilters(formValue.eligible_participants),
     allow_abstain: formValue.allow_abstain,
     allow_vote_change: formValue.allow_vote_change,
-    poll_questions: resolveDraftQuestions(formValue),
+    poll_questions: resolveDraftQuestions(formValue, fallbackSeats),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
     ...resolveMajorityRules(formValue),
     ...resolveMeekStvSeats(formValue),

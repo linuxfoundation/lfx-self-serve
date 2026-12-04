@@ -1983,6 +1983,25 @@ describe('VoteManageComponent', () => {
         expect('poll_type' in request).toBe(false);
       });
 
+      it('pads an edited draft to its stored seat count when Seats to fill is invalid', async () => {
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(meekVote({ num_winners: 5 })));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+        fixture.componentInstance.form().get('num_winners')?.setValue(null);
+        fixture.componentInstance.onSaveAsDraft();
+
+        const request = voteServiceMock.updateVote.mock.calls[0][1];
+        expect(request).not.toHaveProperty('num_winners');
+        expect(request.poll_questions[0].choices.map((choice: { choice_text: string }) => choice.choice_text)).toEqual([
+          'Alice',
+          'Bob',
+          'Carol',
+          'Dan',
+          'Option 1',
+        ]);
+      });
+
       it.each([1, 11, 2.5, null])('blocks Next on step 1 for a seat count of %j but still saves a draft', async (seats) => {
         const component = await createMeekStateOnly();
         expect(component.canGoNext()).toBe(true);
@@ -2074,7 +2093,7 @@ describe('VoteManageComponent', () => {
         );
       });
 
-      it('keeps the Condorcet IRV minimum at 3 and shows it no seat toast', async () => {
+      it('keeps the Condorcet IRV minimum at 3 whatever the seat count', async () => {
         getCommitteeMembers.mockReturnValue(of(members(3)));
         const fixture = await createFilled(PollType.CONDORCET_IRV);
         fixture.componentInstance.form().get('num_winners')?.setValue(9);
@@ -2082,6 +2101,20 @@ describe('VoteManageComponent', () => {
 
         expect(fixture.componentInstance.meetsVoterMinimum()).toBe(true);
         expect(fixture.componentInstance.form().errors?.['meekStvSeats']).toBeUndefined();
+      });
+
+      it('shows no seat toast when an edited Condorcet IRV draft below its minimum is opened', async () => {
+        getCommitteeMembers.mockReturnValue(of(members(2)));
+        setRouteMode(VOTE_UID);
+        fetchVote.mockReturnValue(of(rankedVote()));
+        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        await TestBed.inject(ApplicationRef).whenStable();
+
+        expect(fixture.componentInstance.meetsVoterMinimum()).toBe(false);
+        fixture.componentInstance.onSubmit();
+
+        expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot open vote' }));
       });
     });
   });

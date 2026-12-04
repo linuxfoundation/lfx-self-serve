@@ -118,7 +118,7 @@ If a description mixes bare unsupported placeholders such as `<username>`, `<fir
 
 ## Save a draft instead
 
-Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. On a Meek STV vote, the seat rules don't apply to a draft. A seat count outside 2 to 10 isn't saved: a new draft gets the default of 2, and an edited draft keeps the count it had. When a question has fewer options than seats, the draft adds placeholder options (**Option 3** and so on) so it can be saved. Drafts are not visible to voters, and no notifications are sent.
+Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. On a Meek STV vote, the seat rules don't apply to a draft. A seat count outside 2 to 10 isn't saved: a new draft gets the default of 2, and an edited draft keeps the count it had. When a question has fewer options than the seat count being saved, the draft adds placeholder options, starting with the lowest unused **Option** number (such as **Option 1**), so it can be saved. Drafts are not visible to voters, and no notifications are sent.
 
 Drafts appear under the **Draft** tab on the Votes dashboard. See [Manage Votes](../manage-votes/) to edit, open, or delete a draft.
 

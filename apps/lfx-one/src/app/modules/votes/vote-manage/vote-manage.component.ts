@@ -297,7 +297,7 @@ export class VoteManageComponent {
     const formValue = this.form().getRawValue() as VoteFormValue;
 
     if (this.isEditMode() && this.voteId()) {
-      const updateRequest = buildDraftUpdateVoteRequest(formValue, projectUid);
+      const updateRequest = buildDraftUpdateVoteRequest(formValue, projectUid, this.vote()?.num_winners);
       this.voteService.updateVote(this.voteId()!, updateRequest).subscribe({
         next: () => {
           this.messageService.add({
