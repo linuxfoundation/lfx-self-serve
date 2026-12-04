@@ -679,7 +679,25 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(link?.textContent).toContain('Open in Google Ads');
   });
 
-  it('tells the coverage grid the tab sends no Video images, and every creative channel it does, Search included (#5262)', STATE_ONLY, () => {
-    expect(component()['googleSlotGroupsNotSent']).toEqual(['google-ads/VIDEO']);
+  it('leaves every Google type out of the coverage grid but the ticked ones (#6483)', STATE_ONLY, () => {
+    seed(undefined);
+    fixture.componentRef.setInput('googleCreativeEnabled', true);
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toEqual([
+      'google-ads/DEMAND_GEN',
+      'google-ads/PERFORMANCE_MAX',
+      'google-ads/VIDEO',
+      'google-ads/DISPLAY',
+    ]);
+
+    fixture.componentRef.setInput('googleChannelsEnabled', true);
+    component()['campaignForm'].patchValue({ includeDisplay: true });
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toEqual(['google-ads/DEMAND_GEN', 'google-ads/PERFORMANCE_MAX', 'google-ads/VIDEO']);
+
+    // With the creative capability off no section renders, so no ticked type keeps its slots either.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toHaveLength(5);
   });
 });

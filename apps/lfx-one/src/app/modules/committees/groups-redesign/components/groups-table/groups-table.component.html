@@ -1,33 +1,61 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- Exact [Npx] design values: rem undershoots at the 14px root. Narrow screens scroll the table sideways from 700px. -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. Narrow screens scroll the table sideways from 700px; phones hide the scrollbar. -->
 <lfx-ui-table
-  class="[&_table]:min-w-[700px]"
+  class="max-[640px]:[scrollbar-width:none] max-[640px]:[&::-webkit-scrollbar]:hidden [&_table]:min-w-[700px]"
   label="Groups"
   rowKey="uid"
   interactive
-  [columns]="columns"
+  [columns]="columns()"
   [rows]="rows()"
   (rowActivate)="openGroup($event)"
   data-testid="groups-table">
   <ng-template lfxUiTableCell="name" let-row>
     @let item = row | groupsTableRow;
-    <span class="flex min-w-[200px] max-w-[360px] items-center gap-[10px] py-[8px]">
-      <lfx-group-visibility [isPublic]="!!item.group.public" />
-      <span class="flex min-w-0 flex-col">
-        <a
-          class="truncate font-medium text-gray-900 no-underline hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          [routerLink]="item.commands"
-          [queryParams]="item.queryParams"
-          [state]="linkState"
-          [attr.title]="item.group.name"
-          data-testid="groups-table-name"
-          >{{ item.group.name }}</a
-        >
-        <lfx-group-scope-link [group]="item.group" />
+    @if (projectScope()) {
+      <!-- The name never truncates; its last word and the role badge share a nowrap span. -->
+      <span class="flex min-w-[260px] max-w-[360px] items-center gap-[10px] py-[8px]">
+        <lfx-group-visibility [isPublic]="!!item.group.public" />
+        <span class="flex min-w-0 flex-col gap-[2px]">
+          <a
+            class="font-medium leading-[20px] text-gray-900 no-underline [overflow-wrap:anywhere] hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            [routerLink]="item.commands"
+            [queryParams]="item.queryParams"
+            [state]="linkState()"
+            [attr.title]="item.group.name"
+            data-testid="groups-table-name"
+            >{{ item.nameLead
+            }}<span class="whitespace-nowrap"
+              ><!-- A long last word may still break inside itself, never before the badge. --><span class="whitespace-normal">{{ item.nameLast }}</span>
+              @if (item.role) {
+                <span class="sr-only">&nbsp;</span>
+                <lfx-ui-badge class="ml-[8px] align-[1px]" variant="line" size="sm" data-testid="groups-table-role">{{ item.role }}</lfx-ui-badge>
+              }
+            </span></a
+          >
+          @if (item.description) {
+            <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="groups-table-description">{{ item.description }}</span>
+          }
+        </span>
       </span>
-    </span>
+    } @else {
+      <span class="flex min-w-[200px] max-w-[360px] items-center gap-[10px] py-[8px]">
+        <lfx-group-visibility [isPublic]="!!item.group.public" />
+        <span class="flex min-w-0 flex-col">
+          <a
+            class="truncate font-medium text-gray-900 no-underline hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            [routerLink]="item.commands"
+            [queryParams]="item.queryParams"
+            [state]="linkState()"
+            [attr.title]="item.group.name"
+            data-testid="groups-table-name"
+            >{{ item.group.name }}</a
+          >
+          <lfx-group-scope-link [group]="item.group" />
+        </span>
+      </span>
+    }
   </ng-template>
   <ng-template lfxUiTableCell="type" let-row>
     @let item = row | groupsTableRow;
@@ -55,13 +83,13 @@
   </ng-template>
   <ng-template lfxUiTableCell="channels" let-row>
     <span class="flex items-center gap-[6px]" data-testid="groups-table-channels">
-      <lfx-group-channels [group]="(row | groupsTableRow).group" />
+      <lfx-group-channels [group]="(row | groupsTableRow).group" [linkState]="linkState()" />
     </span>
   </ng-template>
   <ng-template lfxUiTableCell="voting" let-row>
     @if ((row | groupsTableRow).group.enable_voting) {
       <span class="flex items-center gap-[6px] whitespace-nowrap" data-testid="groups-table-voting">
-        <i class="fa-light fa-check-to-slot text-[14px] text-emerald-600" aria-hidden="true"></i>
+        <i class="fa-solid fa-check-to-slot text-[14px] text-emerald-600" aria-hidden="true"></i>
         Enabled
       </span>
     } @else {

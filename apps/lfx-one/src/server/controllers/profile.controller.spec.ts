@@ -72,6 +72,7 @@ const {
   },
   objectStoreSvc: {
     uploadProfilePicture: vi.fn(),
+    deleteProfilePicture: vi.fn(),
     ensureBucket: vi.fn(),
     readiness: vi.fn(),
   },
@@ -191,6 +192,7 @@ vi.mock('../helpers/validation.helper', () => ({
 }));
 vi.mock('@lfx-one/shared/utils', () => ({
   isIdentityAlreadyLinkedError: isIdentityAlreadyLinkedErrorMock,
+  maskIdentifierForLogs: (value: string | null | undefined) => (value ? `${value.slice(0, 2)}***` : ''),
   isMeetingInvitePrimarySentinel: (value: string | null | undefined) => (value ?? '').trim().toLowerCase() === 'primary',
   emailsEqual: (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase(),
 }));
@@ -427,6 +429,94 @@ describe('ProfileController.uploadProfilePicture', () => {
 
     expect(next).toHaveBeenCalledWith(uploadError);
     expect(res.status).not.toHaveBeenCalled();
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProfileController.deleteProfilePicture', () => {
+  let controller: ProfileController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env['M2M_AUTH_ISSUER_BASE_URL'] = 'https://auth.example.com/';
+    profileAuthSvc.isProfileAuthConfigured.mockReturnValue(false);
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    getUsernameFromAuthMock.mockResolvedValue('testuser');
+    userSvc.updateUserMetadata.mockResolvedValue({ success: true });
+    objectStoreSvc.deleteProfilePicture.mockResolvedValue(undefined);
+    controller = new ProfileController();
+  });
+
+  it('deletes the uploaded object, then saves an empty picture, responding 204', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), res, next);
+
+    expect(objectStoreSvc.deleteProfilePicture).toHaveBeenCalledWith(expect.anything(), 'testuser');
+    expect(userSvc.updateUserMetadata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ username: 'testuser', user_metadata: { picture: '' } })
+    );
+    expect(objectStoreSvc.deleteProfilePicture.mock.invocationCallOrder[0]).toBeLessThan(userSvc.updateUserMetadata.mock.invocationCallOrder[0]);
+    expect(res.status).toHaveBeenCalledWith(204);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('fails without touching the picture when the object delete fails, so a removal is never reported while the photo is public', async () => {
+    const deleteError = new Error('delete denied');
+    objectStoreSvc.deleteProfilePicture.mockRejectedValue(deleteError);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), res, next);
+
+    expect(next).toHaveBeenCalledWith(deleteError);
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('routes a failed picture update through mapUserMetadataUpdateError, leaving a retry to finish it', async () => {
+    userSvc.updateUserMetadata.mockResolvedValue({ success: false, error: 'something broke' });
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'INTERNAL_ERROR', statusCode: 500 }));
+  });
+
+  it('fails with a config error when no M2M issuer is set and Flow C is off', async () => {
+    process.env['M2M_AUTH_ISSUER_BASE_URL'] = '';
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'M2M_ISSUER_NOT_CONFIGURED' }));
+    expect(objectStoreSvc.deleteProfilePicture).not.toHaveBeenCalled();
+  });
+
+  it('responds 403 management_token_required when Flow C is configured but no management token is in session', async () => {
+    profileAuthSvc.isProfileAuthConfigured.mockReturnValue(true);
+    profileAuthSvc.getManagementToken.mockReturnValue(undefined);
+    const res = buildRes();
+
+    await controller.deleteProfilePicture(buildReq({ headers: { referer: 'https://app.example/account/personal-information' } }), res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'management_token_required', authorize_url: '/api/profile/auth/start?returnTo=%2Faccount%2Fpersonal-information' })
+    );
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+    expect(objectStoreSvc.deleteProfilePicture).not.toHaveBeenCalled();
+  });
+
+  it('rejects unauthenticated requests without touching the profile', async () => {
+    getUsernameFromAuthMock.mockResolvedValue(undefined);
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
     expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
   });
 });

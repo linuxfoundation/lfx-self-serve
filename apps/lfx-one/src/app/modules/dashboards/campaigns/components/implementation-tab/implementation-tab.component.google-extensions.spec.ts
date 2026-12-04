@@ -545,21 +545,16 @@ describe('ImplementationTabComponent google extensions capability block', () => 
     expect(find('implementation-google-extensions-capability-retry')).toBeNull();
   });
 
-  /**
-   * The pending sentence carries the counts for a reason the other three do not need: this block
-   * does not gate Create, so a create started mid-check is allowed and ships no extensions. A bare
-   * "checking…" would be the one message in this set that lets the lists go without saying so.
-   */
-  it('says it is still checking while the read is in flight, and what creating now would cost', () => {
+  /** The pending sentence names the lists the check decides; Create waits for it (#6655). */
+  it('says it is still checking while the read is in flight, and which lists the check decides', () => {
     const c = seedWithheld(null, 'pending', 'brief-1');
 
     expect(c['googleExtensionsCapabilityBlock']()?.kind).toBe('pending');
     const block = find('implementation-google-extensions-capability-pending')?.textContent ?? '';
     expect(block).toContain('Checking whether Google ad extensions can be sent');
-    expect(block).toContain('Creating the campaign before the check finishes');
+    expect(block).toContain('Create waits for the check');
     expect(block).toContain('1 callout and 1 sitelink');
-    // Create is deliberately not blocked here — the sentence is the whole mitigation.
-    expect(c['canSubmit']()).toBe(true);
+    expect(c['canSubmit']()).toBe(false);
     expect(find('implementation-google-extensions-capability-retry')).toBeNull();
   });
 
@@ -666,14 +661,13 @@ describe('ImplementationTabComponent google extensions capability block', () => 
   });
 
   /**
-   * The deliberate difference from `biddingCapabilityBlock`, which DOES block Create. A withheld
-   * manual bid changes what the campaign does; withheld extensions cost only the extensions, so the
-   * create goes ahead and the block says what was left out.
+   * Once the read answers no, withheld extensions cost only the extensions, so the create goes ahead
+   * and the block says what was left out. Before it answers, the Google create gate holds (#6655).
    */
-  it('does not block Create', STATE_ONLY, () => {
-    const c = seedWithheld(null, 'failed', 'brief-1');
+  it('does not block Create itself', STATE_ONLY, () => {
+    const c = seedWithheld(false, 'ready', 'brief-1');
 
-    expect(c['googleExtensionsCapabilityBlock']()).not.toBeNull();
+    expect(c['googleExtensionsCapabilityBlock']()?.kind).toBe('unsupported');
     expect(c['canSubmit']()).toBe(true);
   });
 });

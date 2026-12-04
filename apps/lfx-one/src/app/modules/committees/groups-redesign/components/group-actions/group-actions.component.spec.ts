@@ -5,7 +5,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { environment } from '@environments/environment';
-import { MyCommittee } from '@lfx-one/shared/interfaces';
+import { GroupsPageGroup, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { Subject } from 'rxjs';
@@ -32,7 +32,7 @@ describe('GroupActionsComponent', () => {
   let show: ReturnType<typeof vi.fn>;
   let copy: ReturnType<typeof vi.fn>;
 
-  const render = async (value: MyCommittee): Promise<ComponentFixture<GroupActionsComponent>> => {
+  const render = async (value: GroupsPageGroup): Promise<ComponentFixture<GroupActionsComponent>> => {
     const fixture = TestBed.createComponent(GroupActionsComponent);
     fixture.componentRef.setInput('group', value);
     await fixture.whenStable();
@@ -73,7 +73,32 @@ describe('GroupActionsComponent', () => {
 
     await openMenu(fixture);
     expect(byTestId('group-actions-copy-link')).toBeNull();
+    expect(byTestId('ui-menu-separator')).toBeNull();
     expect(text(byTestId('group-actions-leave'))).toBe('Leave group');
+  });
+
+  it('puts a divider between Copy group link and Leave group', async () => {
+    const fixture = await render(group());
+    await openMenu(fixture);
+
+    const items = Array.from(byTestId('group-actions-menu')?.querySelectorAll('[data-testid]') ?? []).map((el) => el.getAttribute('data-testid'));
+    expect(items.filter((id) => id !== null && /copy-link|separator|leave/.test(id))).toEqual([
+      'group-actions-copy-link',
+      'ui-menu-separator',
+      'group-actions-leave',
+    ]);
+  });
+
+  it('offers Leave only to a member, and no menu on a private group they are not in', async () => {
+    const fixture = await render({ ...group(), my_role: undefined });
+    await openMenu(fixture);
+    expect(byTestId('group-actions-copy-link')).not.toBeNull();
+    expect(byTestId('group-actions-leave')).toBeNull();
+    expect(byTestId('group-actions-menu')?.querySelector('[data-testid="ui-menu-separator"]')).toBeNull();
+
+    fixture.componentRef.setInput('group', { ...group({ public: false }), my_role: undefined });
+    await fixture.whenStable();
+    expect(byTestId('group-actions-trigger')).toBeNull();
   });
 
   it("copies the group's vanity link", async () => {

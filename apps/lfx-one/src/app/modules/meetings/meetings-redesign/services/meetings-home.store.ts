@@ -263,7 +263,7 @@ export class MeetingsHomeStore {
   public readonly upcomingListRows: Signal<MeetingHomeRow[]> = computed(() => this.upcomingRows().filter((row) => !hasMeetingHomeRowEnded(row, this.now())));
   /** The Past tab's rows: dates that ended but can still be joined on top, each merged with its past row when the feed has one. */
   public readonly pastListRows: Signal<MeetingHomeRow[]> = computed(() => mergeEndedMeetingHomeRows(this.endedRows(), this.pastRows()));
-  /** Upcoming dates the viewer can still answer, soonest first, whatever the search and filters. */
+  /** Upcoming dates the viewer can still answer, one per series, soonest first, whatever the search and filters. */
   public readonly pendingRsvpRows: Signal<MeetingHomeRow[]> = this.initPendingRsvpRows();
   /** Past meetings come a page at a time and are searched on the server. */
   public readonly pagedPast: boolean = this.feed.pagedPast;
@@ -308,6 +308,8 @@ export class MeetingsHomeStore {
   public readonly nextRowJoinable: Signal<boolean> = this.joinService.joinable(this.nextCardRow, this.now);
   /** Join link for the card's date, built for the real viewer while impersonating; null until joinable or when unavailable. */
   public readonly nextRowJoinUrl: Signal<string | null> = this.joinService.joinUrl(this.nextCardRow, this.nextRowJoinable);
+  /** The organizer's host key for the card's date while it is joinable and not over; null otherwise. */
+  public readonly nextRowHostKey: Signal<string | null> = this.joinService.hostKey(this.nextCardRow, this.nextRowJoinable, this.now);
   /** The list's rows: the active tab's rows that match the search and filters, the Next meeting card's date included. */
   public readonly filteredRows: Signal<MeetingHomeRow[]> = computed(() =>
     filterMeetingsHome(this.tabRows(), this.filters(), this.search(), this.userService.viewerUsername(), this.groupCategories())
@@ -900,8 +902,17 @@ export class MeetingsHomeStore {
   private initPendingRsvpRows(): Signal<MeetingHomeRow[]> {
     return computed(() => {
       const removed = this.meetingService.removedRegistrationMeetingIds();
-      // Only dates the RSVP controls can answer: invited, with a registration still in place.
-      return this.upcomingRows().filter((row) => row.meeting.invited && !removed.has(row.meeting.id) && isMeetingHomeRowPendingRsvp(row));
+      const now = this.now();
+      const listed = new Set<string>();
+      return this.upcomingRows().filter((row) => {
+        // Only dates the RSVP controls can answer: invited, with a registration still in place.
+        if (!row.meeting.invited || removed.has(row.meeting.id) || !isMeetingHomeRowPendingRsvp(row)) return false;
+        if (!row.meeting.recurrence) return true;
+        // A series lists only its soonest unanswered date that has not ended.
+        if (listed.has(row.meeting.id) || hasMeetingHomeRowEnded(row, now)) return false;
+        listed.add(row.meeting.id);
+        return true;
+      });
     });
   }
 

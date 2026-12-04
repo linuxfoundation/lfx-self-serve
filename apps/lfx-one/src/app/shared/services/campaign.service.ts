@@ -43,6 +43,7 @@ import {
   AudienceDiscoverySSEEventType,
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
+  CampaignUpcomingEventsResult,
   CampaignNewsletterSuggestionsRequest,
   CampaignNewsletterSuggestionsResult,
   AudienceListSearchResult,
@@ -183,6 +184,7 @@ import {
   take,
   takeUntil,
   takeWhile,
+  tap,
   throwError,
   timer,
 } from 'rxjs';
@@ -194,6 +196,8 @@ export class CampaignService {
   private readonly http = inject(HttpClient);
   /** Brand-newsletter reads, keyed project|brand|limit. See getAudienceBrandNewsletters. */
   private readonly brandNewsletterCache = new Map<string, { read: Observable<AudienceLastSentEmail[]>; at: number }>();
+  /** The upcoming-events listing, shared by every caller. See getUpcomingEvents. */
+  private upcomingEventsRead: Observable<CampaignUpcomingEventsResult> | null = null;
   /** Newsletter-brand listings, keyed by project. See getAudienceNewsletterBrands. */
   private readonly newsletterBrandsCache = new Map<string, { read: Observable<AudienceNewsletterBrand[]>; at: number }>();
   /** Each owner's latest creative-asset upload, kept until its answer is taken up or it is cancelled: see `uploadCreativeAsset`. */
@@ -1354,6 +1358,35 @@ export class CampaignService {
   /** Offers and news on the brand's site for the next newsletter issue. Read-only. */
   public suggestNewsletterItems(projectSlug: string, request: CampaignNewsletterSuggestionsRequest): Observable<CampaignNewsletterSuggestionsResult> {
     return this.http.post<CampaignNewsletterSuggestionsResult>('/api/campaigns/newsletter/suggestions', request, { params: { project: projectSlug } });
+  }
+
+  /**
+   * The Linux Foundation's upcoming events, soonest first, for the event picker. The listing is
+   * the same for every project, so one read is shared for the page's life; a failed read is not
+   * kept, so the next caller tries again.
+   */
+  public getUpcomingEvents(projectSlug: string): Observable<CampaignUpcomingEventsResult> {
+    if (this.upcomingEventsRead) {
+      return this.upcomingEventsRead;
+    }
+    const params = new HttpParams().set('project', projectSlug);
+    const read = this.http.get<CampaignUpcomingEventsResult>('/api/campaigns/audience-builder/events', { params }).pipe(
+      catchError((error: unknown) => {
+        this.upcomingEventsRead = null;
+        console.error('Failed to load the upcoming events:', error);
+        return throwError(() => error);
+      }),
+      // The picker treats an empty listing as unavailable and offers Try again, so neither an empty
+      // answer nor a stale copy is kept: the retry, or the next caller, must reach the server.
+      tap((result) => {
+        if (result.events.length === 0 || result.stale) {
+          this.upcomingEventsRead = null;
+        }
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.upcomingEventsRead = read;
+    return read;
   }
 
   /** The brands that have sent a HubSpot newsletter, most recent first. Cached per project, like the above. */

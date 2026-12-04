@@ -403,4 +403,59 @@ describe('LensService — menu lens preview', () => {
       expect(lens.activeLens()).toBe('foundation');
     });
   });
+
+  describe('a create-picker pick that opens the meeting composer in place', () => {
+    it('restores the lens the page was on when the composer closes', () => {
+      const { lens, cookies } = setup('me');
+
+      lens.setContextLens('project');
+      expect(lens.activeLens()).toBe('project');
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('me');
+      expect(cookies.set).toHaveBeenCalledWith(LENS_COOKIE_KEY, 'me', expect.anything());
+    });
+
+    it('restores the remembered nav lens a foundation pick replaced', () => {
+      const { lens } = setup('me', { hasBoardRole: true });
+
+      lens.setContextLens('foundation');
+      expect(lens.lastNavLens()).toBe('foundation');
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('me');
+      expect(lens.lastNavLens()).toBe('project');
+    });
+
+    it('keeps the picked lens once the pick navigated', () => {
+      const { lens, events } = setup('me');
+
+      lens.setContextLens('project');
+      events.next(new NavigationEnd(1, '/project/votes/create', '/project/votes/create'));
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('project');
+    });
+
+    it('still restores the page lens after a navigation that failed', () => {
+      const { lens, events } = setup('me');
+
+      lens.setContextLens('project');
+      events.next(new NavigationCancel(1, '/project/meetings', 'declined', NavigationCancellationCode.GuardRejected));
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('me');
+    });
+
+    it('keeps the picked lens when a navigation lands after a failed one', () => {
+      const { lens, events } = setup('me');
+
+      lens.setContextLens('project');
+      events.next(new NavigationCancel(1, '/project/meetings', 'declined', NavigationCancellationCode.GuardRejected));
+      events.next(new NavigationEnd(2, '/project/votes/create', '/project/votes/create'));
+
+      lens.clearContextLens();
+      expect(lens.activeLens()).toBe('project');
+    });
+  });
 });

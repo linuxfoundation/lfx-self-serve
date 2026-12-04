@@ -12,6 +12,8 @@ import { ToastModule } from 'primeng/toast';
 import { filter } from 'rxjs';
 
 import { SupportLauncherComponent } from '@components/support-launcher/support-launcher.component';
+import { GroupComposerComponent } from './modules/committees/group-composer/group-composer.component';
+import { GroupComposerService } from './modules/committees/group-composer/group-composer.service';
 import { MeetingComposerHostComponent } from './modules/meetings/meeting-composer/meeting-composer-host.component';
 import { MeetingComposerService } from './modules/meetings/meeting-composer/meeting-composer.service';
 import { ChunkLoadRecoveryComponent } from './shared/components/chunk-load-recovery/chunk-load-recovery.component';
@@ -39,7 +41,7 @@ const ACCESS_DENIED_MESSAGES: Record<string, string> = {
 
 @Component({
   selector: 'lfx-root',
-  imports: [RouterOutlet, ToastModule, MeetingComposerHostComponent, SupportLauncherComponent, ChunkLoadRecoveryComponent],
+  imports: [RouterOutlet, ToastModule, MeetingComposerHostComponent, GroupComposerComponent, SupportLauncherComponent, ChunkLoadRecoveryComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
 })
@@ -55,6 +57,7 @@ export class AppComponent {
   private readonly personaService = inject(PersonaService);
   private readonly transcendService = inject(TranscendService);
   protected readonly meetingComposer = inject(MeetingComposerService);
+  protected readonly groupComposer = inject(GroupComposerService);
   // Mirrors writerGuard's cheap paths so the composer chunk is prefetched for the personas that
   // actually open it. Meeting-coordinator and committee-writer grants aren't known this early, so
   // those users fall back to the `when` trigger and download the chunk on click.

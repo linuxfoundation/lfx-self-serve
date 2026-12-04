@@ -984,6 +984,22 @@ describe('UserService', () => {
     expect(service.effectiveAvatarUrl()).toBe('');
   });
 
+  it('keeps a removed photo empty instead of falling back to the picture claim', () => {
+    service.user.set({ picture: 'https://cdn.auth0.com/stale.png' } as User);
+    service.uploadedAvatarUrl.set('');
+    expect(service.effectiveAvatarUrl()).toBe('');
+  });
+
+  it('takes a removed photo (an empty stored picture) from the post-hydration profile fetch', () => {
+    httpGet.mockReturnValue(of({ profile: { picture: '' } }));
+    service.user.set({ username: 'alice', picture: 'https://cdn.auth0.com/stale.png' } as User);
+
+    TestBed.inject(ApplicationRef).tick();
+
+    expect(service.uploadedAvatarUrl()).toBe('');
+    expect(service.effectiveAvatarUrl()).toBe('');
+  });
+
   it('does not let a slower post-hydration profile fetch clobber an upload that already resolved', () => {
     httpGet.mockReturnValue(of({ profile: { picture: 'https://stale-fetch.png' } }));
     service.user.set({ username: 'alice', picture: 'https://cdn.auth0.com/stale.png' } as User);

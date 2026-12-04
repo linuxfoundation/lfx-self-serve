@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import { User } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +42,8 @@ describe('resolveSsrFlags', () => {
     '/meetings/create',
     '/meetings/123/details',
     '/groups/123',
+    '/groups',
+    '/project/groups/create',
     '/project/meetings/create',
     '/org/meetings',
     '/projects/synthetic-project/groups',
@@ -60,6 +62,18 @@ describe('resolveSsrFlags', () => {
       expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, PROFILE_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
     }
   );
+
+  it.each(['/project/groups?project=synthetic', '/foundation/groups'])('evaluates the groups redesign flag for %s with the browser context', async (path) => {
+    const req = request(path);
+
+    expect(await resolveSsrFlags(req, user)).toEqual({ groupsRedesign: true });
+    expect(isFlagEnabled).toHaveBeenCalledExactlyOnceWith(req, GROUPS_REDESIGN_FLAG, false, { key: 'pat', name: 'Pat Viewer', email: 'pat@example.org' });
+  });
+
+  it('leaves the groups redesign off for a signed-out render without asking', async () => {
+    expect(await resolveSsrFlags(request('/project/groups'), null)).toEqual({ groupsRedesign: false });
+    expect(isFlagEnabled).not.toHaveBeenCalled();
+  });
 
   it('leaves the profile redesign off for a signed-out render of /account/identities without asking', async () => {
     const path = '/account/identities';

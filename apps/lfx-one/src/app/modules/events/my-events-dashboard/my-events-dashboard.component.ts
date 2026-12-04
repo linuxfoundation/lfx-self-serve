@@ -69,7 +69,10 @@ export class MyEventsDashboardComponent {
   private readonly consumedDeepLinkKeys = new Set<string>();
 
   protected readonly activeTab: Signal<EventTabId> = this.initActiveTab();
-  /** Event id from a deep link (`?tab=visa-letters&event=<id>`); null once the URL is stripped post-auto-open, or absent. */
+  /**
+   * Event id from a deep link (`?tab=visa-letters&event=<salesforce_event_id>`; a platform event id also resolves);
+   * null once the URL is stripped post-auto-open, or absent.
+   */
   protected readonly activeEventId: Signal<string | null> = this.initActiveEventId();
 
   protected readonly tabOptions: FilterPillOption[] = MY_EVENTS_TABS;

@@ -928,7 +928,7 @@ export class VoteDetailComponent {
     return computed(() => {
       const outcomes = new Map<string, VoteOverviewOutcome>();
       if (this.showMajorityVerdict()) {
-        // A one-question Majority vote shows its verdict under the bars, so it keeps the bar layout and the Abstain bar row.
+        // A one-question Majority vote shows its verdict under the bars, so it keeps the bar layout and a count-only Abstain row.
         if (this.overviewQuestion()) return outcomes;
         for (const question of this.questionsWithResults()) {
           const outcome = this.majorityOutcomes().get(question.questionId);

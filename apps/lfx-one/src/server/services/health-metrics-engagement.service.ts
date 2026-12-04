@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_COHORT,
   HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_TREND_UNMEASURED,
   HEALTH_METRICS_ENGAGEMENT_GROUP_ATTENDANCE_UNMEASURED,
   HEALTH_METRICS_ENGAGEMENT_GROUP_TYPE_FILTERS,
@@ -411,14 +412,16 @@ export class HealthMetricsEngagementService {
       FROM ${MEETING_PARTICIPATION_VIEW}
       WHERE foundation_slug = ?
         AND ${PROJECT_SCOPE_PREDICATE}
+        AND attendance_cohort = ?
         AND meeting_type_level IN (${levels.map(() => '?').join(', ')})
+      ORDER BY meeting_type_level ASC, meeting_type_group ASC
     `;
 
     const result = await executeSnowflakeViewRead<MeetingParticipationRow>(
       this.snowflakeService,
       req,
       sql,
-      [query.foundationSlug, query.projectSlug ?? null, query.projectSlug ?? null, ...levels],
+      [query.foundationSlug, query.projectSlug ?? null, query.projectSlug ?? null, HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_COHORT, ...levels],
       {
         view: MEETING_PARTICIPATION_VIEW,
         operation: 'get_engagement_meeting_participation',
@@ -458,6 +461,7 @@ export class HealthMetricsEngagementService {
       FROM ${ATTENDANCE_MONTHLY_VIEW}
       WHERE foundation_slug = ?
         AND ${PROJECT_SCOPE_PREDICATE}
+        AND attendance_cohort = ?
       ORDER BY month_start_date ASC
     `;
 
@@ -465,7 +469,7 @@ export class HealthMetricsEngagementService {
       this.snowflakeService,
       req,
       sql,
-      [query.foundationSlug, query.projectSlug ?? null, query.projectSlug ?? null],
+      [query.foundationSlug, query.projectSlug ?? null, query.projectSlug ?? null, HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_COHORT],
       {
         view: ATTENDANCE_MONTHLY_VIEW,
         operation: 'get_engagement_attendance_trend',
@@ -496,6 +500,8 @@ export class HealthMetricsEngagementService {
     // The scope counts are denormalized onto every row and cover the whole scope, so they are
     // read off a row rather than counted here — a `COUNT(*)` would only ever match the row count.
     // The mapping shares `account_id`, `account_name` and `is_member`, so the view's own columns are qualified.
+    // The view also publishes per-meeting-type and per-committee slices of each org; the section lists
+    // each org once, so the read keeps only the row that covers every meeting type and committee.
     const sql = `
       SELECT
         v.account_id,
@@ -513,6 +519,8 @@ export class HealthMetricsEngagementService {
       ${healthMetricsAccountLogoJoinSql('logos', 'v.account_id')}
       WHERE v.foundation_slug = ?
         AND ${PROJECT_SCOPE_PREDICATE}
+        AND v.is_all_meeting_types = TRUE
+        AND v.is_all_committees = TRUE
       ORDER BY ${bestSortRank} ASC, v.account_name ASC NULLS LAST, v.account_id ASC NULLS LAST
       LIMIT ${HEALTH_METRICS_ENGAGEMENT_ORG_ROW_CAP + 1}
     `;

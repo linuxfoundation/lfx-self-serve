@@ -4,7 +4,7 @@ description: Frequently asked questions about LFX events.
 audience: [all]
 product_area: Events
 tags: [events, faq, attendance]
-last_updated: 2026-11-20
+last_updated: 2026-12-04
 intercom_collection: Events
 ---
 
@@ -14,19 +14,19 @@ intercom_collection: Events
 
 ## Why don't I see any events?
 
-Your current project context or lens may not have any scheduled events. Try switching to the **Me** lens to see events across all your affiliations. Events may also be added on a rolling basis as they are scheduled.
+Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take up to an hour to appear — hover **Can't see your registered event?** at the top of the page for a reminder. If you have no upcoming registrations, switch the **Upcoming** tab to **All Events** to see events from your affiliated projects, or select **Discover Events** to browse [events.linuxfoundation.org](https://events.linuxfoundation.org/).
 
 ## Can I register for events from LFX Self Serve?
 
-Event registration is handled externally (not within LFX Self Serve). Events shows events you are already registered for across all foundations. To register for a new event, visit the event's external registration page.
+You start from LFX Self Serve and finish on the event's own site. On the **Upcoming** tab, events from your affiliated projects that you aren't registered for show a **Register** button when the event has an online registration page. It opens that page in a new tab. A new registration can take up to an hour to appear in your list. See [Register for an event](../browse-events/#register-for-an-event).
 
 ## Can I filter events by project or date?
 
-Filter using the **All Foundations**, **All Roles**, and **All Statuses** dropdowns. Tabs include **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/).
+No. You can't filter by project or by date. Filter by **Foundation**, **Role**, and **Status**, search by name with **Search events...**, and sort by event name, foundation, date, or location. Tabs include **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/). The **Status** filter appears on the **Past** tab and the request tabs, and **Foundation** and **Role** aren't shown on the request tabs. See [Filter and search](../browse-events/#filter-and-search).
 
 ## Can I see events I attended in the past?
 
-Yes. Select the **Past** tab on the Events page to view events you have previously attended.
+Yes. Select the **Past** tab on the Events page. It lists past events you registered for, with **Attended** on the ones you attended — filter **Status** to **Attended** to see only those.
 
 ## How do I get notified about new events?
 
@@ -45,7 +45,7 @@ Open the [**Travel Funding**](../travel-funding/) tab on the Events page and sel
 The **Choose an Event** step depends on what you are applying for:
 
 - **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted, and the event must offer visa letters.
-- **Travel funding** — lists every upcoming event that offers travel funding and is still accepting applications, whether or not you are registered. If an event is missing, its travel fund application deadline may have passed.
+- **Travel funding** — lists every event that offers travel funding and is still accepting applications, whether or not you are registered, followed by a standing community option for events outside the Linux Foundation calendar. If an event is missing, its travel fund application deadline may have passed.
 
 If your visa letter event is still missing, check that you registered with the same email address, or contact the event organizer.
 
@@ -56,3 +56,11 @@ Open the **Past** tab on the Events page, find the event, and select **Download 
 ## Who do I contact about a specific event?
 
 Contact the event team using the contact information on the event's website. For invoices, including VAT-compliant invoices and billing name or address changes, use the request link printed on the invoice receipt PDF from your registration confirmation email, or contact the event team. LFX Self Serve can't change event registrations or invoices.
+
+## Can I see my foundation's events?
+
+Yes, if you are a board member, LF staff, or have write access to the foundation. Select **Events** in the Foundation lens sidebar to see the foundation's upcoming, open-for-registration, and past events. People who reach the Foundation lens only through a marketing role see the marketing pages instead and don't have an **Events** item. See [Who can see it](../foundation-events/#who-can-see-it).
+
+## Can I see my company's events?
+
+Yes, in the Company lens. Select **Events** in the Company lens sidebar to see the events your company's people registered for, spoke at, or sponsored. See [Events and Event Attendees](../../company/company-events/).

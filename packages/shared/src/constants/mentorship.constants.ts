@@ -14,11 +14,13 @@ import type {
 import type {
   MentorshipAdminDecisionOutcome,
   MentorshipAdminDecisionRefusal,
+  MentorshipAdminDecisionStatus,
   MentorshipAdminMenteeStatusFilter,
   MentorshipAdminMenteeTab,
   MentorshipAdminMentorAction,
   MentorshipAdminMentorStatus,
   MentorshipAdminProgramTabCounts,
+  MentorshipEndMentorshipReason,
   MentorshipProgramsResponse,
   MentorshipProgramStatus,
   MentorshipTermRowStatus,
@@ -121,10 +123,42 @@ export const MENTORSHIP_ADMIN_PROGRAM_NO_ACCESS_MESSAGE = 'You do not have permi
 export const MENTORSHIP_ATTENDANCE_TYPES = ['full_time', 'part_time'] as const;
 
 /**
+ * Statuses that end an accepted mentee's mentorship without graduating them, one per answer to "Why did the mentee not
+ * graduate?". Each needs a note with the reason. `declined` is for a mentee accepted by mistake.
+ */
+export const MENTORSHIP_END_MENTORSHIP_STATUSES = ['dropped_out', 'removed', 'admin_withdrawn', 'declined'] as const;
+
+/**
  * Statuses an admin may set through `PATCH …/applications/:applicationId/status`; Withdraw has its own route. `pending`
  * re-opens a declined or withdrawn application.
  */
-export const MENTORSHIP_ADMIN_DECISION_STATUSES = ['pending', 'accepted', 'declined', 'graduated'] as const;
+export const MENTORSHIP_ADMIN_DECISION_STATUSES = ['pending', 'accepted', 'declined', 'graduated', 'dropped_out', 'removed', 'admin_withdrawn'] as const;
+
+/** The statuses an admin must give a note for, whatever the application's current status. */
+export const MENTORSHIP_ADMIN_NOTE_REQUIRED_STATUSES: readonly MentorshipAdminDecisionStatus[] = ['dropped_out', 'removed', 'admin_withdrawn'];
+
+/**
+ * The answers of the End without graduating dialog, in option order. Only Dropped out and Removed stop the mentee
+ * applying to another mentorship, as graduating does (upstream `checkMenteeAvailable`). Upstream emails the mentee for
+ * Withdrawn by admin (the withdrawn email) and Declined (the decline email) only.
+ */
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_REASONS: readonly MentorshipEndMentorshipReason[] = [
+  { status: 'dropped_out', reason: 'The mentee left or stopped responding', canApplyAgain: false, emailsMentee: false },
+  { status: 'removed', reason: 'We asked the mentee to stop due to poor performance', canApplyAgain: false, emailsMentee: false },
+  { status: 'admin_withdrawn', reason: "A reason outside the mentee's control", canApplyAgain: true, emailsMentee: true },
+  { status: 'declined', reason: 'The mentee was accepted by mistake', canApplyAgain: true, emailsMentee: true },
+];
+
+/** Character cap on the optional additional note of the End without graduating dialog. */
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX = 500;
+
+/**
+ * Character cap on the note sent with a status change, which upstream appends to the reviewer note: room for the longest
+ * End without graduating reason, a space, and the additional note. Kept well under `MENTORSHIP_MENTEE_NOTE_MAX` so the
+ * note it grows stays editable.
+ */
+export const MENTORSHIP_ADMIN_STATUS_NOTE_MAX =
+  Math.max(...MENTORSHIP_ADMIN_END_MENTORSHIP_REASONS.map((option) => option.reason.length)) + 1 + MENTORSHIP_ADMIN_END_MENTORSHIP_ADDITIONAL_NOTE_MAX;
 
 export const MENTORSHIP_ATTENDANCE_TYPE_LABELS: Record<(typeof MENTORSHIP_ATTENDANCE_TYPES)[number], string> = {
   full_time: 'Full time',
@@ -152,6 +186,21 @@ export const MENTORSHIP_ADMIN_UNDO_GRADUATION_CONFIRM_MESSAGE =
 /** Shown when Undo graduation hits a 422 whose reason `MENTORSHIP_ADMIN_DECISION_REFUSED_REASONS` does not know. */
 export const MENTORSHIP_ADMIN_UNDO_GRADUATION_REFUSED_MESSAGE =
   "This graduation can't be undone: the program is hidden, the term is closed, or the mentee is already accepted in another mentorship.";
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER = 'End Without Graduating';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_REASON_LABEL = 'Why did the mentee not graduate?';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_REASON_REQUIRED_MESSAGE = 'Choose a reason to continue.';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_LABEL = 'Additional note';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_NOTE_HINT =
+  "Optional. The reason is added to the private note, followed by this note. Don't include health or family details: the program's mentors can read this note.";
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_CAN_APPLY_AGAIN = 'Can apply again';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_CANNOT_APPLY_AGAIN = "Can't apply again";
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_EMAILS_MENTEE = 'Mentee is emailed';
+export const MENTORSHIP_ADMIN_END_MENTORSHIP_NO_EMAIL = 'No email';
+/** Undo confirmation on a mentorship ended without graduating; `{status}` is the status label, such as "Dropped out". */
+export const MENTORSHIP_ADMIN_UNDO_END_CONFIRM_TEMPLATE = 'Undo "{status}"? The mentee goes back to Accepted and no email is sent.';
+/** Shown when Undo on an ended mentorship hits a 422 whose reason `MENTORSHIP_ADMIN_DECISION_REFUSED_REASONS` does not know. */
+export const MENTORSHIP_ADMIN_UNDO_END_REFUSED_MESSAGE =
+  "This mentee can't go back to Accepted: the program is hidden, the term is closed, or the mentee is already accepted in another mentorship.";
 export const MENTORSHIP_ADMIN_REOPEN_CONFIRM_MESSAGE = 'Re-open this application? It goes back to review, and no email is sent.';
 /** Shown when Re-open hits a 409: the application changed, or the mentee has since applied to the term again. */
 export const MENTORSHIP_ADMIN_REOPEN_CONFLICT_MESSAGE =
@@ -175,6 +224,10 @@ export const MENTORSHIP_ADMIN_DECISION_DONE_MESSAGES = {
   graduated: 'Mentee graduated',
   ungraduated: 'Graduation undone',
   reopened: 'Application re-opened',
+  dropped_out: 'Mentee marked Dropped out',
+  removed: 'Mentee marked Removed',
+  admin_withdrawn: 'Mentee marked Withdrawn by admin',
+  restored: 'Mentee back to Accepted',
 } as const;
 export const MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE = "The change couldn't be saved. Please try again.";
 export const MENTORSHIP_ADMIN_DECISION_IN_FLIGHT_MESSAGE = 'Another change is still being saved. Try again in a moment.';
@@ -203,6 +256,7 @@ export const MENTORSHIP_ADMIN_DECISION_REFUSALS: Readonly<Partial<Record<Mentors
   accepted: { lead: "This application can't be accepted:", fallback: MENTORSHIP_ADMIN_ACCEPT_REFUSED_MESSAGE },
   graduated: { lead: "This mentee can't be graduated:", fallback: MENTORSHIP_ADMIN_DECISION_FAILED_MESSAGE },
   ungraduated: { lead: "This graduation can't be undone:", fallback: MENTORSHIP_ADMIN_UNDO_GRADUATION_REFUSED_MESSAGE },
+  restored: { lead: "This mentee can't go back to Accepted:", fallback: MENTORSHIP_ADMIN_UNDO_END_REFUSED_MESSAGE },
   reopened: { lead: "This application can't be re-opened:", fallback: MENTORSHIP_ADMIN_REOPEN_REFUSED_MESSAGE },
 };
 
@@ -418,7 +472,7 @@ export const MENTORSHIP_MENTOR_STATUSES = ['pending', 'approved', 'declined', 'w
  * Declaration order is the Past Mentees status filter's option order; Current Mentees
  * filters on `MENTORSHIP_APPLICANT_DISPLAY_STATUSES` instead.
  */
-export const MENTORSHIP_MENTEE_STATUSES = ['pending', 'accepted', 'declined', 'withdrawn', 'graduated'] as const;
+export const MENTORSHIP_MENTEE_STATUSES = ['pending', 'accepted', 'declined', 'withdrawn', 'graduated', 'dropped_out', 'removed', 'admin_withdrawn'] as const;
 
 export const MENTORSHIP_MENTOR_STATUS_LABELS: Record<MentorshipMentorStatus, string> = {
   pending: 'Invited',
@@ -605,6 +659,9 @@ export const MENTORSHIP_MENTEE_STATUS_LABELS: Record<MentorshipMenteeStatus, str
   declined: 'Declined',
   withdrawn: 'Withdrawn',
   graduated: 'Graduated',
+  dropped_out: 'Dropped out',
+  removed: 'Removed',
+  admin_withdrawn: 'Withdrawn by admin',
 };
 
 export const MENTORSHIP_MENTOR_STATUS_BADGE_CLASSES: Record<MentorshipMentorStatus, string> = {
@@ -620,6 +677,9 @@ export const MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES: Record<MentorshipMenteeStat
   declined: 'bg-red-100 text-red-600',
   withdrawn: 'bg-gray-100 text-gray-600',
   graduated: 'bg-emerald-100 text-emerald-700',
+  dropped_out: 'bg-red-100 text-red-600',
+  removed: 'bg-red-100 text-red-600',
+  admin_withdrawn: 'bg-gray-100 text-gray-600',
 };
 
 /**
@@ -631,9 +691,17 @@ export const MENTORSHIP_CURRENT_MENTEE_STATUSES: readonly MentorshipMenteeStatus
 /**
  * Statuses the "Other Active Applications" column lists. Graduating counts: it says
  * the person saw a program through, which is worth showing an admin reviewing them.
- * Only the two rejections — declined and withdrawn — are left out.
+ * So does a mentorship ended without graduating: Dropped out and Removed also mean the
+ * mentee cannot apply again. Only the two rejections — declined and withdrawn — are left out.
  */
-export const MENTORSHIP_ACTIVE_APPLICATION_STATUSES: readonly MentorshipMenteeStatus[] = ['pending', 'accepted', 'graduated'];
+export const MENTORSHIP_ACTIVE_APPLICATION_STATUSES: readonly MentorshipMenteeStatus[] = [
+  'pending',
+  'accepted',
+  'graduated',
+  'dropped_out',
+  'removed',
+  'admin_withdrawn',
+];
 
 /**
  * Row actions on the admin Current Mentees tab. Source of the
@@ -644,7 +712,9 @@ export const MENTORSHIP_CURRENT_MENTEE_ACTIONS = [
   'accept',
   'create-task',
   'graduate',
+  'end-without-graduating',
   'undo-graduation',
+  'undo-end',
   'reopen',
   'decline',
   'withdraw',
@@ -657,7 +727,9 @@ export const MENTORSHIP_CURRENT_MENTEE_ACTION_LABELS: Record<MentorshipCurrentMe
   'create-task': 'Create task',
   'contact-mentee': 'Contact Mentee',
   graduate: 'Graduate',
+  'end-without-graduating': 'End without graduating',
   'undo-graduation': 'Undo graduation',
+  'undo-end': 'Undo',
   reopen: 'Re-open',
   decline: 'Decline',
   withdraw: 'Withdraw',
@@ -668,7 +740,9 @@ export const MENTORSHIP_CURRENT_MENTEE_ACTION_ICONS: Record<MentorshipCurrentMen
   'create-task': 'fa-light fa-list-check',
   'contact-mentee': 'fa-light fa-envelope',
   graduate: 'fa-light fa-graduation-cap',
+  'end-without-graduating': 'fa-light fa-circle-stop',
   'undo-graduation': 'fa-light fa-arrow-rotate-left',
+  'undo-end': 'fa-light fa-arrow-rotate-left',
   reopen: 'fa-light fa-arrow-rotate-left',
   decline: 'fa-light fa-circle-xmark',
   withdraw: 'fa-light fa-circle-minus',
@@ -676,17 +750,21 @@ export const MENTORSHIP_CURRENT_MENTEE_ACTION_ICONS: Record<MentorshipCurrentMen
 
 /**
  * Row actions each status offers on the Current Mentees tab. An application under
- * review can be decided; an accepted mentee can be given tasks and graduated. The
- * end states can be walked back: a graduation is undone back to accepted, and a
- * declined or withdrawn application is re-opened back to review. The mentee can be
- * contacted at every status.
+ * review can be decided; an accepted mentee can be given tasks, and is either
+ * graduated or has their mentorship ended without graduating (which also covers
+ * declining one accepted by mistake). The end states can be walked back: a graduation
+ * or an ended mentorship goes back to accepted, and a declined or withdrawn
+ * application is re-opened back to review. The mentee can be contacted at every status.
  */
 export const MENTORSHIP_CURRENT_MENTEE_ACTIONS_BY_STATUS: Record<MentorshipMenteeStatus, readonly MentorshipCurrentMenteeAction[]> = {
   pending: ['contact-mentee', 'accept', 'decline', 'withdraw'],
-  accepted: ['create-task', 'contact-mentee', 'graduate', 'decline', 'withdraw'],
+  accepted: ['create-task', 'contact-mentee', 'graduate', 'end-without-graduating'],
   declined: ['contact-mentee', 'reopen'],
   withdrawn: ['contact-mentee', 'reopen'],
   graduated: ['contact-mentee', 'undo-graduation'],
+  dropped_out: ['contact-mentee', 'undo-end'],
+  removed: ['contact-mentee', 'undo-end'],
+  admin_withdrawn: ['contact-mentee', 'undo-end'],
 };
 
 /**
@@ -696,7 +774,17 @@ export const MENTORSHIP_CURRENT_MENTEE_ACTIONS_BY_STATUS: Record<MentorshipMente
  * (all submitted). The rest are the mentee statuses unchanged. Past Mentees shows the wire
  * status, since a closed term's pending row is history rather than review work.
  */
-export const MENTORSHIP_APPLICANT_DISPLAY_STATUSES = ['applied', 'tasks-completed', 'accepted', 'declined', 'withdrawn', 'graduated'] as const;
+export const MENTORSHIP_APPLICANT_DISPLAY_STATUSES = [
+  'applied',
+  'tasks-completed',
+  'accepted',
+  'declined',
+  'withdrawn',
+  'graduated',
+  'dropped_out',
+  'removed',
+  'admin_withdrawn',
+] as const;
 
 export const MENTORSHIP_APPLICANT_STATUS_LABELS: Record<MentorshipApplicantDisplayStatus, string> = {
   applied: 'Applied',
@@ -705,6 +793,9 @@ export const MENTORSHIP_APPLICANT_STATUS_LABELS: Record<MentorshipApplicantDispl
   declined: 'Declined',
   withdrawn: 'Withdrawn',
   graduated: 'Graduated',
+  dropped_out: 'Dropped out',
+  removed: 'Removed',
+  admin_withdrawn: 'Withdrawn by admin',
 };
 
 /**
@@ -730,6 +821,9 @@ export const MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES: Record<MentorshipApplica
   declined: MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES.declined,
   withdrawn: MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES.withdrawn,
   graduated: MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES.graduated,
+  dropped_out: MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES.dropped_out,
+  removed: MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES.removed,
+  admin_withdrawn: MENTORSHIP_MENTEE_STATUS_BADGE_CLASSES.admin_withdrawn,
 };
 
 /** Explains the Applied / Tasks Completed split; rendered above the Current Mentees table. */
@@ -793,7 +887,7 @@ export const MENTORSHIP_COMING_SOON_DETAIL = 'This action is not available yet.'
 
 export const MENTORSHIP_TERM_SHOULD_CLOSE_WARNING = 'This term should be closed because it has ended. Please close it to prevent new applications.';
 export const MENTORSHIP_TERM_CANNOT_CLOSE_MESSAGE =
-  'This term cannot be closed until all accepted applicants are either graduated or declined. Please ensure there are zero accepted applicants before closing the term.';
+  'This term cannot be closed until all accepted applicants are either graduated or have their mentorship ended without graduating. Please ensure there are zero accepted applicants before closing the term.';
 export const MENTORSHIP_TERM_CLOSE_CONFIRM = 'Closing this term will automatically decline all pending applications. Continue?';
 export const MENTORSHIP_TERM_REOPEN_CONFIRM = 'Are you sure you want to re-open this term?';
 

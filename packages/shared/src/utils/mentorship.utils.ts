@@ -1776,8 +1776,9 @@ export function buildMentorshipMenteeApplicationView(
 
 /**
  * Derive the mentee overview from the mentee's applications. Pending, accepted and graduated
- * applications become cards ordered active → graduated → awaiting review → in progress; declined, withdrawn
- * and held applications become Past Applications rows, newest first. `nowMs` decides which tasks are past due.
+ * applications become cards ordered active → graduated → awaiting review → in progress; declined, withdrawn,
+ * held and ended-without-graduating (`dropped_out`, `removed`, `admin_withdrawn`) applications become Past
+ * Applications rows, newest first. `nowMs` decides which tasks are past due.
  */
 export function buildMentorshipMenteeOverview(applications: readonly MentorshipMenteeApplication[], nowMs: number = Date.now()): MentorshipMenteeOverview {
   const cards: MentorshipMenteeApplicationView[] = [];

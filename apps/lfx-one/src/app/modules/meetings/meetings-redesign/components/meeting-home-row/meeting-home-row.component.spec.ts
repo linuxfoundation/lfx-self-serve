@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -12,8 +12,9 @@ import { MeetingOwnInviteResendService } from '@services/meeting-own-invite-rese
 import { MeetingService } from '@services/meeting.service';
 import { MeetingRsvpService } from '@services/meeting-rsvp.service';
 import { UserService } from '@services/user.service';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
@@ -21,6 +22,7 @@ import { MeetingsHomeDetailsService } from '../../services/meetings-home-details
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingsHomeFeed } from '../../services/meetings-home-feed';
+import { MeetingDetailsRegisterModalComponent } from '../meeting-details-drawer/register/meeting-details-register-modal.component';
 import { MeetingHomeRowComponent } from './meeting-home-row.component';
 
 const START = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -71,12 +73,18 @@ function buildRow(meeting: Meeting, overrides: Partial<MeetingHomeRow> = {}): Me
 }
 
 describe('MeetingHomeRowComponent', () => {
-  const feedScope = { showsProject: signal(true) };
+  const feedScope: { showsProject: WritableSignal<boolean>; scope?: 'me' | 'project' } = { showsProject: signal(true) };
   let navigateByUrl: ReturnType<typeof vi.fn>;
   let navigate: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
   let openDetails: ReturnType<typeof vi.fn>;
   let getPublicMeetingJoinUrl: ReturnType<typeof vi.fn>;
+  let getMeetingDetail: ReturnType<typeof vi.fn>;
+  let modalOpen: ReturnType<typeof vi.fn>;
+  let modalClosed: Subject<{ uid?: string } | undefined>;
+  let markSelfInvited: ReturnType<typeof vi.fn>;
+  let clearRemovedRegistration: ReturnType<typeof vi.fn>;
+  let refreshUserMeetings: ReturnType<typeof vi.fn>;
   const viewerUsername = signal<string | null>('viewer');
 
   const render = async (row: MeetingHomeRow, view: MeetingDashboardView = 'upcoming'): Promise<ComponentFixture<MeetingHomeRowComponent>> => {
@@ -101,6 +109,12 @@ describe('MeetingHomeRowComponent', () => {
     open = vi.fn();
     openDetails = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/123' }));
+    getMeetingDetail = vi.fn(() => of({ id: '123', organizer: true, can_view_host_key: true, host_key: '482193' }));
+    modalClosed = new Subject();
+    modalOpen = vi.fn(() => ({ closed: modalClosed, close: vi.fn() }));
+    markSelfInvited = vi.fn();
+    clearRemovedRegistration = vi.fn();
+    refreshUserMeetings = vi.fn();
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -115,15 +129,31 @@ describe('MeetingHomeRowComponent', () => {
         { provide: Router, useValue: { navigateByUrl, navigate } },
         {
           provide: MeetingsHomeStore,
-          useValue: { lastMeeting: signal(null), approvedSummaries: signal(new Map()), now: signal(new Date()), selfInviteOf: () => undefined },
+          useValue: {
+            lastMeeting: signal(null),
+            approvedSummaries: signal(new Map()),
+            now: signal(new Date()),
+            selfInviteOf: () => undefined,
+            markSelfInvited,
+          },
         },
         { provide: MeetingsHomeFeed, useValue: feedScope },
         { provide: MeetingOwnInviteResendService, useValue: { isResendingOwn: () => false } },
-        { provide: MeetingService, useValue: { removedRegistrationMeetingIds: signal(new Set<string>()), getPublicMeetingJoinUrl } },
+        {
+          provide: MeetingService,
+          useValue: { removedRegistrationMeetingIds: signal(new Set<string>()), getPublicMeetingJoinUrl, getMeetingDetail, clearRemovedRegistration },
+        },
+        { provide: UiModalService, useValue: { open: modalOpen } },
         { provide: MeetingRsvpService, useValue: { submittingMeetingIds: signal(new Set<string>()) } },
         {
           provide: UserService,
-          useValue: { authenticated: signal(true), viewerUsername, meetingJoinIdentity: signal({ name: 'Real Viewer', email: 'real@example.test' }) },
+          useValue: {
+            authenticated: signal(true),
+            viewerUsername,
+            meetingJoinIdentity: signal({ name: 'Real Viewer', email: 'real@example.test' }),
+            user: signal({ name: 'Real Viewer', email: 'real@example.test' }),
+            refreshUserMeetings,
+          },
         },
         { provide: MeetingsHomeEditService, useValue: { isChecking: () => false } },
         { provide: MeetingsHomeDeleteService, useValue: {} },
@@ -134,6 +164,7 @@ describe('MeetingHomeRowComponent', () => {
 
   afterEach(() => {
     feedScope.showsProject.set(true);
+    delete feedScope.scope;
     vi.unstubAllGlobals();
   });
 
@@ -458,6 +489,74 @@ describe('MeetingHomeRowComponent', () => {
     });
   });
 
+  describe('register', () => {
+    const notInvited = (overrides: Partial<Meeting> = {}): MeetingHomeRow =>
+      buildRow(buildMeeting({ invited: false, is_invite_responses_enabled: true, ...overrides }), { myRsvp: null });
+
+    beforeEach(() => {
+      feedScope.scope = 'project';
+    });
+
+    it('shows Register in place of the RSVP on a public meeting the viewer is not invited to', async () => {
+      const fixture = await render(notInvited());
+      const button = query(fixture, 'meetings-home-row-register')?.querySelector('button');
+
+      expect(button?.textContent?.trim()).toBe('Register');
+      expect(button?.getAttribute('aria-label')).toBe('Register for Series title');
+      expect(query(fixture, 'meetings-home-row-register')?.querySelector('i')?.className).toContain('fa-user-plus');
+      expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
+    });
+
+    it.each<[string, Partial<Meeting>]>([
+      ['invited', { invited: true }],
+      ['an organizer', { organizer: true }],
+      ['restricted', { restricted: true }],
+      ['private', { visibility: MeetingVisibility.PRIVATE }],
+    ])('has no Register when the meeting is %s', async (_label, overrides) => {
+      const fixture = await render(notInvited(overrides));
+
+      expect(query(fixture, 'meetings-home-row-register')).toBeNull();
+    });
+
+    it('has no Register in the Me lens or on past rows', async () => {
+      const past = await render(notInvited(), 'past');
+      expect(query(past, 'meetings-home-row-register')).toBeNull();
+
+      feedScope.scope = 'me';
+      const me = await render(notInvited());
+      expect(query(me, 'meetings-home-row-register')).toBeNull();
+    });
+
+    it('opens the dialog with the row as its context, without opening the drawer', async () => {
+      const row = notInvited();
+      const fixture = await render(row);
+      query(fixture, 'meetings-home-row-register')?.querySelector('button')?.click();
+
+      expect(openDetails).not.toHaveBeenCalled();
+      expect(modalOpen).toHaveBeenCalledWith(
+        MeetingDetailsRegisterModalComponent,
+        { data: { meetingId: '123', meetingTitle: 'Series title', user: { name: 'Real Viewer', email: 'real@example.test' }, row } },
+        { closePredicate: expect.any(Function) }
+      );
+    });
+
+    it('marks the series invited after registering, and changes nothing on cancel', async () => {
+      const fixture = await render(notInvited());
+      const button = query(fixture, 'meetings-home-row-register')?.querySelector('button');
+      button?.click();
+      modalClosed.next(undefined);
+      expect(markSelfInvited).not.toHaveBeenCalled();
+
+      modalClosed = new Subject();
+      button?.click();
+      modalClosed.next({ uid: 'registrant-1' });
+
+      expect(clearRemovedRegistration).toHaveBeenCalledWith('123');
+      expect(markSelfInvited).toHaveBeenCalledWith('123', ['registrant-1']);
+      expect(refreshUserMeetings).toHaveBeenCalled();
+    });
+  });
+
   describe('join', () => {
     const soon = (): string => new Date(Date.now() + 5 * 60_000).toISOString();
 
@@ -468,15 +567,34 @@ describe('MeetingHomeRowComponent', () => {
       expect(join?.querySelector('button')?.getAttribute('aria-label')).toBe('Join Series title');
       expect(join?.querySelector('button')?.className).toContain('h-ui-xsmall');
       // At 480px or less Join sits right on the row's last line, above the attendance cell it shares.
-      expect(join?.className).toContain('row-start-3');
-      expect(join?.className).toContain('z-[1]');
-      expect(join?.className).toContain('justify-self-end');
+      expect(join?.parentElement?.className).toContain('row-start-3');
+      expect(join?.parentElement?.className).toContain('z-[1]');
+      expect(join?.parentElement?.className).toContain('justify-self-end');
       expect(getPublicMeetingJoinUrl).toHaveBeenCalledWith('123', 'secret', { email: 'real@example.test' });
       join?.querySelector('button')?.click();
 
       expect(open).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/zoom\.example\.test\/j\/123\?uname=Real%20Viewer/), '_blank', 'noopener,noreferrer');
       expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('replaces the RSVP with Join, with Host key just before it for the organizer', async () => {
+      const fixture = await render(buildRow(buildMeeting({ organizer: true }), { startTime: soon() }));
+      const join = query(fixture, 'meetings-home-row-join');
+
+      expect(fixture.nativeElement.querySelector('lfx-meeting-rsvp-controls')).toBeNull();
+      expect(getMeetingDetail).toHaveBeenCalledWith('123', { skipCache: true });
+      expect(join?.previousElementSibling?.getAttribute('data-testid')).toBe('meetings-home-row-host-key');
+      query(fixture, 'meetings-home-row-host-key')?.querySelector('button')?.click();
+      expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('fetches no host key for anyone but the organizer, nor outside the join window', async () => {
+      const guest = await render(buildRow(buildMeeting(), { startTime: soon() }));
+      await render(buildRow(buildMeeting({ organizer: true })));
+
+      expect(query(guest, 'meetings-home-row-host-key')).toBeNull();
+      expect(getMeetingDetail).not.toHaveBeenCalled();
     });
 
     it('falls back to the meeting page with the password when the join link fails to load', async () => {
@@ -576,19 +694,28 @@ describe('MeetingHomeRowComponent', () => {
     describe('a date still in its join buffer', () => {
       const ended = (): string => new Date(Date.now() - 70 * 60_000).toISOString();
 
-      it('keeps the grey band with RSVP, Join and the upcoming link and menu', async () => {
+      it('keeps the grey band with Join, no RSVP, and the upcoming link and menu', async () => {
         const row = buildRow(buildMeeting({ is_invite_responses_enabled: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
         const fixture = await render(row, 'past');
 
         expect(query(fixture, 'meetings-home-row-date-month')?.className).toContain('bg-gray-200');
-        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
         expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
         expect(query(fixture, 'meetings-home-row-artifacts')).toBeNull();
         expect(query(fixture, 'meetings-home-row-title')?.getAttribute('href')).toContain('password=secret');
         expect(fixture.debugElement.query(By.css('[data-testid="meetings-home-row-menu"]')).componentInstance.view()).toBe('upcoming');
       });
 
-      it("shows the past row's Recording and AI Summary beside RSVP and Join", async () => {
+      it('shows no Host key to the organizer once the scheduled end has passed', async () => {
+        const row = buildRow(buildMeeting({ organizer: true }), { startTime: ended(), myRsvp: null, inJoinBuffer: true });
+        const fixture = await render(row, 'past');
+
+        expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-row-host-key')).toBeNull();
+        expect(getMeetingDetail).not.toHaveBeenCalled();
+      });
+
+      it("shows the past row's Recording and AI Summary beside Join", async () => {
         const record = buildMeeting({
           meeting_and_occurrence_id: '123-1',
           has_recording: true,
@@ -605,7 +732,7 @@ describe('MeetingHomeRowComponent', () => {
 
         expect(query(fixture, 'meetings-home-row-recording')).toBeTruthy();
         expect(query(fixture, 'meetings-home-row-summary')).toBeTruthy();
-        expect(query(fixture, 'meetings-home-rsvp')).not.toBeNull();
+        expect(query(fixture, 'meetings-home-rsvp')).toBeNull();
         expect(query(fixture, 'meetings-home-row-join')).not.toBeNull();
       });
 

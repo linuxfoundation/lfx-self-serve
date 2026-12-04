@@ -64,7 +64,7 @@ export class MeetingsFiltersComponent implements UiFocusable {
 
   protected readonly rsvpOptions = MEETINGS_HOME_RSVP_FILTER_OPTIONS;
   protected readonly projectQuery = signal('');
-  /** 344px, or the full width of the control on phones. */
+  /** 344px, or the full width of the toolbar row it ends on phones. */
   protected readonly panelWidth = signal(344);
 
   protected readonly appliedCount: Signal<number> = computed(() => countAppliedMeetingFilters(this.filters()));
@@ -89,7 +89,7 @@ export class MeetingsFiltersComponent implements UiFocusable {
   }
 
   protected measurePanel(): void {
-    this.panelWidth.set(this.phone() ? this.host.nativeElement.offsetWidth : 344);
+    this.panelWidth.set(this.phone() ? (this.host.nativeElement.parentElement?.offsetWidth ?? 344) : 344);
   }
 
   /** Clears the project when it is not a child of the new foundation. */

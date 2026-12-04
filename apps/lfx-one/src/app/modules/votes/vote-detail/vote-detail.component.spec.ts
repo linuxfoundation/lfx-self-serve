@@ -4501,6 +4501,39 @@ describe('VoteDetailComponent', () => {
         expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), the most votes of any option.');
       });
 
+      // #6485: Majority bars use the threshold's base (votes cast for an option), carry a threshold tick, and Abstain is a count.
+      it('rebases the bars onto the votes cast for an option, marks the threshold and shows Abstain as a count (#6485)', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ allow_abstain: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...majorityResults(2, 1, 4, 4), num_abstained: 1 }));
+        const fixture = await setupMajority();
+
+        expect(resultsRow(fixture, 'choice-yes')).toContain('2 votes (67%)');
+        expect(resultsRow(fixture, 'choice-no')).toContain('1 vote (33%)');
+        expect(testId(fixture, 'vote-detail-option-choice-yes-threshold')?.style.left).toBe('50%');
+        expect(testId(fixture, 'vote-detail-option-choice-no-threshold')?.style.left).toBe('50%');
+        expect(squash(testId(fixture, 'vote-detail-option-threshold-legend'))).toBe('Winning threshold: 50% or more');
+        expect(squash(testId(fixture, 'vote-detail-option-abstain'))).toBe('Abstain 1 abstention');
+        expect(read<Map<string, VoteMajorityQuestionOutcome>>(fixture, 'majorityOutcomes').get('question-1')?.leaderShare).toBe(67);
+      });
+
+      it('uses the same base and tick on the live bars of an open vote (#6485)', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE, allow_abstain: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...majorityResults(2, 1, 4, 5), num_abstained: 1 }));
+        const fixture = await setupMajority();
+
+        expect(resultsRow(fixture, 'choice-yes')).toContain('2 votes · 67%');
+        expect(testId(fixture, 'vote-detail-option-choice-yes-threshold')?.style.left).toBe('50%');
+        expect(squash(testId(fixture, 'vote-detail-option-abstain'))).toBe('Abstain 1 abstention');
+      });
+
+      it('draws no tick or legend when the vote has no winning threshold (#6485)', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ winning_threshold_percentage: undefined })));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-detail-option-choice-yes-threshold')).toBeNull();
+        expect(testId(fixture, 'vote-detail-option-threshold-legend')).toBeNull();
+      });
+
       it('renders no Majority card for a plurality vote', async () => {
         voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: PollType.GENERIC })));
         const fixture = await setupMajority();
@@ -4549,14 +4582,45 @@ describe('VoteDetailComponent', () => {
         expect(testId(fixture, 'vote-majority-quorum-leaders')).toBeNull();
       });
 
-      it('keeps the Abstain bar row under the bars of a closed one-question vote', async () => {
+      it('keeps a count-only Abstain row under the rebased bars of a closed one-question vote (#6485)', async () => {
         voteService.fetchVote.mockReturnValue(of(majorityVote({ allow_abstain: true })));
         voteService.getVoteResults.mockReturnValue(of({ ...majorityResults(2, 1, 4, 4), num_abstained: 1 }));
         const fixture = await setupMajority();
+        const abstain = testId(fixture, 'vote-detail-overview-abstain');
 
         expect(read<Map<string, VoteOverviewOutcome>>(fixture, 'overviewOutcomes').size).toBe(0);
         expect(verdict(fixture)).toBe('Yes won with 2 votes (67% of votes cast for an option), meeting the 50% threshold.');
-        expect(testId(fixture, 'vote-detail-overview-abstain')?.querySelector('.bg-slate-300')).not.toBeNull();
+        expect(overviewRow(fixture, 'choice-yes')).toContain('2 votes · 67%');
+        expect(testId(fixture, 'vote-detail-overview-option-choice-yes-threshold')?.style.left).toBe('50%');
+        expect(squash(testId(fixture, 'vote-detail-overview-option-threshold-legend'))).toBe('Winning threshold: 50% or more');
+        expect(abstain?.querySelector('.bg-slate-300')).toBeNull();
+        expect(squash(abstain)).toBe('Abstain 1 abstention');
+      });
+
+      it('keeps all-responses percentages and the Abstain bar on a plurality vote with the same tallies (#6485)', async () => {
+        voteService.fetchVote.mockReturnValue(of(makeVote({ status: PollStatus.ENDED, poll_type: PollType.GENERIC, allow_abstain: true })));
+        voteService.getVoteResults.mockReturnValue(of({ ...majorityResults(2, 1, 4, 4), num_abstained: 1 }));
+        const fixture = await setupMajority();
+        const abstain = testId(fixture, 'vote-detail-overview-abstain');
+
+        expect(overviewRow(fixture, 'choice-yes')).toContain('2 votes · 50%');
+        expect(testId(fixture, 'vote-detail-overview-option-choice-yes-threshold')).toBeNull();
+        expect(testId(fixture, 'vote-detail-overview-option-threshold-legend')).toBeNull();
+        expect(abstain?.querySelector('.bg-slate-300')).not.toBeNull();
+        expect(squash(abstain)).toContain('25%');
+      });
+
+      it('reads the rebased share in the summary line of a multi-question open vote (#6485)', async () => {
+        voteService.fetchVote.mockReturnValue(of(majorityVote({ status: PollStatus.ACTIVE, allow_abstain: true })));
+        const results = { ...majorityResults(2, 1, 4, 5), num_abstained: 1 };
+        results.poll_results.push({
+          ...results.poll_results[0],
+          question: { ...results.poll_results[0].question, question_id: 'question-2', prompt: 'Second?' },
+        });
+        voteService.getVoteResults.mockReturnValue(of(results));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-detail-overview-summary-question-1'))).toBe('Yes leads with 67%');
       });
 
       it('shows the verdict under the bars and drops the Winner tag when quorum is missed', async () => {
@@ -4638,13 +4702,13 @@ describe('VoteDetailComponent', () => {
         expect(quorumCard(fixture)?.classList.contains('bg-gray-50')).toBe(true);
       });
 
-      it('keeps the Overview summary on its all-responses base while the card line names its option-only base', async () => {
-        // Yes 3, No 1 and one abstention: 3 of 5 responses (60%), but 3 of 4 votes cast for an option (75%).
+      it('keeps the Overview summary and card line on the same option-only base with abstentions (#6485, #6486)', async () => {
+        // Yes 3, No 1 and one abstention: both lines use 3 of 4 votes cast for an option (75%), not 3 of 5 responses (60%).
         voteService.fetchVote.mockReturnValue(of(openVote({ quorum_percentage: 50 })));
         voteService.getVoteResults.mockReturnValue(of(majorityResults(3, 1, 5, 6)));
         const fixture = await setupMajority();
 
-        expect(read(fixture, 'overviewSummary')).toEqual([expect.objectContaining({ text: 'Yes leads with 60%' })]);
+        expect(read(fixture, 'overviewSummary')).toEqual([expect.objectContaining({ text: 'Yes leads with 75%' })]);
         expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 75% of votes cast for an option (needs 50% or more)');
       });
 

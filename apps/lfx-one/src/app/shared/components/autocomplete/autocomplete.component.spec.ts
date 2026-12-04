@@ -53,6 +53,15 @@ describe('AutocompleteComponent', () => {
   // `suggestions` array at `focusedOptionIndex`, not by the row the user actually arrow-keyed onto.
   // A row focused before a debounced search response replaces `suggestions` must lose that focus —
   // otherwise Enter can commit a different option than the one highlighted.
+  it('passes the base z-index to PrimeNG so the panel can open above a CDK modal', async () => {
+    await render(new FormGroup({ org: new FormControl('') }));
+    expect(queryAutoComplete().baseZIndex).toBe(0);
+
+    fixture.componentRef.setInput('baseZIndex', 10000);
+    await fixture.whenStable();
+    expect(queryAutoComplete().baseZIndex).toBe(10000);
+  });
+
   it('resets the focused option index when suggestions change while the panel is open', async () => {
     const form = new FormGroup({ org: new FormControl<string | null>(null) });
     await render(form);

@@ -6,7 +6,7 @@
     <div class="flex flex-col gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3" data-testid="audience-custom-builder-created">
       <div class="flex items-center gap-2 text-sm font-semibold text-emerald-800">
         <i class="fa-light fa-circle-check" aria-hidden="true"></i>
-        List created and added to step 2
+        List created and added to your selection
       </div>
       <p class="text-xs text-emerald-800">
         {{ list.name }}
@@ -164,7 +164,7 @@
                   [disabled]="disabled() || reusedIds().has(item.list.listId)"
                   class="rounded border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                   [attr.data-testid]="'audience-custom-builder-reuse-' + item.list.listId">
-                  {{ reusedIds().has(item.list.listId) ? 'Added to step 2' : 'Use this list' }}
+                  {{ reusedIds().has(item.list.listId) ? 'Added to your selection' : 'Use this list' }}
                 </button>
               </div>
             </div>
@@ -218,25 +218,6 @@
         </fieldset>
 
         <fieldset class="flex flex-col gap-2" [disabled]="locked()">
-          <legend class="mb-1 text-xs font-semibold text-gray-700">Mailability gate</legend>
-          <label class="flex flex-col gap-1 text-xs text-gray-700">
-            Brand master list id — location contacts must be in it
-            <input
-              type="text"
-              formControlName="gateListId"
-              class="rounded-md border border-gray-300 px-2 py-1 text-sm"
-              data-testid="audience-custom-builder-gate" />
-          </label>
-          @if (gate(); as g) {
-            <p class="text-xs text-gray-500" data-testid="audience-custom-builder-gate-found">Suggested: {{ g.name }}</p>
-          }
-          <label class="flex items-center gap-1.5 text-xs text-gray-700"
-            ><input type="checkbox" formControlName="gateEventHistory" data-testid="audience-custom-builder-gate-history" /> Also require event-history contacts
-            to be in it (stricter)</label
-          >
-        </fieldset>
-
-        <fieldset class="flex flex-col gap-2" [disabled]="locked()">
           <legend class="mb-1 text-xs font-semibold text-gray-700">Education courses (optional)</legend>
           <label class="flex flex-col gap-1 text-xs text-gray-700">
             Course topics, one per line — limits education enrolment to the brand's own courses
@@ -276,11 +257,11 @@
         </fieldset>
 
         <fieldset class="flex flex-col gap-2" [disabled]="locked()">
-          <legend class="mb-1 text-xs font-semibold text-gray-700">Registrants of specific events (optional)</legend>
+          <legend class="mb-1 text-xs font-semibold text-gray-700">Event registrants (optional)</legend>
           <label class="flex flex-col gap-1 text-xs text-gray-700">
-            Exact event names, one per line
+            Registrants of these editions, one exact event name per line. Drafting from the event page fills these in; remove any you do not want.
             <textarea
-              rows="2"
+              rows="3"
               formControlName="registeredFor"
               class="rounded-md border border-gray-300 px-2 py-1 text-sm"
               data-testid="audience-custom-builder-registered-for"></textarea>
@@ -328,48 +309,82 @@
           >
         </fieldset>
 
-        <fieldset class="flex flex-col gap-2" [disabled]="locked()" formArrayName="propertyFilters">
-          <legend class="mb-1 text-xs font-semibold text-gray-700">More filters (applied to everyone in the list)</legend>
-          @for (row of filterRows.controls; track row; let i = $index) {
-            <div class="flex flex-wrap items-end gap-2" [formGroupName]="i" [attr.data-testid]="'audience-custom-builder-filter-' + i">
+        <!--
+          Rarely needed, so out of the way: the gate is suggested from the brand, and extra
+          property filters are for audiences no other field describes. Closed, the fields stay in
+          the form and keep their values.
+        -->
+        <details class="rounded-md border border-gray-200 p-3" data-testid="audience-custom-builder-advanced">
+          <summary class="cursor-pointer text-xs font-semibold text-gray-700">
+            Advanced: mailability gate and extra filters
+            @if (gate(); as g) {
+              <span class="font-normal text-gray-500">(gate: {{ g.name }})</span>
+            }
+          </summary>
+          <div class="mt-3 flex flex-col gap-4">
+            <fieldset class="flex flex-col gap-2" [disabled]="locked()">
+              <legend class="mb-1 text-xs font-semibold text-gray-700">Mailability gate</legend>
               <label class="flex flex-col gap-1 text-xs text-gray-700">
-                Property (internal name)
-                <input type="text" formControlName="property" placeholder="jobtitle" class="rounded-md border border-gray-300 px-2 py-1 text-sm" />
+                Brand master list id — location contacts must be in it
+                <input
+                  type="text"
+                  formControlName="gateListId"
+                  class="rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  data-testid="audience-custom-builder-gate" />
               </label>
-              <label class="flex flex-col gap-1 text-xs text-gray-700">
-                Operator
-                <select formControlName="operator" class="rounded-md border border-gray-300 px-2 py-1 text-sm">
-                  @for (op of operators; track op.value) {
-                    <option [value]="op.value">{{ op.label }}</option>
-                  }
-                </select>
-              </label>
-              @if (filterTakesValues()[i] !== false) {
-                <label class="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-gray-700">
-                  Values, one per line
-                  <textarea rows="2" formControlName="values" class="rounded-md border border-gray-300 px-2 py-1 text-sm"></textarea>
-                </label>
+              @if (gate(); as g) {
+                <p class="text-xs text-gray-500" data-testid="audience-custom-builder-gate-found">Suggested: {{ g.name }}</p>
               }
-              <button
-                type="button"
-                (click)="onRemoveFilter(i)"
-                class="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
-                [attr.aria-label]="'Remove filter ' + (i + 1)"
-                [attr.data-testid]="'audience-custom-builder-filter-remove-' + i">
-                <i class="fa-light fa-xmark" aria-hidden="true"></i>
-              </button>
-            </div>
-          }
-          <div>
-            <button
-              type="button"
-              (click)="onAddFilter()"
-              class="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
-              data-testid="audience-custom-builder-filter-add">
-              <i class="fa-light fa-plus" aria-hidden="true"></i> Add a filter
-            </button>
+              <label class="flex items-center gap-1.5 text-xs text-gray-700"
+                ><input type="checkbox" formControlName="gateEventHistory" data-testid="audience-custom-builder-gate-history" /> Also require event-history
+                contacts to be in it (stricter)</label
+              >
+            </fieldset>
+
+            <fieldset class="flex flex-col gap-2" [disabled]="locked()" formArrayName="propertyFilters">
+              <legend class="mb-1 text-xs font-semibold text-gray-700">More filters (applied to everyone in the list)</legend>
+              @for (row of filterRows.controls; track row; let i = $index) {
+                <div class="flex flex-wrap items-end gap-2" [formGroupName]="i" [attr.data-testid]="'audience-custom-builder-filter-' + i">
+                  <label class="flex flex-col gap-1 text-xs text-gray-700">
+                    Property (internal name)
+                    <input type="text" formControlName="property" placeholder="jobtitle" class="rounded-md border border-gray-300 px-2 py-1 text-sm" />
+                  </label>
+                  <label class="flex flex-col gap-1 text-xs text-gray-700">
+                    Operator
+                    <select formControlName="operator" class="rounded-md border border-gray-300 px-2 py-1 text-sm">
+                      @for (op of operators; track op.value) {
+                        <option [value]="op.value">{{ op.label }}</option>
+                      }
+                    </select>
+                  </label>
+                  @if (filterTakesValues()[i] !== false) {
+                    <label class="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-gray-700">
+                      Values, one per line
+                      <textarea rows="2" formControlName="values" class="rounded-md border border-gray-300 px-2 py-1 text-sm"></textarea>
+                    </label>
+                  }
+                  <button
+                    type="button"
+                    (click)="onRemoveFilter(i)"
+                    class="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                    [attr.aria-label]="'Remove filter ' + (i + 1)"
+                    [attr.data-testid]="'audience-custom-builder-filter-remove-' + i">
+                    <i class="fa-light fa-xmark" aria-hidden="true"></i>
+                  </button>
+                </div>
+              }
+              <div>
+                <button
+                  type="button"
+                  (click)="onAddFilter()"
+                  class="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                  data-testid="audience-custom-builder-filter-add">
+                  <i class="fa-light fa-plus" aria-hidden="true"></i> Add a filter
+                </button>
+              </div>
+            </fieldset>
           </div>
-        </fieldset>
+        </details>
 
         <fieldset class="flex flex-col gap-2" [disabled]="locked()">
           <legend class="mb-1 text-xs font-semibold text-gray-700">Naming</legend>
@@ -503,7 +518,8 @@
     }
     @if (strandedCreated(); as list) {
       <p class="text-xs text-amber-800" role="status" data-testid="audience-custom-builder-stranded-created">
-        "{{ list.name }}" was created after you left this page and was not added to step 2. Use "Or use an existing list" to add it instead of creating another.
+        "{{ list.name }}" was created after you left this page and was not added to your selection. Use "Or use an existing list" to add it instead of creating
+        another.
       </p>
     }
     <!-- Outside the preview block, so nothing that drops the preview can hide a create's outcome. -->

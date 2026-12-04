@@ -89,6 +89,18 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     expect(c['campaignForm'].controls.headlines.invalid).toBe(true);
   });
 
+  // #6541: the headings name the Search ad, the only one that reads the shared copy, and follow a ticked type.
+  it('names the Search ad in the headlines and descriptions headings, and follows a ticked type', () => {
+    const c = seedChannel(fixture, { includeDemandGen: true });
+    const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement).textContent?.trim();
+    expect(heading('implementation-headlines-heading')).toBe('Headlines');
+
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
+    expect(heading('implementation-headlines-heading')).toBe('Search ad headlines');
+    expect(heading('implementation-descriptions-heading')).toBe('Search ad descriptions');
+  });
+
   /**
    * The checkboxes are not the only thing that moves the gate. `showGoogleSection()` reads
    * `selectedPlatforms`, a signal input — dropping Google in the parent makes the copy stop being
@@ -194,14 +206,13 @@ describe('ImplementationTabComponent google creative sections', () => {
   });
 
   /**
-   * Search and Demand Gen are one campaign on the wire: `buildGoogleAdsConfig`'s Search branch
-   * sends no `googleCreative` at all. Leaving the Demand Gen section up alongside Search would
-   * collect creative the request then drops, so Search takes the section down.
+   * Each ticked type is its own create (`dispatchMultiChannelCreate`), so Demand Gen ticked beside
+   * Search keeps its section: its creative goes out with its own campaign.
    */
-  it('drops the demand gen section when search is ticked alongside it', STATE_ONLY, () => {
+  it('keeps the demand gen section when search is ticked alongside it', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true, includeDisplay: true });
 
-    expect(c['googleCreativeSections']().map((section: { channel: string }) => section.channel)).toEqual(['display', 'search']);
+    expect(c['googleCreativeSections']().map((section: { channel: string }) => section.channel)).toEqual(['demand-gen', 'display', 'search']);
   });
 
   /**

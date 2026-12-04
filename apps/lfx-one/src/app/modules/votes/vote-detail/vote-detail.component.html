@@ -261,6 +261,7 @@
                 [variant]="optionVariant()"
                 testIdPrefix="vote-detail-option-"
                 [showVoterLinks]="showNamedBallotLinks()"
+                [thresholdPercent]="question.thresholdPercent ?? null"
                 (viewVoters)="onViewOptionVoters(question.questionId, $event)" />
               @if (showMajorityVerdict() && majorityOutcomes().get(question.questionId); as outcome) {
                 <lfx-vote-majority-outcome [outcome]="outcome" />
@@ -298,6 +299,7 @@
             [stats]="participationStats()"
             [variant]="isVoteClosed() ? 'final' : 'live'"
             testId="vote-detail-option-abstain"
+            [countOnly]="isMajorityPoll()"
             [showVoterLinks]="showNamedBallotLinks()"
             (viewVoters)="onViewAbstainedVoters()" />
         }
@@ -330,7 +332,11 @@
         } @else if (overviewQuestion(); as q) {
           <div class="flex flex-col gap-3" data-testid="vote-detail-overview-bars">
             <h3 class="text-sm font-semibold text-gray-900">{{ q.question }}</h3>
-            <lfx-vote-option-results [options]="q.options" variant="compact" testIdPrefix="vote-detail-overview-option-" />
+            <lfx-vote-option-results
+              [options]="q.options"
+              variant="compact"
+              testIdPrefix="vote-detail-overview-option-"
+              [thresholdPercent]="q.thresholdPercent ?? null" />
             @if (showMajorityVerdict() && majorityOutcomes().get(q.questionId); as outcome) {
               <lfx-vote-majority-outcome [outcome]="outcome" />
             }
@@ -362,10 +368,11 @@
               [stats]="participationStats()"
               variant="inline"
               testId="vote-detail-overview-abstain"
+              [countOnly]="isMajorityPoll()"
               [showVoterLinks]="showNamedBallotLinks()"
               (viewVoters)="onViewAbstainedVoters()" />
           } @else {
-            <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" />
+            <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" [countOnly]="isMajorityPoll()" />
           }
         }
       }

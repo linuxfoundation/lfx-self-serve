@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, mentor, program-admin, programs, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-11-09
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -59,14 +59,17 @@ An approved program takes its status from its terms; when more than one fits, th
 
 ## Application status
 
-| Status        | Mentee sees  | Meaning                                  |
-| ------------- | ------------ | ---------------------------------------- |
-| **Pending**   | In Review    | Submitted, awaiting a decision           |
-| **Accepted**  | Accepted     | On the term                              |
-| **Declined**  | Not Selected | Not taken on for this term               |
-| **Withdrawn** | Withdrawn    | Pulled, by the mentee or on their behalf |
-| **Graduated** | Graduated    | Finished the term successfully           |
-| **On Hold**   | On Hold      | Parked by the program                    |
+| Status                 | Mentee sees        | Meaning                                                                     |
+| ---------------------- | ------------------ | --------------------------------------------------------------------------- |
+| **Pending**            | In Review          | Submitted, awaiting a decision                                              |
+| **Accepted**           | Accepted           | On the term                                                                 |
+| **Declined**           | Not Selected       | Not taken on for this term                                                  |
+| **Withdrawn**          | Withdrawn          | Pulled, by the mentee or on their behalf                                    |
+| **Graduated**          | Graduated          | Finished the term successfully                                              |
+| **Dropped out**        | Dropped out        | Left the mentorship or stopped responding; cannot apply again               |
+| **Removed**            | Removed            | Asked by the program to stop due to poor performance; cannot apply again    |
+| **Withdrawn by admin** | Withdrawn by admin | Mentorship ended for a reason outside the mentee's control; can apply again |
+| **On Hold**            | On Hold            | Parked by the program                                                       |
 
 ## Related sections
 

@@ -47,8 +47,9 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
 import { MeetingRsvpControlsComponent } from '../meeting-rsvp-controls/meeting-rsvp-controls.component';
 
 /**
- * Pending RSVPs button of the meetings home header, with the number of dates to answer, and its drawer listing them.
- * @description Each date answers through the list's RSVP controls; an answered date leaves the list. Hidden when nothing is pending.
+ * Pending RSVPs button of the meetings home header, with the number of meetings to answer, and its drawer listing them.
+ * @description Each date answers through the list's RSVP controls; an answered date leaves the list, or gives way to its series' next one.
+ * Hidden when nothing is pending.
  * When the list empties the drawer closes with the button gone, and focus moves to `fallbackFocus`.
  */
 @Component({
@@ -82,7 +83,7 @@ export class PendingRsvpsComponent {
   private readonly rowTitles = viewChildren<ElementRef<HTMLElement>>('rowTitle');
   private readonly projectNames = viewChildren<ElementRef<HTMLElement>>('projectName');
 
-  /** Dates the viewer still has to answer, soonest first. */
+  /** Dates the viewer still has to answer, one per series, soonest first. */
   public readonly rows = input.required<MeetingHomeRow[]>();
   /** Takes focus when the last date is answered from the drawer, since the button then hides. */
   public readonly fallbackFocus = input<UiFocusable | null>(null);
@@ -127,7 +128,7 @@ export class PendingRsvpsComponent {
     ref.close();
   }
 
-  /** An answered date leaves the list with the focused button; focus goes to the next date left, or out of the drawer once it is empty. */
+  /** An answered date leaves the list with the focused button; focus goes to its series' next date, else the next date left, or out of the drawer. */
   private initFocusRestore(): void {
     toObservable(this.rows)
       .pipe(pairwise(), takeUntilDestroyed())
@@ -149,7 +150,9 @@ export class PendingRsvpsComponent {
             .slice(0, origin)
             .reverse()
             .find((row) => kept.has(row.key));
-        const target = next ? rows.findIndex((row) => row.key === next.key) : -1;
+        const answered = previous[origin]?.meeting.id;
+        const replacement = rows.findIndex((row) => row.meeting.id === answered && !previous.some((old) => old.key === row.key));
+        const target = replacement >= 0 || !next ? replacement : rows.findIndex((row) => row.key === next.key);
         afterNextRender(() => this.restoreFocus(target), { injector: this.injector });
       });
   }
