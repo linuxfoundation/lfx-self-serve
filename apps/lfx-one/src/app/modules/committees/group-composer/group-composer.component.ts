@@ -352,10 +352,10 @@ export class GroupComposerComponent {
       switchMap((list) =>
         this.mailingListService.updateMailingList(
           listUid,
-          // A new link starts manual, as linking from the group's settings does.
+          // Auto-sync keeps the step's promise; a new group has no other auto-sync list to clash with.
           buildMailingListUpdatePayload(list, {
             committee_uid: committeeUid,
-            sync_mode: MailingListSyncMode.MANUAL,
+            sync_mode: MailingListSyncMode.AUTO_COMMITTEE_TO_MAILING_LIST,
             committee_filters: [],
             committee_role_filters: [],
           })

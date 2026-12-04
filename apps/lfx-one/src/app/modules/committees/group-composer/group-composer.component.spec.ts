@@ -347,13 +347,27 @@ describe('GroupComposerComponent', () => {
       repository: 'https://github.com/acme/repo',
     });
     expect(payload).not.toHaveProperty('mailing_list_uid');
-    expect(updateMailingList).toHaveBeenCalledWith('ml-1', expect.objectContaining({ committee_uid: 'new-group', sync_mode: 'manual' }));
+    expect(updateMailingList).toHaveBeenCalledWith('ml-1', expect.objectContaining({ committee_uid: 'new-group' }));
     expect(bulkCreate).toHaveBeenCalledWith('new-group', [{ email: 'ada@acme.example', first_name: 'Ada', last_name: 'Lovelace', role: { name: 'Chair' } }], {
       skipNotification: true,
     });
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Group created', description: '“Steering” · 1 member added' }));
     expect(navigate).toHaveBeenCalledWith(['/groups', 'new-group']);
     expect(composer.isOpen()).toBe(false);
+  });
+
+  it('links the staged list with unfiltered auto-sync from the group to the list', async () => {
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await openMembers();
+    fixture.componentInstance['form'].controls.mailing_list_uid.setValue('ml-1');
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect(updateMailingList).toHaveBeenCalledWith(
+      'ml-1',
+      expect.objectContaining({ committee_uid: 'new-group', sync_mode: 'auto_c_to_ml', committee_filters: [], committee_role_filters: [] })
+    );
   });
 
   it('stays open when the group can’t be created', async () => {
