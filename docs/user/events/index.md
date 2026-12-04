@@ -4,7 +4,7 @@ description: Browse LFX events and manage your attendance in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, attendance, conferences, browse, registration, company, foundation]
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 intercom_collection: Events
 ---
 
@@ -22,7 +22,7 @@ Three stat cards sit above the list:
 - **Attended Events** — how many past events you registered for (the **Past** tab count)
 - **Upcoming Events** — how many upcoming events are in the **All Events** view: your registrations plus events from your affiliated projects
 
-Below them, the **Upcoming**, **Past**, [**Visa Letters**](./visa-letters/), and [**Travel Funding**](./travel-funding/) tabs. The **Upcoming** tab includes events from your affiliated projects that you are not registered for yet, each with a **Register** button that opens the event's registration page. See [Browse Events](./browse-events/).
+Below them, the **Upcoming**, **Past**, [**Visa Letters**](./visa-letters/), and [**Travel Funding**](./travel-funding/) tabs. The **Upcoming** tab includes events from your affiliated projects that you are not registered for yet, with a **Register** button that opens the event's registration page when it has one. See [Browse Events](./browse-events/).
 
 ### Can't see an event you registered for?
 
