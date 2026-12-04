@@ -1073,15 +1073,27 @@ export class OrgLensProjectsService {
    * ({@link getWorkspaces}), and nothing is stored. Before that caller's explicit edit, store the list they were shown,
    * as loading does for an editor ({@link ensureDefaultWorkspaceProjects}). A custom workspace, or a default that holds
    * projects, is left as it is.
+   *
+   * Unlike loading, a failed warehouse read or seed write is not swallowed: the edit would then store only its own
+   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run.
    */
   private async storeShownDefaultProjects(req: Request, accountId: string, workspaceId: string): Promise<void> {
     const workspace = (await this.fetchWorkspaceMetadata(req, accountId)).find((item) => item.id === workspaceId);
     if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
       return;
     }
-    const projectSlugs = await this.fetchWorkspaceProjectSlugs(req, workspaceId);
-    if (projectSlugs.length === 0) {
-      await this.ensureDefaultWorkspaceProjects(req, accountId, { ...workspace, projectSlugs });
+    if ((await this.fetchWorkspaceProjectSlugs(req, workspaceId)).length > 0) {
+      return;
+    }
+    const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
+    if (seedSlugs.length === 0) {
+      return;
+    }
+    const probeSlug = seedSlugs[0]!.trim().toLowerCase();
+    const memberSlugs = await this.probeWorkspaceMembershipViaBulkUpsert(req, accountId, workspaceId, probeSlug);
+    const probeOnlyMembership = memberSlugs.length === 1 && memberSlugs[0]?.trim().toLowerCase() === probeSlug;
+    if (memberSlugs.length === 0 || probeOnlyMembership) {
+      await this.bulkAddProjects(req, accountId, workspaceId, seedSlugs);
     }
   }
 

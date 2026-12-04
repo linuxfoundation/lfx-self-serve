@@ -453,6 +453,38 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
     expect(stored).toEqual(['k8s']);
     expect(execute).not.toHaveBeenCalled();
   });
+
+  it('does not edit, and stores nothing, when the derived list cannot be read first', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toThrow('warehouse down');
+    await expect(service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, 'envoy')).rejects.toThrow('warehouse down');
+
+    expect(stored).toEqual([]);
+    expect(proxyRequest.mock.calls.filter((call) => call[1] === 'LFX_V2_MEMBER_SERVICE')).toEqual([]);
+  });
+
+  it('does not edit when storing the derived list fails', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+    const store = proxyRequest.getMockImplementation()!;
+    let writes = 0;
+    proxyRequest.mockImplementation(async (...args: Parameters<typeof store>) => {
+      if (args[1] === 'LFX_V2_MEMBER_SERVICE') {
+        writes += 1;
+        throw new Error('member-service down');
+      }
+      return store(...args);
+    });
+
+    await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toThrow('member-service down');
+
+    expect(writes).toBe(1);
+    expect(stored).toEqual([]);
+  });
 });
 
 describe('OrgLensProjectsService.getProjects compact cache (GH-1906)', () => {
