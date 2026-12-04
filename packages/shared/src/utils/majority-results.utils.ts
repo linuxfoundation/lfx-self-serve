@@ -165,9 +165,13 @@ export function describeMajorityNoWinner(outcome: VoteMajorityQuestionOutcome): 
     case 'threshold_not_met':
       return describeMajorityShortfall(outcome);
     case 'quorum_and_threshold_not_met':
-      return `${majorityNoWinnerLabel('quorum_not_met')} · ${describeMajorityShortfall(outcome)}`;
+      return `Quorum not met · ${describeMajorityShortfall(outcome)}`;
+    case 'quorum_not_met':
+      return 'Quorum not met';
+    case 'no_votes':
+      return 'No votes were cast for an option';
     default:
-      return majorityNoWinnerLabel(outcome.reason);
+      return '';
   }
 }
 
@@ -200,26 +204,6 @@ export function describeMajorityMethod(rules: VoteMajorityRules): string {
       ? 'the option with the most votes wins'
       : `an option wins with ${rules.winningThresholdPercentage}% or more of the votes cast for an option`;
   return `${turnout}, and ${winning}.`;
-}
-
-/**
- * The short reason line under a closed Majority question's "No winner" banner (#6392)
- * @param reason - The outcome's reason from {@link buildMajorityQuestionOutcomes}
- * @returns e.g. "Quorum not met"; empty when there is no reason (a winner, a tie or an open vote)
- */
-export function majorityNoWinnerLabel(reason: VoteMajorityQuestionOutcome['reason']): string {
-  switch (reason) {
-    case 'quorum_not_met':
-      return 'Quorum not met';
-    case 'threshold_not_met':
-      return 'Threshold not met';
-    case 'quorum_and_threshold_not_met':
-      return 'Quorum and threshold not met';
-    case 'no_votes':
-      return 'No votes were cast for an option';
-    default:
-      return '';
-  }
 }
 
 /**

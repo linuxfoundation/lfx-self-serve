@@ -13,7 +13,6 @@ import {
   describeMajorityNoWinner,
   describeMajorityOutcome,
   describeMajorityVerdictDetail,
-  majorityNoWinnerLabel,
   toMajorityRules,
 } from './majority-results.utils';
 import { buildVoteResultsQuestions } from './vote-results.utils';
@@ -187,18 +186,6 @@ describe('describeMajorityMethod (#6487)', () => {
     [null, null, 'There is no minimum turnout, and the option with the most votes wins.'],
   ] as const)('quorum %s, threshold %s → %s', (quorum, threshold, expected) => {
     expect(describeMajorityMethod(rules(quorum, threshold))).toBe(expected);
-  });
-});
-
-describe('majorityNoWinnerLabel (#6392)', () => {
-  it.each([
-    ['quorum_not_met', 'Quorum not met'],
-    ['threshold_not_met', 'Threshold not met'],
-    ['quorum_and_threshold_not_met', 'Quorum and threshold not met'],
-    ['no_votes', 'No votes were cast for an option'],
-    [null, ''],
-  ] as const)('%s → %j', (reason, expected) => {
-    expect(majorityNoWinnerLabel(reason)).toBe(expected);
   });
 });
 

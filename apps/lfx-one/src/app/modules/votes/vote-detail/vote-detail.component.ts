@@ -384,7 +384,7 @@ export class VoteDetailComponent {
   protected readonly condorcetQuestions: Signal<CondorcetQuestionView[]> = computed(() =>
     buildCondorcetQuestionViews(this.voteResults(), this.condorcetBallots())
   );
-  /** One leader line per question for the Overview results card; `overviewOutcomes` replaces it once a ranked vote is final (#6124). */
+  /** One leader line per question for the Overview results card; `overviewOutcomes` replaces it once a ranked vote is final or a Majority verdict is shown (#6124, #6392). */
   protected readonly overviewSummary: Signal<VoteResultsSummaryLine[]> = computed(() =>
     // A Majority vote reads as live ("leads with") until its verdict, so an open vote at 100% turnout never names a winner.
     buildVoteResultsSummary(
