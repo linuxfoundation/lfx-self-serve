@@ -45,6 +45,29 @@ describe('org-lens-roi-value-drivers.utils', () => {
     expect(valueDriverTickDigits(1)).toBe(1);
   });
 
+  it('keeps the five ticks distinct when the whole portfolio sits within a fraction of a percent', () => {
+    const tinyRows = [
+      { category: 'Revenue Boosters', pctDeviation: 0.04 },
+      { category: 'Strategic', pctDeviation: 0.02 },
+      { category: 'Risk Mitigation', pctDeviation: -0.03 },
+    ];
+    const bound = valueDriverAxisBound(tinyRows);
+    const digits = valueDriverTickDigits(bound);
+    const ticks = [-bound, -bound / 2, bound / 2, bound].map((value) => formatSignedPercent(value, digits));
+
+    expect(bound).toBe(0.04);
+    expect(new Set(ticks).size).toBe(4);
+    // Every bar reads its own figure too, so a label never says 0.0% beside a bar that fills the plot.
+    expect(buildValueDriverBars(tinyRows, digits).map((bar) => bar.label)).toEqual(['+0.040%', '+0.020%', '-0.030%']);
+  });
+
+  it('keeps a decimal on the bar labels even where the axis prints whole percent', () => {
+    // The chart passes `Math.max(1, valueDriverTickDigits(bound))`: at a bound of 14.2 the ticks round to
+    // ±14% / ±7%, but the bar still has to say +14.2%.
+    expect(valueDriverTickDigits(14.2)).toBe(0);
+    expect(buildValueDriverBars(rows, Math.max(1, valueDriverTickDigits(14.2)))[0].label).toBe('+14.2%');
+  });
+
   it('orders bars by deviation and colors by sign', () => {
     const bars = buildValueDriverBars(rows);
     expect(bars.map((bar) => bar.category)).toEqual(['Revenue Boosters', 'Strategic', 'Prosocial', 'Risk Mitigation', 'Direct Cost Savings']);

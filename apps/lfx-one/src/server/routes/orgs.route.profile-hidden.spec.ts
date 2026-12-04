@@ -67,7 +67,8 @@ vi.mock('../helpers/org-lens-edit-access.helper', () => ({ resolveOrgLensEdit })
 // Toggled via `impersonatingStub` so the impersonation-blocked scenario can flip it per test.
 let impersonatingStub = false;
 vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'jdoe', isImpersonating: () => impersonatingStub }));
-// The ROI LF-staff gate (in every environment) asks `lf-staff#member`; each case sets the answer it needs.
+// No route in this file asks `lf-staff#member` any more — the ROI gate that did was removed with #6682. The mock
+// stays so a reinstated gate fails here rather than reaching the real persona service.
 vi.mock('../utils/persona-helper', () => ({ personaDetectionService: { checkLFStaff: () => checkLFStaff() } }));
 vi.mock('../services/logger.service', () => ({
   logger: {

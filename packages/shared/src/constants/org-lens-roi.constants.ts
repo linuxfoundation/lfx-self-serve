@@ -149,9 +149,10 @@ export const ORG_LENS_ROI_DONUT_REMAINDER_COLOR = lfxColors.gray[400];
 
 /**
  * The in-app synopsis of the contribution ROI model, shown in the disclosure under the KPI cards.
- * It is the page's only explanation of what the model does while the staff ROI documentation is
- * unpublished, so keep every claim here true to the model methodology (lf-dbt, docs/lfx_roi) rather
- * than simplifying it into something stronger than the model supports.
+ * It is what a reader gets without leaving the page — the Help Center's ROI section (linked beside it
+ * through `ORG_LENS_ROI_DOCS_URL`) carries the full account — so keep every claim here true to the
+ * model methodology (lf-dbt, docs/lfx_roi) rather than simplifying it into something stronger than
+ * the model supports.
  *
  * `investment` carries the page's standing privacy commitment — rates identical for every
  * company, no pay data — which is asserted by e2e. Do not weaken it.

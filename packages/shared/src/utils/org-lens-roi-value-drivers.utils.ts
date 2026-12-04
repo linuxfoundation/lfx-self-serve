@@ -24,15 +24,25 @@ export function valueDriverAxisBound(rows: OrgLensRoiValueDriverRow[]): number {
 }
 
 /**
- * Decimals for the axis tick labels. The bound is now the data's own maximum rather than a round
- * step, so whole percent would print two different half-steps (±4.6 and ±5.4) as the same ±5%.
+ * Decimals for the axis ticks and the bar labels. The bound is the data's own maximum rather than a
+ * round step, so it can be any magnitude: whole percent would print two different half-steps (±4.6
+ * and ±5.4) as the same ±5%, and one decimal would collapse a portfolio whose largest deviation is
+ * 0.04 into five labels all reading `0.0%` beside five bars of visibly different length. So add a
+ * decimal place for each factor of ten below 1%, capped at four so a freak bound cannot print a
+ * label wider than its column.
  */
 export function valueDriverTickDigits(bound: number): number {
-  return bound < 10 ? 1 : 0;
+  if (bound >= 10) return 0;
+  if (bound >= 1) return 1;
+  return Math.min(4, 1 + Math.ceil(-Math.log10(bound)));
 }
 
-/** Largest positive deviation first, as the chart reads top-down; unknown categories get no subtitle. */
-export function buildValueDriverBars(rows: OrgLensRoiValueDriverRow[]): OrgLensRoiValueDriverBar[] {
+/**
+ * Largest positive deviation first, as the chart reads top-down; unknown categories get no subtitle.
+ * `fractionDigits` is the caller's: the chart passes the axis precision raised to at least one, so a bar
+ * reads as a figure in its own right while never printing fewer places than the axis beneath it.
+ */
+export function buildValueDriverBars(rows: OrgLensRoiValueDriverRow[], fractionDigits = 1): OrgLensRoiValueDriverBar[] {
   const subtitles = new Map<string, string>(ORG_LENS_ROI_VALUE_DRIVER_CATEGORIES.map((entry) => [entry.category, entry.subtitle]));
   return [...rows]
     .sort((a, b) => b.pctDeviation - a.pctDeviation)
@@ -40,6 +50,6 @@ export function buildValueDriverBars(rows: OrgLensRoiValueDriverRow[]): OrgLensR
       ...row,
       subtitle: subtitles.get(row.category) ?? '',
       color: row.pctDeviation >= 0 ? ORG_LENS_ROI_VALUE_DRIVERS_COLORS.moreThanAverage : ORG_LENS_ROI_VALUE_DRIVERS_COLORS.lessThanAverage,
-      label: formatSignedPercent(row.pctDeviation),
+      label: formatSignedPercent(row.pctDeviation, fractionDigits),
     }));
 }
