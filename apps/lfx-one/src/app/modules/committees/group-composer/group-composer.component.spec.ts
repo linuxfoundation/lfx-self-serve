@@ -408,6 +408,45 @@ describe('GroupComposerComponent', () => {
     );
   });
 
+  it('sends link schemes lowercase, as upstream matches them case-sensitively', async () => {
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await openMembers();
+    fixture.componentInstance['form'].patchValue({
+      website: 'HTTPS://acme.example',
+      repository: 'Https://github.com/Acme/Repo',
+      chat_channel: 'HTTP://acme.slack.com/archives/C1',
+    });
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect(createCommittee.mock.calls[0][0]).toMatchObject({
+      website: 'https://acme.example',
+      repository: 'https://github.com/Acme/Repo',
+      chat_channel: 'http://acme.slack.com/archives/C1',
+    });
+  });
+
+  it('caps the name at the upstream 100 characters', async () => {
+    await goToBasicInfo();
+    expect(field('group-composer-name').maxLength).toBe(100);
+
+    await typeInto('group-composer-name', 'x'.repeat(101));
+
+    expect(button('group-composer-next')?.disabled).toBe(true);
+  });
+
+  it('freezes the steps and the rail while the group is saving', async () => {
+    createCommittee.mockReturnValue(new Subject());
+    await openMembers();
+
+    button('group-composer-create')?.click();
+    await flush();
+
+    expect((query('group-composer-body') as HTMLElement & { inert: boolean }).inert).toBe(true);
+    expect((query('group-composer-rail') as HTMLElement & { inert: boolean }).inert).toBe(true);
+  });
+
   it('stays open when the group can’t be created', async () => {
     createCommittee.mockReturnValue(throwError(() => new Error('nope')));
     await openMembers();

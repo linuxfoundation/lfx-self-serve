@@ -83,35 +83,40 @@ export class GroupMembersStepComponent {
     }
   }
 
-  /** Opens the member form; given a row, it completes that row's details instead of adding someone. */
+  /** Opens the member form; given a row, it edits that staged member instead of adding someone. */
   protected onAddManually(row?: GroupMemberRow): void {
     const ref = this.dialogService.open(MemberFormComponent, {
-      header: 'Add Member',
+      header: row ? 'Edit Member' : 'Add Member',
       width: '700px',
       modal: true,
       closable: true,
       data: {
-        isEditing: false,
+        isEditing: !!row,
         wizardMode: true,
         committee: this.draftCommittee(),
-        prefill: row ? { email: row.member.email, first_name: row.member.first_name, last_name: row.member.last_name } : undefined,
+        // The form reads a member's fields, which a staged request shares.
+        member: row ? (row.member as unknown as CommitteeMember) : undefined,
       },
     }) as DynamicDialogRef;
 
     ref.onClose.pipe(take(1)).subscribe((result: CreateCommitteeMemberRequest | undefined) => {
       if (!result) return;
       const email = result.email.trim().toLowerCase();
-      const replaced = row?.email ?? email;
-      const kept = row?.member.isSelfAddition && replaced === email ? { createOptions: row.member.createOptions, isSelfAddition: true } : {};
-      const next = { ...result, ...kept };
-      const index = this.members().findIndex((member) => member.email.toLowerCase() === replaced);
-      if (index === -1) {
-        this.append([next]);
-      } else {
-        this.members.update((members) =>
-          members.map((member, i) => (i === index ? next : member)).filter((m, i) => i === index || m.email.toLowerCase() !== email)
-        );
+      // Adding someone already listed updates their row.
+      const target = row?.member ?? this.members().find((member) => member.email.toLowerCase() === email);
+      if (!target) {
+        this.append([result]);
+        return;
       }
+      const next: StagedCommitteeMemberRequest = { ...target, ...result };
+      // Self-add silence holds only while the address is still the creator's.
+      if (target.isSelfAddition && email !== target.email.toLowerCase()) {
+        delete next.createOptions;
+        delete next.isSelfAddition;
+      }
+      this.members.update((members) =>
+        members.filter((member) => member === target || member.email.toLowerCase() !== email).map((member) => (member === target ? next : member))
+      );
     });
   }
 

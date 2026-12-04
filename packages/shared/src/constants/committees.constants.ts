@@ -302,6 +302,12 @@ export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
   },
 ];
 
+/** Upstream limit on a group's name (and the display name derived from it). */
+export const GROUP_NAME_MAX_LENGTH = 100;
+
+/** Upstream limit on a group's chat channel URL. */
+export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
+
 /** URL shape of the composer's link fields; the scheme matches in any case. */
 export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/i;
 

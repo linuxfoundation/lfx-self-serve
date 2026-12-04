@@ -3,6 +3,7 @@
 
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import type { ComposerGuestChip, StagedCommitteeMemberRequest } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -33,6 +34,7 @@ describe('GroupMembersStepComponent', () => {
   let step: StateOnlyMembersStep;
   let dialogResult: unknown;
   let toast: ReturnType<typeof vi.fn>;
+  let open: ReturnType<typeof vi.fn>;
 
   const chip = (email: string, first = '', last = ''): ComposerGuestChip => ({
     kind: first ? 'person' : 'email',
@@ -48,16 +50,24 @@ describe('GroupMembersStepComponent', () => {
 
   beforeEach(() => {
     toast = vi.fn();
+    open = vi.fn(() => ({ onClose: of(dialogResult) }));
     TestBed.configureTestingModule({
       providers: [
-        { provide: DialogService, useValue: { open: vi.fn(() => ({ onClose: of(dialogResult) })) } },
+        { provide: DialogService, useValue: { open } },
         { provide: UserService, useValue: { user: signal({ email: 'ada@acme.example', given_name: 'Ada', family_name: 'Lovelace' }) } },
         { provide: UiToastService, useValue: { show: toast } },
       ],
     });
     const fixture = TestBed.createComponent(StateOnlyMembersStep);
     fixture.componentRef.setInput('members', [
-      { email: 'ada@acme.example', first_name: 'Ada', last_name: 'Lovelace', createOptions: { skipNotification: true }, isSelfAddition: true },
+      {
+        email: 'ada@acme.example',
+        first_name: 'Ada',
+        last_name: 'Lovelace',
+        role: { name: CommitteeMemberRole.CHAIR },
+        createOptions: { skipNotification: true },
+        isSelfAddition: true,
+      },
     ] satisfies StagedCommitteeMemberRequest[]);
     step = fixture.componentInstance;
   });
@@ -81,6 +91,37 @@ describe('GroupMembersStepComponent', () => {
     step.details(0);
 
     expect(step.members()).toEqual([{ ...(dialogResult as object), createOptions: { skipNotification: true }, isSelfAddition: true }]);
+  });
+
+  it('opens a staged row in edit mode with everything already set on it', () => {
+    dialogResult = undefined;
+
+    step.details(0);
+
+    expect(open.mock.calls[0][1].data).toMatchObject({
+      isEditing: true,
+      wizardMode: true,
+      member: { email: 'ada@acme.example', role: { name: 'Chair' } },
+    });
+  });
+
+  it('keeps an imported row’s notification choice when its details are completed', () => {
+    dialogResult = [{ email: 'lin@acme.example', first_name: 'Lin', last_name: 'Ma', createOptions: { skipNotification: true }, importSource: 'csv' }];
+    step.importCsv();
+    dialogResult = { email: 'lin@acme.example', first_name: 'Lin', last_name: 'Ma', organization: { name: 'Acme', website: 'https://acme.example' } };
+
+    step.details(1);
+
+    expect(step.members()[1]).toMatchObject({ organization: { name: 'Acme' }, createOptions: { skipNotification: true }, importSource: 'csv' });
+  });
+
+  it('ends the creator’s silence once their address changes', () => {
+    dialogResult = { email: 'ada.k@acme.example', first_name: 'Ada', last_name: 'King' };
+
+    step.details(0);
+
+    expect(step.members()[0]).not.toHaveProperty('isSelfAddition');
+    expect(step.members()[0]).not.toHaveProperty('createOptions');
   });
 
   it('adds the new rows from a CSV import and reports how many', () => {

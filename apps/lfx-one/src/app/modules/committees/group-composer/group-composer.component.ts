@@ -8,7 +8,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, type Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
-import { GROUP_COMPOSER_STEPS, GROUP_TYPE_OPTIONS, MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX, PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
+import {
+  GROUP_CHAT_CHANNEL_MAX_LENGTH,
+  GROUP_COMPOSER_STEPS,
+  GROUP_NAME_MAX_LENGTH,
+  GROUP_TYPE_OPTIONS,
+  MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX,
+  PHONE_MEDIA_QUERY,
+} from '@lfx-one/shared/constants';
 import { CommitteeMemberRole, CommitteeMemberVisibility, MailingListSyncMode } from '@lfx-one/shared/enums';
 import type {
   Committee,
@@ -91,14 +98,14 @@ export class GroupComposerComponent {
   protected readonly steps = GROUP_COMPOSER_STEPS;
   protected readonly form = new FormGroup({
     category: new FormControl<string | null>(null, Validators.required),
-    name: new FormControl('', [Validators.required, Validators.pattern(/\S/)]),
+    name: new FormControl('', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(GROUP_NAME_MAX_LENGTH)]),
     // Empty means top-level.
     parent_uid: new FormControl(''),
     description: new FormControl(''),
     website: new FormControl('', groupLinkUrl()),
     join_mode: new FormControl<JoinMode>('invite_only'),
     member_visibility: new FormControl<CommitteeMemberVisibility>(CommitteeMemberVisibility.HIDDEN),
-    chat_channel: new FormControl('', groupLinkUrl()),
+    chat_channel: new FormControl('', [groupLinkUrl(), Validators.maxLength(GROUP_CHAT_CHANNEL_MAX_LENGTH)]),
     repository: new FormControl('', groupLinkUrl()),
     // Staged here; linked to the group once it is created.
     mailing_list_uid: new FormControl<string | null>(null),
@@ -220,7 +227,8 @@ export class GroupComposerComponent {
     }
 
     const name = (value.name ?? '').trim();
-    const link = (url: string | null): string | null => url?.trim() || null;
+    // Upstream matches the scheme case-sensitively, so it goes up lowercase.
+    const link = (url: string | null): string | null => url?.trim().replace(/^https?:/i, (scheme) => scheme.toLowerCase()) || null;
     const payload: CommitteeCreateRequest = {
       name,
       // Derived like the old wizard, which falls back to the name when no alias is set.

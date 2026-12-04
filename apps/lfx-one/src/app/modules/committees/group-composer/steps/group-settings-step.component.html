@@ -60,6 +60,7 @@
       [prefixIcon]="chat().icon"
       [hint]="chat().hint"
       [error]="chatError()"
+      [maxlength]="chatMaxLength"
       formControlName="chat_channel"
       (focusout)="trimLink('chat_channel')"
       data-testid="group-composer-chat" />

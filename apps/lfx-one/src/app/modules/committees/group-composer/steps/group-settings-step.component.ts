@@ -6,6 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import {
   COMMITTEE_SETTINGS_FEATURES,
+  GROUP_CHAT_CHANNEL_MAX_LENGTH,
   GROUP_FEATURE_TONES,
   GROUP_JOIN_MODE_CHOICES,
   GROUP_MEMBER_VISIBILITY_CHOICES,
@@ -60,6 +61,7 @@ export class GroupSettingsStepComponent {
   private readonly removeListButton = viewChild('removeListButton', { read: UiButtonComponent });
 
   protected readonly joinModes = GROUP_JOIN_MODE_CHOICES;
+  protected readonly chatMaxLength = GROUP_CHAT_CHANNEL_MAX_LENGTH;
   protected readonly visibilities = GROUP_MEMBER_VISIBILITY_CHOICES;
   protected readonly phone: Signal<boolean> = injectIsMobileViewport(PHONE_MEDIA_QUERY);
 
