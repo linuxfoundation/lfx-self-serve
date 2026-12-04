@@ -205,7 +205,7 @@ export const ORG_LENS_ROI_PROJECT_VIEW_LABELS: Record<(typeof ORG_LENS_ROI_PROJE
   sankey: 'Where it flows',
   bubble: 'Efficiency',
   table: 'All projects',
-  drivers: 'Value drivers',
+  drivers: 'Where the value shows up',
 };
 
 /** The three views driven by the shared project selection; the table and value drivers always cover the complete portfolio. */
@@ -343,14 +343,13 @@ export const ORG_LENS_ROI_VALUE_DRIVERS_COLORS = {
  */
 export const ORG_LENS_ROI_VALUE_DRIVERS_COPY = {
   howToRead:
-    'Each bar shows how much a value driver contributes to your portfolio’s return, relative to the typical company-project pair. The middle line is the typical pair. A bar to the right (green) means that driver contributes more return than it does for a typical pair. A bar to the left (amber) means it contributes less. A bar of +14% means 14% more return than typical from that driver.',
+    'Each bar is one kind of value your projects give back, next to what a typical company and project get. The centre line is that typical pairing. A green bar to the right means your projects return more of that kind of value than typical; an amber bar to the left means less. A bar at +14% means 14% more return from that kind of value.',
   typical:
-    'Typical is the average across all company-project pairs LFX models. A bar at 0 means your portfolio is typical for that driver, not that the driver provides no value.',
-  association:
-    'These are associations, not proven causes. Each category is built from measurable activity that tends to go with higher return, not from anything your company reported.',
-  fit: 'The model explains only part of the variation in return, and the bars show that explained part.',
-  methodDifference: 'Direct cost savings (shared R&D) can differ noticeably between the two estimation methods. The other categories mostly agree.',
-  directional: 'Value driver decomposition can be sensitive to small portfolios. Treat these results as directional.',
+    'Typical is the average across every company and project LFX models. A bar sitting on the centre line means your projects are average for that kind of value — not that it is worth nothing.',
+  association: 'These are patterns, not proven causes. Each kind of value is built from activity LFX can measure, never from anything your company reported.',
+  fit: 'The model explains only part of why return varies between companies, and these bars show the part it can explain.',
+  methodDifference: 'Direct cost savings (shared R&D) can look quite different under the two estimation methods. The other kinds mostly agree.',
+  directional: 'With only a few projects these figures move around. Read them as a direction, not an exact number.',
   moreLegend: 'More return than typical',
   lessLegend: 'Less return than typical',
   axisCenter: 'Typical',
