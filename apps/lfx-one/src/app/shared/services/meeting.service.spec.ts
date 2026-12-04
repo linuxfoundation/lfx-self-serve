@@ -1055,3 +1055,37 @@ describe('MeetingService cache eviction on a failed write', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('MeetingService.downloadPastMeetingExport', () => {
+  let service: MeetingService;
+  let get: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get = vi.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  it('requests the blob with the meta line and returns the server file name', async () => {
+    const blob = new Blob(['%PDF']);
+    const headers = new HttpHeaders({ 'Content-Disposition': `attachment; filename="2026-09-25_sync_summary.pdf"` });
+    get.mockReturnValue(of({ body: blob, headers }));
+
+    const file = await firstValueFrom(service.downloadPastMeetingExport('m-1', 'summary', 'pdf', 'Sep 25 · TSC'));
+
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe('/api/past-meetings/m-1/summary/export/pdf');
+    expect(options).toMatchObject({ responseType: 'blob', observe: 'response' });
+    expect((options.params as HttpParams).get('meta')).toBe('Sep 25 · TSC');
+    expect(file).toEqual({ blob, fileName: '2026-09-25_sync_summary.pdf' });
+  });
+
+  it('falls back to the kind and format when the header has no file name', async () => {
+    get.mockReturnValue(of({ body: new Blob(), headers: new HttpHeaders() }));
+
+    const file = await firstValueFrom(service.downloadPastMeetingExport('m-1', 'transcript', 'docx', ''));
+
+    expect(file.fileName).toBe('transcript.docx');
+  });
+});

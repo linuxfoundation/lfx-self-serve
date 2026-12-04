@@ -3,10 +3,12 @@
 
 import express from 'express';
 
+import { PastMeetingExportController } from '../controllers/past-meeting-export.controller';
 import { PastMeetingController } from '../controllers/past-meeting.controller';
 
 const router = express.Router();
 const pastMeetingController = new PastMeetingController();
+const pastMeetingExportController = new PastMeetingExportController();
 
 // Past meeting routes
 router.get('/', (req, res, next) => pastMeetingController.getPastMeetings(req, res, next));
@@ -38,8 +40,14 @@ router.get('/:uid/transcript', (req, res, next) => pastMeetingController.getPast
 // Get past meeting transcript content (WebVTT) by UID
 router.get('/:uid/transcript/content', (req, res, next) => pastMeetingController.getPastMeetingTranscriptContent(req, res, next));
 
+// Download the transcript as a PDF or DOCX file
+router.get('/:uid/transcript/export/:format', (req, res, next) => pastMeetingExportController.exportTranscript(req, res, next));
+
 // Get past meeting summary by UID
 router.get('/:uid/summary', (req, res, next) => pastMeetingController.getPastMeetingSummary(req, res, next));
+
+// Download the summary as a PDF or DOCX file
+router.get('/:uid/summary/export/:format', (req, res, next) => pastMeetingExportController.exportSummary(req, res, next));
 
 // Update past meeting summary
 router.put('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.updatePastMeetingSummary(req, res, next));
