@@ -5,8 +5,9 @@ import type { MeetingExportKind, TranscriptCue } from '../interfaces';
 import { slugifyEventName } from './event.utils';
 import { formatTranscriptCueLine } from './meeting-export-document.utils';
 
-/** `sanitizeFilename()` length limit, counted after the NFD normalization it applies. */
-const MAX_EXPORT_FILENAME_LENGTH = 255;
+/** Common filesystem name limit in UTF-8 bytes, counted after the NFD normalization `sanitizeFilename()` applies. */
+const MAX_EXPORT_FILENAME_BYTES = 255;
+const utf8 = new TextEncoder();
 
 const EXPORT_TITLE_SUFFIX: Record<MeetingExportKind, string> = { transcript: 'Transcript', summary: 'AI Summary' };
 
@@ -17,15 +18,21 @@ export function getMeetingExportTitle(meetingTitle: string, kind: MeetingExportK
 
 /**
  * File name of an exported transcript or summary: `{YYYY-MM-DD}_{title-slug}_{kind}.{ext}`, e.g. `2026-09-25_tsc-weekly-sync_transcript.txt`.
- * @description The date is the occurrence's local date and is left out when unknown; the slug keeps accented and non-Latin letters.
+ * @description The date is left out when unknown; the slug keeps accented and non-Latin letters.
+ * @param timeZone - IANA zone to date the occurrence in; the runtime's local zone when omitted, UTC when unknown
  */
-export function getMeetingExportFilename(startTime: string, meetingTitle: string, kind: MeetingExportKind, extension: string): string {
+export function getMeetingExportFilename(
+  startTime: string,
+  meetingTitle: string,
+  kind: MeetingExportKind,
+  extension: string,
+  timeZone?: string | null
+): string {
   const start = new Date(startTime);
-  const date = Number.isNaN(start.getTime())
-    ? ''
-    : `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}_`;
+  const date = Number.isNaN(start.getTime()) ? '' : `${formatDateKey(start, timeZone)}_`;
   const suffix = `_${kind}.${extension}`;
-  const slug = truncateByNfdLength(slugifyEventName(meetingTitle), MAX_EXPORT_FILENAME_LENGTH - date.length - suffix.length).replace(/-+$/, '');
+  const budget = MAX_EXPORT_FILENAME_BYTES - utf8.encode(date).length - utf8.encode(suffix).length;
+  const slug = truncateByNfdBytes(slugifyEventName(meetingTitle), budget).replace(/-+$/, '');
   return `${date}${slug || 'meeting'}${suffix}`;
 }
 
@@ -43,14 +50,25 @@ export function buildMeetingSummaryMarkdown(meetingTitle: string, meta: string, 
   return body.endsWith('\n') ? body : `${body}\n`;
 }
 
-/** Keeps whole code points of `text` while its NFD form fits `maxLength` UTF-16 units. */
-function truncateByNfdLength(text: string, maxLength: number): string {
-  let length = 0;
+/** Keeps whole code points of `text` while its NFD form fits `maxBytes` UTF-8 bytes. */
+function truncateByNfdBytes(text: string, maxBytes: number): string {
+  let bytes = 0;
   let result = '';
   for (const char of text) {
-    length += char.normalize('NFD').length;
-    if (length > maxLength) break;
+    bytes += utf8.encode(char.normalize('NFD')).length;
+    if (bytes > maxBytes) break;
     result += char;
   }
   return result;
+}
+
+/** `YYYY-MM-DD` of `date` in `timeZone` (local when omitted); an unknown zone falls back to UTC. */
+function formatDateKey(date: Date, timeZone: string | null | undefined): string {
+  const format = (zone: string | undefined): string =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  try {
+    return format(timeZone || undefined);
+  } catch {
+    return format('UTC');
+  }
 }
