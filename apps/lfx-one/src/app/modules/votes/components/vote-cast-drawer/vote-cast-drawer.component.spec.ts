@@ -386,20 +386,6 @@ describe('VoteCastDrawerComponent — majority poll_type renders single-choice (
  * submittable single-choice ballot. Pins the fix: the terminal-failure fallback (no cached detail to
  * fall back to) restores the list row's own poll_type instead of the stripped transient one.
  */
-describe('VoteCastDrawerComponent — Meek STV seat line (#6669)', () => {
-  it.each([
-    ['a Meek STV vote with 3 seats', { poll_type: PollType.MEEK_STV, num_winners: 3 }, '3 seats are being filled. Rank the options you want elected.'],
-    ['a Meek STV vote with no stored count', { poll_type: PollType.MEEK_STV }, null],
-    ['an Instant Runoff vote', { poll_type: PollType.INSTANT_RUNOFF_VOTE, num_winners: 3 }, null],
-  ])('shows the seat line for %s: %j', async (_label, overrides, expected) => {
-    await setup(vi.fn().mockReturnValue(of({ ...VOTE, ...overrides })));
-
-    await openWithoutListVote();
-
-    expect(el('vote-cast-drawer-seats')?.textContent?.trim() ?? null).toBe(expected);
-  });
-});
-
 describe('VoteCastDrawerComponent — ranked listVote survives a failed first-open detail fetch (#4076 review)', () => {
   it('keeps a ranked listVote classified as ranked when the first detail fetch fails outright', async () => {
     const rankedListVote: Vote = { ...VOTE, poll_type: PollType.INSTANT_RUNOFF_VOTE };
@@ -414,6 +400,20 @@ describe('VoteCastDrawerComponent — ranked listVote survives a failed first-op
     expect(fixture.componentInstance['isRankedPoll']()).toBe(true);
     expect(el('vote-cast-rank-c1')).toBeTruthy();
     expect(el('vote-cast-choice-c1')).toBeNull();
+  });
+});
+
+describe('VoteCastDrawerComponent — Meek STV seat line (#6669)', () => {
+  it.each([
+    ['a Meek STV vote with 3 seats', { poll_type: PollType.MEEK_STV, num_winners: 3 }, '3 seats are being filled. Rank the options you want elected.'],
+    ['a Meek STV vote with no stored count', { poll_type: PollType.MEEK_STV }, null],
+    ['an Instant Runoff vote', { poll_type: PollType.INSTANT_RUNOFF_VOTE, num_winners: 3 }, null],
+  ])('shows the seat line for %s: %j', async (_label, overrides, expected) => {
+    await setup(vi.fn().mockReturnValue(of({ ...VOTE, ...overrides })));
+
+    await openWithoutListVote();
+
+    expect(el('vote-cast-drawer-seats')?.textContent?.trim() ?? null).toBe(expected);
   });
 });
 

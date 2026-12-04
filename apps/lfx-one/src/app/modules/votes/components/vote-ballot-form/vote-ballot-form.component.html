@@ -5,7 +5,7 @@
 <div class="flex flex-1 flex-col gap-6" data-testid="vote-link-ballot-form">
   <form [formGroup]="form" class="flex flex-col gap-6">
     @if (seatNote(); as note) {
-      <p class="text-sm text-slate-600" data-testid="vote-ballot-form-seats">{{ note }}</p>
+      <p class="text-sm text-slate-600" data-testid="vote-link-seats">{{ note }}</p>
     }
     @for (question of questions(); track question.question_id) {
       <div

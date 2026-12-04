@@ -274,6 +274,9 @@
                   Quorum {{ quorum.required }}% · {{ quorum.turnoutPercent }}% so far · {{ quorum.reached ? 'Reached' : 'Not reached yet' }}
                 </p>
               }
+              @if (openSeatLine(); as seats) {
+                <p class="m-0 text-xl font-semibold text-gray-300" data-testid="vote-presenter-seats">{{ seats }}</p>
+              }
               @if (phase() === 'reconnecting') {
                 <p
                   class="m-0 inline-flex w-fit items-center gap-2 rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-900"

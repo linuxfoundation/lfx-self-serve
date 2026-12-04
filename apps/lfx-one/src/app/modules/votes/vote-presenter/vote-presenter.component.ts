@@ -43,6 +43,7 @@ import {
   computeVoteParticipationStats,
   describeMajorityOutcome,
   computeVoteRowParticipation,
+  formatSeatCount,
   isRankedPollType,
   majorityNoWinnerLabel,
   toAbsoluteUrl,
@@ -218,6 +219,12 @@ export class VotePresenterComponent {
   protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
     buildRankedQuestionViews(this.results(), this.vote()?.poll_type, this.vote()?.num_winners)
   );
+  /** "Filling 3 seats" on the open artboard for a Meek STV vote with a known seat count (#6669); every question shares the vote's count. */
+  protected readonly openSeatLine: Signal<string | null> = computed(() => {
+    const vote = this.vote();
+    const seats = vote?.poll_type === PollType.MEEK_STV ? formatSeatCount(vote.num_winners) : null;
+    return seats ? `Filling ${seats}` : null;
+  });
   /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). A Majority question carries its winning threshold for the bar tick (#6485). */
   protected readonly tally: Signal<VotePresenterTallyQuestion[]> = computed(() =>
     this.questions().map((q) => ({

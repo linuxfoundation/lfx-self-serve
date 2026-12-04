@@ -12,7 +12,7 @@
     {{ q.prompt }}
   </h4>
   @if (seatLine(); as seats) {
-    <p class="-mt-2 text-sm text-slate-600" [attr.data-testid]="isCreator() ? 'vote-ranked-results-seats-' + q.questionId : null">{{ seats }}</p>
+    <p class="-mt-2 text-sm text-slate-600" [attr.data-testid]="isCreator() ? 'vote-results-ranked-seats-' + q.questionId : null">{{ seats }}</p>
   }
 
   <!-- Explain pending results and released results without rankings instead of leaving only the rank bars (#6305). -->

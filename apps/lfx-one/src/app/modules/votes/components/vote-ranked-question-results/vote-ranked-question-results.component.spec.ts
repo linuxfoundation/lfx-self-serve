@@ -246,7 +246,7 @@ describe('VoteRankedQuestionResultsComponent', () => {
   });
 
   describe('Meek STV seats (#6669)', () => {
-    const seatLine = (el: HTMLElement): HTMLElement | null => el.querySelector('[data-testid="vote-ranked-results-seats-q1"]');
+    const seatLine = (el: HTMLElement): HTMLElement | null => el.querySelector('[data-testid="vote-results-ranked-seats-q1"]');
     const bannerText = (el: HTMLElement): string =>
       (el.querySelector('[data-testid="vote-results-ranked-outcome-q1"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
     const meek = (seatCount: number | null): RankedQuestionView =>

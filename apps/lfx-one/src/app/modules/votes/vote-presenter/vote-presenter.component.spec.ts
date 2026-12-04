@@ -759,9 +759,24 @@ describe('VotePresenterComponent', () => {
     );
     fetchVote.mockReturnValue(of(baseVote({ status: PollStatus.ENDED, poll_type: PollType.MEEK_STV, num_winners: numWinners })));
     await mount();
-    const seats: HTMLElement | null = fixture.nativeElement.querySelector('[data-testid="vote-ranked-results-seats-q1"]');
+    const seats: HTMLElement | null = fixture.nativeElement.querySelector('[data-testid="vote-results-ranked-seats-q1"]');
     expect(has('vote-results-ranked-outcome-q1')).toBe(true);
     expect(seats?.textContent?.trim() ?? null).toBe(expected);
+  });
+
+  it.each([
+    ['a Meek STV vote with 3 seats', { poll_type: PollType.MEEK_STV, num_winners: 3 }, 'Filling 3 seats'],
+    ['a Meek STV vote with 1 seat', { poll_type: PollType.MEEK_STV, num_winners: 1 }, 'Filling 1 seat'],
+    ['a Meek STV vote with no stored count', { poll_type: PollType.MEEK_STV }, null],
+    ['a Meek STV vote with a zero count', { poll_type: PollType.MEEK_STV, num_winners: 0 }, null],
+    ['an Instant Runoff vote', { poll_type: PollType.INSTANT_RUNOFF_VOTE, num_winners: 3 }, null],
+  ])('shows the open seat line for %s while voting is open (#6669)', async (_label, overrides, expected) => {
+    fetchVote.mockReturnValue(of(baseVote(overrides as Partial<Vote>)));
+    await mount();
+
+    expect(has('vote-presenter-count')).toBe(true);
+    expect(has('vote-presenter-seats') ? text('vote-presenter-seats') : null).toBe(expected);
+    expect(getVoteResults).not.toHaveBeenCalled();
   });
 
   it('drops the previous vote when :id changes instead of showing it under the new link', async () => {

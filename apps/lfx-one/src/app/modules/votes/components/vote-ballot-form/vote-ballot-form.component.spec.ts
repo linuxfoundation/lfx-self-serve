@@ -91,7 +91,7 @@ describe('VoteBallotFormComponent (#4363)', () => {
   ])('shows the seat line for a %s ballot with num_winners %j (#6669)', async (pollType, numWinners, expected) => {
     await render(baseBallot({ poll_type: pollType, num_winners: numWinners }));
 
-    expect(byId('vote-ballot-form-seats')?.textContent?.trim() ?? null).toBe(expected);
+    expect(byId('vote-link-seats')?.textContent?.trim() ?? null).toBe(expected);
   });
 
   it('treats ITX majority as a single-choice ballot, not ranked', async () => {
