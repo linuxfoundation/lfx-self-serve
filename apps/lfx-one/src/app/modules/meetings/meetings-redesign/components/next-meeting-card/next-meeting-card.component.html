@@ -136,9 +136,18 @@
 
     <!-- Clicks on Join or the note under it never open the card -->
     <div class="flex flex-col gap-[8px]" (click)="$event.stopPropagation()">
-      <lfx-ui-button icon="fa-light fa-video" fullWidth [disabled]="!joinable()" (click)="join()" data-testid="meetings-home-next-card-join">
-        Join Meeting
-      </lfx-ui-button>
+      @if (compact() && joinable() && hostKey(); as key) {
+        <div class="flex gap-[8px]">
+          <lfx-ui-button class="min-w-0 flex-auto" icon="fa-light fa-video" fullWidth (click)="join()" data-testid="meetings-home-next-card-join">
+            Join Meeting
+          </lfx-ui-button>
+          <lfx-meeting-host-key compact [hostKey]="key" data-testid="meetings-home-next-card-host-key-button" />
+        </div>
+      } @else {
+        <lfx-ui-button icon="fa-light fa-video" fullWidth [disabled]="!joinable()" (click)="join()" data-testid="meetings-home-next-card-join">
+          Join Meeting
+        </lfx-ui-button>
+      }
       @switch (joinState()) {
         @case ('early') {
           <span class="mt-[4px] text-balance text-center text-label-12 text-gray-500" data-testid="meetings-home-next-card-join-window"
@@ -159,6 +168,14 @@
         }
       }
     </div>
+
+    @if (!compact() && joinable() && hostKey(); as key) {
+      <!-- A full-width line drawn with side shadows, so it does not widen the column. -->
+      <div class="-mt-[4px] flex flex-col gap-[16px]" (click)="$event.stopPropagation()">
+        <div class="h-px bg-gray-900/[0.09] shadow-[-20px_0_0_theme(colors.gray.900/9%),20px_0_0_theme(colors.gray.900/9%)]" aria-hidden="true"></div>
+        <lfx-meeting-host-key [hostKey]="key" data-testid="meetings-home-next-card-host-key" />
+      </div>
+    }
   </div>
 } @else {
   <div class="rounded-ui-md bg-gradient-to-b from-blue-100 to-white to-75% shadow-small" data-testid="meetings-home-next-card-empty">

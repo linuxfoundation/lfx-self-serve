@@ -421,16 +421,17 @@ describe('MeetingsRedesignComponent', () => {
     expect(query(fixture, 'ui-tab-upcoming')?.className).toContain('pb-[14px]');
   });
 
-  it('folds the right column into a two-column grid and hides the description at 1024px and below', async () => {
+  it('folds the right column into 3/5 and 2/5 columns and hides the description at 1024px and below', async () => {
     const fixture = render();
     await fixture.whenStable();
 
     const folded = query(fixture, 'meetings-redesign-folded-rail');
     expect(folded?.className).toContain('grid grid-cols-1');
-    expect(folded?.className).toContain('@[621px]:grid-cols-2');
+    expect(folded?.className).toContain('@[621px]:grid-cols-[3fr_2fr]');
     expect(folded?.className).toContain('min-[1025px]:hidden');
     expect(folded?.parentElement?.classList).toContain('@container');
     expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('hidden');
+    expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('min-[1025px]:overflow-x-hidden');
     expect(query(fixture, 'meetings-redesign-description')?.className).toContain('hidden text-[13px] text-gray-500 min-[1025px]:block');
   });
 

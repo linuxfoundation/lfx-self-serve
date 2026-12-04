@@ -7,7 +7,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { NO_MEETING_JOIN_LINK } from '@lfx-one/shared/constants';
 import { Meeting, MeetingHomeRow, MeetingJoinLink } from '@lfx-one/shared/interfaces';
-import { buildJoinUrlWithParams, canJoinMeeting } from '@lfx-one/shared/utils';
+import { buildJoinUrlWithParams, canJoinMeeting, isHostKeyVisible } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
@@ -69,6 +69,31 @@ export class MeetingsHomeJoinService {
         })
       ),
       { initialValue: NO_MEETING_JOIN_LINK }
+    );
+  }
+
+  /** The organizer's host key while the date is joinable, read fresh as it can rotate; null otherwise. Call it in an injection context. */
+  public hostKey(row: Signal<MeetingHomeRow | null>, joinable: Signal<boolean>): Signal<string | null> {
+    const id = computed(() => {
+      const current = row();
+      return current?.meeting.organizer === true && joinable() ? current.meeting.id : null;
+    });
+    return toSignal(
+      toObservable(id).pipe(
+        switchMap((meetingId) => {
+          if (!meetingId) return of(null);
+          return this.meetingService.getMeetingDetail(meetingId, { skipCache: true }).pipe(
+            map((detail) => (isHostKeyVisible(detail) ? (detail.host_key ?? null) : null)),
+            catchError((error: unknown) => {
+              console.error('Failed to load the meeting host key:', meetingId, error);
+              return of(null);
+            }),
+            // Never offer the previous meeting's key while this one loads.
+            startWith(null)
+          );
+        })
+      ),
+      { initialValue: null }
     );
   }
 

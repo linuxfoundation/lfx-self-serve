@@ -183,14 +183,24 @@ describe('MeetingDetailsToolsComponent', () => {
     TestBed.inject(OverlayContainer).ngOnDestroy();
   });
 
-  describe('host controls', () => {
-    it('mounts host controls with the key the BFF sends', async () => {
-      await render({ can_view_host_key: true, host_key: '482193' });
+  describe('host key', () => {
+    const KEY = { organizer: true, can_view_host_key: true, host_key: '482193' };
+
+    it('shows the organizer the key the BFF sends while Join shows', async () => {
+      await render(KEY, 'soon');
+      expect(find('meeting-details-host-key')).not.toBeNull();
+      await render(KEY, 'live');
       expect(find('meeting-details-host-key')).not.toBeNull();
     });
 
-    it('stays hidden unless the BFF marks the viewer and sends a key', async () => {
-      await render({ can_view_host_key: false, host_key: '482193' });
+    it('stays hidden outside the join window, for anyone but the organizer, and without a key from the BFF', async () => {
+      await render(KEY, 'far');
+      expect(find('meeting-details-host-key')).toBeNull();
+      await render(KEY, 'ended');
+      expect(find('meeting-details-host-key')).toBeNull();
+      await render({ ...KEY, organizer: false }, 'soon');
+      expect(find('meeting-details-host-key')).toBeNull();
+      await render({ ...KEY, can_view_host_key: false }, 'soon');
       expect(find('meeting-details-host-key')).toBeNull();
     });
   });

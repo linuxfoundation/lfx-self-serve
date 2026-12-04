@@ -23,6 +23,7 @@ describe('MeetingsHomeJoinService', () => {
   let navigate: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
   let getPublicMeetingJoinUrl: ReturnType<typeof vi.fn>;
+  let getMeetingDetail: ReturnType<typeof vi.fn>;
   const now = signal(new Date());
   const identity = signal<{ name: string; email: string } | null>(null);
 
@@ -31,11 +32,12 @@ describe('MeetingsHomeJoinService', () => {
     navigate = vi.fn().mockResolvedValue(true);
     open = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/1' }));
+    getMeetingDetail = vi.fn(() => of({ id: 'm-1', can_view_host_key: true, host_key: '482193' }));
     vi.stubGlobal('open', open);
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { navigate } },
-        { provide: MeetingService, useValue: { getPublicMeetingJoinUrl } },
+        { provide: MeetingService, useValue: { getPublicMeetingJoinUrl, getMeetingDetail } },
         {
           provide: UserService,
           useValue: { authenticated: signal(true), meetingJoinIdentity: identity },
@@ -70,6 +72,19 @@ describe('MeetingsHomeJoinService', () => {
     const failed = runInInjectionContext(injector, () => service.joinUrl(signal(buildRow(5)), signal(true)));
     TestBed.tick();
     expect(failed()).toBeNull();
+  });
+
+  it.each<[string, MeetingHomeRow, boolean, Record<string, unknown>, string | null]>([
+    ['for the organizer while joinable', buildRow(5, { organizer: true }), true, { can_view_host_key: true, host_key: '482193' }, '482193'],
+    ['when the BFF withholds the key', buildRow(5, { organizer: true }), true, { can_view_host_key: false }, null],
+    ['for anyone but the organizer', buildRow(5), true, { can_view_host_key: true, host_key: '482193' }, null],
+    ['outside the join window', buildRow(5, { organizer: true }), false, { can_view_host_key: true, host_key: '482193' }, null],
+  ])('reads the host key %s', (_label, row, joinable, detail, key) => {
+    getMeetingDetail.mockReturnValue(of(detail));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(row), signal(joinable)));
+    TestBed.tick();
+    expect(hostKey()).toBe(key);
+    expect(getMeetingDetail).toHaveBeenCalledTimes(row.meeting.organizer && joinable ? 1 : 0);
   });
 
   it('keeps the reason and code of a failed join link, with a fallback message', () => {

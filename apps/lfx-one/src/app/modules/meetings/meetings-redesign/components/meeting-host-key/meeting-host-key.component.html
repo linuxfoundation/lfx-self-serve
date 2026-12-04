@@ -1,0 +1,70 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+@if (compact()) {
+  <lfx-ui-button
+    variant="secondary"
+    [size]="size()"
+    icon="fa-light fa-copy"
+    ariaLabel="Copy host key"
+    [ariaDescribedBy]="tooltipId"
+    (click)="copy($event)"
+    data-dd-action-name="Copy host key"
+    data-testid="meeting-host-key-compact"
+    >Host key</lfx-ui-button
+  >
+  <!-- Opens on hover or keyboard focus only, so a mouse click does not keep it open. -->
+  <span
+    [id]="tooltipId"
+    role="tooltip"
+    class="pointer-events-none invisible absolute bottom-[calc(100%+8px)] left-1/2 z-[60] flex w-[264px] -translate-x-1/2 translate-y-[2px] flex-col gap-[4px] whitespace-normal rounded-[10px] bg-gray-900 px-[12px] py-[10px] text-left font-inter text-[12px] font-normal leading-[17px] text-white opacity-0 shadow-tooltip transition duration-ui-fast ease-ui motion-reduce:transition-none group-hover/hk:visible group-hover/hk:translate-y-0 group-hover/hk:opacity-100 group-has-[button:focus-visible]/hk:visible group-has-[button:focus-visible]/hk:translate-y-0 group-has-[button:focus-visible]/hk:opacity-100"
+    [class.!invisible]="tooltipDismissed()"
+    data-testid="meeting-host-key-tooltip">
+    <b class="font-semibold">Copy host key</b>
+    <span class="opacity-85">Enter this key in Zoom to claim host privileges:</span>
+    <ol class="m-0 flex list-decimal flex-col gap-[1px] pl-[16px]">
+      <li>Join the meeting.</li>
+      <li>In Zoom, open Participants → <b class="font-semibold">Claim Host</b>.</li>
+      <li>Enter this key.</li>
+    </ol>
+  </span>
+} @else {
+  <div class="flex flex-col gap-[4px]" data-testid="meeting-host-key">
+    <span class="text-[12px] font-medium leading-[16px] text-gray-600">Host key</span>
+    <!-- The revealed key claims Zoom host privileges, so Session Replay masks it; action names stay readable. -->
+    <div class="flex min-h-[28px] items-center gap-[10px]" data-dd-privacy="mask">
+      <i class="fa-light fa-key w-[20px] flex-none text-center text-[18px] text-blue-600" aria-hidden="true"></i>
+      <span #value class="min-w-0 flex-1 text-[14px] font-medium leading-[20px] tracking-[.06em] text-gray-900" data-testid="meeting-host-key-value">{{
+        revealed() ? hostKey() : '******'
+      }}</span>
+      <lfx-ui-button
+        variant="tertiary"
+        size="small"
+        iconOnly
+        [icon]="revealed() ? 'fa-light fa-eye-slash' : 'fa-light fa-eye'"
+        [ariaLabel]="toggleLabel()"
+        [attr.title]="toggleLabel()"
+        [ariaPressed]="revealed()"
+        (click)="toggle($event)"
+        data-dd-action-name="Host key toggle"
+        data-testid="meeting-host-key-toggle" />
+      <lfx-ui-button
+        variant="tertiary"
+        size="small"
+        iconOnly
+        icon="fa-light fa-copy"
+        ariaLabel="Copy host key"
+        title="Copy host key"
+        (click)="copy($event)"
+        data-dd-action-name="Copy host key"
+        data-testid="meeting-host-key-copy" />
+    </div>
+  </div>
+  <p class="m-0 text-[12px] leading-[18px] text-gray-700">Enter this key in Zoom to claim host privileges:</p>
+  <ol class="m-0 -mt-[6px] flex list-decimal flex-col gap-[2px] pl-[18px] text-[12px] leading-[18px] text-gray-700" data-testid="meeting-host-key-steps">
+    <li>Join the meeting.</li>
+    <li>In Zoom, open Participants → <b class="font-semibold text-gray-900">Claim Host</b>.</li>
+    <li>Enter this key.</li>
+  </ol>
+}

@@ -18,9 +18,9 @@ import { catchError, distinctUntilChanged, of, startWith, switchMap, take } from
 import { MeetingsHomeDialogsService } from '../../../services/meetings-home-dialogs.service';
 import { MeetingAttendeeGridComponent } from '../../meeting-attendee-grid/meeting-attendee-grid.component';
 import { MeetingHomeAttendanceComponent } from '../../meeting-home-attendance/meeting-home-attendance.component';
+import { MeetingHostKeyComponent } from '../../meeting-host-key/meeting-host-key.component';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
-import { MeetingDetailsHostKeyComponent } from './host-key/meeting-details-host-key.component';
 import { MeetingDetailsReconcileDialogComponent } from '../reconcile/meeting-details-reconcile-dialog.component';
 import { MeetingDetailsArtifactsService } from './meeting-details-artifacts.service';
 import { MeetingDetailsRsvpComponent } from './rsvp/meeting-details-rsvp.component';
@@ -34,10 +34,10 @@ import { MeetingDetailsRsvpComponent } from './rsvp/meeting-details-rsvp.compone
 @Component({
   selector: 'lfx-meeting-details-tools',
   imports: [
-    MeetingDetailsHostKeyComponent,
     MeetingDetailsRsvpComponent,
     MeetingAttendeeGridComponent,
     MeetingHomeAttendanceComponent,
+    MeetingHostKeyComponent,
     UiButtonComponent,
     UiNoteComponent,
     UiSkeletonComponent,
@@ -64,10 +64,12 @@ export class MeetingDetailsToolsComponent {
   protected readonly showRsvp: Signal<boolean> = computed(
     () => !this.ended() && (this.context.organizer() || (this.context.canViewGuests() && isMeetingInviteResponsesEnabled(this.context.meeting())))
   );
-  /** The BFF sends the key only to its audience inside its window, so nothing else gates it. */
+  /** Organizers only, while Join shows; the BFF sends the key only to its audience inside its own window. */
   protected readonly hostKey: Signal<string | null> = computed(() => {
     const meeting = this.context.meeting();
-    return isHostKeyVisible(meeting) ? (meeting.host_key ?? null) : null;
+    const joinable = this.context.state() === 'soon' || this.context.state() === 'live';
+    if (!joinable || !this.context.signedIn() || !this.context.organizer() || !isHostKeyVisible(meeting)) return null;
+    return meeting.host_key ?? null;
   });
   /** The ended date's participants; undefined while loading, null before the end or without access. */
   protected readonly participants: Signal<PastMeetingParticipant[] | null | undefined> = this.initParticipants();

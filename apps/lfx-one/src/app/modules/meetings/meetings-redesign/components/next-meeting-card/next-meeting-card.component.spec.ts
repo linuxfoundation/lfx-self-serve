@@ -67,7 +67,7 @@ describe('NextMeetingCardComponent', () => {
 
   const render = async (
     row: MeetingHomeRow | null,
-    inputs: { loading?: boolean; joinable?: boolean; joinUrl?: string | null } = {}
+    inputs: { loading?: boolean; joinable?: boolean; joinUrl?: string | null; hostKey?: string | null; compact?: boolean } = {}
   ): Promise<ComponentFixture<NextMeetingCardComponent>> => {
     const fixture = TestBed.createComponent(NextMeetingCardComponent);
     fixture.componentRef.setInput('row', row);
@@ -247,6 +247,35 @@ describe('NextMeetingCardComponent', () => {
 
       expect(open).not.toHaveBeenCalled();
       expect(navigate).toHaveBeenCalledWith(['/meetings', '123'], { queryParams: { password: 'secret' } });
+    });
+  });
+
+  describe('host key', () => {
+    const joinable = { joinable: true, joinUrl: 'https://zoom.example.test/j/123', hostKey: '482193' };
+
+    it('shows the full section under Join in the right column, and copying does not open the card', async () => {
+      const fixture = await render(buildRow(buildMeeting()), joinable);
+
+      expect(query(fixture, 'meetings-home-next-card-host-key')).not.toBeNull();
+      expect(query(fixture, 'meetings-home-next-card-host-key-button')).toBeNull();
+      query(fixture, 'meeting-host-key-copy')?.querySelector('button')?.click();
+      expect(openDetails).not.toHaveBeenCalled();
+    });
+
+    it('puts a Host key button after Join in the side-by-side card, without the full section', async () => {
+      const fixture = await render(buildRow(buildMeeting()), { ...joinable, compact: true });
+      const row = query(fixture, 'meetings-home-next-card-join')?.parentElement;
+
+      expect(query(fixture, 'meetings-home-next-card-host-key')).toBeNull();
+      expect(row?.lastElementChild?.getAttribute('data-testid')).toBe('meetings-home-next-card-host-key-button');
+    });
+
+    it('shows no host key outside the join window or without a key', async () => {
+      const early = await render(buildRow(buildMeeting()), { ...joinable, joinable: false });
+      const keyless = await render(buildRow(buildMeeting()), { ...joinable, hostKey: null, compact: true });
+
+      expect(early.nativeElement.querySelector('lfx-meeting-host-key')).toBeNull();
+      expect(keyless.nativeElement.querySelector('lfx-meeting-host-key')).toBeNull();
     });
   });
 
