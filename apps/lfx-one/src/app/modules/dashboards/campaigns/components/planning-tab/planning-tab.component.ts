@@ -1009,7 +1009,7 @@ export class PlanningTabComponent implements OnInit {
    * them (#6654). Kept so the key can be decided again when the URL lookup answers after the
    * generation did (`rekeyGeneratedBrief`); only a key this page set is ever changed.
    */
-  private generatedEdition: { details: CampaignEventDetails; slug: string } | null = null;
+  private generatedEdition: { details: CampaignEventDetails; slug: string; urlSlug: string } | null = null;
 
   /**
    * The slug the page is currently showing, as opposed to the one a given lookup was issued for.
@@ -1381,6 +1381,11 @@ export class PlanningTabComponent implements OnInit {
         // applies as usual.
         const generatedOffer = this.generatedSlugOffer();
         if (generatedOffer !== null && generatedOffer.readAt === token) {
+          return;
+        }
+        // Once a brief has been generated, a late answer for another edition is not offered (#6654):
+        // it would bring back an offer a date correction has just dropped.
+        if (this.isOtherEdition(hit.result)) {
           return;
         }
         this.applySavedBrief(hit.result, token, hit.matchedSlug);
@@ -3156,7 +3161,7 @@ export class PlanningTabComponent implements OnInit {
       return details;
     }
     const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
-    this.generatedEdition = { details, slug };
+    this.generatedEdition = { details, slug, urlSlug: this.currentSlug };
     return { ...details, slug };
   }
 
@@ -3199,7 +3204,7 @@ export class PlanningTabComponent implements OnInit {
       slug: campaignEditedEditionSlug(edition.details.slug, campaignEventEditionYear(edition.details), campaignEventEditionYear(edited)),
     };
     const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
-    this.generatedEdition = { details, slug };
+    this.generatedEdition = { ...edition, details, slug };
     if (slug !== current.slug) {
       // The brief offered under the old key is another edition's now: a miss on the new key must
       // not leave it on screen for Restore to pin the save back onto.
@@ -3226,6 +3231,25 @@ export class PlanningTabComponent implements OnInit {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+  }
+
+  /**
+   * Whether a loaded brief names an edition year other than the brief generated for this same URL.
+   * A URL typed since then is another event, and its lookup is applied as usual.
+   */
+  private isOtherEdition(result: CampaignBriefLoadResult | null): boolean {
+    if (
+      this.generatedEdition === null ||
+      this.generatedEdition.urlSlug !== this.currentSlug ||
+      result === null ||
+      result.status !== 'loaded' ||
+      result.brief === null
+    ) {
+      return false;
+    }
+    const offered = campaignEventEditionYear(result.brief.eventDetails);
+    const generated = campaignEventEditionYear(this.generatedEdition.details);
+    return offered !== null && generated !== null && offered !== generated;
   }
 
   /** Whether the brief on offer is the one stored under `slug` (the stored slug is the row's key). */

@@ -374,8 +374,8 @@ describe('describeCampaignDispatchFailure', () => {
 });
 
 describe('briefSlugYearCandidates (#5492)', () => {
-  it('adds last year last for a Post-Event send (#6654)', () => {
-    expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2027, true).slice(-2)).toEqual([
+  it('looks back, this year then last, never ahead, for a Post-Event send (#6654)', () => {
+    expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2027, true)).toEqual([
       'kubecon-cloudnativecon-europe-2027',
       'kubecon-cloudnativecon-europe-2026',
     ]);
