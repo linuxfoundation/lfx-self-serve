@@ -2176,6 +2176,25 @@ describe('MeetingJoinComponent', () => {
       expect(summary.approved).toBe(true);
       expect(summary.summary_data.edited_content).toBe('Edited notes');
     });
+
+    it("drops the reviewer's local edit when the page moves to another meeting", async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+      onSummaryUpdated({ content: 'Edited notes for the first meeting', approved: true });
+
+      // Same component instance, different past meeting with its own pending summary.
+      getPublicPastMeeting.mockReturnValue(
+        of({ meeting: buildMeeting({ id: 'meeting-2', organizer: false, can_review_summary: true }), project: buildProject(), full_access: true })
+      );
+      getPastMeetingSummary.mockReturnValue(of({ ...PENDING_SUMMARY, uid: 'sum-2' }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      const summary = (component as unknown as { pastMeetingSummary: () => { uid: string; approved: boolean } }).pastMeetingSummary();
+      expect(summary.uid).toBe('sum-2');
+      expect(summary.approved).toBe(false);
+    });
   });
 
   describe('mobile polish (#4860, #4861, #4863)', () => {

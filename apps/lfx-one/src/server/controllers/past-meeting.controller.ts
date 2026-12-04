@@ -90,6 +90,10 @@ export class PastMeetingController {
       // The home fields gate on `organizer`, which access checks grant on the occurrence key, not the row's uid.
       if (include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS) || include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) {
         enriched = await this.withOccurrenceOrganizer(req, enriched);
+      } else {
+        // Plain lists (project and committee Past tabs) keep each row's own `organizer`, but the card's Review Summary
+        // banner needs `can_review_summary` too, so a Meeting Host gets it there as on the other surfaces.
+        enriched = await this.withSummaryReviewAccess(req, enriched);
       }
       if (include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS)) await this.userService.attachPastMeetingArtifacts(req, enriched, 'get_past_meetings');
       if (include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) enriched = await attachPastMeetingAttendanceSummaries(req, enriched);
@@ -1096,6 +1100,18 @@ export class PastMeetingController {
       organizer: checked[index].organizer ?? false,
       can_review_summary: checked[index].can_review_summary ?? false,
     }));
+  }
+
+  /**
+   * Sets only `can_review_summary` (FGA `v1_past_meeting#summary_approver`, organizer or host) from the occurrence
+   * key the grants use, leaving each row's own `organizer` as the list query returned it.
+   */
+  private async withSummaryReviewAccess(req: Request, meetings: PastMeeting[]): Promise<PastMeeting[]> {
+    const checked = await this.accessCheckService.addPastMeetingSummaryAccessToResources(
+      req,
+      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id }))
+    );
+    return meetings.map((meeting, index) => ({ ...meeting, can_review_summary: checked[index].can_review_summary ?? false }));
   }
 
   /**

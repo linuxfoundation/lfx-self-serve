@@ -3,7 +3,7 @@
 
 import { Clipboard, ClipboardModule } from '@angular/cdk/clipboard';
 import { DatePipe, isPlatformBrowser, isPlatformServer, NgClass } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, OnInit, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, inject, linkedSignal, OnInit, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -329,8 +329,7 @@ export class MeetingJoinComponent implements OnInit {
   // Gates agenda, materials, and date/time rendering for both the past-meeting and live-meeting
   // paths — picks whichever full-access flag matches how the current meeting() was loaded.
   protected canViewMeetingDetails = computed(() => (this.loadedViaPastMeetingId() ? this.pastMeetingFullAccess() : this.liveMeetingFullAccess()));
-  protected pastMeetingSummary: Signal<PastMeetingSummary | null>;
-  private summaryEdits = signal<PastMeetingSummary | null>(null);
+  protected pastMeetingSummary: WritableSignal<PastMeetingSummary | null>;
   protected hasSummaryContent: Signal<boolean>;
   protected summaryAwaitingApproval: Signal<boolean>;
   private pastMeetingRecording: Signal<PastMeetingRecording | null>;
@@ -947,7 +946,7 @@ export class MeetingJoinComponent implements OnInit {
           readOnly: false,
           // Reflect an edit or approval on the page's badge right away, however the dialog is dismissed.
           onSummaryUpdated: (update: { content: string; approved: boolean }) =>
-            this.summaryEdits.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } }),
+            this.pastMeetingSummary.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } }),
         },
       });
       return;
@@ -1654,7 +1653,7 @@ export class MeetingJoinComponent implements OnInit {
     );
   }
 
-  private initializePastMeetingSummary(): Signal<PastMeetingSummary | null> {
+  private initializePastMeetingSummary(): WritableSignal<PastMeetingSummary | null> {
     const fetched = toSignal(
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
@@ -1664,8 +1663,9 @@ export class MeetingJoinComponent implements OnInit {
       ),
       { initialValue: null }
     );
-    // The reviewer's own edit or approval replaces the fetched summary until the next load.
-    return computed(() => this.summaryEdits() ?? fetched());
+    // Writable so the reviewer's own edit or approval shows at once. linkedSignal drops that local value as soon
+    // as the fetched summary re-emits (another occurrence or meeting), so it never outlives the meeting it was made on.
+    return linkedSignal(() => fetched());
   }
 
   private initializePastMeetingRecording(): Signal<PastMeetingRecording | null> {
