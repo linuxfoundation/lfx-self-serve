@@ -177,11 +177,19 @@ export const MEETING_EXPORT_FORMAT_OPTIONS: Readonly<Record<MeetingExportFormat,
   pdf: { format: 'pdf', label: 'PDF', icon: 'fa-light fa-file-pdf', iconClass: 'text-red-600', mimeType: 'application/pdf' },
 };
 
-/** Transcript Download menu, in order; DOCX and PDF follow TXT once the server generates them. */
-export const MEETING_TRANSCRIPT_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [MEETING_EXPORT_FORMAT_OPTIONS.txt];
+/** Transcript Download menu, in order; the server generates DOCX and PDF. */
+export const MEETING_TRANSCRIPT_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [
+  MEETING_EXPORT_FORMAT_OPTIONS.txt,
+  MEETING_EXPORT_FORMAT_OPTIONS.docx,
+  MEETING_EXPORT_FORMAT_OPTIONS.pdf,
+];
 
-/** AI summary Download menu, in order; PDF and DOCX follow MD once the server generates them. */
-export const MEETING_SUMMARY_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [MEETING_EXPORT_FORMAT_OPTIONS.md];
+/** AI summary Download menu, in order; the server generates PDF and DOCX. */
+export const MEETING_SUMMARY_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [
+  MEETING_EXPORT_FORMAT_OPTIONS.md,
+  MEETING_EXPORT_FORMAT_OPTIONS.pdf,
+  MEETING_EXPORT_FORMAT_OPTIONS.docx,
+];
 
 /** Analytics event sent when the meeting details drawer opens, in place of a meeting page view. */
 export const MEETING_DETAILS_OPENED_EVENT = 'Meeting Details Opened';
