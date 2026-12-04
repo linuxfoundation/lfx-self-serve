@@ -71,7 +71,8 @@ describe('PastMeetingExportController with MeetingExportService', () => {
     meetingSvc.getPastMeetingById.mockResolvedValue({
       title: 'TSC Weekly Sync',
       scheduled_start_time: '2026-09-25T15:00:00Z',
-      timezone: 'UTC',
+      // 15:00 UTC is already the 26th in Tokyo, so the file name follows the meeting's zone, not the runner's.
+      timezone: 'Asia/Tokyo',
       meeting_and_occurrence_id: PAST_MEETING_UID,
     });
   });
@@ -90,7 +91,7 @@ describe('PastMeetingExportController with MeetingExportService', () => {
       blocks: [{ type: 'paragraph', text: '[00:00:01] Zoë Ñúñez: Hello' }],
     });
     expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
-    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('filename="2026-09-25_tsc-weekly-sync_transcript.pdf"'));
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('filename="2026-09-26_tsc-weekly-sync_transcript.pdf"'));
     expect(res.send).toHaveBeenCalledWith(Buffer.from('%PDF'));
   });
 
@@ -161,7 +162,7 @@ describe('PastMeetingExportController with MeetingExportService', () => {
         ],
       })
     );
-    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('2026-09-25_tsc-weekly-sync_summary.docx'));
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('2026-09-26_tsc-weekly-sync_summary.docx'));
   });
 
   it('gives any viewer an approved summary without an organizer check', async () => {
