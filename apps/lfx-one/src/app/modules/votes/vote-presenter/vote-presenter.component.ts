@@ -43,6 +43,7 @@ import {
   computeVoteParticipationStats,
   describeMajorityOutcome,
   computeVoteRowParticipation,
+  formatMajorityVotersNeeded,
   isRankedPollType,
   majorityNoWinnerLabel,
   toAbsoluteUrl,
@@ -244,6 +245,11 @@ export class VotePresenterComponent {
   );
   /** Live turnout against a Majority quorum (raw ratio, as the detail page judges it); null without a quorum or counts. */
   protected readonly liveQuorum: Signal<VoteMajorityQuorumStatus | null> = this.initLiveQuorum();
+  /** "N more voters needed to reach quorum" on the live quorum line while it is not reached (#6486); empty otherwise. */
+  protected readonly liveQuorumVotersNeeded: Signal<string> = computed(() => {
+    const quorum = this.liveQuorum();
+    return quorum && !quorum.reached && quorum.votersNeeded > 0 ? formatMajorityVotersNeeded(quorum.votersNeeded) : '';
+  });
   /** Clock time the vote closed, formatted here because a pipe inside `??` would bind to the right operand only. */
   protected readonly closedClock = computed(() => {
     const vote = this.vote();

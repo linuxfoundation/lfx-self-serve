@@ -7,25 +7,54 @@
   [class.bg-emerald-50]="tone() === 'met'"
   [class.border-red-200]="tone() === 'missed'"
   [class.bg-red-50]="tone() === 'missed'"
+  [class.border-amber-200]="tone() === 'warning'"
+  [class.bg-amber-50]="tone() === 'warning'"
   [class.border-gray-200]="tone() === 'neutral'"
   [class.bg-gray-50]="tone() === 'neutral'"
   aria-label="Majority rules"
   data-testid="vote-majority-quorum">
   <i class="mt-0.5 flex-shrink-0 text-lg" [class]="iconClass()" aria-hidden="true"></i>
-  <div class="flex min-w-0 flex-col gap-1">
-    @if (!held()) {
+  <div class="flex min-w-0 flex-1 flex-col gap-1">
+    <p
+      class="text-sm font-semibold"
+      [class.text-emerald-800]="tone() === 'met'"
+      [class.text-red-800]="tone() === 'missed'"
+      [class.text-amber-800]="tone() === 'warning'"
+      [class.text-gray-900]="tone() === 'neutral'"
+      data-testid="vote-majority-quorum-status">
+      {{ statusText() }}
+    </p>
+    @if (votersNeededText(); as needed) {
       <p
-        class="text-sm font-semibold"
-        [class.text-emerald-800]="tone() === 'met'"
-        [class.text-red-800]="tone() === 'missed'"
-        [class.text-gray-900]="tone() === 'neutral'"
-        data-testid="vote-majority-quorum-status">
-        {{ statusText() }}
+        class="text-sm font-medium"
+        [class.text-amber-800]="tone() === 'warning'"
+        [class.text-gray-700]="tone() !== 'warning'"
+        data-testid="vote-majority-quorum-voters-needed">
+        {{ needed }}
       </p>
+    }
+    @if (visibleLeaderLines().length) {
+      <ul class="flex flex-col gap-0.5 text-sm text-gray-700" data-testid="vote-majority-quorum-leaders">
+        @for (line of visibleLeaderLines(); track $index) {
+          <li>{{ line }}</li>
+        }
+      </ul>
     }
     <p class="text-sm text-gray-600" data-testid="vote-majority-quorum-rules">Quorum: {{ quorumLabel() }} · Winning threshold: {{ thresholdLabel() }}</p>
     @if (tone() === 'missed') {
       <p class="text-sm text-red-800" data-testid="vote-majority-quorum-note">The vote didn't reach quorum, so no option wins.</p>
+    }
+    @if (showReminder()) {
+      <div class="pt-1">
+        <lfx-button
+          label="Send reminder"
+          icon="fa-light fa-envelope"
+          size="small"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="sendReminder.emit()"
+          data-testid="vote-majority-quorum-send-reminder" />
+      </div>
     }
   </div>
 </section>

@@ -378,14 +378,20 @@
       }
     </ng-template>
 
-    <!-- Majority rules and turnout against the quorum, on the Overview and Results tabs (#6392); held secret-ballot totals show the rules only. -->
+    <!-- Majority rules and turnout against the quorum, on the Overview and Results tabs (#6392). While an open vote is below quorum the
+         card adds voters needed, Send reminder, a near-deadline warning and live leader lines (#6486); held secret-ballot totals hide only the leader lines. -->
     <ng-template #majorityQuorumCard>
       @if (isMajorityPoll() && hasLoadedResults()) {
         <lfx-vote-majority-quorum
           [status]="majorityQuorum()"
           [rules]="majorityRules()"
           [variant]="showMajorityVerdict() ? 'final' : 'live'"
-          [held]="resultsHeld()" />
+          [held]="resultsHeld()"
+          [open]="isActive()"
+          [closingLabel]="majorityClosingLabel()"
+          [leaderLines]="majorityLeaderLines()"
+          [canSendReminder]="canSendReminder()"
+          (sendReminder)="onSendReminder()" />
       }
     </ng-template>
 

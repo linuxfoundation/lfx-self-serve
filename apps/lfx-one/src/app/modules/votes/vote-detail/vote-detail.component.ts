@@ -24,6 +24,7 @@ import {
   VOTE_IMPERSONATION_READ_ONLY_NOTICE,
   VOTE_DETAIL_SUMMARY_CARD_SUB_LINE_CLASS,
   VOTE_OVERVIEW_COMMENT_PREVIEW_LIMIT,
+  DUE_DATE_LABELS,
 } from '@lfx-one/shared/constants';
 import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import {
@@ -63,6 +64,7 @@ import {
   buildCondorcetQuestionViews,
   condorcetBallotsMatchResults,
   buildRankedOverviewOutcome,
+  buildMajorityLeaderLines,
   buildMajorityOverviewOutcome,
   buildMajorityQuestionOutcomes,
   buildRankedQuestionViews,
@@ -73,6 +75,7 @@ import {
   computeParticipationSegments,
   computeVoteParticipationStats,
   getRecentCommentResponses,
+  getUserTimezone,
   isRankedPollType,
   mergeCommentResults,
   normalizePollStatus,
@@ -82,6 +85,7 @@ import {
   votePermalinkPath,
   votePresenterPath,
 } from '@lfx-one/shared/utils';
+import { DueDateLabelPipe } from '@pipes/due-date-label.pipe';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { ProjectService } from '@services/project.service';
@@ -187,7 +191,7 @@ import { VoteVotersComponent } from '../components/vote-voters/vote-voters.compo
     ShareSlideComponent,
     VoteVotersComponent,
   ],
-  providers: [DialogService],
+  providers: [DialogService, DueDateLabelPipe],
   templateUrl: './vote-detail.component.html',
 })
 export class VoteDetailComponent {
@@ -204,6 +208,10 @@ export class VoteDetailComponent {
   private readonly document = inject(DOCUMENT);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly reqContext = inject(REQUEST_CONTEXT, { optional: true }) as ServerRequestContext | null;
+  private readonly dueDateLabelPipe = inject(DueDateLabelPipe);
+
+  // Resolved once per browser session — SSR has no `Intl` zone, so dates fall back to UTC there.
+  protected readonly viewerTimezone: string = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
 
   /** Re-runs the vote load: `retry` shows the skeleton again, `refresh` (after a ballot) reloads in place. */
   private readonly reload$ = new BehaviorSubject<'retry' | 'refresh'>('retry');
@@ -311,6 +319,8 @@ export class VoteDetailComponent {
   protected readonly canSendBallots: Signal<boolean> = computed(
     () => this.audience() === 'creator' && normalizePollStatus(this.vote()?.status) === PollStatus.ACTIVE
   );
+  /** The quorum card's Send reminder (#6486), gated like the header's: a manager on an active vote with verified details. */
+  protected readonly canSendReminder: Signal<boolean> = computed(() => this.audience() === 'creator' && this.isActive() && this.showVoteDetails());
   protected readonly slideLink: Signal<string> = computed(() => toAbsoluteUrl(votePermalinkPath(this.vote()?.uid ?? ''), isPlatformBrowser(this.platformId)));
   private readonly slideRef = viewChild<ElementRef<HTMLElement>>('slide');
   private readonly slideComponent = viewChild(ShareSlideComponent);
@@ -352,6 +362,12 @@ export class VoteDetailComponent {
   );
   /** Plurality tags follow the most votes; Majority tags follow the verdict, so a missed quorum or threshold shows no Winner. */
   protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = this.initQuestionsWithResults();
+  /** "Closes today" / "Closes tomorrow" on an active vote in the viewer's timezone, else empty — turns the quorum card amber (#6486). */
+  protected readonly majorityClosingLabel: Signal<string> = this.initMajorityClosingLabel();
+  /** Live leader line per question on the quorum card (#6486); none once the verdict shows or while totals are held. */
+  protected readonly majorityLeaderLines: Signal<string[]> = computed(() =>
+    this.showMajorityVerdict() || this.resultsHeld() ? [] : buildMajorityLeaderLines(this.questionsWithResults(), this.majorityOutcomes())
+  );
   protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type));
   /** Ranked outcomes from main wait for ended status and released final totals. */
   protected readonly showRankedOutcome: Signal<boolean> = computed(() => this.isEnded() && this.isVoteClosed());
@@ -887,6 +903,16 @@ export class VoteDetailComponent {
       }
       if (this.isActive()) return { value: 'Voting in progress', severity: 'success' };
       return { value: 'Not open yet', severity: 'secondary' };
+    });
+  }
+
+  private initMajorityClosingLabel(): Signal<string> {
+    return computed(() => {
+      const endTime = this.vote()?.end_time;
+      const deadline = endTime ? new Date(endTime).getTime() : NaN;
+      if (!endTime || !this.isActive() || Number.isNaN(deadline) || deadline <= Date.now()) return '';
+      const label = this.dueDateLabelPipe.transform(endTime, this.viewerTimezone);
+      return label === DUE_DATE_LABELS.CLOSES_TODAY || label === DUE_DATE_LABELS.CLOSES_TOMORROW ? label : '';
     });
   }
 
