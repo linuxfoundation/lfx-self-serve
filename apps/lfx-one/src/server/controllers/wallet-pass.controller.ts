@@ -10,7 +10,7 @@ import { LaunchDarklyServerService } from '../services/launchdarkly-server.servi
 import { logger } from '../services/logger.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
 import { WalletPassService } from '../services/wallet-pass.service';
-import { getRealEmail, isImpersonating } from '../utils/auth-helper';
+import { getRealEmail, getRealUsername, isImpersonating } from '../utils/auth-helper';
 import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass-token.util';
 
 interface WalletPassFlags {
@@ -37,7 +37,7 @@ export class WalletPassController {
 
     try {
       const { email, slug } = await this.authorize(req, operation);
-      const registration = await this.requireRegistration(slug, email, operation, req.path);
+      const registration = await this.requireRegistration(req, slug, email, operation);
 
       const token = signWalletPassToken(email, slug);
       const body: MyPassResponse = {
@@ -73,7 +73,7 @@ export class WalletPassController {
         throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
       }
 
-      const registration = await this.requireRegistration(slug, email, operation, req.path);
+      const registration = await this.requireRegistration(req, slug, email, operation);
       const pass = this.passes.buildApplePass(registration, slug);
       if (!pass) {
         throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
@@ -104,7 +104,7 @@ export class WalletPassController {
         throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
       }
 
-      const registration = await this.requireRegistration(slug, email, operation, req.path);
+      const registration = await this.requireRegistration(req, slug, email, operation);
       const saveUrl = await this.passes.buildGoogleSaveUrl(req, registration, slug);
       if (!saveUrl) {
         throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
@@ -145,10 +145,10 @@ export class WalletPassController {
     return { email, slug };
   }
 
-  private async requireRegistration(slug: string, email: string, operation: string, path: string): Promise<WalletPassRegistration> {
-    const registration = await this.lookup.findAcceptedRegistration(slug, email);
+  private async requireRegistration(req: Request, slug: string, email: string, operation: string): Promise<WalletPassRegistration> {
+    const registration = await this.lookup.findAcceptedRegistration(slug, email, { username: getRealUsername(req), req });
     if (!registration || registration.status !== 'Accepted') {
-      throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path });
+      throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
     }
     return registration;
   }

@@ -42,10 +42,12 @@
                 <dt class="text-gray-500">Ticket</dt>
                 <dd class="text-gray-900" data-testid="wallet-pass-ticket">{{ current.ticketName }}</dd>
               </div>
-              <div class="flex flex-col">
-                <dt class="text-gray-500">Venue</dt>
-                <dd class="text-gray-900">{{ current.venue }}</dd>
-              </div>
+              @if (current.venue) {
+                <div class="flex flex-col">
+                  <dt class="text-gray-500">Venue</dt>
+                  <dd class="text-gray-900" data-testid="wallet-pass-venue">{{ current.venue }}</dd>
+                </div>
+              }
             </dl>
 
             <div class="flex flex-col gap-2">

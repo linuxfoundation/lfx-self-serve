@@ -38,7 +38,15 @@ export interface WalletPassBrand {
  * registration for the event, and rejects when the source is unavailable.
  */
 export interface RegistrationLookup {
-  findAcceptedRegistration(slug: string, verifiedEmail: string): Promise<WalletPassRegistration | null>;
+  findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null>;
+}
+
+/** What else the session knows about the person, for sources that can match on more than the email. Never from the client. */
+export interface RegistrationLookupContext {
+  /** The IdP-asserted LFID username, or null when the session has none. */
+  username: string | null;
+  /** The Express request, opaque here, for logging and flag evaluation. */
+  req?: unknown;
 }
 
 /** `GET /api/events/:slug/my-pass` response. */
