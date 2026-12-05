@@ -14,7 +14,7 @@ intercom_collection: Events
 
 ## Why don't I see any events?
 
-Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear — hover **Can't see your registered event?** at the top of the page for a reminder. If you have no upcoming registrations, switch the **Upcoming** tab to **All Events** to see events from your affiliated projects, or select **Discover Events** to browse [events.linuxfoundation.org](https://events.linuxfoundation.org/).
+Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, switch the **Upcoming** tab to **All Events** to see events from your affiliated projects, or select **Discover Events** to browse [events.linuxfoundation.org](https://events.linuxfoundation.org/).
 
 ## Can I register for events from LFX Self Serve?
 
@@ -47,7 +47,7 @@ The **Choose an Event** step depends on what you are applying for:
 - **Visa letters** — lists only upcoming events you have registered for with the email address you use to sign in to LFX. Your registration must be accepted, and the event must offer visa letters.
 - **Travel funding** — lists every event that offers travel funding and is still accepting applications, whether or not you are registered, followed by a standing community option for events outside the Linux Foundation calendar. If an event is missing, its travel fund application deadline may have passed.
 
-If you registered recently, wait: a new registration can take 24 to 48 hours to appear in your Events list and in **Choose an Event**. If your visa letter event is still missing after that, check that you registered with the same email address, or contact the event team using the contact information on the event's website.
+For a visa letter, if you registered recently, wait: a new registration can take 24 to 48 hours to appear in your Events list and in the visa letter **Choose an Event** list. This wait doesn't apply to travel funding, whose list doesn't depend on registration. If your visa letter event is still missing after that, check that you registered with the same email address, or contact the event team using the contact information on the event's website.
 
 ## How do I download my attendance certificate?
 
