@@ -100,8 +100,8 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     expect(await response.json()).toMatchObject({ body: { vote_token: 'synthetic-token' } });
   });
 
-  it('rejects a body over 1 MB on /public/api with a 413', async () => {
-    const response = await send('/public/api/meetings/register', { body: jsonOfSize(ONE_MB + 1024), session: false });
+  it('rejects a body over 2 MB on /public/api with a 413', async () => {
+    const response = await send('/public/api/meetings/register', { body: jsonOfSize(2 * ONE_MB + 1024), session: false });
 
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
@@ -111,8 +111,8 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     ['POST', '/api/mktg-agents/brand-kit/generate'],
     ['PUT', '/api/projects/synthetic-project/newsletters/synthetic-newsletter'],
     ['PATCH', '/api/mailing-lists/synthetic-list'],
-  ])('accepts a body over 1 MB on the authenticated route %s %s', async (method, path) => {
-    const response = await send(path, { method, body: jsonOfSize(2 * ONE_MB) });
+  ])('accepts a body over 2 MB on the authenticated route %s %s', async (method, path) => {
+    const response = await send(path, { method, body: jsonOfSize(3 * ONE_MB) });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ parsed: true });
@@ -123,10 +123,11 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     ['PUT', '/public/api/votes/link-responses', false],
     ['POST', '/api/votes/responses', true],
     ['PUT', '/api/votes/synthetic-vote/my-response', true],
-  ])('accepts the largest ballot a browser sends on %s %s under the 1 MB limit', async (method, path, session) => {
-    // Every comment at its code-point cap, each code point a four-byte emoji: the most UTF-8 bytes per
-    // character JSON.stringify emits, since it leaves non-ASCII text unescaped.
-    const comment = '\u{1F600}'.repeat(VOTE_COMMENT_RESPONSE_MAX_LENGTH);
+  ])('accepts the largest ballot a browser sends on %s %s under the /public/api limit', async (method, path, session) => {
+    // Every comment at its code-point cap, each code point a control character: JSON.stringify writes
+    // each one as a six-byte \uXXXX escape, the most bytes per code point it emits (a four-byte emoji
+    // is left unescaped).
+    const comment = '\u0001'.repeat(VOTE_COMMENT_RESPONSE_MAX_LENGTH);
     const body = JSON.stringify({
       vote_token: 'synthetic-token',
       comment_responses: Array.from({ length: VOTE_COMMENT_PROMPT_MAX_COUNT }, (_, index) => ({
@@ -134,6 +135,7 @@ describe('API body parsers', { timeout: 30_000 }, () => {
         comment_text: comment,
       })),
     });
+    expect(Buffer.byteLength(body)).toBeGreaterThan(ONE_MB);
 
     const response = await send(path, { method, body, session });
 
@@ -187,7 +189,7 @@ describe('API body parsers', { timeout: 30_000 }, () => {
 
   it('answers an unauthenticated API request with a 401 before reading its body', async () => {
     // Malformed and over the limit: a parser that ran would answer 400 or 413.
-    const response = await send('/api/meetings', { body: `{${'x'.repeat(ONE_MB + 1024)}`, session: false });
+    const response = await send('/api/meetings', { body: `{${'x'.repeat(16 * ONE_MB)}`, session: false });
 
     expect(response.status).toBe(401);
   });

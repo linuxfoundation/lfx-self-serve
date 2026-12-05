@@ -3,10 +3,11 @@
 
 /**
  * JSON and urlencoded body limit for `/public/api`, which accepts anonymous callers. The largest
- * legitimate public body is a vote-link response (50 prompts of up to 5000 characters each), which
- * stays under this in UTF-8.
+ * legitimate public body is a vote-link response: 50 prompts of up to 5000 code points each. JSON
+ * writes a control character or lone surrogate as a six-byte `\uXXXX` escape, so that ballot can
+ * reach about 1.5 MB.
  */
-export const PUBLIC_API_BODY_LIMIT = '1mb';
+export const PUBLIC_API_BODY_LIMIT = '2mb';
 
 /**
  * JSON and urlencoded body limit for `/api`, which requires a session. Brand-kit logos are sized
