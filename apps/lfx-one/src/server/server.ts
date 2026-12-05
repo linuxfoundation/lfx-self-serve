@@ -398,8 +398,9 @@ app.use(authMiddleware);
 app.use('/public/api/', publicApiRateLimiter);
 app.use('/api/', apiRateLimiter);
 
-// Request bodies are parsed only here: for API routes, after authMiddleware and the rate limiters, so a
-// refused request never has its body read. Routes whose legitimate payloads exceed the default limit get
+// Request bodies are parsed only here: for API routes, after authMiddleware and the rate limiters above,
+// so a request either of them refuses never has its body read. Limiters mounted inside a router run
+// after parsing. Routes whose legitimate payloads exceed the default limit get
 // the larger parser first; the default parser then skips the already-parsed body. No other path reads a
 // body (express-openid-connect parses its own /callback form).
 app.post(LARGE_BODY_POST_ROUTES, largeBodyParsers);

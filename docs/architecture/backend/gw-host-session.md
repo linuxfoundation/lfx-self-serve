@@ -56,7 +56,7 @@ The ID token `express-openid-connect` received at login carries LFX's raw `nonce
 
 ## Routes
 
-`app.use('/api/gatewaze', gatewazeRouter)` sits after `authMiddleware` and the API rate limiter. `/api/*` requires an LFX session, so a signed-out caller gets `authMiddleware`'s JSON 401 before the router runs. The proxies stream the raw request body, so the mount is carved out of the body parsers and compression in `server.ts` (see [Middleware exclusions](#middleware-exclusions-in-serverts)). The router runs, in order:
+`app.use('/api/gatewaze', gatewazeRouter)` sits after `authMiddleware` and the API rate limiter. `/api/*` requires an LFX session, so a signed-out caller gets `authMiddleware`'s JSON 401 before the router runs. The proxies stream the raw request body, so the mount is carved out of the body parsers (`body-parser.middleware.ts`) and compression (`server.ts`) (see [Middleware exclusions](#middleware-exclusions-in-serverts)). The router runs, in order:
 
 1. `Cache-Control: no-store` on every response, including the gates' 404 and 403. A proxied response replaces it with the upstream's own `Cache-Control` when the upstream sends one, and a response made with the session always has one, because the package marks it `private`. A proxy failure before any body byte reached the browser answers with `no-store` and none of the upstream's headers.
 2. `requireGatewazeHostSession`: the uniform 404 unless `resolveGatewazeHostSessionConfig` is non-null (see [The uniform 404](#the-uniform-404)).
@@ -172,7 +172,7 @@ That is the whole of the claim. The response is **not** indistinguishable from a
 
 ## Middleware exclusions in `server.ts`
 
-`/api/gatewaze` is carved out of three global middlewares. Each exclusion is load-bearing:
+`/api/gatewaze` is carved out of three middlewares: `compression` in `server.ts`, and the two body parsers in `defaultBodyParsers` (`body-parser.middleware.ts`), which run on `/api` and `/public/api`. Each exclusion is load-bearing:
 
 | Middleware             | Why excluded                                                                                                                                                                                              |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

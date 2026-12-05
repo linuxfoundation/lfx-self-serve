@@ -4,7 +4,7 @@
 import express, { NextFunction, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { readFile } from 'node:fs/promises';
-import type { Server } from 'node:http';
+import { Agent, request as httpRequest, type Server } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -140,6 +140,35 @@ describe('API body parsers', { timeout: 30_000 }, () => {
 
     expect(response.status).toBe(415);
     expect(await response.json()).toMatchObject({ code: 'UNSUPPORTED_MEDIA_TYPE' });
+  });
+
+  it('answers an unauthenticated large upload and still serves the next request on the same client', async () => {
+    // The body is refused unread, so the client must still get the 401 and a working connection after it.
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const post = (body: string, session: boolean): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const req = httpRequest(
+          `${baseUrl}/api/mailing-lists/synthetic-list`,
+          {
+            method: 'PUT',
+            agent,
+            headers: { 'Content-Type': 'application/json', ...(session ? { 'x-test-session': 'present' } : {}) },
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () => resolve(res.statusCode ?? 0));
+          }
+        );
+        req.on('error', reject);
+        req.end(body);
+      });
+
+    try {
+      expect(await post(jsonOfSize(4 * ONE_MB), false)).toBe(401);
+      expect(await post(JSON.stringify({ name: 'synthetic' }), true)).toBe(200);
+    } finally {
+      agent.destroy();
+    }
   });
 
   it('answers an unauthenticated API request with a 401 before reading its body', async () => {

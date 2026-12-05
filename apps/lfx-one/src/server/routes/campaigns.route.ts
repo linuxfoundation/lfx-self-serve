@@ -34,9 +34,9 @@ import {
 import { canSetLinkedInDocument, canSetLinkedInVideoAds, canSetMetaVideo, canSetRedditVideo } from '../services/campaign-service.service';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which keeps the real status only for BaseApiError instances
- * and would otherwise flatten it into a 500. Mirrors `mentorship-mentee.route.ts`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413. Mirrors
+ * `mentorship-mentee.route.ts`.
  */
 function handleCreativeAssetParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {

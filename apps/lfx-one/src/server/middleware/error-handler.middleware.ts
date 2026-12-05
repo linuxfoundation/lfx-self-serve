@@ -63,7 +63,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
   const lastOp = logger.getLastOperation(req);
   const operation = lastOp?.operation || getOperationFromPath(req.path);
   const startTime = lastOp?.startTime || Date.now();
-  // Parser errors arrive before pino-http; use LoggerService's infrastructure mode in that case.
+  // Errors raised before pino-http have no request logger; use LoggerService's infrastructure mode for those.
   const logRequest = req.log ? req : undefined;
 
   // Body-parser's message and body can contain submitted data; normalize without retaining either.
@@ -72,7 +72,7 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
   }
 
   // Body-parser's other refusals keep their 4xx status rather than becoming a 500.
-  if ('type' in error && typeof error.type === 'string') {
+  if ('type' in error && typeof error.type === 'string' && 'status' in error && typeof error.status === 'number' && error.status >= 400 && error.status < 500) {
     const bodyParserError = toBodyParserError(error.type, operation, req.path);
     if (bodyParserError) {
       error = bodyParserError;

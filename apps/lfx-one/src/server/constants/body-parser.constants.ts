@@ -16,7 +16,7 @@ export const LARGE_BODY_LIMIT = '15mb';
  * - mktg-agents: generate inputs (brand-kit logos are sized against 15 MB, see `BRAND_KIT_MAX_LOGO_PAYLOAD_CHARS`)
  * - newsletters and editions: `body_layout` up to 800 KB plus `body_html`
  * - campaigns/create: two HubSpot HTML bodies plus the campaign
- * - mailing lists: the rich-text description has no size cap
+ * - mailing lists: the rich-text description has no size cap, and a sync apply carries uncapped add/remove lists
  */
 export const LARGE_BODY_POST_ROUTES = [
   '/api/mktg-agents/chat',
@@ -32,6 +32,8 @@ export const LARGE_BODY_POST_ROUTES = [
   '/api/projects/:projectUid/newsletter-publications/:publicationUid/editions',
   '/api/campaigns/create',
   '/api/mailing-lists',
+  '/api/mailing-lists/:id/sync-apply',
+  '/api/mailing-lists/:id/sync-apply/start',
 ];
 
 /** PUT routes that take the larger limit; same reasons as `LARGE_BODY_POST_ROUTES`. */
