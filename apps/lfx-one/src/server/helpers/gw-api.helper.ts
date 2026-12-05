@@ -193,7 +193,7 @@ export function gwMountPath(req: Request): string {
   // No default, deliberately. `originalUrl` is a non-optional `string` that Express always sets, and
   // a `?? ''` fallback here was actively wrong rather than merely redundant: `''` means "not the gw
   // mount", and for three of the four callers that is the UNSAFE answer, not the safe one. The two
-  // body-parser carve-outs would re-enable the 15MB parser on a route that must receive its body
+  // body-parser carve-outs would re-enable the body parser on a route that must receive its body
   // raw, and the drain-guard gate would skip the guard entirely. Only the deferred `compression`
   // filter degrades safely on `''`. A default that is right for one caller and wrong for three is
   // worse than no default.
