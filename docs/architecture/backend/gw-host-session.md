@@ -172,7 +172,7 @@ That is the whole of the claim. The response is **not** indistinguishable from a
 
 ## Middleware exclusions in `server.ts`
 
-`/api/gatewaze` is carved out of three middlewares: `compression` in `server.ts`, and the two body parsers in `defaultBodyParsers` (`body-parser.middleware.ts`), which run on `/api` and `/public/api`. Each exclusion is load-bearing:
+`/api/gatewaze` is carved out of three middlewares: `compression` in `server.ts`, and the two body parsers in `apiBodyParsers` (`body-parser.middleware.ts`), which run on `/api`. Each exclusion is load-bearing:
 
 | Middleware             | Why excluded                                                                                                                                                                                              |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

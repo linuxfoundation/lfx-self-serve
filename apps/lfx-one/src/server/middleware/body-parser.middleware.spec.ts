@@ -9,8 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { VOTE_COMMENT_PROMPT_MAX_COUNT, VOTE_COMMENT_RESPONSE_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { LARGE_BODY_POST_ROUTES, LARGE_BODY_PUT_ROUTES } from '../constants';
-import { defaultBodyParsers, largeBodyParsers } from './body-parser.middleware';
+import { apiBodyParsers, publicApiBodyParsers } from './body-parser.middleware';
 
 // apiErrorHandler logs every refusal; keep the test output readable.
 vi.mock('../services/logger.service', () => ({
@@ -26,7 +25,7 @@ function jsonOfSize(bytes: number): string {
 
 /**
  * The parsers mounted the way `server.ts` mounts them: a stand-in for `authMiddleware` that refuses
- * `/api` without a session, a rate limiter, the large-route parsers, then the default parsers.
+ * `/api` without a session, a rate limiter, then the `/public/api` and `/api` parsers.
  * Importing `server.ts` itself boots Angular and OIDC, so its own ordering is checked by the source
  * guard at the end of this file.
  */
@@ -46,9 +45,8 @@ describe('API body parsers', { timeout: 30_000 }, () => {
       next();
     });
     app.use('/public/api/limited', rateLimit({ windowMs: 60_000, max: 1, standardHeaders: true, legacyHeaders: false, keyGenerator: () => 'single-client' }));
-    app.post(LARGE_BODY_POST_ROUTES, largeBodyParsers);
-    app.put(LARGE_BODY_PUT_ROUTES, largeBodyParsers);
-    app.use(['/public/api/', '/api/'], defaultBodyParsers);
+    app.use('/public/api/', publicApiBodyParsers);
+    app.use('/api/', apiBodyParsers);
     app.all(['/public/api/*', '/api/*'], (req: Request, res: Response) => {
       res.json({ parsed: req.body !== undefined, body: req.body ?? null });
     });
@@ -102,8 +100,8 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     expect(await response.json()).toMatchObject({ body: { vote_token: 'synthetic-token' } });
   });
 
-  it.each(['/api/meetings', '/public/api/meetings/register'])('rejects a body over the default limit on %s with a 413', async (path) => {
-    const response = await send(path, { body: jsonOfSize(ONE_MB + 1024) });
+  it('rejects a body over 1 MB on /public/api with a 413', async () => {
+    const response = await send('/public/api/meetings/register', { body: jsonOfSize(ONE_MB + 1024), session: false });
 
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
@@ -111,11 +109,9 @@ describe('API body parsers', { timeout: 30_000 }, () => {
 
   it.each([
     ['POST', '/api/mktg-agents/brand-kit/generate'],
-    ['POST', '/api/projects/synthetic-project/newsletters'],
-    ['POST', '/api/projects/synthetic-project/newsletter-publications/synthetic-publication/editions'],
     ['PUT', '/api/projects/synthetic-project/newsletters/synthetic-newsletter'],
-    ['PUT', '/api/mailing-lists/synthetic-list'],
-  ])('accepts a body over the default limit on the large-body route %s %s', async (method, path) => {
+    ['PATCH', '/api/mailing-lists/synthetic-list'],
+  ])('accepts a body over 1 MB on the authenticated route %s %s', async (method, path) => {
     const response = await send(path, { method, body: jsonOfSize(2 * ONE_MB) });
 
     expect(response.status).toBe(200);
@@ -127,7 +123,7 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     ['PUT', '/public/api/votes/link-responses', false],
     ['POST', '/api/votes/responses', true],
     ['PUT', '/api/votes/synthetic-vote/my-response', true],
-  ])('accepts the largest ballot a browser sends on %s %s under the default limit', async (method, path, session) => {
+  ])('accepts the largest ballot a browser sends on %s %s under the 1 MB limit', async (method, path, session) => {
     // Every comment at its code-point cap, each code point a four-byte emoji: the most UTF-8 bytes per
     // character JSON.stringify emits, since it leaves non-ASCII text unescaped.
     const comment = '\u{1F600}'.repeat(VOTE_COMMENT_RESPONSE_MAX_LENGTH);
@@ -145,13 +141,7 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     expect(await response.json()).toMatchObject({ parsed: true });
   });
 
-  it('keeps the default limit for other methods on a large-body path', async () => {
-    const response = await send('/api/mailing-lists/synthetic-list', { method: 'PATCH', body: jsonOfSize(2 * ONE_MB) });
-
-    expect(response.status).toBe(413);
-  });
-
-  it('still caps a large-body route at its own limit', async () => {
+  it('caps /api bodies at 15 MB', async () => {
     const response = await send('/api/mktg-agents/brand-kit/generate', { body: jsonOfSize(16 * ONE_MB) });
 
     expect(response.status).toBe(413);
@@ -230,9 +220,8 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     const publicLimiterMount = position(/^\s*app\.use\s*\(\s*'\/public\/api\/'\s*,\s*publicApiRateLimiter\s*\)/m);
     const apiLimiterMount = position(/^\s*app\.use\s*\(\s*'\/api\/'\s*,\s*apiRateLimiter\s*\)/m);
     const parserMounts = [
-      position(/^\s*app\.post\s*\(\s*LARGE_BODY_POST_ROUTES\s*,\s*largeBodyParsers\s*\)/m),
-      position(/^\s*app\.put\s*\(\s*LARGE_BODY_PUT_ROUTES\s*,\s*largeBodyParsers\s*\)/m),
-      position(/^\s*app\.use\s*\(\s*\[\s*'\/public\/api\/'\s*,\s*'\/api\/'\s*\]\s*,\s*defaultBodyParsers\s*\)/m),
+      position(/^\s*app\.use\s*\(\s*'\/public\/api\/'\s*,\s*publicApiBodyParsers\s*\)/m),
+      position(/^\s*app\.use\s*\(\s*'\/api\/'\s*,\s*apiBodyParsers\s*\)/m),
     ];
     const firstRouterMount = position(/^\s*app\.use\s*\(\s*'\/public\/api\/meetings'/m);
 

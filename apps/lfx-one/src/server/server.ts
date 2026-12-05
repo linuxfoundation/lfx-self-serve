@@ -18,7 +18,6 @@ import pinoHttp from 'pino-http';
 import { ProfileController } from './controllers/profile.controller';
 import { logAiModelConfig } from './helpers/ai-model.helper';
 import { customErrorSerializer } from './helpers/error-serializer';
-import { LARGE_BODY_POST_ROUTES, LARGE_BODY_PUT_ROUTES } from './constants';
 import { attachGwDrainGuard, gwMountPath, isGwProxyPath } from './helpers/gw-api.helper';
 import { buildGwRuntimeConfig } from './helpers/gw-runtime-config.helper';
 import { withMentorshipLoginId } from './helpers/mentorship-api.helper';
@@ -29,7 +28,7 @@ import { applySsrRenderStatus } from './helpers/ssr-render-status.helper';
 import { validateAndSanitizeUrl } from './helpers/url-validation';
 import { AuthenticationError } from './errors';
 import { authMiddleware } from './middleware/auth.middleware';
-import { defaultBodyParsers, largeBodyParsers } from './middleware/body-parser.middleware';
+import { apiBodyParsers, publicApiBodyParsers } from './middleware/body-parser.middleware';
 import { createBrowserAssetsMiddleware } from './middleware/browser-assets.middleware';
 import { clearIntercomCookies } from './middleware/clear-intercom-cookies.middleware';
 import { redirectLegacyUrls } from './middleware/redirect-legacy-urls.middleware';
@@ -400,12 +399,9 @@ app.use('/api/', apiRateLimiter);
 
 // Request bodies are parsed only here: for API routes, after authMiddleware and the rate limiters above,
 // so a request either of them refuses never has its body read. Limiters mounted inside a router run
-// after parsing. Routes whose legitimate payloads exceed the default limit get
-// the larger parser first; the default parser then skips the already-parsed body. No other path reads a
-// body (express-openid-connect parses its own /callback form).
-app.post(LARGE_BODY_POST_ROUTES, largeBodyParsers);
-app.put(LARGE_BODY_PUT_ROUTES, largeBodyParsers);
-app.use(['/public/api/', '/api/'], defaultBodyParsers);
+// after parsing. No other path reads a body (express-openid-connect parses its own /callback form).
+app.use('/public/api/', publicApiBodyParsers);
+app.use('/api/', apiBodyParsers);
 
 // Vote pages can carry a login-free vote link token in the URL fragment. Browsers never send the fragment, but the
 // document must also never leak the page URL via Referer to anything it links to or loads (#4363).
