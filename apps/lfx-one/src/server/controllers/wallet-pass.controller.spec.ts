@@ -9,14 +9,17 @@ import { AuthenticationError, ResourceNotFoundError } from '../errors';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { signWalletPassToken } from '../utils/wallet-pass-token.util';
 
-const { getRealEmail, isImpersonating, logger } = vi.hoisted(() => ({
+const { getRealEmail, getRealUsername, isImpersonating, logger } = vi.hoisted(() => ({
+  getRealUsername: vi.fn<(req: unknown) => string | null>(() => 'jdoe'),
   getRealEmail: vi.fn<(req: unknown) => string | null>(),
   isImpersonating: vi.fn<(req: unknown) => boolean>(() => false),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
-vi.mock('../utils/auth-helper', () => ({ getRealEmail, isImpersonating }));
+vi.mock('../utils/auth-helper', () => ({ getRealEmail, getRealUsername, isImpersonating }));
 vi.mock('../services/logger.service', () => ({ logger }));
+// The real Cvent client pulls Angular through the shared utils barrel; every dependency is injected here.
+vi.mock('../services/cvent.service', () => ({ CventService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
 
 import { WalletPassController } from './wallet-pass.controller';
@@ -80,10 +83,10 @@ describe('WalletPassController', () => {
       expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
     });
 
-    it('looks up by the verified session email only', async () => {
+    it('looks up by the verified session email and the real LFID username only', async () => {
       const { controller, lookup } = build();
       await run(controller.getMyPass.bind(controller), {});
-      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE);
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.objectContaining({ username: 'jdoe' }));
     });
 
     it('requires authentication', async () => {

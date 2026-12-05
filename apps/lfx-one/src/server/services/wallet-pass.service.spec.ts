@@ -110,6 +110,11 @@ describe('WalletPassService', () => {
       expect(withoutAlt).not.toContain(registration.confirmationNumber);
     });
 
+    it('leaves the venue out of the back when the source returns none', async () => {
+      const { pass } = await readPass({ ...detailed, venue: '', venueAddress: undefined });
+      expect(pass.eventTicket.backFields.map((f: { key: string }) => f.key)).toEqual(['conduct', 'manage']);
+    });
+
     it('lists every manifest entry with a hash', async () => {
       const { zip } = await readPass(detailed);
       const manifest = JSON.parse(await (zip.file('manifest.json') as JSZip.JSZipObject).async('string'));
@@ -212,6 +217,14 @@ describe('WalletPassService', () => {
       expect(String(created['id'])).toMatch(/^3388000000000000001\.[0-9a-f]{24}$/);
       expect(JSON.stringify(created)).not.toContain(registration.attendeeName);
       expect(JSON.stringify(created)).not.toContain(registration.confirmationNumber);
+    });
+
+    it('leaves venue and dates out of the class when the source returns none', async () => {
+      const google = fakeGoogle();
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, venue: '', startDate: '', endDate: '' }, 'test-summit', NOW);
+      const created = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as Record<string, unknown>;
+      expect(created).not.toHaveProperty('venue');
+      expect(created).not.toHaveProperty('dateTime');
     });
 
     it('creates the attendee object under the class with the name, ticket and QR (confirmation number only)', async () => {

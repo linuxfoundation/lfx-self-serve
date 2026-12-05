@@ -73,6 +73,16 @@ describe('WalletPassDrawerComponent', () => {
     expect(q('wallet-pass-apple-fallback')).not.toBeNull();
   });
 
+  it('shows the venue row when the source returns one', async () => {
+    await open(vi.fn(() => of(PASS)));
+    expect(q('wallet-pass-venue')).not.toBeNull();
+  });
+
+  it('hides the venue row when the source returns none', async () => {
+    await open(vi.fn(() => of({ ...PASS, venue: '' })));
+    expect(q('wallet-pass-venue')).toBeNull();
+  });
+
   it('asks for a fresh Apple URL on tap instead of using the one on screen, then downloads it', async () => {
     const fresh = { ...PASS, passUrls: { ...PASS.passUrls, apple: '/api/events/test-summit/my-pass/apple?token=fresh' } };
     const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));

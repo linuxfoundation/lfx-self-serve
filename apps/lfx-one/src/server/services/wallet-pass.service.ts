@@ -127,8 +127,10 @@ export class WalletPassService {
 
     const venueText = [registration.venue, registration.venueAddress].filter(Boolean).join(', ');
     const appUrl = (process.env['PCC_BASE_URL'] || WALLET_PASS_DEFAULT_APP_URL).replace(/\/+$/, '');
+    if (venueText) {
+      pass.backFields.push({ key: 'venue', label: 'VENUE', value: venueText });
+    }
     pass.backFields.push(
-      { key: 'venue', label: 'VENUE', value: venueText },
       { key: 'conduct', label: 'CODE OF CONDUCT', value: brand.codeOfConductUrl, attributedValue: `<a href="${brand.codeOfConductUrl}">Read the code of conduct</a>` },
       { key: 'manage', label: 'YOUR REGISTRATION', value: `${appUrl}/events`, attributedValue: `<a href="${appUrl}/events">Manage in LFX</a>` }
     );
@@ -231,8 +233,8 @@ export class WalletPassService {
         issuerName: brand.issuerName,
         reviewStatus: 'UNDER_REVIEW',
         eventName: text(registration.eventName),
-        venue: { name: text(registration.venue), ...(venueAddress ? { address: text(venueAddress) } : {}) },
-        dateTime: { start: registration.startDate, end: registration.endDate },
+        ...(registration.venue ? { venue: { name: text(registration.venue), ...(venueAddress ? { address: text(venueAddress) } : {}) } } : {}),
+        ...(registration.startDate ? { dateTime: { start: registration.startDate, end: registration.endDate } } : {}),
         logo: { sourceUri: { uri: brand.logoUrl }, contentDescription: text(brand.issuerName) },
         hexBackgroundColor: brand.backgroundColor,
         linksModuleData: {

@@ -16,6 +16,26 @@ export interface CventEvent {
   status: string | null;
 }
 
+/** A Cvent contact, with only what matching a person needs. `sourceId` is the LFID username for contacts LFX created. */
+export interface CventContact {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  sourceId: string | null;
+  /** ISO 8601, used to order contacts that share an email. */
+  lastModified: string | null;
+}
+
+/** A Cvent attendee (a registration): status, confirmation number, and the ids of the contact, admission item and registration type. */
+export interface CventAttendee {
+  id: string;
+  status: string | null;
+  confirmationNumber: string | null;
+  contactId: string | null;
+  admissionItemId: string | null;
+  registrationTypeId: string | null;
+}
+
 /** A Cvent registration type. `pathId` is `registrationPath.id`, absent on most types; a type without one cannot register. */
 export interface CventRegistrationType {
   id: string;
@@ -97,6 +117,11 @@ export interface CventCachedRead {
 
 /** What `CventService` needs from its environment; every part is replaceable in tests. */
 export interface CventServiceDeps {
+  /**
+   * Which OAuth client pair the instance uses for every call: the read pair (`CVENT_CLIENT_*`, the default) or the write pair
+   * (`CVENT_WRITE_CLIENT_*`). The read app has no contacts or attendees scope, so those GETs need the write pair. Either way the class only issues GETs.
+   */
+  credentials?: 'read' | 'write';
   limiter?: RateLimiter;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;

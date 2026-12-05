@@ -4,6 +4,7 @@
 import { RegistrationLookup, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors';
+import { CventRegistrationLookup } from './cvent-registration-lookup.service';
 
 /**
  * Production default until the real source exists (events-service endpoint or the platform Postgres; owner: Nirav). It never fabricates a
@@ -37,11 +38,14 @@ export class DevRegistrationLookup implements RegistrationLookup {
 
 let instance: RegistrationLookup | null = null;
 
-/** `WALLET_PASS_DEV_LOOKUP=1` selects the dev double outside production only. */
+/**
+ * `WALLET_PASS_DEV_LOOKUP=1` selects the dev double outside production only. Otherwise the INTERIM Cvent lookup, which serves the Cvent test event
+ * behind the testers flag and hands every other event to the unavailable lookup.
+ */
 export function getRegistrationLookup(env: NodeJS.ProcessEnv = process.env): RegistrationLookup {
   if (env['WALLET_PASS_DEV_LOOKUP'] === '1' && env['NODE_ENV'] !== 'production') {
     return new DevRegistrationLookup();
   }
-  instance ??= new UnconfiguredRegistrationLookup();
+  instance ??= new CventRegistrationLookup(new UnconfiguredRegistrationLookup());
   return instance;
 }

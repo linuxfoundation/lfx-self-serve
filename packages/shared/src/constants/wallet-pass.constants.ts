@@ -55,3 +55,9 @@ export const WALLET_PASS_DEFAULT_BRAND: WalletPassBrand = {
 };
 
 export const WALLET_PASS_BRANDS: Readonly<Record<string, WalletPassBrand>> = {};
+
+/**
+ * INTERIM: the only Cvent event the interim registration lookup serves (TEST ONE PAGE FORM 2027). Replaced when the lfx-v2-event-service
+ * endpoint lands; every other event keeps failing as unavailable.
+ */
+export const WALLET_PASS_INTERIM_CVENT_EVENT_ID = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';

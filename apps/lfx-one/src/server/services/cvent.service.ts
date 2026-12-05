@@ -18,8 +18,10 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   CventAdmissionItem,
+  CventAttendee,
   CventCachedRead,
   CventCachedToken,
+  CventContact,
   CventEvent,
   CventFeeItem,
   CventFeeItems,
@@ -49,7 +51,8 @@ import { logger } from './logger.service';
  *
  * Config comes from the environment and is resolved lazily, after `process.loadEnvFile` has run: `CVENT_CLIENT_ID` and
  * `CVENT_CLIENT_SECRET` (the read-only pair; required), plus optional `CVENT_API_BASE_URL` and `CVENT_TOKEN_URL`, which
- * default to the values confirmed by live reads (#6525). The write pair is deliberately not read here.
+ * default to the values confirmed by live reads (#6525). `new CventService({ credentials: 'write' })` uses the write pair (`CVENT_WRITE_CLIENT_ID` and
+ * `CVENT_WRITE_CLIENT_SECRET`) instead, for the contacts and attendees GETs, whose scope the read app lacks; it still issues only GETs.
  */
 export class CventService {
   private cachedToken: CventCachedToken | null = null;
@@ -57,22 +60,24 @@ export class CventService {
   private unauthorizedLogged = false;
   private notConfiguredLogged = false;
 
+  private readonly credentials: 'read' | 'write';
   private readonly limiter: RateLimiter;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
 
   public constructor(deps: CventServiceDeps = {}) {
+    this.credentials = deps.credentials ?? 'read';
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     this.limiter = deps.limiter ?? new SlidingWindowRateLimiter({ limit: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
   }
 
   private get clientId(): string {
-    return process.env['CVENT_CLIENT_ID'] || '';
+    return (this.credentials === 'write' ? process.env['CVENT_WRITE_CLIENT_ID'] : process.env['CVENT_CLIENT_ID']) || '';
   }
 
   private get clientSecret(): string {
-    return process.env['CVENT_CLIENT_SECRET'] || '';
+    return (this.credentials === 'write' ? process.env['CVENT_WRITE_CLIENT_SECRET'] : process.env['CVENT_CLIENT_SECRET']) || '';
   }
 
   /** Both URLs must be https: client credentials and bearer tokens never travel over cleartext. An overridden http URL reads as empty. */
@@ -185,6 +190,32 @@ export class CventService {
     });
   }
 
+  /**
+   * GET /contacts?filter=email eq '{email}': every contact that shares the email (compared case-insensitively here, so a filter Cvent
+   * ignores cannot return someone else). Needs the write pair (`credentials: 'write'`). Never cached: it holds personal data.
+   */
+  public async listContactsByEmail(req: Request | undefined, email: string): Promise<CventReadResult<CventContact[]>> {
+    return this.listContacts(req, `email eq ${odataQuote(email)}`, (record) => typeof record['email'] === 'string' && record['email'].toLowerCase() === email.toLowerCase());
+  }
+
+  /** GET /contacts?filter=sourceId eq '{sourceId}': contacts LFX created for an LFID username (compared case-insensitively here). Needs the write pair. */
+  public async listContactsBySourceId(req: Request | undefined, sourceId: string): Promise<CventReadResult<CventContact[]>> {
+    return this.listContacts(req, `sourceId eq ${odataQuote(sourceId)}`, (record) => typeof record['sourceId'] === 'string' && record['sourceId'].toLowerCase() === sourceId.toLowerCase());
+  }
+
+  /** GET /attendees?filter=event.id eq .. and contact.id eq ..: the contact's registrations for the event, matched on the contact id here too. Needs the write pair. */
+  public async listAttendeesForContact(req: Request | undefined, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee[]>> {
+    if (!CVENT_ID_PATTERN.test(eventId) || !CVENT_ID_PATTERN.test(contactId)) {
+      return unavailable('bad_response');
+    }
+    const items = await this.getList(req, '/attendees', { filter: `event.id eq ${odataQuote(eventId)} and contact.id eq ${odataQuote(contactId)}` });
+    if (items.status === 'unavailable') {
+      return items;
+    }
+    const attendees = items.data.map(mapAttendee).filter((a): a is CventAttendee => a !== null && a.contactId?.toLowerCase() === contactId.toLowerCase());
+    return { status: 'ok', data: attendees };
+  }
+
   /** Drops cached reads (for tests and the on-demand refresh path). */
   public clearCache(): void {
     this.cache.clear();
@@ -231,6 +262,17 @@ export class CventService {
       }
       return unavailable('not_found');
     }
+  }
+
+  private async listContacts(req: Request | undefined, filter: string, matches: (record: CventRawRecord) => boolean): Promise<CventReadResult<CventContact[]>> {
+    if (hasControlCharacter(filter)) {
+      return unavailable('bad_response');
+    }
+    const items = await this.getList(req, '/contacts', { filter });
+    if (items.status === 'unavailable') {
+      return items;
+    }
+    return { status: 'ok', data: items.data.filter(matches).map(mapContact).filter((c): c is CventContact => c !== null) };
   }
 
   private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<CventRawRecord>> {
@@ -371,7 +413,7 @@ export class CventService {
       return { status: 'ok', data: this.cachedToken.token };
     }
     try {
-      return await singleFlight('cvent:token', () => this.fetchToken(req));
+      return await singleFlight(`cvent:token:${this.credentials}`, () => this.fetchToken(req));
     } catch {
       return unavailable('network');
     }
@@ -532,6 +574,37 @@ async function discard(response: Response): Promise<void> {
 
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** Quotes a value for an OData filter literal: single quotes are doubled, so an apostrophe in an email cannot end the literal. */
+function odataQuote(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+/** Control characters never belong in a filter value. */
+function hasControlCharacter(value: string): boolean {
+  return [...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
+}
+
+function mapContact(raw: CventRawRecord): CventContact | null {
+  const id = str(raw['id']);
+  return id ? { id, firstName: str(raw['firstName']), lastName: str(raw['lastName']), sourceId: str(raw['sourceId']), lastModified: str(raw['lastModified']) } : null;
+}
+
+function mapAttendee(raw: CventRawRecord): CventAttendee | null {
+  const id = str(raw['id']);
+  if (!id) {
+    return null;
+  }
+  const idOf = (value: unknown): string | null => (isRecord(value) ? str(value['id']) : null);
+  return {
+    id,
+    status: str(raw['status']),
+    confirmationNumber: str(raw['confirmationNumber']),
+    contactId: idOf(raw['contact']),
+    admissionItemId: idOf(raw['admissionItem']),
+    registrationTypeId: idOf(raw['registrationType']),
+  };
 }
 
 function mapEvent(raw: CventRawRecord): CventEvent | null {
