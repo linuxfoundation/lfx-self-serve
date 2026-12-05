@@ -18,6 +18,7 @@ import pinoHttp from 'pino-http';
 import { ProfileController } from './controllers/profile.controller';
 import { logAiModelConfig } from './helpers/ai-model.helper';
 import { customErrorSerializer } from './helpers/error-serializer';
+import { LARGE_BODY_POST_ROUTES, LARGE_BODY_PUT_ROUTES } from './constants';
 import { attachGwDrainGuard, gwMountPath, isGwProxyPath } from './helpers/gw-api.helper';
 import { buildGwRuntimeConfig } from './helpers/gw-runtime-config.helper';
 import { withMentorshipLoginId } from './helpers/mentorship-api.helper';
@@ -28,6 +29,7 @@ import { applySsrRenderStatus } from './helpers/ssr-render-status.helper';
 import { validateAndSanitizeUrl } from './helpers/url-validation';
 import { AuthenticationError } from './errors';
 import { authMiddleware } from './middleware/auth.middleware';
+import { defaultBodyParsers, largeBodyParsers } from './middleware/body-parser.middleware';
 import { createBrowserAssetsMiddleware } from './middleware/browser-assets.middleware';
 import { clearIntercomCookies } from './middleware/clear-intercom-cookies.middleware';
 import { redirectLegacyUrls } from './middleware/redirect-legacy-urls.middleware';
@@ -181,32 +183,9 @@ app.use(
   })
 );
 
-// /api/gatewaze (gatewaze.route.ts) is excluded from both parsers below. Its proxies forward the
-// request body upstream byte-for-byte and content-type-agnostically (JSON, multipart, or anything
-// else), so they need the raw, unconsumed request stream rather than a parsed body they would have
-// to re-serialize. The parsers run before authMiddleware, so exclusion by path is used here rather
-// than mounting gatewazeRouter "before" them — see its own mount below, after authMiddleware, for
-// the auth-ordering half of this.
-const jsonBodyParser = express.json({ limit: '15mb' });
-const urlencodedBodyParser = express.urlencoded({ extended: true, limit: '15mb' });
-app.use((req: Request, res: Response, next: NextFunction) => {
-  if (isGwProxyPath(gwMountPath(req))) {
-    next();
-    return;
-  }
-  jsonBodyParser(req, res, next);
-});
-app.use((req: Request, res: Response, next: NextFunction) => {
-  if (isGwProxyPath(gwMountPath(req))) {
-    next();
-    return;
-  }
-  urlencodedBodyParser(req, res, next);
-});
-
-// See `attachGwDrainGuard`: /api/gatewaze is excluded from the body parsers above, so a middleware
-// between here and the proxy router that answers on its own (401, 429) would otherwise leave an
-// in-progress upload unread and the connection unable to close.
+// See `attachGwDrainGuard`: /api/gatewaze is excluded from the body parsers (mounted after the rate
+// limiters below), so a middleware between here and the proxy router that answers on its own (401,
+// 429) would otherwise leave an in-progress upload unread and the connection unable to close.
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (isGwProxyPath(gwMountPath(req))) {
     attachGwDrainGuard(req, res);
@@ -418,6 +397,15 @@ app.use(authMiddleware);
 
 app.use('/public/api/', publicApiRateLimiter);
 app.use('/api/', apiRateLimiter);
+
+// Request bodies are parsed only here: for API routes, after authMiddleware and the rate limiters above,
+// so a request either of them refuses never has its body read. Limiters mounted inside a router run
+// after parsing. Routes whose legitimate payloads exceed the default limit get
+// the larger parser first; the default parser then skips the already-parsed body. No other path reads a
+// body (express-openid-connect parses its own /callback form).
+app.post(LARGE_BODY_POST_ROUTES, largeBodyParsers);
+app.put(LARGE_BODY_PUT_ROUTES, largeBodyParsers);
+app.use(['/public/api/', '/api/'], defaultBodyParsers);
 
 // Vote pages can carry a login-free vote link token in the URL fragment. Browsers never send the fragment, but the
 // document must also never leak the page URL via Referer to anything it links to or loads (#4363).

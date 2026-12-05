@@ -920,7 +920,7 @@ export class MeetingController {
       // `request_content_length`, not `body_size`: the sibling operations in this file log `body_size`
       // by re-serializing `req.body`, and that is a different measurement — a gzipped or chunked
       // request makes the two disagree. The two batch endpoints are the ones most likely to carry a
-      // body near the 15mb JSON limit, so they read the header instead of allocating a second copy of
+      // body near the 1 MB default JSON limit, so they read the header instead of allocating a second copy of
       // it. The name is qualified because a bare `content_length` is already three other things in
       // this codebase — a raw header string, an upstream *response* Content-Length, and a character
       // count — and none of them can be aggregated with this one.
@@ -1072,7 +1072,7 @@ export class MeetingController {
       // `request_content_length`, not `body_size`: the sibling operations in this file log `body_size`
       // by re-serializing `req.body`, and that is a different measurement — a gzipped or chunked
       // request makes the two disagree. The two batch endpoints are the ones most likely to carry a
-      // body near the 15mb JSON limit, so they read the header instead of allocating a second copy of
+      // body near the 1 MB default JSON limit, so they read the header instead of allocating a second copy of
       // it. The name is qualified because a bare `content_length` is already three other things in
       // this codebase — a raw header string, an upstream *response* Content-Length, and a character
       // count — and none of them can be aggregated with this one.
@@ -2079,7 +2079,7 @@ export class MeetingController {
       const context = MeetingController.readPromptField(rawContext);
       // Normalized on the same footing as the other two: it is interpolated into the prompt by
       // `AiService.buildAgendaPrompt` and recorded in the operation log, and the route accepts direct
-      // clients under a 15mb body limit, so an unbounded value reaches both.
+      // clients under a 1 MB body limit, so an unbounded value reaches both.
       const projectName = MeetingController.readPromptField(rawProjectName);
 
       // Truncation is invisible to the organizer — the request still succeeds and returns an agenda
@@ -2605,7 +2605,7 @@ export class MeetingController {
         requested: requestedUids.length,
         associated: v2Uids.length,
         // Counts only. `committee_uid` is unvalidated client content on an unbounded batch behind a
-        // 15mb body limit, and `logger.warning` passes metadata through untruncated — logging the
+        // 1 MB body limit, and `logger.warning` passes metadata through untruncated — logging the
         // values would let one request push megabytes of attacker-chosen strings into CloudWatch.
         unassociated_count: requestedUids.length - v2Uids.length,
       });

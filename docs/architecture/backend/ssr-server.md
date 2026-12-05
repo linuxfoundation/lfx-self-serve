@@ -93,15 +93,16 @@ The authentication layer operates at the Express middleware level, ensuring all 
 
 ### Middleware Pipeline Architecture
 
-After compression and body parsing, the server registers handlers in this order:
+After compression, the server registers handlers in this order:
 
 1. **Health Monitoring** - Unobstructed monitoring endpoints, before filesystem lookups, logging, and authentication
 2. **Public Docs Sitemap** - Dedicated handler before static serving and authentication
 3. **Static Asset Serving** - Fast path for pre-built resources; missing root-level hashed JS/CSS terminates with a non-cacheable 404 before authentication
 4. **Structured Logging** - Request/response tracking and metrics
 5. **Authentication** - Session management and user context
-6. **API Routes** - Business logic endpoints with bearer token validation
-7. **Angular SSR** - Universal rendering for all remaining routes
+6. **Rate Limiting and Body Parsing** - The `/public/api` and `/api` rate limiters, then the JSON and urlencoded parsers for those two prefixes only (`body-parser.middleware.ts`). Bodies are capped at 1 MB, and at 15 MB on the routes in `LARGE_BODY_POST_ROUTES` and `LARGE_BODY_PUT_ROUTES` (`constants/body-parser.constants.ts`). Compressed request bodies are refused with 415. A request that `authMiddleware` or the `/public/api` and `/api` rate limiters refuse never has its body read; a limiter mounted inside a router (for example the vote-link and share-kit limiters, which the `/public/api` limiter skips) runs after parsing, so those requests are bounded by the 1 MB limit instead. A route that needs more than 1 MB of JSON must be added to that list
+7. **API Routes** - Business logic endpoints with bearer token validation
+8. **Angular SSR** - Universal rendering for all remaining routes
 
 ### Selective Authentication
 
