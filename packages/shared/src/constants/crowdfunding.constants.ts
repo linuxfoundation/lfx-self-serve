@@ -136,6 +136,12 @@ export const CROWDFUNDING_ATTRIBUTION_LOGO_URL_MAX_CHARS = 2048;
 export const CROWDFUNDING_DESCRIPTION_MAX_CHARS = 500;
 export const CROWDFUNDING_DESCRIPTION_MAX_HTML_CHARS = 1500;
 
+// Announcement limits, checked on the raw values before any HTML processing. The upstream service
+// rejects a title over 255 bytes. It sets no limit on the description, so this cap is ours: well
+// above any rich-editor announcement (the editor has no embedded images).
+export const CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES = 255;
+export const CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS = 100_000;
+
 // Choices in the Edit attribution dialog, in display order.
 export const CROWDFUNDING_ATTRIBUTION_TYPE_OPTIONS: { label: string; value: CrowdfundingAttributionType }[] = [
   { label: 'Personal', value: 'personal' },
