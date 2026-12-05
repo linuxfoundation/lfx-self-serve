@@ -1,22 +1,17 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_EVENTS_FLAG, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
+import { SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import { MyPassResponse, RegistrationLookup, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, ResourceNotFoundError } from '../errors';
-import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
+import { WalletPassAvailability, WalletPassFlags } from '../services/wallet-pass-availability.service';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { getRealEmail, getRealUsername, isImpersonating } from '../utils/auth-helper';
 import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass-token.util';
-
-interface WalletPassFlags {
-  isFlagEnabled(req: Request, flagKey: string, defaultValue?: boolean): Promise<boolean>;
-  getJsonFlag<T>(req: Request, flagKey: string, defaultValue: T): Promise<T>;
-}
 
 /**
  * Wallet pass endpoints (#6561). Everything is keyed on the verified, non-impersonated session email, never a client value, and every miss (flag off,
@@ -24,11 +19,15 @@ interface WalletPassFlags {
  * credentials are never logged.
  */
 export class WalletPassController {
+  private readonly availability: WalletPassAvailability;
+
   public constructor(
     private readonly lookup: RegistrationLookup = getRegistrationLookup(),
     private readonly passes: WalletPassService = new WalletPassService(),
-    private readonly flags: WalletPassFlags = LaunchDarklyServerService.getInstance()
-  ) {}
+    flags?: WalletPassFlags
+  ) {
+    this.availability = new WalletPassAvailability(flags);
+  }
 
   /** GET /api/events/:slug/my-pass */
   public async getMyPass(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -136,9 +135,7 @@ export class WalletPassController {
       throw new ResourceNotFoundError('Pass', undefined, { operation, service: 'wallet_pass', path: req.path });
     }
 
-    const enabled = await this.flags.isFlagEnabled(req, WALLET_PASS_FLAG, false);
-    const slugs = enabled ? await this.flags.getJsonFlag<unknown>(req, WALLET_PASS_EVENTS_FLAG, []) : [];
-    if (!enabled || !Array.isArray(slugs) || !slugs.includes(slug)) {
+    if (!(await this.availability.isAvailable(req, slug))) {
       throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
     }
 

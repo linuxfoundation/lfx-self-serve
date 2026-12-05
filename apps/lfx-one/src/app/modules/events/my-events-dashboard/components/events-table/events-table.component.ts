@@ -8,10 +8,9 @@ import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { WalletPassDrawerComponent } from '../wallet-pass-drawer/wallet-pass-drawer.component';
-import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
+import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP } from '@lfx-one/shared/constants';
 import { MyEvent, MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
 import { downloadFromUrl, extractEventSlugFromUrl, parseContentDispositionFilename, resolveRegisterTarget } from '@lfx-one/shared/utils';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { MessageService } from 'primeng/api';
 import { take } from 'rxjs/operators';
 
@@ -24,7 +23,6 @@ export class EventsTableComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
   private readonly router = inject(Router);
-  private readonly featureFlagService = inject(FeatureFlagService);
 
   public readonly eventsResponse = input.required<MyEventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
@@ -59,9 +57,9 @@ export class EventsTableComponent {
     () => new Map(this.eventsResponse().data.map((event) => [event.id, resolveRegisterTarget(event.registration, event.registrationUrl)]))
   );
 
-  // "Your pass" (#6561): testers only (flag), registered upcoming events that have an event slug. The server re-checks the flag, the
+  // "Your pass" (#6561): shown when the server marked the event available (flag on and slug in the rollout list). The server re-checks the flag, the
   // event list and the registration, so this only decides whether to show the action.
-  protected readonly walletPassEnabled = this.featureFlagService.getBooleanFlag(WALLET_PASS_FLAG, false);
+  protected readonly hasWalletPass = computed(() => this.eventsResponse().data.some((event) => event.walletPassAvailable));
   protected readonly passSlugs = computed(() => new Map(this.eventsResponse().data.map((event) => [event.id, extractEventSlugFromUrl(event.url)])));
   protected readonly passDrawerVisible = signal(false);
   protected readonly passDrawerSlug = signal('');
