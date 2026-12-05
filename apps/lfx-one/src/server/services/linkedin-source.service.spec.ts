@@ -82,6 +82,21 @@ describe('LinkedIn source ingestion', () => {
     });
     expect(result.content_text).toBe('Before\n\nMiddle\n\nAfter');
   });
+  it.each([
+    ['an unclosed option before a form control', '<p>Before</p><select><option>Pick<input><p>After</p>', 'Before\n\nAfter'],
+    ['a script whose code quotes a script tag', '<script/>const example = "<script>";</script><p>Release</p>', 'Release'],
+    ['an unclosed cell around a nested table', '<table><tr><td>outer<table><tr><td>inner</td></tr></table>tail<td>next</td></tr></table>', 'outer\n\ninner\n\ntail\tnext'],
+    ['a self-closing style inside svg', '<svg><style/></svg><p>After</p>', 'After'],
+    ['a raw-text end tag followed by a slash', '<script>ignored</script/><p>Release</p>', 'Release'],
+    ['cell end tags outside a table', '<p>a</td>b</th>c</p>', 'abc'],
+  ])('reads %s as a browser would', async (_case, html, expected) => {
+    const result = await new LinkedinSourceService().ingest({
+      content_source: 'file',
+      content_file_name: 'loose.html',
+      content_file_base64: Buffer.from(html).toString('base64'),
+    });
+    expect(result.content_text).toBe(expected);
+  });
   it('refuses binary, unsupported and oversize uploads', async () => {
     for (const answers of [
       { content_file_name: 'binary.txt', content_file_base64: '/w==' },

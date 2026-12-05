@@ -7,6 +7,7 @@ import {
   LINKEDIN_HTML_BLOCK_TAGS,
   LINKEDIN_HTML_NON_TEXT_TAGS,
   LINKEDIN_HTML_OPTION_END_TAGS,
+  LINKEDIN_HTML_RAW_TEXT_CLOSER_SOLIDUS_RE,
   LINKEDIN_LINK_CONTENT_TYPES,
   LINKEDIN_SOURCE_MAX_BYTES,
   LINKEDIN_SOURCE_TIMEOUT_MS,
@@ -101,18 +102,26 @@ export class LinkedinSourceService {
    *
    * One pass of htmlparser2's tokenizer, not its tree-building `Parser` (which `sanitize-html` uses): the
    * `Parser` searches its open-element stack for every end tag, so deeply nested unclosed elements and
-   * unmatched end tags make it quadratic in the page. Flags stand in for the implied closes that change
-   * the text: an unclosed cell before the next cell, row or table, and an unclosed `option` before the
-   * next option or the end of its list. Other unclosed elements can only change how many line breaks
-   * separate two blocks.
+   * unmatched end tags make it quadratic in the page. Flags and a stack of table cells stand in for the
+   * implied closes that change the text: an unclosed cell before the next cell, row or table end, each
+   * nested table keeping its own; an unclosed `option` before the next option, list end or form
+   * control; and a self-closing tag inside `<svg>` or `<math>`. On well-formed pages and ordinary loose
+   * markup the text matches the tree-building parse up to the number of line breaks between blocks.
+   * Malformed nesting it does not model, such as an unclosed `option` whose container ends first, or a
+   * raw-text element inside `<svg>` or `<math>`, can still keep or drop different text.
    */
   private htmlToText(html: string): string {
+    const source = html.replace(LINKEDIN_HTML_RAW_TEXT_CLOSER_SOLIDUS_RE, '</$1 ');
     const parts: string[] = [];
     let tag = '';
-    // A non-text element being skipped, and how many of that name are open inside it.
+    // The non-text element whose content is left out. A flag, not a count: script, style, textarea and
+    // xmp content is raw text, so nothing opens inside it, and options do not nest.
     let skipping: string | null = null;
-    let skipDepth = 0;
+    // Whether the current cell of the innermost table is open, and the same for each table around it.
     let cellOpen = false;
+    const outerCells: boolean[] = [];
+    // Depth inside `<svg>` or `<math>`, where a trailing `/` closes the element it ends.
+    let foreignDepth = 0;
     const endCell = (): void => {
       if (cellOpen) {
         parts.push('\t');
@@ -120,32 +129,37 @@ export class LinkedinSourceService {
       }
     };
     const open = (name: string): void => {
-      if (skipping === 'option') {
-        // Options do not nest: the next one starts while the last is still skipped, and a group ends it.
-        if (name === 'optgroup') skipping = null;
-      } else if (skipping !== null) {
-        skipDepth += name === skipping ? 1 : 0;
-      } else if (LINKEDIN_HTML_NON_TEXT_TAGS.has(name)) {
+      if (skipping === 'option' && LINKEDIN_HTML_OPTION_END_TAGS.has(name)) skipping = null;
+      if (skipping !== null) return;
+      if (LINKEDIN_HTML_NON_TEXT_TAGS.has(name)) {
         skipping = name;
-        skipDepth = 1;
+      } else if (name === 'svg' || name === 'math') {
+        foreignDepth++;
       } else if (name === 'td' || name === 'th') {
         endCell();
         cellOpen = true;
+      } else if (name === 'table') {
+        outerCells.push(cellOpen);
+        cellOpen = false;
+        parts.push('\n');
       } else if (LINKEDIN_HTML_BLOCK_TAGS.has(name)) {
-        if (name === 'tr' || name === 'table') endCell();
+        if (name === 'tr') endCell();
         parts.push('\n');
       }
     };
     const close = (name: string): void => {
-      if (skipping === 'option') {
-        if (LINKEDIN_HTML_OPTION_END_TAGS.has(name)) skipping = null;
-      } else if (skipping !== null) {
-        if (name === skipping && --skipDepth === 0) skipping = null;
+      if (skipping !== null) {
+        if (skipping === 'option' ? LINKEDIN_HTML_OPTION_END_TAGS.has(name) : name === skipping) skipping = null;
+      } else if (name === 'svg' || name === 'math') {
+        foreignDepth = Math.max(0, foreignDepth - 1);
       } else if (name === 'td' || name === 'th') {
-        cellOpen = false;
-        parts.push('\t');
+        endCell();
+      } else if (name === 'table') {
+        endCell();
+        cellOpen = outerCells.pop() ?? false;
+        parts.push('\n');
       } else if (LINKEDIN_HTML_BLOCK_TAGS.has(name)) {
-        if (name === 'tr' || name === 'table') endCell();
+        if (name === 'tr') endCell();
         parts.push('\n');
       }
     };
@@ -153,13 +167,17 @@ export class LinkedinSourceService {
       { xmlMode: false, decodeEntities: true },
       {
         onopentagname: (start, end) => {
-          tag = html.slice(start, end).toLowerCase();
+          tag = source.slice(start, end).toLowerCase();
         },
         onopentagend: () => open(tag),
-        onselfclosingtag: () => open(tag),
-        onclosetag: (start, end) => close(html.slice(start, end).toLowerCase()),
+        // HTML ignores the `/` on a non-void element (`<script/>` still opens a script); SVG and MathML do not.
+        onselfclosingtag: () => {
+          open(tag);
+          if (foreignDepth > 0) close(tag);
+        },
+        onclosetag: (start, end) => close(source.slice(start, end).toLowerCase()),
         ontext: (start, end) => {
-          if (skipping === null) parts.push(html.slice(start, end));
+          if (skipping === null) parts.push(source.slice(start, end));
         },
         ontextentity: (codepoint) => {
           if (skipping === null) parts.push(String.fromCodePoint(codepoint));
@@ -175,7 +193,7 @@ export class LinkedinSourceService {
         onprocessinginstruction: () => undefined,
       }
     );
-    tokenizer.write(html);
+    tokenizer.write(source);
     tokenizer.end();
     return parts
       .join('')

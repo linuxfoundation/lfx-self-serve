@@ -106,8 +106,14 @@ export const LINKEDIN_HTML_BLOCK_TAGS: ReadonlySet<string> = new Set(
 );
 /** HTML elements whose content is not text a reader sees, so a source page's text leaves it out. */
 export const LINKEDIN_HTML_NON_TEXT_TAGS: ReadonlySet<string> = new Set(['script', 'style', 'textarea', 'option', 'xmp']);
-/** Tags that end an `option` whose end tag a page leaves out: options do not nest, and their list can close around them. */
-export const LINKEDIN_HTML_OPTION_END_TAGS: ReadonlySet<string> = new Set(['option', 'optgroup', 'select', 'datalist']);
+/** Tags whose start or end ends an `option` a page leaves unclosed: options do not nest, and a list or form control closes them. */
+export const LINKEDIN_HTML_OPTION_END_TAGS: ReadonlySet<string> = new Set(['option', 'optgroup', 'select', 'datalist', 'input', 'button', 'textarea']);
+/**
+ * A raw-text element's end tag followed by `/` (`</script/>`). A browser ends raw text there, but
+ * htmlparser2's tokenizer only at whitespace or `>`, so the `/` is replaced with a space first, which
+ * keeps every offset the tokenizer's callbacks slice by.
+ */
+export const LINKEDIN_HTML_RAW_TEXT_CLOSER_SOLIDUS_RE = /<\/(script|style|textarea|xmp|title)\//gi;
 export const LINKEDIN_FILE_EXTENSIONS = ['txt', 'md', 'csv', 'html'] as const;
 export const LINKEDIN_FILE_ACCEPT = LINKEDIN_FILE_EXTENSIONS.map((extension) => `.${extension}`).join(',');
 export const LINKEDIN_FILE_TYPES_LABEL = LINKEDIN_FILE_EXTENSIONS.map((extension) => `.${extension}`).join(', ');
