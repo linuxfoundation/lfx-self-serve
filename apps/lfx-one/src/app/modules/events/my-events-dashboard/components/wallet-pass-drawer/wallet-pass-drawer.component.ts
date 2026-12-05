@@ -29,6 +29,8 @@ export class WalletPassDrawerComponent {
   public readonly slug = input<string>('');
   public readonly eventName = input<string>('');
 
+  /** Flips to false if the official Apple badge file is not deployed, so the button still shows as text. */
+  protected readonly appleBadgeAvailable = signal(true);
   protected readonly loading = signal(false);
   // Set only by a failed read, so closing the drawer (which clears the pass) never flashes the unavailable message mid slide-out.
   protected readonly failed = signal(false);

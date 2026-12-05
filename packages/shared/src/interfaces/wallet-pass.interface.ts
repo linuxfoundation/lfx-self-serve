@@ -13,6 +13,23 @@ export interface WalletPassRegistration {
   /** ISO 8601 */
   endDate: string;
   venue: string;
+  /** Optional detail the pass design uses when the source returns it; the pass leaves the field out when absent. */
+  venueCity?: string;
+  venueAddress?: string;
+  /** Short name for the pass header, for example "AGNTCon NA"; falls back to the event name. */
+  eventShortName?: string;
+  /** Foundation slug that picks the pass brand; falls back to the default brand. */
+  foundation?: string;
+}
+
+/** Per-foundation pass branding. Colors are `#RRGGBB`; the logo is a public HTTPS image (Google fetches it). */
+export interface WalletPassBrand {
+  issuerName: string;
+  backgroundColor: string;
+  labelColor: string;
+  valueColor: string;
+  logoUrl: string;
+  codeOfConductUrl: string;
 }
 
 /**

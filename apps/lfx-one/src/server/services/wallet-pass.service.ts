@@ -1,15 +1,20 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { WALLET_PASS_ENV, WALLET_PASS_GOOGLE_LINK_TTL_SECONDS, WALLET_PASS_ORGANIZATION_NAME } from '@lfx-one/shared/constants';
-import { WalletPassRegistration, WalletPassSigningConfig } from '@lfx-one/shared/interfaces';
+import {
+  WALLET_PASS_BRANDS,
+  WALLET_PASS_DEFAULT_APP_URL,
+  WALLET_PASS_DEFAULT_BRAND,
+  WALLET_PASS_ENV,
+  WALLET_PASS_GOOGLE_LINK_TTL_SECONDS,
+  WALLET_PASS_ORGANIZATION_NAME,
+} from '@lfx-one/shared/constants';
+import { WalletPassBrand, WalletPassRegistration, WalletPassSigningConfig } from '@lfx-one/shared/interfaces';
 import { createHash, createSign } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { PKPass } from 'passkit-generator';
 
 const GOOGLE_SAVE_URL = 'https://pay.google.com/gp/v/save/';
-const PASS_BACKGROUND = 'rgb(0, 20, 137)';
-const PASS_FOREGROUND = 'rgb(255, 255, 255)';
 
 /** Reads signing material by config name. A platform with any required value missing is null (feature degrades to the in-app QR). */
 export function readWalletPassSigningConfig(env: NodeJS.ProcessEnv = process.env): WalletPassSigningConfig {
@@ -61,34 +66,48 @@ export class WalletPassService {
       return null;
     }
 
-    const icon = solidPng(0, 20, 137);
+    const brand = resolveWalletPassBrand(registration.foundation);
+    const [r, g, b] = hexToRgb(brand.backgroundColor);
+    const icon = solidPng(r, g, b);
+    const logo = solidPng(255, 255, 255, 50);
+    const logo2x = solidPng(255, 255, 255, 100);
     const pass = new PKPass(
-      { 'icon.png': icon, 'icon@2x.png': icon },
+      { 'icon.png': icon, 'icon@2x.png': icon, 'logo.png': logo, 'logo@2x.png': logo2x },
       { wwdr: apple.wwdr, signerCert: apple.signerCert, signerKey: apple.signerKey, signerKeyPassphrase: apple.signerKeyPassphrase },
       {
         formatVersion: 1,
         passTypeIdentifier: apple.passTypeIdentifier,
         teamIdentifier: apple.teamIdentifier,
-        organizationName: WALLET_PASS_ORGANIZATION_NAME,
-        description: 'Event ticket',
+        organizationName: brand.issuerName,
+        description: `${registration.eventName} · ${registration.ticketName}`,
+        logoText: registration.eventShortName ?? registration.eventName,
         serialNumber: passSerial(slug, registration.confirmationNumber),
-        backgroundColor: PASS_BACKGROUND,
-        foregroundColor: PASS_FOREGROUND,
-        labelColor: PASS_FOREGROUND,
+        backgroundColor: toRgbString(brand.backgroundColor),
+        foregroundColor: toRgbString(brand.valueColor),
+        labelColor: toRgbString(brand.labelColor),
       }
     );
     pass.type = 'eventTicket';
-    pass.primaryFields.push({ key: 'event', label: 'EVENT', value: registration.eventName });
-    pass.secondaryFields.push(
-      { key: 'attendee', label: 'ATTENDEE', value: registration.attendeeName },
-      { key: 'ticket', label: 'TICKET', value: registration.ticketName }
+    pass.headerFields.push({ key: 'date', label: 'DATE', value: formatEventDateRange(registration.startDate, registration.endDate), textAlignment: 'PKTextAlignmentRight' });
+    pass.primaryFields.push({ key: 'attendee', label: 'ATTENDEE', value: registration.attendeeName });
+    if (registration.venueCity) {
+      pass.secondaryFields.push({ key: 'city', label: 'CITY', value: registration.venueCity });
+    }
+    pass.secondaryFields.push({ key: 'ticket', label: 'TICKET', value: registration.ticketName, textAlignment: 'PKTextAlignmentRight' });
+
+    const venueText = [registration.venue, registration.venueAddress].filter(Boolean).join(', ');
+    const appUrl = (process.env['PCC_BASE_URL'] || WALLET_PASS_DEFAULT_APP_URL).replace(/\/+$/, '');
+    pass.backFields.push(
+      { key: 'venue', label: 'VENUE', value: venueText },
+      { key: 'conduct', label: 'CODE OF CONDUCT', value: brand.codeOfConductUrl, attributedValue: `<a href="${brand.codeOfConductUrl}">Read the code of conduct</a>` },
+      { key: 'manage', label: 'YOUR REGISTRATION', value: `${appUrl}/events`, attributedValue: `<a href="${appUrl}/events">Manage in LFX</a>` }
     );
-    pass.auxiliaryFields.push(
-      { key: 'starts', label: 'STARTS', value: registration.startDate, dateStyle: 'PKDateStyleMedium' },
-      { key: 'ends', label: 'ENDS', value: registration.endDate, dateStyle: 'PKDateStyleMedium' }
-    );
-    pass.backFields.push({ key: 'venue', label: 'Venue', value: registration.venue });
-    pass.setBarcodes({ format: 'PKBarcodeFormatQR', message: registration.confirmationNumber, messageEncoding: 'iso-8859-1' });
+    pass.setBarcodes({
+      format: 'PKBarcodeFormatQR',
+      message: registration.confirmationNumber,
+      messageEncoding: 'iso-8859-1',
+      altText: registration.confirmationNumber,
+    });
     return pass.getAsBuffer();
   }
 
@@ -134,6 +153,43 @@ export class WalletPassService {
 
     return `${GOOGLE_SAVE_URL}${signJwtRs256(claims, google.privateKey)}`;
   }
+}
+
+/** The brand for a foundation slug, or the default (AAIF) brand when the foundation is unknown or not given. */
+export function resolveWalletPassBrand(foundation?: string): WalletPassBrand {
+  return (foundation && WALLET_PASS_BRANDS[foundation.toLowerCase()]) || WALLET_PASS_DEFAULT_BRAND;
+}
+
+/** "Apr 28–29, 2027", "Apr 30 – May 2, 2027", "Dec 30, 2027 – Jan 2, 2028" or a single day. Dates are read in UTC: the source gives no event time zone. */
+export function formatEventDateRange(startIso: string, endIso: string): string {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return '';
+  }
+  const month = (d: Date) => d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  const [sy, sm, sd] = [start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()];
+  const [ey, em, ed] = [end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()];
+  if (sy === ey && sm === em && sd === ed) {
+    return `${month(start)} ${sd}, ${sy}`;
+  }
+  if (sy === ey && sm === em) {
+    return `${month(start)} ${sd}\u2013${ed}, ${sy}`;
+  }
+  if (sy === ey) {
+    return `${month(start)} ${sd} \u2013 ${month(end)} ${ed}, ${sy}`;
+  }
+  return `${month(start)} ${sd}, ${sy} \u2013 ${month(end)} ${ed}, ${ey}`;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const value = hex.replace('#', '');
+  return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
+}
+
+function toRgbString(hex: string): string {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 /** Stable, opaque pass serial: derived from the event and confirmation, so the number itself never appears in it. */
