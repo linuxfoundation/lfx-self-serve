@@ -86,12 +86,13 @@
       <label id="about-me-can-receive-funds-label" class="text-sm font-medium text-gray-700">
         {{ orgFundingLabel() }} <span class="text-red-500">*</span>
       </label>
-      <!-- data-dd-privacy="mask" here and dd-privacy-mask on the panel (rendered in <body>) keep the answer out of Session Replay.
-           data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the mask. -->
+      <!-- data-dd-privacy="hidden" here and dd-privacy-hidden on the panel (rendered in <body>) keep the answer out of Session Replay.
+           data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the privacy level.
+           Not "mask": it keeps text length and aria-selected, which can reveal the chosen answer. -->
       <lfx-select
-        data-dd-privacy="mask"
+        data-dd-privacy="hidden"
         data-dd-action-name="Company funding answer"
-        panelStyleClass="dd-privacy-mask"
+        panelStyleClass="dd-privacy-hidden"
         [form]="form"
         control="canReceiveFunds"
         [options]="orgFundingOptions()"
@@ -196,12 +197,13 @@
           >Have you received travel funding (as a speaker or scholarship recipient) from CNCF for any events in the past 12 months?
           <span class="text-red-500">*</span></label
         >
-        <!-- data-dd-privacy="mask" here and dd-privacy-mask on the panel (rendered in <body>) keep the answer out of Session Replay.
-             data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the mask. -->
+        <!-- data-dd-privacy="hidden" here and dd-privacy-hidden on the panel (rendered in <body>) keep the answer out of Session Replay.
+             data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the privacy level.
+             Not "mask": it keeps text length and aria-selected, which can reveal the chosen answer. -->
         <lfx-select
-          data-dd-privacy="mask"
+          data-dd-privacy="hidden"
           data-dd-action-name="CNCF travel funding history answer"
-          panelStyleClass="dd-privacy-mask"
+          panelStyleClass="dd-privacy-hidden"
           [form]="form"
           control="receivedTravelFundingLast12Months"
           ariaLabelledBy="about-me-received-travel-funding-last-12-months-label"

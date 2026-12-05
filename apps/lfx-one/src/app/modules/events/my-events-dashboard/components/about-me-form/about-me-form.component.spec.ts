@@ -198,20 +198,21 @@ describe('AboutMeFormComponent (render)', () => {
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
 
-    for (const id of [
-      'about-me-company-pay-description',
-      'about-me-scholarship-reason',
-      'about-me-can-receive-funds',
-      'about-me-received-travel-funding-last-12-months',
+    // Free text is masked; the funding selects are hidden, because mask keeps text length and aria-selected.
+    for (const [id, level] of [
+      ['about-me-company-pay-description', 'mask'],
+      ['about-me-scholarship-reason', 'mask'],
+      ['about-me-can-receive-funds', 'hidden'],
+      ['about-me-received-travel-funding-last-12-months', 'hidden'],
     ]) {
       const host = root.querySelector(`[data-testid="${id}"]`);
-      expect(host?.getAttribute('data-dd-privacy'), id).toBe('mask');
+      expect(host?.getAttribute('data-dd-privacy'), id).toBe(level);
       expect(host?.getAttribute('data-dd-action-name'), id).toBeTruthy();
     }
-    // The dropdown panels render in <body>, outside the masked hosts, so they carry Datadog's mask class themselves.
+    // The dropdown panels render in <body>, outside the hidden hosts, so they carry Datadog's hidden class themselves.
     for (const id of ['about-me-can-receive-funds', 'about-me-received-travel-funding-last-12-months']) {
       const select = fixture.debugElement.query((el) => el.attributes['data-testid'] === id).componentInstance as SelectComponent;
-      expect(select.panelStyleClass(), id).toBe('dd-privacy-mask');
+      expect(select.panelStyleClass(), id).toBe('dd-privacy-hidden');
       expect(select.optionActionName(), id).toBeTruthy();
     }
   });
