@@ -20,9 +20,6 @@ vi.mock('../helpers/org-lens-read-access.helper', () => ({ resolveOrgLensViewMod
 vi.mock('../middleware/require-org-lens-access.middleware', () => ({
   requireOrgLensAccess: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-vi.mock('../middleware/require-org-lens-roi-audience.middleware', () => ({
-  requireOrgLensRoiAudience: (_req: unknown, _res: unknown, next: () => void) => next(),
-}));
 vi.mock('../middleware/impersonation-readonly.middleware', () => ({
   blockDuringImpersonation: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));

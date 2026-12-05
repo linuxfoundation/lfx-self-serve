@@ -76,7 +76,9 @@ vi.mock('../middleware/block-employee-view.middleware', () => ({
 // Toggled via `impersonatingStub` so the impersonation-blocked scenario can flip it per test.
 let impersonatingStub = false;
 vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'jdoe', isImpersonating: () => impersonatingStub }));
-// The ROI LF-staff gate (in every environment) asks `lf-staff#member`; each case sets the answer it needs.
+// No route in this file asks `lf-staff#member` any more — the ROI gate that did was removed with #6682.
+// The mock stays so the ROI suite can assert the check is never reached, and so a reinstated gate fails loudly
+// here rather than reaching the real persona service.
 vi.mock('../utils/persona-helper', () => ({ personaDetectionService: { checkLFStaff: () => checkLFStaff() } }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -254,7 +256,8 @@ describe('orgs router — GET /me/roll-up-set (#4126)', () => {
   });
 });
 
-describe('orgs router — ROI Metrics LF-staff gate', () => {
+// #6682 — the LF-staff gate is gone; `assertOrgLensRead` inside each handler is the only barrier.
+describe('orgs router — ROI Metrics access', () => {
   const ROI_PATHS = [
     '/lens/roi/summary',
     '/lens/roi/coverage',
@@ -266,29 +269,24 @@ describe('orgs router — ROI Metrics LF-staff gate', () => {
     '/lens/roi/projects/synthetic-project',
   ];
 
-  // GRANTED passes the `/lens` read gate, so a 403 here can only come from the LF-staff gate.
-  it.each(ROI_PATHS)('refuses %s to a non-staff caller', async (path) => {
+  it.each(ROI_PATHS)('admits a caller who is not LF staff to %s', async (path) => {
     const res = await fetch(`${baseUrl}/api/orgs/${GRANTED}${path}`);
 
-    expect(res.status).toBe(403);
-    expect(checkLFStaff).toHaveBeenCalled();
+    expect(res.status).not.toBe(403);
+    expect(checkLFStaff).not.toHaveBeenCalled();
   });
 
-  it('admits LF staff past the gate to the org read gate', async () => {
-    lfStaffStub = true;
+  it.each(ROI_PATHS)('refuses %s to a caller without company read access', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs/${UNGRANTED}${path}`);
 
-    const res = await fetch(`${baseUrl}/api/orgs/${GRANTED}/lens/roi/summary`);
-
-    expect(res.status).not.toBe(403);
+    expect(res.status).toBe(403);
     expect(getAccessAwareOrgs).toHaveBeenCalled();
   });
 
-  it('refuses LF staff acting as another user', async () => {
-    lfStaffStub = true;
+  it('admits a session acting as another user, as any other read does', async () => {
     impersonatingStub = true;
 
-    expect((await fetch(`${baseUrl}/api/orgs/${GRANTED}/lens/roi/summary`)).status).toBe(403);
-    expect(checkLFStaff).not.toHaveBeenCalled();
+    expect((await fetch(`${baseUrl}/api/orgs/${GRANTED}/lens/roi/summary`)).status).not.toBe(403);
   });
 });
 

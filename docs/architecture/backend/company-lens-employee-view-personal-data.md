@@ -48,7 +48,7 @@ Also decided:
 
 ### Checked and fine
 
-ROI routes are LF-staff only. EasyCLA is refused by the CLA read gate. Every non-GET under `/lens` is refused in the employee view. The Projects CSV export writes counts only. Error and empty-state messages are fixed strings. Leaderboards name other companies, which is company-level data.
+ROI routes return modelled portfolio figures with no person-level rows (#6682). EasyCLA is refused by the CLA read gate. Every non-GET under `/lens` is refused in the employee view. The Projects CSV export writes counts only. Error and empty-state messages are fixed strings. Leaderboards name other companies, which is company-level data.
 
 ## Register
 
@@ -156,7 +156,7 @@ ROI routes are LF-staff only. EasyCLA is refused by the CLA read gate. Every non
 
 ## Endpoints
 
-Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter names written as `:p`. Treatments: `counts` (aggregates), `redacted` (strip or anonymise), `public-code-only`, `blocked` (403), `other-gate` (LF staff only), `read-only-refused`, `free-text` (a gap, see the register). Routes outside the lens prefix (`/api/analytics/*`, `/api/crowdfunding/*`, `/api/orgs/uid/:uid`) are in the register above.
+Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter names written as `:p`. Treatments: `counts` (aggregates), `redacted` (strip or anonymise), `public-code-only`, `blocked` (403), `read-only-refused`, `free-text` (a gap, see the register). Routes outside the lens prefix (`/api/analytics/*`, `/api/crowdfunding/*`, `/api/orgs/uid/:uid`) are in the register above.
 
 | Method | Path                                                          | Page               | Treatment         |
 | ------ | ------------------------------------------------------------- | ------------------ | ----------------- |
@@ -224,14 +224,14 @@ Every route under `/api/orgs/:orgUid/lens` in `orgs.route.ts`, path parameter na
 | GET    | `/:p/lens/projects/:p/trend`                                  | project-detail     | counts            |
 | GET    | `/:p/lens/projects/search`                                    | projects           | counts            |
 | GET    | `/:p/lens/read-check`                                         | navigation         | counts            |
-| GET    | `/:p/lens/roi/annual`                                         | all                | other-gate        |
-| GET    | `/:p/lens/roi/coverage`                                       | all                | other-gate        |
-| GET    | `/:p/lens/roi/investment-breakdown`                           | all                | other-gate        |
-| GET    | `/:p/lens/roi/projects`                                       | all                | other-gate        |
-| GET    | `/:p/lens/roi/projects/:p`                                    | all                | other-gate        |
-| GET    | `/:p/lens/roi/projects/:p/annual`                             | all                | other-gate        |
-| GET    | `/:p/lens/roi/summary`                                        | all                | other-gate        |
-| GET    | `/:p/lens/roi/value-drivers`                                  | all                | other-gate        |
+| GET    | `/:p/lens/roi/annual`                                         | all                | counts            |
+| GET    | `/:p/lens/roi/coverage`                                       | all                | counts            |
+| GET    | `/:p/lens/roi/investment-breakdown`                           | all                | counts            |
+| GET    | `/:p/lens/roi/projects`                                       | all                | counts            |
+| GET    | `/:p/lens/roi/projects/:p`                                    | all                | counts            |
+| GET    | `/:p/lens/roi/projects/:p/annual`                             | all                | counts            |
+| GET    | `/:p/lens/roi/summary`                                        | all                | counts            |
+| GET    | `/:p/lens/roi/value-drivers`                                  | all                | counts            |
 | GET    | `/:p/lens/training/filter-options`                            | training           | counts            |
 | GET    | `/:p/lens/training/groups`                                    | training           | counts            |
 | GET    | `/:p/lens/training/groups/employees`                          | training           | blocked           |
