@@ -83,6 +83,7 @@ import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
 import { getRegistrationModeResolver } from './registration-mode-resolver.service';
+import { WalletPassAvailability } from './wallet-pass-availability.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
@@ -401,7 +402,7 @@ export class EventsService {
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
     const mapped = result.rows.map((row) => this.mapRowToEvent(row));
     // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
-    const data = isPast === true ? mapped : await this.withRegistration(req, mapped);
+    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped));
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -1460,6 +1461,19 @@ export class EventsService {
       isPast: row.IS_PAST_EVENT,
       attendees: row.ATTENDEES ?? null,
     };
+  }
+
+  /** Marks the registered events the wallet pass is rolled out for. Evaluated on the server so the client never sees the list; any failure hides the action. */
+  private async withWalletPass(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
+    if (!events.some((event) => event.isRegistered)) {
+      return events;
+    }
+    try {
+      const isAvailable = await new WalletPassAvailability().forSlugs(req);
+      return events.map((event) => ({ ...event, walletPassAvailable: event.isRegistered && isAvailable(extractEventSlugFromUrl(event.url)) }));
+    } catch {
+      return events;
+    }
   }
 
   /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */

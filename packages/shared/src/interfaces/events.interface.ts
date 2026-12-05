@@ -37,6 +37,8 @@ export interface MyEvent {
   registrationUrl: string | null;
   /** Resolved registration mode and URL (#6530). `registrationUrl` is kept for compatibility. */
   registration?: EventRegistration;
+  /** Server-evaluated rollout (#6561): the wallet pass is on for this user and this event. Absent or false hides "Your pass". */
+  walletPassAvailable?: boolean;
   /** Foundation short name (e.g. "CNCF", "OpenSSF") */
   foundation: string;
   /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z"); null for the undated travel fund community event */

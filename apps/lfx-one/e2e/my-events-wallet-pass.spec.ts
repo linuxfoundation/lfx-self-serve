@@ -1,11 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DEFAULT_LENS, LENS_COOKIE_KEY, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
+import { DEFAULT_LENS, LENS_COOKIE_KEY } from '@lfx-one/shared/constants';
 import { expect, test } from '@playwright/test';
 
 import { skipWhenAuthMissing } from './helpers/auth.helper';
-import { pinFlag } from './helpers/meetings-redesign-flag.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
 
@@ -21,6 +20,8 @@ const EVENT = {
   role: 'Registered',
   status: 'Registered',
   isRegistered: true,
+  // The server decides this from the rollout flags; the page only reads it.
+  walletPassAvailable: true,
   travelFundEnd: null,
 };
 
@@ -39,7 +40,6 @@ for (const width of [390, 430]) {
   test(`Your pass opens the pass drawer at ${width}px`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: LENS_COOKIE_KEY, value: DEFAULT_LENS, domain: baseURL ? new URL(baseURL).hostname : 'localhost', path: '/' }]);
     await page.setViewportSize({ width, height: 844 });
-    await pinFlag(page, WALLET_PASS_FLAG, true);
 
     await page.route('**/api/events/test-summit/my-pass', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PASS) })
@@ -65,7 +65,6 @@ for (const width of [390, 430]) {
 
 test('shows the unavailable message when the pass cannot be read', async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: LENS_COOKIE_KEY, value: DEFAULT_LENS, domain: baseURL ? new URL(baseURL).hostname : 'localhost', path: '/' }]);
-  await pinFlag(page, WALLET_PASS_FLAG, true);
 
   await page.route('**/api/events/test-summit/my-pass', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
   await page.route('**/api/events?**', (route) =>

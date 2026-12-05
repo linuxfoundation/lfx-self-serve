@@ -146,7 +146,7 @@
       @if (!isPastEvents()) {
         <td>
           <div class="flex justify-end">
-            @if (walletPassEnabled() && event.isRegistered && passSlugs().get(event.id)) {
+            @if (event.walletPassAvailable && event.isRegistered && passSlugs().get(event.id)) {
               <lfx-button
                 label="Your pass"
                 icon="fa-light fa-ticket"
@@ -190,6 +190,6 @@
   </ng-template>
 </lfx-table>
 
-@if (walletPassEnabled()) {
+@if (hasWalletPass()) {
   <lfx-wallet-pass-drawer [(visible)]="passDrawerVisible" [slug]="passDrawerSlug()" [eventName]="passDrawerEventName()" />
 }
