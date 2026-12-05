@@ -8,6 +8,7 @@ import {
   DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT,
   DEFAULT_ORG_PROJECTS_WORKSPACE_ID,
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
+  ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
   HEALTH_SCORE_LABELS,
   ORG_PROJECTS_MEMBER_SERVICE_BULK_ADD_CHUNK_SIZE,
   ORG_PROJECTS_SEARCH_MAX_RESULTS,
@@ -51,12 +52,7 @@ import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import {
-  latestOrgLensProjectsTimestamp,
-  mapOrgLensProjectFoundation,
-  mapOrgLensProjectRow,
-  ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
-} from '../helpers/org-lens-project-row.helper';
+import { latestOrgLensProjectsTimestamp, mapOrgLensProjectFoundation, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
 import { groupAccountsByOrgScope, orgLensAccountSetSignature, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';

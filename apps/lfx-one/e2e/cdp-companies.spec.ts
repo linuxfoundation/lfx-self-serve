@@ -22,8 +22,8 @@
  * - Overview: `/company/{CDP id}` opens `/company/{CDP id}/overview` (the Dashboard address redirects there), with the
  *   non-member page header and no CDP tag.
  * - Projects: the Company Lens Projects page, read-only (lfx-self-serve#6610): the default list with plain-text names
- *   and counts, no workspace, Add Project, row menu, Employees filter or More filters, and no account-only parameter
- *   sent; greyed in place while off; against the real BFF its people are anonymous placeholders.
+ *   and counts, no Add Project, row menu or More filters, the workspace selector and Employees filter shown disabled,
+ *   and no account-only parameter sent; greyed in place while off; against the real BFF its people are anonymous placeholders.
  * - Meetings and Groups: off by design while their flag is off; with it on, rows for LF staff; against the real BFF the
  *   staff identity reads rows when the flag is on.
  * - Redirects: merged (CDP redirect, same section), B2B-linked (the company's Company Lens home), unknown, no-activity
@@ -624,15 +624,13 @@ test.describe('CDP companies — reduced page', () => {
     await expect(page.getByTestId('org-projects-participants-kubernetes')).toHaveText('12');
     // No project detail page, no contributors drawer: names and counts are plain text.
     await expect(row.getByRole('link')).toHaveCount(0);
-    for (const id of [
-      'org-projects-workspace-trigger',
-      'org-projects-add-project',
-      'org-projects-employee-filter',
-      'org-projects-more-filters-toggle',
-      'org-projects-row-menu-kubernetes',
-    ]) {
+    for (const id of ['org-projects-workspace-trigger', 'org-projects-add-project', 'org-projects-more-filters-toggle', 'org-projects-row-menu-kubernetes']) {
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
+    // The workspace selector and the Employees filter keep the account page's layout, disabled.
+    await expect(page.getByTestId('org-projects-workspace-disabled')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('org-projects-workspace-disabled')).toContainText('All Projects with Activities');
+    await expect(page.getByTestId('org-projects-employee-filter').locator('.p-disabled, [aria-disabled="true"]').first()).toBeVisible();
     // The default list only: no account-only parameter reaches the server.
     expect(traffic.projectsQueries.length).toBeGreaterThan(0);
     for (const query of traffic.projectsQueries) expect([...query.keys()]).toEqual(['orgName']);

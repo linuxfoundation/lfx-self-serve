@@ -1,16 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_COMPANY_ERROR_CODES, DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_ERROR_CODES, DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT, ORG_LENS_PROJECT_ROW_COLUMNS_SQL, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import type { CdpCompanyServiceResult, CdpOverviewCompany, CdpProjectsRow, OrgLensProjectsResponse } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
-import {
-  anonymousProjectPeople,
-  latestOrgLensProjectsTimestamp,
-  mapOrgLensProjectRow,
-  ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
-} from '../helpers/org-lens-project-row.helper';
+import { anonymousProjectPeople, latestOrgLensProjectsTimestamp, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
 import { isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { CdpCompanyService } from './cdp-company.service';

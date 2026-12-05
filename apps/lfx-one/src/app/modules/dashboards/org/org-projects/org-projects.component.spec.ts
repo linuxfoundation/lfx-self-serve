@@ -1309,8 +1309,8 @@ describe('OrgProjectsComponent — CDP company', () => {
     await open('/');
 
     const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-disabled"]');
-    expect(trigger?.disabled).toBe(true);
-    expect(trigger?.textContent).toContain('All Projects with Activities');
+    expect(trigger?.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger?.getAttribute('aria-label')).toBe('All Projects with Activities — Not available for CDP companies');
     expect(has('org-projects-workspace-trigger')).toBe(false);
     expect(has('org-projects-add-workspace')).toBe(false);
   });
