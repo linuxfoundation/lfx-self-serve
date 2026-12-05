@@ -7,6 +7,8 @@
 import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
+import { ORG_PROJECTS_PAGE_DESCRIPTION } from './org-lens-projects.constants';
+
 /** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
 export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
 
@@ -28,7 +30,7 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     key: 'projects',
     label: 'Projects',
     icon: 'fa-light fa-folders',
-    description: 'The Linux Foundation projects this company influences and contributes to.',
+    description: ORG_PROJECTS_PAGE_DESCRIPTION,
   },
   contributions: {
     key: 'contributions',
