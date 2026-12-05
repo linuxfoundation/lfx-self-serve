@@ -290,3 +290,4 @@ export * from './brand-kit-rules.utils';
 export * from './formation-pipeline.utils';
 export * from './share-kit.utils';
 export * from './event-registration-link.utils';
+export * from './meeting-export-document.utils';
