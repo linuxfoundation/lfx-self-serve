@@ -4,7 +4,7 @@ description: Manage your work history and see how your project affiliations and 
 audience: [all]
 product_area: Account
 tags: [account, work-history, affiliations, project-involvement, attribution, maintainer]
-last_updated: 2026-11-05
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -20,7 +20,7 @@ The **Work history & Affiliations** tab is where you record your employment hist
 ## Open Work history & Affiliations
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
+2. Select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar.
 3. You land on the **Work history & Affiliations** tab by default, or go directly to `/profile/attributions`.
 
 ## Work history

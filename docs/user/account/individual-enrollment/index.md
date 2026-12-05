@@ -4,7 +4,7 @@ description: Enroll in a Linux Foundation Individual Supporter membership and ma
 audience: [all]
 product_area: Account
 tags: [account, individual-enrollment, membership, supporter, auto-renew]
-last_updated: 2026-11-04
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -20,7 +20,7 @@ The **Individual Enrollment** tab is where you enroll in a Linux Foundation Indi
 ## Open Individual Enrollment
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
+2. Select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar.
 3. Open the **Individual Enrollment** tab, or go directly to `/profile/individual-enrollment`.
 
 ## Enroll in a membership

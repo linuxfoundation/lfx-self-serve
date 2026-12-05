@@ -5,7 +5,7 @@ audience: [all]
 product_area: Account
 tags:
   [account, faq, api, mcp, settings, sidebar, theme, affiliations, cla, easycla, transactions, billing, privacy, contributions, github, lfid, merge-accounts]
-last_updated: 2026-11-20
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -15,7 +15,7 @@ intercom_collection: Account
 
 ## Is my LFID on the Identities tab?
 
-No. The **Identities** tab lists the accounts and email addresses linked to your profile. Your LFID (Linux Foundation ID) is your LFX username, shown under your name in your account menu and in the profile panel on [**Profile & Account**](/profile). See [What is my LFID, and where do I find it?](../../profile/faq/#what-is-my-lfid-and-where-do-i-find-it).
+No. The **Identities** tab lists the accounts and email addresses linked to your profile. Your LFID (Linux Foundation ID) is your LFX username, shown under your name in your account menu and in the profile panel on [**Profile & Account**](https://app.lfx.dev/profile). See [What is my LFID, and where do I find it?](../../profile/faq/#what-is-my-lfid-and-where-do-i-find-it).
 
 ## How do I change my email address?
 
@@ -53,7 +53,7 @@ LFX Self Serve does not currently include a notification preferences section. Em
 
 ## How do I add or edit my work history?
 
-Go to [**Profile & Account**](/profile) and use the **Work history & Affiliations** tab (`/profile/attributions`, the default tab). Select **Add work experience**, enter the company, role, and dates (or mark **I currently work here**), then select **Add experience**. Use the actions menu on an entry to **Edit** or **Delete** it. Your work history also populates the **Company** choices in the Edit Profile drawer. See [Work history & Affiliations](../work-history/).
+Go to [**Profile & Account**](https://app.lfx.dev/profile) and use the **Work history & Affiliations** tab (`/profile/attributions`, the default tab). Select **Add work experience**, enter the company, role, and dates (or mark **I currently work here**), then select **Add experience**. Use the actions menu on an entry to **Edit** or **Delete** it. Your work history also populates the **Company** choices in the Edit Profile drawer. See [Work history & Affiliations](../work-history/).
 
 ## What are affiliations, and how are my contributions attributed?
 
@@ -73,7 +73,7 @@ Your public profile settings don't affect this. They only control what other peo
 
 ## How do I link a GitHub or social account?
 
-Go to [**Profile & Account**](/profile) and open the **Identities** tab (`/profile/identities`). Select **Add identity**, then **Continue with _[provider]_** for a social account, or **Add email** to link and verify an email address. Linked identities attribute your contributions across projects. See [Identities](../identities/).
+Go to [**Profile & Account**](https://app.lfx.dev/profile) and open the **Identities** tab (`/profile/identities`). Select **Add identity**, then **Continue with _[provider]_** for a social account, or **Add email** to link and verify an email address. Linked identities attribute your contributions across projects. See [Identities](../identities/).
 
 ## What is an unverified identity, and how do I verify it?
 
@@ -85,7 +85,7 @@ The Linux.com email alias is a one-time add-on for Individual Supporters that gi
 
 ## How do I enroll as an Individual Supporter?
 
-Go to [**Profile & Account**](/profile) and open the **Individual Enrollment** tab (`/profile/individual-enrollment`). Review the membership and its benefits, then select **Enroll as an Individual Supporter**. See [Individual Enrollment](../individual-enrollment/).
+Go to [**Profile & Account**](https://app.lfx.dev/profile) and open the **Individual Enrollment** tab (`/profile/individual-enrollment`). Review the membership and its benefits, then select **Enroll as an Individual Supporter**. See [Individual Enrollment](../individual-enrollment/).
 
 ## How do I turn off auto-renew or stop my membership?
 
@@ -93,7 +93,7 @@ If your membership supports automatic renewal, the **Individual Enrollment** tab
 
 ## Where do I find CLAs?
 
-Go to [**Profile & Account**](/profile) and open the **CLAs** tab (`/profile/clas`). For full detail, see [CLAs](../my-clas/).
+Go to [**Profile & Account**](https://app.lfx.dev/profile) and open the **CLAs** tab (`/profile/clas`). For full detail, see [CLAs](../my-clas/).
 
 ## What is the difference between an ICLA and a CCLA?
 
@@ -101,7 +101,7 @@ An **ICLA** (Individual CLA) is an agreement you signed as yourself — you can 
 
 ## Why don't my signed CLAs show up on the CLAs tab?
 
-The CLAs tab matches agreements to your LF username, verified emails, and linked GitHub and GitLab accounts. If those values do not match the identity you used when signing (for example a work email, GitHub or GitLab account that is not linked to this LFX profile), the CLA will not appear. Open [Identities](/profile/identities), link the Email or GitHub accounts you used when signing, then return to **CLAs**. A GitLab account already connected to your profile is matched too; connecting a new GitLab account from Identities is coming soon. More detail: [Why don't my signed CLAs show up?](../my-clas/#why-don-t-my-signed-clas-show-up).
+The CLAs tab matches agreements to your LF username, verified emails, and linked GitHub and GitLab accounts. If those values do not match the identity you used when signing (for example a work email, GitHub or GitLab account that is not linked to this LFX profile), the CLA will not appear. Open [Identities](https://app.lfx.dev/profile/identities), link the Email or GitHub accounts you used when signing, then return to **CLAs**. A GitLab account already connected to your profile is matched too; connecting a new GitLab account from Identities is coming soon. More detail: [Why don't my signed CLAs show up?](../my-clas/#why-don-t-my-signed-clas-show-up).
 
 ## Can I sign a CLA from the CLAs tab?
 

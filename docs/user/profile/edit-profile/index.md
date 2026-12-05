@@ -4,7 +4,7 @@ description: How to update your personal information, photo, location, and conta
 audience: [all]
 product_area: Profile
 tags: [profile, edit, about-me, bio, photo, location, lfid, username]
-last_updated: 2026-11-23
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
@@ -19,7 +19,7 @@ Your name, photo, About Me, primary email, and location are edited in the **Edit
 Your personal details are edited in the **Edit Profile** drawer, not directly on the page.
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
+2. Select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar.
 3. In the profile panel on the right, select **Edit profile**. A drawer opens from the right side.
 4. Update the fields you want to change (see the tables below).
 5. Select **Save Changes**. The button stays disabled until you have made a change.

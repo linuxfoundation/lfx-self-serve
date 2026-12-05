@@ -4,11 +4,11 @@ description: What your public LFX profile page shows to visitors, its URL, the t
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, badges, contributions]
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
-Your public profile is a page that showcases your badges and your project involvement across the Linux Foundation to anyone, with no sign-in required. Every visitor sees the same page, whether they are signed in or not. It is separate from the private [**Profile**](/profile) area you use when signed in.
+Your public profile is a page that showcases your badges and your project involvement across the Linux Foundation to anyone, with no sign-in required. Every visitor sees the same page, whether they are signed in or not. It is separate from the private [**Profile**](https://app.lfx.dev/profile) area you use when signed in.
 
 Your public profile is only visible when you set it to public. By default it is private. See [Public profile settings](../public-profile-settings/) to make it public and choose what appears.
 
@@ -57,7 +57,7 @@ On the right, what the bar shows depends on who is looking:
 | Viewer                 | What the top bar shows                                                                                                                                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Signed-out visitor     | The theme button, **Sign in** and **Create LFX account**. Both open the Linux Foundation sign-in page, where a visitor can sign in or create an account, and then return to your profile. On phones, only **Sign in** shows. |
-| You, signed in         | The theme button and **Manage my profile**, which opens your [**Profile**](/profile) page in a new tab. On phones, the button shows its icon only.                                                                           |
+| You, signed in         | The theme button and **Manage my profile**, which opens your [**Profile**](https://app.lfx.dev/profile) page in a new tab. On phones, the button shows its icon only.                                                                           |
 | Another signed-in user | The theme button only.                                                                                                                                                                                                       |
 
 When you view your own public profile while signed in, the section descriptions speak to you ("Awards you've earned…") instead of describing you in the third person.
