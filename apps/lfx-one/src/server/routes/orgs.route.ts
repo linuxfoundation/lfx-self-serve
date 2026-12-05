@@ -5,6 +5,7 @@ import { ALLOWED_ORG_LOGO_MIME_TYPES, MAX_ORG_LOGO_SIZE_BYTES, ORG_ACCOUNT_ID_PA
 import express, { NextFunction, Request, Response, Router } from 'express';
 
 import { CdpOverviewController } from '../controllers/cdp-overview.controller';
+import { CdpProjectsController } from '../controllers/cdp-projects.controller';
 import { OrgIdentityController } from '../controllers/org-identity.controller';
 import { MicroserviceError } from '../errors/microservice.error';
 import { blockEmployeeView } from '../middleware/block-employee-view.middleware';
@@ -25,7 +26,7 @@ import { OrgLensRoiController } from '../controllers/org-lens-roi.controller';
 import { OrgLensGroupsController } from '../controllers/org-lens-groups.controller';
 import { OrgLensTrainingController } from '../controllers/org-lens-training.controller';
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
-import { cdpOverviewByOrgUidParam } from '../middleware/require-cdp-overview.middleware';
+import { cdpOverviewByOrgUidParam, cdpProjectsByOrgUidParam } from '../middleware/require-cdp-overview.middleware';
 import { requireOrgLensAccess } from '../middleware/require-org-lens-access.middleware';
 import { requireOrgLensRoiAudience } from '../middleware/require-org-lens-roi-audience.middleware';
 
@@ -91,6 +92,7 @@ function buildOrgsRouter(): Router {
   const orgLensProjectDetailController = new OrgLensProjectDetailController();
   const orgIdentityController = new OrgIdentityController();
   const cdpOverviewController = new CdpOverviewController();
+  const cdpProjectsController = new CdpProjectsController();
 
   // Spec 020 — org-selector identity & role-grants endpoints.
   router.get('/me/role-grants', (req, res, next) => orgIdentityController.getRoleGrants(req, res, next));
@@ -120,9 +122,10 @@ function buildOrgsRouter(): Router {
     (req: Request, res: Response, next: NextFunction) => orgIdentityController.uploadLogo(req, res, next)
   );
 
-  // Overview key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
+  // CDP key resolver (lfx-self-serve#2092), declared before the org-membership gate below: a CDP id in `:orgUid`
   // (a company with no linked account) is answered here from the CDP tables behind the LF-staff check. Any other id
-  // falls through to the gate and the account routes, unchanged. Only these two Overview reads accept a CDP id.
+  // falls through to the gate and the account routes, unchanged. Only these two Overview reads and the Projects list
+  // accept a CDP id; Projects search, project detail and workspaces stay account-only (the gate refuses a CDP id).
   router.get(
     '/:orgUid/lens/foundations-and-projects',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.foundationsAndProjects(req, res, next))
@@ -130,6 +133,10 @@ function buildOrgsRouter(): Router {
   router.get(
     '/:orgUid/lens/training/stats',
     cdpOverviewByOrgUidParam((req, res, next) => cdpOverviewController.trainingStats(req, res, next))
+  );
+  router.get(
+    '/:orgUid/lens/projects',
+    cdpProjectsByOrgUidParam((req, res, next) => cdpProjectsController.getProjects(req, res, next))
   );
 
   // Org-membership read gate for the whole lens family. Previously only the meetings, ROI and

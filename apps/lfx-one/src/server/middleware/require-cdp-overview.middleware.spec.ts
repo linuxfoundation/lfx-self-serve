@@ -20,7 +20,7 @@ vi.mock('../services/cdp-company.service', () => ({
   },
 }));
 
-import { cdpOverviewByAccountIdParam, cdpOverviewByOrgUidParam, cdpOverviewCompanyOf } from './require-cdp-overview.middleware';
+import { cdpOverviewByAccountIdParam, cdpOverviewByOrgUidParam, cdpOverviewCompanyOf, cdpProjectsByOrgUidParam } from './require-cdp-overview.middleware';
 
 const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const ACCOUNT_ID = '001000000000001AAA';
@@ -205,5 +205,61 @@ describe('the Overview key resolver', () => {
 
   it('a handler reached without the resolver is a programming error, not an open door', () => {
     expect(() => cdpOverviewCompanyOf(buildRes())).toThrow();
+  });
+});
+
+describe('the Projects key resolver', () => {
+  async function runByOrgUid(orgUid: string) {
+    const handler = vi.fn();
+    const res = buildRes();
+    const next = vi.fn();
+    await cdpProjectsByOrgUidParam(handler)({ params: { orgUid } } as unknown as Request, res, next as unknown as NextFunction);
+    return { handler, res, next };
+  }
+
+  beforeEach(() => {
+    resolveCdpAudience.mockReset();
+    getOverviewCompany.mockReset();
+    logView.mockReset();
+    resolveCdpAudience.mockResolvedValue({ status: 'in' });
+    getOverviewCompany.mockResolvedValue({ ok: true, value: { cdpId: CDP_ID, name: 'Acme' }, outcome: 'ok' });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('follows its own flag, not the Overview flag: off refuses a staff caller with SECTION_OFF_BY_DESIGN, logged as a Projects view', async () => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
+    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'false');
+
+    const { handler, res } = await runByOrgUid(CDP_ID);
+
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(getOverviewCompany).not.toHaveBeenCalled();
+    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'projects');
+  });
+
+  it('hands a listed company to the CDP handler while its flag is on, even with the Overview flag off', async () => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'false');
+    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
+
+    const { handler, res, next } = await runByOrgUid(CDP_ID);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+    expect(cdpOverviewCompanyOf(res)).toEqual({ cdpId: CDP_ID, name: 'Acme' });
+    expect(logView).toHaveBeenCalledWith(expect.anything(), res, CDP_ID, 'projects');
+  });
+
+  it('leaves an account id to the account Projects read, untouched', async () => {
+    const { handler, res, next } = await runByOrgUid(ACCOUNT_ID);
+
+    expect(next).toHaveBeenCalledWith();
+    expect(handler).not.toHaveBeenCalled();
+    expect(resolveCdpAudience).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
   });
 });

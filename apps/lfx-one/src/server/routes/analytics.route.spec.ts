@@ -629,7 +629,7 @@ describe('analytics router — the Overview key resolver runs first on every Ove
   });
 
   it.each(overviewPaths.map((route) => [route.path, route] as const))('%s mounts the resolver as its first handler', (_path, route) => {
-    expect(route.stack[0]?.handle.name).toBe('cdpOverviewKeyResolver');
+    expect(route.stack[0]?.handle.name).toBe('cdpCompanyKeyResolver');
   });
 
   it.each(overviewPaths.map((route) => route.path))('%s refuses a CDP id to a caller who is not LF staff, before the account check', async (path) => {

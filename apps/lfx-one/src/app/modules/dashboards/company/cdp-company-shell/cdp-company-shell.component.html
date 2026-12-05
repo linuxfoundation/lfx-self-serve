@@ -15,7 +15,7 @@
     </div>
   } @else {
     <!-- The company is named only once the server has answered a page for it: never on "no company" or "could not verify".
-         The Overview renders its own page header, so this one is left out there; a low-activity state always keeps it. -->
+         The Overview and Projects render their own page header, so this one is left out there; a low-activity state always keeps it. -->
     @if (company(); as summary) {
       @if (showCompanyHeader() || emptyState()) {
         <section class="flex items-center gap-3" aria-label="Company" data-testid="cdp-company-header">
