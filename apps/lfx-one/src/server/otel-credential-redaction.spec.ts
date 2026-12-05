@@ -38,6 +38,29 @@ describe('otel.mjs invite-token redaction', () => {
     expect(new URL(redacted, 'http://localhost').searchParams.get('returnTo')).toBe('/mentorship/mentor/invites?token=redacted');
   });
 
+  it('drops the query of a returnTo nested past the depth cap, its output bounded', () => {
+    const url = `${'/a?returnTo='.repeat(1_400)}/invite?token=SECRET`;
+    expect(url.length).toBeGreaterThan(16_000);
+
+    const redacted = redactCredentialUrl(url);
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThan(url.length);
+  });
+
+  it('still redacts an invite URL nested four returnTo levels deep', () => {
+    let url = '/invite?token=SECRET';
+    for (let level = 0; level < 4; level++) {
+      url = `/login?returnTo=${encodeURIComponent(url)}`;
+    }
+
+    let value = redactCredentialUrl(url);
+    for (let level = 0; level < 4; level++) {
+      value = new URL(value, 'http://localhost').searchParams.get('returnTo') as string;
+    }
+    expect(value).toBe('/invite?token=redacted');
+  });
+
   it.each([
     '/meetings?token=keep',
     '/api/gatewaze/supabase/rest/v1/x?select=id',
