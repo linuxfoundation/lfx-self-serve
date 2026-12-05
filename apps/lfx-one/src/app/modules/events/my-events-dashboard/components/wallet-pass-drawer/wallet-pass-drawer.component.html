@@ -52,7 +52,7 @@
               @if (current.passUrls.apple) {
                 <button
                   type="button"
-                  (click)="addToAppleWallet()"
+                  (click)="addToWallet('apple')"
                   class="self-start rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   data-testid="wallet-pass-apple">
                   @if (appleBadgeAvailable()) {
@@ -71,15 +71,14 @@
                   }
                 </button>
               }
-              @if (current.passUrls.google; as googleUrl) {
-                <a
-                  [href]="googleUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
+              @if (current.passUrls.google) {
+                <button
+                  type="button"
+                  (click)="addToWallet('google')"
                   class="self-start rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   data-testid="wallet-pass-google">
                   <img src="/images/wallet/add-to-google-wallet.svg" alt="Add to Google Wallet" class="h-12 w-auto" data-testid="wallet-pass-google-badge" />
-                </a>
+                </button>
               }
               @if (current.passUrls.apple || current.passUrls.google) {
                 <p class="text-xs text-gray-500" data-testid="wallet-pass-privacy-note">

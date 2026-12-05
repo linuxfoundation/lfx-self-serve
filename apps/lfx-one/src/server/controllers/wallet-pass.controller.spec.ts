@@ -41,7 +41,8 @@ function build(options: { enabled?: boolean; slugs?: unknown; registrations?: Re
   const lookup = { findAcceptedRegistration: vi.fn(async (_slug: string, email: string) => registrations[email] ?? null) };
   const passes = {
     isAppleConfigured: vi.fn(() => true),
-    buildGoogleSaveUrl: vi.fn(() => 'https://pay.google.com/gp/v/save/jwt'),
+    isGoogleConfigured: vi.fn(() => true),
+    buildGoogleSaveUrl: vi.fn(async () => 'https://pay.google.com/gp/v/save/jwt'),
     buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
   } as unknown as WalletPassService;
   const flags = { isFlagEnabled: vi.fn(async () => enabled), getJsonFlag: vi.fn(async () => slugs) } as never;
@@ -49,7 +50,7 @@ function build(options: { enabled?: boolean; slugs?: unknown; registrations?: Re
 }
 
 function run(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>, params: { slug?: string; token?: unknown }) {
-  const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn() } as unknown as Response;
+  const res = { setHeader: vi.fn(), json: vi.fn(), send: vi.fn(), redirect: vi.fn() } as unknown as Response;
   const next = vi.fn();
   const req = { params: { slug: params.slug ?? SLUG }, query: params.token === undefined ? {} : { token: params.token }, path: '/x' } as unknown as Request;
   return handler(req, res, next).then(() => ({ res, next: next as ReturnType<typeof vi.fn> }));
@@ -65,16 +66,18 @@ describe('WalletPassController', () => {
   });
 
   describe('GET my-pass', () => {
-    it('returns the pass for the signed-in registrant, with an Apple URL bound to them and a Google link', async () => {
-      const { controller } = build();
+    it('returns the pass for the signed-in registrant, with Apple and Google URLs bound to them', async () => {
+      const { controller, passes } = build();
       const { res, next } = await run(controller.getMyPass.bind(controller), {});
 
       expect(next).not.toHaveBeenCalled();
       const body = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
       expect(body).toMatchObject({ status: 'Accepted', confirmationNumber: 'CONF-12345', eventName: 'Test Summit 2027', ticketName: 'General Admission' });
       expect(body.passUrls.apple).toMatch(new RegExp(`^/api/events/${SLUG}/my-pass/apple\\?token=`));
-      expect(body.passUrls.google).toBe('https://pay.google.com/gp/v/save/jwt');
+      expect(body.passUrls.google).toMatch(new RegExp(`^/api/events/${SLUG}/my-pass/google\\?token=`));
       expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      // Opening the drawer must not create anything at Google: that happens on tap.
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
     });
 
     it('looks up by the verified session email only', async () => {
@@ -130,7 +133,7 @@ describe('WalletPassController', () => {
     it('omits a platform whose signing is not configured', async () => {
       const { controller, passes } = build();
       (passes.isAppleConfigured as ReturnType<typeof vi.fn>).mockReturnValue(false);
-      (passes.buildGoogleSaveUrl as ReturnType<typeof vi.fn>).mockReturnValue(null);
+      (passes.isGoogleConfigured as ReturnType<typeof vi.fn>).mockReturnValue(false);
       const { res } = await run(controller.getMyPass.bind(controller), {});
       expect((res.json as ReturnType<typeof vi.fn>).mock.calls[0][0].passUrls).toEqual({ apple: null, google: null });
     });
@@ -176,6 +179,45 @@ describe('WalletPassController', () => {
     it('404s when the flag is turned off after the URL was issued', async () => {
       const { controller } = build({ enabled: false });
       const { next } = await run(controller.getApplePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+    });
+  });
+
+  describe('GET my-pass/google', () => {
+    it('redirects to the skinny save link for a token issued to this user and event', async () => {
+      const { controller, passes } = build();
+      const { res, next } = await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next).not.toHaveBeenCalled();
+      expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), registration, SLUG);
+      expect(res.redirect).toHaveBeenCalledWith(302, 'https://pay.google.com/gp/v/save/jwt');
+      expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    });
+
+    it('404s with no token, a forged token, an expired token, or a token issued for another event', async () => {
+      const { controller, passes } = build();
+      const now = Date.now();
+      const cases: unknown[] = [undefined, 'garbage', signWalletPassToken(JANE, SLUG, now - 60 * 60 * 1000), signWalletPassToken(JANE, 'other-event')];
+      for (const token of cases) {
+        const { next, res } = await run(controller.getGooglePass.bind(controller), { token });
+        expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+        expect(res.redirect).not.toHaveBeenCalled();
+      }
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
+    });
+
+    it("404s when user B presents user A's token, and creates nothing at Google", async () => {
+      getRealEmail.mockReturnValue(BOB);
+      const { controller, passes } = build({ registrations: { [JANE]: registration, [BOB]: { ...registration, confirmationNumber: 'BOB-1' } } });
+      const { next, res } = await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
+      expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
+      expect(res.redirect).not.toHaveBeenCalled();
+      expect(passes.buildGoogleSaveUrl).not.toHaveBeenCalled();
+    });
+
+    it('404s when Google is not configured', async () => {
+      const { controller, passes } = build();
+      (passes.buildGoogleSaveUrl as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+      const { next } = await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
     });
   });

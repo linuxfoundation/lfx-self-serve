@@ -5,7 +5,7 @@ import { WalletPassRegistration, WalletPassSigningConfig } from '@lfx-one/shared
 import JSZip from 'jszip';
 import forge from 'node-forge';
 import { createPublicKey, createVerify, generateKeyPairSync } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { formatEventDateRange, readWalletPassSigningConfig, resolveWalletPassBrand, WalletPassService } from './wallet-pass.service';
 
@@ -124,36 +124,159 @@ describe('WalletPassService', () => {
   });
 
   describe('Google Wallet link', () => {
-    it('builds a Save to Google Wallet link with a verifiable RS256 JWT carrying the right claims', () => {
-      const url = new WalletPassService(() => config).buildGoogleSaveUrl(registration, 'test-summit', Date.UTC(2026, 11, 4)) as string;
+    const NOW = Date.UTC(2026, 11, 4);
+    const detailed: WalletPassRegistration = { ...registration, venueCity: 'Test City', venueAddress: '1 Test Street', foundation: 'unknown' };
+
+    interface Call {
+      method: string;
+      url: string;
+      body: Record<string, unknown> | null;
+      form: URLSearchParams | null;
+    }
+
+    /** A fake Google: token endpoint, plus class and object stores keyed by id. */
+    function fakeGoogle(options: { knownClasses?: string[]; failOn?: string; objectExists?: boolean } = {}) {
+      const calls: Call[] = [];
+      const classes = new Set(options.knownClasses ?? []);
+      const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        const raw = init?.body;
+        calls.push({
+          method,
+          url,
+          body: typeof raw === 'string' ? JSON.parse(raw) : null,
+          form: raw instanceof URLSearchParams ? raw : null,
+        });
+        if (options.failOn && url.includes(options.failOn)) return new Response('upstream detail that must never be logged', { status: 500 });
+        if (url === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test-access-token', expires_in: 3600 });
+        if (method === 'GET' && url.includes('/eventTicketClass/')) return new Response('{}', { status: classes.has(decodeURIComponent(url.split('/eventTicketClass/')[1])) ? 200 : 404 });
+        if (method === 'POST' && url.endsWith('/eventTicketClass')) {
+          classes.add((JSON.parse(raw as string) as { id: string }).id);
+          return new Response('{}', { status: 200 });
+        }
+        if (method === 'POST' && url.endsWith('/eventTicketObject')) return new Response('{}', { status: options.objectExists ? 409 : 200 });
+        return new Response('{}', { status: 400 });
+      });
+      return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+    }
+
+    const decodeJwt = (jwt: string) => {
+      const [header, payload, signature] = jwt.split('.');
+      return { header, payload, signature, claims: JSON.parse(Buffer.from(payload, 'base64url').toString()) };
+    };
+
+    it('creates the event class and the attendee object, then returns a skinny JWT that only references the object id', async () => {
+      const google = fakeGoogle();
+      const url = (await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW)) as string;
       expect(url.startsWith('https://pay.google.com/gp/v/save/')).toBe(true);
 
-      const jwt = url.slice('https://pay.google.com/gp/v/save/'.length);
-      const [header, payload, signature] = jwt.split('.');
-      const verifier = createVerify('RSA-SHA256').update(`${header}.${payload}`);
-      expect(verifier.verify(createPublicKey(googlePublicKey), Buffer.from(signature, 'base64url'))).toBe(true);
+      const { header, payload, signature, claims } = decodeJwt(url.slice('https://pay.google.com/gp/v/save/'.length));
+      expect(createVerify('RSA-SHA256').update(`${header}.${payload}`).verify(createPublicKey(googlePublicKey), Buffer.from(signature, 'base64url'))).toBe(true);
       expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual({ alg: 'RS256', typ: 'JWT' });
-
-      const claims = JSON.parse(Buffer.from(payload, 'base64url').toString());
       expect(claims).toMatchObject({ iss: 'wallet@test.iam.example', aud: 'google', typ: 'savetowallet' });
       expect(claims.exp - claims.iat).toBe(60 * 60);
 
-      const ticket = claims.payload.eventTicketObjects[0];
-      expect(ticket.barcode).toEqual({ type: 'QR_CODE', value: registration.confirmationNumber });
-      expect(ticket.ticketHolderName).toBe(registration.attendeeName);
-      expect(ticket.id).not.toContain(registration.confirmationNumber);
-      expect(ticket.classId).toBe(claims.payload.eventTicketClasses[0].id);
-      expect(claims.payload.eventTicketClasses[0].eventName.defaultValue.value).toBe(registration.eventName);
+      const objectCall = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketObject')) as Call;
+      expect(claims.payload).toEqual({ eventTicketObjects: [{ id: objectCall.body?.['id'] }] });
+      // The link carries neither the name nor the confirmation number.
+      expect(payload).not.toContain(Buffer.from(registration.attendeeName).toString('base64url'));
+      expect(JSON.stringify(claims)).not.toContain(registration.confirmationNumber);
+      expect(JSON.stringify(claims)).not.toContain(registration.attendeeName);
     });
 
-    it('returns null when Google signing is not configured', () => {
-      const service = new WalletPassService(() => ({ ...config, google: null }));
+    it('exchanges a service-account assertion for the access token with the wallet scope', async () => {
+      const google = fakeGoogle();
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+
+      const tokenCall = google.calls[0];
+      expect(tokenCall.form?.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
+      const assertion = decodeJwt(tokenCall.form?.get('assertion') as string);
+      expect(assertion.claims).toMatchObject({ iss: 'wallet@test.iam.example', scope: 'https://www.googleapis.com/auth/wallet_object.issuer', aud: 'https://oauth2.googleapis.com/token' });
+      expect(createVerify('RSA-SHA256').update(`${assertion.header}.${assertion.payload}`).verify(createPublicKey(googlePublicKey), Buffer.from(assertion.signature, 'base64url'))).toBe(true);
+    });
+
+    it('creates one class per event with name, dates, venue, logo, color and issuer name from the brand', async () => {
+      const google = fakeGoogle();
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+
+      const created = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as Record<string, unknown>;
+      expect(created).toMatchObject({
+        issuerName: 'Agentic AI Foundation',
+        hexBackgroundColor: '#1D3A89',
+        eventName: { defaultValue: { value: 'Test Summit 2027' } },
+        venue: { name: { defaultValue: { value: 'Test Hall, Test City' } }, address: { defaultValue: { value: '1 Test Street, Test City' } } },
+        dateTime: { start: detailed.startDate, end: detailed.endDate },
+        logo: { sourceUri: { uri: expect.stringMatching(/^https:\/\//) } },
+      });
+      expect(String(created['id'])).toMatch(/^3388000000000000001\.[0-9a-f]{24}$/);
+      expect(JSON.stringify(created)).not.toContain(registration.attendeeName);
+      expect(JSON.stringify(created)).not.toContain(registration.confirmationNumber);
+    });
+
+    it('creates the attendee object under the class with the name, ticket and QR (confirmation number only)', async () => {
+      const google = fakeGoogle();
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+
+      const cls = google.calls.find((c) => c.url.endsWith('/eventTicketClass') && c.method === 'POST')?.body as { id: string };
+      const object = google.calls.find((c) => c.url.endsWith('/eventTicketObject'))?.body as Record<string, unknown>;
+      expect(object).toMatchObject({
+        classId: cls.id,
+        state: 'ACTIVE',
+        ticketHolderName: registration.attendeeName,
+        ticketType: { defaultValue: { value: registration.ticketName } },
+        barcode: { type: 'QR_CODE', value: registration.confirmationNumber, alternateText: registration.confirmationNumber },
+      });
+      expect(String(object['id'])).not.toContain(registration.confirmationNumber);
+    });
+
+    it('does not recreate a class Google already has, and reuses an object that already exists', async () => {
+      const probe = fakeGoogle();
+      await new WalletPassService(() => config, probe.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      const classId = (probe.calls.find((c) => c.url.endsWith('/eventTicketClass') && c.method === 'POST')?.body as { id: string }).id;
+
+      const google = fakeGoogle({ knownClasses: [classId], objectExists: true });
+      const url = await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      expect(url).not.toBeNull();
+      expect(google.calls.some((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))).toBe(false);
+    });
+
+    it('asks Google about a class once per process, and reuses the access token', async () => {
+      const google = fakeGoogle();
+      const service = new WalletPassService(() => config, google.fetchImpl);
+      await service.buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      await service.buildGoogleSaveUrl(undefined, { ...detailed, confirmationNumber: 'CONF-67890' }, 'test-summit', NOW + 1000);
+
+      expect(google.calls.filter((c) => c.url === 'https://oauth2.googleapis.com/token')).toHaveLength(1);
+      expect(google.calls.filter((c) => c.url.includes('/eventTicketClass'))).toHaveLength(2); // one GET and one POST, for the first pass only
+      expect(google.calls.filter((c) => c.url.endsWith('/eventTicketObject'))).toHaveLength(2);
+    });
+
+    it('rejects with a 503 and exposes nothing from the Google response when Google fails', async () => {
+      const google = fakeGoogle({ failOn: '/eventTicketObject' });
+      await expect(new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW)).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'WALLET_PASS_GOOGLE_UNAVAILABLE',
+      });
+    });
+
+    it('rejects with a 503 when the network fails', async () => {
+      const failing = vi.fn(async () => {
+        throw new Error('connect ECONNREFUSED');
+      }) as unknown as typeof fetch;
+      await expect(new WalletPassService(() => config, failing).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW)).rejects.toMatchObject({ statusCode: 503 });
+    });
+
+    it('returns null, and calls nothing, when Google is not configured', async () => {
+      const google = fakeGoogle();
+      const service = new WalletPassService(() => ({ ...config, google: null }), google.fetchImpl);
       expect(service.isGoogleConfigured()).toBe(false);
-      expect(service.buildGoogleSaveUrl(registration, 'test-summit')).toBeNull();
+      expect(await service.buildGoogleSaveUrl(undefined, detailed, 'test-summit')).toBeNull();
+      expect(google.calls).toEqual([]);
     });
   });
 
-  describe('formatEventDateRange', () => {
+describe('formatEventDateRange', () => {
   it.each([
     ['2027-04-28T09:00:00Z', '2027-04-29T17:00:00Z', 'Apr 28\u201329, 2027'],
     ['2027-04-28T09:00:00Z', '2027-04-28T17:00:00Z', 'Apr 28, 2027'],
@@ -170,14 +293,31 @@ describe('readWalletPassSigningConfig', () => {
       expect(readWalletPassSigningConfig({})).toEqual({ apple: null, google: null });
     });
 
-    it('reads values by config name and restores escaped newlines in PEM values', () => {
+    it('reads Apple values by config name and restores escaped newlines in PEM values', () => {
       const result = readWalletPassSigningConfig({
-        WALLET_GOOGLE_ISSUER_ID: 'issuer',
-        WALLET_GOOGLE_SERVICE_ACCOUNT_EMAIL: 'sa@example.test',
-        WALLET_GOOGLE_PRIVATE_KEY: 'line1\\nline2',
+        WALLET_APPLE_PASS_TYPE_ID: 'pass.test.example',
+        WALLET_APPLE_TEAM_ID: 'TEAM',
+        WALLET_APPLE_WWDR_CERT: 'wwdr\\nline',
+        WALLET_APPLE_SIGNER_CERT: 'cert\\nline',
+        WALLET_APPLE_SIGNER_KEY: 'key\\nline',
       });
-      expect(result.google).toEqual({ issuerId: 'issuer', serviceAccountEmail: 'sa@example.test', privateKey: 'line1\nline2' });
-      expect(result.apple).toBeNull();
+      expect(result.apple).toMatchObject({ wwdr: 'wwdr\nline', signerCert: 'cert\nline', signerKey: 'key\nline' });
+      expect(result.google).toBeNull();
     });
+
+    it('reads the Google service-account key as JSON or base64 and defaults the issuer id', () => {
+      const key = JSON.stringify({ client_email: 'sa@example.test', private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' });
+      const expected = { issuerId: '3388000000023255302', serviceAccountEmail: 'sa@example.test', privateKey: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' };
+      expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: key }).google).toEqual(expected);
+      expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: Buffer.from(key).toString('base64') }).google).toEqual(expected);
+      expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: key, WALLET_GOOGLE_ISSUER_ID: 'other' }).google?.issuerId).toBe('other');
+    });
+
+    it.each([[undefined], [''], ['not json'], ['{}'], [JSON.stringify({ client_email: 'a@b.c' })], [JSON.stringify({ private_key: 'k' })]])(
+      'treats an absent or unusable Google key (%j) as not configured',
+      (value) => {
+        expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: value }).google).toBeNull();
+      }
+    );
   });
 });

@@ -2,17 +2,25 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  WALLET_GOOGLE_API_BASE_URL,
+  WALLET_GOOGLE_DEFAULT_ISSUER_ID,
+  WALLET_GOOGLE_REQUEST_TIMEOUT_MS,
+  WALLET_GOOGLE_TOKEN_URL,
+  WALLET_GOOGLE_WALLET_SCOPE,
   WALLET_PASS_BRANDS,
   WALLET_PASS_DEFAULT_APP_URL,
   WALLET_PASS_DEFAULT_BRAND,
   WALLET_PASS_ENV,
   WALLET_PASS_GOOGLE_LINK_TTL_SECONDS,
-  WALLET_PASS_ORGANIZATION_NAME,
 } from '@lfx-one/shared/constants';
 import { WalletPassBrand, WalletPassRegistration, WalletPassSigningConfig } from '@lfx-one/shared/interfaces';
+import { Request } from 'express';
 import { createHash, createSign } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { PKPass } from 'passkit-generator';
+
+import { MicroserviceError } from '../errors';
+import { logger } from './logger.service';
 
 const GOOGLE_SAVE_URL = 'https://pay.google.com/gp/v/save/';
 
@@ -24,9 +32,8 @@ export function readWalletPassSigningConfig(env: NodeJS.ProcessEnv = process.env
   const wwdr = read(WALLET_PASS_ENV.appleWwdr);
   const signerCert = read(WALLET_PASS_ENV.appleSignerCert);
   const signerKey = read(WALLET_PASS_ENV.appleSignerKey);
-  const issuerId = read(WALLET_PASS_ENV.googleIssuerId);
-  const serviceAccountEmail = read(WALLET_PASS_ENV.googleServiceAccountEmail);
-  const privateKey = read(WALLET_PASS_ENV.googlePrivateKey);
+  const issuerId = read(WALLET_PASS_ENV.googleIssuerId) ?? WALLET_GOOGLE_DEFAULT_ISSUER_ID;
+  const serviceAccount = parseServiceAccountKey(env[WALLET_PASS_ENV.googleServiceAccountKey]);
 
   return {
     apple:
@@ -40,8 +47,25 @@ export function readWalletPassSigningConfig(env: NodeJS.ProcessEnv = process.env
             signerKeyPassphrase: read(WALLET_PASS_ENV.appleSignerKeyPassphrase),
           }
         : null,
-    google: issuerId && serviceAccountEmail && privateKey ? { issuerId, serviceAccountEmail, privateKey } : null,
+    google: serviceAccount ? { issuerId, serviceAccountEmail: serviceAccount.email, privateKey: serviceAccount.privateKey } : null,
   };
+}
+
+/** The service-account key JSON, raw or base64. Null when absent or not a usable key; nothing from it is ever logged. */
+function parseServiceAccountKey(raw: string | undefined): { email: string; privateKey: string } | null {
+  const value = raw?.trim();
+  if (!value) {
+    return null;
+  }
+  try {
+    const json = value.startsWith('{') ? value : Buffer.from(value, 'base64').toString('utf8');
+    const parsed = JSON.parse(json) as { client_email?: unknown; private_key?: unknown };
+    return typeof parsed.client_email === 'string' && typeof parsed.private_key === 'string' && parsed.client_email && parsed.private_key
+      ? { email: parsed.client_email, privateKey: parsed.private_key }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -49,7 +73,13 @@ export function readWalletPassSigningConfig(env: NodeJS.ProcessEnv = process.env
  * confirmation number and nothing else. No answers, no other PII, no staff fields (#6561 D1).
  */
 export class WalletPassService {
-  public constructor(private readonly getConfig: () => WalletPassSigningConfig = () => readWalletPassSigningConfig()) {}
+  private googleToken: { value: string; expiresAt: number } | null = null;
+  private readonly knownGoogleClasses = new Set<string>();
+
+  public constructor(
+    private readonly getConfig: () => WalletPassSigningConfig = () => readWalletPassSigningConfig(),
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)
+  ) {}
 
   public isAppleConfigured(): boolean {
     return this.getConfig().apple !== null;
@@ -111,15 +141,35 @@ export class WalletPassService {
     return pass.getAsBuffer();
   }
 
-  /** The "Save to Google Wallet" link, or null when Google signing is not configured. */
-  public buildGoogleSaveUrl(registration: WalletPassRegistration, slug: string, now: number = Date.now()): string | null {
+  /**
+   * The "Save to Google Wallet" link, or null when Google is not configured. Makes sure the event's EventTicketClass and this attendee's
+   * EventTicketObject exist (Google REST API, service account), then signs a skinny JWT that only references the object id, so the link carries
+   * neither the attendee name nor the confirmation number. The link expires after an hour. Rejects with a 503 when Google cannot be reached.
+   */
+  public async buildGoogleSaveUrl(req: Request | undefined, registration: WalletPassRegistration, slug: string, now: number = Date.now()): Promise<string | null> {
     const google = this.getConfig().google;
     if (!google) {
       return null;
     }
 
-    const suffix = passSerial(slug, registration.confirmationNumber);
+    const brand = resolveWalletPassBrand(registration.foundation);
     const classId = `${google.issuerId}.${createHash('sha256').update(slug).digest('hex').slice(0, 24)}`;
+    const objectId = `${google.issuerId}.${passSerial(slug, registration.confirmationNumber)}`;
+
+    try {
+      const token = await this.getGoogleAccessToken(google, now);
+      await this.ensureGoogleClass(token, classId, registration, brand);
+      await this.ensureGoogleObject(token, objectId, classId, registration);
+    } catch (error) {
+      // The status only: never a response body, a token or the pass contents.
+      logger.warning(req, 'wallet_pass_google', 'Google Wallet request failed', { reason: error instanceof GoogleWalletError ? error.status : 'network' });
+      throw new MicroserviceError('Google Wallet is unavailable', 503, 'WALLET_PASS_GOOGLE_UNAVAILABLE', {
+        operation: 'wallet_pass_google',
+        service: 'google_wallet',
+        clientMessage: 'Google Wallet is temporarily unavailable. Please try again later.',
+      });
+    }
+
     const claims = {
       iss: google.serviceAccountEmail,
       aud: 'google',
@@ -127,31 +177,110 @@ export class WalletPassService {
       iat: Math.floor(now / 1000),
       exp: Math.floor(now / 1000) + WALLET_PASS_GOOGLE_LINK_TTL_SECONDS,
       origins: [],
-      payload: {
-        eventTicketClasses: [
-          {
-            id: classId,
-            issuerName: WALLET_PASS_ORGANIZATION_NAME,
-            reviewStatus: 'UNDER_REVIEW',
-            eventName: { defaultValue: { language: 'en-US', value: registration.eventName } },
-            venue: { name: { defaultValue: { language: 'en-US', value: registration.venue } } },
-            dateTime: { start: registration.startDate, end: registration.endDate },
-          },
-        ],
-        eventTicketObjects: [
-          {
-            id: `${google.issuerId}.${suffix}`,
-            classId,
-            state: 'ACTIVE',
-            ticketHolderName: registration.attendeeName,
-            ticketType: { defaultValue: { language: 'en-US', value: registration.ticketName } },
-            barcode: { type: 'QR_CODE', value: registration.confirmationNumber },
-          },
-        ],
-      },
+      payload: { eventTicketObjects: [{ id: objectId }] },
     };
-
     return `${GOOGLE_SAVE_URL}${signJwtRs256(claims, google.privateKey)}`;
+  }
+
+  /** OAuth2 access token for the Wallet API: a service-account JWT assertion exchanged at Google's token endpoint, cached until just before it expires. */
+  private async getGoogleAccessToken(google: NonNullable<WalletPassSigningConfig['google']>, now: number): Promise<string> {
+    if (this.googleToken && this.googleToken.expiresAt > now + 60_000) {
+      return this.googleToken.value;
+    }
+
+    const assertion = signJwtRs256(
+      {
+        iss: google.serviceAccountEmail,
+        scope: WALLET_GOOGLE_WALLET_SCOPE,
+        aud: WALLET_GOOGLE_TOKEN_URL,
+        iat: Math.floor(now / 1000),
+        exp: Math.floor(now / 1000) + 3600,
+      },
+      google.privateKey
+    );
+    const response = await this.fetchImpl(WALLET_GOOGLE_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+      signal: AbortSignal.timeout(WALLET_GOOGLE_REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new GoogleWalletError(response.status);
+    }
+    const body = (await response.json()) as { access_token?: unknown; expires_in?: unknown };
+    if (typeof body.access_token !== 'string') {
+      throw new GoogleWalletError(response.status);
+    }
+    this.googleToken = { value: body.access_token, expiresAt: now + (typeof body.expires_in === 'number' ? body.expires_in : 3600) * 1000 };
+    return body.access_token;
+  }
+
+  /** One EventTicketClass per event, created on the first pass for that event when Google does not have it yet. */
+  private async ensureGoogleClass(token: string, classId: string, registration: WalletPassRegistration, brand: WalletPassBrand): Promise<void> {
+    if (this.knownGoogleClasses.has(classId)) {
+      return;
+    }
+
+    const existing = await this.googleRequest(token, 'GET', `eventTicketClass/${encodeURIComponent(classId)}`);
+    if (existing.status === 404) {
+      const appUrl = (process.env['PCC_BASE_URL'] || WALLET_PASS_DEFAULT_APP_URL).replace(/\/+$/, '');
+      const text = (value: string) => ({ defaultValue: { language: 'en-US', value } });
+      const venueAddress = [registration.venueAddress, registration.venueCity].filter(Boolean).join(', ');
+      const created = await this.googleRequest(token, 'POST', 'eventTicketClass', {
+        id: classId,
+        issuerName: brand.issuerName,
+        reviewStatus: 'UNDER_REVIEW',
+        eventName: text(registration.eventName),
+        venue: { name: text(registration.venue), ...(venueAddress ? { address: text(venueAddress) } : {}) },
+        dateTime: { start: registration.startDate, end: registration.endDate },
+        logo: { sourceUri: { uri: brand.logoUrl }, contentDescription: text(brand.issuerName) },
+        hexBackgroundColor: brand.backgroundColor,
+        linksModuleData: {
+          uris: [
+            { uri: brand.codeOfConductUrl, description: 'Code of conduct' },
+            { uri: `${appUrl}/events`, description: 'Manage in LFX' },
+          ],
+        },
+      });
+      // 409: another request created it between our read and write.
+      if (!created.ok && created.status !== 409) {
+        throw new GoogleWalletError(created.status);
+      }
+    } else if (!existing.ok) {
+      throw new GoogleWalletError(existing.status);
+    }
+    this.knownGoogleClasses.add(classId);
+  }
+
+  /** One object per attendee under the event's class. An existing object (409) is the same attendee's pass and is reused. */
+  private async ensureGoogleObject(token: string, objectId: string, classId: string, registration: WalletPassRegistration): Promise<void> {
+    const created = await this.googleRequest(token, 'POST', 'eventTicketObject', {
+      id: objectId,
+      classId,
+      state: 'ACTIVE',
+      ticketHolderName: registration.attendeeName,
+      ticketType: { defaultValue: { language: 'en-US', value: registration.ticketName } },
+      barcode: { type: 'QR_CODE', value: registration.confirmationNumber, alternateText: registration.confirmationNumber },
+    });
+    if (!created.ok && created.status !== 409) {
+      throw new GoogleWalletError(created.status);
+    }
+  }
+
+  private googleRequest(token: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+    return this.fetchImpl(`${WALLET_GOOGLE_API_BASE_URL}/${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(WALLET_GOOGLE_REQUEST_TIMEOUT_MS),
+    });
+  }
+}
+
+/** A failed Google call: the HTTP status and nothing else, so nothing from a response body can reach a log or an error. */
+class GoogleWalletError extends Error {
+  public constructor(public readonly status: number) {
+    super(`Google Wallet request failed with status ${status}`);
   }
 }
 

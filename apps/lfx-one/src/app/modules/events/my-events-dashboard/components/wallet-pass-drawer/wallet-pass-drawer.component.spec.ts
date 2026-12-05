@@ -56,9 +56,7 @@ describe('WalletPassDrawerComponent', () => {
 
     expect(q('wallet-pass-privacy-note')?.textContent?.trim()).toBe('Adding to Apple or Google Wallet shares your name and ticket with them.');
     expect(q('wallet-pass-apple')).not.toBeNull();
-    const google = q('wallet-pass-google');
-    expect(google?.getAttribute('href')).toBe(PASS.passUrls.google);
-    expect(google?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(q('wallet-pass-google')).not.toBeNull();
   });
 
   it('shows the official badge artwork unmodified, and falls back to a text button if the Apple file is not deployed', async () => {
@@ -85,6 +83,18 @@ describe('WalletPassDrawerComponent', () => {
 
     expect(getMyPass).toHaveBeenCalledTimes(2);
     expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/apple?token=fresh');
+  });
+
+  it('asks for a fresh Google URL on tap, then follows it (the server creates the pass at Google then)', async () => {
+    const fresh = { ...PASS, passUrls: { ...PASS.passUrls, google: '/api/events/test-summit/my-pass/google?token=fresh' } };
+    const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));
+    const fixture = await open(getMyPass);
+    const navigate = vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
+
+    (q('wallet-pass-google') as HTMLButtonElement).click();
+
+    expect(getMyPass).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/google?token=fresh');
   });
 
   it('shows the unavailable message when the fresh Apple URL cannot be read', async () => {
