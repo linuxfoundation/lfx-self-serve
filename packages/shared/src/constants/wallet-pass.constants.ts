@@ -23,10 +23,18 @@ export const WALLET_PASS_ENV = {
   appleSignerCert: 'WALLET_APPLE_SIGNER_CERT',
   appleSignerKey: 'WALLET_APPLE_SIGNER_KEY',
   appleSignerKeyPassphrase: 'WALLET_APPLE_SIGNER_KEY_PASSPHRASE',
+  /** Optional: defaults to `WALLET_GOOGLE_DEFAULT_ISSUER_ID`. */
   googleIssuerId: 'WALLET_GOOGLE_ISSUER_ID',
-  googleServiceAccountEmail: 'WALLET_GOOGLE_SERVICE_ACCOUNT_EMAIL',
-  googlePrivateKey: 'WALLET_GOOGLE_PRIVATE_KEY',
+  /** The service-account key JSON as downloaded from Google Cloud, either as-is or base64-encoded (one line, easier in a .env file). */
+  googleServiceAccountKey: 'WALLET_GOOGLE_SERVICE_ACCOUNT_KEY',
 } as const;
+
+/** The LFX Google Wallet issuer. An issuer ID is an identifier, not a secret; only the service-account key is. */
+export const WALLET_GOOGLE_DEFAULT_ISSUER_ID = '3388000000023255302';
+export const WALLET_GOOGLE_WALLET_SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
+export const WALLET_GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+export const WALLET_GOOGLE_API_BASE_URL = 'https://walletobjects.googleapis.com/walletobjects/v1';
+export const WALLET_GOOGLE_REQUEST_TIMEOUT_MS = 8000;
 
 export const WALLET_PASS_ORGANIZATION_NAME = 'The Linux Foundation';
 

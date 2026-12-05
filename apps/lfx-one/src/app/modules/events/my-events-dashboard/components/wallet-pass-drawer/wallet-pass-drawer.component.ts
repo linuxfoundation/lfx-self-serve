@@ -45,11 +45,15 @@ export class WalletPassDrawerComponent {
 
   protected readonly pass = this.initPass();
 
-  /** The Apple download URL expires after a few minutes, so the tap asks for a fresh one rather than trusting the one already on screen. */
-  protected addToAppleWallet(): void {
+  /**
+   * The Apple and Google URLs carry a token that expires after a few minutes, so the tap asks for a fresh one rather than trusting the one already
+   * on screen. Google's link also creates the pass at Google, which therefore happens on tap and not when the drawer opens.
+   */
+  protected addToWallet(platform: 'apple' | 'google'): void {
     this.eventsService.getMyPass(this.slug()).subscribe({
       next: (fresh) => {
-        if (fresh.passUrls.apple) this.navigate(fresh.passUrls.apple);
+        const url = fresh.passUrls[platform];
+        if (url) this.navigate(url);
         else this.failed.set(true);
       },
       error: () => this.failed.set(true),

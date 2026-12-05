@@ -39,6 +39,7 @@ export class WalletPassController {
       const { email, slug } = await this.authorize(req, operation);
       const registration = await this.requireRegistration(slug, email, operation, req.path);
 
+      const token = signWalletPassToken(email, slug);
       const body: MyPassResponse = {
         status: registration.status,
         confirmationNumber: registration.confirmationNumber,
@@ -48,8 +49,8 @@ export class WalletPassController {
         venue: registration.venue,
         ticketName: registration.ticketName,
         passUrls: {
-          apple: this.passes.isAppleConfigured() ? `/api/events/${slug}/my-pass/apple?token=${signWalletPassToken(email, slug)}` : null,
-          google: this.passes.buildGoogleSaveUrl(registration, slug),
+          apple: this.passes.isAppleConfigured() ? `/api/events/${slug}/my-pass/apple?token=${token}` : null,
+          google: this.passes.isGoogleConfigured() ? `/api/events/${slug}/my-pass/google?token=${token}` : null,
         },
       };
 
@@ -84,6 +85,35 @@ export class WalletPassController {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Length', pass.length);
       res.send(pass);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/events/:slug/my-pass/google?token=...
+   * Creates the attendee's Google Wallet object on tap (not when the drawer opens), then redirects to the skinny Save to Google Wallet link.
+   */
+  public async getGooglePass(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_my_pass_google';
+    const startTime = logger.startOperation(req, operation, {});
+
+    try {
+      const { email, slug } = await this.authorize(req, operation);
+      if (!verifyWalletPassToken(req.query['token'], email, slug)) {
+        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+      }
+
+      const registration = await this.requireRegistration(slug, email, operation, req.path);
+      const saveUrl = await this.passes.buildGoogleSaveUrl(req, registration, slug);
+      if (!saveUrl) {
+        throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
+      }
+
+      logger.success(req, operation, startTime, {});
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.redirect(302, saveUrl);
     } catch (error) {
       next(error);
     }

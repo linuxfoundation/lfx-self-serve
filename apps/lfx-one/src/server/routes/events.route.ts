@@ -28,5 +28,6 @@ router.get('/certificate', (req, res, next) => eventsController.getCertificate(r
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
 router.get('/:slug/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
 router.get('/:slug/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
+router.get('/:slug/my-pass/google', (req, res, next) => walletPassController.getGooglePass(req, res, next));
 
 export default router;
