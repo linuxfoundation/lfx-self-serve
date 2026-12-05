@@ -2990,7 +2990,8 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     onEventDates(gs, 'headlines', GOOGLE_SEARCH_AD_MIN_LINES.headlines);
     onEventDates(gs, 'descriptions', GOOGLE_SEARCH_AD_MIN_LINES.descriptions);
   }
-  const searchHeadlines = (pick('google_search')?.['headlines'] as unknown[] | undefined)?.filter((line): line is string => typeof line === 'string') ?? [];
+  const pickedSearchHeadlines = pick('google_search')?.['headlines'];
+  const searchHeadlines = Array.isArray(pickedSearchHeadlines) ? pickedSearchHeadlines.filter((line): line is string => typeof line === 'string') : [];
   for (const gd of all('google_display', 'demand_gen')) {
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
     if (Array.isArray(gd['descriptions'])) gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription);

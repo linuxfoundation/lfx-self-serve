@@ -10,6 +10,7 @@ import {
   googleBriefEventFacts,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
+  googleImageAdHeadlineSource,
   hasDateOutsideEvent,
   isPlaceAndDateOnlyHeadline,
   parseGoogleEventDayRange,
@@ -55,6 +56,12 @@ describe('fitGoogleDescription (B2)', () => {
       60,
       'See you in Barcelona from Mar. 23 with talks on Kubernetes',
     ],
+    [
+      'does not treat dotted letters as a sentence end',
+      'Meet the community in the U.S. this fall for talks on Kubernetes and security',
+      60,
+      'Meet the community in the U.S. this fall for talks',
+    ],
   ])('%s', (_name, text, width, expected) => {
     expect(fitGoogleDescription(text, width)).toBe(expected);
   });
@@ -71,6 +78,8 @@ describe('parseGoogleEventDayRange', () => {
     ['25-26 August 2026', { start: 825, end: 826 }],
     ['Sep 30 – Oct 2, 2026', { start: 930, end: 1002 }],
     ['March 23-26, 2027', { start: 323, end: 326 }],
+    ['August 25 to 26, 2026', { start: 825, end: 826 }],
+    ['25 through 27 August 2026', { start: 825, end: 827 }],
   ])('reads %s', (dates, expected) => {
     expect(parseGoogleEventDayRange(dates)).toMatchObject(expected);
   });
@@ -99,7 +108,8 @@ describe('hasDateOutsideEvent (B10)', () => {
     ['Yokohama, August 25-26', false],
     ['Join us 25–26 August', false],
     ['Keynotes on the 24th of August', true],
-    ['See you Aug 25 to 27', false],
+    ['See you Aug 25 to 27', true],
+    ['Yokohama, August 25 to 26', false],
     ['Register before May', false],
     ['Over 300 sessions in 2 days', false],
   ])('%s → %s', (line, expected) => {
@@ -121,6 +131,18 @@ describe('checkGoogleLinesAgainstEventDates (B10)', () => {
       'Meet Kubernetes experts.',
       'Register now for KubeCon Japan.',
     ]);
+  });
+
+  it.each([
+    ['a year after the date', 'Meet experts on Aug 27, 2026.', 'Meet experts.'],
+    ['a date mid-line', 'Join us on Aug 27 to meet maintainers.', 'Join us to meet maintainers.'],
+    ['a date after a comma', 'Meet experts in Yokohama, Aug 27.', 'Meet experts in Yokohama.'],
+  ])('takes the whole date phrase out of %s', (_name, line, expected) => {
+    expect(checkGoogleLinesAgainstEventDates([line, 'Register now.'], range, 2)).toEqual([expected, 'Register now.']);
+  });
+
+  it('drops a line the date completes rather than leave it broken', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Early bird ends Jul 15', 'Register now.'], range, 2)).toEqual(['Register now.']);
   });
 
   it('returns the lines unchanged without readable event dates', () => {
@@ -152,6 +174,9 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Open Source Summit India 2026', 30, 'Open Source Summit India 2026'],
     ['Open Source Summit India 2026', 25, 'Open Source Summit India'],
     [kubecon, 5, ''],
+    ['Open Source Summit North America 2026', 30, 'Open Source Summit'],
+    ['Open Source Summit + Embedded Linux Conference North America', 30, 'Open Source Summit'],
+    ['ArgoCon Europe 2027', 10, 'ArgoCon'],
   ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {
     expect(googleEventNameHeadline(name, width)).toBe(expected);
   });
@@ -191,6 +216,14 @@ describe('event name in Demand Gen headlines (B3)', () => {
 
   it('keeps the original list rather than return none', () => {
     expect(checkDemandGenHeadlines(['Yokohama, August 25-26'], [], { city: 'Yokohama' }, limits)).toEqual(['Yokohama, August 25-26']);
+  });
+
+  it('leaves place-and-date headlines out of the image ad seed, Search ones included', () => {
+    expect(googleImageAdHeadlineSource(['KubeCon Japan'], ['KubeCon Japan', 'Register Now', 'Yokohama, August 25-26'], japan)).toEqual([
+      'KubeCon Japan',
+      'KubeCon Japan',
+      'Register Now',
+    ]);
   });
 
   it('holds the list to the maximum, keeping the name headline', () => {
