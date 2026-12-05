@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 intercom_collection: Events
 ---
 
@@ -54,7 +54,7 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 On the **Upcoming** tab, select **Register** on an event you aren't registered for. The event's registration page opens in a new tab, and you register there. **Register** appears only when the event has an online registration page. If it's missing, select the event to open its page in a new tab and look for registration details there.
 
-A new registration can take up to an hour to appear in your list. To find events beyond your projects, select **Discover Events** at the top of the page, which opens [events.linuxfoundation.org](https://events.linuxfoundation.org/).
+A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover Events** at the top of the page, which opens [events.linuxfoundation.org](https://events.linuxfoundation.org/).
 
 ## Empty states
 
