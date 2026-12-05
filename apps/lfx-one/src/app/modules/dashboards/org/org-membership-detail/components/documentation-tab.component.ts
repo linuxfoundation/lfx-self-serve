@@ -47,6 +47,7 @@ export class DocumentationTabComponent {
   protected readonly fetchLoading = signal(true);
   protected readonly fetchError = signal(false);
   protected readonly agreements = signal<OrgMembershipAgreement[]>([]);
+  protected readonly showPast = signal(false);
 
   // 6. Complex computed/toSignal — declared via private init functions where pipelines are non-trivial
   /** View-model: agreements with the signed date pre-formatted so the template stays pure. */
@@ -56,6 +57,24 @@ export class DocumentationTabComponent {
       formattedSignedDate: this.formatSignedDate(agreement.signedDate),
     }))
   );
+
+  /** The single agreement in force (server flags at most one Current per account + foundation). */
+  protected readonly currentAgreement = computed(() => this.displayAgreements().find((a) => a.isCurrent) ?? null);
+
+  /** Everything that is not the current agreement, newest first (server order); shown collapsed. */
+  protected readonly pastAgreements = computed(() => this.displayAgreements().filter((a) => !a.isCurrent));
+
+  /** "Mon YYYY" of the oldest agreement on file, the one that was actually signed; null when the date is unknown. */
+  protected readonly originallySignedLabel = computed<string | null>(() => {
+    const dated = this.agreements().filter((a) => !!a.signedDate);
+    if (dated.length === 0) return null;
+    const oldest = dated.reduce((min, a) => (parseLocalDateString(a.signedDate) < parseLocalDateString(min.signedDate) ? a : min));
+    try {
+      return parseLocalDateString(oldest.signedDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short' });
+    } catch {
+      return null;
+    }
+  });
 
   protected readonly docsData: Signal<OrgMembershipDocumentsResponse | null> = this.initDocsData();
 
@@ -76,6 +95,10 @@ export class DocumentationTabComponent {
   protected readonly showCertificateCard: boolean = false;
 
   // 9. Protected methods
+  protected togglePast(): void {
+    this.showPast.update((v) => !v);
+  }
+
   protected retry(): void {
     this.retryTrigger.update((v) => v + 1);
   }

@@ -28,7 +28,7 @@
  *   is seeded (see spec 018 quickstart §7 — the seed includes sample foundation data).
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { skipWhenAuthMissing } from './helpers/auth.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
@@ -70,6 +70,22 @@ function countRfc4180Columns(line: string): number {
   return columns;
 }
 
+/** Waits for the ready state; the content container also exists while the documents are still loading. */
+async function waitForAgreementsReady(page: Page): Promise<void> {
+  await expect(page.getByTestId('membership-detail-docs-agreements-list').or(page.getByTestId('membership-detail-docs-agreements-empty'))).toBeVisible({
+    timeout: DATA_LOAD_TIMEOUT,
+  });
+}
+
+/** Opens the collapsed "Past agreements" section when the foundation has any. */
+async function expandPastAgreements(page: Page): Promise<void> {
+  await waitForAgreementsReady(page);
+  const toggle = page.getByTestId('membership-detail-docs-past-toggle');
+  if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+}
+
 test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(DOCS_URL_FOUNDATION, { waitUntil: 'domcontentloaded' });
@@ -83,8 +99,6 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
 
   test('renders the Membership Agreements card with all structural testids', async ({ page }) => {
     await expect(page.getByTestId('membership-detail-docs-agreements-card')).toBeVisible();
-    await expect(page.getByTestId('membership-detail-docs-agreements-title')).toBeVisible();
-    await expect(page.getByTestId('membership-detail-docs-agreements-title')).toContainText('Membership Agreements');
     await expect(page.getByTestId('membership-detail-docs-download-all')).toBeVisible();
     await expect(page.getByTestId('membership-detail-docs-agreements-list')).toBeVisible();
   });
@@ -92,21 +106,24 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
   test('renders agreement rows with per-row testids (SC-002, FR-022)', async ({ page }) => {
     // Spec 018 FR-006b: testid suffix is `ma-{YEAR}-{6charHash}` not `ma-{YEAR}`.
     // Use cohort-year prefix matching so selectors are stable across environments.
-    const listContainer = page.getByTestId('membership-detail-docs-agreements-list');
+    await expandPastAgreements(page);
+    const listContainer = page.getByTestId('membership-detail-docs-agreements-card');
     const rows = listContainer.locator('[data-testid^="membership-detail-docs-agreement-ma-"]');
 
     // Row count depends on the seeded dev data — assert a minimum baseline rather than an exact 11.
     const rowCount = await rows.count();
     expect(rowCount).toBeGreaterThan(0);
 
-    // Every row has the four expected sub-testids (regex match on the cohort-year prefix).
+    // Every row has the three expected sub-testids. The current agreement's View control is a sibling of its
+    // row wrapper, so derive the agreement id from the row and look the controls up at card scope.
     for (let i = 0; i < rowCount; i++) {
       const row = rows.nth(i);
       await expect(row).toBeVisible();
-      // Each sub-testid (`-name-`, `-meta-`, `-view-`) appears at least once on this row.
-      await expect(row.locator('[data-testid^="membership-detail-docs-agreement-name-ma-"]')).toBeVisible();
-      await expect(row.locator('[data-testid^="membership-detail-docs-agreement-meta-ma-"]')).toBeVisible();
-      await expect(row.locator('[data-testid^="membership-detail-docs-agreement-view-ma-"]')).toBeVisible();
+      const rowTestId = (await row.getAttribute('data-testid')) ?? '';
+      const id = rowTestId.replace('membership-detail-docs-agreement-', '');
+      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-name-${id}`)).toBeVisible();
+      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-meta-${id}`)).toBeVisible();
+      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-view-${id}`)).toBeVisible();
     }
   });
 
@@ -122,7 +139,9 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
   });
 
   test('agreement rows are sorted newest-first (SC-002, FR-004)', async ({ page }) => {
-    const listContainer = page.getByTestId('membership-detail-docs-agreements-list');
+    await expandPastAgreements(page);
+    // Only the past section keeps server ordering (newest first); the current agreement is rendered above it.
+    const listContainer = page.getByTestId('membership-detail-docs-past-list');
     const nameElements = listContainer.locator('[data-testid^="membership-detail-docs-agreement-name-ma-"]');
     const names = await nameElements.allTextContents();
 
@@ -133,12 +152,18 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
     }
   });
 
-  test('agreement metadata shows formatted dates and PDF format (FR-014)', async ({ page }) => {
-    // Spec 018 FR-014: file-size segment dropped when fileSizeKb === null
-    // (Snowflake-backed responses always carry null). Assert format token only.
-    const firstMeta = page.locator('[data-testid^="membership-detail-docs-agreement-meta-ma-"]').first();
-    await expect(firstMeta).toContainText('Signed');
-    await expect(firstMeta).toContainText('PDF');
+  test('current agreement hides renewal terms; past agreements are collapsed until expanded', async ({ page }) => {
+    await waitForAgreementsReady(page);
+    await expect(page.getByText('Auto-renews annually')).toHaveCount(0);
+
+    const toggle = page.getByTestId('membership-detail-docs-past-toggle');
+    if ((await toggle.count()) === 0) {
+      test.skip();
+      return;
+    }
+    await expect(page.getByTestId('membership-detail-docs-past-list')).toHaveCount(0);
+    await toggle.click();
+    await expect(page.getByTestId('membership-detail-docs-past-list')).toBeVisible();
   });
 
   // INFO: Future Epic implementation — the Certificate of Membership card is hidden via the
@@ -202,6 +227,7 @@ test.describe('Documentation Tab — View link live behavior (SC-011, SC-012, FR
     await page.goto(DOCS_URL_FOUNDATION, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('membership-detail-docs-content')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
     await expect(page.getByTestId('membership-detail-docs-agreements-list')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
+    await expandPastAgreements(page);
   });
 
   test('SC-011: rows with a downloadUrl render View as an <a href target=_blank> with noopener noreferrer', async ({ page }) => {
