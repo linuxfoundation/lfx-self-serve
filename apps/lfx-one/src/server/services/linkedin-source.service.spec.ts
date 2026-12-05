@@ -85,10 +85,15 @@ describe('LinkedIn source ingestion', () => {
   it.each([
     ['an unclosed option before a form control', '<p>Before</p><select><option>Pick<input><p>After</p>', 'Before\n\nAfter'],
     ['a script whose code quotes a script tag', '<script/>const example = "<script>";</script><p>Release</p>', 'Release'],
-    ['an unclosed cell around a nested table', '<table><tr><td>outer<table><tr><td>inner</td></tr></table>tail<td>next</td></tr></table>', 'outer\n\ninner\n\ntail\tnext'],
+    [
+      'an unclosed cell around a nested table',
+      '<table><tr><td>outer<table><tr><td>inner</td></tr></table>tail<td>next</td></tr></table>',
+      'outer\n\ninner\n\ntail\tnext',
+    ],
     ['a self-closing style inside svg', '<svg><style/></svg><p>After</p>', 'After'],
     ['a raw-text end tag followed by a slash', '<script>ignored</script/><p>Release</p>', 'Release'],
     ['cell end tags outside a table', '<p>a</td>b</th>c</p>', 'abc'],
+    ['a title that quotes a raw-text end tag', '<title>Guide to </script/> syntax</title><p>Article</p>', 'Guide to </script/> syntax\nArticle'],
   ])('reads %s as a browser would', async (_case, html, expected) => {
     const result = await new LinkedinSourceService().ingest({
       content_source: 'file',

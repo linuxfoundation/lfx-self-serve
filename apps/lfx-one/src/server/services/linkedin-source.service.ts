@@ -176,8 +176,9 @@ export class LinkedinSourceService {
           if (foreignDepth > 0) close(tag);
         },
         onclosetag: (start, end) => close(source.slice(start, end).toLowerCase()),
+        // Text is sliced from the page as written, so the `</script/` rewrite never reaches the output.
         ontext: (start, end) => {
-          if (skipping === null) parts.push(source.slice(start, end));
+          if (skipping === null) parts.push(html.slice(start, end));
         },
         ontextentity: (codepoint) => {
           if (skipping === null) parts.push(String.fromCodePoint(codepoint));
