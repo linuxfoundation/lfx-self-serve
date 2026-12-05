@@ -613,7 +613,7 @@ function mapEvent(raw: CventRawRecord): CventEvent | null {
   if (!id || !name) {
     return null;
   }
-  return { id, name, code: str(raw['code']), startDate: str(raw['start']), endDate: str(raw['end']), status: str(raw['status']) };
+  return { id, name, code: str(raw['code']), startDate: str(raw['start']), endDate: str(raw['end']), status: str(raw['status']), timezone: str(raw['timezone']) };
 }
 
 /** The default type has an empty code and name, so only `id` is required; callers skip the all-zero id. */

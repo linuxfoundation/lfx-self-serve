@@ -37,7 +37,7 @@ function build(options: { flag?: boolean; config?: unknown; contactsByEmail?: Cv
     listAttendeesForContact: vi.fn(async (_req: unknown, _event: string, contactId: string) => ok(attendees[contactId] ?? [])),
   };
   const events = {
-    getEvent: vi.fn(async () => ok({ id: TEST_EVENT, name: 'TEST ONE PAGE FORM 2027', code: null, startDate: '2027-04-28T09:00:00Z', endDate: '2027-04-29T17:00:00Z', status: null })),
+    getEvent: vi.fn(async () => ok({ id: TEST_EVENT, name: 'TEST ONE PAGE FORM 2027', code: null, startDate: '2027-04-28T09:00:00Z', endDate: '2027-04-29T17:00:00Z', status: null, timezone: 'America/Los_Angeles' })),
     getAdmissionItems: vi.fn(async () => ok([{ id: 'item-1', name: 'Member' }])),
     getRegistrationTypes: vi.fn(async () => ok([{ id: 'type-1', name: 'Attendee type', code: 'A', pathId: null }])),
   };
@@ -61,6 +61,7 @@ describe('CventRegistrationLookup (interim)', () => {
       startDate: '2027-04-28T09:00:00Z',
       endDate: '2027-04-29T17:00:00Z',
       venue: '',
+      timezone: 'America/Los_Angeles',
     });
   });
 
@@ -152,6 +153,15 @@ describe('CventRegistrationLookup (interim)', () => {
     events.getAdmissionItems.mockResolvedValue(down as never);
     events.getRegistrationTypes.mockResolvedValue(down as never);
     expect((await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null }))?.ticketName).toBe('Attendee');
+  });
+
+  it.each([[null], ['not a zone']])('keeps UTC and logs a warning, without throwing, when the event time zone is %j', async (timezone) => {
+    const { lookup, events } = build();
+    events.getEvent.mockResolvedValue(ok({ id: TEST_EVENT, name: 'E', code: null, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', status: null, timezone }) as never);
+    const registration = await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null });
+    expect(registration).not.toBeNull();
+    expect(registration).not.toHaveProperty('timezone');
+    expect(logger.warning).toHaveBeenCalledWith(undefined, 'wallet_pass_cvent_lookup', expect.stringContaining('time zone'), expect.any(Object));
   });
 
   it('never logs the confirmation number, name, email or username', async () => {
