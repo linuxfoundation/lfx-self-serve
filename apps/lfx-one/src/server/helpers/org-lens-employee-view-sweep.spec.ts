@@ -24,16 +24,18 @@ const { stripPersonalFields } = await import('./org-lens-employee-view.helper');
  * 2. An inventory of every Company Lens controller (`controllers/org-lens-*.controller.ts`) and what keeps names and
  *    emails out of the employee view for it. A controller that is not in the table fails the suite, so a new page cannot
  *    ship unreviewed. `redacts` controllers must call the redaction tool; `blocked` controllers sit behind a hidden page (the
- *    route spec proves every route 403s); `counts-only` controllers return aggregates, reviewed by hand (see the doc).
+ *    route spec proves every route 403s); `counts-only` controllers return aggregates, reviewed by hand (see the doc); `self-only`
+ *    controllers answer about the caller themselves and carry no third party's name or address at all.
  */
 
-type Disposition = 'redacts' | 'blocked' | 'counts-only' | 'staff-only';
+type Disposition = 'redacts' | 'blocked' | 'counts-only' | 'staff-only' | 'self-only';
 
 const CONTROLLER_DISPOSITION: Record<string, Disposition> = {
   'org-lens-access.controller.ts': 'blocked', // People page, Access tab
   'org-lens-board-committee.controller.ts': 'blocked', // Memberships page
   'org-lens-contributions.controller.ts': 'redacts',
   'org-lens-documents.controller.ts': 'blocked', // Memberships page
+  'org-lens-employer-affiliation.controller.ts': 'self-only', // #4314: the caller's own employer name and one membership enum; no other person in the payload
   'org-lens-events.controller.ts': 'counts-only', // summary/foundations/list are counts and event names; attendee and speaker panels are blocked
   'org-lens-foundations.controller.ts': 'redacts',
   'org-lens-groups.controller.ts': 'blocked', // Groups page

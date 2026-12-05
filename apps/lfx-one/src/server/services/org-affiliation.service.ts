@@ -14,7 +14,7 @@ import type { OrgLensAffiliationVerdict, RoleGrantsResponse } from '@lfx-one/sha
 import { currentEmployerFromWorkExperiences } from '@lfx-one/shared/utils/invitation.utils';
 import type { Request } from 'express';
 
-import { MicroserviceError } from '../errors';
+import { withLookupDeadline } from '../helpers/lookup-deadline.helper';
 import { getEffectiveUsername } from '../utils/auth-helper';
 import { CdpService } from './cdp.service';
 import { logger } from './logger.service';
@@ -69,57 +69,21 @@ export class OrgAffiliationService {
     }
 
     try {
-      return { affiliation: await this.withDeadline(this.resolve(req, username)) };
+      return {
+        affiliation: await withLookupDeadline(this.resolve(req, username), ORG_AFFILIATION_LOOKUP_TIMEOUT_MS, {
+          subject: 'Affiliation lookup',
+          operation: ORG_AFFILIATION_OPERATION,
+          service: 'org_affiliation_service',
+          timeoutCode: 'AFFILIATION_LOOKUP_TIMEOUT',
+          failureCode: 'AFFILIATION_LOOKUP_FAILED',
+        }),
+      };
     } catch (error) {
       // `err: error`, not `error.message`: the serializer keeps the type, status/code and stack that
       // timeout-vs-CDP-vs-warehouse triage depends on (docs/architecture/backend/logging-monitoring.md).
       logger.warning(req, ORG_AFFILIATION_OPERATION, 'Affiliation lookup failed; reporting the employer verdict as unknown', { err: error });
       return { affiliation: ORG_AFFILIATION_UNKNOWN };
     }
-  }
-
-  /**
-   * Caps the whole lookup at {@link ORG_AFFILIATION_LOOKUP_TIMEOUT_MS}, following
-   * `OrganizationService.withCdpTimeout`.
-   *
-   * This enrichment is optional — it only picks between two empty-state wordings — but it rides the
-   * page-blocking role-grants request, so without a deadline a slow CDP or warehouse would hold the
-   * Org Lens page on its skeleton for every grant-less caller, and for CLA-only callers whose page
-   * never reads the verdict. Expiry is reported as the ordinary unknown verdict by the caller's
-   * catch, so the timeout degrades to today's copy rather than to an error.
-   *
-   * The underlying request is not cancelled; it is simply no longer waited on.
-   */
-  private withDeadline(lookup: Promise<OrgLensAffiliationVerdict>): Promise<OrgLensAffiliationVerdict> {
-    return new Promise<OrgLensAffiliationVerdict>((resolve, reject) => {
-      const timer = setTimeout(
-        () =>
-          reject(
-            new MicroserviceError(`Affiliation lookup exceeded ${ORG_AFFILIATION_LOOKUP_TIMEOUT_MS}ms budget`, 504, 'AFFILIATION_LOOKUP_TIMEOUT', {
-              operation: ORG_AFFILIATION_OPERATION,
-              service: 'org_affiliation_service',
-            })
-          ),
-        ORG_AFFILIATION_LOOKUP_TIMEOUT_MS
-      );
-      lookup.then(
-        (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        (error: unknown) => {
-          clearTimeout(timer);
-          reject(
-            error instanceof Error
-              ? error
-              : new MicroserviceError(`Affiliation lookup rejected: ${String(error)}`, 500, 'AFFILIATION_LOOKUP_FAILED', {
-                  operation: ORG_AFFILIATION_OPERATION,
-                  service: 'org_affiliation_service',
-                })
-          );
-        }
-      );
-    });
   }
 
   /**

@@ -4,7 +4,7 @@ description: Frequently asked questions about navigating the LFX Self Serve dash
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, faq, lens, access, company, employer]
-last_updated: 2026-11-05
+last_updated: 2026-12-01
 intercom_collection: Dashboards
 ---
 
@@ -22,9 +22,13 @@ Holding another role, such as committee member, board member or executive direct
 
 ## I added my company as an affiliation. Why can't I see my company?
 
-Adding an affiliation links your profile to your employer, but it does not give you access to your company's pages in the **Company** lens. After you add it, you may see **You do not have access to the Company Lens** instead of **No company linked to your account**. Both mean the same thing: you have not been granted access yet.
+Adding an affiliation links your profile to your employer, but it does not give you access to your company's pages in the **Company** lens. What you see after you add it depends on whether that employer is a Linux Foundation member.
 
-Access comes only from your company's Company Lens administrators. Ask them to grant you access. If you are not sure who they are, your company's open source program office (OSPO) is a good place to start.
+If you see **You do not have access to the Company Lens**, your employer is a Linux Foundation member and you have not been granted access yet. Access comes only from your company's Company Lens administrators. Ask them to grant you access. If you are not sure who they are, your company's open source program office (OSPO) is a good place to start.
+
+If you see **No company linked to your account**, LFX could not confirm your employer's membership either way. It is not a statement that your employer is not a member — the affiliation may simply not have matched a company LFX knows under that name. Check that the employer on your profile is spelled as the company is normally written, and contact LFX support if it still does not resolve.
+
+If you see **We could not find a Linux Foundation membership for your employer**, LFX found no active membership for the company named in that message. A company that is not a member has no Company Lens and no Company Lens administrators, so there is nobody to ask for access. If you work for a different company that is a Linux Foundation member, select **Update employer affiliation** to change the employer on your profile. LFX matches your employer by the name on your profile, so if you believe the company named is a member, contact LFX support. This state offers no **Contact support** button of its own.
 
 ## Why does my dashboard show different content from a colleague's?
 
