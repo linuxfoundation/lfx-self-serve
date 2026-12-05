@@ -4,14 +4,17 @@
 import {
   LINKEDIN_FILE_EXTENSIONS,
   LINKEDIN_FILE_TYPES_LABEL,
+  LINKEDIN_HTML_BLOCK_TAGS,
+  LINKEDIN_HTML_NON_TEXT_TAGS,
+  LINKEDIN_HTML_OPTION_END_TAGS,
+  LINKEDIN_HTML_RAW_TEXT_CLOSER_SOLIDUS_RE,
   LINKEDIN_LINK_CONTENT_TYPES,
   LINKEDIN_SOURCE_MAX_BYTES,
   LINKEDIN_SOURCE_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import { LinkedinForm } from '@lfx-one/shared/interfaces';
-import { decodeHtmlEntities } from '@lfx-one/shared/utils';
-import sanitizeHtml from 'sanitize-html';
 import { Request } from 'express';
+import { Tokenizer } from 'htmlparser2';
 
 import { logger } from './logger.service';
 
@@ -92,17 +95,109 @@ export class LinkedinSourceService {
     return value.trim();
   }
 
+  /**
+   * A page's visible text: a line break at each block element's start and end, a tab after each table
+   * cell, and nothing from scripts, styles or form controls. Entities are decoded once, so a literal
+   * `&amp;lt;` stays `&lt;`.
+   *
+   * One pass of htmlparser2's tokenizer, not its tree-building `Parser` (which `sanitize-html` uses): the
+   * `Parser` searches its open-element stack for every end tag, so deeply nested unclosed elements and
+   * unmatched end tags make it quadratic in the page. Flags and a stack of table cells stand in for the
+   * implied closes that change the text: an unclosed cell before the next cell, row or table end, each
+   * nested table keeping its own; an unclosed `option` before the next option, list end or form
+   * control; and a self-closing tag inside `<svg>` or `<math>`. On well-formed pages and ordinary loose
+   * markup the text matches the tree-building parse up to the number of line breaks between blocks.
+   * Malformed nesting it does not model, such as an unclosed `option` whose container ends first, or a
+   * raw-text element inside `<svg>` or `<math>`, can still keep or drop different text.
+   */
   private htmlToText(html: string): string {
-    // Parse before removing the small set of surviving layout tags. Scripts/styles
-    // are nonTextTags in sanitize-html; no markup is ever sent to the browser.
-    const text = sanitizeHtml(html, {
-      allowedTags: 'p br div li h1 h2 h3 h4 h5 h6 table thead tbody tfoot tr td th ul ol blockquote pre'.split(' '),
-      allowedAttributes: {},
-    })
-      .replace(/<\/(?:td|th)>/gi, '\t')
-      .replace(/<\/?(?:table|thead|tbody|tfoot|tr|p|br|div|li|h[1-6]|ul|ol|blockquote|pre)\s*\/?>/gi, '\n')
-      .replace(/<\/?(?:td|th)>/gi, '');
-    return decodeHtmlEntities(text)
+    const source = html.replace(LINKEDIN_HTML_RAW_TEXT_CLOSER_SOLIDUS_RE, '</$1 ');
+    const parts: string[] = [];
+    let tag = '';
+    // The non-text element whose content is left out. A flag, not a count: script, style, textarea and
+    // xmp content is raw text, so nothing opens inside it, and options do not nest.
+    let skipping: string | null = null;
+    // Whether the current cell of the innermost table is open, and the same for each table around it.
+    let cellOpen = false;
+    const outerCells: boolean[] = [];
+    // Depth inside `<svg>` or `<math>`, where a trailing `/` closes the element it ends.
+    let foreignDepth = 0;
+    const endCell = (): void => {
+      if (cellOpen) {
+        parts.push('\t');
+        cellOpen = false;
+      }
+    };
+    const open = (name: string): void => {
+      if (skipping === 'option' && LINKEDIN_HTML_OPTION_END_TAGS.has(name)) skipping = null;
+      if (skipping !== null) return;
+      if (LINKEDIN_HTML_NON_TEXT_TAGS.has(name)) {
+        skipping = name;
+      } else if (name === 'svg' || name === 'math') {
+        foreignDepth++;
+      } else if (name === 'td' || name === 'th') {
+        endCell();
+        cellOpen = true;
+      } else if (name === 'table') {
+        outerCells.push(cellOpen);
+        cellOpen = false;
+        parts.push('\n');
+      } else if (LINKEDIN_HTML_BLOCK_TAGS.has(name)) {
+        if (name === 'tr') endCell();
+        parts.push('\n');
+      }
+    };
+    const close = (name: string): void => {
+      if (skipping !== null) {
+        if (skipping === 'option' ? LINKEDIN_HTML_OPTION_END_TAGS.has(name) : name === skipping) skipping = null;
+      } else if (name === 'svg' || name === 'math') {
+        foreignDepth = Math.max(0, foreignDepth - 1);
+      } else if (name === 'td' || name === 'th') {
+        endCell();
+      } else if (name === 'table') {
+        endCell();
+        cellOpen = outerCells.pop() ?? false;
+        parts.push('\n');
+      } else if (LINKEDIN_HTML_BLOCK_TAGS.has(name)) {
+        if (name === 'tr') endCell();
+        parts.push('\n');
+      }
+    };
+    const tokenizer = new Tokenizer(
+      { xmlMode: false, decodeEntities: true },
+      {
+        onopentagname: (start, end) => {
+          tag = source.slice(start, end).toLowerCase();
+        },
+        onopentagend: () => open(tag),
+        // HTML ignores the `/` on a non-void element (`<script/>` still opens a script); SVG and MathML do not.
+        onselfclosingtag: () => {
+          open(tag);
+          if (foreignDepth > 0) close(tag);
+        },
+        onclosetag: (start, end) => close(source.slice(start, end).toLowerCase()),
+        // Text is sliced from the page as written, so the `</script/` rewrite never reaches the output.
+        ontext: (start, end) => {
+          if (skipping === null) parts.push(html.slice(start, end));
+        },
+        ontextentity: (codepoint) => {
+          if (skipping === null) parts.push(String.fromCodePoint(codepoint));
+        },
+        onattribdata: () => undefined,
+        onattribentity: () => undefined,
+        onattribend: () => undefined,
+        onattribname: () => undefined,
+        oncdata: () => undefined,
+        oncomment: () => undefined,
+        ondeclaration: () => undefined,
+        onend: () => undefined,
+        onprocessinginstruction: () => undefined,
+      }
+    );
+    tokenizer.write(source);
+    tokenizer.end();
+    return parts
+      .join('')
       .split('\n')
       .map((line) => line.trimEnd())
       .join('\n')
