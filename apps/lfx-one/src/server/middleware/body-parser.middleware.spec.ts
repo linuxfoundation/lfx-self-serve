@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { readFile } from 'node:fs/promises';
 import { Agent, request as httpRequest, type Server } from 'node:http';
 import { gzipSync } from 'node:zlib';
+import { VOTE_COMMENT_PROMPT_MAX_COUNT, VOTE_COMMENT_RESPONSE_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LARGE_BODY_POST_ROUTES, LARGE_BODY_PUT_ROUTES } from '../constants';
@@ -116,6 +117,29 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     ['PUT', '/api/mailing-lists/synthetic-list'],
   ])('accepts a body over the default limit on the large-body route %s %s', async (method, path) => {
     const response = await send(path, { method, body: jsonOfSize(2 * ONE_MB) });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ parsed: true });
+  });
+
+  it.each([
+    ['POST', '/public/api/votes/link-responses', false],
+    ['PUT', '/public/api/votes/link-responses', false],
+    ['POST', '/api/votes/responses', true],
+    ['PUT', '/api/votes/synthetic-vote/my-response', true],
+  ])('accepts the largest ballot a browser sends on %s %s under the default limit', async (method, path, session) => {
+    // Every comment at its code-point cap, each code point a four-byte emoji: the most UTF-8 bytes per
+    // character JSON.stringify emits, since it leaves non-ASCII text unescaped.
+    const comment = '\u{1F600}'.repeat(VOTE_COMMENT_RESPONSE_MAX_LENGTH);
+    const body = JSON.stringify({
+      vote_token: 'synthetic-token',
+      comment_responses: Array.from({ length: VOTE_COMMENT_PROMPT_MAX_COUNT }, (_, index) => ({
+        prompt_id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        comment_text: comment,
+      })),
+    });
+
+    const response = await send(path, { method, body, session });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ parsed: true });
