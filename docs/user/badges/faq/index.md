@@ -4,13 +4,19 @@ description: Frequently asked questions about LFX badges.
 audience: [all]
 product_area: Badges
 tags: [badges, faq, credentials, credly]
-last_updated: 2026-11-16
+last_updated: 2026-12-05
 intercom_collection: Badges
 ---
 
 ## How do I earn a badge?
 
-Badges are awarded when you complete the requirements for a Linux Foundation program, certification, or contribution milestone. You do not need to apply manually. Badges are issued through Credly, and you may need to accept a new badge there before it is fully yours.
+Each badge is created and set up in Credly by the program or team that issues it, such as a Linux Foundation certification, training, or event. When you meet that issuer's requirements, the issuer awards the badge through Credly, and you may need to accept it there before it is fully yours. You do not need to apply manually.
+
+Activity in LFX, such as code contributions or a project role, does not create a badge automatically. A badge appears on the **Badges** page only after its issuer has set it up in Credly and issued it to you.
+
+## Is the Maintainer label on my projects a badge?
+
+No. The **Maintainer** and **Contributor** labels on your projects come from project data, not from Credly, and they do not appear on the **Badges** page. See [Maintainer and Contributor labels](../../account/work-history/#maintainer-and-contributor-labels).
 
 ## Where can I see all my badges?
 
