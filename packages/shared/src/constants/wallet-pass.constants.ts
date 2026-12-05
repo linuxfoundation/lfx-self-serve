@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { WalletPassBrand } from '../interfaces';
+
 /** LaunchDarkly boolean flag: wallet pass on for the evaluated user (testers only at first). */
 export const WALLET_PASS_FLAG = 'event-wallet-pass';
 /** LaunchDarkly JSON flag: array of event slugs the pass is offered for (Secure Badge ID must be off for the plain QR to scan). */
@@ -27,3 +29,21 @@ export const WALLET_PASS_ENV = {
 } as const;
 
 export const WALLET_PASS_ORGANIZATION_NAME = 'The Linux Foundation';
+
+/** Where the pass links back to when the BFF has no public base URL configured. */
+export const WALLET_PASS_DEFAULT_APP_URL = 'https://app.lfx.dev';
+
+/**
+ * Pass branding by foundation slug (`WalletPassRegistration.foundation`). AAIF values are the default; add an entry as each foundation
+ * supplies its brand kit. The logo is the LF mark until the foundation logos land.
+ */
+export const WALLET_PASS_DEFAULT_BRAND: WalletPassBrand = {
+  issuerName: 'Agentic AI Foundation',
+  backgroundColor: '#1D3A89',
+  labelColor: '#BCC7E5',
+  valueColor: '#FFFFFF',
+  logoUrl: 'https://app.lfx.dev/images/logo_lf_icon.png',
+  codeOfConductUrl: 'https://events.linuxfoundation.org/about/code-of-conduct/',
+};
+
+export const WALLET_PASS_BRANDS: Readonly<Record<string, WalletPassBrand>> = {};

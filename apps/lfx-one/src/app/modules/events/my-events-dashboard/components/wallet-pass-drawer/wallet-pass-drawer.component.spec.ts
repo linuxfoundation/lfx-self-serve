@@ -61,6 +61,20 @@ describe('WalletPassDrawerComponent', () => {
     expect(google?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it('shows the official badge artwork unmodified, and falls back to a text button if the Apple file is not deployed', async () => {
+    const fixture = await open(vi.fn(() => of(PASS)));
+
+    expect(q('wallet-pass-google-badge')?.getAttribute('src')).toBe('/images/wallet/add-to-google-wallet.svg');
+    expect(q('wallet-pass-google-badge')?.getAttribute('alt')).toBe('Add to Google Wallet');
+    const apple = q('wallet-pass-apple-badge') as HTMLImageElement;
+    expect(apple.getAttribute('src')).toBe('/images/wallet/add-to-apple-wallet.svg');
+    expect(apple.getAttribute('alt')).toBe('Add to Apple Wallet');
+
+    apple.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(q('wallet-pass-apple-fallback')).not.toBeNull();
+  });
+
   it('asks for a fresh Apple URL on tap instead of using the one on screen, then downloads it', async () => {
     const fresh = { ...PASS, passUrls: { ...PASS.passUrls, apple: '/api/events/test-summit/my-pass/apple?token=fresh' } };
     const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));

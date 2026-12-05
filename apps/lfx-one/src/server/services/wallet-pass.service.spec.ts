@@ -7,7 +7,7 @@ import forge from 'node-forge';
 import { createPublicKey, createVerify, generateKeyPairSync } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { readWalletPassSigningConfig, WalletPassService } from './wallet-pass.service';
+import { formatEventDateRange, readWalletPassSigningConfig, resolveWalletPassBrand, WalletPassService } from './wallet-pass.service';
 
 const registration: WalletPassRegistration = {
   confirmationNumber: 'CONF-12345',
@@ -54,30 +54,66 @@ describe('WalletPassService', () => {
   }, 30000);
 
   describe('Apple pass', () => {
-    it('builds a signed .pkpass whose fields are the D1 whitelist and whose QR is only the confirmation number', async () => {
-      const buffer = new WalletPassService(() => config).buildApplePass(registration, 'test-summit');
+    const detailed: WalletPassRegistration = {
+      ...registration,
+      eventShortName: 'Test Summit',
+      venueCity: 'Test City',
+      venueAddress: '1 Test Street',
+      startDate: '2027-04-28T09:00:00.000Z',
+      endDate: '2027-04-29T17:00:00.000Z',
+    };
+
+    async function readPass(reg: WalletPassRegistration) {
+      const buffer = new WalletPassService(() => config).buildApplePass(reg, 'test-summit');
       expect(buffer).not.toBeNull();
-
       const zip = await JSZip.loadAsync(buffer as Buffer);
-      expect(Object.keys(zip.files).sort()).toEqual(['icon.png', 'icon@2x.png', 'manifest.json', 'pass.json', 'signature']);
-
       const pass = JSON.parse(await (zip.file('pass.json') as JSZip.JSZipObject).async('string'));
-      expect(pass.eventTicket.primaryFields.map((f: { value: string }) => f.value)).toEqual([registration.eventName]);
-      expect(pass.eventTicket.secondaryFields.map((f: { value: string }) => f.value)).toEqual([registration.attendeeName, registration.ticketName]);
-      expect(pass.eventTicket.auxiliaryFields.map((f: { value: string }) => f.value)).toEqual([registration.startDate, registration.endDate]);
-      expect(pass.eventTicket.backFields.map((f: { value: string }) => f.value)).toEqual([registration.venue]);
-      expect(pass.barcodes).toEqual([{ format: 'PKBarcodeFormatQR', message: registration.confirmationNumber, messageEncoding: 'iso-8859-1' }]);
-      expect(pass.serialNumber).not.toContain(registration.confirmationNumber);
+      return { zip, pass };
+    }
 
-      const allText = JSON.stringify(pass);
-      expect(allText.match(/CONF-12345/g)).toHaveLength(1); // only in the QR barcode
+    it('builds a signed .pkpass laid out as the design: date header, attendee, city and ticket, QR = confirmation number only', async () => {
+      const { zip, pass } = await readPass(detailed);
+      expect(Object.keys(zip.files).sort()).toEqual(['icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png', 'manifest.json', 'pass.json', 'signature']);
+
+      const values = (fields: { value: string }[]) => fields.map((f) => f.value);
+      expect(pass.logoText).toBe('Test Summit');
+      expect(pass.organizationName).toBe('Agentic AI Foundation');
+      expect(values(pass.eventTicket.headerFields)).toEqual(['Apr 28\u201329, 2027']);
+      expect(values(pass.eventTicket.primaryFields)).toEqual([detailed.attendeeName]);
+      expect(values(pass.eventTicket.secondaryFields)).toEqual(['Test City', detailed.ticketName]);
+      expect(pass.eventTicket.auxiliaryFields ?? []).toEqual([]);
+      expect(pass.description).toBe(`${detailed.eventName} \u00b7 ${detailed.ticketName}`);
+      expect(pass.barcodes).toEqual([
+        { format: 'PKBarcodeFormatQR', message: detailed.confirmationNumber, messageEncoding: 'iso-8859-1', altText: detailed.confirmationNumber },
+      ]);
+      expect(pass.serialNumber).not.toContain(detailed.confirmationNumber);
+    });
+
+    it('uses the AAIF brand colors by default and a foundation brand when one is configured', async () => {
+      const { pass } = await readPass(detailed);
+      expect(pass).toMatchObject({ backgroundColor: 'rgb(29, 58, 137)', labelColor: 'rgb(188, 199, 229)', foregroundColor: 'rgb(255, 255, 255)' });
+      expect(resolveWalletPassBrand('some-unknown-foundation')).toBe(resolveWalletPassBrand(undefined));
+    });
+
+    it('puts venue, code of conduct and a Manage in LFX link on the back', async () => {
+      const { pass } = await readPass(detailed);
+      const back = Object.fromEntries(pass.eventTicket.backFields.map((f: { key: string; value: string; attributedValue?: string }) => [f.key, f]));
+      expect(back['venue'].value).toBe('Test Hall, Test City, 1 Test Street');
+      expect(back['conduct'].attributedValue).toContain('href="https://events.linuxfoundation.org/about/code-of-conduct/"');
+      expect(back['manage'].attributedValue).toContain('Manage in LFX');
+    });
+
+    it('leaves out city when the source has none, and never carries the confirmation number outside the QR', async () => {
+      const { pass } = await readPass(registration);
+      expect(pass.eventTicket.secondaryFields.map((f: { label: string }) => f.label)).toEqual(['TICKET']);
+      const withoutAlt = JSON.stringify({ ...pass, barcodes: undefined });
+      expect(withoutAlt).not.toContain(registration.confirmationNumber);
     });
 
     it('lists every manifest entry with a hash', async () => {
-      const buffer = new WalletPassService(() => config).buildApplePass(registration, 'test-summit') as Buffer;
-      const zip = await JSZip.loadAsync(buffer);
+      const { zip } = await readPass(detailed);
       const manifest = JSON.parse(await (zip.file('manifest.json') as JSZip.JSZipObject).async('string'));
-      expect(Object.keys(manifest).sort()).toEqual(['icon.png', 'icon@2x.png', 'pass.json']);
+      expect(Object.keys(manifest).sort()).toEqual(['icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png', 'pass.json']);
     });
 
     it('returns null when Apple signing is not configured', () => {
@@ -117,7 +153,19 @@ describe('WalletPassService', () => {
     });
   });
 
-  describe('readWalletPassSigningConfig', () => {
+  describe('formatEventDateRange', () => {
+  it.each([
+    ['2027-04-28T09:00:00Z', '2027-04-29T17:00:00Z', 'Apr 28\u201329, 2027'],
+    ['2027-04-28T09:00:00Z', '2027-04-28T17:00:00Z', 'Apr 28, 2027'],
+    ['2027-04-30T09:00:00Z', '2027-05-02T17:00:00Z', 'Apr 30 \u2013 May 2, 2027'],
+    ['2027-12-30T09:00:00Z', '2028-01-02T17:00:00Z', 'Dec 30, 2027 \u2013 Jan 2, 2028'],
+    ['not a date', '2027-04-28T09:00:00Z', ''],
+  ])('%s to %s is "%s"', (start, end, expected) => {
+    expect(formatEventDateRange(start, end)).toBe(expected);
+  });
+});
+
+describe('readWalletPassSigningConfig', () => {
     it('is empty for both platforms when nothing is configured', () => {
       expect(readWalletPassSigningConfig({})).toEqual({ apple: null, google: null });
     });

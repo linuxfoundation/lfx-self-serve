@@ -53,10 +53,22 @@
                 <button
                   type="button"
                   (click)="addToAppleWallet()"
-                  class="flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  class="self-start rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   data-testid="wallet-pass-apple">
-                  <i class="fa-brands fa-apple" aria-hidden="true"></i>
-                  Add to Apple Wallet
+                  @if (appleBadgeAvailable()) {
+                    <img
+                      src="/images/wallet/add-to-apple-wallet.svg"
+                      alt="Add to Apple Wallet"
+                      class="h-12 w-auto"
+                      (error)="appleBadgeAvailable.set(false)"
+                      data-testid="wallet-pass-apple-badge" />
+                  } @else {
+                    <!-- Shown only while the official badge file is missing from /images/wallet -->
+                    <span class="flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-medium text-white" data-testid="wallet-pass-apple-fallback">
+                      <i class="fa-brands fa-apple" aria-hidden="true"></i>
+                      Add to Apple Wallet
+                    </span>
+                  }
                 </button>
               }
               @if (current.passUrls.google; as googleUrl) {
@@ -64,10 +76,9 @@
                   [href]="googleUrl"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="flex items-center justify-center gap-2 rounded-md bg-black px-4 py-3 text-sm font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                  class="self-start rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   data-testid="wallet-pass-google">
-                  <i class="fa-brands fa-google-wallet" aria-hidden="true"></i>
-                  Add to Google Wallet
+                  <img src="/images/wallet/add-to-google-wallet.svg" alt="Add to Google Wallet" class="h-12 w-auto" data-testid="wallet-pass-google-badge" />
                 </a>
               }
               @if (current.passUrls.apple || current.passUrls.google) {
