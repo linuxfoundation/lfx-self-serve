@@ -4,7 +4,7 @@ description: Browse LFX events and manage your attendance in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, attendance, conferences, browse, registration, company, foundation]
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 intercom_collection: Events
 ---
 
@@ -27,6 +27,8 @@ Below them, the **Upcoming**, **Past**, [**Visa Letters**](./visa-letters/), and
 ### Can't see an event you registered for?
 
 Hover **Can't see your registered event?** in the page header: _Event registrations might take a while to show up. Just registered? It may take up to 1 hour to appear in your list._
+
+A new registration can take 24 to 48 hours to appear in LFX. Until it does, the event is also missing from **Choose an Event** when you [request a visa support letter](visa-letters/), so allow time before your visa deadline.
 
 ### What you can do
 
