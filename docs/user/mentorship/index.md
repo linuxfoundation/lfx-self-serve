@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, mentor, program-admin, programs, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Mentorship
 ---
 
@@ -25,7 +25,7 @@ The Mentorship section is where you take part in an LFX Mentorship program. It c
 | **Mentor**        | [app.lfx.dev/mentorship/mentor](https://app.lfx.dev/mentorship/mentor) | Project contributors who review a mentee's work |
 | **Program Admin** | [app.lfx.dev/mentorship/admin](https://app.lfx.dev/mentorship/admin)   | People who administer a project's program       |
 
-A single person can hold more than one role. Each surface is reached on its own and has its own tabs.
+A single person can hold more than one role. Each surface is reached on its own and has its own tabs. Mentor and Program Admin are separate roles: being a mentor on a program doesn't give you access to its Admin area.
 
 ## Navigation
 
