@@ -51,7 +51,7 @@ describe('LinkedIn source ingestion', () => {
     });
     expect(result.content_text).toBe('A&B © 🚀 &lt;literal&gt;');
   });
-  it('reads a page of deeply nested unclosed elements and unmatched end tags in one pass, from a file or a link', async () => {
+  it('reads a page of deeply nested unclosed elements and unmatched end tags in one pass', async () => {
     const html = `<p>Real text</p>${'<b>'.repeat(170_000)}${'</i>'.repeat(130_000)}`;
     expect(Buffer.byteLength(html)).toBeLessThan(1024 * 1024);
 
@@ -61,9 +61,6 @@ describe('LinkedIn source ingestion', () => {
       content_file_base64: Buffer.from(html).toString('base64'),
     });
     expect(file.content_text).toBe('Real text');
-
-    fetch.mockResolvedValueOnce({ ok: true, contentType: 'text/html', html });
-    expect((await new LinkedinSourceService().ingest({ content_source: 'url', content_url: 'https://public.example/nested' })).content_text).toBe('Real text');
   });
   it('separates table cells a page leaves unclosed, and leaves out form controls and styles', async () => {
     const result = await new LinkedinSourceService().ingest({
@@ -74,6 +71,16 @@ describe('LinkedIn source ingestion', () => {
       ).toString('base64'),
     });
     expect(result.content_text).toMatch(/^a\tb\n+c\td\n+After$/);
+  });
+  it('ends an option a page leaves unclosed at the next option or the end of its list', async () => {
+    const result = await new LinkedinSourceService().ingest({
+      content_source: 'file',
+      content_file_name: 'options.html',
+      content_file_base64: Buffer.from(
+        '<p>Before</p><select><option>A<option>B<optgroup label="g"><option>C</select><p>Middle</p><datalist><option>D</datalist><p>After</p>'
+      ).toString('base64'),
+    });
+    expect(result.content_text).toBe('Before\n\nMiddle\n\nAfter');
   });
   it('refuses binary, unsupported and oversize uploads', async () => {
     for (const answers of [

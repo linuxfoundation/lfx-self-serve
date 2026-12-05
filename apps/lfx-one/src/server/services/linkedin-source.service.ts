@@ -6,6 +6,7 @@ import {
   LINKEDIN_FILE_TYPES_LABEL,
   LINKEDIN_HTML_BLOCK_TAGS,
   LINKEDIN_HTML_NON_TEXT_TAGS,
+  LINKEDIN_HTML_OPTION_END_TAGS,
   LINKEDIN_LINK_CONTENT_TYPES,
   LINKEDIN_SOURCE_MAX_BYTES,
   LINKEDIN_SOURCE_TIMEOUT_MS,
@@ -100,9 +101,10 @@ export class LinkedinSourceService {
    *
    * One pass of htmlparser2's tokenizer, not its tree-building `Parser` (which `sanitize-html` uses): the
    * `Parser` searches its open-element stack for every end tag, so deeply nested unclosed elements and
-   * unmatched end tags make it quadratic in the page. A flag stands in for the one implied close that
-   * changes the text, an unclosed cell before the next cell, row or table; other unclosed elements can
-   * only change how many line breaks separate two blocks.
+   * unmatched end tags make it quadratic in the page. Flags stand in for the implied closes that change
+   * the text: an unclosed cell before the next cell, row or table, and an unclosed `option` before the
+   * next option or the end of its list. Other unclosed elements can only change how many line breaks
+   * separate two blocks.
    */
   private htmlToText(html: string): string {
     const parts: string[] = [];
@@ -118,7 +120,10 @@ export class LinkedinSourceService {
       }
     };
     const open = (name: string): void => {
-      if (skipping !== null) {
+      if (skipping === 'option') {
+        // Options do not nest: the next one starts while the last is still skipped, and a group ends it.
+        if (name === 'optgroup') skipping = null;
+      } else if (skipping !== null) {
         skipDepth += name === skipping ? 1 : 0;
       } else if (LINKEDIN_HTML_NON_TEXT_TAGS.has(name)) {
         skipping = name;
@@ -132,7 +137,9 @@ export class LinkedinSourceService {
       }
     };
     const close = (name: string): void => {
-      if (skipping !== null) {
+      if (skipping === 'option') {
+        if (LINKEDIN_HTML_OPTION_END_TAGS.has(name)) skipping = null;
+      } else if (skipping !== null) {
         if (name === skipping && --skipDepth === 0) skipping = null;
       } else if (name === 'td' || name === 'th') {
         cellOpen = false;
