@@ -410,36 +410,36 @@ export class OrgLensProjectsService {
 
   /**
    * An explicit add. On an empty default workspace it first stores the list the caller was shown
-   * ({@link storeShownDefaultProjects}), so the add extends that list instead of replacing it.
+   * ({@link resolveExplicitEditWorkspace}), so the add extends that list instead of replacing it.
    */
   public async addProjectsToWorkspace(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
-    await this.storeShownDefaultProjects(req, accountId, workspaceId);
-    return this.bulkAddProjects(req, accountId, workspaceId, slugs);
+    const targetId = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    return this.bulkAddProjects(req, accountId, targetId, slugs);
   }
 
   /**
    * An explicit remove. On an empty default workspace it first stores the list the caller was shown
-   * ({@link storeShownDefaultProjects}), so the remove takes one project off that list.
+   * ({@link resolveExplicitEditWorkspace}), so the remove takes one project off that list.
    */
   public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
-    await this.storeShownDefaultProjects(req, accountId, workspaceId);
+    const targetId = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
     const normalizedSlug = slug.trim().toLowerCase();
-    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, workspaceId, normalizedSlug);
+    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, targetId, normalizedSlug);
 
     await this.microserviceProxy.proxyRequest<void>(
       req,
       'LFX_V2_MEMBER_SERVICE',
-      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectKey)}`,
+      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(targetId)}/projects/${encodeURIComponent(projectKey)}`,
       'DELETE',
       undefined,
       undefined,
       OrgLensProjectsService.memberServiceWriteHeaders
     );
 
-    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, workspaceId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
+    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, targetId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
     const fallbackSlugs = memberServiceSlugs.filter((item) => item !== normalizedSlug);
     return {
-      id: workspaceId,
+      id: targetId,
       name: '',
       projectSlugs: fallbackSlugs.length > 0 ? fallbackSlugs : indexedSlugs,
     };
@@ -1071,30 +1071,35 @@ export class OrgLensProjectsService {
    * A caller not on the company's admin list (`canEdit=false`) who can still write, such as a company-wide writer
    * (`global_org_admin`, #3136), is shown the derived default list for a default workspace that holds no projects
    * ({@link getWorkspaces}), and nothing is stored. Before that caller's explicit edit, store the list they were shown,
-   * as loading does for an editor ({@link ensureDefaultWorkspaceProjects}). A custom workspace, or a default that holds
-   * projects, is left as it is.
+   * as loading does for an editor ({@link ensureDefaultWorkspaceProjects}), and return the id of the workspace the edit
+   * applies to. A custom workspace, or a default that holds projects, is left as it is.
+   *
+   * With no workspace record at all the caller was shown the synthetic default id, which member-service does not accept
+   * (its workspace ids are UUIDs): the real default is created and seeded here, and its id is returned.
    *
    * Unlike loading, a failed warehouse read or seed write is not swallowed: the edit would then store only its own
-   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run.
+   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is one
+   * idempotent bulk add; there is no single-slug membership probe, whose write would outlive a failed seed.
    */
-  private async storeShownDefaultProjects(req: Request, accountId: string, workspaceId: string): Promise<void> {
-    const workspace = (await this.fetchWorkspaceMetadata(req, accountId)).find((item) => item.id === workspaceId);
+  private async resolveExplicitEditWorkspace(req: Request, accountId: string, workspaceId: string): Promise<string> {
+    const workspaces = await this.fetchWorkspaceMetadata(req, accountId);
+    let workspace = workspaces.find((item) => item.id === workspaceId);
+    if (!workspace && workspaceId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
+      workspace = workspaces.find((item) => this.isCanonicalDefaultWorkspace(item));
+      if (!workspace) {
+        return (await this.bootstrapDefaultWorkspace(req, accountId)).id;
+      }
+    }
     if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
-      return;
+      return workspaceId;
     }
-    if ((await this.fetchWorkspaceProjectSlugs(req, workspaceId)).length > 0) {
-      return;
+    if ((await this.fetchWorkspaceProjectSlugs(req, workspace.id)).length === 0) {
+      const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
+      if (seedSlugs.length > 0) {
+        await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
+      }
     }
-    const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
-    if (seedSlugs.length === 0) {
-      return;
-    }
-    const probeSlug = seedSlugs[0]!.trim().toLowerCase();
-    const memberSlugs = await this.probeWorkspaceMembershipViaBulkUpsert(req, accountId, workspaceId, probeSlug);
-    const probeOnlyMembership = memberSlugs.length === 1 && memberSlugs[0]?.trim().toLowerCase() === probeSlug;
-    if (memberSlugs.length === 0 || probeOnlyMembership) {
-      await this.bulkAddProjects(req, accountId, workspaceId, seedSlugs);
-    }
+    return workspace.id;
   }
 
   /**

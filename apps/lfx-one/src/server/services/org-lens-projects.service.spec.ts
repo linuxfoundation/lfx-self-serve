@@ -73,7 +73,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   };
 });
 
-import { DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } from '@lfx-one/shared/constants';
+import { DEFAULT_ORG_PROJECTS_WORKSPACE_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } from '@lfx-one/shared/constants';
 import type { CompactOrgLensProjectsCache } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
@@ -387,8 +387,12 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
   const req = {} as Request;
   const DEFAULT_WORKSPACE = { uid: 'ws-default', name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME };
 
-  /** One workspace store behind both services: bulk writes add slugs, a DELETE removes one, and the index reads it back. */
-  function mockWorkspaceStore(stored: string[]): void {
+  /**
+   * One workspace store behind both services: bulk writes add slugs, a DELETE removes one, and the index reads it back.
+   * `record: false` starts with no workspace record, which a POST to `/workspaces` creates.
+   */
+  function mockWorkspaceStore(stored: string[], { record = true }: { record?: boolean } = {}): void {
+    let created = record;
     const projects = () => stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` }));
     proxyRequest.mockImplementation(
       async (
@@ -400,7 +404,14 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
         body?: { projects: { project_slug: string }[] }
       ) => {
         if (serviceName === 'LFX_V2_SERVICE') {
-          return { resources: query?.['type'] === 'org_workspace' ? [{ data: DEFAULT_WORKSPACE }] : projects().map((data) => ({ data })) };
+          if (query?.['type'] === 'org_workspace') {
+            return { resources: created ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: projects().map((data) => ({ data })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          created = true;
+          return { workspace: DEFAULT_WORKSPACE };
         }
         if (method === 'POST' && path.endsWith('/projects/bulk')) {
           for (const { project_slug } of body?.projects ?? []) {
@@ -484,6 +495,33 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
 
     expect(writes).toBe(1);
     expect(stored).toEqual([]);
+  });
+
+  it('creates the real default workspace for a writer shown the synthetic one, and edits it', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored, { record: false });
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s', 'etcd']);
+    expect(workspace.id).toBe(DEFAULT_WORKSPACE.uid);
+    const writes = proxyRequest.mock.calls.filter((call) => call[1] === 'LFX_V2_MEMBER_SERVICE').map((call) => `${call[3]} ${call[2]}`);
+    expect(writes.filter((write) => write.endsWith('/workspaces'))).toHaveLength(1);
+    expect(writes.some((write) => write.includes(DEFAULT_ORG_PROJECTS_WORKSPACE_ID))).toBe(false);
+  });
+
+  it('seeds the shown list with one bulk add and no single-slug probe', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+    const bulkBodies = proxyRequest.mock.calls
+      .filter((call) => call[1] === 'LFX_V2_MEMBER_SERVICE' && String(call[2]).endsWith('/projects/bulk'))
+      .map((call) => call[5].projects.map((p: { project_slug: string }) => p.project_slug));
+    expect(bulkBodies).toEqual([['k8s', 'envoy'], ['cilium']]);
   });
 });
 
