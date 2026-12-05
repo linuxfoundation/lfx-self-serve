@@ -32,7 +32,7 @@ Go to **app.lfx.dev** and select **Training & Certifications** from the left nav
 
 ### Relationship to badges
 
-Completing certain training programs qualifies you for LFX badges. After you complete a qualifying course, LF Education issues the badge through Credly. Once you accept it in Credly, it appears in your [Badges](../badges/) section.
+Completing certain training programs qualifies you for LFX badges. After you complete a qualifying course, LF Education issues the badge through Credly, and it appears in your [Badges](../badges/) section. Until you accept it, the badge shows as **Pending**; select **Accept Badge** on its card to accept it in Credly.
 
 ## Your company's activity
 
