@@ -18,7 +18,12 @@ LFX Self Serve doesn't show voucher terms or expiry dates for exam vouchers you 
 
 ## How do I schedule or reschedule an exam, or check how many attempts I have left?
 
-You schedule and reschedule your own exam in the LF Training Portal. Sign in at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org), select **Start** or **Resume** next to the certification to open the Exam Checklist, and complete the checklist. The **Schedule** button then becomes available. LFX Self Serve doesn't show exam scheduling, attempts, or retakes. If you can't schedule from the Training Portal, or you have a question about attempts or retakes, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
+You schedule and reschedule your own exam in the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org). LFX Self Serve doesn't show exam scheduling, attempts, or retakes.
+
+- **Schedule an exam** — select **Start** or **Resume** next to the certification to open the Exam Checklist, then complete the four items in its **Getting Started** section. The **Schedule** button becomes active up to 30 minutes after you complete them. See the [exam preparation checklist](https://docs.linuxfoundation.org/tc-docs/certification/lf-handbook2/exam-preparation-checklist).
+- **Reschedule or cancel a reservation** — open the Exam Checklist and use **Cancel or Reschedule** in the **Schedule Exam** section. You can change a reservation only up to 24 hours before the exam starts. See [Scheduling or rescheduling an exam](https://docs.linuxfoundation.org/tc-docs/certification/lf-handbook2/scheduling-or-rescheduling-an-exam).
+
+If **Schedule** still isn't active after 30 minutes, or you have a question about attempts or retakes, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I get a refund or invoice for a training or certification purchase?
 
