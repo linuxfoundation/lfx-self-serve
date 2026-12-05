@@ -4,14 +4,15 @@
 import {
   LINKEDIN_FILE_EXTENSIONS,
   LINKEDIN_FILE_TYPES_LABEL,
+  LINKEDIN_HTML_BLOCK_TAGS,
+  LINKEDIN_HTML_NON_TEXT_TAGS,
   LINKEDIN_LINK_CONTENT_TYPES,
   LINKEDIN_SOURCE_MAX_BYTES,
   LINKEDIN_SOURCE_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import { LinkedinForm } from '@lfx-one/shared/interfaces';
-import { decodeHtmlEntities } from '@lfx-one/shared/utils';
-import sanitizeHtml from 'sanitize-html';
 import { Request } from 'express';
+import { Tokenizer } from 'htmlparser2';
 
 import { logger } from './logger.service';
 
@@ -92,17 +93,85 @@ export class LinkedinSourceService {
     return value.trim();
   }
 
+  /**
+   * A page's visible text: a line break at each block element's start and end, a tab after each table
+   * cell, and nothing from scripts, styles or form controls. Entities are decoded once, so a literal
+   * `&amp;lt;` stays `&lt;`.
+   *
+   * One pass of htmlparser2's tokenizer, not its tree-building `Parser` (which `sanitize-html` uses): the
+   * `Parser` searches its open-element stack for every end tag, so deeply nested unclosed elements and
+   * unmatched end tags make it quadratic in the page. A flag stands in for the one implied close that
+   * changes the text, an unclosed cell before the next cell, row or table; other unclosed elements can
+   * only change how many line breaks separate two blocks.
+   */
   private htmlToText(html: string): string {
-    // Parse before removing the small set of surviving layout tags. Scripts/styles
-    // are nonTextTags in sanitize-html; no markup is ever sent to the browser.
-    const text = sanitizeHtml(html, {
-      allowedTags: 'p br div li h1 h2 h3 h4 h5 h6 table thead tbody tfoot tr td th ul ol blockquote pre'.split(' '),
-      allowedAttributes: {},
-    })
-      .replace(/<\/(?:td|th)>/gi, '\t')
-      .replace(/<\/?(?:table|thead|tbody|tfoot|tr|p|br|div|li|h[1-6]|ul|ol|blockquote|pre)\s*\/?>/gi, '\n')
-      .replace(/<\/?(?:td|th)>/gi, '');
-    return decodeHtmlEntities(text)
+    const parts: string[] = [];
+    let tag = '';
+    // A non-text element being skipped, and how many of that name are open inside it.
+    let skipping: string | null = null;
+    let skipDepth = 0;
+    let cellOpen = false;
+    const endCell = (): void => {
+      if (cellOpen) {
+        parts.push('\t');
+        cellOpen = false;
+      }
+    };
+    const open = (name: string): void => {
+      if (skipping !== null) {
+        skipDepth += name === skipping ? 1 : 0;
+      } else if (LINKEDIN_HTML_NON_TEXT_TAGS.has(name)) {
+        skipping = name;
+        skipDepth = 1;
+      } else if (name === 'td' || name === 'th') {
+        endCell();
+        cellOpen = true;
+      } else if (LINKEDIN_HTML_BLOCK_TAGS.has(name)) {
+        if (name === 'tr' || name === 'table') endCell();
+        parts.push('\n');
+      }
+    };
+    const close = (name: string): void => {
+      if (skipping !== null) {
+        if (name === skipping && --skipDepth === 0) skipping = null;
+      } else if (name === 'td' || name === 'th') {
+        cellOpen = false;
+        parts.push('\t');
+      } else if (LINKEDIN_HTML_BLOCK_TAGS.has(name)) {
+        if (name === 'tr' || name === 'table') endCell();
+        parts.push('\n');
+      }
+    };
+    const tokenizer = new Tokenizer(
+      { xmlMode: false, decodeEntities: true },
+      {
+        onopentagname: (start, end) => {
+          tag = html.slice(start, end).toLowerCase();
+        },
+        onopentagend: () => open(tag),
+        onselfclosingtag: () => open(tag),
+        onclosetag: (start, end) => close(html.slice(start, end).toLowerCase()),
+        ontext: (start, end) => {
+          if (skipping === null) parts.push(html.slice(start, end));
+        },
+        ontextentity: (codepoint) => {
+          if (skipping === null) parts.push(String.fromCodePoint(codepoint));
+        },
+        onattribdata: () => undefined,
+        onattribentity: () => undefined,
+        onattribend: () => undefined,
+        onattribname: () => undefined,
+        oncdata: () => undefined,
+        oncomment: () => undefined,
+        ondeclaration: () => undefined,
+        onend: () => undefined,
+        onprocessinginstruction: () => undefined,
+      }
+    );
+    tokenizer.write(html);
+    tokenizer.end();
+    return parts
+      .join('')
       .split('\n')
       .map((line) => line.trimEnd())
       .join('\n')
