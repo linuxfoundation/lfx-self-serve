@@ -2833,7 +2833,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
   const words = (count: number, word = 'cloud'): string => Array.from({ length: count }, () => word).join(' ');
 
   describe('truncateAdCopy', () => {
-    it('cuts Google descriptions over 90 on a word boundary, never mid-word (#5378)', () => {
+    it('cuts Google descriptions over 90 back to their last whole sentence, never mid-word (#5378, #6679 B2)', () => {
       const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
       // A short line already present, so the #5494 net below leaves the long ones as fitted.
       const copy: Record<string, unknown> = { google_search: { descriptions: [line] }, google_display: { descriptions: [line, 'Register today.'] } };
@@ -2842,8 +2842,30 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       for (const key of ['google_search', 'google_display']) {
         const [fitted] = (copy[key] as { descriptions: string[] }).descriptions;
-        expect(fitted).toBe('Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts');
+        expect(fitted).toBe('Two days of GitOps talks and labs with the people who build it.');
       }
+    });
+
+    it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: { headlines: ['Register for KubeCon Japan', 'Meet Kubernetes Experts Aug 27', 'Cloud native in Japan', 'Learn from maintainers'] },
+        google_display: { headlines: ['AI Infrastructure Insights', 'Yokohama, August 25-26'] },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual([
+        'Register for KubeCon Japan',
+        'Cloud native in Japan',
+        'Learn from maintainers',
+      ]);
+      expect((copy['google_display'] as { headlines: string[] }).headlines).toEqual([
+        'KubeCon + CloudNativeCon Japan',
+        'AI Infrastructure Insights',
+        'Register for KubeCon Japan',
+        'Cloud native in Japan',
+        'Learn from maintainers',
+      ]);
     });
 
     it('cuts Search headlines to 30 on a word boundary and drops a line nothing survives', () => {
@@ -3092,7 +3114,8 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(copyPrompt).not.toContain('40');
 
       const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { headlines: string[]; descriptions: string[] }>;
-      expect(copy['google_display'].headlines).toEqual(['Register now for ArgoCon']);
+      // The fitted Search headline fills the Demand Gen list too (#6679), ahead of the Implement tab's own padding.
+      expect(copy['google_display'].headlines).toEqual(['Register now for ArgoCon', 'Register for ArgoCon Europe']);
       expect(copy['google_search'].descriptions).toEqual([words(10)]);
     });
 

@@ -484,6 +484,7 @@ import {
   googleAdsDevicesOn,
   googleAdsTextWeight,
   googleAdsToUpperCode,
+  googleBriefEventFacts,
   googleCallExtensionRefusal,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
@@ -521,6 +522,7 @@ import {
   googleGeoLabelsFor,
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
+  googleImageAdHeadlineSource,
   isGoogleAdsGeoTargetType,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
@@ -11211,15 +11213,15 @@ export class ImplementationTabComponent implements OnInit {
   ): { headlines: string[]; descriptions: string[]; businessName: string; callToActionText: string } {
     const search = this.generatedCopy(brief, ['google_search']);
     const demandGen = this.generatedDemandGenCopy(brief);
-    const list = (control: string, key: string): string[] =>
-      this.cappedCreativeCopy(
-        channel,
-        control,
-        this.fittingCreativeCopy(channel, control, [...this.asArray(demandGen?.[key]), ...this.asArray(search?.[key])])
-      );
+    const list = (control: string, candidates: unknown[]): string[] =>
+      this.cappedCreativeCopy(channel, control, this.fittingCreativeCopy(channel, control, candidates));
     return {
-      headlines: list('headlines', 'headlines'),
-      descriptions: list('descriptions', 'descriptions'),
+      // Headlines that only give a place and a date are left out of the padding from Search as well (B3).
+      headlines: list(
+        'headlines',
+        googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
+      ),
+      descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
       businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };

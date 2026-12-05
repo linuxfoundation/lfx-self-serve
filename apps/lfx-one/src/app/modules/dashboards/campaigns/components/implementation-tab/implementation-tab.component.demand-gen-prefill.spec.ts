@@ -117,6 +117,17 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     expect(prefilled('demand-gen')).toBe(true);
   });
 
+  it('leaves a place-and-date Search headline out of the Demand Gen seed (B3)', STATE_ONLY, () => {
+    const b = brief({
+      google_search: { headlines: ['Join KubeCon EU', 'Amsterdam, March 23-26'], descriptions: [] },
+      google_display: { headlines: ['KubeCon EU'] },
+    });
+    (b.eventDetails as unknown as Record<string, unknown>)['city'] = 'Amsterdam';
+    seed(b);
+
+    expect(lines(group('demandGenCreative')['headlines'])).toEqual(['KubeCon EU', 'Join KubeCon EU']);
+  });
+
   /** campaign-service refuses two lines equal after trim and lower-casing (`validateCreativeText`). */
   it('drops lines that differ only in case or spacing, keeping the first spelling, in every seeded list (PR #5387 review)', STATE_ONLY, () => {
     seed(
