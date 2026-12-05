@@ -1,10 +1,10 @@
 ---
 title: Training & Certifications
-description: View your Linux Foundation training enrollments and certifications in LFX Self Serve.
+description: View your Linux Foundation training enrollments and certifications in LFX Self Serve. Take courses and schedule exams in the LF Training Portal at trainingportal.linuxfoundation.org.
 audience: [all]
 product_area: Trainings
 tags: [trainings, courses, enrollments, certifications, learning]
-last_updated: 2026-11-17
+last_updated: 2026-12-05
 intercom_collection: Trainings
 ---
 
@@ -20,7 +20,7 @@ The information below reflects **your** training enrollments and certifications 
 - Check your enrollment and completion status
 - Access your earned certifications and [rewards, incentives, and coupons](rewards/)
 
-Training enrollment is handled on the Linux Foundation training platform. LFX Self Serve displays your enrolled courses and certifications in read-only view. Use the **LF Training Portal** link in the Useful links section (right sidebar) to access your courses.
+Training enrollment is handled on the Linux Foundation training platform. LFX Self Serve displays your enrolled courses and certifications in read-only view. To take your courses, schedule certification exams, and download certificates, go to the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org), or use the **LF Training Portal** link in the Useful links section (right sidebar).
 
 ### Who this applies to
 
@@ -32,7 +32,7 @@ Go to **app.lfx.dev** and select **Training & Certifications** from the left nav
 
 ### Relationship to badges
 
-Completing certain training programs qualifies you for LFX badges. After you complete a qualifying course, the badge appears automatically in your [Badges](../badges/) section.
+Completing certain training programs qualifies you for LFX badges. After you complete a qualifying course, LF Education issues the badge through Credly. Once you accept it in Credly, it appears in your [Badges](../badges/) section.
 
 ## Your company's activity
 
