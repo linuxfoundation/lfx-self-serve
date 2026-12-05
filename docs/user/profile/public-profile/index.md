@@ -57,7 +57,7 @@ On the right, what the bar shows depends on who is looking:
 | Viewer                 | What the top bar shows                                                                                                                                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Signed-out visitor     | The theme button, **Sign in** and **Create LFX account**. Both open the Linux Foundation sign-in page, where a visitor can sign in or create an account, and then return to your profile. On phones, only **Sign in** shows. |
-| You, signed in         | The theme button and **Manage my profile**, which opens your [**Profile**](https://app.lfx.dev/profile) page in a new tab. On phones, the button shows its icon only.                                                                           |
+| You, signed in         | The theme button and **Manage my profile**, which opens your [**Profile**](https://app.lfx.dev/profile) page in a new tab. On phones, the button shows its icon only.                                                        |
 | Another signed-in user | The theme button only.                                                                                                                                                                                                       |
 
 When you view your own public profile while signed in, the section descriptions speak to you ("Awards you've earned…") instead of describing you in the third person.
