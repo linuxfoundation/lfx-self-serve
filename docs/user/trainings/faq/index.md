@@ -4,7 +4,7 @@ description: Frequently asked questions about training enrollments in LFX Self S
 audience: [all]
 product_area: Trainings
 tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, certificate, name, name change]
-last_updated: 2026-11-02
+last_updated: 2026-11-30
 intercom_collection: Trainings
 ---
 
@@ -22,7 +22,7 @@ Exam scheduling, rescheduling, and retakes aren't managed in LFX Self Serve. Con
 
 ## How do I get a refund or invoice for a training or certification purchase?
 
-Refunds, invoices, and receipts for training courses, certification exams, bundles, and subscriptions are handled by the LF Education team. Contact them at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** tab (`/profile/transactions`).
+Refunds, invoices, and receipts for training courses, certification exams, bundles, and subscriptions are handled by the LF Education team. Contact them at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include your order ID from the **Transactions** page in Account & Settings (`/account/transactions`).
 
 ## Who do I ask about THRIVE, CARE, or Kubestronaut benefits?
 
@@ -44,7 +44,7 @@ Certificates earned through Linux Foundation training appear on the **Certificat
 
 ## The name on my certificate is wrong. How do I change it?
 
-Changing your name in LFX Self Serve does not change a certificate that has already been issued. The **Download** and **Download Certificate** buttons open the certificate file from the Linux Foundation training platform, so updating your name in **Profile & Account** and downloading it again gives you the same file with the same name.
+Changing your name in LFX Self Serve does not change a certificate that has already been issued. The **Download** and **Download Certificate** buttons open the certificate file from the Linux Foundation training platform, so updating your name in **Account & Settings › Personal information** and downloading it again gives you the same file with the same name.
 
 To have the name on a certificate corrected, for example if it is printed in a different alphabet or spelled wrong, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). Include the course or exam code (for example, LFS184) and your name exactly as it should appear.
 

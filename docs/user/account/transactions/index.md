@@ -4,11 +4,11 @@ description: View your billing and purchase history in LFX Self Serve.
 audience: [all]
 product_area: Account
 tags: [account, transactions, billing, purchases, history, receipts]
-last_updated: 2026-11-20
+last_updated: 2026-11-30
 intercom_collection: Account
 ---
 
-The Transactions tab shows your Linux Foundation purchase history — payments for training courses, certifications, event registrations, and other LFX purchases. Recent purchases may take up to 48 hours to appear. It lives under the Profile & Account hub at `/profile/transactions`.
+The **Transactions** page shows your Linux Foundation purchase history: payments for training courses, certifications, event registrations, and other LFX purchases. Recent purchases may take up to 48 hours to appear. It is part of **Account & Settings**, at `/account/transactions`.
 
 ## Your personal transactions
 
@@ -16,8 +16,8 @@ The Transactions tab shows your Linux Foundation purchase history — payments f
 
 - View your complete purchase history
 - See each purchase's name, order ID, date, type, and amount
-- Filter by transaction type using the filter pills above the table: All Transactions, Event Tickets, Training, Certifications, Bundles, Subscriptions, Individual Support
-- Page through longer histories — when the selected filter shows more than 10 transactions, the table shows 10 per page, and you can switch to 25 or 50
+- Filter by transaction type using the tabs at the top of the **Transactions** card: **All Transactions**, **Event Tickets**, **Training**, **Certifications**, **Bundles**, **Subscriptions**, **Individual Support**. On a narrow screen, the tabs become a drop-down list of the same types.
+- Page through longer histories: the table shows 10 transactions per page, with page buttons under it when there is more than one page
 
 ### Who this applies to
 
@@ -26,22 +26,23 @@ All authenticated users can view their own transactions. Each user sees only the
 ### Open Transactions
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
-3. Open the **Transactions** tab, or go directly to `/profile/transactions`.
+2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
+3. Select **Transactions**, under **Account**, or go directly to [`/account/transactions`](/account/transactions).
 
 ### What a transaction record shows
 
 Each transaction is a row in the table with these columns:
 
-- **Name** — the item purchased, such as a training course or event registration
-- **Order ID**
+- **Name**: the item purchased, such as a training course or event registration, with its **Order ID** underneath
 - **Date**
-- **Type** — the kind of purchase, such as events, training, or certifications
-- **Transaction Value** — the amount charged
+- **Type**: a badge naming the kind of purchase: **Event Ticket**, **Training**, **Certification**, **Bundle**, **Subscription** or **Individual Support**. A purchase with no recorded type shows a dash.
+- **Transaction Value**: the amount charged, in US dollars
+
+On a narrow screen, the table scrolls sideways.
 
 ### Get a receipt or invoice
 
-The Transactions tab doesn't offer receipt or invoice downloads.
+The Transactions page doesn't offer receipt or invoice downloads.
 
 - **Training, certification, bundle, and subscription purchases** — contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org) and include the order ID from the transaction row.
 - **Individual Supporter memberships** — Individual Supporter purchases are paid by credit card at checkout, so we don’t issue separate invoices for them. A receipt is emailed to you automatically when the payment goes through, and it serves as your proof of payment.
@@ -50,11 +51,11 @@ The Transactions tab doesn't offer receipt or invoice downloads.
 
 ### Refunds and changes to training purchases
 
-The Transactions tab is read-only. Refunds, voucher extensions, and other changes to a training, certification, bundle, or subscription purchase are handled by the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). See [Get Help with Training and Certifications](../../trainings/training-support/).
+The Transactions page is read-only. Refunds, voucher extensions, and other changes to a training, certification, bundle, or subscription purchase are handled by the LF Education team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org). See [Get Help with Training and Certifications](../../trainings/training-support/).
 
 ### Empty state
 
-If you have no transactions, the page shows the message "No transactions found. Recent purchases may take up to 48 hours to appear." Transactions are recorded only when you make a purchase through the LFX platform.
+If you have no transactions, or none of the selected type, the card shows **No transactions found** with _Recent purchases may take up to 48 hours to appear. Purchases from Linux Foundation training, certifications, events and memberships show up here._ Transactions are recorded only when you make a purchase through the LFX platform.
 
 ## Your company's activity
 
@@ -77,6 +78,6 @@ Viewing your company's membership information in Company Lens requires **admin a
 
 ## Related sections
 
-- [Account overview](../) — all account areas and navigation
+- [Account & Settings overview](../) — all account pages and navigation
 - [Trainings](../../trainings/) — training purchases appear as transactions
 - [Account FAQ](../faq/) — common questions about transactions and billing
