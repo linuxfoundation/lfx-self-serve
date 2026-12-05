@@ -89,6 +89,17 @@ describe('WalletPassService', () => {
       expect(pass.serialNumber).not.toContain(detailed.confirmationNumber);
     });
 
+    it('shows the date as calendar days in the event time zone and sets the relevant date to the start instant', async () => {
+      // 02:00 UTC on the 29th is still the evening of the 28th in Pacific time.
+      const local = { ...detailed, startDate: '2027-04-28T16:00:00.000Z', endDate: '2027-04-29T02:00:00.000Z', timezone: 'America/Los_Angeles' };
+      const { pass } = await readPass(local);
+      expect(pass.eventTicket.headerFields[0].value).toBe('Apr 28, 2027');
+      expect(Date.parse(pass.relevantDate)).toBe(Date.parse(local.startDate));
+
+      const { pass: utcPass } = await readPass({ ...local, timezone: undefined });
+      expect(utcPass.eventTicket.headerFields[0].value).toBe('Apr 28\u201329, 2027');
+    });
+
     it('uses the AAIF brand colors by default and a foundation brand when one is configured', async () => {
       const { pass } = await readPass(detailed);
       expect(pass).toMatchObject({ backgroundColor: 'rgb(29, 58, 137)', labelColor: 'rgb(188, 199, 229)', foregroundColor: 'rgb(255, 255, 255)' });
@@ -217,6 +228,23 @@ describe('WalletPassService', () => {
       expect(String(created['id'])).toMatch(/^3388000000000000001\.[0-9a-f]{24}$/);
       expect(JSON.stringify(created)).not.toContain(registration.attendeeName);
       expect(JSON.stringify(created)).not.toContain(registration.confirmationNumber);
+    });
+
+    it('sends the class dates with the event local offset, and keeps UTC without throwing when there is no time zone', async () => {
+      const pacific = fakeGoogle();
+      await new WalletPassService(() => config, pacific.fetchImpl).buildGoogleSaveUrl(
+        undefined,
+        { ...detailed, startDate: '2027-04-28T16:00:00.000Z', endDate: '2027-04-29T00:00:00.000Z', timezone: 'America/Los_Angeles' },
+        'test-summit',
+        NOW
+      );
+      const local = pacific.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as { dateTime: { start: string; end: string } };
+      expect(local.dateTime).toEqual({ start: '2027-04-28T09:00:00-07:00', end: '2027-04-28T17:00:00-07:00' });
+
+      const unknown = fakeGoogle();
+      await new WalletPassService(() => config, unknown.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, startDate: '2027-04-28T16:00:00.000Z', endDate: '2027-04-29T00:00:00.000Z' }, 'test-summit', NOW);
+      const utc = unknown.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as { dateTime: { start: string; end: string } };
+      expect(utc.dateTime).toEqual({ start: '2027-04-28T16:00:00.000Z', end: '2027-04-29T00:00:00.000Z' });
     });
 
     it('leaves venue and dates out of the class when the source returns none', async () => {

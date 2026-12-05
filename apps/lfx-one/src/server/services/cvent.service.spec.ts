@@ -201,12 +201,12 @@ describe('CventService', () => {
     const { service } = setup();
     fetchMock.mockResolvedValueOnce(tokenResponse());
     fetchMock.mockResolvedValueOnce(
-      json({ id: EVENT_ID, title: 'Test Event', code: 'TEST1', status: 'Active', start: '2027-01-01', end: '2027-01-02', createdBy: 'staff@example.test' })
+      json({ id: EVENT_ID, title: 'Test Event', code: 'TEST1', status: 'Active', start: '2027-01-01', end: '2027-01-02', timezone: 'America/Los_Angeles', createdBy: 'staff@example.test' })
     );
     const result = await service.getEvent(undefined, EVENT_ID);
     expect(result).toEqual({
       status: 'ok',
-      data: { id: EVENT_ID, name: 'Test Event', code: 'TEST1', startDate: '2027-01-01', endDate: '2027-01-02', status: 'Active' },
+      data: { id: EVENT_ID, name: 'Test Event', code: 'TEST1', startDate: '2027-01-01', endDate: '2027-01-02', status: 'Active', timezone: 'America/Los_Angeles' },
     });
     expect(JSON.stringify(result)).not.toContain('staff@example.test');
   });

@@ -20,6 +20,7 @@ import { deflateSync } from 'node:zlib';
 import { PKPass } from 'passkit-generator';
 
 import { MicroserviceError } from '../errors';
+import { toLocalIso, zonedParts } from '../utils/wallet-pass-time.util';
 import { logger } from './logger.service';
 
 const GOOGLE_SAVE_URL = 'https://pay.google.com/gp/v/save/';
@@ -118,7 +119,7 @@ export class WalletPassService {
       }
     );
     pass.type = 'eventTicket';
-    pass.headerFields.push({ key: 'date', label: 'DATE', value: formatEventDateRange(registration.startDate, registration.endDate), textAlignment: 'PKTextAlignmentRight' });
+    pass.headerFields.push({ key: 'date', label: 'DATE', value: formatEventDateRange(registration.startDate, registration.endDate, registration.timezone), textAlignment: 'PKTextAlignmentRight' });
     pass.primaryFields.push({ key: 'attendee', label: 'ATTENDEE', value: registration.attendeeName });
     if (registration.venueCity) {
       pass.secondaryFields.push({ key: 'city', label: 'CITY', value: registration.venueCity });
@@ -134,6 +135,11 @@ export class WalletPassService {
       { key: 'conduct', label: 'CODE OF CONDUCT', value: brand.codeOfConductUrl, attributedValue: `<a href="${brand.codeOfConductUrl}">Read the code of conduct</a>` },
       { key: 'manage', label: 'YOUR REGISTRATION', value: `${appUrl}/events`, attributedValue: `<a href="${appUrl}/events">Manage in LFX</a>` }
     );
+    // An absolute instant, so the lock screen surfaces the pass around the start whatever zone the phone is in.
+    const relevant = new Date(registration.startDate);
+    if (!Number.isNaN(relevant.getTime())) {
+      pass.setRelevantDate(relevant);
+    }
     pass.setBarcodes({
       format: 'PKBarcodeFormatQR',
       message: registration.confirmationNumber,
@@ -234,7 +240,9 @@ export class WalletPassService {
         reviewStatus: 'UNDER_REVIEW',
         eventName: text(registration.eventName),
         ...(registration.venue ? { venue: { name: text(registration.venue), ...(venueAddress ? { address: text(venueAddress) } : {}) } } : {}),
-        ...(registration.startDate ? { dateTime: { start: registration.startDate, end: registration.endDate } } : {}),
+        ...(registration.startDate
+          ? { dateTime: { start: toLocalIso(registration.startDate, registration.timezone), end: toLocalIso(registration.endDate, registration.timezone) } }
+          : {}),
         logo: { sourceUri: { uri: brand.logoUrl }, contentDescription: text(brand.issuerName) },
         hexBackgroundColor: brand.backgroundColor,
         linksModuleData: {
@@ -291,16 +299,16 @@ export function resolveWalletPassBrand(foundation?: string): WalletPassBrand {
   return (foundation && WALLET_PASS_BRANDS[foundation.toLowerCase()]) || WALLET_PASS_DEFAULT_BRAND;
 }
 
-/** "Apr 28–29, 2027", "Apr 30 – May 2, 2027", "Dec 30, 2027 – Jan 2, 2028" or a single day. Dates are read in UTC: the source gives no event time zone. */
-export function formatEventDateRange(startIso: string, endIso: string): string {
+/** "Apr 28\u201329, 2027", "Apr 30 \u2013 May 2, 2027", "Dec 30, 2027 \u2013 Jan 2, 2028" or a single day, as calendar days in `timeZone` (UTC when none). */
+export function formatEventDateRange(startIso: string, endIso: string, timeZone: string = 'UTC'): string {
   const start = new Date(startIso);
   const end = new Date(endIso);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return '';
   }
-  const month = (d: Date) => d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  const [sy, sm, sd] = [start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()];
-  const [ey, em, ed] = [end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()];
+  const month = (d: Date) => d.toLocaleString('en-US', { month: 'short', timeZone });
+  const { year: sy, month: sm, day: sd } = zonedParts(start, timeZone);
+  const { year: ey, month: em, day: ed } = zonedParts(end, timeZone);
   if (sy === ey && sm === em && sd === ed) {
     return `${month(start)} ${sd}, ${sy}`;
   }

@@ -12,6 +12,7 @@ import { CventAttendee, CventContact, CventReadResult, RegistrationLookup, Regis
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 import { CventService } from './cvent.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
@@ -130,6 +131,12 @@ export class CventRegistrationLookup implements RegistrationLookup {
     const admission = admissionItems.status === 'ok' ? admissionItems.data.find((item) => item.id === attendee.admissionItemId)?.name : undefined;
     const registrationType = registrationTypes.status === 'ok' ? registrationTypes.data.find((type) => type.id === attendee.registrationTypeId)?.name : undefined;
 
+    const timezone = resolveEventTimeZone(event.timezone);
+    if (!timezone) {
+      // The event id and the raw value say nothing about a person. The pass keeps UTC.
+      logger.warning(req, OPERATION, 'Cvent event has no usable time zone; the pass shows UTC', { has_timezone: Boolean(event.timezone) });
+    }
+
     return {
       confirmationNumber: attendee.confirmationNumber as string,
       attendeeName: [contact.firstName, contact.lastName].filter(Boolean).join(' ') || 'Attendee',
@@ -140,6 +147,7 @@ export class CventRegistrationLookup implements RegistrationLookup {
       endDate: event.endDate ?? event.startDate ?? '',
       // The Cvent event read does not carry a venue yet; the pass leaves the venue out until the real source returns one.
       venue: '',
+      ...(timezone ? { timezone } : {}),
     };
   }
 }

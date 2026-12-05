@@ -16,6 +16,8 @@ export interface WalletPassRegistration {
   /** Optional detail the pass design uses when the source returns it; the pass leaves the field out when absent. */
   venueCity?: string;
   venueAddress?: string;
+  /** IANA time zone of the event (for example "America/Los_Angeles"); absent means the pass keeps UTC. */
+  timezone?: string;
   /** Short name for the pass header, for example "AGNTCon NA"; falls back to the event name. */
   eventShortName?: string;
   /** Foundation slug that picks the pass brand; falls back to the default brand. */

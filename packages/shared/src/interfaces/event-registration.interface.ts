@@ -14,6 +14,8 @@ export interface CventEvent {
   startDate: string | null;
   endDate: string | null;
   status: string | null;
+  /** The event's time zone as Cvent names it (an IANA id or a common name); null when Cvent sends none. */
+  timezone: string | null;
 }
 
 /** A Cvent contact, with only what matching a person needs. `sourceId` is the LFID username for contacts LFX created. */
