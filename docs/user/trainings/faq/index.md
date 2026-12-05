@@ -4,7 +4,7 @@ description: Frequently asked questions about training enrollments in LFX Self S
 audience: [all]
 product_area: Trainings
 tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, certificate, name, name change]
-last_updated: 2026-11-02
+last_updated: 2026-12-05
 intercom_collection: Trainings
 ---
 
@@ -18,7 +18,7 @@ LFX Self Serve doesn't show voucher terms or expiry dates for exam vouchers you 
 
 ## How do I schedule or reschedule an exam, or check how many attempts I have left?
 
-Exam scheduling, rescheduling, and retakes aren't managed in LFX Self Serve. Contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
+You schedule and reschedule your own exam in the LF Training Portal. Sign in at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org), select **Start** or **Resume** next to the certification to open the Exam Checklist, and complete the checklist. The **Schedule** button then becomes available. LFX Self Serve doesn't show exam scheduling, attempts, or retakes. If you can't schedule from the Training Portal, or you have a question about attempts or retakes, contact the LF Education support team at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 ## How do I get a refund or invoice for a training or certification purchase?
 
@@ -54,13 +54,17 @@ Training enrollment expiry, if applicable, is shown in the LF Training Portal. C
 
 ## Can I earn a badge by completing a training course or certification?
 
-Yes. Completing certain Linux Foundation training programs qualifies you for LFX badges. After completing your training or certification, you will receive a separate email with instructions on how to claim your digital badge at our partner Acclaim’s website.
+Yes. Completing certain Linux Foundation training programs qualifies you for LFX badges. After completing your training or certification, you will receive a separate email with instructions on how to claim your digital badge in Credly.
 
 If it has been more than 2 days since you received your Pass notification and you still have not received the email from Credly, please be sure to check your spam folder and then contact the LF Education support team in their support portal at <https://trainingsupport.linuxfoundation.org>
 
 ## How do I earn and use training reward points?
 
-You earn reward points on eligible Linux Foundation training and certification purchases. Your **Total Reward Points** and progress toward your next reward appear on the **Rewards** tab of the Training & Certifications page. See [Training Rewards and Coupons](../rewards/) for how to claim incentives and redeem coupons, or the [Rewards FAQ](https://training.linuxfoundation.org/tux-rewards/) for how points are earned and how long they last.
+You earn reward points on eligible Linux Foundation training and certification purchases. Your **Total Reward Points** and progress toward your next reward appear on the **Rewards** tab of the Training & Certifications page. See [Training Rewards and Coupons](../rewards/) for how to claim incentives and redeem coupons, or the [Rewards FAQ](https://training.linuxfoundation.org/tux-rewards/) for how points are earned. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase.
+
+## Why do my reward points show 0?
+
+New points can take up to 72 hours to appear after an eligible purchase. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase. If your last eligible purchase was more than a year ago and you didn't redeem a coupon, your points have expired.
 
 ## How do I redeem a training coupon?
 
