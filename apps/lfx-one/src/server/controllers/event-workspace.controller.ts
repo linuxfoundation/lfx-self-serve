@@ -1,0 +1,61 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { EVENT_WORKSPACE_EVENT_ID_PATTERN, EVENT_WORKSPACE_FLAG } from '@lfx-one/shared/constants';
+import { NextFunction, Request, Response } from 'express';
+
+import { ResourceNotFoundError, ServiceValidationError } from '../errors';
+import { EventWorkspaceService } from '../services/event-workspace.service';
+import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
+import { logger } from '../services/logger.service';
+
+const FOUNDATION_SLUG_PATTERN = /^[a-z0-9-]+$/;
+
+/**
+ * Foundation lens event workspace (#6720): `GET /api/foundations/:foundationSlug/events/:eventId/workspace`.
+ * The router runs `requireDashboardAccess` first (the guard Health Metrics uses, scoped to the path's foundation);
+ * the flag is checked here, server-side, and any evaluation failure reads as off, which answers 404.
+ */
+export class EventWorkspaceController {
+  public constructor(
+    private readonly eventWorkspaceService: EventWorkspaceService = new EventWorkspaceService(),
+    private readonly flags: LaunchDarklyServerService = LaunchDarklyServerService.getInstance()
+  ) {}
+
+  public async getWorkspace(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'get_event_workspace';
+    const startTime = logger.startOperation(req, operation);
+
+    try {
+      // Responses depend on the caller's grant and the flag, so no shared cache may keep them.
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const enabled = await this.flags.isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false);
+      if (!enabled) {
+        throw new ResourceNotFoundError('Event workspace', undefined, { operation, service: 'event_workspace_controller', path: req.path });
+      }
+
+      const foundationSlug = req.params['foundationSlug'] ?? '';
+      const eventId = req.params['eventId'] ?? '';
+      if (!FOUNDATION_SLUG_PATTERN.test(foundationSlug)) {
+        throw ServiceValidationError.forField('foundationSlug', 'Invalid foundationSlug format', { operation });
+      }
+      if (!EVENT_WORKSPACE_EVENT_ID_PATTERN.test(eventId)) {
+        throw ServiceValidationError.forField('eventId', 'Invalid eventId format', { operation });
+      }
+
+      const workspace = await this.eventWorkspaceService.getWorkspace(req, { foundationSlug, eventId });
+
+      logger.success(req, operation, startTime, {
+        foundation_slug: foundationSlug,
+        event_id: eventId,
+        is_past_event: workspace.event.isPastEvent,
+        empty_blocks: [workspace.pacing, workspace.sponsorship, workspace.afterEvent].filter((block) => block.data === null).length,
+      });
+
+      res.json(workspace);
+    } catch (error) {
+      next(error);
+    }
+  }
+}

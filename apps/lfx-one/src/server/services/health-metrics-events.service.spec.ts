@@ -1802,3 +1802,76 @@ describe('HealthMetricsEventsService.getGeography', () => {
     expect(execute).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('HealthMetricsEventsService.getEventSponsorship', () => {
+  const tierRow = (overrides: Record<string, unknown> = {}) => ({
+    SPONSORSHIP_TIER: 'Gold',
+    SOLD: 16,
+    SOLD_7D: 0,
+    SOLD_30D: 0,
+    SOLD_90D: 3,
+    REVENUE_USD: 702000,
+    REVENUE_7D_USD: 0,
+    REVENUE_30D_USD: 0,
+    REVENUE_90D_USD: 0,
+    TODAY: '2026-12-05',
+    ...overrides,
+  });
+  const read = () => new HealthMetricsEventsService().getEventSponsorship(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads only the USD tier view, scoped to the foundation through the week view, the way Snapshot does', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await read();
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    const [sql, binds] = execute.mock.calls[0];
+    expect(binds).toEqual(['evt-1', 'acme']);
+    expect(sql).toContain('MARKETING_EVENT_SPONSORSHIPS_BY_TIER');
+    expect(sql).toContain("t.currency_code = 'USD'");
+    expect(sql).toContain('EVENT_REGISTRATIONS_WEEK_OVER_WEEK');
+  });
+
+  it('sums revenue (fee lines included) and sold counts (fee lines add none) over the tiers', async () => {
+    execute.mockResolvedValue({
+      rows: [
+        tierRow(),
+        tierRow({ SPONSORSHIP_TIER: 'Diamond', SOLD: 10, REVENUE_USD: 879150 }),
+        tierRow({ SPONSORSHIP_TIER: 'Sales Tax', SOLD: 0, REVENUE_USD: 13289 }),
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({ revenueUsd: 702000 + 879150 + 13289, count: 26 });
+  });
+
+  it('returns null for an event with no tier rows, or another foundation’s', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it('agrees with Snapshot on the same rows', async () => {
+    const rows = [
+      tierRow(),
+      tierRow({ SPONSORSHIP_TIER: 'Gold ', SOLD: 1, REVENUE_USD: 80000 }),
+      tierRow({ SPONSORSHIP_TIER: null, SOLD: 2, REVENUE_USD: 2000 }),
+    ];
+    execute
+      .mockResolvedValueOnce({ rows })
+      .mockResolvedValueOnce({ rows: [{ WEEK_START_DATE: '2026-10-19', WEEK_END_DATE: '2026-10-25', TODAY: '2026-12-05' }] });
+    const sponsorship = await read();
+
+    execute.mockReset();
+    execute
+      .mockResolvedValueOnce({ rows: [{ WEEK_START_DATE: '2026-10-19', WEEK_END_DATE: '2026-10-25', TODAY: '2026-12-05' }] })
+      .mockResolvedValueOnce({ rows });
+    const snapshot = await new HealthMetricsEventsService().getSnapshot(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+    expect(sponsorship?.revenueUsd).toBe(snapshot.sponsorshipRevenueUsd);
+    expect(sponsorship?.count).toBe(snapshot.packages.reduce((total, p) => total + p.sold, 0));
+  });
+});

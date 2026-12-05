@@ -812,6 +812,24 @@ export function withFoundationParticipatingOrgsCache<T>(
   );
 }
 
+/**
+ * Read-through helper for the Foundation lens event workspace (#6720): one entry per foundation and event, so the
+ * 15-minute window applies to each event on its own. A null key (unsafe slug) fetches directly.
+ */
+export function withEventWorkspaceCache<T>(
+  foundationSlug: string,
+  eventId: string,
+  fetcher: () => Promise<T>,
+  accept: (value: unknown) => boolean
+): Promise<T> {
+  return valkeyService.withCache(
+    buildParticipatingOrgsCacheKey(VALKEY_CACHE.EVENT_WORKSPACE_NAMESPACE, foundationSlug, 'workspace', [eventId]),
+    VALKEY_CACHE.EVENT_WORKSPACE_TTL_SECONDS,
+    fetcher,
+    accept
+  );
+}
+
 /** Read-through helper for the per-org Snowflake-backed namespace; a null key (unsafe account id) fetches directly. */
 export function withOrgCache<T>(
   accountId: string,

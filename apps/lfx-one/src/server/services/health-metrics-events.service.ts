@@ -42,6 +42,7 @@ import { SnowflakeService } from './snowflake.service';
 
 import type {
   HealthMetricsEventsAtAGlance,
+  HealthMetricsEventsEventSponsorship,
   HealthMetricsEventsAtAGlancePeriod,
   HealthMetricsEventsAtAGlanceQuery,
   HealthMetricsEventsForecast,
@@ -522,31 +523,6 @@ export class HealthMetricsEventsService {
         AND event_id = ?
       ORDER BY week_start_date ASC
     `;
-    // Every tier in the view is USD; a line in another currency would be summed as if it were.
-    const tiersSql = `
-      SELECT
-        t.sponsorship_tier,
-        t.total_sponsorship_count AS sold,
-        t.sponsorship_count_last_7_days AS sold_7d,
-        t.sponsorship_count_last_30_days AS sold_30d,
-        t.sponsorship_count_last_90_days AS sold_90d,
-        t.total_sponsorship_revenue AS revenue_usd,
-        t.sponsorship_rev_last_7_days AS revenue_7d_usd,
-        t.sponsorship_rev_last_30_days AS revenue_30d_usd,
-        t.sponsorship_rev_last_90_days AS revenue_90d_usd,
-        TO_VARCHAR(CURRENT_DATE(), 'YYYY-MM-DD') AS today
-      FROM ${SPONSORSHIPS_BY_TIER_VIEW} t
-      WHERE t.event_id = ?
-        AND t.currency_code = 'USD'
-        AND EXISTS (
-          SELECT 1
-          FROM ${WEEK_OVER_WEEK_VIEW} w
-          WHERE w.foundation_slug = ?
-            AND w.is_all_projects = TRUE
-            AND w.event_id = t.event_id
-        )
-      ORDER BY t.sponsorship_tier ASC
-    `;
 
     const [weeks, tiers] = await Promise.all([
       executeSnowflakeViewRead<SnapshotWeekRow>(this.snowflakeService, req, weeksSql, [query.foundationSlug, query.eventId], {
@@ -554,11 +530,7 @@ export class HealthMetricsEventsService {
         operation: 'get_events_snapshot_weeks',
         clientMessage: 'The event snapshot is unavailable right now.',
       }),
-      executeSnowflakeViewRead<SnapshotTierRow>(this.snowflakeService, req, tiersSql, [query.eventId, query.foundationSlug], {
-        view: SPONSORSHIPS_BY_TIER_VIEW,
-        operation: 'get_events_snapshot_tiers',
-        clientMessage: 'The event snapshot is unavailable right now.',
-      }),
+      this.readSnapshotTiers(req, query),
     ]);
 
     if (weeks.rows.length === 0 && tiers.rows.length === 0) return HEALTH_METRICS_EVENTS_SNAPSHOT_UNMEASURED;
@@ -578,6 +550,19 @@ export class HealthMetricsEventsService {
         '90d': sum((row) => row.REVENUE_90D_USD),
       },
     };
+  }
+
+  /**
+   * One event's sponsorship totals: revenue and lines sold summed over the tiers Snapshot reads, so the workspace
+   * and Health Metrics > Events > Snapshot agree. Null when the event has no tier rows, or is another foundation's.
+   */
+  public async getEventSponsorship(req: Request, query: HealthMetricsEventsSnapshotQuery): Promise<HealthMetricsEventsEventSponsorship | null> {
+    const tiers = await this.readSnapshotTiers(req, query);
+    if (tiers.rows.length === 0) return null;
+
+    const sum = (pick: (row: SnapshotTierRow) => number | null): number => tiers.rows.reduce((total, row) => total + Number(pick(row) ?? 0), 0);
+
+    return { revenueUsd: sum((row) => row.REVENUE_USD), count: sum((row) => row.SOLD) };
   }
 
   /**
@@ -1048,6 +1033,41 @@ export class HealthMetricsEventsService {
     }
 
     return { years };
+  }
+
+  /** The USD sponsorship tier rows for one event; the tier view carries no foundation, so the week view scopes the event. */
+  private readSnapshotTiers(req: Request, query: HealthMetricsEventsSnapshotQuery) {
+    // Every tier in the view is USD; a line in another currency would be summed as if it were.
+    const tiersSql = `
+      SELECT
+        t.sponsorship_tier,
+        t.total_sponsorship_count AS sold,
+        t.sponsorship_count_last_7_days AS sold_7d,
+        t.sponsorship_count_last_30_days AS sold_30d,
+        t.sponsorship_count_last_90_days AS sold_90d,
+        t.total_sponsorship_revenue AS revenue_usd,
+        t.sponsorship_rev_last_7_days AS revenue_7d_usd,
+        t.sponsorship_rev_last_30_days AS revenue_30d_usd,
+        t.sponsorship_rev_last_90_days AS revenue_90d_usd,
+        TO_VARCHAR(CURRENT_DATE(), 'YYYY-MM-DD') AS today
+      FROM ${SPONSORSHIPS_BY_TIER_VIEW} t
+      WHERE t.event_id = ?
+        AND t.currency_code = 'USD'
+        AND EXISTS (
+          SELECT 1
+          FROM ${WEEK_OVER_WEEK_VIEW} w
+          WHERE w.foundation_slug = ?
+            AND w.is_all_projects = TRUE
+            AND w.event_id = t.event_id
+        )
+      ORDER BY t.sponsorship_tier ASC
+    `;
+
+    return executeSnowflakeViewRead<SnapshotTierRow>(this.snowflakeService, req, tiersSql, [query.eventId, query.foundationSlug], {
+      view: SPONSORSHIPS_BY_TIER_VIEW,
+      operation: 'get_events_snapshot_tiers',
+      clientMessage: 'The event snapshot is unavailable right now.',
+    });
   }
 
   /** The foundation's all-tiers row and one row per tier, with every period's figures on each. */
