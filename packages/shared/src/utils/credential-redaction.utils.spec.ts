@@ -31,10 +31,11 @@ function unwrap(url: string, levels: number): string {
 }
 
 /**
- * The most a redacted URL can grow over its input: percent-encoding a character as UTF-8 takes up to
- * six, and each nested level that is written back encodes its `%` signs once more (`%` to `%25`).
+ * The most a redacted URL can grow over its input, per UTF-16 code unit: a three-byte character such
+ * as `漢` percent-encodes to nine characters, and each nested level that is written back encodes its
+ * three `%` signs once more (`%` to `%25`), adding six.
  */
-const MAX_REDACTION_GROWTH = 6 + 4 * CREDENTIAL_REDACTION_MAX_URL_DEPTH;
+const MAX_REDACTION_GROWTH = 9 + 6 * CREDENTIAL_REDACTION_MAX_URL_DEPTH;
 
 describe('redactInviteToken', () => {
   const ORIGIN = 'https://lfx.example.com';
@@ -266,8 +267,8 @@ describe('nested URL depth', () => {
     expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
   });
 
-  it('bounds the growth of a long non-ASCII value nested as deep as the cap', () => {
-    const url = '/a?r='.repeat(CAP) + `/${'é'.repeat(3_000)}?passcode=SECRET`;
+  it.each(['é', '漢', '😀'])('bounds the growth of a long non-ASCII value (%s) nested as deep as the cap', (character) => {
+    const url = '/a?r='.repeat(CAP) + `/${character.repeat(3_000)}?passcode=SECRET`;
 
     const redacted = redactLoggedUrl(url, 'http://localhost');
 
