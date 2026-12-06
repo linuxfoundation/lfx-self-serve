@@ -6,8 +6,11 @@ import type { EventWorkspaceBlockReason } from '../interfaces/event-workspace.in
 /** Warehouse event ids are short opaque strings (some are numeric-looking, e.g. `-5`), never user text. */
 export const EVENT_WORKSPACE_EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The events list also carries Gatewaze events under this id prefix; they are not warehouse events, so they have no workspace. */
-export const EVENT_WORKSPACE_UNSUPPORTED_ID_PREFIX = 'gatewaze_';
+/**
+ * Cvent events in the warehouse carry a 18-character `lf` id (`lfjF2pAJZ9AeKwPl9i`). The events list also holds Gatewaze
+ * (`gatewaze_<uuid>`) and community-calendar (`566_46_a092…`) rows; those are not Health Metrics events, so they have no workspace.
+ */
+export const EVENT_WORKSPACE_CVENT_ID_PATTERN = /^lf[A-Za-z0-9]{16}$/;
 
 /** Shown on the page for blocks the data layer cannot fill yet. */
 export const EVENT_WORKSPACE_REASON_COPY: Record<EventWorkspaceBlockReason, string> = {

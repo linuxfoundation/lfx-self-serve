@@ -14,6 +14,9 @@ import type { EventRegistration } from './event-registration.interface';
  */
 export type EventStatusFilter = 'Active' | 'Planned' | 'Pending' | 'Completed' | 'coming-soon';
 
+/** The foundation events list's Type filter: the raw EVENT_CATEGORY values it can narrow to. */
+export type EventTypeFilter = 'Conference' | 'Project Event';
+
 /**
  * Canonical display values for a user's My Events registration status.
  * Derived from the {@link MY_EVENT_STATUS} constant so the union stays in sync with it.
@@ -319,6 +322,8 @@ export interface GetEventsParams {
   searchQuery?: string;
   /** Filter by event status. See {@link EventStatusFilter} for supported values. */
   status?: EventStatusFilter;
+  /** Narrow to one event category (Conference or Project Event). */
+  category?: EventTypeFilter;
   sortField?: string;
   pageSize?: number;
   offset?: number;
@@ -598,6 +603,8 @@ export interface GetEventsOptions {
   searchQuery?: string;
   /** Filter by event status. See {@link EventStatusFilter} for supported values. */
   status?: EventStatusFilter;
+  /** Narrow to one event category (Conference or Project Event). */
+  category?: EventTypeFilter;
   sortField?: string;
   pageSize: number;
   offset: number;

@@ -61,6 +61,7 @@ export * from './project-health.utils';
 export * from './badge.utils';
 export * from './button.utils';
 export * from './calendar-date.utils';
+export * from './event-workspace.utils';
 export * from './marketing.utils';
 export * from './mktg-intake.utils';
 export * from './mktg-link-advice.utils';

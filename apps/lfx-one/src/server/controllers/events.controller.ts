@@ -18,12 +18,14 @@ import {
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
+  VALID_EVENT_TYPE_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
   EventSortOrder,
   EventStatusFilter,
+  EventTypeFilter,
   GetEventOrganizationsOptions,
   GetEventRequestsOptions,
   GetEventsOptions,
@@ -154,6 +156,8 @@ export class EventsController {
       const searchQuery = req.query['searchQuery'] ? String(req.query['searchQuery']).trim() : undefined;
       const rawStatus = req.query['status'] ? String(req.query['status']) : undefined;
       const status = rawStatus && VALID_EVENT_STATUS_VALUES.has(rawStatus) ? (rawStatus as EventStatusFilter) : undefined;
+      const rawCategory = req.query['category'] ? String(req.query['category']) : undefined;
+      const category = rawCategory && VALID_EVENT_TYPE_VALUES.has(rawCategory) ? (rawCategory as EventTypeFilter) : undefined;
       const sortField = req.query['sortField'] ? String(req.query['sortField']) : undefined;
 
       const sortOrder: EventSortOrder = VALID_EVENT_SORT_ORDERS.includes(rawSortOrder) ? rawSortOrder : 'ASC';
@@ -170,6 +174,7 @@ export class EventsController {
         projectNames,
         searchQuery,
         status,
+        category,
         sortField,
         pageSize,
         offset,
