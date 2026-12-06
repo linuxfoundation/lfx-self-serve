@@ -34,13 +34,27 @@ function render(block: EventWorkspaceBlock<EventWorkspacePacing>): HTMLElement {
 const text = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`)?.textContent?.trim();
 
 describe('EventWorkspacePacingComponent', () => {
-  it('shows registered, the goal, a progress bar and the forecast', () => {
+  it('shows registered, the goal and a progress bar', () => {
     const el = render(pacing());
 
     expect(text(el, 'event-workspace-pacing-registered')).toBe('50');
     expect(text(el, 'event-workspace-pacing-goal')).toBe('of 200 goal');
     expect(el.querySelector('[data-testid="event-workspace-pacing-bar"] div')?.getAttribute('style')).toContain('width: 25%');
+  });
+
+  it('shows the forecast at close, with its basis, only when the last edition is linked', () => {
+    const el = render(pacing({ lastEditionSameDaysOut: 12, lastEditionReason: null }));
+
     expect(text(el, 'event-workspace-pacing-forecast')).toContain('4,339');
+    expect(text(el, 'event-workspace-pacing-forecast-basis')).toBe("Based on last edition's pace at the same days out.");
+  });
+
+  it('hides the forecast line and its basis, and keeps the editions-not-linked text, when editions are not linked', () => {
+    const el = render(pacing());
+
+    expect(text(el, 'event-workspace-pacing-forecast')).toBeUndefined();
+    expect(text(el, 'event-workspace-pacing-forecast-basis')).toBeUndefined();
+    expect(text(el, 'event-workspace-pacing-last-edition-note')).toContain('Earlier editions are not linked');
   });
 
   it('hides the goal and the bar when no goal is set', () => {

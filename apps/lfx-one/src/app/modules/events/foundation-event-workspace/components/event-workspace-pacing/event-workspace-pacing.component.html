@@ -21,10 +21,13 @@
       } @else {
         <p class="m-0 text-sm text-gray-500" data-testid="event-workspace-pacing-last-edition-note">{{ lastEditionNote() }}</p>
       }
-      @if (pacing.forecastAvg !== null) {
-        <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-pacing-forecast">
-          Forecast at close: about {{ pacing.forecastAvg | number: '1.0-0' }}
-        </p>
+      @if (pacing.forecastAvg !== null && pacing.lastEditionSameDaysOut !== null) {
+        <div class="flex flex-col gap-0.5">
+          <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-pacing-forecast">
+            Forecast at close: about {{ pacing.forecastAvg | number: '1.0-0' }}
+          </p>
+          <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-pacing-forecast-basis">Based on last edition's pace at the same days out.</p>
+        </div>
       }
     </div>
   }
