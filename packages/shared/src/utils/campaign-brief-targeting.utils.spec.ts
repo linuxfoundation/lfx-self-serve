@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_BRIEF_TARGETING_LIMITS } from '../constants/campaign.constants';
+import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_BRIEF_TARGETING_LIMITS, GOOGLE_GEO_REGION } from '../constants/campaign.constants';
 import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import {
   googleBriefTargeting,
@@ -112,6 +112,10 @@ describe('googleBriefVenueRegionGeos (B4)', () => {
     ['applies only the India and China rule without a host Google can target', ['US', 'IN', 'GB', 'CN', 42, 'us'], null, ['US', 'GB']],
   ])('%s', (_label, geos, host, expected) => {
     expect(googleBriefVenueRegionGeos(geos, host)).toEqual(expected);
+  });
+
+  it('gives every country Google can target a region, so none is dropped or turns the rule off', () => {
+    expect(Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).filter((code) => !Object.hasOwn(GOOGLE_GEO_REGION, code))).toEqual([]);
   });
 });
 

@@ -246,7 +246,7 @@ Each image's size and shape are checked before anything is created. The images, 
 
 When a brief includes Google Ads, the **Plan** tab shows a **Google targeting** block under the suggested keywords, so you can check who the campaign will reach before you select **Proceed to Implement**:
 
-- **Locations**: the countries the brief recommends, all in the event's own region (India and China only for an event held there). These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
+- **Locations**: the countries the brief recommends. For an event in a country Google targeting supports here, they are all in the event's own region, and India and China are included only for an event held there. Refining the brief does not add a country from another region: add it on the **Implement** tab. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
 - **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Similar audiences (lookalikes) are never suggested, because Google retired them. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
 - **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max.
 
