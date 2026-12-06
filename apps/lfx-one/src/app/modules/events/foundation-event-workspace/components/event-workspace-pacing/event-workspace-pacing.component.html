@@ -1,0 +1,34 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-event-workspace-panel title="Registration pacing" [reason]="block().reason" testId="event-workspace-pacing">
+  @if (block().data; as pacing) {
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span class="text-3xl font-semibold text-gray-900" data-testid="event-workspace-pacing-registered">{{ pacing.registered | number }}</span>
+        <span class="text-sm text-gray-500">registered</span>
+        @if (pacing.goal !== null) {
+          <span class="text-sm text-gray-500" data-testid="event-workspace-pacing-goal">of {{ pacing.goal | number }} goal</span>
+        }
+      </div>
+      @if (goalPercent() !== null) {
+        <div class="h-2 w-full overflow-hidden rounded-full bg-gray-100" data-testid="event-workspace-pacing-bar" aria-hidden="true">
+          <div class="h-full rounded-full bg-blue-500" [style.width.%]="goalPercent()"></div>
+        </div>
+      }
+      @if (comparison(); as line) {
+        <p class="m-0 text-sm text-gray-700" data-testid="event-workspace-pacing-comparison">{{ line }}</p>
+      } @else {
+        <p class="m-0 text-sm text-gray-500" data-testid="event-workspace-pacing-last-edition-note">{{ lastEditionNote() }}</p>
+      }
+      @if (pacing.forecastAvg !== null && pacing.lastEditionSameDaysOut !== null) {
+        <div class="flex flex-col gap-0.5">
+          <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-pacing-forecast">
+            Forecast at close: about {{ pacing.forecastAvg | number: '1.0-0' }}
+          </p>
+          <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-pacing-forecast-basis">Based on last edition's pace at the same days out.</p>
+        </div>
+      }
+    </div>
+  }
+</lfx-event-workspace-panel>

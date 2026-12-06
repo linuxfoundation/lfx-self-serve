@@ -103,6 +103,15 @@ export const FOUNDATION_EVENT_STATUS_OPTIONS: FilterOption[] = [
   { label: 'Registration Open', value: 'Active' }, // raw DB value; displayed as 'Registration Open'
 ];
 
+/** Type filter on the foundation events list; the values are the raw EVENT_CATEGORY values, bound as SQL parameters. */
+export const FOUNDATION_EVENT_TYPE_OPTIONS: FilterOption[] = [
+  { label: 'All Types', value: null },
+  { label: 'Conferences', value: 'Conference' },
+  { label: 'Project events', value: 'Project Event' },
+];
+
+export const VALID_EVENT_TYPE_VALUES: ReadonlySet<string> = new Set(['Conference', 'Project Event']);
+
 /** Sentinel status value that maps server-side to `EVENT_STATUS IN ('Pending', 'Planned')`. */
 export const COMING_SOON_SENTINEL = 'coming-soon';
 

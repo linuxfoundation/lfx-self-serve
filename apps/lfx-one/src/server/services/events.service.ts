@@ -490,7 +490,7 @@ export class EventsService {
   }
 
   public async getEvents(req: Request, options: GetEventsOptions): Promise<EventsResponse> {
-    const { isPast, eventId, projectNames, searchQuery, status, sortField: rawSortField, pageSize, offset, sortOrder } = options;
+    const { isPast, eventId, projectNames, searchQuery, status, category, sortField: rawSortField, pageSize, offset, sortOrder } = options;
     const sortField = rawSortField && VALID_EVENT_SORT_FIELDS.has(rawSortField) ? rawSortField : DEFAULT_EVENT_SORT_FIELD;
     const normalizedSortOrder: EventSortOrder = sortOrder === 'DESC' ? 'DESC' : 'ASC';
     const normalizedPageSize = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10;
@@ -511,6 +511,7 @@ export class EventsService {
     const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
     const projectNamesFilter = projectNames && projectNames.length > 0 ? `AND PROJECT_NAME IN (${projectNames.map(() => '?').join(', ')})` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
+    const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
     let statusFilter = '';
     if (status === COMING_SOON_SENTINEL) {
       statusFilter = "AND EVENT_STATUS IN ('Pending', 'Planned')";
@@ -544,6 +545,7 @@ export class EventsService {
         ${projectNamesFilter}
         ${searchQueryFilter}
         ${statusFilter}
+        ${categoryFilter}
       GROUP BY
         E.EVENT_ID,
         EVENT_NAME,
@@ -564,6 +566,7 @@ export class EventsService {
     if (projectNames && projectNames.length > 0) binds.push(...projectNames);
     if (searchQuery) binds.push(`%${searchQuery}%`);
     if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+    if (category) binds.push(category);
 
     logger.debug(req, 'get_events', 'Executing events query', { bind_count: binds.length });
 

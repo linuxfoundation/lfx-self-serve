@@ -1,0 +1,127 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { FeatureFlagService } from '@services/feature-flag.service';
+import { PersonaService } from '@services/persona.service';
+import { describe, expect, it } from 'vitest';
+
+import { EventsTableComponent } from './events-table.component';
+
+import type { EventsResponse, FoundationEvent } from '@lfx-one/shared/interfaces';
+
+const event = (id: string): FoundationEvent => ({
+  id,
+  name: `Event ${id}`,
+  category: null,
+  url: 'https://example.org',
+  registrationUrl: null,
+  date: 'Apr 28, 2027',
+  location: 'Somewhere',
+  status: 'Active',
+  isPast: false,
+  attendees: null,
+});
+
+const CVENT = 'lfjF2pAJZ9AeKwPl9i';
+const GATEWAZE = 'gatewaze_0b6f2c1e-1111-2222-3333-444455556666';
+const COMMUNITY = '566_46_a092M00001JV3GBQA1';
+
+function render(options: { flag?: boolean; canView?: boolean; ids: string[]; isPast?: boolean }): HTMLElement {
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]),
+      { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(options.flag ?? true) } },
+      { provide: PersonaService, useValue: { canViewExecutiveDashboards: () => options.canView ?? true } },
+    ],
+  });
+  const fixture = TestBed.createComponent(EventsTableComponent);
+  const response: EventsResponse = { data: options.ids.map(event), total: options.ids.length, offset: 0, pageSize: 10 };
+  fixture.componentRef.setInput('eventsResponse', response);
+  fixture.componentRef.setInput('isPastEvents', options.isPast ?? false);
+  fixture.detectChanges();
+  return fixture.nativeElement as HTMLElement;
+}
+
+const q = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`);
+const nameLink = (el: HTMLElement, id: string) => q(el, `event-name-${id}`) as HTMLAnchorElement;
+const actionButton = (el: HTMLElement, id: string) => q(el, `event-action-button-${id}`);
+
+describe('EventsTableComponent row links', () => {
+  describe('an event with a workspace', () => {
+    it('opens the workspace from its name, in the app, with no separate Workspace sub-link', () => {
+      const el = render({ ids: [CVENT] });
+
+      expect(nameLink(el, CVENT).getAttribute('href')).toContain(`/foundation/events/${CVENT}`);
+      expect(nameLink(el, CVENT).getAttribute('target')).toBeNull();
+      expect(q(el, `event-workspace-link-${CVENT}`)).toBeNull();
+      expect(nameLink(el, CVENT).querySelector('.fa-arrow-up-right-from-square')).toBeNull();
+    });
+
+    it('keeps "Event page" with an external icon in the action column of an upcoming row', () => {
+      const el = render({ ids: [CVENT] });
+      const button = actionButton(el, CVENT)!;
+
+      expect(button.textContent).toContain('Event page');
+      expect(button.textContent).not.toContain('View Details');
+      expect(button.innerHTML).toContain('fa-arrow-up-right-from-square');
+      expect(button.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
+    });
+
+    it('offers View Recap into the workspace on a past row, next to Event page', () => {
+      const el = render({ ids: [CVENT], isPast: true });
+
+      expect(q(el, `event-recap-button-${CVENT}`)?.textContent).toContain('View Recap');
+      expect(q(el, `event-recap-button-${CVENT}`)?.querySelector('a')?.getAttribute('href')).toContain(`/foundation/events/${CVENT}`);
+      expect(actionButton(el, CVENT)?.textContent).toContain('Event page');
+    });
+  });
+
+  describe.each([
+    ['a Gatewaze row', GATEWAZE],
+    ['a community-calendar row', COMMUNITY],
+  ])('%s, which has no workspace', (_label, id) => {
+    it('opens the public page from its name, in a new tab, with an external icon', () => {
+      const el = render({ ids: [id] });
+
+      expect(nameLink(el, id).getAttribute('href')).toBe('https://example.org');
+      expect(nameLink(el, id).getAttribute('target')).toBe('_blank');
+      expect(nameLink(el, id).querySelector('.fa-arrow-up-right-from-square')).not.toBeNull();
+    });
+
+    it('has Event page in the action column and no workspace link anywhere', () => {
+      const el = render({ ids: [id] });
+
+      expect(actionButton(el, id)?.textContent).toContain('Event page');
+      expect(q(el, `event-recap-button-${id}`)).toBeNull();
+      expect(el.querySelector('[href*="/foundation/events/"]')).toBeNull();
+    });
+
+    it('keeps View Recap to the public page on a past row, as before', () => {
+      const el = render({ ids: [id], isPast: true });
+
+      expect(actionButton(el, id)?.textContent).toContain('View Recap');
+      expect(actionButton(el, id)?.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
+      expect(q(el, `event-recap-button-${id}`)).toBeNull();
+    });
+  });
+
+  it.each([
+    ['the flag is off', { flag: false, canView: true }],
+    ['the viewer cannot see executive dashboards', { flag: true, canView: false }],
+  ])('treats a Cvent row like any other, public page only, when %s', (_label, access) => {
+    const el = render({ ...access, ids: [CVENT] });
+
+    expect(nameLink(el, CVENT).getAttribute('href')).toBe('https://example.org');
+    expect(el.querySelector('[href*="/foundation/events/"]')).toBeNull();
+    expect(actionButton(el, CVENT)?.textContent).toContain('Event page');
+  });
+
+  it('never leads a click to the unavailable page: mixed rows link into the app only for the Cvent one', () => {
+    const el = render({ ids: [CVENT, GATEWAZE, COMMUNITY] });
+
+    expect(el.querySelectorAll('[href*="/foundation/events/"]').length).toBe(1);
+  });
+});

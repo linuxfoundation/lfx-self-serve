@@ -363,6 +363,27 @@ describe('EventsController pagination', () => {
   });
 });
 
+describe('EventsController.getEvents Type filter', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEvents.mockResolvedValue({ data: [], total: 0 });
+  });
+
+  it('passes a known category through to the service', async () => {
+    await controller.getEvents(buildReq({ category: 'Project Event' }), buildRes(), vi.fn());
+
+    expect(getEvents.mock.calls[0][1]).toMatchObject({ category: 'Project Event' });
+  });
+
+  it('drops a category it does not know, so it never reaches the query', async () => {
+    await controller.getEvents(buildReq({ category: "Conference' OR 1=1" }), buildRes(), vi.fn());
+
+    expect(getEvents.mock.calls[0][1].category).toBeUndefined();
+  });
+});
+
 describe('EventsController.getVisaLetter', () => {
   const controller = new EventsController();
 

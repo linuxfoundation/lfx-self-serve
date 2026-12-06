@@ -7,6 +7,7 @@ import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
+  EventWorkspace,
   GetCertificateParams,
   GetEventOrganizationsParams,
   GetEventRequestsParams,
@@ -38,6 +39,11 @@ import { Observable } from 'rxjs';
 })
 export class EventsService {
   private readonly http = inject(HttpClient);
+
+  /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
+  public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
+    return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
 
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
     let httpParams = new HttpParams();
@@ -87,6 +93,7 @@ export class EventsService {
     }
     if (params.searchQuery) httpParams = httpParams.set('searchQuery', params.searchQuery);
     if (params.status) httpParams = httpParams.set('status', params.status);
+    if (params.category) httpParams = httpParams.set('category', params.category);
     if (params.sortField) httpParams = httpParams.set('sortField', params.sortField);
     if (params.pageSize) httpParams = httpParams.set('pageSize', String(params.pageSize));
     if (params.offset !== undefined) httpParams = httpParams.set('offset', String(params.offset));

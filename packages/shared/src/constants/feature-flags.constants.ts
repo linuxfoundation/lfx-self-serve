@@ -266,3 +266,12 @@ export const EVENT_SHARE_KIT_FLAG = 'event-share-kit';
  * (fail closed) and the SDK keeps connecting in the background.
  */
 export const LAUNCHDARKLY_SERVER_INIT_TIMEOUT_SECONDS = 3;
+
+/**
+ * LaunchDarkly flag (boolean, default off) for the Foundation lens event workspace, the read-only page per
+ * foundation event for executive directors (#6720). Evaluated server-side by LFID username so testers can be
+ * enabled first; any evaluation failure reads as off, and the endpoint then answers 404.
+ *
+ * Remove the flag once the page is generally available.
+ */
+export const EVENT_WORKSPACE_FLAG = 'event-workspace';

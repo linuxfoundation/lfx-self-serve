@@ -2,21 +2,37 @@
 // SPDX-License-Identifier: MIT
 
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
-import { FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_FLAG, FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
 import { FoundationEventStatus } from '@lfx-one/shared/enums';
 import { EventsResponse, FoundationEventWithActions, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import { hasEventWorkspace } from '@lfx-one/shared/utils';
+import { FeatureFlagService } from '@services/feature-flag.service';
+import { PersonaService } from '@services/persona.service';
 
 @Component({
   selector: 'lfx-foundation-events-table',
-  imports: [TableComponent, TagComponent, ButtonComponent, DecimalPipe],
+  imports: [TableComponent, TagComponent, ButtonComponent, DecimalPipe, RouterLink],
   templateUrl: './events-table.component.html',
   styleUrls: ['./events-table.component.scss'],
 })
 export class EventsTableComponent {
+  private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly personaService = inject(PersonaService);
+  private readonly route = inject(ActivatedRoute);
+
+  /** The list's own query params (the selected project) ride along to the workspace, which its guard needs. */
+  protected readonly workspaceQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
+
+  /** The workspace link shows only for the people the page admits (EDs and LF staff) and while its flag is on; the server enforces both. */
+  protected readonly workspaceFlag = this.featureFlagService.getBooleanFlag(EVENT_WORKSPACE_FLAG, false);
+  protected readonly showWorkspaceLink = computed(() => this.workspaceFlag() && this.personaService.canViewExecutiveDashboards());
+
   public readonly eventsResponse = input.required<EventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
   public readonly loading = input<boolean>(false);
@@ -53,6 +69,11 @@ export class EventsTableComponent {
       };
     });
   });
+
+  /** Whether the viewer may open this row's workspace: the page's audience and flag, and a Cvent event (no other row has one). */
+  protected hasWorkspace(eventId: string): boolean {
+    return this.showWorkspaceLink() && hasEventWorkspace(eventId);
+  }
 
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });

@@ -82,12 +82,20 @@
         [showRoleFilter]="false"
         [showStatusFilter]="eventsList.activeTab() !== 'registration-open'"
         [statusOptions]="foundationStatusOptions"
+        [showTypeFilter]="true"
+        [typeOptions]="foundationTypeOptions"
         searchPlaceholder="Search foundation events..."
         (searchQueryChange)="onSearchQueryChange($event)"
-        (statusChange)="onStatusChange($event)" />
+        (statusChange)="onStatusChange($event)"
+        (typeChange)="onTypeChange($event)" />
     </div>
 
     <!-- Events List (Tabs + Table) -->
-    <lfx-foundation-events-list #eventsList [foundation]="userFoundation()" [searchQuery]="selectedSearchQuery()" [status]="selectedStatus()" />
+    <lfx-foundation-events-list
+      #eventsList
+      [foundation]="userFoundation()"
+      [searchQuery]="selectedSearchQuery()"
+      [status]="selectedStatus()"
+      [category]="selectedType()" />
   </div>
 </div>

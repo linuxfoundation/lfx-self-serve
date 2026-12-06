@@ -589,6 +589,14 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/meetings/meetings.routes').then((m) => m.MEETING_ROUTES),
       },
       {
+        // Foundation lens event workspace (#6720). Declared ahead of `foundation/events`, whose lazy children own only the list.
+        path: 'foundation/events/:eventId',
+        title: 'Event Workspace',
+        data: { lens: 'foundation' },
+        canActivate: [dashboardAccessGuard, projectQueryParamGuard],
+        loadComponent: () => import('./modules/events/foundation-event-workspace/event-workspace-page.component').then((m) => m.EventWorkspacePageComponent),
+      },
+      {
         path: 'foundation/events',
         title: 'Foundation Events',
         data: { lens: 'foundation' },

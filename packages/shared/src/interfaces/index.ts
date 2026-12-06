@@ -211,6 +211,9 @@ export * from './health-metrics.interface';
 // Health Metrics Engagement page (LFXV2-3366) interfaces
 export * from './health-metrics-engagement.interface';
 
+// Foundation lens event workspace (#6720) interfaces
+export * from './event-workspace.interface';
+
 // Health Metrics Events page interfaces
 export * from './health-metrics-events.interface';
 

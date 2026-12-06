@@ -23,7 +23,8 @@ import { ProjectService } from '../services/project.service';
 export async function requireDashboardAccess(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await personaDetectionService.getPersonas(req);
-    const rawSlug = req.method === 'POST' ? req.body?.['foundationSlug'] : req.query['foundationSlug'];
+    // The foundation travels as a body field on POST, a path param on `/api/foundations/:foundationSlug/...`, else the query.
+    const rawSlug = req.method === 'POST' ? req.body?.['foundationSlug'] : (req.params?.['foundationSlug'] ?? req.query['foundationSlug']);
     const requestedSlug = typeof rawSlug === 'string' ? rawSlug.toLowerCase() : '';
 
     if ((await getDashboardAccessReason(req, result, requestedSlug)) !== 'none') {

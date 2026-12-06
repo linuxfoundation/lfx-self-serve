@@ -1432,3 +1432,30 @@ describe('EventsService.submitTravelFundApplication', () => {
     ]);
   });
 });
+
+describe('EventsService.getEvents Type filter', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [], metadata: [] });
+    service = new EventsService();
+  });
+
+  it('narrows to one category with a bound parameter, after the other binds', async () => {
+    await service.getEvents({} as never, { isPast: false, searchQuery: 'agent', category: 'Conference', pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain('AND EVENT_CATEGORY = ?');
+    expect(sql).not.toContain('Conference');
+    expect(binds).toEqual(['%agent%', 'Conference']);
+  });
+
+  it('adds no category predicate when no type is chosen', async () => {
+    await service.getEvents({} as never, { isPast: false, pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).not.toContain('EVENT_CATEGORY = ?');
+    expect(binds).toEqual([]);
+  });
+});
