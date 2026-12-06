@@ -6,6 +6,9 @@ import type { EventWorkspaceBlockReason } from '../interfaces/event-workspace.in
 /** Warehouse event ids are short opaque strings (some are numeric-looking, e.g. `-5`), never user text. */
 export const EVENT_WORKSPACE_EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** The events list also carries Gatewaze events under this id prefix; they are not warehouse events, so they have no workspace. */
+export const EVENT_WORKSPACE_UNSUPPORTED_ID_PREFIX = 'gatewaze_';
+
 /** Shown on the page for blocks the data layer cannot fill yet. */
 export const EVENT_WORKSPACE_REASON_COPY: Record<EventWorkspaceBlockReason, string> = {
   'not-available-in-data-layer': 'This number is not available per event in the data layer yet.',

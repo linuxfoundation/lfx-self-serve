@@ -7,7 +7,7 @@ import { RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
-import { EVENT_WORKSPACE_FLAG, FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_FLAG, EVENT_WORKSPACE_UNSUPPORTED_ID_PREFIX, FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
 import { FoundationEventStatus } from '@lfx-one/shared/enums';
 import { EventsResponse, FoundationEventWithActions, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -63,6 +63,11 @@ export class EventsTableComponent {
       };
     });
   });
+
+  /** Only warehouse events have a workspace; a link to any other row would land on the unavailable page. */
+  protected hasWorkspace(eventId: string): boolean {
+    return !eventId.startsWith(EVENT_WORKSPACE_UNSUPPORTED_ID_PREFIX);
+  }
 
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });
