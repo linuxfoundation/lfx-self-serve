@@ -193,6 +193,29 @@ export interface GoogleBriefTargeting {
   assetsNote: string;
 }
 
+/**
+ * What the generated Google copy is checked against (#6679): the event's name, its human-readable
+ * dates, its city and, when known, its ISO 3166-1 alpha-2 country, whose English name counts as a
+ * place like the city. Build it with `googleBriefEventFacts`, which turns anything not a string into ''.
+ */
+export interface GoogleBriefEventFacts {
+  name: string;
+  dates: string;
+  city: string;
+  countryCode: string;
+}
+
+/**
+ * The event's first and last day as comparable keys (month × 100 + day), read by
+ * `parseGoogleEventDayRange`. `wraps` marks a range over New Year, whose January keys are shifted by
+ * 1200 so the range stays in order.
+ */
+export interface GoogleEventDayRange {
+  start: number;
+  end: number;
+  wraps: boolean;
+}
+
 export type DateRangeOption = 7 | 14 | 30;
 
 export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead-generation' | 'engagement';

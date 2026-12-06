@@ -7479,6 +7479,29 @@ function demandGenFieldWidth(control: string): number {
 }
 
 /**
+ * The fewest headlines and descriptions a Google responsive search ad can be created with. The brief
+ * check (#6679) removes a generated line naming a wrong date only while at least these many remain.
+ */
+export const GOOGLE_SEARCH_AD_MIN_LINES = { headlines: 3, descriptions: 2 } as const;
+
+/**
+ * The Demand Gen image ad's headline and description counts, read from its catalogue: the brief check
+ * (#6679) fills the headlines up to `maxHeadlines` and keeps at least the minimums.
+ */
+export const GOOGLE_DEMAND_GEN_IMAGE_AD_LINES = {
+  minHeadlines: demandGenFieldCount('headlines', 'min'),
+  maxHeadlines: demandGenFieldCount('headlines', 'max'),
+  minDescriptions: demandGenFieldCount('descriptions', 'min'),
+} as const;
+
+/** The Demand Gen image ad's catalogue count for one list field, failing loudly if the catalogue loses it. */
+function demandGenFieldCount(control: string, bound: 'min' | 'max'): number {
+  const count = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.[bound];
+  if (count === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no ${bound} for ${control}`);
+  return count;
+}
+
+/**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
  * alternative", "alternatives to KubeCon", "ArgoCon vs KubeCon", "competitor", "instead of". Someone
  * searching them is shopping away from an event, and for a Linux Foundation event the event named is
