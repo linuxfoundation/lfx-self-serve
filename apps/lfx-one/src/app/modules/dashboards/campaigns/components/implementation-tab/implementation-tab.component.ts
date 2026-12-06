@@ -11189,8 +11189,10 @@ export class ImplementationTabComponent implements OnInit {
     // On campaign-service's de-duplication key ({@link creativeRepeatKey}), as the lists above are, so a
     // candidate differing from a seeded line only in case or a Go-trimmed space does not repeat it.
     const taken = new Set([...copy.headlines, ...copy.descriptions].map((value) => this.creativeRepeatKey(value)));
+    // Held to the same place-and-date rule as the short headlines (B3), so a line left out there does not come back here (#6732).
+    const headlines = googleImageAdHeadlineSource(this.asArray(this.generatedDemandGenCopy(brief)?.['headlines']), [], googleBriefEventFacts(brief.eventDetails));
     const candidates = [
-      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['headlines'])),
+      ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
     ];
     this.seedGoogleCreative(channel, {
