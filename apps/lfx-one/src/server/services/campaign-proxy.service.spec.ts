@@ -2868,6 +2868,21 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ]);
     });
 
+    it("holds the Google geos to the event's region and drops retired segments (#6734 B4, B8)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: {
+          recommended_geos: ['JP', 'KR', 'IN', 'US'],
+          recommended_audience: { approach: 'prospecting', segments: ['Similar audiences: past attendees', 'In-market: Cloud'] },
+        },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      const search = copy['google_search'] as { recommended_geos: string[]; recommended_audience: { segments: string[] } };
+      expect(search.recommended_geos).toEqual(['JP', 'KR']);
+      expect(search.recommended_audience.segments).toEqual(['In-market: Cloud']);
+    });
+
     it('cuts Search headlines to 30 on a word boundary and drops a line nothing survives', () => {
       const copy: Record<string, unknown> = { google_search: { headlines: ['Register for ArgoCon Europe today', '&'.repeat(31), 'Join us'] } };
 
