@@ -268,9 +268,16 @@ describe('nested URL depth', () => {
 });
 
 describe('redactWalletPassToken', () => {
-  it('redacts the token on the Apple pass download path only', () => {
+  it('redacts the token on the Apple and Google pass routes only', () => {
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
       '/api/events/test-summit/my-pass/apple?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/google?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/google?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/google/?x=1&token=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/other?token=keep', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/other?token=keep'
     );
     expect(redactWalletPassToken('/api/events/test-summit/my-pass?token=keep', 'http://localhost')).toBe('/api/events/test-summit/my-pass?token=keep');
     expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple', 'http://localhost')).toBe('/api/events/test-summit/my-pass/apple');
@@ -279,6 +286,9 @@ describe('redactWalletPassToken', () => {
   it('is applied by redactLoggedUrl', () => {
     expect(redactLoggedUrl('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
       '/api/events/test-summit/my-pass/apple?token=redacted'
+    );
+    expect(redactLoggedUrl('/api/events/test-summit/my-pass/google?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/google?token=redacted'
     );
   });
 });

@@ -197,11 +197,11 @@ function redactMeetingPasswordAt(url: string, base: string | undefined, depth: n
   }
 }
 
-const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/apple\/?$/i;
+const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)\/?$/i;
 
 /**
- * Returns `url` with the wallet pass download `token` query param replaced by a marker, or unchanged when the path is not the Apple pass
- * download or the param is absent. A nested URL (`returnTo` and the like) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels
+ * Returns `url` with the wallet pass download `token` query param replaced by a marker, or unchanged when the path is not a pass download (Apple or Google)
+ * or the param is absent. A nested URL (`returnTo` and the like) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels
  * and a deeper one loses its query. The token is short-lived and bound to the signed-in user (#6561), but it never belongs in a log.
  */
 export function redactWalletPassToken(url: string, base?: string): string {
