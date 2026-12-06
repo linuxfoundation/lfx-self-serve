@@ -2,21 +2,31 @@
 // SPDX-License-Identifier: MIT
 
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
-import { FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_FLAG, FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
 import { FoundationEventStatus } from '@lfx-one/shared/enums';
 import { EventsResponse, FoundationEventWithActions, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import { FeatureFlagService } from '@services/feature-flag.service';
+import { PersonaService } from '@services/persona.service';
 
 @Component({
   selector: 'lfx-foundation-events-table',
-  imports: [TableComponent, TagComponent, ButtonComponent, DecimalPipe],
+  imports: [TableComponent, TagComponent, ButtonComponent, DecimalPipe, RouterLink],
   templateUrl: './events-table.component.html',
   styleUrls: ['./events-table.component.scss'],
 })
 export class EventsTableComponent {
+  private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly personaService = inject(PersonaService);
+
+  /** The workspace link shows only for the people the page admits (EDs and LF staff) and while its flag is on; the server enforces both. */
+  protected readonly workspaceFlag = this.featureFlagService.getBooleanFlag(EVENT_WORKSPACE_FLAG, false);
+  protected readonly showWorkspaceLink = computed(() => this.workspaceFlag() && this.personaService.canViewExecutiveDashboards());
+
   public readonly eventsResponse = input.required<EventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
   public readonly loading = input<boolean>(false);

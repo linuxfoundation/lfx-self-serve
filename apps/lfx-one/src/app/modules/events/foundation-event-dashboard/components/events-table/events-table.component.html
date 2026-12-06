@@ -58,6 +58,15 @@
         <a [href]="event.url" target="_blank" rel="noopener noreferrer" class="lfx-table-name-link text-sm" [attr.data-testid]="'event-name-' + event.id">
           {{ event.name }}
         </a>
+        @if (showWorkspaceLink()) {
+          <a
+            [routerLink]="['/foundation/events', event.id]"
+            queryParamsHandling="preserve"
+            class="mt-1 block text-xs text-blue-600"
+            [attr.data-testid]="'event-workspace-link-' + event.id"
+            >Workspace</a
+          >
+        }
       </td>
 
       <!-- Type -->

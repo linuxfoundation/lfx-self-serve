@@ -1,0 +1,33 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-event-workspace-panel title="Sponsorship" [reason]="block().reason" testId="event-workspace-sponsorship">
+  @if (block().data; as sponsorship) {
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span class="text-3xl font-semibold text-gray-900" data-testid="event-workspace-sponsorship-booked">{{
+          sponsorship.bookedUsd | currency: 'USD' : 'symbol' : '1.0-0'
+        }}</span>
+        <span class="text-sm text-gray-500">booked</span>
+        @if (sponsorship.count !== null) {
+          <span class="text-sm text-gray-500" data-testid="event-workspace-sponsorship-count">across {{ sponsorship.count | number }} sold</span>
+        }
+      </div>
+      @if (goalPercent() !== null) {
+        <div class="flex flex-col gap-1">
+          <div class="h-2 w-full overflow-hidden rounded-full bg-gray-100" data-testid="event-workspace-sponsorship-bar" aria-hidden="true">
+            <div class="h-full rounded-full bg-blue-500" [style.width.%]="goalPercent()"></div>
+          </div>
+          <span class="text-xs text-gray-500" data-testid="event-workspace-sponsorship-goal"
+            >{{ goalPercent() }}% of the {{ sponsorship.goalUsd | currency: 'USD' : 'symbol' : '1.0-0' }} goal</span
+          >
+        </div>
+      }
+      @if (sponsorship.lastEditionBookedUsd !== null) {
+        <p class="m-0 text-sm text-gray-700" data-testid="event-workspace-sponsorship-last-edition">
+          Last edition finished at {{ sponsorship.lastEditionBookedUsd | currency: 'USD' : 'symbol' : '1.0-0' }}
+        </p>
+      }
+    </div>
+  }
+</lfx-event-workspace-panel>

@@ -1,0 +1,88 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-6" data-testid="event-workspace">
+  <a routerLink="/foundation/events" queryParamsHandling="preserve" class="text-sm text-blue-600" data-testid="event-workspace-back">Back to events</a>
+
+  @switch (status()) {
+    @case ('unavailable') {
+      <lfx-empty-state
+        variant="compact"
+        icon="fa-light fa-triangle-exclamation"
+        title="Event workspace unavailable"
+        subtitle="This workspace is not available to you, or it could not be loaded. Go back to the events list to try again."
+        data-testid="event-workspace-unavailable" />
+    }
+    @case ('loading') {
+      <p-skeleton height="24rem" borderRadius="0.5rem" data-testid="event-workspace-loading" aria-hidden="true" />
+    }
+    @default {
+      @if (workspace(); as ws) {
+        <header class="flex flex-col gap-1" data-testid="event-workspace-header">
+          <h1 class="m-0 text-2xl font-semibold text-gray-900" data-testid="event-workspace-name">{{ ws.event.eventName }}</h1>
+          <p class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
+            <span data-testid="event-workspace-date">{{ ws.event.eventStartDate | date: 'mediumDate' : 'UTC' }}</span>
+            @if (ws.event.isVirtual) {
+              <span data-testid="event-workspace-place">Virtual</span>
+            } @else if (ws.event.city) {
+              <span data-testid="event-workspace-place">{{ ws.event.city }}</span>
+            }
+            @if (daysOutLabel()) {
+              <span data-testid="event-workspace-days-out">{{ daysOutLabel() }}</span>
+            }
+          </p>
+        </header>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          @if (!ws.event.isPastEvent) {
+            <lfx-event-workspace-pacing [block]="ws.pacing" />
+          }
+          <lfx-event-workspace-sponsorship [block]="ws.sponsorship" />
+          @if (ws.event.isPastEvent) {
+            <div class="md:col-span-2">
+              <lfx-event-workspace-after-event [block]="ws.afterEvent" />
+            </div>
+          }
+
+          <lfx-event-workspace-panel
+            title="Companies registered, not sponsoring"
+            [reason]="ws.unsponsoredCompanies.reason"
+            testId="event-workspace-unsponsored">
+            @if (ws.unsponsoredCompanies.data; as companies) {
+              <div class="flex flex-col gap-2">
+                <span class="text-2xl font-semibold text-gray-900" data-testid="event-workspace-unsponsored-count">{{ companies.count | number }}</span>
+                <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                  @for (company of companies.top; track company.company) {
+                    <li class="flex justify-between gap-2 text-sm text-gray-700">
+                      <span class="truncate">{{ company.company }}</span>
+                      <span class="shrink-0 text-gray-500">{{ company.registrants | number }}</span>
+                    </li>
+                  }
+                </ul>
+                <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-unsponsored-floor">{{ companyFloorNote }}</p>
+              </div>
+            }
+          </lfx-event-workspace-panel>
+
+          <lfx-event-workspace-panel title="Share kit" [reason]="ws.shareKit.reason" testId="event-workspace-share-kit">
+            @if (ws.shareKit.data; as kit) {
+              <p class="m-0 text-sm text-gray-700" data-testid="event-workspace-share-kit-counts">
+                {{ kit.pageViews | number }} page views, {{ kit.linkClicks | number }} link clicks
+              </p>
+            }
+          </lfx-event-workspace-panel>
+
+          <lfx-event-workspace-panel title="Speakers" [reason]="ws.speakers.reason" testId="event-workspace-speakers">
+            @if (ws.speakers.data; as speakers) {
+              <p class="m-0 text-sm text-gray-700" data-testid="event-workspace-speakers-counts">
+                {{ speakers.proposals | number }} proposals, {{ speakers.accepted | number }} accepted
+              </p>
+            }
+          </lfx-event-workspace-panel>
+        </div>
+
+        <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-as-of">Numbers as of {{ ws.asOf | date: 'medium' }}</p>
+      }
+    }
+  }
+</div>

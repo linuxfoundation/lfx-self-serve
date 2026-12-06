@@ -7,6 +7,7 @@ import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import {
   EventsResponse,
+  EventWorkspace,
   GetCertificateParams,
   GetEventOrganizationsParams,
   GetEventRequestsParams,
@@ -38,6 +39,11 @@ import { Observable } from 'rxjs';
 })
 export class EventsService {
   private readonly http = inject(HttpClient);
+
+  /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
+  public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
+    return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
 
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
     let httpParams = new HttpParams();
