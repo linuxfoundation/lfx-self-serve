@@ -6,7 +6,14 @@ import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormArray, FormControl, FormGroup } from '@angular/forms';
 import { MEETING_ATTACHMENT_WRITE_CONCURRENCY, MEETING_COMPOSER_SECTIONS, YOUTUBE_MAX_MEETING_TITLE_LENGTH } from '@lfx-one/shared/constants';
-import { CancelOnCommitteeRemoval, CommitteeMemberRole, CommitteeMemberVotingStatus, MeetingType, MeetingVisibility } from '@lfx-one/shared/enums';
+import {
+  CancelOnCommitteeRemoval,
+  CommitteeMemberRole,
+  CommitteeMemberVotingStatus,
+  MeetingType,
+  MeetingVisibility,
+  RecurrenceType,
+} from '@lfx-one/shared/enums';
 import type {
   Committee,
   CommitteeMember,
@@ -2733,6 +2740,92 @@ describe('MeetingComposerFormService — series edit save gate', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
     expect(service.hasSeriesChanges()).toBe(false);
+  });
+});
+
+describe('MeetingComposerFormService — recurrence/start date consistency (linuxfoundation/lfx-self-serve-ops#2143)', () => {
+  // The 2nd Monday of January 2030, in UTC — matches the pattern below.
+  const consistentStartDate = new Date('2030-01-14T17:00:00.000Z');
+  // The 1st Monday of January 2030 — same weekday, wrong ordinal, the incident's exact shape.
+  const inconsistentStartDate = new Date('2030-01-07T17:00:00.000Z');
+  const monthlySecondMonday = { type: RecurrenceType.MONTHLY, repeat_interval: 3, monthly_week: 2, monthly_week_day: 2 };
+
+  function openCreate(): MeetingComposerFormService {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: {} },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ startDate: consistentStartDate, timezone: 'UTC' });
+
+    return service;
+  }
+
+  it('is valid, with the signal false, when start date matches the recurrence pattern', () => {
+    const service = openCreate();
+
+    service.form().get('recurrence')?.patchValue(monthlySecondMonday);
+    service.form().patchValue({ startDate: consistentStartDate });
+
+    expect(service.recurrenceStartDateMismatch()).toBe(false);
+    expect(service.form().errors?.['recurrenceStartDateMismatch']).toBeUndefined();
+  });
+
+  it('is invalid, with the signal true, when start date conflicts with the recurrence pattern', () => {
+    const service = openCreate();
+
+    service.form().get('recurrence')?.patchValue(monthlySecondMonday);
+    service.form().patchValue({ startDate: inconsistentStartDate });
+
+    expect(service.recurrenceStartDateMismatch()).toBe(true);
+    expect(service.form().valid).toBe(false);
+  });
+
+  it('skips the check for a single-occurrence edit, where the override date is meant to diverge', () => {
+    const SERIES: Partial<Meeting> = {
+      id: 'meeting-1',
+      title: 'Weekly sync',
+      description: 'Series agenda',
+      organizer: true,
+      project_uid: 'project-1',
+      timezone: 'UTC',
+      start_time: '2030-01-07T17:00:00.000Z',
+      duration: 60,
+      meeting_type: MeetingType.NONE,
+      recurrence: monthlySecondMonday as Meeting['recurrence'],
+      occurrences: [{ occurrence_id: '1894060800', start_time: '2030-01-07T17:00:00.000Z', duration: 60 }],
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1', occurrenceId: '1894060800' });
+
+    // The hydrated occurrence's own start date already conflicts with the series pattern (that's
+    // what an override is) — the series-level check must not fire here.
+    expect(service.recurrenceStartDateMismatch()).toBe(false);
   });
 });
 

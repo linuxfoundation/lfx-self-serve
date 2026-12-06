@@ -81,7 +81,7 @@ import {
   toZonedDateCarrier,
   wallTimeExistsInTimezone,
 } from '@lfx-one/shared/utils';
-import { editModeDateTimeValidator, futureDateTimeValidator, timeFormatValidator } from '@lfx-one/shared/validators';
+import { editModeDateTimeValidator, futureDateTimeValidator, recurrenceMatchesStartDateValidator, timeFormatValidator } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -202,6 +202,17 @@ export class MeetingComposerFormService {
    * normal `initialize()` path with fresh data, not a page reload -- see that method's own doc comment.
    */
   public readonly saveConflict = signal<boolean>(false);
+
+  /**
+   * Whether `startDate` currently conflicts with the recurrence pattern (e.g. a `monthly_week`/
+   * `monthly_week_day` pattern that doesn't land on this date) — see `recurrenceMatchesStartDateValidator`
+   * in `@lfx-one/shared/validators` (linuxfoundation/lfx-self-serve-ops#2143). Read via `revision` because
+   * `FormGroup.errors` isn't itself a signal.
+   */
+  public readonly recurrenceStartDateMismatch: Signal<boolean> = computed(() => {
+    this.revision();
+    return !!this.form().errors?.['recurrenceStartDateMismatch'];
+  });
 
   public readonly attachments = signal<MeetingAttachment[]>([]);
   public readonly pendingAttachmentDeletions = signal<string[]>([]);
@@ -2311,6 +2322,11 @@ export class MeetingComposerFormService {
 
     if (this.isOccurrenceEdit()) {
       form.addValidators(this.occurrenceWallTimeValidator());
+    } else {
+      // A single-occurrence edit's start date is explicitly meant to diverge from the series
+      // pattern (that's what an override is) — this check only applies to a create or a
+      // whole-series save, matching lfx-pcc#3874's precedent.
+      form.addValidators(recurrenceMatchesStartDateValidator());
     }
 
     form.updateValueAndValidity();
