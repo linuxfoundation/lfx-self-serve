@@ -19,11 +19,21 @@ export function resolvePdfTemplateDir(template = 'visa-letter-manual'): string {
   return bundlePath; // will produce a clear ENOENT if neither exists
 }
 
-let helveticaFont: Buffer | undefined;
+const pdfFonts = new Map<string, Buffer>();
 
-// Read once per process: the font is a static multi-MB asset shared by every generated PDF.
+// Read once per process: fonts are static assets shared by every generated PDF.
+export function loadPdfFontFile(template: string, file: string): Buffer {
+  const path = join(resolvePdfTemplateDir(template), 'fonts', file);
+  let font = pdfFonts.get(path);
+  if (!font) {
+    font = readFileSync(path);
+    pdfFonts.set(path, font);
+  }
+  return font;
+}
+
 export function loadPdfFont(): Buffer {
-  return (helveticaFont ??= readFileSync(join(resolvePdfTemplateDir(), 'fonts', 'Helvetica.ttc')));
+  return loadPdfFontFile('visa-letter-manual', 'Helvetica.ttc');
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

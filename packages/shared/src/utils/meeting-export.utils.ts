@@ -1,12 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { MEETING_EXPORT_FILENAME_MAX_BYTES } from '../constants';
 import type { MeetingExportKind, TranscriptCue } from '../interfaces';
 import { slugifyEventName } from './event.utils';
 import { formatTranscriptCueLine } from './meeting-export-document.utils';
 
-/** Common filesystem name limit in UTF-8 bytes, counted after the NFD normalization `sanitizeFilename()` applies. */
-const MAX_EXPORT_FILENAME_BYTES = 255;
 const utf8 = new TextEncoder();
 
 const EXPORT_TITLE_SUFFIX: Record<MeetingExportKind, string> = { transcript: 'Transcript', summary: 'AI Summary' };
@@ -19,19 +18,20 @@ export function getMeetingExportTitle(meetingTitle: string, kind: MeetingExportK
 /**
  * File name of an exported transcript or summary: `{YYYY-MM-DD}_{title-slug}_{kind}.{ext}`, e.g. `2026-09-25_tsc-weekly-sync_transcript.txt`.
  * @description The date is left out when unknown; the slug keeps accented and non-Latin letters.
- * @param timeZone - IANA zone to date the occurrence in; the runtime's local zone when omitted, UTC when unknown
+ * @param timeZone - IANA zone to date the occurrence in; the runtime's local zone when omitted or empty, UTC when invalid
  */
 export function getMeetingExportFilename(
-  startTime: string,
+  startTime: string | null | undefined,
   meetingTitle: string,
   kind: MeetingExportKind,
   extension: string,
   timeZone?: string | null
 ): string {
-  const start = new Date(startTime);
-  const date = Number.isNaN(start.getTime()) ? '' : `${formatDateKey(start, timeZone)}_`;
+  // new Date(null) is the epoch, so a missing start time skips the date instead of reading as 1970.
+  const start = startTime ? new Date(startTime) : undefined;
+  const date = !start || Number.isNaN(start.getTime()) ? '' : `${formatDateKey(start, timeZone)}_`;
   const suffix = `_${kind}.${extension}`;
-  const budget = MAX_EXPORT_FILENAME_BYTES - utf8.encode(date).length - utf8.encode(suffix).length;
+  const budget = MEETING_EXPORT_FILENAME_MAX_BYTES - utf8.encode(date).length - utf8.encode(suffix).length;
   const slug = truncateByNfdBytes(slugifyEventName(meetingTitle), budget).replace(/-+$/, '');
   return `${date}${slug || 'meeting'}${suffix}`;
 }
@@ -62,7 +62,7 @@ function truncateByNfdBytes(text: string, maxBytes: number): string {
   return result;
 }
 
-/** `YYYY-MM-DD` of `date` in `timeZone` (local when omitted); an unknown zone falls back to UTC. */
+/** `YYYY-MM-DD` of `date` in `timeZone` (local when omitted or empty); an invalid zone falls back to UTC. */
 function formatDateKey(date: Date, timeZone: string | null | undefined): string {
   const format = (zone: string | undefined): string =>
     new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);

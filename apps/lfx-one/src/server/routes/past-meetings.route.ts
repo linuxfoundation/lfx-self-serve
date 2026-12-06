@@ -5,6 +5,7 @@ import express from 'express';
 
 import { PastMeetingExportController } from '../controllers/past-meeting-export.controller';
 import { PastMeetingController } from '../controllers/past-meeting.controller';
+import { meetingExportRateLimiter } from '../middleware/rate-limit.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = express.Router();
@@ -48,13 +49,13 @@ router.delete('/:uid/transcript', (req, res, next) => pastMeetingController.dele
 router.get('/:uid/transcript/content', (req, res, next) => pastMeetingController.getPastMeetingTranscriptContent(req, res, next));
 
 // Download the transcript as a PDF or DOCX file
-router.get('/:uid/transcript/export/:format', (req, res, next) => pastMeetingExportController.exportTranscript(req, res, next));
+router.get('/:uid/transcript/export/:format', meetingExportRateLimiter, (req, res, next) => pastMeetingExportController.exportTranscript(req, res, next));
 
 // Get past meeting summary by UID
 router.get('/:uid/summary', (req, res, next) => pastMeetingController.getPastMeetingSummary(req, res, next));
 
 // Download the summary as a PDF or DOCX file
-router.get('/:uid/summary/export/:format', (req, res, next) => pastMeetingExportController.exportSummary(req, res, next));
+router.get('/:uid/summary/export/:format', meetingExportRateLimiter, (req, res, next) => pastMeetingExportController.exportSummary(req, res, next));
 
 // Update past meeting summary
 router.put('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.updatePastMeetingSummary(req, res, next));
