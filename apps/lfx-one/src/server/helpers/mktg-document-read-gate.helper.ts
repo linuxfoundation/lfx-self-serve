@@ -17,6 +17,13 @@
  *   requests run between two documents instead of waiting for a whole batch.
  */
 export class MktgDocumentReadGate {
+  /**
+   * The one gate every Marketing OS document read in this process goes through (uploaded documents and
+   * LinkedIn post sources alike): four reads per user and eight per process at once, twelve waiting per
+   * user, one parse at a time.
+   */
+  public static readonly marketing = new MktgDocumentReadGate(8, 4, 12);
+
   private readonly activeByUser = new Map<string, number>();
   private readonly waiting: { user: string; start: () => void }[] = [];
   private activeTotal = 0;

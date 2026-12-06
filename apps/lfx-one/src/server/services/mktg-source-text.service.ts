@@ -25,8 +25,8 @@ import { logger } from './logger.service';
  * documents slows itself down rather than the BFF.
  */
 export class MktgSourceTextService {
-  /** Shared by every instance: the bounds are per process. */
-  private static readonly gate = new MktgDocumentReadGate(8, 4, 12);
+  /** Shared by every instance and with the LinkedIn source reader: the bounds are per process. */
+  private static readonly gate = MktgDocumentReadGate.marketing;
 
   /** Read an uploaded file to text, capped at `maxChars` with an explicit marker. */
   public async readFile(req: Request, fileName: string, bytes: Buffer, maxChars: number): Promise<MktgReadText> {
