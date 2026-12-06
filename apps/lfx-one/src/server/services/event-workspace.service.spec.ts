@@ -3,12 +3,13 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, getEventEndDate, warning } = vi.hoisted(() => ({
+const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, getEventEndDate, getRegistrationHistory, warning } = vi.hoisted(() => ({
   getRevenue: vi.fn(),
   getRegistrationForecast: vi.fn(),
   getPastEvents: vi.fn(),
   getEventSponsorship: vi.fn(),
   getEventEndDate: vi.fn(),
+  getRegistrationHistory: vi.fn(),
   warning: vi.fn(),
 }));
 
@@ -19,6 +20,7 @@ vi.mock('./health-metrics-events.service', () => ({
     public getPastEvents = getPastEvents;
     public getEventSponsorship = getEventSponsorship;
     public getEventEndDate = getEventEndDate;
+    public getRegistrationHistory = getRegistrationHistory;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -91,6 +93,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
     getPastEvents.mockResolvedValue({ periods: [], events: [] });
     getEventSponsorship.mockResolvedValue({ revenueUsd: 756210, count: 14 });
     getEventEndDate.mockResolvedValue('2027-04-29');
+    getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2026', formats: [] });
   });
 
   it('reads every number through the Health Metrics events service, scoped to the foundation', async () => {
@@ -173,10 +176,76 @@ describe('EventWorkspaceService.getWorkspace', () => {
     expect(workspace.pacing).toEqual({ data: null, reason: 'not-applicable' });
     expect(workspace.afterEvent.data).toEqual({
       registered: 4369,
+      goal: 5000,
+      lastEditionRegistered: null,
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
       sponsorshipUsd: 3610730,
       sponsorshipCount: 123,
+    });
+  });
+
+  describe('a past event against its last edition', () => {
+    const pastWorkspace = async () => {
+      getRevenue.mockResolvedValue({
+        periods: [],
+        events: [
+          revenueEvent({
+            eventId: 'evt-2026',
+            eventName: 'Acme Con 2026',
+            eventStartDate: '2026-10-22',
+            isPastEvent: true,
+            sponsorshipUsd: 3610730,
+            ranges: ['YTD'],
+          }),
+        ],
+        eventsMeasured: true,
+      });
+      getPastEvents.mockResolvedValue({ periods: [], events: [pastEvent()] });
+      getEventSponsorship.mockResolvedValue({ revenueUsd: 3610730, count: 123 });
+      return new EventWorkspaceService().getWorkspace(req, { foundationSlug: 'acme', eventId: 'evt-2026' });
+    };
+    const series = (format: string, priorYears: (number | null)[]) => ({
+      format,
+      points: priorYears.map((priorYear, index) => ({
+        daysToEvent: index - priorYears.length + 1,
+        actual: 1,
+        forecastAvg: null,
+        forecastLow: null,
+        forecastHigh: null,
+        priorYear,
+      })),
+    });
+
+    it('sums the last edition’s final over the formats, read at the event’s last day', async () => {
+      getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2026', formats: [series('In Person', [100, 4000]), series('Virtual', [10, 800])] });
+
+      const workspace = await pastWorkspace();
+
+      expect(getRegistrationHistory).toHaveBeenCalledWith(req, { foundationSlug: 'acme', eventId: 'evt-2026' });
+      expect(workspace.afterEvent.data).toMatchObject({ registered: 4369, goal: 5000, lastEditionRegistered: 4800 });
+    });
+
+    it.each([
+      ['no earlier edition is linked (every prior point is zero)', [series('In Person', [0, 0])]],
+      ['a format has no prior point', [series('In Person', [100, 4000]), series('Virtual', [10, null])]],
+      ['there is no history at all', []],
+    ])('has no comparison when %s', async (_label, formats) => {
+      getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2026', formats });
+
+      expect((await pastWorkspace()).afterEvent.data?.lastEditionRegistered).toBeNull();
+    });
+
+    it('has no comparison, and still fills the block, when the history cannot be read', async () => {
+      getRegistrationHistory.mockRejectedValue(new Error('snowflake down'));
+
+      expect((await pastWorkspace()).afterEvent.data).toMatchObject({ registered: 4369, lastEditionRegistered: null });
+    });
+
+    it('does not read the history for an upcoming event', async () => {
+      await new EventWorkspaceService().getWorkspace(req, query);
+
+      expect(getRegistrationHistory).not.toHaveBeenCalled();
     });
   });
 

@@ -66,6 +66,10 @@ export interface EventWorkspaceSponsorship {
 /** The numbers after a past event. */
 export interface EventWorkspaceAfterEvent {
   registered: number;
+  /** The registration goal Health Metrics holds for the event; null when none is set. */
+  goal: number | null;
+  /** The previous edition's final registrations, summed over formats at the event's last day; null when editions are not linked. */
+  lastEditionRegistered: number | null;
   /** Null with `checkedInReason` until a per-event check-in column is confirmed in the data layer. */
   checkedIn: number | null;
   checkedInReason: EventWorkspaceBlockReason | null;

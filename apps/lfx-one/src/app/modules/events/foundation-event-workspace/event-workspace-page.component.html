@@ -37,7 +37,9 @@
           @if (!ws.event.isPastEvent) {
             <lfx-event-workspace-pacing [block]="ws.pacing" />
           }
-          <lfx-event-workspace-sponsorship [block]="ws.sponsorship" />
+          @if (!ws.event.isPastEvent) {
+            <lfx-event-workspace-sponsorship [block]="ws.sponsorship" />
+          }
           @if (ws.event.isPastEvent) {
             <div class="md:col-span-2">
               <lfx-event-workspace-after-event [block]="ws.afterEvent" />

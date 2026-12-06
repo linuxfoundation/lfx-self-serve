@@ -63,7 +63,15 @@ function past(): EventWorkspace {
     },
     pacing: empty('not-applicable'),
     afterEvent: {
-      data: { registered: 4369, checkedIn: null, checkedInReason: 'not-available-in-data-layer', sponsorshipUsd: 3610730, sponsorshipCount: 123 },
+      data: {
+        registered: 4369,
+        goal: 5000,
+        lastEditionRegistered: 4800,
+        checkedIn: null,
+        checkedInReason: 'not-available-in-data-layer',
+        sponsorshipUsd: 3610730,
+        sponsorshipCount: 123,
+      },
       reason: null,
     },
   };
@@ -138,6 +146,8 @@ describe('EventWorkspacePageComponent', () => {
     expect(text('event-workspace-after-event-registered')).toBe('4,369');
     expect(text('event-workspace-after-event-sponsorship')).toBe('$3,610,730');
     expect(has('event-workspace-pacing')).toBe(false);
+    // Sponsorship appears once, inside "After the event", not as a second panel above it.
+    expect(has('event-workspace-sponsorship')).toBe(false);
   });
 
   it('renders the unfilled panels as empty states with their reasons, never as an error', async () => {

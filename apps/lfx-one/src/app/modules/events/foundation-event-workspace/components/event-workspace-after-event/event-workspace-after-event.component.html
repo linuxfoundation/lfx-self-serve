@@ -7,6 +7,12 @@
       <div class="flex flex-col gap-1">
         <dt class="text-xs text-gray-500">Registered</dt>
         <dd class="m-0 text-2xl font-semibold text-gray-900" data-testid="event-workspace-after-event-registered">{{ after.registered | number }}</dd>
+        @if (goalLine(); as line) {
+          <dd class="m-0 text-xs text-gray-500" data-testid="event-workspace-after-event-goal">{{ line }}</dd>
+        }
+        @if (registeredComparison(); as line) {
+          <dd class="m-0 text-xs text-gray-700" data-testid="event-workspace-after-event-registered-comparison">{{ line }}</dd>
+        }
       </div>
       <div class="flex flex-col gap-1">
         <dt class="text-xs text-gray-500">Checked in</dt>

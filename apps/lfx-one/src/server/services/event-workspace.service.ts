@@ -11,6 +11,7 @@ import type {
   EventWorkspaceQuery,
   EventWorkspaceSponsorship,
   HealthMetricsEventsEventSponsorship,
+  HealthMetricsEventsForecastCurve,
   HealthMetricsEventsForecastEvent,
   HealthMetricsEventsPastEvent,
   HealthMetricsEventsRevenueEvent,
@@ -53,11 +54,14 @@ export class EventWorkspaceService {
     }
 
     const isPast = revenueEvent.isPastEvent;
-    const [forecastEvent, pastEvent, eventSponsorship, endDate] = await Promise.all([
+    const [forecastEvent, pastEvent, eventSponsorship, endDate, history] = await Promise.all([
       isPast ? Promise.resolve(null) : this.readBlock(req, 'forecast', eventId, () => this.readForecastEvent(req, foundationSlug, eventId)),
       isPast ? this.readBlock(req, 'past_event', eventId, () => this.readPastEvent(req, foundationSlug, eventId)) : Promise.resolve(null),
       this.readBlock(req, 'sponsorship', eventId, () => this.healthMetricsEventsService.getEventSponsorship(req, { foundationSlug, eventId })),
       this.readBlock(req, 'event_end_date', eventId, () => this.healthMetricsEventsService.getEventEndDate(req, { foundationSlug, eventId })),
+      isPast
+        ? this.readBlock(req, 'registration_history', eventId, () => this.healthMetricsEventsService.getRegistrationHistory(req, { foundationSlug, eventId }))
+        : Promise.resolve(null),
     ]);
 
     const workspace: EventWorkspace = {
@@ -69,7 +73,7 @@ export class EventWorkspaceService {
       // Plausible has no server-side reader yet; the panel waits for one (and a share-kit slug to event id mapping).
       shareKit: empty('not-yet-integrated'),
       speakers: empty('not-yet-integrated'),
-      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship),
+      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, history),
       asOf: new Date().toISOString(),
     };
 
@@ -156,10 +160,23 @@ export class EventWorkspaceService {
     });
   }
 
+  /**
+   * The previous edition's final registrations: its cumulative count on the event's last day, summed over the formats
+   * Health Metrics > Events draws as separate lines. Null unless every format has one and the total is above zero,
+   * which is how the data layer says editions are not linked.
+   */
+  private lastEditionFinal(curve: HealthMetricsEventsForecastCurve): number | null {
+    const finals = curve.formats.map((series) => [...series.points].sort((a, b) => b.daysToEvent - a.daysToEvent)[0]?.priorYear ?? null);
+    if (finals.length === 0 || finals.some((value) => value === null)) return null;
+    const total = finals.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+    return total > 0 ? total : null;
+  }
+
   private buildAfterEvent(
     isPast: boolean,
     pastRead: { value: HealthMetricsEventsPastEvent | null } | { failed: true } | null,
-    sponsorshipRead: { value: HealthMetricsEventsEventSponsorship | null } | { failed: true }
+    sponsorshipRead: { value: HealthMetricsEventsEventSponsorship | null } | { failed: true },
+    historyRead: { value: HealthMetricsEventsForecastCurve } | { failed: true } | null
   ): EventWorkspaceBlock<EventWorkspaceAfterEvent> {
     if (!isPast) return empty('not-applicable');
     if (!pastRead || 'failed' in pastRead) return empty('source-unavailable');
@@ -170,6 +187,8 @@ export class EventWorkspaceService {
 
     return filled({
       registered: past.registrations,
+      goal: past.goal,
+      lastEditionRegistered: historyRead && 'value' in historyRead ? this.lastEditionFinal(historyRead.value) : null,
       // No view Health Metrics reads carries a per-event check-in count; it is added to the shared service once a column is confirmed.
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
