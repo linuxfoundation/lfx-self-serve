@@ -21,12 +21,16 @@ import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass
 export class WalletPassController {
   private readonly availability: WalletPassAvailability;
 
+  /**
+   * `lookup` is for tests. Left out, the default is resolved on every request: this controller is constructed while the route modules load,
+   * before `process.loadEnvFile()` runs, so resolving it here would freeze the lookup chosen from an environment that is not loaded yet.
+   */
   public constructor(
-    private readonly lookup: RegistrationLookup = getRegistrationLookup(),
+    private readonly lookup?: RegistrationLookup,
     private readonly passes: WalletPassService = new WalletPassService(),
     flags?: WalletPassFlags
   ) {
-    this.availability = new WalletPassAvailability(flags, () => this.lookup);
+    this.availability = new WalletPassAvailability(flags, () => this.resolveLookup());
   }
 
   /** GET /api/events/:slug/my-pass */
@@ -118,6 +122,10 @@ export class WalletPassController {
     }
   }
 
+  private resolveLookup(): RegistrationLookup {
+    return this.lookup ?? getRegistrationLookup();
+  }
+
   private async authorize(req: Request, operation: string): Promise<{ email: string; slug: string }> {
     // The real session identity, not the impersonation target: a pass is a check-in credential, so staff impersonating someone cannot mint theirs.
     const email = getRealEmail(req);
@@ -143,7 +151,7 @@ export class WalletPassController {
   }
 
   private async requireRegistration(req: Request, slug: string, email: string, operation: string): Promise<WalletPassRegistration> {
-    const registration = await this.lookup.findAcceptedRegistration(slug, email, { username: getRealUsername(req), req });
+    const registration = await this.resolveLookup().findAcceptedRegistration(slug, email, { username: getRealUsername(req), req });
     if (!registration || registration.status !== 'Accepted') {
       throw new ResourceNotFoundError('Pass', slug, { operation, service: 'wallet_pass', path: req.path });
     }

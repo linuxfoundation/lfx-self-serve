@@ -18,6 +18,8 @@ const { getRealEmail, getRealUsername, isImpersonating, logger } = vi.hoisted(()
 
 vi.mock('../utils/auth-helper', () => ({ getRealEmail, getRealUsername, isImpersonating }));
 vi.mock('../services/logger.service', () => ({ logger }));
+const { getRegistrationLookup } = vi.hoisted(() => ({ getRegistrationLookup: vi.fn() }));
+vi.mock('../services/registration-lookup.service', () => ({ getRegistrationLookup }));
 // The real Cvent client pulls Angular through the shared utils barrel; every dependency is injected here.
 vi.mock('../services/cvent.service', () => ({ CventService: class {} }));
 vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
@@ -69,6 +71,36 @@ describe('WalletPassController', () => {
     getRealEmail.mockReturnValue(JANE);
     isImpersonating.mockReturnValue(false);
     vi.clearAllMocks();
+  });
+
+  describe('default lookup', () => {
+    it('is resolved on each request, not when the controller is constructed (the env file loads after the routes)', async () => {
+      const lookup = { canServe: vi.fn(async () => true), findAcceptedRegistration: vi.fn(async () => registration) };
+      getRegistrationLookup.mockReturnValue(lookup);
+      const passes = { isAppleConfigured: () => true, isGoogleConfigured: () => true } as unknown as WalletPassService;
+      const flags = { isFlagEnabled: vi.fn(async () => true) } as never;
+
+      const controller = new WalletPassController(undefined, passes, flags);
+      expect(getRegistrationLookup).not.toHaveBeenCalled();
+
+      const { next } = await run(controller.getMyPass.bind(controller), {});
+      expect(next).not.toHaveBeenCalled();
+      expect(getRegistrationLookup).toHaveBeenCalled();
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalledWith(SLUG, JANE, expect.anything());
+
+      // A later request sees whatever the factory returns then, so a lookup chosen after the env loaded is honoured.
+      const later = { canServe: vi.fn(async () => true), findAcceptedRegistration: vi.fn(async () => null) };
+      getRegistrationLookup.mockReturnValue(later);
+      await run(controller.getMyPass.bind(controller), {});
+      expect(later.findAcceptedRegistration).toHaveBeenCalled();
+    });
+
+    it('keeps explicit injection for tests', async () => {
+      const { controller, lookup } = build();
+      await run(controller.getMyPass.bind(controller), {});
+      expect(lookup.findAcceptedRegistration).toHaveBeenCalled();
+      expect(getRegistrationLookup).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET my-pass', () => {
