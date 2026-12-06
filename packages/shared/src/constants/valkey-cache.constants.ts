@@ -146,8 +146,6 @@ export const VALKEY_CACHE = {
 
   /** Domain + schema-version segment for the Foundation Lens → Participating Companies reads (the roster per foundation and range, and the project lines per project or company; keyed by the foundation slug, shared across callers). Its own namespace so its larger size cap does not apply to the per-project entries. */
   FOUNDATION_PARTICIPATING_ORGS_NAMESPACE: 'foundation-participating-orgs-sf:v1',
-  /** Foundation lens event workspace (#6720), one entry per foundation and event. */
-  EVENT_WORKSPACE_NAMESPACE: 'event-workspace:v1',
 
   /** Domain + schema-version segment for the per-project Project Lens → Participating Organizations cache (summary + list pages; shared across callers, since the rows carry no per-caller data — Org Lens links are resolved per caller, uncached). `v2`: a foundation's own project lists every current member, contributing or not, and the Members count is the full roster. `v3`: rows carry `organizationId` — no `v2` page may be served without it. */
   PROJECT_PARTICIPATING_ORGS_NAMESPACE: 'project-participating-orgs-sf:v3',
@@ -219,8 +217,6 @@ export const VALKEY_CACHE = {
 
   /** Freshness window for the Participating Organizations cache (1 hour, matching Org Lens); the source models rebuild daily. */
   PROJECT_PARTICIPATING_ORGS_TTL_SECONDS: 3600,
-  /** Event workspace entries live 15 minutes; the page shows `asOf`. */
-  EVENT_WORKSPACE_TTL_SECONDS: 900,
 
   /** Fallback session TTL when express-openid-connect doesn't supply a per-session expiry (matches its `session.absoluteDuration` default of 7 days). Normally the store derives the actual TTL from the session's own `cookie.maxAge` instead. */
   SESSION_FALLBACK_TTL_SECONDS: 7 * 24 * 60 * 60,

@@ -20,7 +20,6 @@ import type { Request } from 'express';
 import { ResourceNotFoundError } from '../errors';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';
-import { withEventWorkspaceCache } from './valkey.service';
 
 function filled<T>(data: T): EventWorkspaceBlock<T> {
   return { data, reason: null };
@@ -30,10 +29,6 @@ function empty<T>(reason: EventWorkspaceBlockReason): EventWorkspaceBlock<T> {
   return { data: null, reason };
 }
 
-function isWorkspace(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && 'event' in value && 'asOf' in value;
-}
-
 /**
  * The Foundation lens event workspace (#6720). Every number is read through `HealthMetricsEventsService`, the one
  * reader behind Health Metrics > Events, so the two pages cannot disagree; nothing here queries a view of its own.
@@ -41,20 +36,9 @@ function isWorkspace(value: unknown): boolean {
  */
 export class EventWorkspaceService {
   private readonly healthMetricsEventsService = new HealthMetricsEventsService();
-  /** Workspaces built with at least one failed block read; they are served but never cached. */
-  private readonly degraded = new WeakSet<EventWorkspace>();
 
-  public getWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
-    return withEventWorkspaceCache(
-      query.foundationSlug,
-      query.eventId,
-      () => this.buildWorkspace(req, query),
-      isWorkspace,
-      (workspace) => !this.degraded.has(workspace)
-    );
-  }
-
-  private async buildWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
+  /** Read uncached, like Health Metrics > Events, so the two pages always show the same numbers. */
+  public async getWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
     const { foundationSlug, eventId } = query;
 
     // The revenue read is the foundation's event list in Health Metrics; an id outside it is another foundation's or unknown.
@@ -87,7 +71,6 @@ export class EventWorkspaceService {
       afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship),
       asOf: new Date().toISOString(),
     };
-    if ([forecastEvent, pastEvent, eventSponsorship].some((read) => read !== null && 'failed' in read)) this.degraded.add(workspace);
 
     return workspace;
   }

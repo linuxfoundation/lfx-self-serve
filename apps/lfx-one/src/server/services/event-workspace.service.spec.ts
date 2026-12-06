@@ -3,8 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, warning, storableVerdicts } = vi.hoisted(() => ({
-  storableVerdicts: [] as (boolean | undefined)[],
+const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, warning } = vi.hoisted(() => ({
   getRevenue: vi.fn(),
   getRegistrationForecast: vi.fn(),
   getPastEvents: vi.fn(),
@@ -18,15 +17,6 @@ vi.mock('./health-metrics-events.service', () => ({
     public getRegistrationForecast = getRegistrationForecast;
     public getPastEvents = getPastEvents;
     public getEventSponsorship = getEventSponsorship;
-  },
-}));
-vi.mock('./valkey.service', () => ({
-  // A pass-through that records whether the service would let the fresh result be stored (`storable`); the cache
-  // itself is covered with the Valkey service.
-  withEventWorkspaceCache: async (_slug: string, _id: string, fetcher: () => Promise<unknown>, _accept: unknown, storable?: (value: unknown) => boolean) => {
-    const workspace = await fetcher();
-    storableVerdicts.push(storable?.(workspace));
-    return workspace;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -92,7 +82,6 @@ const pastEvent = (overrides: Record<string, unknown> = {}) => ({
 describe('EventWorkspaceService.getWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    storableVerdicts.length = 0;
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
     getRevenue.mockResolvedValue({ periods: [], events: [revenueEvent()], eventsMeasured: true });
@@ -212,26 +201,13 @@ describe('EventWorkspaceService.getWorkspace', () => {
     expect(workspace.speakers).toEqual({ data: null, reason: 'not-yet-integrated' });
   });
 
-  it('lets a healthy workspace be cached', async () => {
-    await new EventWorkspaceService().getWorkspace(req, query);
-
-    expect(storableVerdicts).toEqual([true]);
-  });
-
-  it('serves a workspace with a failed block read but never lets it be cached', async () => {
+  it('serves a workspace with a failed block read, null with source-unavailable, never an error', async () => {
     getEventSponsorship.mockRejectedValue(new Error('snowflake down'));
 
-    await new EventWorkspaceService().getWorkspace(req, query);
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
 
-    expect(storableVerdicts).toEqual([false]);
-  });
-
-  it('does not treat an absent measurement as a failure: no tier rows is cacheable', async () => {
-    getEventSponsorship.mockResolvedValue(null);
-
-    await new EventWorkspaceService().getWorkspace(req, query);
-
-    expect(storableVerdicts).toEqual([true]);
+    expect(workspace.event.eventId).toBe(query.eventId);
+    expect(warning).toHaveBeenCalled();
   });
 
   it('carries no personal data: the payload holds only event, count and company-level fields', async () => {
