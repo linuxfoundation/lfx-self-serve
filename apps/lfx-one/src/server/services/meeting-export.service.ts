@@ -51,7 +51,7 @@ export class MeetingExportService {
       pastMeeting.title,
       kind,
       format,
-      pastMeeting.timezone
+      pastMeeting.timezone || 'UTC'
     );
     return { file, fileName };
   }

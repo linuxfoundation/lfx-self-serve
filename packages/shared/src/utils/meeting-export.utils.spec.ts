@@ -53,6 +53,7 @@ describe('getMeetingExportFilename', () => {
 
   it('leaves the date out when the start time is unknown', () => {
     expect(getMeetingExportFilename('', 'Sync', 'summary', 'md')).toBe('sync_summary.md');
+    expect(getMeetingExportFilename(null, 'Sync', 'summary', 'md')).toBe('sync_summary.md');
   });
 });
 

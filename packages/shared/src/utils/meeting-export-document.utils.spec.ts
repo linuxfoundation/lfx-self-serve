@@ -43,12 +43,31 @@ describe('summaryMarkdownToBlocks', () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
-  it('drops blocks left empty and keeps markers without a following space as text', () => {
+  it('keeps lone markers and markers without a following space as text', () => {
     expect(summaryMarkdownToBlocks('## **\n-\n**bold** only\n#hashtag')).toEqual([
+      { type: 'heading', text: '**' },
       { type: 'paragraph', text: '-' },
       { type: 'paragraph', text: 'bold only' },
       { type: 'paragraph', text: '#hashtag' },
     ]);
+  });
+
+  it('keeps markers that are part of the text and strips only wrapping pairs', () => {
+    const markdown = ['Use __dirname here', '2**10 and 2 ** 3', 'snake_case_name', '*italic* and _also_', '**bold `code`** end', '**unclosed'].join('\n');
+    expect(summaryMarkdownToBlocks(markdown).map((block) => block.text)).toEqual([
+      'Use __dirname here',
+      '2**10 and 2 ** 3',
+      'snake_case_name',
+      'italic and also',
+      'bold code end',
+      '**unclosed',
+    ]);
+  });
+
+  it('strips markers in linear time on marker-heavy lines', () => {
+    const started = Date.now();
+    summaryMarkdownToBlocks(`${'**a '.repeat(20_000)}${'_x'.repeat(20_000)}`);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });
 
@@ -57,6 +76,11 @@ describe('sanitizeMeetingExportMeta', () => {
     expect(sanitizeMeetingExportMeta(' Sep 25\r\n· 3:00 PM\u0000 ')).toBe('Sep 25 · 3:00 PM');
     expect(sanitizeMeetingExportMeta(undefined)).toBe('');
     expect(sanitizeMeetingExportMeta('a'.repeat(400))).toHaveLength(300);
+  });
+
+  it('never splits an emoji at the length cap', () => {
+    const capped = sanitizeMeetingExportMeta(`${'a'.repeat(299)}\u{1F600}x`);
+    expect(capped).toBe(`${'a'.repeat(299)}\u{1F600}`);
   });
 });
 

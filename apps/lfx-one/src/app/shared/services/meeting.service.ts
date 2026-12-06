@@ -828,10 +828,17 @@ export class MeetingService {
     return this.http
       .get(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/${kind}/export/${format}`, { params, responseType: 'blob', observe: 'response' })
       .pipe(
-        map((response) => ({
-          blob: response.body ?? new Blob(),
-          fileName: parseContentDispositionFilename(response.headers.get('Content-Disposition')) ?? `${kind}.${format}`,
-        }))
+        map((response) => {
+          if (!response.body) throw new Error(`Empty ${kind} export`);
+          return {
+            blob: response.body,
+            fileName: parseContentDispositionFilename(response.headers.get('Content-Disposition')) ?? `${kind}.${format}`,
+          };
+        }),
+        catchError((error) => {
+          console.error(`Failed to export past meeting ${kind}:`, error);
+          return throwError(() => error);
+        })
       );
   }
 

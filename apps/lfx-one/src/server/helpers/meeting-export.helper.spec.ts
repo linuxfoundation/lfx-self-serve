@@ -6,9 +6,10 @@ import { inflateRawSync } from 'node:zlib';
 import PDFDocument from 'pdfkit';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./pdf-template.helper', () => ({
-  resolvePdfTemplateDir: (template: string) => join(__dirname, '..', 'pdf-templates', template),
-}));
+vi.mock('./pdf-template.helper', async () => {
+  const { readFileSync } = await import('node:fs');
+  return { loadPdfFontFile: (template: string, file: string) => readFileSync(join(__dirname, '..', 'pdf-templates', template, 'fonts', file)) };
+});
 
 import { renderMeetingExportDocx, renderMeetingExportPdf } from './meeting-export.helper';
 

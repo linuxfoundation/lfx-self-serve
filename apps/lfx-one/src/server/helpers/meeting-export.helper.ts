@@ -4,24 +4,16 @@
 import { MEETING_EXPORT_META_COLOR, MEETING_EXPORT_PDF_LAYOUT } from '@lfx-one/shared/constants';
 import { MeetingExportDocument } from '@lfx-one/shared/interfaces';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import PDFDocument from 'pdfkit';
 
-import { resolvePdfTemplateDir } from './pdf-template.helper';
+import { loadPdfFontFile } from './pdf-template.helper';
 
-let interFonts: { regular: Buffer; bold: Buffer } | undefined;
-
-// Inter (OFL), the app font, covers Latin, Greek and Cyrillic, so accented and non-Latin names keep their glyphs.
+// Inter (OFL), the app font: Latin, Greek and Cyrillic only; CJK, Arabic and Indic scripts are not covered.
 function loadInterFonts(): { regular: Buffer; bold: Buffer } {
-  if (!interFonts) {
-    const dir = join(resolvePdfTemplateDir('meeting-export'), 'fonts');
-    interFonts = { regular: readFileSync(join(dir, 'Inter-Regular.ttf')), bold: readFileSync(join(dir, 'Inter-Bold.ttf')) };
-  }
-  return interFonts;
+  return { regular: loadPdfFontFile('meeting-export', 'Inter-Regular.ttf'), bold: loadPdfFontFile('meeting-export', 'Inter-Bold.ttf') };
 }
 
-// shortcut: renders in-process, ~0.7s for 20k cues; MeetingService caps transcripts at 5 MB. revisit: if exports stall the BFF.
+// shortcut: renders in-process, ~0.7s for 20k cues, rate limited per user. revisit: if exports stall the BFF.
 /** US Letter PDF: bold title, meta line, then the blocks with wrapping and automatic page breaks. */
 export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -46,7 +38,10 @@ export function renderMeetingExportPdf(content: MeetingExportDocument): Promise<
 
     for (const block of content.blocks) {
       if (block.type === 'heading') {
-        doc.moveDown(0.5).font('Bold').fontSize(bodySize).text(block.text, margin, doc.y, { width });
+        doc.moveDown(0.5).font('Bold').fontSize(bodySize);
+        // Room for the heading and one body line, so a heading never ends a page.
+        if (doc.y + doc.currentLineHeight(true) * 2 > doc.page.maxY()) doc.addPage();
+        doc.text(block.text, margin, doc.y, { width });
       } else if (block.type === 'bullet') {
         doc.font('Body').fontSize(bodySize);
         // Break first so the bullet glyph never sits alone at the foot of a page.
