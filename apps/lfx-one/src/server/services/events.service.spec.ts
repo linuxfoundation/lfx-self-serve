@@ -90,9 +90,9 @@ vi.mock('../utils/auth-helper', () => ({ getEffectiveSub: auth0Mocks.getEffectiv
 // The real resolver reaches Cvent and LaunchDarkly; this spec covers the events service, so the resolver is a controllable stub.
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
 vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
-// The rollout flags live in LaunchDarkly; the per-slug check is a controllable stub here and covered in wallet-pass-availability.service.spec.ts.
-const { forSlugs } = vi.hoisted(() => ({ forSlugs: vi.fn() }));
-vi.mock('./wallet-pass-availability.service', () => ({ WalletPassAvailability: class { public forSlugs = forSlugs; } }));
+// The flag and the lookup live elsewhere; the per-slug check is a controllable stub here and covered in wallet-pass-availability.service.spec.ts.
+const { availableSlugs } = vi.hoisted(() => ({ availableSlugs: vi.fn() }));
+vi.mock('./wallet-pass-availability.service', () => ({ WalletPassAvailability: class { public availableSlugs = availableSlugs; } }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -207,7 +207,7 @@ describe('EventsService.getMyEvents registration', () => {
     ]);
   });
 
-  it('marks only registered events whose slug is in the wallet pass rollout, evaluated on the server', async () => {
+  it('marks only registered events the wallet pass can be served for, evaluated on the server', async () => {
     snowflakeMocks.execute.mockResolvedValue({
       rows: [
         buildRow({ EVENT_ID: 'in', EVENT_URL: 'https://events.example.org/in-list/', IS_REGISTERED: true }),
@@ -216,7 +216,7 @@ describe('EventsService.getMyEvents registration', () => {
       ],
     });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
-    forSlugs.mockResolvedValue((slug: string | null) => slug === 'in-list');
+    availableSlugs.mockImplementation(async (_req: unknown, slugs: (string | null)[]) => new Set(slugs.filter((slug) => slug === 'in-list')));
 
     const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 
@@ -230,7 +230,7 @@ describe('EventsService.getMyEvents registration', () => {
   it('hides the wallet pass everywhere when the flags cannot be evaluated', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: true })] });
     resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/abc' })));
-    forSlugs.mockRejectedValue(new Error('launchdarkly down'));
+    availableSlugs.mockRejectedValue(new Error('launchdarkly down'));
 
     const result = await service.getMyEvents({} as never, REGISTRANT, { pageSize: 10, offset: 0 } as never);
 

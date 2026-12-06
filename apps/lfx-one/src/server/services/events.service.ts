@@ -1463,14 +1463,21 @@ export class EventsService {
     };
   }
 
-  /** Marks the registered events the wallet pass is rolled out for. Evaluated on the server so the client never sees the list; any failure hides the action. */
+  /** Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any failure hides the action. */
   private async withWalletPass(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
     if (!events.some((event) => event.isRegistered)) {
       return events;
     }
     try {
-      const isAvailable = await new WalletPassAvailability().forSlugs(req);
-      return events.map((event) => ({ ...event, walletPassAvailable: event.isRegistered && isAvailable(extractEventSlugFromUrl(event.url)) }));
+      const registered = events.filter((event) => event.isRegistered);
+      const available = await new WalletPassAvailability().availableSlugs(
+        req,
+        registered.map((event) => extractEventSlugFromUrl(event.url))
+      );
+      return events.map((event) => {
+        const slug = extractEventSlugFromUrl(event.url);
+        return { ...event, walletPassAvailable: event.isRegistered && slug !== null && available.has(slug) };
+      });
     } catch {
       return events;
     }

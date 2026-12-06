@@ -1,35 +1,40 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_EVENTS_FLAG, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
+import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
+import { RegistrationLookup } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
+import { getRegistrationLookup } from './registration-lookup.service';
 
 export interface WalletPassFlags {
   isFlagEnabled(req: Request, flagKey: string, defaultValue?: boolean): Promise<boolean>;
-  getJsonFlag<T>(req: Request, flagKey: string, defaultValue: T): Promise<T>;
 }
 
 /**
- * The one rollout rule for wallet passes (#6561): `event-wallet-pass` is on for the evaluated user AND the event slug is in the
- * `event-wallet-pass-events` list. Both flags fail closed. The pass endpoints use it as the real gate; the events list uses it to decide
- * whether to show "Your pass", so the client never needs the list.
+ * The one rollout rule for wallet passes (#6561): `event-wallet-pass` is on for the evaluated user (the only flag, fail closed) AND the registration
+ * lookup can serve the event (a Cvent event the source knows how to read). The pass endpoints use it as the real gate; the events list uses it to
+ * decide whether to show "Your pass", so no event shows a button that opens to "unavailable". The lookup is resolved on each call, never held.
  */
 export class WalletPassAvailability {
-  public constructor(private readonly flags: WalletPassFlags = LaunchDarklyServerService.getInstance()) {}
+  public constructor(
+    private readonly flags: WalletPassFlags = LaunchDarklyServerService.getInstance(),
+    private readonly resolveLookup: () => RegistrationLookup = () => getRegistrationLookup()
+  ) {}
 
-  /** Evaluates both flags once and returns a per-slug check, for lists. */
-  public async forSlugs(req: Request): Promise<(slug: string | null | undefined) => boolean> {
+  /** Evaluates the flag once and returns the slugs the lookup can serve, for lists. Any failure for a slug leaves it out. */
+  public async availableSlugs(req: Request, slugs: readonly (string | null | undefined)[]): Promise<Set<string>> {
     if (!(await this.flags.isFlagEnabled(req, WALLET_PASS_FLAG, false))) {
-      return () => false;
+      return new Set();
     }
-    const list = await this.flags.getJsonFlag<unknown>(req, WALLET_PASS_EVENTS_FLAG, []);
-    const slugs = new Set(Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : []);
-    return (slug) => typeof slug === 'string' && SHARE_KIT_SLUG_PATTERN.test(slug) && slugs.has(slug);
+    const lookup = this.resolveLookup();
+    const unique = [...new Set(slugs.filter((slug): slug is string => typeof slug === 'string' && SHARE_KIT_SLUG_PATTERN.test(slug)))];
+    const served = await Promise.all(unique.map((slug) => lookup.canServe?.(slug, { req }).catch(() => false) ?? false));
+    return new Set(unique.filter((_, index) => served[index]));
   }
 
   public async isAvailable(req: Request, slug: string): Promise<boolean> {
-    return (await this.forSlugs(req))(slug);
+    return (await this.availableSlugs(req, [slug])).has(slug);
   }
 }

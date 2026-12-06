@@ -41,6 +41,11 @@ export interface WalletPassBrand {
  */
 export interface RegistrationLookup {
   findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null>;
+  /**
+   * Whether this source can serve the event at all (it is a Cvent event the source knows how to read). Decides whether "Your pass" is offered,
+   * so no event shows a button that opens to "unavailable". Absent means false. It must not read anything personal.
+   */
+  canServe?(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean>;
 }
 
 /** What else the session knows about the person, for sources that can match on more than the email. Never from the client. */

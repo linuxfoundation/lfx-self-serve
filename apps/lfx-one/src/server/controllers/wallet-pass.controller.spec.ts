@@ -39,16 +39,19 @@ const registration: WalletPassRegistration = {
   venue: 'Test Hall, Test City',
 };
 
-function build(options: { enabled?: boolean; slugs?: unknown; registrations?: Record<string, WalletPassRegistration | null> } = {}) {
-  const { enabled = true, slugs = [SLUG], registrations = { [JANE]: registration } } = options;
-  const lookup = { findAcceptedRegistration: vi.fn(async (_slug: string, email: string) => registrations[email] ?? null) };
+function build(options: { enabled?: boolean; canServe?: boolean; registrations?: Record<string, WalletPassRegistration | null> } = {}) {
+  const { enabled = true, canServe = true, registrations = { [JANE]: registration } } = options;
+  const lookup = {
+    canServe: vi.fn(async () => canServe),
+    findAcceptedRegistration: vi.fn(async (_slug: string, email: string) => registrations[email] ?? null),
+  };
   const passes = {
     isAppleConfigured: vi.fn(() => true),
     isGoogleConfigured: vi.fn(() => true),
     buildGoogleSaveUrl: vi.fn(async () => 'https://pay.google.com/gp/v/save/jwt'),
     buildApplePass: vi.fn(() => Buffer.from('PKPASS')),
   } as unknown as WalletPassService;
-  const flags = { isFlagEnabled: vi.fn(async () => enabled), getJsonFlag: vi.fn(async () => slugs) } as never;
+  const flags = { isFlagEnabled: vi.fn(async () => enabled) } as never;
   return { controller: new WalletPassController(lookup, passes, flags), lookup, passes };
 }
 
@@ -111,8 +114,8 @@ describe('WalletPassController', () => {
       expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();
     });
 
-    it.each([[[]], [['other-event']], ['not-an-array'], [null]])('404s when the event is not in the enabled list (%j)', async (slugs) => {
-      const { controller, lookup } = build({ slugs });
+    it('404s when the lookup cannot serve the event, and never reaches the lookup for a registration', async () => {
+      const { controller, lookup } = build({ canServe: false });
       const { next } = await run(controller.getMyPass.bind(controller), {});
       expect(next.mock.calls[0][0]).toBeInstanceOf(ResourceNotFoundError);
       expect(lookup.findAcceptedRegistration).not.toHaveBeenCalled();

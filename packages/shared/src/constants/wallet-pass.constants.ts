@@ -3,10 +3,8 @@
 
 import { WalletPassBrand } from '../interfaces';
 
-/** LaunchDarkly boolean flag: wallet pass on for the evaluated user (testers only at first). */
+/** LaunchDarkly boolean flag, the only rollout switch: wallet pass on for the evaluated user (Manish now, everyone at launch). */
 export const WALLET_PASS_FLAG = 'event-wallet-pass';
-/** LaunchDarkly JSON flag: array of event slugs the pass is offered for (Secure Badge ID must be off for the plain QR to scan). */
-export const WALLET_PASS_EVENTS_FLAG = 'event-wallet-pass-events';
 
 export const WALLET_PASS_TOKEN_PURPOSE = 'wallet-pass-v1';
 export const WALLET_PASS_TOKEN_TTL_MS = 5 * 60 * 1000;

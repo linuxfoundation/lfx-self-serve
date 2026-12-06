@@ -19,6 +19,13 @@ describe('getRegistrationLookup', () => {
     await expect(lookup.findAcceptedRegistration('evt', 'jane@acme.example')).rejects.toBeInstanceOf(MicroserviceError);
   });
 
+  it('the unconfigured lookup serves no event, the dev double serves any, the interim one only the test event', async () => {
+    expect(await new UnconfiguredRegistrationLookup().canServe()).toBe(false);
+    expect(await new DevRegistrationLookup().canServe()).toBe(true);
+    // The interim lookup's flag and config are off in this spec, so it serves nothing.
+    expect(await getRegistrationLookup({}).canServe?.('evt')).toBe(false);
+  });
+
   it('the unconfigured lookup never fabricates a registration', async () => {
     await expect(new UnconfiguredRegistrationLookup().findAcceptedRegistration()).rejects.toMatchObject({ statusCode: 503 });
   });

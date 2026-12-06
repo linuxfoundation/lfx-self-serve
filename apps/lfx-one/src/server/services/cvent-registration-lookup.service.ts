@@ -55,6 +55,11 @@ export class CventRegistrationLookup implements RegistrationLookup {
     this.flags = deps.flags ?? LaunchDarklyServerService.getInstance();
   }
 
+  /** Serves exactly the Cvent test event, while the testers flag is on. Reads no personal data. */
+  public async canServe(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean> {
+    return (await this.cventEventIdFor(context?.req as Request | undefined, slug)) === WALLET_PASS_INTERIM_CVENT_EVENT_ID;
+  }
+
   public async findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null> {
     const req = context?.req as Request | undefined;
     if ((await this.cventEventIdFor(req, slug)) !== WALLET_PASS_INTERIM_CVENT_EVENT_ID) {

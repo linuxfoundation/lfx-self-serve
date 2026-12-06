@@ -112,6 +112,16 @@ describe('CventRegistrationLookup (interim)', () => {
     expect(await lookup.findAcceptedRegistration(SLUG, 'nobody@acme.example', { username: null })).toBeNull();
   });
 
+  it('can serve exactly the test event while the flag is on, and reads no Cvent data to say so', async () => {
+    const on = build();
+    expect(await on.lookup.canServe(SLUG)).toBe(true);
+    expect(on.people.listContactsByEmail).not.toHaveBeenCalled();
+    expect(await build({ flag: false }).lookup.canServe(SLUG)).toBe(false);
+    expect(await build({ config: {} }).lookup.canServe(SLUG)).toBe(false);
+    expect(await build({ config: { [SLUG]: { enabled: true, cventEventId: '11111111-2222-3333-4444-555555555555' } } }).lookup.canServe(SLUG)).toBe(false);
+    expect(await build({ config: { [SLUG]: { enabled: true } } }).lookup.canServe(SLUG)).toBe(false);
+  });
+
   it('hands every event other than the test event to the fallback, without reading Cvent', async () => {
     for (const config of [{}, { [SLUG]: { enabled: true, cventEventId: '11111111-2222-3333-4444-555555555555' } }, { [SLUG]: { enabled: true } }, 'garbage', null]) {
       const { lookup, people, fallback } = build({ config });

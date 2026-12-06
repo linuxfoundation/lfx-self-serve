@@ -11,6 +11,11 @@ import { CventRegistrationLookup } from './cvent-registration-lookup.service';
  * registration: every call fails as unavailable (#6561 D6).
  */
 export class UnconfiguredRegistrationLookup implements RegistrationLookup {
+  /** Serves nothing, so no event offers a pass. */
+  public async canServe(): Promise<boolean> {
+    return false;
+  }
+
   public async findAcceptedRegistration(): Promise<WalletPassRegistration | null> {
     throw new MicroserviceError('Registration lookup is not configured', 503, 'REGISTRATION_LOOKUP_UNAVAILABLE', {
       operation: 'wallet_pass_registration_lookup',
@@ -22,6 +27,10 @@ export class UnconfiguredRegistrationLookup implements RegistrationLookup {
 
 /** Fixed registration for local development. Only `getRegistrationLookup` selects it, and never in production. */
 export class DevRegistrationLookup implements RegistrationLookup {
+  public async canServe(): Promise<boolean> {
+    return true;
+  }
+
   public async findAcceptedRegistration(slug: string): Promise<WalletPassRegistration | null> {
     return {
       confirmationNumber: 'DEV000TEST',

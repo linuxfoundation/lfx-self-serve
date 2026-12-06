@@ -26,7 +26,7 @@ export class WalletPassController {
     private readonly passes: WalletPassService = new WalletPassService(),
     flags?: WalletPassFlags
   ) {
-    this.availability = new WalletPassAvailability(flags);
+    this.availability = new WalletPassAvailability(flags, () => this.lookup);
   }
 
   /** GET /api/events/:slug/my-pass */
