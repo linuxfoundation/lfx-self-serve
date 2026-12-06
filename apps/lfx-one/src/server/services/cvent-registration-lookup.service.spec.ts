@@ -142,6 +142,26 @@ describe('CventRegistrationLookup (interim)', () => {
     expect(await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null })).toBeNull();
   });
 
+  it('returns an Accepted registration found within the first five contacts even when more contacts exist', async () => {
+    const contacts = Array.from({ length: 7 }, (_, i) => contact(`c${i}`, { lastModified: `2027-01-0${7 - i}T00:00:00Z` }));
+    const { lookup } = build({ contactsByEmail: contacts, attendees: { c4: [attendee({ contactId: 'c4', confirmationNumber: 'FIFTH' })] } });
+    expect((await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null }))?.confirmationNumber).toBe('FIFTH');
+  });
+
+  it('reports unavailable (503), never not registered, when the contact cap stops the search before every contact was checked', async () => {
+    const contacts = Array.from({ length: 6 }, (_, i) => contact(`c${i}`, { lastModified: `2027-01-0${6 - i}T00:00:00Z` }));
+    // Only the sixth contact holds the Accepted registration; the cap never reaches it.
+    const { lookup, people } = build({ contactsByEmail: contacts, attendees: { c5: [attendee({ contactId: 'c5' })] } });
+    await expect(lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null })).rejects.toMatchObject({ statusCode: 503 });
+    expect(people.listAttendeesForContact).toHaveBeenCalledTimes(5);
+  });
+
+  it('is still null (404) when exactly five contacts were all checked and none is Accepted', async () => {
+    const contacts = Array.from({ length: 5 }, (_, i) => contact(`c${i}`));
+    const { lookup } = build({ contactsByEmail: contacts, attendees: {} });
+    expect(await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null })).toBeNull();
+  });
+
   it('is null when there is no contact', async () => {
     const { lookup } = build({ contactsByEmail: [] });
     expect(await lookup.findAcceptedRegistration(SLUG, 'nobody@acme.example', { username: null })).toBeNull();

@@ -25,7 +25,7 @@ import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 
 const OPERATION = 'wallet_pass_cvent_lookup';
-/** Contacts that share an email are rare; this only bounds the attendee reads a single pass request can trigger. */
+/** Contacts that share an email are rare; this bounds the attendee reads a single pass request triggers. Past it the lookup reports unavailable, never "not registered". */
 const MAX_CONTACTS_CHECKED = 5;
 
 /** What the interim lookup reads from Cvent, declared structurally so a spec can replace it. */
@@ -81,6 +81,15 @@ export class CventRegistrationLookup implements RegistrationLookup {
         logger.info(req, OPERATION, 'Accepted registration matched', { rule: rule.get(contact.id), contacts_found: contacts.length });
         return this.buildRegistration(req, contact, accepted);
       }
+    }
+
+    // The cap stopped the search before every matching contact was checked: an unchecked suffix cannot establish "not registered".
+    if (contacts.length > MAX_CONTACTS_CHECKED) {
+      logger.warning(req, OPERATION, 'Contact cap reached before every contact was checked; reporting unavailable', {
+        contacts_found: contacts.length,
+        contacts_checked: MAX_CONTACTS_CHECKED,
+      });
+      throw unavailableError();
     }
 
     logger.info(req, OPERATION, 'No accepted registration', { contacts_found: contacts.length });
