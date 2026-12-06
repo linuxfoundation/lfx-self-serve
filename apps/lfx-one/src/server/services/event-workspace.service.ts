@@ -22,8 +22,6 @@ import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';
 import { withEventWorkspaceCache } from './valkey.service';
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
 function filled<T>(data: T): EventWorkspaceBlock<T> {
   return { data, reason: null };
 }
@@ -43,9 +41,17 @@ function isWorkspace(value: unknown): boolean {
  */
 export class EventWorkspaceService {
   private readonly healthMetricsEventsService = new HealthMetricsEventsService();
+  /** Workspaces built with at least one failed block read; they are served but never cached. */
+  private readonly degraded = new WeakSet<EventWorkspace>();
 
   public getWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
-    return withEventWorkspaceCache(query.foundationSlug, query.eventId, () => this.buildWorkspace(req, query), isWorkspace);
+    return withEventWorkspaceCache(
+      query.foundationSlug,
+      query.eventId,
+      () => this.buildWorkspace(req, query),
+      isWorkspace,
+      (workspace) => !this.degraded.has(workspace)
+    );
   }
 
   private async buildWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
@@ -69,7 +75,7 @@ export class EventWorkspaceService {
       this.readBlock(req, 'sponsorship', eventId, () => this.healthMetricsEventsService.getEventSponsorship(req, { foundationSlug, eventId })),
     ]);
 
-    return {
+    const workspace: EventWorkspace = {
       event: this.mapEvent(revenueEvent, forecastEvent && 'value' in forecastEvent ? forecastEvent.value : null),
       pacing: this.buildPacing(isPast, forecastEvent),
       sponsorship: this.buildSponsorship(revenueEvent, eventSponsorship),
@@ -81,9 +87,12 @@ export class EventWorkspaceService {
       afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship),
       asOf: new Date().toISOString(),
     };
+    if ([forecastEvent, pastEvent, eventSponsorship].some((read) => read !== null && 'failed' in read)) this.degraded.add(workspace);
+
+    return workspace;
   }
 
-  /** One block's read: a failure is logged without its message (it can carry SQL) and reads as unavailable. */
+  /** One block's read: a failure is logged (the error's message can name a view) and reads as unavailable. */
   private async readBlock<T>(req: Request, block: string, eventId: string, read: () => Promise<T>): Promise<{ value: T } | { failed: true }> {
     try {
       return { value: await read() };
@@ -121,7 +130,7 @@ export class EventWorkspaceService {
     const start = Date.parse(`${startDate}T00:00:00Z`);
     if (Number.isNaN(start)) return null;
     const now = new Date();
-    return Math.round((start - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / MS_PER_DAY);
+    return Math.round((start - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / (24 * 60 * 60 * 1000));
   }
 
   private buildPacing(

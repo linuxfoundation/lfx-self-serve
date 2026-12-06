@@ -100,6 +100,17 @@ describe('requireDashboardAccess', () => {
       expect(verdict(next)).toBe('deny');
     });
 
+    // The path is what the route reads the event from, so it must also be what access is scoped to.
+    it('scopes to the path when a query slug names another foundation', async () => {
+      getPersonas.mockResolvedValue(edFor(['tlf']));
+      const next = vi.fn();
+      const req = { ...buildPathReq('cncf'), query: { foundationSlug: 'tlf' } } as unknown as Request;
+
+      await requireDashboardAccess(req, {} as Response, next as unknown as NextFunction);
+
+      expect(verdict(next)).toBe('deny');
+    });
+
     it('denies a caller without the ED persona', async () => {
       getPersonas.mockResolvedValue({ personas: ['contributor'], personaProjects: {}, isRootWriter: false, isLFStaff: false });
       const next = vi.fn();

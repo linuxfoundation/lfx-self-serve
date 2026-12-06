@@ -71,6 +71,9 @@ export interface EventWorkspaceAfterEvent {
   sponsorshipCount: number | null;
 }
 
+/** Where the workspace page is in loading its numbers. */
+export type EventWorkspaceStatus = 'loading' | 'ready' | 'unavailable';
+
 /** The full workspace payload. Every block but `event` can be null with a reason. */
 export interface EventWorkspace {
   event: EventWorkspaceEvent;

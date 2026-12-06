@@ -17,9 +17,13 @@ import type { EventWorkspaceBlock, EventWorkspaceSponsorship } from '@lfx-one/sh
 export class EventWorkspaceSponsorshipComponent {
   public readonly block = input.required<EventWorkspaceBlock<EventWorkspaceSponsorship>>();
 
+  /** Share of the goal booked, uncapped so a goal beaten reads as such; null when no goal is set. */
   protected readonly goalPercent = computed(() => {
     const sponsorship = this.block().data;
     if (!sponsorship?.goalUsd) return null;
-    return Math.min(100, Math.round((sponsorship.bookedUsd / sponsorship.goalUsd) * 100));
+    return Math.round((sponsorship.bookedUsd / sponsorship.goalUsd) * 100);
   });
+
+  /** The bar stops at full. */
+  protected readonly barPercent = computed(() => Math.min(100, this.goalPercent() ?? 0));
 }

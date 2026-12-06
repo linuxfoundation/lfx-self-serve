@@ -54,7 +54,7 @@
                 <ul class="m-0 flex list-none flex-col gap-1 p-0">
                   @for (company of companies.top; track company.company) {
                     <li class="flex justify-between gap-2 text-sm text-gray-700">
-                      <span class="truncate">{{ company.company }}</span>
+                      <span class="min-w-0 break-words" [attr.title]="company.company">{{ company.company }}</span>
                       <span class="shrink-0 text-gray-500">{{ company.registrants | number }}</span>
                     </li>
                   }

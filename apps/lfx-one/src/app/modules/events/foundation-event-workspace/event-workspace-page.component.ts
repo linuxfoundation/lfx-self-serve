@@ -17,9 +17,7 @@ import { EventWorkspacePacingComponent } from './components/event-workspace-paci
 import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
 import { EventWorkspaceSponsorshipComponent } from './components/event-workspace-sponsorship/event-workspace-sponsorship.component';
 
-import type { EventWorkspace } from '@lfx-one/shared/interfaces';
-
-type EventWorkspaceStatus = 'loading' | 'ready' | 'unavailable';
+import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
 
 /**
  * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it

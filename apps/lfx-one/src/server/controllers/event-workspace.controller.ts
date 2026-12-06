@@ -1,15 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_WORKSPACE_EVENT_ID_PATTERN, EVENT_WORKSPACE_FLAG } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_EVENT_ID_PATTERN, EVENT_WORKSPACE_FLAG, HEALTH_METRICS_PROJECT_SLUG_PATTERN } from '@lfx-one/shared/constants';
 import { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { EventWorkspaceService } from '../services/event-workspace.service';
 import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
 import { logger } from '../services/logger.service';
-
-const FOUNDATION_SLUG_PATTERN = /^[a-z0-9-]+$/;
 
 /**
  * Foundation lens event workspace (#6720): `GET /api/foundations/:foundationSlug/events/:eventId/workspace`.
@@ -37,7 +35,7 @@ export class EventWorkspaceController {
 
       const foundationSlug = req.params['foundationSlug'] ?? '';
       const eventId = req.params['eventId'] ?? '';
-      if (!FOUNDATION_SLUG_PATTERN.test(foundationSlug)) {
+      if (!HEALTH_METRICS_PROJECT_SLUG_PATTERN.test(foundationSlug)) {
         throw ServiceValidationError.forField('foundationSlug', 'Invalid foundationSlug format', { operation });
       }
       if (!EVENT_WORKSPACE_EVENT_ID_PATTERN.test(eventId)) {
@@ -50,7 +48,8 @@ export class EventWorkspaceController {
         foundation_slug: foundationSlug,
         event_id: eventId,
         is_past_event: workspace.event.isPastEvent,
-        empty_blocks: [workspace.pacing, workspace.sponsorship, workspace.afterEvent].filter((block) => block.data === null).length,
+        // Blocks that failed or have no measurement; "not applicable" and not-yet-built panels are expected gaps, not problems.
+        unread_blocks: Object.values(workspace).filter((block) => block?.reason === 'source-unavailable' || block?.reason === 'not-measured').length,
       });
 
       res.json(workspace);

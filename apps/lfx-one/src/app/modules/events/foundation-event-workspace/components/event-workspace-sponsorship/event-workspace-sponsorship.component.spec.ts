@@ -30,6 +30,13 @@ describe('EventWorkspaceSponsorshipComponent', () => {
     expect(text(el, 'event-workspace-sponsorship-goal')).toBe('22% of the $3,500,000 goal');
   });
 
+  it('reads a beaten goal as over 100% while the bar stops at full', () => {
+    const el = render(filled({ bookedUsd: 4200000 }));
+
+    expect(text(el, 'event-workspace-sponsorship-goal')).toBe('120% of the $3,500,000 goal');
+    expect(el.querySelector('[data-testid="event-workspace-sponsorship-bar"] div')?.getAttribute('style')).toContain('width: 100%');
+  });
+
   it('omits the count, the bar and the last edition when they are unknown', () => {
     const el = render(filled({ count: null, goalUsd: null }));
 

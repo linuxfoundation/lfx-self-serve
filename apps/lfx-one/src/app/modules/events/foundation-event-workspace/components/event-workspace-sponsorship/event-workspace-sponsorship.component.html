@@ -16,7 +16,7 @@
       @if (goalPercent() !== null) {
         <div class="flex flex-col gap-1">
           <div class="h-2 w-full overflow-hidden rounded-full bg-gray-100" data-testid="event-workspace-sponsorship-bar" aria-hidden="true">
-            <div class="h-full rounded-full bg-blue-500" [style.width.%]="goalPercent()"></div>
+            <div class="h-full rounded-full bg-blue-500" [style.width.%]="barPercent()"></div>
           </div>
           <span class="text-xs text-gray-500" data-testid="event-workspace-sponsorship-goal"
             >{{ goalPercent() }}% of the {{ sponsorship.goalUsd | currency: 'USD' : 'symbol' : '1.0-0' }} goal</span
