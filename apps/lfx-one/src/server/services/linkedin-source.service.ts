@@ -21,7 +21,6 @@ import { logger } from './logger.service';
 import { ServiceValidationError } from '../errors';
 import { MktgDocumentReadGate } from '../helpers/mktg-document-read-gate.helper';
 import { fetchSafeUrl } from '../helpers/url-validation';
-import { getEffectiveUsername } from '../utils/auth-helper';
 
 /**
  * Bounded UTF-8 ingestion. Reuses the DNS-pinned, private-address-refusing HTTPS fetcher. HTML is read
@@ -98,8 +97,7 @@ export class LinkedinSourceService {
   /** Read HTML to text in one of the caller's read-gate slots, one parse at a time across the process. */
   private async readHtml(html: string, req?: Request): Promise<string> {
     const gate = MktgDocumentReadGate.marketing;
-    const user = (req && getEffectiveUsername(req)) ?? `ip:${req?.ip ?? 'unknown'}`;
-    const text = await gate.withSlot(user, () => gate.parse(() => this.htmlToText(html)));
+    const text = await gate.withSlot(MktgDocumentReadGate.userKey(req), () => gate.parse(() => this.htmlToText(html)));
     if (text === null) {
       logger.debug(req, 'linkedin_source_read', 'Refused an HTML source read as busy: the user has too many waiting', {});
       this.invalid('LFX One is still reading your other sources. Try again in a moment.');

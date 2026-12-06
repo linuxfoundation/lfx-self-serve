@@ -1,6 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Request } from 'express';
+
+import { getEffectiveUsername } from '../utils/auth-helper';
+
 /**
  * Bounds the document reading LFX One does for Marketing OS agents, which
  * cannot open uploaded files themselves. A read holds one upload's bytes and
@@ -34,6 +38,14 @@ export class MktgDocumentReadGate {
     private readonly maxPerUser: number,
     private readonly maxWaitingPerUser: number
   ) {}
+
+  /**
+   * Whose slots a read takes: the signed-in user, else the client address. Every reader keys its reads
+   * with this, so one user's reads count against one budget whichever reader they go through.
+   */
+  public static userKey(req?: Request): string {
+    return (req && getEffectiveUsername(req)) ?? `ip:${req?.ip ?? 'unknown'}`;
+  }
 
   /**
    * Run one read inside a slot of `user`'s, waiting for one if need be.
