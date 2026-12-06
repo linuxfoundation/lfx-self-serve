@@ -7,7 +7,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MicroserviceError } from '../errors';
 import { CventRegistrationLookup } from './cvent-registration-lookup.service';
 
-const { logger } = vi.hoisted(() => ({ logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() } }));
+const { logger } = vi.hoisted(() => ({
+  logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
+}));
 vi.mock('./logger.service', () => ({ logger }));
 // The real Cvent client pulls Angular through the shared utils barrel; every dependency is injected here.
 vi.mock('./cvent.service', () => ({ CventService: class {} }));
@@ -18,7 +20,14 @@ const SLUG = 'test-one-page-form-2027';
 const ok = <T>(data: T): CventReadResult<T> => ({ status: 'ok', data });
 const down: CventReadResult<never> = { status: 'unavailable', reason: 'network' };
 
-const contact = (id: string, over: Partial<CventContact> = {}): CventContact => ({ id, firstName: 'Jane', lastName: 'Doe', sourceId: null, lastModified: null, ...over });
+const contact = (id: string, over: Partial<CventContact> = {}): CventContact => ({
+  id,
+  firstName: 'Jane',
+  lastName: 'Doe',
+  sourceId: null,
+  lastModified: null,
+  ...over,
+});
 const attendee = (over: Partial<CventAttendee> = {}): CventAttendee => ({
   id: 'a1',
   status: 'Accepted',
@@ -29,15 +38,38 @@ const attendee = (over: Partial<CventAttendee> = {}): CventAttendee => ({
   ...over,
 });
 
-function build(options: { flag?: boolean; config?: unknown; contactsByEmail?: CventContact[]; contactsBySource?: CventReadResult<CventContact[]>; attendees?: Record<string, CventAttendee[]> } = {}) {
-  const { flag = true, config = { [SLUG]: { enabled: true, cventEventId: TEST_EVENT } }, contactsByEmail = [contact('c1')], attendees = { c1: [attendee()] } } = options;
+function build(
+  options: {
+    flag?: boolean;
+    config?: unknown;
+    contactsByEmail?: CventContact[];
+    contactsBySource?: CventReadResult<CventContact[]>;
+    attendees?: Record<string, CventAttendee[]>;
+  } = {}
+) {
+  const {
+    flag = true,
+    config = { [SLUG]: { enabled: true, cventEventId: TEST_EVENT } },
+    contactsByEmail = [contact('c1')],
+    attendees = { c1: [attendee()] },
+  } = options;
   const people = {
     listContactsByEmail: vi.fn(async () => ok(contactsByEmail)),
     listContactsBySourceId: vi.fn(async () => options.contactsBySource ?? ok<CventContact[]>([])),
     listAttendeesForContact: vi.fn(async (_req: unknown, _event: string, contactId: string) => ok(attendees[contactId] ?? [])),
   };
   const events = {
-    getEvent: vi.fn(async () => ok({ id: TEST_EVENT, name: 'TEST ONE PAGE FORM 2027', code: null, startDate: '2027-04-28T09:00:00Z', endDate: '2027-04-29T17:00:00Z', status: null, timezone: 'America/Los_Angeles' })),
+    getEvent: vi.fn(async () =>
+      ok({
+        id: TEST_EVENT,
+        name: 'TEST ONE PAGE FORM 2027',
+        code: null,
+        startDate: '2027-04-28T09:00:00Z',
+        endDate: '2027-04-29T17:00:00Z',
+        status: null,
+        timezone: 'America/Los_Angeles',
+      })
+    ),
     getAdmissionItems: vi.fn(async () => ok([{ id: 'item-1', name: 'Member' }])),
     getRegistrationTypes: vi.fn(async () => ok([{ id: 'type-1', name: 'Attendee type', code: 'A', pathId: null }])),
   };
@@ -69,7 +101,10 @@ describe('CventRegistrationLookup (interim)', () => {
     const { lookup, people } = build({
       contactsBySource: ok([contact('c-source', { sourceId: 'jdoe' })]),
       contactsByEmail: [contact('c-email')],
-      attendees: { 'c-source': [attendee({ confirmationNumber: 'SOURCE-1', contactId: 'c-source' })], 'c-email': [attendee({ confirmationNumber: 'EMAIL-1', contactId: 'c-email' })] },
+      attendees: {
+        'c-source': [attendee({ confirmationNumber: 'SOURCE-1', contactId: 'c-source' })],
+        'c-email': [attendee({ confirmationNumber: 'EMAIL-1', contactId: 'c-email' })],
+      },
     });
     const registration = await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' });
     expect(registration?.confirmationNumber).toBe('SOURCE-1');
@@ -123,7 +158,13 @@ describe('CventRegistrationLookup (interim)', () => {
   });
 
   it('hands every event other than the test event to the fallback, without reading Cvent', async () => {
-    for (const config of [{}, { [SLUG]: { enabled: true, cventEventId: '11111111-2222-3333-4444-555555555555' } }, { [SLUG]: { enabled: true } }, 'garbage', null]) {
+    for (const config of [
+      {},
+      { [SLUG]: { enabled: true, cventEventId: '11111111-2222-3333-4444-555555555555' } },
+      { [SLUG]: { enabled: true } },
+      'garbage',
+      null,
+    ]) {
       const { lookup, people, fallback } = build({ config });
       await expect(lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' })).rejects.toBeInstanceOf(MicroserviceError);
       expect(fallback.findAcceptedRegistration).toHaveBeenCalled();
@@ -132,7 +173,10 @@ describe('CventRegistrationLookup (interim)', () => {
   });
 
   it('hands over to the fallback when the testers flag is off, and for a malformed slug', async () => {
-    for (const [flag, slug] of [[false, SLUG], [true, '../x']] as const) {
+    for (const [flag, slug] of [
+      [false, SLUG],
+      [true, '../x'],
+    ] as const) {
       const { lookup, people } = build({ flag });
       await expect(lookup.findAcceptedRegistration(slug, 'jane@acme.example', { username: 'jdoe' })).rejects.toBeInstanceOf(MicroserviceError);
       expect(people.listContactsByEmail).not.toHaveBeenCalled();
@@ -167,7 +211,9 @@ describe('CventRegistrationLookup (interim)', () => {
 
   it.each([[null], ['not a zone']])('keeps UTC and logs a warning, without throwing, when the event time zone is %j', async (timezone) => {
     const { lookup, events } = build();
-    events.getEvent.mockResolvedValue(ok({ id: TEST_EVENT, name: 'E', code: null, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', status: null, timezone }) as never);
+    events.getEvent.mockResolvedValue(
+      ok({ id: TEST_EVENT, name: 'E', code: null, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', status: null, timezone }) as never
+    );
     const registration = await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null });
     expect(registration).not.toBeNull();
     expect(registration).not.toHaveProperty('timezone');

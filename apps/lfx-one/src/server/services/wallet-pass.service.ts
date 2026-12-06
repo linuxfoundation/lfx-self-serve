@@ -119,7 +119,12 @@ export class WalletPassService {
       }
     );
     pass.type = 'eventTicket';
-    pass.headerFields.push({ key: 'date', label: 'DATE', value: formatEventDateRange(registration.startDate, registration.endDate, registration.timezone), textAlignment: 'PKTextAlignmentRight' });
+    pass.headerFields.push({
+      key: 'date',
+      label: 'DATE',
+      value: formatEventDateRange(registration.startDate, registration.endDate, registration.timezone),
+      textAlignment: 'PKTextAlignmentRight',
+    });
     pass.primaryFields.push({ key: 'attendee', label: 'ATTENDEE', value: registration.attendeeName });
     if (registration.venueCity) {
       pass.secondaryFields.push({ key: 'city', label: 'CITY', value: registration.venueCity });
@@ -132,7 +137,12 @@ export class WalletPassService {
       pass.backFields.push({ key: 'venue', label: 'VENUE', value: venueText });
     }
     pass.backFields.push(
-      { key: 'conduct', label: 'CODE OF CONDUCT', value: brand.codeOfConductUrl, attributedValue: `<a href="${brand.codeOfConductUrl}">Read the code of conduct</a>` },
+      {
+        key: 'conduct',
+        label: 'CODE OF CONDUCT',
+        value: brand.codeOfConductUrl,
+        attributedValue: `<a href="${brand.codeOfConductUrl}">Read the code of conduct</a>`,
+      },
       { key: 'manage', label: 'YOUR REGISTRATION', value: `${appUrl}/events`, attributedValue: `<a href="${appUrl}/events">Manage in LFX</a>` }
     );
     // An absolute instant, so the lock screen surfaces the pass around the start whatever zone the phone is in.
@@ -154,7 +164,12 @@ export class WalletPassService {
    * EventTicketObject exist (Google REST API, service account), then signs a skinny JWT that only references the object id, so the link carries
    * neither the attendee name nor the confirmation number. The link expires after an hour. Rejects with a 503 when Google cannot be reached.
    */
-  public async buildGoogleSaveUrl(req: Request | undefined, registration: WalletPassRegistration, slug: string, now: number = Date.now()): Promise<string | null> {
+  public async buildGoogleSaveUrl(
+    req: Request | undefined,
+    registration: WalletPassRegistration,
+    slug: string,
+    now: number = Date.now()
+  ): Promise<string | null> {
     const google = this.getConfig().google;
     if (!google) {
       return null;

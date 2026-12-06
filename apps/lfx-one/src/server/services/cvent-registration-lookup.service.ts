@@ -8,7 +8,14 @@ import {
   WALLET_PASS_FLAG,
   WALLET_PASS_INTERIM_CVENT_EVENT_ID,
 } from '@lfx-one/shared/constants';
-import { CventAttendee, CventContact, CventReadResult, RegistrationLookup, RegistrationLookupContext, WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import {
+  CventAttendee,
+  CventContact,
+  CventReadResult,
+  RegistrationLookup,
+  RegistrationLookupContext,
+  WalletPassRegistration,
+} from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
@@ -97,7 +104,11 @@ export class CventRegistrationLookup implements RegistrationLookup {
   }
 
   /** Contacts whose Source ID is the LFID username first, then the contacts that share the email, newest first. */
-  private async candidateContacts(req: Request | undefined, email: string, username: string | null): Promise<{ contacts: CventContact[]; rule: Map<string, string> }> {
+  private async candidateContacts(
+    req: Request | undefined,
+    email: string,
+    username: string | null
+  ): Promise<{ contacts: CventContact[]; rule: Map<string, string> }> {
     const rule = new Map<string, string>();
     const contacts: CventContact[] = [];
     const add = (list: CventContact[], why: string) => {
@@ -121,7 +132,10 @@ export class CventRegistrationLookup implements RegistrationLookup {
       throw unavailableError();
     }
     if (byEmail.status === 'ok') {
-      add([...byEmail.data].sort((a, b) => Date.parse(b.lastModified ?? '') - Date.parse(a.lastModified ?? '') || 0), 'email');
+      add(
+        [...byEmail.data].sort((a, b) => Date.parse(b.lastModified ?? '') - Date.parse(a.lastModified ?? '') || 0),
+        'email'
+      );
     }
     return { contacts, rule };
   }
@@ -134,7 +148,8 @@ export class CventRegistrationLookup implements RegistrationLookup {
     ]);
     // A missing ticket name is not worth failing the pass for.
     const admission = admissionItems.status === 'ok' ? admissionItems.data.find((item) => item.id === attendee.admissionItemId)?.name : undefined;
-    const registrationType = registrationTypes.status === 'ok' ? registrationTypes.data.find((type) => type.id === attendee.registrationTypeId)?.name : undefined;
+    const registrationType =
+      registrationTypes.status === 'ok' ? registrationTypes.data.find((type) => type.id === attendee.registrationTypeId)?.name : undefined;
 
     const timezone = resolveEventTimeZone(event.timezone);
     if (!timezone) {

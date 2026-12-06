@@ -201,12 +201,29 @@ describe('CventService', () => {
     const { service } = setup();
     fetchMock.mockResolvedValueOnce(tokenResponse());
     fetchMock.mockResolvedValueOnce(
-      json({ id: EVENT_ID, title: 'Test Event', code: 'TEST1', status: 'Active', start: '2027-01-01', end: '2027-01-02', timezone: 'America/Los_Angeles', createdBy: 'staff@example.test' })
+      json({
+        id: EVENT_ID,
+        title: 'Test Event',
+        code: 'TEST1',
+        status: 'Active',
+        start: '2027-01-01',
+        end: '2027-01-02',
+        timezone: 'America/Los_Angeles',
+        createdBy: 'staff@example.test',
+      })
     );
     const result = await service.getEvent(undefined, EVENT_ID);
     expect(result).toEqual({
       status: 'ok',
-      data: { id: EVENT_ID, name: 'Test Event', code: 'TEST1', startDate: '2027-01-01', endDate: '2027-01-02', status: 'Active', timezone: 'America/Los_Angeles' },
+      data: {
+        id: EVENT_ID,
+        name: 'Test Event',
+        code: 'TEST1',
+        startDate: '2027-01-01',
+        endDate: '2027-01-02',
+        status: 'Active',
+        timezone: 'America/Los_Angeles',
+      },
     });
     expect(JSON.stringify(result)).not.toContain('staff@example.test');
   });
@@ -563,7 +580,10 @@ describe('CventService', () => {
 
       const tokenCall = fetchMock.mock.calls[0];
       expect(String(tokenCall[0])).toBe('https://cvent.example.test/token');
-      const basic = Buffer.from(String((tokenCall[1] as { headers: Record<string, string> }).headers['Authorization']).replace('Basic ', ''), 'base64').toString();
+      const basic = Buffer.from(
+        String((tokenCall[1] as { headers: Record<string, string> }).headers['Authorization']).replace('Basic ', ''),
+        'base64'
+      ).toString();
       expect(basic).toBe('write-client-id-must-not-be-used:write-client-secret-must-not-be-used');
     });
 
@@ -581,7 +601,10 @@ describe('CventService', () => {
 
       const service = write();
       const result = await service.listContactsByEmail(undefined, 'jane@acme.example');
-      expect(result).toEqual({ status: 'ok', data: [{ id: 'c1', firstName: 'Jane', lastName: 'Doe', sourceId: 'jdoe', lastModified: '2027-01-01T00:00:00Z' }] });
+      expect(result).toEqual({
+        status: 'ok',
+        data: [{ id: 'c1', firstName: 'Jane', lastName: 'Doe', sourceId: 'jdoe', lastModified: '2027-01-01T00:00:00Z' }],
+      });
       expect(apiCalls().every(([, init]) => (init as { method?: string }).method === undefined || (init as { method?: string }).method === 'GET')).toBe(true);
 
       fetchMock.mockResolvedValueOnce(json({ data: [] }));
@@ -591,7 +614,14 @@ describe('CventService', () => {
 
     it('lists contacts by Source ID, matching it case-insensitively here', async () => {
       fetchMock.mockResolvedValueOnce(tokenResponse());
-      fetchMock.mockResolvedValueOnce(json({ data: [{ id: 'c1', sourceId: 'JDoe' }, { id: 'c2', sourceId: 'someone-else' }] }));
+      fetchMock.mockResolvedValueOnce(
+        json({
+          data: [
+            { id: 'c1', sourceId: 'JDoe' },
+            { id: 'c2', sourceId: 'someone-else' },
+          ],
+        })
+      );
       const result = await write().listContactsBySourceId(undefined, 'jdoe');
       expect(result).toMatchObject({ status: 'ok', data: [{ id: 'c1', sourceId: 'JDoe' }] });
     });
@@ -601,7 +631,14 @@ describe('CventService', () => {
       fetchMock.mockResolvedValueOnce(
         json({
           data: [
-            { id: 'a1', status: 'Accepted', confirmationNumber: 'CONF-1', contact: { id: CONTACT }, admissionItem: { id: 'item-1' }, registrationType: { id: 'type-1' } },
+            {
+              id: 'a1',
+              status: 'Accepted',
+              confirmationNumber: 'CONF-1',
+              contact: { id: CONTACT },
+              admissionItem: { id: 'item-1' },
+              registrationType: { id: 'type-1' },
+            },
             { id: 'a2', status: 'Accepted', confirmationNumber: 'OTHER', contact: { id: '44444444-dddd-4ddd-8ddd-444444444444' } },
           ],
         })

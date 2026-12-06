@@ -166,7 +166,8 @@ describe('WalletPassService', () => {
         });
         if (options.failOn && url.includes(options.failOn)) return new Response('upstream detail that must never be logged', { status: 500 });
         if (url === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test-access-token', expires_in: 3600 });
-        if (method === 'GET' && url.includes('/eventTicketClass/')) return new Response('{}', { status: classes.has(decodeURIComponent(url.split('/eventTicketClass/')[1])) ? 200 : 404 });
+        if (method === 'GET' && url.includes('/eventTicketClass/'))
+          return new Response('{}', { status: classes.has(decodeURIComponent(url.split('/eventTicketClass/')[1])) ? 200 : 404 });
         if (method === 'POST' && url.endsWith('/eventTicketClass')) {
           classes.add((JSON.parse(raw as string) as { id: string }).id);
           return new Response('{}', { status: 200 });
@@ -188,7 +189,9 @@ describe('WalletPassService', () => {
       expect(url.startsWith('https://pay.google.com/gp/v/save/')).toBe(true);
 
       const { header, payload, signature, claims } = decodeJwt(url.slice('https://pay.google.com/gp/v/save/'.length));
-      expect(createVerify('RSA-SHA256').update(`${header}.${payload}`).verify(createPublicKey(googlePublicKey), Buffer.from(signature, 'base64url'))).toBe(true);
+      expect(createVerify('RSA-SHA256').update(`${header}.${payload}`).verify(createPublicKey(googlePublicKey), Buffer.from(signature, 'base64url'))).toBe(
+        true
+      );
       expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual({ alg: 'RS256', typ: 'JWT' });
       expect(claims).toMatchObject({ iss: 'wallet@test.iam.example', aud: 'google', typ: 'savetowallet' });
       expect(claims.exp - claims.iat).toBe(60 * 60);
@@ -208,8 +211,16 @@ describe('WalletPassService', () => {
       const tokenCall = google.calls[0];
       expect(tokenCall.form?.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
       const assertion = decodeJwt(tokenCall.form?.get('assertion') as string);
-      expect(assertion.claims).toMatchObject({ iss: 'wallet@test.iam.example', scope: 'https://www.googleapis.com/auth/wallet_object.issuer', aud: 'https://oauth2.googleapis.com/token' });
-      expect(createVerify('RSA-SHA256').update(`${assertion.header}.${assertion.payload}`).verify(createPublicKey(googlePublicKey), Buffer.from(assertion.signature, 'base64url'))).toBe(true);
+      expect(assertion.claims).toMatchObject({
+        iss: 'wallet@test.iam.example',
+        scope: 'https://www.googleapis.com/auth/wallet_object.issuer',
+        aud: 'https://oauth2.googleapis.com/token',
+      });
+      expect(
+        createVerify('RSA-SHA256')
+          .update(`${assertion.header}.${assertion.payload}`)
+          .verify(createPublicKey(googlePublicKey), Buffer.from(assertion.signature, 'base64url'))
+      ).toBe(true);
     });
 
     it('creates one class per event with name, dates, venue, logo, color and issuer name from the brand', async () => {
@@ -242,14 +253,24 @@ describe('WalletPassService', () => {
       expect(local.dateTime).toEqual({ start: '2027-04-28T09:00:00-07:00', end: '2027-04-28T17:00:00-07:00' });
 
       const unknown = fakeGoogle();
-      await new WalletPassService(() => config, unknown.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, startDate: '2027-04-28T16:00:00.000Z', endDate: '2027-04-29T00:00:00.000Z' }, 'test-summit', NOW);
+      await new WalletPassService(() => config, unknown.fetchImpl).buildGoogleSaveUrl(
+        undefined,
+        { ...detailed, startDate: '2027-04-28T16:00:00.000Z', endDate: '2027-04-29T00:00:00.000Z' },
+        'test-summit',
+        NOW
+      );
       const utc = unknown.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as { dateTime: { start: string; end: string } };
       expect(utc.dateTime).toEqual({ start: '2027-04-28T16:00:00.000Z', end: '2027-04-29T00:00:00.000Z' });
     });
 
     it('leaves venue and dates out of the class when the source returns none', async () => {
       const google = fakeGoogle();
-      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, venue: '', startDate: '', endDate: '' }, 'test-summit', NOW);
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(
+        undefined,
+        { ...detailed, venue: '', startDate: '', endDate: '' },
+        'test-summit',
+        NOW
+      );
       const created = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as Record<string, unknown>;
       expect(created).not.toHaveProperty('venue');
       expect(created).not.toHaveProperty('dateTime');
@@ -305,7 +326,9 @@ describe('WalletPassService', () => {
       const failing = vi.fn(async () => {
         throw new Error('connect ECONNREFUSED');
       }) as unknown as typeof fetch;
-      await expect(new WalletPassService(() => config, failing).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW)).rejects.toMatchObject({ statusCode: 503 });
+      await expect(new WalletPassService(() => config, failing).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW)).rejects.toMatchObject({
+        statusCode: 503,
+      });
     });
 
     it('returns null, and calls nothing, when Google is not configured', async () => {
@@ -317,19 +340,19 @@ describe('WalletPassService', () => {
     });
   });
 
-describe('formatEventDateRange', () => {
-  it.each([
-    ['2027-04-28T09:00:00Z', '2027-04-29T17:00:00Z', 'Apr 28\u201329, 2027'],
-    ['2027-04-28T09:00:00Z', '2027-04-28T17:00:00Z', 'Apr 28, 2027'],
-    ['2027-04-30T09:00:00Z', '2027-05-02T17:00:00Z', 'Apr 30 \u2013 May 2, 2027'],
-    ['2027-12-30T09:00:00Z', '2028-01-02T17:00:00Z', 'Dec 30, 2027 \u2013 Jan 2, 2028'],
-    ['not a date', '2027-04-28T09:00:00Z', ''],
-  ])('%s to %s is "%s"', (start, end, expected) => {
-    expect(formatEventDateRange(start, end)).toBe(expected);
+  describe('formatEventDateRange', () => {
+    it.each([
+      ['2027-04-28T09:00:00Z', '2027-04-29T17:00:00Z', 'Apr 28\u201329, 2027'],
+      ['2027-04-28T09:00:00Z', '2027-04-28T17:00:00Z', 'Apr 28, 2027'],
+      ['2027-04-30T09:00:00Z', '2027-05-02T17:00:00Z', 'Apr 30 \u2013 May 2, 2027'],
+      ['2027-12-30T09:00:00Z', '2028-01-02T17:00:00Z', 'Dec 30, 2027 \u2013 Jan 2, 2028'],
+      ['not a date', '2027-04-28T09:00:00Z', ''],
+    ])('%s to %s is "%s"', (start, end, expected) => {
+      expect(formatEventDateRange(start, end)).toBe(expected);
+    });
   });
-});
 
-describe('readWalletPassSigningConfig', () => {
+  describe('readWalletPassSigningConfig', () => {
     it('is empty for both platforms when nothing is configured', () => {
       expect(readWalletPassSigningConfig({})).toEqual({ apple: null, google: null });
     });
@@ -348,7 +371,11 @@ describe('readWalletPassSigningConfig', () => {
 
     it('reads the Google service-account key as JSON or base64 and defaults the issuer id', () => {
       const key = JSON.stringify({ client_email: 'sa@example.test', private_key: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' });
-      const expected = { issuerId: '3388000000023255302', serviceAccountEmail: 'sa@example.test', privateKey: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n' };
+      const expected = {
+        issuerId: '3388000000023255302',
+        serviceAccountEmail: 'sa@example.test',
+        privateKey: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n',
+      };
       expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: key }).google).toEqual(expected);
       expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: Buffer.from(key).toString('base64') }).google).toEqual(expected);
       expect(readWalletPassSigningConfig({ WALLET_GOOGLE_SERVICE_ACCOUNT_KEY: key, WALLET_GOOGLE_ISSUER_ID: 'other' }).google?.issuerId).toBe('other');

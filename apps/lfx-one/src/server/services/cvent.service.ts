@@ -195,12 +195,20 @@ export class CventService {
    * ignores cannot return someone else). Needs the write pair (`credentials: 'write'`). Never cached: it holds personal data.
    */
   public async listContactsByEmail(req: Request | undefined, email: string): Promise<CventReadResult<CventContact[]>> {
-    return this.listContacts(req, `email eq ${odataQuote(email)}`, (record) => typeof record['email'] === 'string' && record['email'].toLowerCase() === email.toLowerCase());
+    return this.listContacts(
+      req,
+      `email eq ${odataQuote(email)}`,
+      (record) => typeof record['email'] === 'string' && record['email'].toLowerCase() === email.toLowerCase()
+    );
   }
 
   /** GET /contacts?filter=sourceId eq '{sourceId}': contacts LFX created for an LFID username (compared case-insensitively here). Needs the write pair. */
   public async listContactsBySourceId(req: Request | undefined, sourceId: string): Promise<CventReadResult<CventContact[]>> {
-    return this.listContacts(req, `sourceId eq ${odataQuote(sourceId)}`, (record) => typeof record['sourceId'] === 'string' && record['sourceId'].toLowerCase() === sourceId.toLowerCase());
+    return this.listContacts(
+      req,
+      `sourceId eq ${odataQuote(sourceId)}`,
+      (record) => typeof record['sourceId'] === 'string' && record['sourceId'].toLowerCase() === sourceId.toLowerCase()
+    );
   }
 
   /** GET /attendees?filter=event.id eq .. and contact.id eq ..: the contact's registrations for the event, matched on the contact id here too. Needs the write pair. */
@@ -272,7 +280,13 @@ export class CventService {
     if (items.status === 'unavailable') {
       return items;
     }
-    return { status: 'ok', data: items.data.filter(matches).map(mapContact).filter((c): c is CventContact => c !== null) };
+    return {
+      status: 'ok',
+      data: items.data
+        .filter(matches)
+        .map(mapContact)
+        .filter((c): c is CventContact => c !== null),
+    };
   }
 
   private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<CventRawRecord>> {
@@ -588,7 +602,9 @@ function hasControlCharacter(value: string): boolean {
 
 function mapContact(raw: CventRawRecord): CventContact | null {
   const id = str(raw['id']);
-  return id ? { id, firstName: str(raw['firstName']), lastName: str(raw['lastName']), sourceId: str(raw['sourceId']), lastModified: str(raw['lastModified']) } : null;
+  return id
+    ? { id, firstName: str(raw['firstName']), lastName: str(raw['lastName']), sourceId: str(raw['sourceId']), lastModified: str(raw['lastModified']) }
+    : null;
 }
 
 function mapAttendee(raw: CventRawRecord): CventAttendee | null {
@@ -613,7 +629,15 @@ function mapEvent(raw: CventRawRecord): CventEvent | null {
   if (!id || !name) {
     return null;
   }
-  return { id, name, code: str(raw['code']), startDate: str(raw['start']), endDate: str(raw['end']), status: str(raw['status']), timezone: str(raw['timezone']) };
+  return {
+    id,
+    name,
+    code: str(raw['code']),
+    startDate: str(raw['start']),
+    endDate: str(raw['end']),
+    status: str(raw['status']),
+    timezone: str(raw['timezone']),
+  };
 }
 
 /** The default type has an empty code and name, so only `id` is required; callers skip the all-zero id. */

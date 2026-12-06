@@ -35,12 +35,7 @@ async function render(events: MyEvent[], { past = false }: { past?: boolean } = 
   const getMyPass = vi.fn(() => of({}));
   await TestBed.configureTestingModule({
     imports: [EventsTableComponent],
-    providers: [
-      provideNoopAnimations(),
-      provideRouter([]),
-      MessageService,
-      { provide: EventsService, useValue: { getMyPass } },
-    ],
+    providers: [provideNoopAnimations(), provideRouter([]), MessageService, { provide: EventsService, useValue: { getMyPass } }],
   }).compileComponents();
   const fixture = TestBed.createComponent(EventsTableComponent);
   const response: MyEventsResponse = { data: events, total: events.length, offset: 0, pageSize: 10 };
@@ -61,7 +56,11 @@ describe('EventsTableComponent "Your pass" action', () => {
   });
 
   it('is hidden for an event outside the rollout list, shown for one inside it, in the same list', async () => {
-    await render([event({ id: 'in', walletPassAvailable: true }), event({ id: 'out', walletPassAvailable: false }), event({ id: 'unset', walletPassAvailable: undefined })]);
+    await render([
+      event({ id: 'in', walletPassAvailable: true }),
+      event({ id: 'out', walletPassAvailable: false }),
+      event({ id: 'unset', walletPassAvailable: undefined }),
+    ]);
     expect(passButton('in')).not.toBeNull();
     expect(passButton('out')).toBeNull();
     expect(passButton('unset')).toBeNull();

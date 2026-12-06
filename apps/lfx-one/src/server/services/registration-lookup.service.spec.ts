@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 // The real Cvent client pulls Angular through the shared utils barrel; every dependency is injected here.
 vi.mock('./cvent.service', () => ({ CventService: class {} }));
-vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => false, getJsonFlag: async () => ({}) }) } }));
+vi.mock('./launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled: async () => false, getJsonFlag: async () => ({}) }) },
+}));
 vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() } }));
 
 import { MicroserviceError } from '../errors';

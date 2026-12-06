@@ -92,7 +92,11 @@ const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
 vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
 // The flag and the lookup live elsewhere; the per-slug check is a controllable stub here and covered in wallet-pass-availability.service.spec.ts.
 const { availableSlugs } = vi.hoisted(() => ({ availableSlugs: vi.fn() }));
-vi.mock('./wallet-pass-availability.service', () => ({ WalletPassAvailability: class { public availableSlugs = availableSlugs; } }));
+vi.mock('./wallet-pass-availability.service', () => ({
+  WalletPassAvailability: class {
+    public availableSlugs = availableSlugs;
+  },
+}));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
