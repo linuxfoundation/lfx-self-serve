@@ -73,7 +73,7 @@ export class CventRegistrationLookup implements RegistrationLookup {
       return this.fallback.findAcceptedRegistration(slug, verifiedEmail, context);
     }
 
-    const { contacts, rule } = await this.candidateContacts(req, verifiedEmail, context?.username ?? null);
+    const { contacts, rule, incomplete } = await this.candidateContacts(req, verifiedEmail, context?.username ?? null);
     for (const contact of contacts.slice(0, MAX_CONTACTS_CHECKED)) {
       const attendees = unwrap(await this.people.listAttendeesForContact(req, WALLET_PASS_INTERIM_CVENT_EVENT_ID, contact.id));
       const accepted = attendees.find((attendee) => attendee.status?.toLowerCase() === 'accepted' && attendee.confirmationNumber);
@@ -81,6 +81,14 @@ export class CventRegistrationLookup implements RegistrationLookup {
         logger.info(req, OPERATION, 'Accepted registration matched', { rule: rule.get(contact.id), contacts_found: contacts.length });
         return this.buildRegistration(req, contact, accepted);
       }
+    }
+
+    // A lookup branch failed (Source ID or email) and nothing was found in the other: the failed branch may hold the registration.
+    if (incomplete) {
+      logger.warning(req, OPERATION, 'A contact lookup failed and no accepted registration was found; reporting unavailable', {
+        contacts_found: contacts.length,
+      });
+      throw unavailableError();
     }
 
     // The cap stopped the search before every matching contact was checked: an unchecked suffix cannot establish "not registered".
@@ -117,7 +125,7 @@ export class CventRegistrationLookup implements RegistrationLookup {
     req: Request | undefined,
     email: string,
     username: string | null
-  ): Promise<{ contacts: CventContact[]; rule: Map<string, string> }> {
+  ): Promise<{ contacts: CventContact[]; rule: Map<string, string>; incomplete: boolean }> {
     const rule = new Map<string, string>();
     const contacts: CventContact[] = [];
     const add = (list: CventContact[], why: string) => {
@@ -130,15 +138,20 @@ export class CventRegistrationLookup implements RegistrationLookup {
     };
 
     const wanted = username?.trim();
-    // A failed Source ID query (for example a filter Cvent does not support) is not an error: the email match below still applies.
+    // A failed branch does not stop the other one: a registration found through the branch that worked is still returned. Without one, the
+    // failure is remembered (`incomplete`) so the caller answers unavailable, never "not registered".
     const bySource = wanted ? await this.people.listContactsBySourceId(req, wanted) : null;
     if (bySource?.status === 'ok') {
       add(bySource.data, 'source_id');
     }
+    let incomplete = bySource?.status === 'unavailable';
 
     const byEmail = await this.people.listContactsByEmail(req, email);
-    if (byEmail.status === 'unavailable' && contacts.length === 0) {
-      throw unavailableError();
+    if (byEmail.status === 'unavailable') {
+      if (contacts.length === 0) {
+        throw unavailableError();
+      }
+      incomplete = true;
     }
     if (byEmail.status === 'ok') {
       add(
@@ -146,7 +159,7 @@ export class CventRegistrationLookup implements RegistrationLookup {
         'email'
       );
     }
-    return { contacts, rule };
+    return { contacts, rule, incomplete };
   }
 
   private async buildRegistration(req: Request | undefined, contact: CventContact, attendee: CventAttendee): Promise<WalletPassRegistration> {

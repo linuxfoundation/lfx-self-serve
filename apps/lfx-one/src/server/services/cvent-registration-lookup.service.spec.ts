@@ -118,6 +118,41 @@ describe('CventRegistrationLookup (interim)', () => {
     }
   });
 
+  describe('a lookup branch that failed', () => {
+    const sourceContact = contact('c-source', { sourceId: 'jdoe' });
+
+    it('is unavailable (503) when the email lookup failed and the Source ID contact has no Accepted registration', async () => {
+      const { lookup, people } = build({ contactsBySource: ok([sourceContact]), attendees: {} });
+      people.listContactsByEmail.mockResolvedValue(down as never);
+      await expect(lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' })).rejects.toMatchObject({ statusCode: 503 });
+    });
+
+    it('still returns a registration the Source ID contact has when the email lookup failed', async () => {
+      const { lookup, people } = build({
+        contactsBySource: ok([sourceContact]),
+        attendees: { 'c-source': [attendee({ contactId: 'c-source', confirmationNumber: 'SOURCE-1' })] },
+      });
+      people.listContactsByEmail.mockResolvedValue(down as never);
+      expect((await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' }))?.confirmationNumber).toBe('SOURCE-1');
+    });
+
+    it('is unavailable (503) when the Source ID lookup failed and no email contact has an Accepted registration', async () => {
+      const { lookup } = build({ contactsBySource: down, attendees: {} });
+      await expect(lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' })).rejects.toMatchObject({ statusCode: 503 });
+    });
+
+    it('is unavailable (503) when the email lookup failed and there are no Source ID contacts to check', async () => {
+      const { lookup, people } = build();
+      people.listContactsByEmail.mockResolvedValue(down as never);
+      await expect(lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' })).rejects.toMatchObject({ statusCode: 503 });
+    });
+
+    it('is null (404) only when every branch answered and none found an Accepted registration', async () => {
+      const { lookup } = build({ contactsBySource: ok([sourceContact]), attendees: {} });
+      expect(await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' })).toBeNull();
+    });
+  });
+
   it('does not query by Source ID when the session has no username', async () => {
     const { lookup, people } = build();
     await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null });
