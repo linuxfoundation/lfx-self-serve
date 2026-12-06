@@ -3,11 +3,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, warning } = vi.hoisted(() => ({
+const { getRevenue, getRegistrationForecast, getPastEvents, getEventSponsorship, getEventEndDate, warning } = vi.hoisted(() => ({
   getRevenue: vi.fn(),
   getRegistrationForecast: vi.fn(),
   getPastEvents: vi.fn(),
   getEventSponsorship: vi.fn(),
+  getEventEndDate: vi.fn(),
   warning: vi.fn(),
 }));
 
@@ -17,6 +18,7 @@ vi.mock('./health-metrics-events.service', () => ({
     public getRegistrationForecast = getRegistrationForecast;
     public getPastEvents = getPastEvents;
     public getEventSponsorship = getEventSponsorship;
+    public getEventEndDate = getEventEndDate;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -88,6 +90,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
     getRegistrationForecast.mockResolvedValue({ events: [forecastEvent()] });
     getPastEvents.mockResolvedValue({ periods: [], events: [] });
     getEventSponsorship.mockResolvedValue({ revenueUsd: 756210, count: 14 });
+    getEventEndDate.mockResolvedValue('2027-04-29');
   });
 
   it('reads every number through the Health Metrics events service, scoped to the foundation', async () => {
@@ -105,6 +108,7 @@ describe('EventWorkspaceService.getWorkspace', () => {
       eventId: 'evt-2027',
       eventName: 'Acme Con 2027',
       eventStartDate: '2027-04-28',
+      eventEndDate: '2027-04-29',
       city: 'San Francisco',
       isVirtual: false,
       isPastEvent: false,
@@ -114,6 +118,15 @@ describe('EventWorkspaceService.getWorkspace', () => {
     expect(workspace.sponsorship.data).toMatchObject({ bookedUsd: 756210, count: 14, goalUsd: 3500000 });
     expect(workspace.afterEvent).toEqual({ data: null, reason: 'not-applicable' });
     expect(workspace.asOf).toBe('2026-12-05T12:00:00.000Z');
+  });
+
+  it('leaves the end date empty, not an error, when the events table cannot be read', async () => {
+    getEventEndDate.mockRejectedValue(new Error('snowflake down'));
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
+
+    expect(workspace.event.eventEndDate).toBeNull();
+    expect(workspace.event.eventStartDate).toBe('2027-04-28');
   });
 
   it('does not invent a last edition: a zero prior-year point, or none, reads as editions not linked', async () => {

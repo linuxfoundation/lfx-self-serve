@@ -53,14 +53,15 @@ export class EventWorkspaceService {
     }
 
     const isPast = revenueEvent.isPastEvent;
-    const [forecastEvent, pastEvent, eventSponsorship] = await Promise.all([
+    const [forecastEvent, pastEvent, eventSponsorship, endDate] = await Promise.all([
       isPast ? Promise.resolve(null) : this.readBlock(req, 'forecast', eventId, () => this.readForecastEvent(req, foundationSlug, eventId)),
       isPast ? this.readBlock(req, 'past_event', eventId, () => this.readPastEvent(req, foundationSlug, eventId)) : Promise.resolve(null),
       this.readBlock(req, 'sponsorship', eventId, () => this.healthMetricsEventsService.getEventSponsorship(req, { foundationSlug, eventId })),
+      this.readBlock(req, 'event_end_date', eventId, () => this.healthMetricsEventsService.getEventEndDate(req, { foundationSlug, eventId })),
     ]);
 
     const workspace: EventWorkspace = {
-      event: this.mapEvent(revenueEvent, forecastEvent && 'value' in forecastEvent ? forecastEvent.value : null),
+      event: this.mapEvent(revenueEvent, forecastEvent && 'value' in forecastEvent ? forecastEvent.value : null, 'value' in endDate ? endDate.value : null),
       pacing: this.buildPacing(isPast, forecastEvent),
       sponsorship: this.buildSponsorship(revenueEvent, eventSponsorship),
       // No per-event company-by-sponsorship join exists in the views Health Metrics reads.
@@ -95,11 +96,12 @@ export class EventWorkspaceService {
     return past.events.find((event) => event.eventId === eventId) ?? null;
   }
 
-  private mapEvent(event: HealthMetricsEventsRevenueEvent, forecast: HealthMetricsEventsForecastEvent | null): EventWorkspaceEvent {
+  private mapEvent(event: HealthMetricsEventsRevenueEvent, forecast: HealthMetricsEventsForecastEvent | null, endDate: string | null): EventWorkspaceEvent {
     return {
       eventId: event.eventId,
       eventName: event.eventName,
       eventStartDate: event.eventStartDate ?? '',
+      eventEndDate: endDate,
       city: event.city,
       isVirtual: event.isVirtual,
       isPastEvent: event.isPastEvent,

@@ -7,6 +7,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE } from '@lfx-one/shared/constants';
+import { formatCalendarDateRange } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { Skeleton } from 'primeng/skeleton';
@@ -50,6 +51,12 @@ export class EventWorkspacePageComponent {
 
   private readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
   private readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
+
+  /** The event's days as the events list writes them; the strings are calendar dates, so no timezone moves them. */
+  protected readonly dateLabel = computed(() => {
+    const event = this.workspace()?.event;
+    return event ? formatCalendarDateRange(event.eventStartDate, event.eventEndDate) : '';
+  });
 
   protected readonly daysOutLabel = computed(() => {
     const event = this.workspace()?.event;

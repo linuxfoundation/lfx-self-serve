@@ -21,7 +21,7 @@
         <header class="flex flex-col gap-1" data-testid="event-workspace-header">
           <h1 class="m-0 text-2xl font-semibold text-gray-900" data-testid="event-workspace-name">{{ ws.event.eventName }}</h1>
           <p class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
-            <span data-testid="event-workspace-date">{{ ws.event.eventStartDate | date: 'mediumDate' : 'UTC' }}</span>
+            <span data-testid="event-workspace-date">{{ dateLabel() }}</span>
             @if (ws.event.isVirtual) {
               <span data-testid="event-workspace-place">Virtual</span>
             } @else if (ws.event.city) {

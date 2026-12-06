@@ -1875,3 +1875,28 @@ describe('HealthMetricsEventsService.getEventSponsorship', () => {
     expect(sponsorship?.count).toBe(snapshot.packages.reduce((total, p) => total + p.sold, 0));
   });
 });
+
+describe('HealthMetricsEventsService.getEventEndDate', () => {
+  const read = () => new HealthMetricsEventsService().getEventEndDate(req, { foundationSlug: 'acme', eventId: 'evt-1' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads the end date of the one event from the events table the list reads', async () => {
+    execute.mockResolvedValue({ rows: [{ EVENT_END_DATE: '2027-04-29' }] });
+
+    await expect(read()).resolves.toBe('2027-04-29');
+    const [sql, binds] = execute.mock.calls[0];
+    expect(binds).toEqual(['evt-1']);
+    expect(sql).toContain('SILVER_DIM.EVENTS');
+  });
+
+  it('is null when the event has no end date or no row', async () => {
+    execute.mockResolvedValue({ rows: [{ EVENT_END_DATE: null }] });
+    await expect(read()).resolves.toBeNull();
+
+    execute.mockResolvedValue({ rows: [] });
+    await expect(read()).resolves.toBeNull();
+  });
+});

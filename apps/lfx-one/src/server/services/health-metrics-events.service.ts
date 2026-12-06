@@ -98,6 +98,7 @@ const REGISTRATION_HISTORY_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_RE
 const AT_A_GLANCE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_AT_A_GLANCE';
 const REGISTRATIONS_GROWTH_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REGISTRATIONS_GROWTH';
 const REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_REVENUE';
+const EVENTS_DIM_VIEW = 'ANALYTICS.SILVER_DIM.EVENTS';
 const OVERVIEW_REVENUE_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.HEALTH_OVERVIEW_REVENUE';
 const SPEAKERS_DRILLDOWN_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_SPEAKER_PROPOSALS_ORG_DRILLDOWN';
 const SPEAKERS_LIST_VIEW = 'ANALYTICS.PLATINUM_LFX_ONE.MARKETING_EVENT_SPEAKER_PROPOSALS_LIST';
@@ -563,6 +564,25 @@ export class HealthMetricsEventsService {
     const sum = (pick: (row: SnapshotTierRow) => number | null): number => tiers.rows.reduce((total, row) => total + Number(pick(row) ?? 0), 0);
 
     return { revenueUsd: sum((row) => row.REVENUE_USD), count: sum((row) => row.SOLD) };
+  }
+
+  /**
+   * An event's last day, from the events table the events list reads (the Health Metrics views carry no end date), so
+   * the workspace header and the list write the same range. Null when the event has no end date.
+   */
+  public async getEventEndDate(req: Request, query: HealthMetricsEventsSnapshotQuery): Promise<string | null> {
+    const sql = `
+      SELECT MAX(event_end_date) AS event_end_date
+      FROM ${EVENTS_DIM_VIEW}
+      WHERE event_id = ?
+    `;
+    const result = await executeSnowflakeViewRead<{ EVENT_END_DATE: Date | string | null }>(this.snowflakeService, req, sql, [query.eventId], {
+      operation: 'get_events_event_end_date',
+      view: EVENTS_DIM_VIEW,
+      clientMessage: 'The event dates are unavailable right now.',
+    });
+
+    return toIsoDate(result.rows[0]?.EVENT_END_DATE ?? null);
   }
 
   /**

@@ -30,6 +30,8 @@ export interface EventWorkspaceEvent {
   eventName: string;
   /** `YYYY-MM-DD`. */
   eventStartDate: string;
+  /** `YYYY-MM-DD` last day, from the events table the events list reads; null when it has none. */
+  eventEndDate: string | null;
   city: string | null;
   isVirtual: boolean;
   isPastEvent: boolean;

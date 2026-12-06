@@ -21,6 +21,7 @@ function upcoming(): EventWorkspace {
       eventId: 'evt-27',
       eventName: 'Acme Con 2027',
       eventStartDate: '2027-04-28',
+      eventEndDate: '2027-04-29',
       city: 'San Francisco',
       isVirtual: false,
       isPastEvent: false,
@@ -54,6 +55,7 @@ function past(): EventWorkspace {
       eventId: 'evt-26',
       eventName: 'Acme Con 2026',
       eventStartDate: '2026-10-22',
+      eventEndDate: '2026-10-24',
       city: 'San Jose',
       isVirtual: false,
       isPastEvent: true,
@@ -114,6 +116,19 @@ describe('EventWorkspacePageComponent', () => {
     expect(text('event-workspace-sponsorship-booked')).toBe('$756,210');
     expect(has('event-workspace-after-event')).toBe(false);
     expect(text('event-workspace-as-of')).toContain('Numbers as of');
+  });
+
+  it.each(['Asia/Kolkata', 'Pacific/Auckland', 'America/Los_Angeles'])('writes the event days as calendar dates in %s, never a day early', async (timeZone) => {
+    const previous = process.env['TZ'];
+    process.env['TZ'] = timeZone;
+    try {
+      await render(upcoming());
+
+      expect(text('event-workspace-date')).toBe('Apr 28 – 29, 2027');
+    } finally {
+      if (previous === undefined) delete process.env['TZ'];
+      else process.env['TZ'] = previous;
+    }
   });
 
   it('shows the after-event block of a past event, and no pacing block', async () => {
