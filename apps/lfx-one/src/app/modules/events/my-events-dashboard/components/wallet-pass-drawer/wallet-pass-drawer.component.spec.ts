@@ -59,6 +59,21 @@ describe('WalletPassDrawerComponent', () => {
     expect(q('wallet-pass-google')).not.toBeNull();
   });
 
+  it('keeps the credential subtree out of RUM Session Replay and gives the wallet buttons fixed action names', async () => {
+    await open(vi.fn(() => of(PASS)));
+
+    const credential = q('wallet-pass-credential') as HTMLElement;
+    expect(credential.getAttribute('data-dd-privacy')).toBe('hidden');
+    // The QR, the confirmation number and both wallet buttons are all inside it.
+    expect(credential.querySelector('lfx-qr-code')).not.toBeNull();
+    expect(credential.contains(q('wallet-pass-confirmation'))).toBe(true);
+    expect(credential.contains(q('wallet-pass-apple'))).toBe(true);
+    expect(credential.contains(q('wallet-pass-google'))).toBe(true);
+    // RUM names click actions from element text regardless of privacy, so the names are fixed.
+    expect(q('wallet-pass-apple')?.getAttribute('data-dd-action-name')).toBe('Add to Apple Wallet');
+    expect(q('wallet-pass-google')?.getAttribute('data-dd-action-name')).toBe('Add to Google Wallet');
+  });
+
   it('shows the official badge artwork unmodified, and falls back to a text button if the Apple file is not deployed', async () => {
     const fixture = await open(vi.fn(() => of(PASS)));
 
