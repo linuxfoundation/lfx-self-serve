@@ -96,6 +96,8 @@ const RANGE_TAIL = String.raw`(?:(?:\s?[-–—]\s?|\s(?:to|through|thru|and|&)\
 const YEAR_TAIL = String.raw`(?:,?\s(?:19|20)\d{2}\b)?`;
 /** "Aug 27", "August 25-26", "Aug. 25 – 27", "Aug 25 to 26, 2026". */
 const MONTH_DAY = new RegExp(String.raw`\b${MONTH}\s${DAY}${RANGE_TAIL}(?!\d|:)${YEAR_TAIL}`, 'giu');
+/** The month and first day of a {@link MONTH_DAY} match alone, read where that match starts. */
+const MONTH_DAY_HEAD = new RegExp(String.raw`${MONTH}\s${DAY}`, 'iuy');
 /** "27 Aug", "25–26 August", "25th of August", "25 to 26 August 2026". */
 const DAY_MONTH = new RegExp(String.raw`\b${DAY}${RANGE_TAIL}\s(?:of\s)?${MONTH}\b${YEAR_TAIL}`, 'giu');
 
@@ -125,8 +127,17 @@ function dateMentions(text: string): DateMention[] {
   for (const match of text.matchAll(MONTH_DAY)) {
     const month = monthNumber(match[1]);
     const first = Number(match[2]);
-    const last = match[3] === undefined ? first : Number(match[3]);
-    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index: match.index ?? 0, length: match[0].length });
+    const index = match.index ?? 0;
+    let last = match[3] === undefined ? first : Number(match[3]);
+    let length = match[0].length;
+    // A range within one month runs upwards, so a smaller number after it is a count, not a last day:
+    // "Aug 25 and 2 days of labs" mentions Aug 25 alone (#6732).
+    if (last < first) {
+      MONTH_DAY_HEAD.lastIndex = index;
+      last = first;
+      length = MONTH_DAY_HEAD.exec(text)?.[0].length ?? length;
+    }
+    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length });
   }
   for (const match of text.matchAll(DAY_MONTH)) {
     const month = monthNumber(match[3]);
@@ -184,8 +195,9 @@ function collapseSpace(text: string): string {
 const DATE_LEAD_IN = /(?:^| )(?:on|in|at|from|this|until|till|by|before|after|through|thru|to)$/iu;
 
 /**
- * A word a date completes, so the line says nothing once the date is gone ("Early bird ends Jul 15",
- * "Doors open Aug 27"). A line with one of these before a wrong date is dropped, not repaired.
+ * A word a date completes, so the sentence says nothing once the date is gone ("Early bird ends Jul 15",
+ * "Doors open Aug 27"). A sentence with one of these before a wrong date is dropped whole, not repaired;
+ * the line's other sentences stay.
  */
 const DATE_IS_OBJECT = /(?:^| )(?:ends?|ending|closes?|closing|starts?|starting|begins?|opens?|expires?|due|is|are|deadline)$/iu;
 
@@ -389,7 +401,8 @@ export function isPlaceAndDateOnlyHeadline(line: string, event: Partial<GoogleBr
 /**
  * Check a Demand Gen headline list (B3). Headlines that only give a place and a date are dropped.
  * When none of the rest names the event, a headline with its name ({@link googleEventNameHeadline}) is
- * put first; when only one past `max` does, that one moves first. The list is then filled up to `max` from the Search headlines that fit `maxWidth` and pass
+ * put first; when the first headline that names it sits past `max`, that headline moves to the front
+ * instead, so the cap does not cut it. The list is then filled up to `max` from the Search headlines that fit `maxWidth` and pass
  * the same place-and-date check, so the Implement tab, which pads a short Demand Gen list from the
  * Search headlines, finds nothing left to pad with. Never returns an empty list for a non-empty one:
  * with nothing that passes, the original list is kept.

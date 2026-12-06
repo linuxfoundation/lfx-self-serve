@@ -11179,7 +11179,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
    * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), and failing that the first Search description the descriptions did not take. A headline reads as a headline, so it is
+   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
+   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
    * preferred over a description; skipping values already seeded keeps the ad from repeating one line
    * in two of its fields. When every candidate is taken the field is left for the operator.
    */
@@ -11190,7 +11191,11 @@ export class ImplementationTabComponent implements OnInit {
     // candidate differing from a seeded line only in case or a Go-trimmed space does not repeat it.
     const taken = new Set([...copy.headlines, ...copy.descriptions].map((value) => this.creativeRepeatKey(value)));
     // Held to the same place-and-date rule as the short headlines (B3), so a line left out there does not come back here (#6732).
-    const headlines = googleImageAdHeadlineSource(this.asArray(this.generatedDemandGenCopy(brief)?.['headlines']), [], googleBriefEventFacts(brief.eventDetails));
+    const headlines = googleImageAdHeadlineSource(
+      this.asArray(this.generatedDemandGenCopy(brief)?.['headlines']),
+      [],
+      googleBriefEventFacts(brief.eventDetails)
+    );
     const candidates = [
       ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),

@@ -112,6 +112,7 @@ describe('hasDateOutsideEvent (B10)', () => {
     ['Yokohama, August 25 to 26', false],
     ['See you Aug 25 and 27', true],
     ['Join us August 25 & 26', false],
+    ['Join us Aug 25 and 2 days of labs', false],
     ['Register before May', false],
     ['Over 300 sessions in 2 days', false],
   ])('%s → %s', (line, expected) => {
