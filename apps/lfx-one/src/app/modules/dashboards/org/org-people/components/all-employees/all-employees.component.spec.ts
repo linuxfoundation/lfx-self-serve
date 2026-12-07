@@ -2476,6 +2476,69 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(rowKeys()).toEqual([`org-people-all-employees-row-${ACME_LABS.accountId}:lfid-1`]);
     });
 
+    it('clears a company the former roster refuses first, without a former load error', async () => {
+      getAllEmployees.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          (company ? new Subject() : of(familyResponse())) as unknown as Subject<OrgAllEmployeesResponse>
+      );
+      getFormerEmployees.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          company
+            ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' }))
+            : of({ ...response([], 0, ROLL_UP), organizations: [ACME, ACME_LABS] })
+      );
+      await mount('browser', `/?company=${ACME_LABS.accountId}`);
+      await settleRouter();
+      await settleRouter();
+
+      expect(TestBed.inject(Router).url).not.toContain('company=');
+      expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+      expect(el().querySelector('[data-testid="org-people-all-employees-former-error"]')).toBeNull();
+      expect(rowKeys()).toHaveLength(3);
+    });
+
+    it('clears a company the live directory refuses first', async () => {
+      getAllEmployees.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          (company ? new Subject() : of(familyResponse())) as unknown as Subject<OrgAllEmployeesResponse>
+      );
+      getDirectory.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          (company ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' })) : live$) as unknown as Subject<OrgAllEmployeesResponse>
+      );
+      await mount('browser', `/?company=${ACME_LABS.accountId}`);
+      await settleRouter();
+      await settleRouter();
+
+      expect(TestBed.inject(Router).url).not.toContain('company=');
+      expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+      expect(rowKeys()).toHaveLength(3);
+    });
+
+    it("does not carry a refused company over to another roll-up's address", async () => {
+      const otherRollUp = 'family-001000000000000BBB';
+      getAllEmployees.mockImplementation(
+        (uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          (uid === ROLL_UP && company === ACME_LABS.accountId
+            ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' }))
+            : of(familyResponse(company))) as unknown as Subject<OrgAllEmployeesResponse>
+      );
+      await mount('browser');
+      await settle();
+
+      harness().filterForm.controls.company.setValue(ACME_LABS.accountId);
+      await settleRouter();
+      await settleRouter();
+      expect(TestBed.inject(Router).url).not.toContain('company=');
+
+      selectedAccount.set({ uid: otherRollUp, accountName: 'Other' });
+      await settle();
+      await TestBed.inject(Router).navigateByUrl(`/?company=${ACME_LABS.accountId}`);
+      await settleRouter();
+
+      expect(getAllEmployees).toHaveBeenLastCalledWith(otherRollUp, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+    });
+
     it('clears a picked foundation the newly picked company does not have, and keeps one it has', async () => {
       await mount('browser');
       await settle();
