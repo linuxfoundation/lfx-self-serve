@@ -158,8 +158,10 @@ function dateMentions(text: string): DateMention[] {
     const month = monthNumber(match[1]);
     const first = Number(match[2]);
     const index = match.index ?? 0;
-    // An "and" pair's own glued range ends on its last day (#6739).
-    const tail = match[3] ?? match[5] ?? match[4];
+    // An "and" pair's own range ends on its last day (#6739), but only a day at or after the pair's day: "Aug 25 and
+    // 27 – 32" or "Aug 25 and 27 – 26" still reads the 27th rather than dropping it.
+    const pairEnd = match[5] === undefined ? Number.NaN : Number(match[5]);
+    const tail = match[3] ?? (validDay(pairEnd) && pairEnd >= Number(match[4]) ? match[5] : match[4]);
     let last = tail === undefined ? first : Number(tail);
     let length = match[0].length;
     // A range within one month runs upwards, so a smaller number after it is a count, not a last day
