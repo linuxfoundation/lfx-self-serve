@@ -3087,7 +3087,6 @@ describe('MeetingComposerFormService — moved occurrences (linuxfoundation/lfx-
   });
 });
 
-
 describe('MeetingComposerFormService — timezone preselect', () => {
   const setup = (platformId: 'browser' | 'server'): MeetingComposerFormService => {
     TestBed.configureTestingModule({
