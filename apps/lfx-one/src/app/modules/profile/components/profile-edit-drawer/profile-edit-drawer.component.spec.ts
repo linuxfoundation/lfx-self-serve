@@ -233,6 +233,59 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
       expect(stashed()).toEqual(expect.objectContaining({ primaryEmailPending: true, userMetadata: expect.objectContaining({ given_name: 'Grace' }) }));
     });
 
+    // B1: onSubmit refuses an invalid form, and the return replays the stash unvalidated, so the
+    // redirect must not carry invalid edits — the user stays in the drawer to shorten them.
+    it('stays in the drawer and keeps the edits when unsaved changes fail validation', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('given_name')!.setValue('G'.repeat(51));
+      comp.profileForm.markAsDirty();
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(comp.profileForm.get('given_name')!.touched).toBe(true);
+      expect(comp.profileForm.get('given_name')!.value).toBe('G'.repeat(51));
+      expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+      expect(messageAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          detail: 'Some of your unsaved changes are too long. Shorten them, then select your primary email again.',
+        })
+      );
+    });
+
+    it('does not leave for avatar-upload authorization with unsaved changes that fail validation', async () => {
+      await setup({ impersonating: false });
+      uploadProfilePicture.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('job_title')!.setValue('J'.repeat(101));
+      comp.profileForm.markAsDirty();
+
+      comp.onAvatarFileSelected(fileSelectEvent());
+      await fixture.whenStable();
+
+      expect(stashed()).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(messageAdd).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'error', detail: 'Some of your unsaved changes are too long. Shorten them, then upload your image again.' })
+      );
+    });
+
+    it('keeps valid unsaved edits in the avatar-upload stash', async () => {
+      await setup({ impersonating: false });
+      uploadProfilePicture.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('job_title')!.setValue('Maintainer');
+      comp.profileForm.markAsDirty();
+
+      comp.onAvatarFileSelected(fileSelectEvent());
+      await fixture.whenStable();
+
+      expect(stashed()).toEqual(expect.objectContaining({ avatarPending: true, userMetadata: expect.objectContaining({ job_title: 'Maintainer' }) }));
+      expect(window.location.hash).toBe('#authorize');
+    });
+
     it('falls back to the error toast when the response carries no authorize_url', async () => {
       await setup({ impersonating: false });
       setPrimaryEmail.mockReturnValue(managementTokenRequired());

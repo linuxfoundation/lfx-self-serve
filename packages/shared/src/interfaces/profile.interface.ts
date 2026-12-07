@@ -42,7 +42,7 @@ export type AccountSettingsSection = (typeof ACCOUNT_SETTINGS_SECTIONS)[keyof ty
 /**
  * A profile change kept in session storage while a Flow C redirect authorizes it. The shell that the redirect returns to replays
  * `userMetadata`; `avatarPending` asks the user to pick the photo again, since a file can't be kept, `avatarRemovalPending`
- * asks them to select Remove photo again, and `primaryEmailPending` asks them to select the primary email again.
+ * asks them to select Remove photo again, and `primaryEmailPending` asks them to use Make Primary on the new email.
  */
 export interface PendingProfileSave {
   savedAt: number;

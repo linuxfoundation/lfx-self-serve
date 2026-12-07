@@ -128,7 +128,7 @@ export class ProfileAuthReturnService {
     }
     // Nor is a primary-email change: replaying an identity change unconfirmed is riskier than asking again.
     if (primaryEmailPending) {
-      this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Select your new primary email again to finish changing it.' });
+      this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Use Make Primary on your new email to finish changing it.' });
     }
 
     if (!userMetadata) {

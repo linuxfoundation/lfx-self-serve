@@ -392,21 +392,21 @@ export class ProfileEditDrawerComponent {
           this.selectedPrimaryEmail.set(previous);
 
           // Flow C: Management token required — redirect to authorize. The change isn't replayed on return:
-          // the user confirms it by selecting the primary email again, as with Remove photo.
+          // the user confirms it with Make Primary in Settings, as Remove photo is confirmed by selecting it again.
           const authorizeUrl = error.error?.authorize_url;
           if (error.status === 403 && error.error?.error === 'management_token_required' && typeof authorizeUrl === 'string' && authorizeUrl) {
             if (isPlatformBrowser(this.platformId)) {
+              const pendingEdits = this.pendingEditsForAuthorization('select your primary email again');
+              if (!pendingEdits) {
+                return;
+              }
               // Stash a primaryEmailPending marker (plus any unsaved text-field edits, mapped the same way
               // onSubmit does) so ProfileAuthReturnService.replayPendingProfileSave can tell the user to
-              // select the email again once we're back — a toast added here would be wiped by the
+              // finish with Make Primary once we're back — a toast added here would be wiped by the
               // synchronous window.location.href below before it ever renders.
               sessionStorage.setItem(
                 PENDING_PROFILE_SAVE_KEY,
-                JSON.stringify({
-                  savedAt: Date.now(),
-                  primaryEmailPending: true,
-                  ...(this.profileForm.dirty ? { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) } : {}),
-                } satisfies PendingProfileSave)
+                JSON.stringify({ savedAt: Date.now(), primaryEmailPending: true, ...pendingEdits } satisfies PendingProfileSave)
               );
               window.location.href = authorizeUrl;
             }
@@ -492,6 +492,10 @@ export class ProfileEditDrawerComponent {
           // so the user re-selects and re-uploads after authorizing rather than an auto-resumed upload.
           if (error.status === 403 && error.error?.error === 'management_token_required') {
             if (isPlatformBrowser(this.platformId)) {
+              const pendingEdits = this.pendingEditsForAuthorization('upload your image again');
+              if (!pendingEdits) {
+                return;
+              }
               // Stash an avatarPending marker (plus any unsaved text-field edits, mapped the same way
               // onSubmit does) so ProfileAuthReturnService.replayPendingProfileSave can tell the user to
               // re-select their image once we're back — a toast added here would be wiped by the
@@ -499,11 +503,7 @@ export class ProfileEditDrawerComponent {
               // payload rather than the raw form keeps clear-to-empty edits intact on replay.
               sessionStorage.setItem(
                 PENDING_PROFILE_SAVE_KEY,
-                JSON.stringify({
-                  savedAt: Date.now(),
-                  avatarPending: true,
-                  ...(this.profileForm.dirty ? { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) } : {}),
-                })
+                JSON.stringify({ savedAt: Date.now(), avatarPending: true, ...pendingEdits } satisfies PendingProfileSave)
               );
               window.location.href = error.error.authorize_url;
             }
@@ -541,7 +541,25 @@ export class ProfileEditDrawerComponent {
     return true;
   }
 
-  // Shared by onSubmit and the avatar-upload Flow C stash above, so both apply the same
+  /**
+   * The unsaved text-field edits a Flow C stash carries across the authorization redirect, or null when
+   * the caller must not redirect. A dirty form that fails the drawer's validators isn't stashed: onSubmit
+   * would refuse it, and the return replays the stash without validating it. Instead the fields are marked
+   * touched and the user is told to shorten them and then retry the action (`retry`), keeping the edits.
+   */
+  private pendingEditsForAuthorization(retry: string): Pick<PendingProfileSave, 'userMetadata'> | null {
+    if (!this.profileForm.dirty) {
+      return {};
+    }
+    if (this.profileForm.invalid) {
+      markFormControlsAsTouched(this.profileForm);
+      this.messageService.add({ severity: 'error', summary: 'Error', detail: `Some of your unsaved changes are too long. Shorten them, then ${retry}.` });
+      return null;
+    }
+    return { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) };
+  }
+
+  // Shared by onSubmit and the Flow C stashes (via pendingEditsForAuthorization), so all apply the same
   // clear-to-empty rules — stashing the raw form value instead would silently drop intentional
   // clears on replay, since the legacy mapper doesn't know about metadataLoaded/freeText.
   private buildUserMetadataPayload(formValue: Partial<UserMetadata>): Partial<UserMetadata> {

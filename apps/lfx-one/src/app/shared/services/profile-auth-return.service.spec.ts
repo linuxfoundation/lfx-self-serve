@@ -73,7 +73,7 @@ describe('ProfileAuthReturnService', () => {
     expect(add).toHaveBeenCalledWith({
       severity: 'info',
       summary: 'Authorization complete',
-      detail: 'Select your new primary email again to finish changing it.',
+      detail: 'Use Make Primary on your new email to finish changing it.',
     });
     expect(updateUserProfile).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY)).toBeNull();
@@ -90,7 +90,7 @@ describe('ProfileAuthReturnService', () => {
     expect(add).toHaveBeenCalledWith({
       severity: 'info',
       summary: 'Authorization complete',
-      detail: 'Select your new primary email again to finish changing it.',
+      detail: 'Use Make Primary on your new email to finish changing it.',
     });
     expect(updateUserProfile).toHaveBeenCalledWith({ user_metadata: { job_title: 'Maintainer' } });
     expect(onProfileSaved).toHaveBeenCalledWith({ job_title: 'Maintainer' });
