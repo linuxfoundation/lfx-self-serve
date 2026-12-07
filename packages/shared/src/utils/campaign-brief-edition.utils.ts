@@ -84,12 +84,57 @@ export function campaignEditedEditionSlug(slug: string, fromYear: number | null,
 export function campaignBriefIsEarlierEdition(saved: CampaignBriefEditionFacts, now: Date, postEvent = false): boolean {
   const start = campaignEventStartDate(saved.dates);
   if (start !== null) {
-    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (postEvent ? POST_EVENT_EDITION_WINDOW_DAYS : 0));
-    const pad = (value: number): string => String(value).padStart(2, '0');
-    return start < `${cutoff.getFullYear()}-${pad(cutoff.getMonth() + 1)}-${pad(cutoff.getDate())}`;
+    return start < isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (postEvent ? POST_EVENT_EDITION_WINDOW_DAYS : 0)));
   }
   const year = campaignEventEditionYear(saved);
   return year !== null && year < now.getFullYear() - (postEvent ? 1 : 0);
+}
+
+/**
+ * Whether a stored brief is for an edition other than the one being planned, so the Plan tab's lookup
+ * must not offer it (#6654, #6666). Event briefs only; the caller skips surveys and newsletters.
+ *
+ * - An edition that has already started is never offered ({@link campaignBriefIsEarlierEdition}).
+ * - For a Post-Event send, the generated edition decides nothing, since the event page may already
+ *   be about next year's edition. What is refused is a later edition: the next yearly edition of one
+ *   still inside the Post-Event window starts about half a year or more after `now`, so a brief that
+ *   starts more than {@link POST_EVENT_EDITION_WINDOW_DAYS} days ahead is a later one. A post-event
+ *   send drafted ahead of its own edition still meets that edition's brief. When the dates name no
+ *   full day, a year after `now`'s counts as later.
+ * - Otherwise, once a brief has been generated (`generated`, kept across a regenerate until the new
+ *   event arrives), a brief naming another edition year is refused. When either side names no year,
+ *   it is not.
+ */
+export function campaignBriefIsOtherEdition(
+  saved: CampaignBriefEditionFacts,
+  now: Date,
+  options: { postEvent?: boolean; generated?: CampaignBriefEditionFacts | null } = {}
+): boolean {
+  const postEvent = options.postEvent ?? false;
+  if (campaignBriefIsEarlierEdition(saved, now, postEvent)) {
+    return true;
+  }
+  if (postEvent) {
+    const start = campaignEventStartDate(saved.dates);
+    if (start !== null) {
+      return start > isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + POST_EVENT_EDITION_WINDOW_DAYS));
+    }
+    const year = campaignEventEditionYear(saved);
+    return year !== null && year > now.getFullYear();
+  }
+  const generated = options.generated ?? null;
+  if (generated === null) {
+    return false;
+  }
+  const offeredYear = campaignEventEditionYear(saved);
+  const generatedYear = campaignEventEditionYear(generated);
+  return offeredYear !== null && generatedYear !== null && offeredYear !== generatedYear;
+}
+
+/** A local date as `YYYY-MM-DD`, the form `campaignEventStartDate` returns. */
+function isoDay(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /**

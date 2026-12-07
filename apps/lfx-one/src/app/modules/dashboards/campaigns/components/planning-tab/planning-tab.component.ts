@@ -42,7 +42,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
-  campaignBriefIsEarlierEdition,
+  campaignBriefIsOtherEdition,
   campaignEditedEditionSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
@@ -83,6 +83,7 @@ import type {
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
   CampaignNewsletterSuggestion,
+  CampaignBriefEditionFacts,
   CampaignBriefEditRequest,
   CampaignBriefLoadResult,
   CampaignBriefLookupHit,
@@ -1381,11 +1382,6 @@ export class PlanningTabComponent implements OnInit {
         // applies as usual.
         const generatedOffer = this.generatedSlugOffer();
         if (generatedOffer !== null && generatedOffer.readAt === token) {
-          return;
-        }
-        // Once a brief has been generated, a late answer for another edition is not offered (#6654):
-        // it would bring back an offer a date correction has just dropped.
-        if (this.isOtherEdition(hit.result)) {
           return;
         }
         this.applySavedBrief(hit.result, token, hit.matchedSlug);
@@ -3042,8 +3038,8 @@ export class PlanningTabComponent implements OnInit {
    * A brief is saved under the generator's `eventDetails.slug`, which often adds the event's year
    * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
-   * found, unreadable or failed answer is the answer, except that a brief for an edition that has
-   * already started counts as a miss (`skipEarlierEdition`, #6654). A survey is skipped, since its
+   * found, unreadable or failed answer is the answer, except that a brief for another edition
+   * counts as a miss (`skipOtherEdition`, #6654, #6666). A survey is skipped, since its
    * slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
@@ -3052,7 +3048,7 @@ export class PlanningTabComponent implements OnInit {
     const now = new Date();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result: this.skipEarlierEdition(result, now), matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEdition(result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
@@ -3114,7 +3110,7 @@ export class PlanningTabComponent implements OnInit {
         switchMap((keyResult) =>
           (keyResult !== null && keyResult.status !== 'none') || !lookUpBase
             ? of({ result: keyResult, slug: generatedSlug })
-            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipEarlierEdition(result, now), slug: baseSlug })))
+            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipOtherEdition(result, now), slug: baseSlug })))
         ),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -3218,44 +3214,36 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * A loaded brief for an edition that has already started, reported as a miss (#6654). The URL
-   * lookup runs before generation and cannot know the edition being planned, but one that has
-   * already happened cannot be it, and offering it to edit filed this edition's campaigns on it.
-   * Event briefs only; the rule is `campaignBriefIsEarlierEdition`.
+   * A loaded brief for another edition, reported as a miss (#6654, #6666). The URL lookup runs before
+   * generation and cannot know the edition being planned, but one that has already started cannot be
+   * it, nor, once a brief has been generated, one naming another year; offering either to edit filed
+   * this edition's campaigns on it. The answer is judged when it arrives, so a late answer for another
+   * edition is a miss too and cannot bring back an offer a date correction has dropped. Event briefs
+   * only; the rule is `campaignBriefIsOtherEdition`.
    */
-  private skipEarlierEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
+  private skipOtherEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
     if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
       return result;
     }
-    // A Post-Event send is planned once its edition has started, so that edition stays on offer.
-    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, now, this.emailStage() === 'Post-Event')) {
+    if (!campaignBriefIsOtherEdition(result.brief.eventDetails, now, { postEvent: this.emailStage() === 'Post-Event', generated: this.draftEdition() })) {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
   }
 
   /**
-   * Whether a loaded brief names an edition year other than the generated draft on the page, for this
-   * same URL. A URL typed since then is another event, and a discarded draft decides nothing, so both
-   * apply the lookup as usual. Never for a Post-Event send, whose edition is the one that just ran,
-   * whatever year the event page has moved on to.
+   * The edition of the brief generated for the URL on screen, or `null` when there is none. A URL typed
+   * since then is another event and a discarded draft decides nothing. A regenerate clears
+   * `eventDetails` but keeps `generatedEdition` until its `event` message arrives (#6666), so the draft
+   * edition still applies in that gap; a brief opened in its place (another key on the page) does not.
    */
-  private isOtherEdition(result: CampaignBriefLoadResult | null): boolean {
+  private draftEdition(): CampaignBriefEditionFacts | null {
     const edition = this.generatedEdition;
-    if (
-      edition === null ||
-      edition.urlSlug !== this.currentSlug ||
-      this.eventDetails()?.slug !== edition.slug ||
-      this.emailStage() === 'Post-Event' ||
-      result === null ||
-      result.status !== 'loaded' ||
-      result.brief === null
-    ) {
-      return false;
+    if (edition === null || edition.urlSlug !== this.currentSlug) {
+      return null;
     }
-    const offered = campaignEventEditionYear(result.brief.eventDetails);
-    const generated = campaignEventEditionYear(edition.details);
-    return offered !== null && generated !== null && offered !== generated;
+    const current = this.eventDetails();
+    return current === null || current.slug === edition.slug ? edition.details : null;
   }
 
   /** Whether the brief on offer is the one stored under `slug` (the stored slug is the row's key). */

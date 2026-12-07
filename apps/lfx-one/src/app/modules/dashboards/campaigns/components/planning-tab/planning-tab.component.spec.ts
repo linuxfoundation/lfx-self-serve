@@ -527,6 +527,53 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()?.eventDetails.dates).toBe('March 23-26, 2026');
     });
 
+    it('does not offer another edition when the url lookup answers while the brief is being regenerated (#6666)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { generate(): void; eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      // Regenerate: the new stream has not sent its `event` yet, so the draft is off the page.
+      vi.spyOn(TestBed.inject(CampaignService), 'generateBrief').mockReturnValue(new Subject<SSEEvent<CampaignSSEEventType>>().asObservable());
+      component.generate();
+      expect(component.eventDetails()).toBeNull();
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 20-23, 2028' } },
+        briefId: 'brief-2028',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('does not offer a later edition to a post-event send (#6666)', async () => {
+      fixture.componentRef.setInput('emailStage', 'Post-Event');
+      fixture.detectChanges();
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug, dates: 'March 23-26, 2027' } },
+                briefId: 'brief-2027',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      expect(savedBrief()).toBeNull();
+    });
+
     it('moves the edition key, and drops the old edition offer, when the dates are corrected on the review step (#6654)', async () => {
       campaignService.loadBrief.mockImplementation((slug: string) =>
         of(

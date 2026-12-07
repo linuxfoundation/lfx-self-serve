@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
 import {
   campaignBriefIsEarlierEdition,
+  campaignBriefIsOtherEdition,
   campaignEditedEditionSlug,
   campaignEditionBriefSlug,
   campaignEventEditionYear,
@@ -86,6 +87,33 @@ describe('campaignBriefIsEarlierEdition', () => {
     expect(campaignBriefIsEarlierEdition(facts({ dates: 'November 12-15, 2025' }), december2026, true)).toBe(true);
     expect(campaignBriefIsEarlierEdition(facts({ dates: 'Fall 2025' }), new Date(2026, 0, 10), true)).toBe(false);
     expect(campaignBriefIsEarlierEdition(facts({ dates: 'Fall 2024' }), new Date(2026, 0, 10), true)).toBe(true);
+  });
+});
+
+describe('campaignBriefIsOtherEdition', () => {
+  const december2026 = new Date(2026, 11, 4);
+  const draft2027 = facts({ dates: 'March 23-26, 2027' });
+
+  it.each([
+    ['an edition that has already started', facts({ dates: 'March 23-26, 2026' }), null, true],
+    ['an edition still to come, with nothing generated', facts({ dates: 'March 20-23, 2028' }), null, false],
+    ['the generated edition', facts({ dates: 'March 23-26, 2027' }), draft2027, false],
+    ['another year than the generated edition', facts({ dates: 'March 20-23, 2028' }), draft2027, true],
+    ['a brief that names no year', facts({ dates: 'TBA', name: 'KubeCon' }), draft2027, false],
+    ['a generated edition that names no year', facts({ dates: 'March 20-23, 2028' }), facts({ dates: 'TBA' }), false],
+  ])('before or after generation: %s is %s', (_label, saved, generated, expected) => {
+    expect(campaignBriefIsOtherEdition(saved, december2026, { generated })).toBe(expected);
+  });
+
+  it.each([
+    ['the edition that just ran, whatever year was generated', facts({ dates: 'November 10-13, 2026' }), draft2027, false],
+    ["last year's edition", facts({ dates: 'November 12-15, 2025' }), null, true],
+    ['its own edition, drafted a few weeks ahead', facts({ dates: 'December 28-30, 2026' }), null, false],
+    ["next year's edition under a year-less slug", facts({ dates: 'November 9-12, 2027' }), null, true],
+    ['a later year when the dates name no day', facts({ dates: 'Fall 2027' }), null, true],
+    ['this year when the dates name no day', facts({ dates: 'Fall 2026' }), null, false],
+  ])('for a Post-Event send: %s is %s', (_label, saved, generated, expected) => {
+    expect(campaignBriefIsOtherEdition(saved, december2026, { postEvent: true, generated })).toBe(expected);
   });
 });
 
