@@ -1019,7 +1019,7 @@ export type VoteMajorityRuleChoice = number | 'custom' | null;
 
 /** One preset in the Majority Quorum or Winning Threshold select (#6303). */
 export interface VoteMajorityRuleOption {
-  /** Display label (e.g. "50%", "None (plurality)") */
+  /** Display label (e.g. "50% or more", "No threshold (most votes wins)") */
   label: string;
   /** Select value */
   value: VoteMajorityRuleChoice;
@@ -1047,9 +1047,10 @@ export interface VoteCreateMenuRow {
 }
 
 /**
- * How many group members a Condorcet IRV vote would go to, as the create form knows it
- * @description `idle` when the count doesn't apply (plurality, or no group chosen yet); `error` when
- * the group's members couldn't be fetched, which never blocks the form since the backend accepts the vote.
+ * How many group members a Condorcet IRV or Majority vote would go to, as the create form knows it
+ * @description Condorcet IRV checks it against its voter minimum; Majority shows it as an advisory quorum hint (#6488).
+ * `idle` when the count doesn't apply (other methods, or no group chosen yet); `error` when the group's
+ * members couldn't be fetched, which never blocks the form since the backend accepts the vote.
  */
 export interface VoteEligibleVoterCountState {
   /** Where the count is in its fetch */

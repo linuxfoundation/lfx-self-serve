@@ -17,6 +17,8 @@ import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import {
   VOTE_MAJORITY_DEFAULT_QUORUM,
   VOTE_MAJORITY_DEFAULT_THRESHOLD,
+  VOTE_MAJORITY_NO_QUORUM_LABEL,
+  VOTE_MAJORITY_NO_THRESHOLD_LABEL,
   VOTE_METHOD_OPTIONS,
   VOTE_PARTICIPATION_STATUS_FILTER_LABELS,
   VOTE_QUORUM_OPTIONS,
@@ -633,11 +635,11 @@ function normalizeDescription(description: string | null | undefined): string {
  * Display text for a Majority rule (#6303), shared by the review step and the Majority quorum card on the vote detail page
  * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
  * @param kind - Which rule, for the not-set wording
- * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`
+ * @returns A quorum as `'50%'`, a threshold as `'50% or more'` (#6488), or {@link VOTE_MAJORITY_NO_QUORUM_LABEL} / {@link VOTE_MAJORITY_NO_THRESHOLD_LABEL} when not set
  */
 export function formatMajorityRule(value: number | null | undefined, kind: 'quorum' | 'threshold'): string {
-  if (value === null || value === undefined) return kind === 'quorum' ? 'No quorum' : 'None (plurality)';
-  return `${value}%`;
+  if (value === null || value === undefined) return kind === 'quorum' ? VOTE_MAJORITY_NO_QUORUM_LABEL : VOTE_MAJORITY_NO_THRESHOLD_LABEL;
+  return kind === 'threshold' ? `${value}% or more` : `${value}%`;
 }
 
 /**

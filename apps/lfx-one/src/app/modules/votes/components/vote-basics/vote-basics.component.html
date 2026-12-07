@@ -158,7 +158,7 @@
             }
             @if (minVotersWarning(); as warning) {
               <lfx-message severity="warn" icon="fa-light fa-triangle-exclamation" [text]="warning" data-testid="vote-basics-min-voters-warning"></lfx-message>
-            } @else if (eligibleVoterCountState().status === 'error') {
+            } @else if (voterCountUnchecked()) {
               <lfx-message
                 severity="info"
                 icon="fa-light fa-circle-info"
@@ -201,6 +201,9 @@
                   @if (showQuorumError) {
                     <p id="vote-quorum-error" class="text-red-500 text-xs" data-testid="vote-basics-quorum-error">Enter a whole number from 1 to 100.</p>
                   }
+                }
+                @if (quorumVotersHint(); as hint) {
+                  <p class="text-xs text-gray-600" data-testid="vote-basics-quorum-voters">{{ hint }}</p>
                 }
                 <p class="text-xs text-gray-400">Share of eligible voters who must take part (votes and abstentions) for the vote to count.</p>
               </div>

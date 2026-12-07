@@ -61,7 +61,7 @@ export class VoteDetailFactsComponent {
     const pollType = this.vote().poll_type ?? PollType.GENERIC;
     return VOTE_METHOD_LABELS[pollType] || pollType;
   });
-  /** Majority votes (#6303) list their rules after the method; an unset rule reads "No quorum" or "None (plurality)". */
+  /** Majority votes (#6303) list their rules after the method; an unset rule reads "No quorum" or "No threshold (most votes wins)" (#6488). */
   protected readonly isMajority: Signal<boolean> = computed(() => this.vote().poll_type === PollType.MAJORITY);
   protected readonly quorumText: Signal<string> = computed(() => formatMajorityRule(this.vote().quorum_percentage, 'quorum'));
   protected readonly thresholdText: Signal<string> = computed(() => formatMajorityRule(this.vote().winning_threshold_percentage, 'threshold'));

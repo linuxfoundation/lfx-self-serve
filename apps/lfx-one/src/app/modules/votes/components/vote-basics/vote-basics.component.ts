@@ -5,7 +5,7 @@ import { LowerCasePipe } from '@angular/common';
 import { Component, computed, DestroyRef, inject, input, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { PollType } from '@lfx-one/shared/enums';
-import { Committee, VoteEligibleVoterCountState, VoteMethodOption } from '@lfx-one/shared/interfaces';
+import { Committee, VoteEligibleVoterCountState, VoteMajorityRuleChoice, VoteMethodOption } from '@lfx-one/shared/interfaces';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { CalendarComponent } from '@components/calendar/calendar.component';
@@ -27,7 +27,14 @@ import {
   VOTE_QUORUM_OPTIONS,
   VOTE_WINNING_THRESHOLD_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { buildTimezoneOptions, getTimezoneUtcOffsetString, parseTime12Hour, startOfTodayInTimezone } from '@lfx-one/shared/utils';
+import {
+  buildTimezoneOptions,
+  formatMajorityQuorumVotersHint,
+  getTimezoneUtcOffsetString,
+  parseTime12Hour,
+  resolveMajorityRuleValue,
+  startOfTodayInTimezone,
+} from '@lfx-one/shared/utils';
 
 @Component({
   selector: 'lfx-vote-basics',
@@ -82,6 +89,12 @@ export class VoteBasicsComponent {
   public readonly isThresholdCustom: Signal<boolean> = computed(() => this.formValue()()['winning_threshold_percentage'] === 'custom');
   /** Set when Condorcet IRV's known eligible count is below the minimum — Next and Open Vote are blocked meanwhile. */
   public readonly minVotersWarning: Signal<string | null> = this.initMinVotersWarning();
+  /** Condorcet IRV only: its minimum couldn't be checked. A failed Majority count stays silent (#6488). */
+  public readonly voterCountUnchecked: Signal<boolean> = computed(
+    () => this.formValue()()['poll_type'] === PollType.CONDORCET_IRV && this.eligibleVoterCountState().status === 'error'
+  );
+  /** Majority quorum in people (#6488), e.g. "50% = 10 of 20 eligible voters must take part"; null until the count loads. */
+  public readonly quorumVotersHint: Signal<string | null> = this.initQuorumVotersHint();
   // Cosmetic floor only — the group-level voteDeadlineValidator does the real zone-aware future check.
   // Derived from the selected zone so a zone behind the browser (e.g. Honolulu vs Sydney) keeps its valid "today" selectable.
   public readonly minDate: Signal<Date> = this.initMinDate();
@@ -127,6 +140,18 @@ export class VoteBasicsComponent {
       }
       const label = this.committeeLabel.singular.toLowerCase();
       return `Condorcet IRV needs at least ${VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS} eligible voters. This ${label} has ${count ?? 0}.`;
+    });
+  }
+
+  private initQuorumVotersHint(): Signal<string | null> {
+    return computed(() => {
+      const { status, count } = this.eligibleVoterCountState();
+      if (!this.isMajority() || status !== 'loaded') {
+        return null;
+      }
+      const value = this.formValue()();
+      const quorum = resolveMajorityRuleValue(value['quorum_percentage'] as VoteMajorityRuleChoice | undefined, value['quorum_percentage_custom']);
+      return formatMajorityQuorumVotersHint(quorum, count);
     });
   }
 
