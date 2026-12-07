@@ -175,7 +175,7 @@ describe('OrgPeopleFamilyService', () => {
 
       const response = await service.getAllEmployees(req, service.familyScope(single), false, QUERY);
 
-      expect(response.rows.map(({ organization, ...rest }) => rest)).toEqual(own.rows);
+      expect(response.rows).toEqual(own.rows.map((row) => ({ ...row, organization: expect.any(Object) })));
       expect(response.stats).toEqual(own.stats);
       expect(response.foundations).toEqual(own.foundations);
     });
