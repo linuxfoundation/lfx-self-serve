@@ -455,6 +455,50 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
     expect(workspace.projectSlugs).toEqual(['k8s', 'envoy', 'cilium']);
   });
 
+  it('uses the default workspace a competing request created while the index has not caught up', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    let indexReads = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            // The competing request's workspace exists from the first read, but the index lists it only later.
+            return { resources: indexReads >= 3 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: stored.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s']);
+    expect(workspace.projectSlugs).toEqual(['k8s']);
+  });
+
   it('edits a default workspace that holds projects without deriving its list again', async () => {
     const stored = ['k8s', 'envoy'];
     mockWorkspaceStore(stored);

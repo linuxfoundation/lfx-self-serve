@@ -887,8 +887,7 @@ export class OrgLensProjectsService {
         project_count: projectSlugs.length,
         err: error,
       });
-      const existing = await this.fetchWorkspaceMetadata(req, accountId);
-      const defaultWorkspace = existing.find((workspace) => workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+      const defaultWorkspace = await this.waitForDefaultWorkspace(req, accountId);
       if (defaultWorkspace) {
         if (!projectSlugs.length) {
           return { ...defaultWorkspace, projectSlugs: [] };
@@ -897,6 +896,29 @@ export class OrgLensProjectsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Two edits that both saw no workspace bootstrap at the same time, and member-service rejects the duplicate name. The
+   * other request's workspace exists, but the query index that lists it can lag, so one read is not enough: poll it, as
+   * loading waits for a seed write to be indexed, before giving up on the original error.
+   */
+  private async waitForDefaultWorkspace(req: Request, accountId: string): Promise<OrgProjectsWorkspace | undefined> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const existing = await this.fetchWorkspaceMetadata(req, accountId);
+        const found = existing.find((workspace) => workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+        if (found) {
+          return found;
+        }
+      } catch {
+        return undefined;
+      }
+      if (attempt < 4) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    return undefined;
   }
 
   private async ensureDefaultWorkspaceProjects(req: Request, accountId: string, workspace: OrgProjectsWorkspace): Promise<OrgProjectsWorkspace> {
