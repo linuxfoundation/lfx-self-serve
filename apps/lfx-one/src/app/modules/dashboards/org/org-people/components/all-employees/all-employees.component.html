@@ -323,18 +323,16 @@
             </tr>
           </thead>
           <tbody>
-            @let accountId = currentAccountId();
-            @for (row of visibleRows(); track row.personKey) {
-              @let detailKey = accountId + ':' + row.personKey;
-              @let expanded = !!expansion()[row.personKey];
-              @let detail = detailMap()[detailKey];
-              @let detailIsLoading = !!detailLoading()[detailKey];
-              @let detailHasError = !!detailErrorMap()[detailKey];
+            @for (row of visibleRows(); track row.rowKey) {
+              @let expanded = !!expansion()[row.rowKey];
+              @let detail = detailMap()[row.detailKey];
+              @let detailIsLoading = !!detailLoading()[row.detailKey];
+              @let detailHasError = !!detailErrorMap()[row.detailKey];
               <tr
                 [class]="row.rowClass"
                 [attr.role]="row.isSynthetic ? null : 'button'"
                 [attr.tabindex]="row.isSynthetic ? null : 0"
-                [attr.data-testid]="'org-people-all-employees-row-' + row.personKey"
+                [attr.data-testid]="'org-people-all-employees-row-' + row.rowKey"
                 [attr.aria-expanded]="row.isSynthetic ? null : expanded"
                 [attr.aria-label]="row.isSynthetic ? null : 'Toggle details for ' + row.name"
                 (click)="toggleRow(row)"
@@ -348,7 +346,7 @@
                   <button
                     type="button"
                     class="group flex min-w-0 items-center gap-3 text-left"
-                    [attr.data-testid]="'org-people-all-employees-row-' + row.personKey + '-name'"
+                    [attr.data-testid]="'org-people-all-employees-row-' + row.rowKey + '-name'"
                     [pTooltip]="unclassifiedRowNote"
                     [tooltipDisabled]="!row.isUnclassified"
                     tooltipEvent="focus"
@@ -375,7 +373,7 @@
                         @if (row.isFormer) {
                           <span
                             class="inline-flex flex-shrink-0 items-center rounded-full border border-gray-300 bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600"
-                            [attr.data-testid]="'org-people-all-employees-row-' + row.personKey + '-former'">
+                            [attr.data-testid]="'org-people-all-employees-row-' + row.rowKey + '-former'">
                             Former
                           </span>
                         }
@@ -385,7 +383,7 @@
                             [pTooltip]="unclassifiedRowNote"
                             tooltipPosition="top"
                             aria-hidden="true"
-                            [attr.data-testid]="'org-people-all-employees-row-' + row.personKey + '-unclassified'">
+                            [attr.data-testid]="'org-people-all-employees-row-' + row.rowKey + '-unclassified'">
                             <i class="fa-light fa-circle-question"></i>
                           </span>
                         }
@@ -417,16 +415,16 @@
                       [pTooltip]="row.keyContactRolesTooltip"
                       tooltipEvent="both"
                       tooltipPosition="top"
-                      [attr.data-testid]="'org-people-all-employees-key-contact-' + row.personKey">
-                      <span aria-hidden="true" [attr.data-testid]="'org-people-all-employees-key-contact-count-' + row.personKey">
+                      [attr.data-testid]="'org-people-all-employees-key-contact-' + row.rowKey">
+                      <span aria-hidden="true" [attr.data-testid]="'org-people-all-employees-key-contact-count-' + row.rowKey">
                         {{ row.keyContactRoles.length }} roles
                       </span>
-                      <span class="sr-only" [attr.data-testid]="'org-people-all-employees-key-contact-roles-' + row.personKey">
+                      <span class="sr-only" [attr.data-testid]="'org-people-all-employees-key-contact-roles-' + row.rowKey">
                         {{ row.keyContactRoles.length }} key contact roles: {{ row.keyContactRolesTooltip }}
                       </span>
                     </span>
                   } @else if (row.keyContactRolePills.length > 0) {
-                    <div class="flex flex-wrap gap-1" [attr.data-testid]="'org-people-all-employees-key-contact-' + row.personKey">
+                    <div class="flex flex-wrap gap-1" [attr.data-testid]="'org-people-all-employees-key-contact-' + row.rowKey">
                       @for (pill of row.keyContactRolePills; track pill.role) {
                         <span class="inline-block rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap" [class]="pill.pillClass">{{
                           pill.role
@@ -434,7 +432,7 @@
                       }
                     </div>
                   } @else {
-                    <span class="text-xs text-gray-300" [attr.data-testid]="'org-people-all-employees-key-contact-' + row.personKey">&mdash;</span>
+                    <span class="text-xs text-gray-300" [attr.data-testid]="'org-people-all-employees-key-contact-' + row.rowKey">&mdash;</span>
                   }
                 </td>
                 <td class="px-4 py-3 align-middle">
@@ -472,32 +470,32 @@
                     @case ('admin') {
                       <span
                         class="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-blue-700"
-                        [attr.data-testid]="'org-people-all-employees-access-' + row.personKey">
+                        [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
                         Admin
                       </span>
                     }
                     @case ('viewer') {
                       <span
                         class="inline-flex items-center rounded-full border border-gray-300 bg-gray-100 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-gray-600"
-                        [attr.data-testid]="'org-people-all-employees-access-' + row.personKey">
+                        [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
                         Viewer
                       </span>
                     }
                     @case ('invited') {
                       <span
                         class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-700"
-                        [attr.data-testid]="'org-people-all-employees-access-' + row.personKey">
+                        [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">
                         Invited
                       </span>
                     }
                     @default {
-                      <span class="text-xs text-gray-300" [attr.data-testid]="'org-people-all-employees-access-' + row.personKey">&mdash;</span>
+                      <span class="text-xs text-gray-300" [attr.data-testid]="'org-people-all-employees-access-' + row.rowKey">&mdash;</span>
                     }
                   }
                 </td>
               </tr>
               @if (expanded) {
-                <tr class="border-b border-gray-100" [attr.data-testid]="'org-people-all-employees-row-' + row.personKey + '-detail-row'">
+                <tr class="border-b border-gray-100" [attr.data-testid]="'org-people-all-employees-row-' + row.rowKey + '-detail-row'">
                   <td colspan="8" class="p-0">
                     <lfx-org-people-all-employees-detail
                       [detail]="detail"

@@ -197,6 +197,30 @@ describe('OrgPeopleDirectoryStateService', () => {
     await expect(included).resolves.toEqual(roster('With Team'));
   });
 
+  it("keeps a roll-up directory narrowed to one company apart from the whole family's, and invalidate() drops both", async () => {
+    const rollUpKey = 'family-001000000000000AAA';
+    const familyUrl = `/api/orgs/${rollUpKey}/lens/people/all?live=true&range=365d&projectScope=all&commitScope=all&metric=code&teamMembers=exclude&orgScope=insights`;
+    const companyUrl = `${familyUrl}&company=001000000000000BBB`;
+    const filters = { projectScope: 'all', commitScope: 'all', metric: 'code' } as const;
+    const family = firstValueFrom(service.getDirectory(rollUpKey, '365d', filters));
+    const company = firstValueFrom(service.getDirectory(rollUpKey, '365d', filters, 'exclude', 'insights', '001000000000000BBB'));
+    http.expectOne(familyUrl).flush(roster('Family'));
+    http.expectOne(companyUrl).flush(roster('One Company'));
+    await expect(family).resolves.toEqual(roster('Family'));
+    await expect(company).resolves.toEqual(roster('One Company'));
+
+    await expect(firstValueFrom(service.getDirectory(rollUpKey, '365d', filters, 'exclude', 'insights', '001000000000000BBB'))).resolves.toEqual(
+      roster('One Company')
+    );
+    http.expectNone(companyUrl);
+
+    service.invalidate(rollUpKey);
+
+    const refetched = firstValueFrom(service.getDirectory(rollUpKey, '365d', filters, 'exclude', 'insights', '001000000000000BBB'));
+    http.expectOne(companyUrl).flush(roster('After'));
+    await expect(refetched).resolves.toEqual(roster('After'));
+  });
+
   it('keeps each organization scope apart, the Insights organization by default', async () => {
     const filters = { projectScope: 'all', commitScope: 'all', metric: 'code' } as const;
     const insights = firstValueFrom(service.getDirectory(SYNTHETIC_ORG_ACCOUNT_ID, '365d', filters));
