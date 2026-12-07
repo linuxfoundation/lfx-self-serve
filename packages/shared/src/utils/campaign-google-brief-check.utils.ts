@@ -70,16 +70,42 @@ function closesAbbreviationInLine(text: string, index: number): boolean {
  * word cut, since there is no whole sentence to fall back to. A line that already fits is unchanged.
  */
 export function fitGoogleDescription(text: string, maxWidth: number, charWidth?: CharWidth): string {
+  return fitDescription(text, maxWidth, charWidth).text;
+}
+
+/**
+ * Fit a list of Google descriptions within `maxWidth`, as {@link fitGoogleDescription} fits each, and DROP a line the
+ * fit could only cut at a word: one long sentence with no sentence end to fall back to, which would reach Google
+ * mid-phrase ("…with hands-on sessions and expert", B2, #6794). A line is dropped only while the list keeps
+ * `minLines` whole lines; below that, the earliest word-cut lines are kept, so no ad loses a slot it requires.
+ * Order is kept, and a line that fits, or is cut back to a whole sentence, is never dropped.
+ */
+export function fitGoogleDescriptions(lines: readonly string[], maxWidth: number, minLines: number, charWidth?: CharWidth): string[] {
+  const fitted = lines.map((line) => fitDescription(line, maxWidth, charWidth)).filter((line) => line.text !== '');
+  let cutLinesNeeded = Math.max(0, minLines - fitted.filter((line) => !line.wordCut).length);
+  return fitted
+    .filter((line) => {
+      if (!line.wordCut) return true;
+      if (cutLinesNeeded === 0) return false;
+      cutLinesNeeded -= 1;
+      return true;
+    })
+    .map((line) => line.text);
+}
+
+/** {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to). */
+function fitDescription(text: string, maxWidth: number, charWidth?: CharWidth): { text: string; wordCut: boolean } {
   const fitted = fitAdCopyToWidth(text, maxWidth, charWidth);
-  if (fitted === text) return text;
+  if (fitted === text) return { text, wordCut: false };
   let end = -1;
   for (const match of fitted.matchAll(SENTENCE_END)) {
     const index = match.index ?? -1;
     if (match[0] === '.' && closesAbbreviation(fitted, index)) continue;
     end = index;
   }
-  if (end < 0 || end === fitted.length - 1) return fitted;
-  return fitted.slice(0, end + 1).trim();
+  if (end < 0) return { text: fitted, wordCut: true };
+  if (end === fitted.length - 1) return { text: fitted, wordCut: false };
+  return { text: fitted.slice(0, end + 1).trim(), wordCut: false };
 }
 
 const MONTHS: readonly (readonly [RegExp, number])[] = [

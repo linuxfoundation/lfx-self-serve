@@ -2905,6 +2905,23 @@ describe('CampaignProxyService generated copy and keywords', () => {
       }
     });
 
+    // #6794 (B2): one long sentence has no whole sentence to cut back to, so its word cut would reach Google mid-phrase.
+    it('drops a Google description that could only be cut mid-sentence while its ad keeps its minimum', () => {
+      const cutOnly = 'Explore Kubernetes, AI infrastructure, and CNCF projects with hands-on sessions and expert speakers';
+      const copy: Record<string, unknown> = {
+        google_search: { descriptions: [cutOnly, 'Register today for KubeCon.', 'Meet the maintainers who build Kubernetes.'] },
+        google_display: { descriptions: [cutOnly, 'Register today.', 'Meet the maintainers.'] },
+      };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_search'] as { descriptions: string[] }).descriptions).toEqual([
+        'Register today for KubeCon.',
+        'Meet the maintainers who build Kubernetes.',
+      ]);
+      expect((copy['google_display'] as { descriptions: string[] }).descriptions).toEqual(['Register today.', 'Meet the maintainers.']);
+    });
+
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
       const copy: Record<string, unknown> = {
         google_search: { headlines: ['Register for KubeCon Japan', 'Meet Kubernetes Experts Aug 27', 'Cloud native in Japan', 'Learn from maintainers'] },

@@ -7,6 +7,7 @@ import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
   fitGoogleDescription,
+  fitGoogleDescriptions,
   googleBriefEventFacts,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
@@ -26,6 +27,32 @@ describe('googleBriefEventFacts', () => {
     });
     expect(googleBriefEventFacts({ countryCode: 'DE' })).toEqual({ name: '', dates: '', city: '', countryCode: 'DE' });
     expect(googleBriefEventFacts(undefined)).toEqual({ name: '', dates: '', city: '', countryCode: '' });
+  });
+});
+
+describe('fitGoogleDescriptions (B2, #6794)', () => {
+  const whole = 'Meet the maintainers of the projects you run.';
+  const sentenceCut = 'Meet the maintainers of the projects you run! Register now for early pricing today';
+  const wordCut = 'Two days of GitOps talks and labs with the people who build Argo CD and its tools';
+  it.each<[string, string[], number, string[]]>([
+    ['drops a line the fit could only cut mid-sentence', [whole, wordCut, whole], 2, [whole, whole]],
+    ['keeps a line cut back to a whole sentence', [sentenceCut, wordCut, whole], 2, ['Meet the maintainers of the projects you run!', whole]],
+    [
+      'keeps the earliest cut line when dropping would go below the minimum',
+      [wordCut, whole, wordCut],
+      2,
+      ['Two days of GitOps talks and labs with the people who build', whole],
+    ],
+    [
+      'keeps every cut line the minimum needs',
+      [wordCut, wordCut],
+      2,
+      ['Two days of GitOps talks and labs with the people who build', 'Two days of GitOps talks and labs with the people who build'],
+    ],
+    ['leaves lines that fit alone', [whole, 'Network with experts. Register'], 2, [whole, 'Network with experts. Register']],
+    ['drops an empty line without counting it', ['', wordCut, whole, whole], 2, [whole, whole]],
+  ])('%s', (_name, lines, min, expected) => {
+    expect(fitGoogleDescriptions(lines, 60, min)).toEqual(expected);
   });
 });
 
