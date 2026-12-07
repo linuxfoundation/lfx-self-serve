@@ -54,6 +54,7 @@ import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
+import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -5478,6 +5479,8 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       // these fit; the same reasoning `targeting` carries for the planning fields.
       googleCallouts: brief.googleCallouts ?? null,
       googleSitelinks: brief.googleSitelinks ?? null,
+      // #6737: on the same `null`-is-absent rule as the two above.
+      googleStructuredSnippets: brief.googleStructuredSnippets ?? null,
       // Stored beside them, and read back on the same `null`-is-absent rule, though nothing here
       // CLEARS an editor: the Optimize tab's negative-keyword editor opens pre-filled from this
       // list, and an absent or empty one simply leaves it blank, as it was before this field.
@@ -5635,6 +5638,7 @@ export function fromBriefResponse(found: CampaignServiceBrief): CampaignBriefOut
     // see the write side for why the Implementation tab needs those to stay distinguishable.
     googleCallouts: asCallouts(copy['googleCallouts']),
     googleSitelinks: asSitelinks(copy['googleSitelinks']),
+    googleStructuredSnippets: restoreGoogleStructuredSnippets(copy['googleStructuredSnippets']),
     negativeKeywords: asNegativeKeywords(copy['negativeKeywords']),
     campaignGoal: CAMPAIGN_GOALS.some((o) => o.id === targeting['campaignGoal']) ? (targeting['campaignGoal'] as CampaignGoal) : null,
     totalBudget: typeof targeting['totalBudget'] === 'number' && Number.isFinite(targeting['totalBudget']) ? targeting['totalBudget'] : null,

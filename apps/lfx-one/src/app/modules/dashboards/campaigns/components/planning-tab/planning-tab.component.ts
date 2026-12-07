@@ -100,6 +100,7 @@ import type {
   CampaignProgramTypeOption,
   CampaignSavedBriefOffer,
   CampaignSitelink,
+  CampaignStructuredSnippet,
   CampaignSSEEventType,
   GoogleBriefTargeting,
   HubSpotUtmLookupResult,
@@ -785,6 +786,8 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly googleCallouts = signal<string[]>([]);
   protected readonly googleSitelinks = signal<CampaignSitelink[]>([]);
+  /** Structured snippets the generator drafted (#6737), held on the same terms as the two lists above. */
+  protected readonly googleStructuredSnippets = signal<CampaignStructuredSnippet[]>([]);
   /**
    * Negative keywords the generator produced, carried to the Optimize tab's editor the same way
    * the two above are carried to the Implementation tab's — held here, emitted by
@@ -1557,6 +1560,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
+    this.googleStructuredSnippets.set([]);
     this.negativeKeywords.set([]);
     this.linkedInStrategy.set(null);
     this.errorMessage.set(null);
@@ -2122,6 +2126,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
+    this.googleStructuredSnippets.set([]);
     this.negativeKeywords.set([]);
     this.linkedInStrategy.set(null);
     this.errorMessage.set(null);
@@ -2244,6 +2249,7 @@ export class PlanningTabComponent implements OnInit {
       // can only mean the list was never generated.
       googleCallouts: this.googleCallouts().length > 0 ? this.googleCallouts() : undefined,
       googleSitelinks: this.googleSitelinks().length > 0 ? this.googleSitelinks() : undefined,
+      googleStructuredSnippets: this.googleStructuredSnippets().length > 0 ? this.googleStructuredSnippets() : undefined,
       // `undefined` rather than `[]` on the same rule as the two above, though the consequence is
       // milder: nothing is cleared by an empty negative list, it simply offers the Optimize tab
       // nothing. Kept identical so one reader of these three lines does not have to hold two rules.
@@ -2761,6 +2767,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);
+    this.googleStructuredSnippets.set(brief.googleStructuredSnippets ?? []);
     this.negativeKeywords.set(brief.negativeKeywords ?? []);
     this.hsUtm.set(brief.hsUtm);
     this.linkedInStrategy.set(brief.linkedInCopy?.strategy ?? null);
@@ -2827,6 +2834,7 @@ export class PlanningTabComponent implements OnInit {
       eventDetails: { ...base.eventDetails, registrationUrl: built.eventDetails.registrationUrl },
       googleCallouts: built.googleCallouts ?? base.googleCallouts,
       googleSitelinks: built.googleSitelinks ?? base.googleSitelinks,
+      googleStructuredSnippets: built.googleStructuredSnippets ?? base.googleStructuredSnippets,
       negativeKeywords: built.negativeKeywords ?? base.negativeKeywords,
       linkedInCopy: this.editedLinkedInCopy(base, built, linkedInChanged),
       // The HubSpot token identifies the event's campaign for attribution. The review step offers no
@@ -3842,8 +3850,8 @@ export class PlanningTabComponent implements OnInit {
       case 'negativeKeywords':
         this.negativeKeywords.set(event.data as string[]);
         break;
-      // Only the GENERATE stream carries these two — and the `negativeKeywords` arm above, which is
-      // why none of the three has a counterpart in `handleRefineSSEEvent`. `streamRefinedBrief`
+      // Only the GENERATE stream carries these three — and the `negativeKeywords` arm above, which is
+      // why none of the four has a counterpart in `handleRefineSSEEvent`. `streamRefinedBrief`
       // yields no extension list because regenerating one would overwrite whatever the operator has
       // since edited into it, and no negative-keyword list because it never scrapes, so it has
       // nothing to rebuild the suggestion from.
@@ -3852,6 +3860,9 @@ export class PlanningTabComponent implements OnInit {
         break;
       case 'sitelinks':
         this.googleSitelinks.set(event.data as CampaignSitelink[]);
+        break;
+      case 'structuredSnippets':
+        this.googleStructuredSnippets.set(event.data as CampaignStructuredSnippet[]);
         break;
       case 'linkedin_strategy': {
         const raw = event.data as Record<string, unknown>;

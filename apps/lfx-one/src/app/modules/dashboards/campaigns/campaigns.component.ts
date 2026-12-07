@@ -112,6 +112,7 @@ import {
   isSentEmailTemplate,
   namesEditionPlace,
   normalizeSponsors,
+  sameGoogleStructuredSnippets,
   sanitizeDisplayText,
   stripDiacritics,
   stripResourceLoadingHtml,
@@ -465,7 +466,7 @@ export class CampaignsComponent {
    * Not a signal: nothing reactive reads it. It is written at handover and cleared by
    * {@link resetToPlanning}, alongside the draft whose validity it qualifies.
    */
-  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks'> | null = null;
+  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> | null = null;
 
   /**
    * What each conflict means to the user. A map rather than nested ternaries, which the lint
@@ -3995,6 +3996,7 @@ export class CampaignsComponent {
     this.generatorExtensions = {
       googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
       googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
+      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
     };
     // The X fields survive a same-event proceed (see `carriedTwitterDraft`); read BEFORE the clear.
     this.carriedTwitterDraft.set(this.twitterCarryDiscarded ? null : this.twitterDraftToCarry(brief));
@@ -7997,6 +7999,7 @@ export class CampaignsComponent {
 
     const callouts = draft.googleCallouts;
     const sitelinks = draft.googleSitelinks;
+    const snippets = draft.googleStructuredSnippets;
     const carryCallouts =
       callouts !== undefined &&
       this.sameCallouts(brief.googleCallouts, generated.googleCallouts) &&
@@ -8005,12 +8008,20 @@ export class CampaignsComponent {
       sitelinks !== undefined &&
       this.sameSitelinks(brief.googleSitelinks, generated.googleSitelinks) &&
       !(brief.googleSitelinks === undefined && sitelinks.length === 0);
-    if (!carryCallouts && !carrySitelinks) return brief;
+    // Snippets (#6737) on the same three conditions. Unlike the other two lists, a brief often drafts none, and then
+    // absent matches absent: snippets the operator typed by hand carry onto a later brief that drafted none either,
+    // where before #6737 the clear dropped them.
+    const carrySnippets =
+      snippets !== undefined &&
+      sameGoogleStructuredSnippets(brief.googleStructuredSnippets, generated.googleStructuredSnippets) &&
+      !(brief.googleStructuredSnippets === undefined && snippets.length === 0);
+    if (!carryCallouts && !carrySitelinks && !carrySnippets) return brief;
 
     return {
       ...brief,
       ...(carryCallouts ? { googleCallouts: [...callouts] } : {}),
       ...(carrySitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carrySnippets ? { googleStructuredSnippets: snippets.map((s) => ({ ...s, values: [...s.values] })) } : {}),
     };
   }
 

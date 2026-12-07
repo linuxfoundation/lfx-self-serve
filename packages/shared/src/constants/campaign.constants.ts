@@ -3641,6 +3641,22 @@ export const GOOGLE_BRIEF_SITELINK_COUNT = 6;
 export const GOOGLE_BRIEF_CALLOUT_COUNT = 6;
 
 /**
+ * How many structured snippets a brief drafts (#6737, Google Ads reviewer B9): up to three, one per header in
+ * {@link GOOGLE_BRIEF_SNIPPET_HEADERS}. Below {@link GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS}, the editor's bound.
+ */
+export const GOOGLE_BRIEF_SNIPPET_COUNT = 3;
+
+/**
+ * The structured-snippet headers a brief may draft (#6737, B9), from Google's predefined English list.
+ *
+ * A membership list HERE, unlike the editor and upstream (see {@link GOOGLE_ADS_MAX_SNIPPET_HEADER_RUNES}), because
+ * the generator writes English copy and only these three fit an event or a course: "Types" for session formats,
+ * "Courses" for trainings and "Amenities" for what the venue or program provides. A header a model invents
+ * ("Speakers", "Topics") is not one Google serves, so a drafted snippet under it is dropped rather than seeded.
+ */
+export const GOOGLE_BRIEF_SNIPPET_HEADERS: readonly string[] = ['Types', 'Courses', 'Amenities'];
+
+/**
  * Event pages a brief never drafts a sitelink to (#6736, B7), matched on the URL path or fragment: sponsorship, calls
  * for papers, proposals or speakers, talk or speaker submission and volunteering. None of them serves an attendee
  * deciding to register, and Japan's only sitelink was "Become a Sponsor". Matched on the path rather than trusted to

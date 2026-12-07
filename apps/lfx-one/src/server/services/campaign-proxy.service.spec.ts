@@ -839,7 +839,9 @@ describe('CampaignProxyService Google extensions', () => {
    * keyword call as well and the negative catch would never be the thing under test. The user
    * prompt's opening line is unique to this one call.
    */
-  function stubStream(overrides: { payload?: string; html?: string; scrape?: boolean; failCallouts?: boolean; failNegatives?: boolean } = {}): void {
+  function stubStream(
+    overrides: { payload?: string; html?: string; scrape?: boolean; failCallouts?: boolean; failNegatives?: boolean; failSnippets?: boolean } = {}
+  ): void {
     const body = overrides.payload ?? payload;
     process.env['AI_PROXY_URL'] = 'https://ai.example.test/v1/chat';
     process.env['AI_API_KEY'] = 'test-key';
@@ -862,6 +864,9 @@ describe('CampaignProxyService Google extensions', () => {
         // by brief (an email brief makes no copy call at all), so an index would pin the wrong
         // request the moment anything upstream changed.
         if (overrides.failCallouts && String(init?.body ?? '').includes('Google Ads extensions strategist')) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.failSnippets && String(init?.body ?? '').includes('Google Ads structured snippets for this')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
         }
         if (overrides.failNegatives && String(init?.body ?? '').includes('negative keywords for a paid search campaign')) {
@@ -1238,6 +1243,47 @@ describe('CampaignProxyService Google extensions', () => {
    * have already been produced, and the client — which commits the brief on `done` — throws all
    * of it away over one optional extension list.
    */
+  it('emits the structured snippets the model drafts under a Google header, shaped (#6737)', async () => {
+    const snippets = [
+      { header: 'types', values: ['Keynotes', 'Workshops', 'Lightning Talks'] },
+      { header: 'Speakers', values: ['A', 'B', 'C'] },
+    ];
+    stubStream({ payload: JSON.stringify({ structured_snippets: snippets }) });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'structuredSnippets')?.data).toEqual([{ header: 'Types', values: ['Keynotes', 'Workshops', 'Lightning Talks'] }]);
+  });
+
+  it('keeps the callouts when only the structured snippet call fails (#6737)', async () => {
+    stubStream({ payload: JSON.stringify(['Free To Attend', 'Hands-On Labs']), failSnippets: true });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'callouts')?.data).toEqual(['Free To Attend', 'Hands-On Labs']);
+    expect(events.some((e) => e.type === 'structuredSnippets')).toBe(false);
+    expect(events.filter((e) => e.type === 'status').map((e) => e.data)).toContain('Structured snippet generation failed, skipping...');
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+  });
+
   it('degrades to a status line when the callout call fails, and still reaches done', async () => {
     stubStream({ failCallouts: true });
 
