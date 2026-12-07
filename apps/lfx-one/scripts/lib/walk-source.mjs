@@ -15,7 +15,7 @@ import matter from 'gray-matter';
  * `javascript` also covers spellings such as `---JS`.
  */
 const rejectCodeFrontMatter = () => {
-  throw new Error('front-matter language is not supported; use YAML');
+  throw new Error('front-matter language is not supported; use YAML or JSON');
 };
 
 const MATTER_OPTIONS = {

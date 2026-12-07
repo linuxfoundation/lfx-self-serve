@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe('walkDocsSource front matter', () => {
-  it.each(['js', 'javascript', 'JS'])('parses a ---%s block as data only and records a warning', (lang) => {
+  it.each(['js', 'javascript', 'JS'])('rejects a ---%s block without evaluating it and records a warning', (lang) => {
     const record = walkOne(`lang-${lang}`, `---${lang}\n{ title: (globalThis.${FLAG} = '${lang}', 'Set') }\n---\n\n# Body ${lang}\n`);
 
     expect((/** @type {Record<string, unknown>} */ (globalThis))[FLAG]).toBeUndefined();
