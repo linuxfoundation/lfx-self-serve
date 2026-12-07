@@ -9,7 +9,7 @@ import { FileUploadComponent } from '@components/file-upload/file-upload.compone
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { MKTG_DRIVE_SHARING_HINT } from '@lfx-one/shared/constants';
 import { MktgIntakeLogoFile, MktgIntakeLogoFileEntry, MktgIntakeLogoFilesConfig } from '@lfx-one/shared/interfaces';
-import { brandKitLogoFileKind, formatFileSize } from '@lfx-one/shared/utils';
+import { brandKitLogoFileKind, formatFileSize, utf8ByteLength } from '@lfx-one/shared/utils';
 import { httpsUrlValidator } from '@lfx-one/shared/validators';
 import type { FileSelectEvent } from 'primeng/fileupload';
 
@@ -56,7 +56,7 @@ export class MktgIntakeLogoFilesComponent {
   protected readonly acceptAttribute = computed(() => this.config().fileExtensions.join(','));
   /** UTF-8 bytes the files on the form already take of the one request body (the BFF's body limit counts bytes, not characters). */
   private readonly payloadBytes = computed(() =>
-    this.files().reduce((total, entry) => total + (entry.file.text !== undefined ? this.utf8Bytes(entry.file.text) : (entry.file.base64 ?? '').length), 0)
+    this.files().reduce((total, entry) => total + (entry.file.text !== undefined ? utf8ByteLength(entry.file.text) : (entry.file.base64 ?? '').length), 0)
   );
 
   /** The reads in flight; `cancelReads` and the section's end drop them. */
@@ -154,7 +154,7 @@ export class MktgIntakeLogoFilesComponent {
         this.errorText.set(`${file.name} is too big to send with the form — add it as a link instead.`);
         return;
       }
-      if (this.payloadBytes() + (kind === 'svg' ? this.utf8Bytes(content) : content.length) > this.config().maxPayloadChars) {
+      if (this.payloadBytes() + (kind === 'svg' ? utf8ByteLength(content) : content.length) > this.config().maxPayloadChars) {
         this.errorText.set(`${file.name} would take the files over what one request can carry — add it as a link instead.`);
         return;
       }
@@ -245,10 +245,6 @@ export class MktgIntakeLogoFilesComponent {
   /** The UTF-8 bytes a file adds to the request body: an SVG's text is its own bytes, base64 one byte per character. */
   private sentBytes(file: File): number {
     return brandKitLogoFileKind(file.name) === 'svg' ? file.size : Math.ceil(file.size / 3) * 4;
-  }
-
-  private utf8Bytes(text: string): number {
-    return new TextEncoder().encode(text).length;
   }
 
   /**

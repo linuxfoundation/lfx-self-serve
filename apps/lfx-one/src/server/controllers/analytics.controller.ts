@@ -2499,7 +2499,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_nps_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
@@ -2538,7 +2538,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_participating_orgs_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
@@ -2577,7 +2577,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_membership_churn_per_tier_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
@@ -2618,7 +2618,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_events_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
@@ -2660,7 +2660,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_outstanding_balance_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
 
       if (!foundationSlug) {
         throw ServiceValidationError.forField('foundationSlug', 'foundationSlug query parameter is required', {
@@ -2699,7 +2699,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_training_certification_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
@@ -2739,7 +2739,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_code_contribution_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
@@ -2780,7 +2780,7 @@ export class AnalyticsController {
     const startTime = logger.startOperation(req, 'get_board_meeting_participation_summary');
 
     try {
-      const foundationSlug = req.query['foundationSlug'] as string | undefined;
+      const foundationSlug = getStringQueryParam(req, 'foundationSlug');
       const range = (req.query['range'] as string | undefined) || 'YTD';
 
       if (!foundationSlug) {
