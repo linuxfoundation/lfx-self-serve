@@ -11,17 +11,15 @@ import {
   GOOGLE_ADS_GEO_TARGET_MAP,
   GOOGLE_DEMAND_GEN_IMAGE_AD_LINES,
   GOOGLE_SEARCH_AD_MIN_LINES,
-  GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
-  GOOGLE_ADS_MAX_SITELINKS,
+  GOOGLE_BRIEF_SITELINK_COUNT,
   GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
   GOOGLE_BRIEF_TARGETING_LIMITS,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
-  googleAdsToLower,
   googleAdsTrimSpace,
   isGoogleAdsServableUrl,
   JOB_LOST_MESSAGE,
@@ -49,6 +47,7 @@ import {
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
+import { isOffGoalSitelinkUrl, shapeGoogleCallouts } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
@@ -780,7 +779,7 @@ function getLinkedInStrategySystemPrompt(programType?: CampaignProgramType): str
  * button rather than an `<a href>`. Under the shared anchor-only rule the model was told to return
  * null for exactly those pages, and the brief lost its primary call to action.
  */
-const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url, sponsorship_url, speakers_url, attend_url and pricing_url: copy the URL exactly as it appears in
+const LINK_EXTRACTION_RULE = `For agenda_url, cfp_url, venue_url, sponsorship_url, speakers_url, attend_url, pricing_url, faq_url and colocated_url: copy the URL exactly as it appears in
 an href attribute in the HTML above. Never construct, complete, guess or "correct" a URL, and never
 derive one from the site's URL pattern. If the page does not link to it, use null.
 For registration_url: give the page's primary registration or enrollment destination, copied exactly
@@ -806,7 +805,9 @@ const EVENT_EXTRACTION_PROMPT = `Extract structured event details from this HTML
   "sponsorship_url": "URL of the sponsorship or become-a-sponsor page",
   "speakers_url": "URL of the speakers or keynotes page",
   "attend_url": "URL of the why-attend or attendee-information page",
-  "pricing_url": "URL of the registration fees or pricing page"
+  "pricing_url": "URL of the registration fees or pricing page",
+  "faq_url": "URL of the attendee FAQ page",
+  "colocated_url": "URL of the co-located events page"
 }
 
 ${LINK_EXTRACTION_RULE}
@@ -2161,7 +2162,7 @@ export class CampaignProxyService {
       try {
         const calloutPrompt = buildCalloutPrompt(body, eventDetails);
         const calloutText = stripJsonFences(await aiChat(CALLOUT_SYSTEM_PROMPT, calloutPrompt, signal));
-        const callouts = shapeCallouts(JSON.parse(calloutText));
+        const callouts = shapeGoogleCallouts(JSON.parse(calloutText));
         // Guarded rather than yielded unconditionally, for the reason the sitelink yield is: an
         // empty array is a value the client assigns, so a response that shaped away to nothing
         // would clear a list the operator may already be holding.
@@ -3187,16 +3188,18 @@ const SITELINK_URL_ENCODER = new TextEncoder();
  * builder bounds them anyway rather than trusting this table to stay that way.
  */
 const SITELINK_SOURCES_EVENTS: readonly { key: string; text: string }[] = [
+  // Only pages that serve someone deciding to attend (#6736, Google Ads reviewer B7): no call for
+  // papers and no sponsorship page, which 15 of 15 briefs led with. `cfp_url` and `sponsorship_url`
+  // are still extracted for the event details; they are just not sitelinks. Each source is verified
+  // against the page, so one the page does not link is left out, and seven sources give the six
+  // Google wants for a good ad strength more often ({@link GOOGLE_BRIEF_SITELINK_COUNT}).
   { key: 'agenda_url', text: 'View the Agenda' },
-  { key: 'cfp_url', text: 'Submit a Talk' },
-  { key: 'venue_url', text: 'Venue & Travel' },
-  { key: 'sponsorship_url', text: 'Become a Sponsor' },
-  // Three more pages an event site usually links (#6512), so a page can give the six sitelinks
-  // Google wants for a good ad strength rather than four. Each is verified against the page like
-  // the rest, so one the page does not link is simply left out.
   { key: 'speakers_url', text: 'Featured Speakers' },
+  { key: 'venue_url', text: 'Venue & Travel' },
   { key: 'attend_url', text: 'Why Attend' },
   { key: 'pricing_url', text: 'Registration Fees' },
+  { key: 'colocated_url', text: 'Co-located Events' },
+  { key: 'faq_url', text: 'Event FAQ' },
 ];
 
 const SITELINK_SOURCES_EDUCATION: readonly { key: string; text: string }[] = [
@@ -3240,10 +3243,10 @@ function sitelinkDestinationKey(url: string): string {
  * nothing on the page supplies them — so every sitelink would carry two sentences asserting what
  * is behind a link this code has not read. An operator who wants them has the editor.
  *
- * Over-cap entries are dropped silently, matching the Implementation tab's own editor: it refuses
- * an add past {@link GOOGLE_ADS_MAX_SITELINKS} rather than growing. Seven candidates against a cap
- * of twenty means the slice is inert today; it is here so the cap is enforced by the code that
- * produces the list rather than by the table's current length.
+ * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
+ * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more
+ * there. A sponsorship, call-for-papers or volunteer page is left out by its path
+ * ({@link isOffGoalSitelinkUrl}), whichever key it was extracted under.
  *
  * An entry whose destination is past {@link GOOGLE_ADS_MAX_FINAL_URL_BYTES}, or that
  * {@link isGoogleAdsServableUrl} refuses, is dropped on the same terms, for the reason the editor's
@@ -3282,6 +3285,9 @@ function buildSitelinksFromPage(
     // already guaranteed is a fact about `verifyPageLink`'s internals, and a guard that silently
     // depends on them breaks the day they change.
     if (!isGoogleAdsServableUrl(finalUrl)) continue;
+    // A sponsor, call-for-papers or volunteer page is left out by its path too (#6736, B7), so a page
+    // the extraction step filed under an on-goal key ("speakers" for a speaker-submission form) is not drafted.
+    if (isOffGoalSitelinkUrl(finalUrl)) continue;
     // One page can legitimately answer two of these keys with the same href — a combined
     // "attend" page serving as both venue and agenda is common. Google refuses duplicate
     // sitelink TEXT, not duplicate destinations, so this is about the operator's list rather
@@ -3300,50 +3306,9 @@ function buildSitelinksFromPage(
     const text = googleAdsBoundExtensionText(source.text, GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES);
     if (!text) continue;
     sitelinks.push({ text, finalUrl });
+    if (sitelinks.length === GOOGLE_BRIEF_SITELINK_COUNT) break;
   }
-  return sitelinks.slice(0, GOOGLE_ADS_MAX_SITELINKS);
-}
-
-/**
- * Shape a model's callout response into the bounded, de-duplicated list the editor opens on.
- *
- * Accepts the wrapped object form (`{ "callouts": [...] }`) alongside the bare array the prompt
- * asks for, exactly as the keyword block accepts `{ "keywords": [...] }` — the same model answers
- * both, and it wraps intermittently.
- *
- * De-duplication is case-insensitive because the editor's own add-guard is
- * (`googleAdsToLower(c) === key`): a list seeded with both "Free To Attend" and "free to attend"
- * would show the operator two rows they then cannot re-add after deleting either.
- *
- * An over-long answer is DROPPED, not shortened — see the comment on the rune check below.
- */
-function shapeCallouts(parsed: unknown): string[] {
-  const raw = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>)['callouts'] : parsed;
-  if (!Array.isArray(raw)) return [];
-  const callouts: string[] = [];
-  const seen = new Set<string>();
-  for (const entry of raw) {
-    if (typeof entry !== 'string') continue;
-    const text = googleAdsTrimSpace(entry);
-    if (!text) continue;
-    // Dropped rather than bounded to the cap, which is where this path parts company with the
-    // restore path's {@link googleAdsBoundExtensionText}. Every other guard in this feature REFUSES
-    // over-long text instead of rewriting it — `addGoogleCallout` returns false, and upstream's
-    // `validateCallouts` refuses the whole create — so shortening here would make the generator the
-    // one place in the system that invents wording nobody wrote: a 28-rune answer would seed the
-    // editor as a phrase cut mid-word and ship that way if the operator did not catch it. Bounding
-    // is defensible on the restore path, where the alternative is losing an entry the operator
-    // typed; the generator has no such excuse. The prompt asks for 5-6 candidates under the cap, so
-    // a dropped over-runner leaves the operator a shorter list to top up, which still beats a
-    // phrase cut mid-word.
-    if ([...text].length > GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES) continue;
-    const key = googleAdsToLower(text);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    callouts.push(text);
-    if (callouts.length === GOOGLE_ADS_MAX_CALLOUTS) break;
-  }
-  return callouts;
+  return sitelinks;
 }
 
 function buildCalloutPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
@@ -3360,7 +3325,7 @@ function buildCalloutPrompt(body: CampaignBriefRequest, eventDetails: Record<str
     ? `COURSE: ${subject}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`
     : `EVENT: ${subject}\nDates: ${e['dates'] || ''}\nLocation: ${e['city'] || ''}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`;
 
-  return `Generate 5-6 Google Ads callout extensions for this ${isEducation ? 'training/certification program' : 'event'}.
+  return `Generate 8-10 Google Ads callout extensions for this ${isEducation ? 'training/certification program' : 'event'}.
 
 ${detailBlock}${extraBlock}
 
@@ -3385,14 +3350,14 @@ CRITICAL RULES:
  *
  * Accepts the wrapped object form (`{ "negativeKeywords": [...] }`, and the snake_case spelling
  * the prompt's own key could be echoed as) alongside the bare array the prompt asks for, as
- * {@link shapeCallouts} accepts `{ "callouts": [...] }` — the same model answers both and wraps
+ * {@link shapeGoogleCallouts} accepts `{ "callouts": [...] }` — the same model answers both and wraps
  * intermittently.
  *
  * The filtering is NOT hand-written here: the entries are joined into the editor's own input format
  * and run through {@link parseNegativeKeywordInput}, which is what normalises and refuses a line the
  * operator types. That is the whole point — every keyword seeded this way is one the editor would
  * have accepted, so the list can never open already failing its own validator. It drops rather than
- * rewrites, for the reason `shapeCallouts` drops an over-long callout, and it collapses whitespace
+ * rewrites, for the reason `shapeGoogleCallouts` drops an over-long callout, and it collapses whitespace
  * and refuses a repeat case-insensitively, exactly as a typed line is treated.
  *
  * The cap passed is Google Ads' 80, the NARROWEST of the four platforms that take negatives, not
