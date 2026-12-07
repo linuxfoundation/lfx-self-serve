@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import express, { Router } from 'express';
+import { Router } from 'express';
 
 import { MeetingController } from '../controllers/meeting.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 import { aiRateLimiter, selfResendInviteRateLimiter } from '../middleware/rate-limit.middleware';
+import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
 
@@ -79,9 +80,7 @@ router.get('/:uid/attachments', (req, res, next) => meetingController.getMeeting
 router.post('/:uid/attachments', (req, res, next) => meetingController.createMeetingAttachment(req, res, next));
 
 // Upload a file attachment: presigns internally then streams directly to S3 (server-side upload)
-router.post('/:uid/attachments/upload', express.raw({ type: '*/*', limit: '100mb' }), (req, res, next) =>
-  meetingController.uploadMeetingAttachment(req, res, next)
-);
+router.post('/:uid/attachments/upload', uploadBodyParser, (req, res, next) => meetingController.uploadMeetingAttachment(req, res, next));
 
 router.post('/:uid/attachments/presign', (req, res, next) => meetingController.presignMeetingAttachment(req, res, next));
 
