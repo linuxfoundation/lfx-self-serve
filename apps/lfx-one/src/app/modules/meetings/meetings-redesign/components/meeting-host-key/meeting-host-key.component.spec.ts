@@ -163,5 +163,18 @@ describe('MeetingHostKeyComponent', () => {
       await fixture.whenStable();
       expect(find('meeting-host-key-tooltip')?.classList).not.toContain('!invisible');
     });
+
+    it('marks the host while the tooltip is dismissed, so a parent can drop its raised stacking', async () => {
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.hasAttribute('data-tooltip-dismissed')).toBe(false);
+
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await fixture.whenStable();
+      expect(host.hasAttribute('data-tooltip-dismissed')).toBe(true);
+
+      host.dispatchEvent(new Event('focusout'));
+      await fixture.whenStable();
+      expect(host.hasAttribute('data-tooltip-dismissed')).toBe(false);
+    });
   });
 });

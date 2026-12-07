@@ -20,7 +20,7 @@ The **Rewards** tab shows the reward points, incentives, and coupons you have ea
 
 ### Total reward points
 
-The top of the tab shows your **Total Reward Points** and a progress bar toward your next reward. You earn points on eligible Linux Foundation training and certification purchases. If a program year applies, the tab also shows when it ends. Select **View transactions** in the bottom-right corner of the card to open your purchase history on the **Transactions** tab (`/profile/transactions`).
+The top of the tab shows your **Total Reward Points** and a progress bar toward your next reward. You earn points on eligible Linux Foundation training and certification purchases. If a program year applies, the tab also shows when it ends. Select **View transactions** in the bottom-right corner of the card to open your purchase history on the **Transactions** page in Account & Settings (`/account/transactions`).
 
 > **Note:** Points are earned based on your training and certification purchases and can take up to 72 hours to appear after a purchase. Tux Rewards points and unredeemed coupons expire one year after your last eligible purchase. For details on how points are earned, see the [Rewards FAQ](https://training.linuxfoundation.org/tux-rewards/).
 

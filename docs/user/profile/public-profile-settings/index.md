@@ -1,6 +1,6 @@
 ---
 title: Public Profile Settings
-description: Make your LFX profile public or private and control which sections appear on your public profile page.
+description: Make your LFX profile public or private and choose which sections appear on your public profile page, in the Open Profile settings drawer.
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, privacy, settings]
@@ -8,29 +8,37 @@ last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
-Public profile settings control whether your [public profile](../public-profile/) is visible and which sections it exposes. Your profile is private by default — nothing is shown publicly until you make it public.
+Public profile settings control whether your [public profile](../public-profile/) is visible and which sections it exposes. You manage them in the **Open Profile settings** drawer. Your profile is private by default, so nothing is shown publicly until you make it public.
 
-## Open public profile settings
+## Open the settings
 
-1. Sign in to [app.lfx.dev](https://app.lfx.dev) and select [**Profile & Account**](https://app.lfx.dev/profile).
-2. In the profile panel on the right, select **Public profile settings**. A drawer opens from the right side.
+1. Sign in to [app.lfx.dev](https://app.lfx.dev) and select [**Profile**](https://app.lfx.dev/profile) in the left sidebar.
+2. On the right side of the page, find the Open Profile card. It shows your public profile link and whether your profile is public or private.
+3. Open the drawer from the card:
+   - If your profile is private, the card reads **Show the world what you build**. Select **Make my profile public**.
+   - If your profile is public, the card reads **Your profile is public**. Select the gear button (**Open Profile settings**) next to **View my public profile**.
+   - If LFX couldn't read your current setting, the card shows an **Open Profile settings** button instead.
+
+The **Open Profile settings** drawer opens from the right side. **Make my profile public** only opens the drawer; nothing changes until you save. The Open Profile card shows on wider screens only (wider than 1024 pixels).
 
 ## Make your profile public or private
 
-At the top of the drawer, **Profile visibility** has two options:
+At the top of the drawer, the **Profile visibility** switch has two options:
 
 - **Private** (default) — your profile is hidden and no sections are exposed.
 - **Public** — your profile is visible at `app.lfx.dev/u/<username>`.
 
-When you switch to **Public**, a link to your public profile appears with buttons to **copy** it or **open** it in a new tab. Switching back to **Private** hides your profile and turns every section off.
+When you switch to **Public**, **General profile information**, **About me** and **Personal information** are turned on for you, and a link to your public profile appears below the switch. Use the copy button (**Copy link**) to copy it to your clipboard, or **Open** to open the page in a new tab. You can turn any section on or off afterward.
+
+Switching back to **Private** turns every section off. While the profile is private, the section switches are dimmed and can't be changed.
 
 ## Choose which sections appear
 
-When your profile is public, you control each section with a toggle. Turning a section off removes it from your public profile even if you have data for it. Settings are organized into two tabs.
+When your profile is public, you control each section with a switch. Turning a section off removes it from your public profile even if you have data for it. The switches are on two tabs.
 
-### Sections tab
+### Blocks tab
 
-| Toggle                    | What it shows                                        |
+| Switch                    | What it shows                                        |
 | ------------------------- | ---------------------------------------------------- |
 | **Project contributions** | Commits, pull requests, and issues across projects.  |
 | **Committees & groups**   | Committee and group memberships and roles.           |
@@ -40,25 +48,34 @@ When your profile is public, you control each section with a toggle. Turning a s
 | **Badges**                | Credentialing badges earned across projects.         |
 | **Skills**                | Skills listed on your profile.                       |
 
-### Personal Data tab
+### Personal data tab
 
-| Toggle                          | What it shows                                                      |
+| Switch                          | What it shows                                                      |
 | ------------------------------- | ------------------------------------------------------------------ |
 | **General profile information** | Name, title, affiliation, and avatar shown on your public profile. |
 | **About me**                    | Your long-form bio.                                                |
 | **Personal information**        | Location and other personal details.                               |
 
-**About me** and **Personal information** sit under **General profile information** — turning the general information off also turns those two off.
+**About me** and **Personal information** sit under **General profile information**. Turning **General profile information** on or off turns both of them on or off with it, and it stays on while either of them is on.
 
-When you first make your profile public, **General profile information**, **About me**, and **Personal information** are turned on for you. You can adjust any of them afterward.
+> **Note:** Some switches are saved but do not add anything to your public profile page. The sections that appear are **General profile information** and **About me** (the hero), **Project contributions** (**Foundations & projects involvement**) and **Badges** (**Recognitions**). **Committees & groups**, **Event speaking**, **Training enrollment**, **Certifications**, **Skills** and **Personal information** can be turned on but are not shown on the public page.
 
-> **Note:** Some toggles are available in the drawer but do not yet add anything to your public profile page. Today the sections that actually appear are **General profile information**, **About me**, **Project contributions** and **Badges**. **Training enrollment**, **Certifications**, **Committees & groups**, **Event speaking**, **Skills**, and **Personal information** can be enabled but are not shown on the public page.
+## Save or cancel your changes
 
-## Saving changes
+Changes in the drawer are not saved until you select **Save changes** at the bottom of the drawer. The button is available once you have changed something. Saving also closes the drawer, and a message confirms it:
 
-There is no Save button — your changes save automatically. A short status line shows **Saving changes…** and then **All changes saved**. Changes take effect the next time your public profile is regenerated, so they may not appear on your public page instantly.
+- **Your profile is now public** or **Your profile is now private** when you changed the **Profile visibility** switch.
+- **Open Profile settings saved** when you changed only the section switches.
+
+The Open Profile card on your Profile page updates as soon as the drawer closes.
+
+Select **Cancel** to close the drawer without saving. The next time you open it, it shows your saved settings again.
+
+If saving fails, the drawer stays open with your changes and shows "Couldn't save your Open Profile settings. Please try again." If your settings can't be loaded when the drawer opens, it shows "Couldn't load your Open Profile settings." with a **Try again** button.
+
+Saved changes take effect the next time your public profile is regenerated, so they may not appear on your public page instantly.
 
 ## Related
 
 - [Your public profile](../public-profile/) — what visitors see at `app.lfx.dev/u/<username>`
-- [Edit your profile](../edit-profile/) — set the name, photo, About Me, and other details that appear
+- [Edit your profile](../edit-profile/) — set the name, photo, About me, and other details that appear
