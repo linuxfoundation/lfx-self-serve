@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { lfxColors, MEMBER_360_TIER_TONES } from '@lfx-one/shared/constants';
+import { lfxColors, MEMBER_360_MAX_TRACKER_COLUMNS, MEMBER_360_MAX_TRACKER_ROWS, MEMBER_360_TIER_TONES } from '@lfx-one/shared/constants';
 
 /** Server-only spreadsheet presentation; no client or contract dependency. */
 export const MEMBER_360_WORKBOOK_FORMATS = {
@@ -36,3 +36,22 @@ export const MEMBER_360_CHART_NAMESPACES = {
   relationships: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
   packageRelationships: 'http://schemas.openxmlformats.org/package/2006/relationships',
 } as const;
+
+/**
+ * ExcelJS options for reading an uploaded tracker, which needs only cell values. `ignoreNodes` skips
+ * the worksheet parts ExcelJS expands one object per cell or column over the range they declare
+ * (column spans, data validations, merges), so merged-away cells read as empty. ExcelJS reads
+ * `maxRows` (row elements per sheet) and `maxCols` (cells per row) although its types omit them; a
+ * sheet past either stops parsing there.
+ */
+export const MEMBER_360_TRACKER_XLSX_READ_OPTIONS = {
+  ignoreNodes: ['cols', 'dataValidations', 'mergeCells'],
+  maxRows: MEMBER_360_MAX_TRACKER_ROWS + 1,
+  maxCols: MEMBER_360_MAX_TRACKER_COLUMNS,
+};
+
+/** The workbook part ExcelJS reads defined names from, matched after it strips one leading slash. */
+export const MEMBER_360_TRACKER_WORKBOOK_PART = 'xl/workbook.xml';
+
+/** Opening and closing `<definedNames>` tags, renamed before load (see `parseMember360Xlsx`). */
+export const MEMBER_360_TRACKER_DEFINED_NAMES_TAG = /<(\/?)definedNames(?=[\s/>])/g;
