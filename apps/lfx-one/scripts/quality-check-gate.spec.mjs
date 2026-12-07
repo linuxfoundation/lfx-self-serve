@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const workflow = readFileSync(new URL('../../../.github/workflows/quality-check.yml', import.meta.url), 'utf8');
 const gate = workflow.slice(workflow.indexOf('\n  quality-checks:'));
 const script = /node <<'NODE'\n([\s\S]*?)\n\s*NODE/.exec(gate)?.[1];
-const dependencies = ['static-checks', 'build', 'unit-tests', 'frontend-tests'];
+const dependencies = ['guards', 'format', 'lint', 'types', 'build', 'unit-tests', 'frontend-tests'];
 
 function run(results) {
   return spawnSync(process.execPath, ['-e', script], {
@@ -23,10 +23,15 @@ function successfulJobs() {
 }
 
 describe('aggregate Code Quality Checks gate', () => {
-  it('always waits for all four prerequisite jobs', () => {
+  it('always waits for every prerequisite job', () => {
     expect(gate).toContain('if: always()');
     expect(gate).toContain(`needs: [${dependencies.join(', ')}]`);
     expect(script).toBeTruthy();
+  });
+
+  it('gates every other job in the workflow', () => {
+    const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([a-z][\w-]*):$/gm)].map((match) => match[1]).filter((id) => id !== 'quality-checks');
+    expect(jobIds.sort()).toEqual([...dependencies].sort());
   });
 
   it('succeeds when every prerequisite succeeds', () => {

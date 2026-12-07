@@ -52,10 +52,17 @@ template compiler.
 The **Quality Checks** workflow (`.github/workflows/quality-check.yml`) runs these jobs
 independently, so a failure in one does not prevent the others from reporting:
 
-- `static-checks`: fixture-data and company-address guards, formatting, lint, type checking, and
-  E2E collection (no browser execution).
+- Static Checks, as four parallel jobs:
+  - `guards`: fixture-data, company-address and company-copy guards, plus the campaign spec
+    growth warning. It installs no dependencies and is the only job that fetches full history.
+  - `format`: `yarn format:check`.
+  - `lint`: `yarn lint:check`, its three ESLint runs in sequence on an 8 GB heap.
+  - `types`: `yarn check-types` (which runs `docs:build` first), then E2E collection (no browser
+    execution).
 - `build`: the full `yarn build`.
-- `unit-tests`: a server/shared matrix with `fail-fast: false`.
+- `unit-tests`: a matrix with `fail-fast: false` of three server shards (Vitest `--shard=1/3`,
+  `2/3` and `3/3`) and the shared package suite. Each server shard builds the shared package and
+  runs `docs:build` first.
 - `frontend-tests`: an app-spec matrix of shards 1–30, also with `fail-fast: false`. Each shard
   builds the shared package and runs `docs:build` before executing its app specs.
 
@@ -148,8 +155,8 @@ When a shard fails with `Spec runtime budget: <file> took …`:
 3. If the file is simply large, split it by top-level `describe` as above.
 4. If a runner was unusually slow, the other files in that shard will show it too; re-run the job.
 
-Static Checks also **warns** (an annotation, never a failure) when a PR adds more than 300 net lines
-to campaign specs (`modules/dashboards/campaigns/**/*.spec.ts`), or adds a
+The Static Checks `guards` job also **warns** (an annotation, never a failure) when a PR adds more
+than 300 net lines to campaign specs (`modules/dashboards/campaigns/**/*.spec.ts`), or adds a
 `TestBed.createComponent(` with no `STATE_ONLY` test, `StateOnly*` subclass or `*ComponentUnderTest()`
 helper within 10 lines (`scripts/check-campaign-spec-growth.mjs`).
 
