@@ -65,6 +65,37 @@ describe('ProfileAuthReturnService', () => {
     expect(updateUserProfile).not.toHaveBeenCalled();
   });
 
+  it('asks for the primary email again after a change that needed authorization, without replaying it', () => {
+    sessionStorage.setItem(PENDING_PROFILE_SAVE_KEY, JSON.stringify({ savedAt: Date.now(), primaryEmailPending: true }));
+
+    listen({ success: 'profile_token_obtained' });
+
+    expect(add).toHaveBeenCalledWith({
+      severity: 'info',
+      summary: 'Authorization complete',
+      detail: 'Select your new primary email again to finish changing it.',
+    });
+    expect(updateUserProfile).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY)).toBeNull();
+  });
+
+  it('still saves text edits stashed with a primary email change', () => {
+    sessionStorage.setItem(
+      PENDING_PROFILE_SAVE_KEY,
+      JSON.stringify({ savedAt: Date.now(), primaryEmailPending: true, userMetadata: { job_title: 'Maintainer' } })
+    );
+
+    listen({ success: 'profile_token_obtained' });
+
+    expect(add).toHaveBeenCalledWith({
+      severity: 'info',
+      summary: 'Authorization complete',
+      detail: 'Select your new primary email again to finish changing it.',
+    });
+    expect(updateUserProfile).toHaveBeenCalledWith({ user_metadata: { job_title: 'Maintainer' } });
+    expect(onProfileSaved).toHaveBeenCalledWith({ job_title: 'Maintainer' });
+  });
+
   it('discards a stash older than ten minutes without saving it', () => {
     stash(Date.now() - 11 * 60 * 1000);
 

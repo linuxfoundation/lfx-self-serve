@@ -6,7 +6,7 @@ import { PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ERROR_CODES, ORGANIZATION_INFO_TOOLTIP } from '@lfx-one/shared/constants';
+import { ERROR_CODES, ORGANIZATION_INFO_TOOLTIP, PENDING_PROFILE_SAVE_KEY } from '@lfx-one/shared/constants';
 import { CombinedProfile, EmailManagementData, ProfilePictureUploadResponse, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
@@ -193,6 +193,58 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
 
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: guidance }));
     expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+  });
+
+  // linuxfoundation/lfx-self-serve-ops#2353: a primary change without a management token leaves for Flow C.
+  describe('primary email change that needs profile authorization', () => {
+    const managementTokenRequired = (authorizeUrl?: string) =>
+      throwError(
+        () => new HttpErrorResponse({ status: 403, error: { error: 'management_token_required', ...(authorizeUrl ? { authorize_url: authorizeUrl } : {}) } })
+      );
+    const stashed = () => JSON.parse(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY) ?? 'null');
+
+    afterEach(() => {
+      sessionStorage.removeItem(PENDING_PROFILE_SAVE_KEY);
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    });
+
+    it('leaves for authorization with a re-select marker, restoring the selection without a toast', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toEqual({ savedAt: expect.any(Number), primaryEmailPending: true });
+      expect(window.location.hash).toBe('#authorize');
+      expect(messageAdd).not.toHaveBeenCalled();
+      expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+    });
+
+    it('keeps unsaved text edits in the stash so they are saved after authorization', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('given_name')!.setValue('Grace');
+      comp.profileForm.markAsDirty();
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toEqual(expect.objectContaining({ primaryEmailPending: true, userMetadata: expect.objectContaining({ given_name: 'Grace' }) }));
+    });
+
+    it('falls back to the error toast when the response carries no authorize_url', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired());
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+      expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+    });
   });
 });
 

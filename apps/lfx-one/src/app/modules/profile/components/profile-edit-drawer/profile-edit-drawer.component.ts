@@ -21,7 +21,7 @@ import {
   TSHIRT_SIZES,
   US_STATES,
 } from '@lfx-one/shared/constants';
-import { CombinedProfile, ProfileUpdateRequest, UserEmail, UserMetadata, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
+import { CombinedProfile, PendingProfileSave, ProfileUpdateRequest, UserEmail, UserMetadata, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { capCodePointEdit, codePointLength, markFormControlsAsTouched } from '@lfx-one/shared/utils';
 import { maxCodePointsValidator } from '@lfx-one/shared/validators';
 import { UserService } from '@services/user.service';
@@ -390,6 +390,29 @@ export class ProfileEditDrawerComponent {
         },
         error: (error: HttpErrorResponse) => {
           this.selectedPrimaryEmail.set(previous);
+
+          // Flow C: Management token required — redirect to authorize. The change isn't replayed on return:
+          // the user confirms it by selecting the primary email again, as with Remove photo.
+          const authorizeUrl = error.error?.authorize_url;
+          if (error.status === 403 && error.error?.error === 'management_token_required' && typeof authorizeUrl === 'string' && authorizeUrl) {
+            if (isPlatformBrowser(this.platformId)) {
+              // Stash a primaryEmailPending marker (plus any unsaved text-field edits, mapped the same way
+              // onSubmit does) so ProfileAuthReturnService.replayPendingProfileSave can tell the user to
+              // select the email again once we're back — a toast added here would be wiped by the
+              // synchronous window.location.href below before it ever renders.
+              sessionStorage.setItem(
+                PENDING_PROFILE_SAVE_KEY,
+                JSON.stringify({
+                  savedAt: Date.now(),
+                  primaryEmailPending: true,
+                  ...(this.profileForm.dirty ? { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) } : {}),
+                } satisfies PendingProfileSave)
+              );
+              window.location.href = authorizeUrl;
+            }
+            return;
+          }
+
           if (this.toastIfImpersonationReadOnly(error)) {
             return;
           }
