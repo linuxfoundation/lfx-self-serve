@@ -5,7 +5,12 @@
 // JIT compiler so those injectables resolve under vitest (mirrors auth.middleware.spec.ts).
 import '@angular/compiler';
 
-import { PROFILE_VISIBILITY_DEFAULTS, VISIBILITY_PREFERENCE_APP_NAME, VISIBILITY_PREFERENCE_NAME } from '@lfx-one/shared/constants';
+import {
+  PERSONAL_INFORMATION_FIELD_LIMITS,
+  PROFILE_VISIBILITY_DEFAULTS,
+  VISIBILITY_PREFERENCE_APP_NAME,
+  VISIBILITY_PREFERENCE_NAME,
+} from '@lfx-one/shared/constants';
 import {
   ApiGatewayUserProfile,
   Meeting,
@@ -88,6 +93,31 @@ describe('UserService.validateUserMetadata', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     service = new UserService();
+  });
+
+  // The caps mirror both profile editors' validators (PERSONAL_INFORMATION_FIELD_LIMITS), so a client that
+  // skips them, e.g. a stale Flow C stash replay, can't save more than the editors allow.
+  describe('text field length caps', () => {
+    // Digits pass the phone and postal-code format checks, so only the length is under test.
+    it.each(Object.entries(PERSONAL_INFORMATION_FIELD_LIMITS))('accepts %s at its %i-character limit', (field, limit) => {
+      expect(service.validateUserMetadata({ [field]: '1'.repeat(limit) } as UserMetadata)).toBe(true);
+    });
+
+    it.each([
+      ['given_name', /First name is too long/],
+      ['family_name', /Last name is too long/],
+      ['country', /Country name is too long/],
+      ['state_province', /State\/Province name is too long/],
+      ['city', /City name is too long/],
+      ['address', /Address is too long/],
+      ['postal_code', /Postal code is too long/],
+      ['phone_number', /Phone number is too long/],
+      ['organization', /Company name is too long/],
+      ['job_title', /Job title is too long/],
+    ] as const)('rejects %s one character over its limit', (field, message) => {
+      const value = '1'.repeat(PERSONAL_INFORMATION_FIELD_LIMITS[field] + 1);
+      expect(() => service.validateUserMetadata({ [field]: value } as UserMetadata)).toThrow(message);
+    });
   });
 
   describe('bio length cap (code points, not UTF-16 units)', () => {
