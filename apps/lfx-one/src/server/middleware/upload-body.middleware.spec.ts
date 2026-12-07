@@ -16,15 +16,10 @@ vi.mock('../services/logger.service', () => ({
   logger: { getLastOperation: vi.fn(() => undefined), info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-interface UploadResult {
-  status: number;
-  body: string;
-}
-
 describe('upload body parser', { timeout: 30_000 }, () => {
   let server: Server | undefined;
   let port: number;
-  // Resolves when a request reaches the budget route, before its reservation is checked.
+  // Resolves when a request reaches a budget route, before its reservation is checked.
   let onBudgetArrival: (() => void) | undefined;
   // The slow route signals once it holds the body, then answers only when `slowAnswer` resolves.
   let onSlowRoute: (() => void) | undefined;
@@ -35,19 +30,25 @@ describe('upload body parser', { timeout: 30_000 }, () => {
 
     const app = express();
     const echo = (req: Request, res: Response) => {
-      res.json({ isBuffer: Buffer.isBuffer(req.body), length: Buffer.isBuffer(req.body) ? req.body.length : null });
+      const body: unknown = req.body;
+      const isBuffer = !Array.isArray(body) && Buffer.isBuffer(body);
+      res.json({ isBuffer, length: isBuffer ? body.byteLength : null });
+    };
+    const arrival = (_req: Request, _res: Response, next: NextFunction) => {
+      onBudgetArrival?.();
+      next();
+    };
+    // Stands in for the session: the caller named in `x-test-user` becomes the effective user.
+    const asCaller = (req: Request, _res: Response, next: NextFunction) => {
+      const sub = req.get('x-test-user');
+      if (sub) Object.assign(req, { oidc: { user: { sub } } });
+      next();
     };
     app.post('/api/upload', uploadBodyParser, echo);
-    const budgetParser = createUploadBodyParser(10);
-    app.post(
-      '/api/budget',
-      (_req: Request, _res: Response, next: NextFunction) => {
-        onBudgetArrival?.();
-        next();
-      },
-      budgetParser,
-      echo
-    );
+    const budgetParser = createUploadBodyParser(10, 10, 60_000);
+    app.post('/api/budget', arrival, budgetParser, echo);
+    app.post('/api/caller', asCaller, arrival, createUploadBodyParser(10, 6, 60_000), echo);
+    app.post('/api/idle', arrival, createUploadBodyParser(10, 10, 200), echo);
     app.post('/api/budget-slow', budgetParser, async (req: Request, res: Response) => {
       onSlowRoute?.();
       await slowAnswer;
@@ -71,9 +72,9 @@ describe('upload body parser', { timeout: 30_000 }, () => {
   });
 
   /** Starts a request with the given headers and returns it unsent, with a promise for its response. */
-  function open(path: string, headers: Record<string, string | number>): { req: ClientRequest; result: Promise<UploadResult> } {
+  function open(path: string, headers: Record<string, string | number>): { req: ClientRequest; result: Promise<{ status: number; body: string }> } {
     let req!: ClientRequest;
-    const result = new Promise<UploadResult>((resolve, reject) => {
+    const result = new Promise<{ status: number; body: string }>((resolve, reject) => {
       req = httpRequest({ host: '127.0.0.1', port, path, method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...headers } }, (res) => {
         let body = '';
         res.setEncoding('utf8');
@@ -85,7 +86,7 @@ describe('upload body parser', { timeout: 30_000 }, () => {
     return { req, result };
   }
 
-  function upload(path: string, body: Buffer, headers: Record<string, string> = {}): Promise<UploadResult> {
+  function upload(path: string, body: Buffer, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
     const { req, result } = open(path, { 'Content-Length': body.length, ...headers });
     req.end(body);
     return result;
@@ -164,6 +165,32 @@ describe('upload body parser', { timeout: 30_000 }, () => {
     expect((await upload('/api/budget', Buffer.alloc(5))).status).toBe(503);
     answer();
     await expect.poll(async () => (await upload('/api/budget', Buffer.alloc(5))).status, { timeout: 5_000 }).toBe(200);
+  });
+
+  it('holds each caller to its share of the budget', async () => {
+    const arrived = new Promise<void>((resolve) => (onBudgetArrival = resolve));
+    const held = open('/api/caller', { 'Content-Length': 6, 'x-test-user': 'caller-a' });
+    held.req.write(Buffer.alloc(1));
+    await arrived;
+    onBudgetArrival = undefined;
+
+    expect((await upload('/api/caller', Buffer.alloc(1), { 'x-test-user': 'caller-a' })).status).toBe(503);
+    expect((await upload('/api/caller', Buffer.alloc(4), { 'x-test-user': 'caller-b' })).status).toBe(200);
+
+    held.req.end(Buffer.alloc(5));
+    expect((await held.result).status).toBe(200);
+    expect((await upload('/api/caller', Buffer.alloc(6), { 'x-test-user': 'caller-a' })).status).toBe(200);
+  });
+
+  it('drops a body that stops arriving and frees its share of the budget', async () => {
+    const arrived = new Promise<void>((resolve) => (onBudgetArrival = resolve));
+    const held = open('/api/idle', { 'Content-Length': 8 });
+    held.req.write(Buffer.alloc(1));
+    await arrived;
+    onBudgetArrival = undefined;
+
+    await expect(held.result).rejects.toThrow();
+    await expect.poll(async () => (await upload('/api/idle', Buffer.alloc(5))).status, { timeout: 5_000 }).toBe(200);
   });
 
   it('is the only parser on the attachment and document upload routes', async () => {

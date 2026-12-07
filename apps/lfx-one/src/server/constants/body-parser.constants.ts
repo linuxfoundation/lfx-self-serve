@@ -21,3 +21,6 @@ export const API_BODY_LIMIT = '15mb';
  * never ends the response. Above the five-minute upstream timeouts the upload routes forward under.
  */
 export const UPLOAD_RESERVATION_MAX_HOLD_MS = 10 * 60 * 1000;
+
+/** How long an upload body may send nothing before the request is dropped (`upload-body.middleware.ts`). */
+export const UPLOAD_BODY_IDLE_MS = 30 * 1000;
