@@ -1262,6 +1262,13 @@ describe('CampaignProxyService Google extensions', () => {
     );
 
     expect(events.find((e) => e.type === 'structuredSnippets')?.data).toEqual([{ header: 'Types', values: ['Keynotes', 'Workshops', 'Lightning Talks'] }]);
+    // The page's description and format notes reach the snippet prompt, where formats and amenities are often named.
+    const snippetBody = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('Google Ads structured snippets for this'));
+    expect(snippetBody).toContain('Format:');
+    expect(snippetBody).toContain('Description:');
   });
 
   it('keeps the callouts when only the structured snippet call fails (#6737)', async () => {

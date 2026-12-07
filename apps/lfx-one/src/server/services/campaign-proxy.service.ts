@@ -3381,9 +3381,12 @@ function buildStructuredSnippetPrompt(body: CampaignBriefRequest, eventDetails: 
   const isEducation = body.programType === 'education';
   const subject = (e['name'] as string) || body.url;
   const themes = Array.isArray(e['themes']) ? (e['themes'] as string[]).join(', ') : '';
+  // The page's own description and format notes too: a session format or an amenity is often named only there, and
+  // the no-invention rule below would otherwise leave that snippet out.
+  const pageBlock = `\nFormat: ${e['format_notes'] || ''}\nDescription: ${e['description'] || ''}`;
   const detailBlock = isEducation
-    ? `COURSE: ${subject}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`
-    : `EVENT: ${subject}\nDates: ${e['dates'] || ''}\nLocation: ${e['city'] || ''}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}`;
+    ? `COURSE: ${subject}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}\nCertification: ${e['certification_code'] || ''}${pageBlock}`
+    : `EVENT: ${subject}\nDates: ${e['dates'] || ''}\nLocation: ${e['city'] || ''}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}${pageBlock}`;
   const headers = GOOGLE_BRIEF_SNIPPET_HEADERS.map((header) => `"${header}"`).join(', ');
 
   return `Generate up to ${GOOGLE_BRIEF_SNIPPET_COUNT} Google Ads structured snippets for this ${isEducation ? 'training/certification program' : 'event'}.
