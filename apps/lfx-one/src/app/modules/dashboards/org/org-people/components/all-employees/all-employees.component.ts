@@ -18,6 +18,7 @@ import {
   Observable,
   of,
   skip,
+  startWith,
   Subject,
   switchMap,
   take,
@@ -37,6 +38,7 @@ import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgPeopleDirectoryStateService } from '@services/org-people-directory-state.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { readOrgScope } from '@shared/utils/org-scope-url.util';
+import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
 import { readOrgTeamMembers } from '@shared/utils/org-team-members-url.util';
 
 import {
@@ -56,19 +58,26 @@ import {
   ORG_ALL_EMPLOYEE_EMPLOYMENT_OPTIONS,
   ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE,
   ORG_ALL_EMPLOYEES_INITIAL_LIMIT,
+  ORG_ALL_EMPLOYEES_EMPTY,
+  ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY,
   ORG_ALL_FOUNDATIONS_LABEL,
   ORG_CODE_MEASURE_DEFINITION,
   ORG_CODE_METRIC_LABEL,
   ORG_CODE_MEASURE_OPTIONS,
   ORG_CODE_METRIC_UNIT,
+  ORG_EVENTS_ALL_COMPANIES_LABEL,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGE_OPTIONS,
   ORG_PEOPLE_COMPANY_QUERY_PARAM,
+  ORG_PEOPLE_ROLL_UP_COUNT_NOTE,
   ORG_PROJECT_SCOPE_LABEL,
   ORG_PROJECT_SCOPE_OPTIONS,
   ORG_SCOPE_CAPTION_PHRASE,
   ORG_SCOPE_CODE_ONLY_NOTE,
   ORG_SCOPE_QUERY_PARAM,
+  ORG_SCOPE_ROLL_UP_CAPTION_PHRASE,
   ORG_TEAM_MEMBERS_LABEL,
   ORG_TEAM_MEMBERS_OPTIONS,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
@@ -100,6 +109,8 @@ import type {
   OrgCountUnit,
   OrgDropdownOption,
   OrgKeyContactRolePillVm,
+  OrgLensOrgScope,
+  OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgLensTimeRangeOption,
   OrgProjectScope,
@@ -169,6 +180,8 @@ export class AllEmployeesComponent {
   private readonly router = inject(Router);
 
   protected readonly initialLimit = ORG_ALL_EMPLOYEES_INITIAL_LIMIT;
+  protected readonly isRollUp = this.accountContext.isRollUp;
+  protected readonly rollUpCountNote = ORG_PEOPLE_ROLL_UP_COUNT_NOTE;
 
   // Spread to a mutable array so PrimeNG's mutable [options] input type accepts it without an unsafe cast.
   protected readonly employmentOptions: OrgAllEmployeeEmploymentOption[] = [...ORG_ALL_EMPLOYEE_EMPLOYMENT_OPTIONS];
@@ -211,6 +224,7 @@ export class AllEmployeesComponent {
   private readonly initialCodeFilters = orgCodeFilterValues(this.initialFilters);
   private readonly initialTeamMembers = readOrgTeamMembers(this.route);
   private readonly initialOrgScope = readOrgScope(this.route);
+  private readonly initialCompany = AllEmployeesComponent.parseCompany(this.route.snapshot.queryParamMap.get(ORG_PEOPLE_COMPANY_QUERY_PARAM));
 
   // The filter bar. The signals below stay the source of truth (the URL, Clear filters, an account switch and the
   // foundation clean-up write them); a control change is handed to them and they are mirrored back into the form.
@@ -226,6 +240,7 @@ export class AllEmployeesComponent {
     metric: new FormControl<OrgCodeMeasure>(this.initialCodeFilters.metric, { nonNullable: true }),
     teamMembers: new FormControl<OrgTeamMembersFilter>(this.initialTeamMembers, { nonNullable: true }),
     orgScope: new FormControl<OrgScopeFilter>(this.initialOrgScope, { nonNullable: true }),
+    company: new FormControl<string>(this.initialCompany, { nonNullable: true }),
   });
 
   protected readonly searchTerm = signal<string>('');
@@ -248,13 +263,16 @@ export class AllEmployeesComponent {
   // Follows `?orgScope=`: whose code the rosters, their code columns and the code tile count — the Insights organization's
   // or every related organization's. Governance, events and training rows are not affected.
   protected readonly selectedOrgScope = signal<OrgScopeFilter>(this.initialOrgScope);
-  private readonly urlCompany = toSignal(
-    this.route.queryParamMap.pipe(map((params) => AllEmployeesComponent.parseCompany(params.get(ORG_PEOPLE_COMPANY_QUERY_PARAM)))),
-    {
-      initialValue: AllEmployeesComponent.parseCompany(this.route.snapshot.queryParamMap.get(ORG_PEOPLE_COMPANY_QUERY_PARAM)),
-    }
-  );
-  private readonly selectedCompany = computed(() => (this.accountContext.isRollUp() ? this.urlCompany() : ''));
+  private readonly pickedCompany = signal<string>(this.initialCompany);
+  private readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => this.initOrganizations());
+  private readonly company: Signal<string | null> = computed(() => this.initCompany());
+  private readonly selectedCompany = computed(() => this.company() ?? '');
+  private readonly requestedCompany = signal<string>('');
+  protected readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
+    { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
+    ...(this.organizations() ?? []).map((organization) => ({ label: organization.name, value: organization.accountId })),
+  ]);
+  protected readonly isRollUpFamily = computed(() => this.isRollUp() && !this.selectedCompany());
 
   // Default sort: the code count (commits or code contributions, per the metric) descending.
   protected readonly sortColumn = signal<OrgAllEmployeeSortColumn>('commits');
@@ -323,6 +341,7 @@ export class AllEmployeesComponent {
     metric: this.selectedCodeFilters().metric,
     teamMembers: this.selectedTeamMembers(),
     orgScope: this.selectedOrgScope(),
+    company: this.pickedCompany(),
   }));
   protected readonly codeColumnLabel = computed(() => ORG_CODE_METRIC_LABEL[this.selectedFilters().metric]);
   protected readonly codeColumnTooltip = computed(() => ORG_CODE_MEASURE_DEFINITION[this.selectedCodeFilters().metric]);
@@ -330,6 +349,9 @@ export class AllEmployeesComponent {
   // Under "Current employees" the tile leaves out people who have left, unlike Contributors and Code; under "All
   // employees" it matches them, people with code but no employment record included. Say which, and whose code it
   // counts: the organization scope served (an account without an Insights organization is served every related one).
+  private readonly rollUpOrgScope: Signal<OrgLensOrgScope | null> = this.initRollUpOrgScope();
+  protected readonly orgScopeInfo: Signal<OrgLensOrgScope | null> = computed(() => (this.isRollUp() ? this.rollUpOrgScope() : this.orgScopeService.current()));
+  protected readonly orgScopeSelectInfo: Signal<OrgLensOrgScope | null | undefined> = computed(() => (this.isRollUp() ? this.orgScopeInfo() : undefined));
   protected readonly codeStatNote: Signal<string> = computed(() => this.initCodeStatNote());
   // The code activity option is named after the metric it filters on.
   protected readonly activityOptions: Signal<OrgAllEmployeeActivityOption[]> = computed(() =>
@@ -337,13 +359,19 @@ export class AllEmployeesComponent {
   );
 
   // Every view's rows are reconciled across both rosters, so the table waits for both.
-  protected readonly isLoading = computed(() => this.loadingState() || this.formerLoadingState());
+  protected readonly isLoading = computed(
+    () =>
+      this.loadingState() || this.formerLoadingState() || this.requestedCompany() !== this.selectedCompany() || (this.company() === null && !this.fetchError())
+  );
   // A failed former read is a full error only in the Former view. Under "All" and "Current" the current employees stay, with
   // a warning: "All" lists no former employees, and "Current" cannot fold the stored activity of someone who is current again.
   protected readonly fetchError = computed(
     () => (this.showCurrent() && this.fetchErrorState()) || (this.selectedEmployment() === 'former' && this.formerErrorState())
   );
   protected readonly formerUnavailable = computed(() => this.showCurrent() && this.formerErrorState());
+  protected readonly rollUpNotices: Signal<string[]> = computed(() => this.initRollUpNotices());
+  protected readonly emptyCopy = computed(() => (this.isRollUp() ? ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY : ORG_ALL_EMPLOYEES_EMPTY));
+  protected readonly columnCount = computed(() => (this.isRollUp() ? 9 : 8));
 
   private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
     map((account) => account.uid),
@@ -501,6 +529,14 @@ export class AllEmployeesComponent {
       )
       .subscribe((orgScope) => this.selectedOrgScope.set(orgScope));
 
+    this.route.queryParamMap
+      .pipe(
+        map((params) => AllEmployeesComponent.parseCompany(params.get(ORG_PEOPLE_COMPANY_QUERY_PARAM))),
+        distinctUntilChanged(),
+        takeUntilDestroyed()
+      )
+      .subscribe((company) => this.pickedCompany.set(company));
+
     const controls = this.filterForm.controls;
     controls.search.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.searchTerm.set(value));
     controls.foundation.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.selectedFoundationId.set(value));
@@ -513,6 +549,7 @@ export class AllEmployeesComponent {
     controls.metric.valueChanges.pipe(takeUntilDestroyed()).subscribe((metric) => this.onFiltersChange({ metric }));
     controls.teamMembers.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onTeamMembersChange(value));
     controls.orgScope.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onOrgScopeChange(value));
+    controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onCompanyChange(value));
     // URL changes, Clear filters, an account switch and the handlers write the signals; mirror them back without re-firing the handlers.
     toObservable(this.filterFormValue)
       .pipe(takeUntilDestroyed())
@@ -521,6 +558,15 @@ export class AllEmployeesComponent {
         if ((Object.keys(value) as (keyof typeof value)[]).some((key) => current[key] !== value[key])) {
           this.filterForm.setValue(value, { emitEvent: false });
         }
+      });
+
+    toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.company() })))
+      .pipe(takeUntilDestroyed())
+      .subscribe(({ picked, company }) => {
+        if (!this.isRollUp() || !picked || company !== '') return;
+        runWhenRouterIdle(this.router, this.destroyRef, () => {
+          if (this.isRollUp() && this.pickedCompany() && this.company() === '') this.onCompanyChange('');
+        });
       });
 
     // A default, unknown or legacy (`commitScope=merged`) commit-filter value in the URL is rewritten once the page has rendered.
@@ -550,8 +596,7 @@ export class AllEmployeesComponent {
       return;
     }
     this.sortColumn.set(column);
-    // First click on the name column → ascending; first click on a numeric column → descending.
-    this.sortDirection.set(column === 'name' ? 1 : -1);
+    this.sortDirection.set(column === 'name' || column === 'company' ? 1 : -1);
   }
 
   protected onRowKeydown(event: KeyboardEvent, row: OrgAllEmployeeRowVm): void {
@@ -667,6 +712,16 @@ export class AllEmployeesComponent {
     });
   }
 
+  protected onCompanyChange(company: string): void {
+    this.pickedCompany.set(company);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   protected onFiltersChange(change: Partial<OrgCodeFilterValues>): void {
     const filters = orgCommitFiltersFor({ ...this.selectedCodeFilters(), ...change });
     this.selectedFilters.set(filters);
@@ -685,6 +740,7 @@ export class AllEmployeesComponent {
     this.selectedFilters.set(DEFAULT_ORG_COMMIT_FILTERS);
     this.selectedTeamMembers.set(DEFAULT_ORG_TEAM_MEMBERS);
     this.selectedOrgScope.set(DEFAULT_ORG_SCOPE);
+    this.pickedCompany.set('');
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
@@ -695,6 +751,7 @@ export class AllEmployeesComponent {
         ...orgCommitFiltersUrlParams(DEFAULT_ORG_COMMIT_FILTERS),
         [ORG_TEAM_MEMBERS_QUERY_PARAM]: null,
         [ORG_SCOPE_QUERY_PARAM]: null,
+        [ORG_PEOPLE_COMPANY_QUERY_PARAM]: null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,
@@ -753,8 +810,41 @@ export class AllEmployeesComponent {
   }
 
   private initCodeStatNote(): string {
-    const orgScope = servedOrgScopeForCaption(this.selectedOrgScope(), this.orgScopeService.current());
-    return [ORG_ALL_EMPLOYEE_CODE_NOTE[this.selectedEmployment()], ORG_SCOPE_CAPTION_PHRASE[orgScope]].filter(Boolean).join(' ');
+    const orgScope = servedOrgScopeForCaption(this.selectedOrgScope(), this.orgScopeInfo());
+    const phrases = this.isRollUpFamily() ? ORG_SCOPE_ROLL_UP_CAPTION_PHRASE : ORG_SCOPE_CAPTION_PHRASE;
+    return [ORG_ALL_EMPLOYEE_CODE_NOTE[this.selectedEmployment()], phrases[orgScope]].filter(Boolean).join(' ');
+  }
+
+  private initOrganizations(): readonly OrgLensRowOrganization[] | null {
+    if (!this.isRollUp()) return null;
+    const accountId = this.currentAccountId();
+    return [this.response(), this.formerResponse()].find((res) => res.accountId === accountId && res.organizations)?.organizations ?? null;
+  }
+
+  private initCompany(): string | null {
+    const picked = this.pickedCompany();
+    if (!this.isRollUp() || !picked) return '';
+    const organizations = this.organizations();
+    if (!organizations) return null;
+    return organizations.some((organization) => organization.accountId === picked) ? picked : '';
+  }
+
+  private initRollUpNotices(): string[] {
+    const current = this.response();
+    const coverage = this.isRollUp() && !this.fetchError() && current.accountId === this.currentAccountId() ? current.rollUp : undefined;
+    if (!coverage) return [];
+    return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
+  }
+
+  private initRollUpOrgScope(): Signal<OrgLensOrgScope | null> {
+    const request = computed(() => ({ orgUid: this.currentAccountId(), rollUp: this.isRollUp(), company: this.selectedCompany() }));
+    return toSignal(
+      toObservable(request).pipe(
+        distinctUntilChanged((a, b) => a.orgUid === b.orgUid && a.rollUp === b.rollUp && a.company === b.company),
+        switchMap(({ orgUid, rollUp, company }) => (rollUp && orgUid ? this.orgScopeService.getOrgScope(orgUid, company).pipe(startWith(null)) : of(null)))
+      ),
+      { initialValue: null }
+    );
   }
 
   /**
@@ -862,6 +952,9 @@ export class AllEmployeesComponent {
       if (col === 'name') {
         return a.name.localeCompare(b.name) * dir;
       }
+      if (col === 'company') {
+        return (a.organization?.name ?? '').localeCompare(b.organization?.name ?? '') * dir || a.name.localeCompare(b.name);
+      }
       const va = AllEmployeesComponent.numericSortValue(a, col);
       const vb = AllEmployeesComponent.numericSortValue(b, col);
       if (va !== vb) return (va - vb) * dir;
@@ -878,6 +971,7 @@ export class AllEmployeesComponent {
   private initIsFiltering(): boolean {
     return (
       foldForSearch(this.searchTerm()).length > 0 ||
+      !!this.selectedCompany() ||
       !!this.selectedFoundationId() ||
       this.selectedActivity() !== 'all' ||
       this.selectedEmployment() !== DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT ||
@@ -895,6 +989,7 @@ export class AllEmployeesComponent {
     const direction: 'ascending' | 'descending' = this.sortDirection() === 1 ? 'ascending' : 'descending';
     return {
       name: active === 'name' ? direction : 'none',
+      company: active === 'company' ? direction : 'none',
       seats: active === 'seats' ? direction : 'none',
       keyContact: active === 'keyContact' ? direction : 'none',
       commits: active === 'commits' ? direction : 'none',
@@ -910,6 +1005,7 @@ export class AllEmployeesComponent {
     const iconFor = (col: OrgAllEmployeeSortColumn): string => (active === col ? activeIcon : 'fa-light fa-sort');
     return {
       name: iconFor('name'),
+      company: iconFor('company'),
       seats: iconFor('seats'),
       keyContact: iconFor('keyContact'),
       commits: iconFor('commits'),
@@ -922,7 +1018,8 @@ export class AllEmployeesComponent {
   private initResponse(): Signal<OrgAllEmployeesResponse> {
     return toSignal(
       combineLatest([this.orgUid$, this.rosterQuery$, toObservable(this.retryTrigger)]).pipe(
-        tap(() => {
+        tap(([, { company }]) => {
+          this.requestedCompany.set(company);
           this.loadingState.set(true);
           this.fetchErrorState.set(false);
         }),
@@ -1130,7 +1227,7 @@ export class AllEmployeesComponent {
     this.detailErrorMap.set({});
   }
 
-  private static numericSortValue(row: OrgAllEmployeeRowVm, column: Exclude<OrgAllEmployeeSortColumn, 'name'>): number {
+  private static numericSortValue(row: OrgAllEmployeeRowVm, column: Exclude<OrgAllEmployeeSortColumn, 'name' | 'company'>): number {
     switch (column) {
       case 'seats':
         return row.seatsCount;
