@@ -240,8 +240,8 @@ export function describeMajorityOutcome(outcome: VoteMajorityQuestionOutcome): s
 /**
  * The plain-language rules note at the top of a Majority vote's Results tab (#6487)
  * @param rules - The vote's rules from {@link toMajorityRules}
- * @returns e.g. "A Majority vote counts if at least 50% of eligible voters take part, and an option wins with 50% or more of
- * the votes cast for an option."
+ * @returns e.g. "A Majority vote counts if at least 50% of eligible voters take part, and the leading option wins if it has
+ * 50% or more of the votes cast for an option; equal leaders meeting the threshold tie."
  */
 export function describeMajorityMethod(rules: VoteMajorityRules): string {
   const turnout =
@@ -251,7 +251,7 @@ export function describeMajorityMethod(rules: VoteMajorityRules): string {
   const winning =
     rules.winningThresholdPercentage === null
       ? 'the option with the most votes wins'
-      : `an option wins with ${rules.winningThresholdPercentage}% or more of the votes cast for an option`;
+      : `the leading option wins if it has ${rules.winningThresholdPercentage}% or more of the votes cast for an option; equal leaders meeting the threshold tie`;
   return `${turnout}, and ${winning}.`;
 }
 

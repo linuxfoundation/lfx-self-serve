@@ -4437,7 +4437,7 @@ describe('VoteDetailComponent', () => {
         expect(resultsRow(fixture, 'choice-yes')).toContain('Winner');
         expect(verdict(fixture)).toBe('Yes won with 2 votes · 67% of votes cast for an option (needs 50% or more)');
         expect(methodNote(fixture)).toBe(
-          'A Majority vote counts if at least 50% of eligible voters take part, and an option wins with 50% or more of the votes cast for an option.'
+          'A Majority vote counts if at least 50% of eligible voters take part, and the leading option wins if it has 50% or more of the votes cast for an option; equal leaders meeting the threshold tie.'
         );
       });
 

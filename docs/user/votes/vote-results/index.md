@@ -76,7 +76,7 @@ A Majority vote judges its result against the quorum and winning threshold set w
 - **Quorum** is met when the share of eligible voters who took part, counting votes and abstentions, reaches the quorum. A vote with no quorum always meets it.
 - **Winning threshold** is met when the leading option's share of the votes cast for an option reaches the threshold. Abstentions are left out of this share, and the option bars use the same base, so an option's bar always shows the share quoted in its verdict. Abstentions appear as a separate **Abstain** row with only the count. With no threshold, the option with the most votes wins.
 
-The **Results** tab starts with a one-line note on how the vote is decided, using the vote's own quorum and threshold, for example **A Majority vote counts if at least 50% of eligible voters take part, and an option wins with 50% or more of the votes cast for an option.** Without a quorum it says **There is no minimum turnout**, and without a threshold it says **the option with the most votes wins**.
+The **Results** tab starts with a one-line note on how the vote is decided, using the vote's own quorum and threshold, for example **A Majority vote counts if at least 50% of eligible voters take part, and the leading option wins if it has 50% or more of the votes cast for an option; equal leaders meeting the threshold tie.** Without a quorum it says **There is no minimum turnout**, and without a threshold it says **the option with the most votes wins**.
 
 Below that note on the **Results** tab, and at the top of the results card on the **Overview** tab, a card shows both rules and the turnout:
 

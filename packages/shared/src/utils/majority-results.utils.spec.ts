@@ -287,8 +287,21 @@ describe('describeMajorityNoWinner (#6487)', () => {
 
 describe('describeMajorityMethod (#6487)', () => {
   it.each([
-    [50, 50, 'A Majority vote counts if at least 50% of eligible voters take part, and an option wins with 50% or more of the votes cast for an option.'],
-    [null, 50, 'There is no minimum turnout, and an option wins with 50% or more of the votes cast for an option.'],
+    [
+      50,
+      50,
+      'A Majority vote counts if at least 50% of eligible voters take part, and the leading option wins if it has 50% or more of the votes cast for an option; equal leaders meeting the threshold tie.',
+    ],
+    [
+      null,
+      50,
+      'There is no minimum turnout, and the leading option wins if it has 50% or more of the votes cast for an option; equal leaders meeting the threshold tie.',
+    ],
+    [
+      null,
+      25,
+      'There is no minimum turnout, and the leading option wins if it has 25% or more of the votes cast for an option; equal leaders meeting the threshold tie.',
+    ],
     [75, null, 'A Majority vote counts if at least 75% of eligible voters take part, and the option with the most votes wins.'],
     [null, null, 'There is no minimum turnout, and the option with the most votes wins.'],
   ] as const)('quorum %s, threshold %s → %s', (quorum, threshold, expected) => {
