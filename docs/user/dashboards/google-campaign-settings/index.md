@@ -41,7 +41,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Dashboards
 ---
 
@@ -303,7 +303,7 @@ Each Google Ads campaign in the results has an **Open in Google Ads** link. It o
 
 If a campaign already existed for this brief and campaign type, it is returned instead of a new one being created, and the result says **Existing campaign returned; nothing new was created.** Under that line it says when the campaign was first created, when the brief's campaign list has it. The existing campaign keeps the budget, copy and settings it was created with; nothing set on the **Implement** tab is applied to it. Open it in Google Ads to check it.
 
-Each edition of an event gets its own brief, saved under the event name and year, for example `kubecon-cloudnativecon-europe-2027`, even when the event page address is the same every year. So the brief of an edition that has already started, and its campaigns, is not offered or reused for the next one. A brief saved before briefs carried the year is still used for the same edition.
+Each edition of an event gets its own brief, saved under the event name and year, for example `kubecon-cloudnativecon-europe-2027`, even when the event page address is the same every year. So the brief of an edition that has already started, and its campaigns, is not offered or reused for the next one. A brief saved before briefs carried the year is still used for the same edition. If such a brief names no date or year at all, it is offered only when no brief is saved for a specific edition, so this year's brief is not hidden behind an old undated one.
 
 For Google Ads, **Image slot coverage** lists the image slots of each ticked campaign type whose creative section is shown: Demand Gen, Display, Performance Max and Search. A type you did not tick is not listed, and neither is one whose creative section is not shown, because no images are sent for it. Video image slots are never listed, because the tab sends no Video images.
 
