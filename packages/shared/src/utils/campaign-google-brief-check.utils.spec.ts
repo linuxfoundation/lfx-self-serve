@@ -137,6 +137,7 @@ describe('hasDateOutsideEvent (B10)', () => {
     ['Join us Aug 25 and 26-28', true],
     ['Join us Aug 25 and 26–28 in Yokohama', true],
     ['Join us Aug 25 and 25-26', false],
+    ['Join us Aug 25 and 26 – 28', true],
     ['Aug 25 and 27 | Yokohama', true],
     ['Join us Aug 25 and 27: keynotes and labs', true],
     ['Join us Aug 25 and 26 may sell out', false],

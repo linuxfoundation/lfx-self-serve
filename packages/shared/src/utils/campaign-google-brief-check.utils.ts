@@ -113,10 +113,11 @@ const PAIR_END = String.raw`(?=$|[,.!?;:)。！？|]|\s[-–—|]|\s(?:(?:19|20)
 /** A year after the date (", 2026", " 2026"), taken out with it. */
 const YEAR_TAIL = String.raw`(?:,?\s(?:19|20)\d{2}\b)?`;
 /**
- * A glued range after the second day of an "and" pair, "Aug 25 and 27-28" (#6739): a dash only when a day follows it,
- * so a glued compound such as "26-hour" stays a count.
+ * A range after the second day of an "and" pair, "Aug 25 and 27-28" or "Aug 25 and 27 – 29" (#6739): a dash, glued or
+ * spaced, only when a day follows it, so a glued compound such as "26-hour" stays a count and "27 - Yokohama" ends the
+ * pair at 27.
  */
-const PAIR_RANGE_END = String.raw`(?:[-–—]${DAY})?`;
+const PAIR_RANGE_END = String.raw`(?:\s?[-–—]\s?${DAY})?`;
 /** "Aug 27", "August 25-26", "Aug. 25 – 27", "Aug 25 to 26, 2026", "Aug 25 and 27-28". */
 const MONTH_DAY = new RegExp(
   String.raw`\b${MONTH}\s${DAY}(?:(?:${RANGE_JOIN})${DAY}|\s(?:and|&)\s${DAY}${PAIR_RANGE_END}${PAIR_END})?(?!\d|:\d)${YEAR_TAIL}`,
