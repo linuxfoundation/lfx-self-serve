@@ -18,9 +18,11 @@ export const API_BODY_LIMIT = '15mb';
 
 /**
  * Longest an upload keeps its share of the upload budget (`upload-body.middleware.ts`) when its route
- * never ends the response. Above the five-minute upstream timeouts the upload routes forward under.
+ * never ends the response. The timer starts before the body arrives, so it covers receiving the body
+ * (Node's five-minute request timeout) plus the longest route work, a meeting upload's presign and
+ * five-minute S3 PUT, with margin.
  */
-export const UPLOAD_RESERVATION_MAX_HOLD_MS = 10 * 60 * 1000;
+export const UPLOAD_RESERVATION_MAX_HOLD_MS = 15 * 60 * 1000;
 
 /** How long an upload body may send nothing before the request is dropped (`upload-body.middleware.ts`). */
 export const UPLOAD_BODY_IDLE_MS = 30 * 1000;
