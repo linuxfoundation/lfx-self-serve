@@ -375,7 +375,7 @@ export class OrgLensProjectsService {
    * ({@link resolveExplicitEditWorkspace}), so the add extends that list instead of replacing it.
    */
   public async addProjectsToWorkspace(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
-    const targetId = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    const { workspaceId: targetId } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
     return this.bulkAddProjects(req, accountId, targetId, slugs);
   }
 
@@ -384,7 +384,7 @@ export class OrgLensProjectsService {
    * ({@link resolveExplicitEditWorkspace}), so the remove takes one project off that list.
    */
   public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
-    const targetId = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    const { workspaceId: targetId, projectSlugs: seededSlugs } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
     const normalizedSlug = slug.trim().toLowerCase();
     const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, targetId, normalizedSlug);
 
@@ -398,12 +398,14 @@ export class OrgLensProjectsService {
       OrgLensProjectsService.memberServiceWriteHeaders
     );
 
+    // The seed's own answer is the membership member-service confirmed; projects are indexed one at a time, so the
+    // index can hold only the removed slug right after a seed and would report an empty workspace.
     const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, targetId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
-    const fallbackSlugs = memberServiceSlugs.filter((item) => item !== normalizedSlug);
+    const knownSlugs = (seededSlugs.length > 0 ? seededSlugs : memberServiceSlugs).filter((item) => item !== normalizedSlug);
     return {
       id: targetId,
       name: '',
-      projectSlugs: fallbackSlugs.length > 0 ? fallbackSlugs : indexedSlugs,
+      projectSlugs: knownSlugs.length > 0 ? knownSlugs : indexedSlugs,
     };
   }
 
@@ -992,28 +994,34 @@ export class OrgLensProjectsService {
    * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is one
    * idempotent bulk add; there is no single-slug membership probe, whose write would outlive a failed seed.
    */
-  private async resolveExplicitEditWorkspace(req: Request, accountId: string, workspaceId: string): Promise<string> {
+  private async resolveExplicitEditWorkspace(
+    req: Request,
+    accountId: string,
+    workspaceId: string
+  ): Promise<{ workspaceId: string; projectSlugs: string[] }> {
     const workspaces = await this.fetchWorkspaceMetadata(req, accountId);
     let workspace = workspaces.find((item) => item.id === workspaceId);
     if (!workspace && workspaceId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
       workspace = workspaces.find((item) => this.isCanonicalDefaultWorkspace(item));
       if (!workspace) {
-        return (await this.bootstrapDefaultWorkspace(req, accountId)).id;
+        const created = await this.bootstrapDefaultWorkspace(req, accountId);
+        return { workspaceId: created.id, projectSlugs: created.projectSlugs };
       }
     }
     if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
-      return workspaceId;
+      return { workspaceId, projectSlugs: [] };
     }
     // The query index lags member-service writes, so a list materialised by the previous edit can still read empty
     // here and re-seeding would restore a project the writer removed. Wait for the index, as loading does, before
     // treating the default as unseeded.
+    let seededSlugs: string[] = [];
     if ((await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: true })).length === 0) {
       const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
       if (seedSlugs.length > 0) {
-        await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
+        seededSlugs = (await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs)).projectSlugs;
       }
     }
-    return workspace.id;
+    return { workspaceId: workspace.id, projectSlugs: seededSlugs };
   }
 
   /**
