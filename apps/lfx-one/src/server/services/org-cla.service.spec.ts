@@ -2638,23 +2638,17 @@ describe('OrgClaService.getManagers', () => {
 describe('OrgClaService.addInitialManager', () => {
   const request = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
 
-  it('sends the person and the caller as actor to the first-manager route with the Self Serve M2M token', async () => {
-    getEffectiveLfUsername.mockReturnValue('company-admin');
+  it("sends the person to the first-manager route on the caller's own gateway token, with no machine token and no actor field", async () => {
     mockAddManagerUpstream();
 
     await new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request);
 
-    expect(generateM2MToken).toHaveBeenCalledTimes(1);
-    expect(gatewayFetch).toHaveBeenNthCalledWith(
-      2,
-      expect.anything(),
-      expect.stringMatching(/\/company\/company-uuid-1\/project\/a09410000182dD3AAI\/cla-manager\/initial$/),
-      expect.objectContaining({
-        method: 'POST',
-        bearerToken: 'm2m-token',
-        body: { firstName: 'Ada', lastName: 'Porter', userEmail: 'ada.porter@example.org', actorUsername: 'company-admin' },
-      })
-    );
+    expect(generateM2MToken).not.toHaveBeenCalled();
+    expect(gatewayFetch.mock.calls[1][1]).toMatch(/\/company\/company-uuid-1\/project\/a09410000182dD3AAI\/cla-manager\/initial$/);
+    const options = gatewayFetch.mock.calls[1][2] as Record<string, unknown>;
+    expect(options['method']).toBe('POST');
+    expect(options).not.toHaveProperty('bearerToken');
+    expect(options['body']).toEqual({ firstName: 'Ada', lastName: 'Porter', userEmail: 'ada.porter@example.org' });
   });
 
   it('keeps the manager-only add on the user token, with no actor and no M2M token', async () => {
@@ -2697,17 +2691,6 @@ describe('OrgClaService.addInitialManager', () => {
       statusCode: 400,
       errorBody: { error: 'no-lf-login' },
     });
-  });
-
-  it('refuses without calling upstream when the session has no LF username', async () => {
-    getEffectiveLfUsername.mockReturnValueOnce('');
-
-    await expect(new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request)).rejects.toMatchObject({
-      statusCode: 400,
-      code: 'ACTOR_IDENTITY_REQUIRED',
-    });
-    expect(gatewayFetch).not.toHaveBeenCalled();
-    expect(generateM2MToken).not.toHaveBeenCalled();
   });
 });
 

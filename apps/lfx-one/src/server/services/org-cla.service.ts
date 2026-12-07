@@ -94,7 +94,6 @@ import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-fea
 import { urlSchemeForLog } from '../helpers/validation.helper';
 import { claReturnUrl, toClaGroupOption, withoutUpstreamBody, withProducerRefusalMessage } from './cla.service';
 import { logger } from './logger.service';
-import { generateM2MToken } from '../utils/m2m-token.util';
 import { getEffectiveLfUsername, isImpersonating } from '../utils/auth-helper';
 
 const SERVICE = 'org_cla_service';
@@ -1652,20 +1651,11 @@ export class OrgClaService {
     initial: boolean
   ): Promise<OrgClaManager | null> {
     const operation = initial ? 'org_cla_add_initial_manager' : 'org_cla_add_manager';
-    const actorUsername = initial ? getEffectiveLfUsername(req)?.trim() : undefined;
-    if (initial && !actorUsername) {
-      throw new MicroserviceError('An LF username is required to add the first CLA manager', 400, 'ACTOR_IDENTITY_REQUIRED', {
-        operation,
-        service: SERVICE,
-      });
-    }
-
     const target = await this.resolveManagerTarget(req, orgUid, signatureId, operation);
     if (!target) return null;
 
     requireSignedManagerTarget(target, operation);
     const projectSfid = requireProjectSfid(target, operation);
-    const bearerToken = initial ? await generateM2MToken(req) : undefined;
 
     try {
       // The write answers with an updated Signature (`signature_acl`), not a `company-cla-manager`
@@ -1679,8 +1669,7 @@ export class OrgClaService {
           errorMessage: 'Failed to add the CLA manager',
           errorCode: 'UPSTREAM_ERROR',
           method: 'POST',
-          body: { firstName: request.firstName, lastName: request.lastName, userEmail: request.email, ...(initial ? { actorUsername } : {}) },
-          ...(bearerToken ? { bearerToken } : {}),
+          body: { firstName: request.firstName, lastName: request.lastName, userEmail: request.email },
           redactResponseBodyFromLogs: true,
         }
       );
