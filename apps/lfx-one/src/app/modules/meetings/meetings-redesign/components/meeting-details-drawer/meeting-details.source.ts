@@ -25,6 +25,8 @@ export abstract class MeetingDetailsSource {
   public readonly subscribeToCalendar?: (meeting: Meeting) => void;
   /** Moves on from a date just cancelled; the drawer closes instead. */
   public readonly occurrenceCancelled?: (meeting: Meeting, occurrence: MeetingOccurrence) => void;
+  /** Leaves a meeting just deleted; the drawer closes instead. */
+  public readonly meetingDeleted?: () => void;
   /** True once, when Join may open Zoom by itself as the page loads; the drawer never does. */
   public readonly claimJoinOnLoad?: () => boolean;
   /** False when the host knows the viewer lacks full access, such as a passcode guest; the details then show no agenda or tools. */

@@ -32,8 +32,9 @@ export class MeetingsHomeDeleteService {
     this.destroyRef.onDestroy(() => this.openDialogs.forEach((close) => close()));
   }
 
-  public delete(row: MeetingHomeRow): void {
-    this.confirm(row, null);
+  /** Asks to delete the whole meeting (every date of a series); emits once whether it was deleted. */
+  public delete(row: MeetingHomeRow, origin?: MeetingDialogOrigin): Observable<boolean> {
+    return this.confirm(row, null, origin);
   }
 
   /** Asks to cancel one date of a series; emits once whether it was cancelled. */
