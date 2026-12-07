@@ -24,6 +24,7 @@ import type {
   OrgAllEmployeesResponse,
   OrgCommitFilters,
   OrgLensTimeRange,
+  OrgPeopleLiveDirectoryRead,
   OrgPersonSource,
   OrgProjectScope,
   OrgScopeFilter,
@@ -274,7 +275,7 @@ export class OrgPeopleDirectoryService {
     requestedFilters: OrgCommitFilters,
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
     orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
-  ): Promise<{ response: OrgAllEmployeesResponse; complete: boolean }> {
+  ): Promise<OrgPeopleLiveDirectoryRead> {
     const filters = range ? requestedFilters : ORG_UNRANGED_ROSTER_FILTERS;
     const username = getEffectiveUsername(req) ?? '';
     // The organization scope picks which code counts the stored rows carry and who is listed for code alone

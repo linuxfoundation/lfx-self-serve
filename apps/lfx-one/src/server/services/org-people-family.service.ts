@@ -9,6 +9,7 @@ import type {
   OrgLensRollUpScope,
   OrgLensRowOrganization,
   OrgLensTimeRange,
+  OrgPeopleFamilyFormerQuery,
   OrgPeopleFamilyRosterQuery,
   OrgPeopleFamilyScope,
   OrgRollUpSetOrg,
@@ -60,7 +61,7 @@ export class OrgPeopleFamilyService {
       this.readFamilyEventAttendees(req, scope, range, filters.projectScope),
     ]);
 
-    const response = familyResponse(scope, responses);
+    const response = OrgPeopleFamilyService.familyResponse(scope, responses);
     if (eventAttendeesTotal === undefined) {
       return response;
     }
@@ -69,11 +70,7 @@ export class OrgPeopleFamilyService {
       : { ...response, eventAttendeesTotal, stats: { ...response.stats, eventAttendees: eventAttendeesTotal } };
   }
 
-  public async getFormerEmployees(
-    req: Request,
-    scope: OrgPeopleFamilyScope,
-    query: OrgPeopleFamilyRosterQuery & { readonly range: OrgLensTimeRange }
-  ): Promise<OrgAllEmployeesResponse> {
+  public async getFormerEmployees(req: Request, scope: OrgPeopleFamilyScope, query: OrgPeopleFamilyFormerQuery): Promise<OrgAllEmployeesResponse> {
     const operation = 'get_org_lens_people_former';
     const { range, filters, teamMembers, orgScope } = query;
     logger.debug(req, operation, 'Reading family former employees', { roll_up_key: scope.rollUpKey, members: scope.members.length });
@@ -92,8 +89,43 @@ export class OrgPeopleFamilyService {
         unclassifiedUsernamesByAccount[scope.members[index].accountId] = response.unclassifiedUsernames;
       }
     });
-    const response = familyResponse(scope, responses);
+    const response = OrgPeopleFamilyService.familyResponse(scope, responses);
     return Object.keys(unclassifiedUsernamesByAccount).length ? { ...response, unclassifiedUsernamesByAccount } : response;
+  }
+
+  private static familyResponse(scope: OrgPeopleFamilyScope, responses: readonly OrgAllEmployeesResponse[]): OrgAllEmployeesResponse {
+    const rows = responses
+      .flatMap((response, index) => {
+        const organization = OrgPeopleFamilyService.rowOrganization(scope.members[index]);
+        return response.rows.map((row) => ({ ...row, organization }));
+      })
+      .sort(
+        (a, b) =>
+          a.name.localeCompare(b.name) ||
+          a.organization.name.localeCompare(b.organization.name) ||
+          a.organization.accountId.localeCompare(b.organization.accountId)
+      );
+
+    const foundationsById = new Map<string, OrgAllEmployeeFoundationOption>();
+    for (const foundation of responses.flatMap((response) => response.foundations)) {
+      if (!foundationsById.has(foundation.foundationId)) foundationsById.set(foundation.foundationId, foundation);
+    }
+    const foundations = [...foundationsById.values()];
+    if (responses.length > 1) foundations.sort((a, b) => a.foundationName.localeCompare(b.foundationName));
+
+    return {
+      ...(responses.some((response) => response.teamMembersUnavailable) ? { teamMembersUnavailable: true as const } : {}),
+      accountId: scope.rollUpKey,
+      rows,
+      stats: computeOrgAllEmployeeStats(rows),
+      foundations,
+      organizations: scope.organizations.map(OrgPeopleFamilyService.rowOrganization),
+      rollUp: scope.coverage,
+    };
+  }
+
+  private static rowOrganization(organization: OrgRollUpSetOrg): OrgLensRowOrganization {
+    return { accountId: organization.accountId, name: organization.name };
   }
 
   private async readEachCompany(
@@ -152,39 +184,4 @@ export class OrgPeopleFamilyService {
       return null;
     }
   }
-}
-
-function familyResponse(scope: OrgPeopleFamilyScope, responses: readonly OrgAllEmployeesResponse[]): OrgAllEmployeesResponse {
-  const rows = responses
-    .flatMap((response, index) => {
-      const organization = rowOrganization(scope.members[index]);
-      return response.rows.map((row) => ({ ...row, organization }));
-    })
-    .sort(
-      (a, b) =>
-        a.name.localeCompare(b.name) ||
-        a.organization.name.localeCompare(b.organization.name) ||
-        a.organization.accountId.localeCompare(b.organization.accountId)
-    );
-
-  const foundationsById = new Map<string, OrgAllEmployeeFoundationOption>();
-  for (const foundation of responses.flatMap((response) => response.foundations)) {
-    if (!foundationsById.has(foundation.foundationId)) foundationsById.set(foundation.foundationId, foundation);
-  }
-  const foundations = [...foundationsById.values()];
-  if (responses.length > 1) foundations.sort((a, b) => a.foundationName.localeCompare(b.foundationName));
-
-  return {
-    ...(responses.some((response) => response.teamMembersUnavailable) ? { teamMembersUnavailable: true as const } : {}),
-    accountId: scope.rollUpKey,
-    rows,
-    stats: computeOrgAllEmployeeStats(rows),
-    foundations,
-    organizations: scope.organizations.map(rowOrganization),
-    rollUp: scope.coverage,
-  };
-}
-
-function rowOrganization(organization: OrgRollUpSetOrg): OrgLensRowOrganization {
-  return { accountId: organization.accountId, name: organization.name };
 }

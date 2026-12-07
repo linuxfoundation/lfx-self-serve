@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { OrgAllEmployeesResponse, OrgCompanyEmailKeys } from '@lfx-one/shared/interfaces';
+import type { OrgAllEmployeesResponse, OrgCompanyEmailKeys, OrgPeopleCompanyEmailResolution } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import type { OrgLensPeopleService } from '../services/org-lens-people.service';
@@ -13,7 +13,7 @@ export async function withResolvedCompanyEmailStatus(
   accountId: string,
   roster: OrgAllEmployeesResponse,
   companyEmailKeys: OrgCompanyEmailKeys | null
-): Promise<{ response: OrgAllEmployeesResponse; uncoveredUsernames: number; uncoveredKeyContacts: number }> {
+): Promise<OrgPeopleCompanyEmailResolution> {
   // Live-only rows off the warehouse roster are read by LF account, or without one by the key-contact records at their
   // address, as the drawer reads them, so the filter agrees with it.
   const uncovered = companyEmailKeys ? uncoveredLiveUsernames(roster, companyEmailKeys) : [];

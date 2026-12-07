@@ -283,6 +283,21 @@ export interface OrgPeopleFamilyRosterQuery {
   readonly orgScope: OrgScopeFilter;
 }
 
+export interface OrgPeopleFamilyFormerQuery extends OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange;
+}
+
+export interface OrgPeopleLiveDirectoryRead {
+  response: OrgAllEmployeesResponse;
+  complete: boolean;
+}
+
+export interface OrgPeopleCompanyEmailResolution {
+  response: OrgAllEmployeesResponse;
+  uncoveredUsernames: number;
+  uncoveredKeyContacts: number;
+}
+
 // Detail (chevron expand) ----------------------------------------------------
 
 /** One board or committee seat held by the employee. */

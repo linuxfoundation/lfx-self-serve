@@ -685,13 +685,6 @@ export class OrgLensPeopleController {
     }
   }
 
-  /**
-   * The All Employees Event Attendees tile is the number the People -> Event Attendees tab shows as Attendees at its defaults
-   * (Employee match, registered or attended; lfx-self-serve#4598, #5158, #5315): the same warehouse summary row, through the same reader and
-   * cache entry, so the two cannot drift. Events are LF constructs, so the Non-LF project scope keeps the listed-employee count
-   * (`undefined`), as does the unranged roster read. A summary that cannot be read gives `null`, which marks the tile unavailable
-   * instead of counting something else; it never fails the roster, and it never rejects.
-   */
   private async getFamilyAllEmployees(req: Request, res: Response, rollUpKey: string, live: boolean, operation: string): Promise<void> {
     const scope = await this.familyScope(req, rollUpKey, operation);
     const query = {
@@ -756,6 +749,13 @@ export class OrgLensPeopleController {
     return this.familyService.familyScope(rollUp, company);
   }
 
+  /**
+   * The All Employees Event Attendees tile is the number the People -> Event Attendees tab shows as Attendees at its defaults
+   * (Employee match, registered or attended; lfx-self-serve#4598, #5158, #5315): the same warehouse summary row, through the same reader and
+   * cache entry, so the two cannot drift. Events are LF constructs, so the Non-LF project scope keeps the listed-employee count
+   * (`undefined`), as does the unranged roster read. A summary that cannot be read gives `null`, which marks the tile unavailable
+   * instead of counting something else; it never fails the roster, and it never rejects.
+   */
   private async readEventAttendeesTotal(
     req: Request,
     orgUid: string,
