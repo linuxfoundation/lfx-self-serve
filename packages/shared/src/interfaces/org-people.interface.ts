@@ -6,7 +6,7 @@ import type { OrgAccessBadgeState } from './org-lens-access.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
 import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgKeyContactRole, OrgKeyContactRolePillVm } from './org-people-key-contacts.interface';
-import type { OrgLensRollUpCoverage } from './org-selector.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
 
 /** Tab identifier for the Org People page tab strip. */
 export type PeopleTabId = 'all' | 'board' | 'committee' | 'contacts' | 'contributors' | 'events' | 'training' | 'access';
@@ -185,6 +185,7 @@ export interface OrgAllEmployeeRow {
    * listed only under the filter's `all`.
    */
   companyEmailStatus?: OrgAllEmployeeCompanyEmailStatus;
+  organization?: OrgLensRowOrganization;
 }
 
 /** A row's company-email status (see {@link OrgAllEmployeeRow.companyEmailStatus}). */
@@ -263,6 +264,38 @@ export interface OrgAllEmployeesResponse {
    * Absent when there are none.
    */
   unclassifiedUsernames?: string[];
+  unclassifiedUsernamesByAccount?: Record<string, string[]>;
+  organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange | null;
+  readonly filters: OrgCommitFilters;
+  readonly teamMembers: OrgTeamMembersFilter;
+  readonly orgScope: OrgScopeFilter;
+}
+
+export interface OrgPeopleFamilyFormerQuery extends OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange;
+}
+
+export interface OrgPeopleLiveDirectoryRead {
+  response: OrgAllEmployeesResponse;
+  complete: boolean;
+}
+
+export interface OrgPeopleCompanyEmailResolution {
+  response: OrgAllEmployeesResponse;
+  uncoveredUsernames: number;
+  uncoveredKeyContacts: number;
 }
 
 // Detail (chevron expand) ----------------------------------------------------
