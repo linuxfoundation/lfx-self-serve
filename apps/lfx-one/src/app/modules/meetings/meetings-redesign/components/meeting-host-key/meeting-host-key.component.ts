@@ -35,6 +35,8 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
     '(pointerleave)': 'tooltipDismissed.set(false)',
     '(focusout)': 'tooltipDismissed.set(false)',
     '(keydown.escape)': 'tooltipDismissed.set(true)',
+    // Lets a parent lift its stacking only while the tooltip shows: Escape hides it while hover or focus stays.
+    '[attr.data-tooltip-dismissed]': 'tooltipDismissed() || null',
     // The tooltip can be hovered, so a click on it must not open the card or row behind.
     '(click)': '$event.stopPropagation()',
   },
