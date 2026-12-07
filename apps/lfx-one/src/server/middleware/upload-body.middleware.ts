@@ -73,12 +73,12 @@ export function createUploadBodyParser(maxInFlightBytes: number, maxCallerBytes:
 }
 
 /**
- * Shared by every upload route, so one budget bounds them together. It holds one full batch of the
- * client's parallel uploads, `DOCUMENT_UPLOAD_CONCURRENCY` files at the size limit, and one caller
- * may hold all but one file of it.
+ * Shared by every upload route, so one budget bounds them together. One caller may hold a full batch
+ * of the client's parallel uploads, `DOCUMENT_UPLOAD_CONCURRENCY` files at the size limit, and the
+ * process holds two such batches, so no single caller can fill it.
  */
 export const uploadBodyParser = createUploadBodyParser(
+  2 * DOCUMENT_UPLOAD_CONCURRENCY * MAX_FILE_SIZE_BYTES,
   DOCUMENT_UPLOAD_CONCURRENCY * MAX_FILE_SIZE_BYTES,
-  (DOCUMENT_UPLOAD_CONCURRENCY - 1) * MAX_FILE_SIZE_BYTES,
   UPLOAD_BODY_IDLE_MS
 );
