@@ -49,7 +49,7 @@ If you do not have any redeemable coupons yet, the column shows an empty state w
 
 ## While impersonating another user
 
-When you view the Rewards tab while impersonating another user, it is read-only. A notice at the top says so. You can still copy existing coupon codes with **Copy Code**, but **Claim** and **Redeem** are disabled and each card shows **Read-only while impersonating**.
+When you view the Rewards tab while impersonating another user, it is read-only. A notice at the top says so. You can still copy existing coupon codes with **Copy Code**, but the **Claim** and **Redeem** buttons are disabled, with **Read-only while impersonating** shown next to them.
 
 ## Use a coupon code
 

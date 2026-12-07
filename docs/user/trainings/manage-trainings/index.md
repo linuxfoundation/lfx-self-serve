@@ -36,11 +36,11 @@ A **Useful links** section in the right sidebar provides links to the LF Trainin
 
 The tab groups your cards into up to three sections. A section appears only when it has at least one card.
 
-| Section                        | What it lists                                                | Card action                                                                                       |
-| ------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| **Ongoing Trainings**          | Courses and certification exams with an active enrollment    | **Continue Learning** for a course, **Go to Exam** for a certification exam                       |
-| **Expired Enrollments**        | Courses and certification exams whose enrollment has expired | **Enroll Again** — opens the course's page on the LF Training Portal so you can purchase it again |
-| **Certificates of Completion** | Courses you have completed                                   | **Download Certificate** — downloads your certificate, when the training platform provides one    |
+| Section                        | What it lists                                                | Card action                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Ongoing Trainings**          | Courses and certification exams with an active enrollment    | **Continue Learning** for a course, **Go to Exam** for a certification exam                                                     |
+| **Expired Enrollments**        | Courses and certification exams whose enrollment has expired | An **Expired** badge and **Enroll Again**, which opens the course's page on the LF Training Portal so you can purchase it again |
+| **Certificates of Completion** | Courses you have completed                                   | **Download Certificate** — downloads your certificate, when the training platform provides one                                  |
 
 Each card shows the course name, who issues it, a short description, and its level (**Beginner**, **Intermediate**, or **Advanced**) when the course has one.
 
