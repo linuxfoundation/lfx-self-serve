@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ɵDominoAdapter as DominoAdapter } from '@angular/platform-server';
 import { describe, expect, it } from 'vitest';
 
 import { docsManifest } from '../generated/docs-manifest';
@@ -88,6 +89,12 @@ describe('isAllowlistedDocsBodyHtml', () => {
     expect(check('<form><input></form>')).toBe(false);
   });
 
+  it('rejects raw-text and template elements whose content parses differently elsewhere', () => {
+    expect(check('<noscript><p>x</p></noscript>')).toBe(false);
+    expect(check('<template><p>x</p></template>')).toBe(false);
+    expect(check('<textarea><p>x</p></textarea>')).toBe(false);
+  });
+
   it('rejects attributes outside the per-element allowlist', () => {
     expect(check('<p onclick="void 0">x</p>')).toBe(false);
     expect(check('<img src="/images/docs/a.png" alt="x" onerror="void 0">')).toBe(false);
@@ -105,5 +112,31 @@ describe('isAllowlistedDocsBodyHtml', () => {
     expect(check('<svg><a href="/docs">x</a></svg>')).toBe(false);
     expect(check('<math><mi>x</mi></math>')).toBe(false);
     expect(check('<p>ok</p><!-- note -->')).toBe(false);
+  });
+});
+
+/**
+ * Under SSR the component passes the server's DOCUMENT (Angular's domino
+ * fork), not a browser document. These cases pin that the check walks domino
+ * nodes the same way, so an allowlisted body passes and nothing else does.
+ */
+describe('isAllowlistedDocsBodyHtml with the server DOM', () => {
+  const serverDocument = new DominoAdapter().createHtmlDocument();
+  const checkOnServer = (html: string): boolean => isAllowlistedDocsBodyHtml(html, serverDocument);
+
+  it('accepts an allowlisted body', () => {
+    expect(checkOnServer('<h2 id="getting-started">Hi</h2><p><a href="/docs/x">x</a></p>')).toBe(true);
+    expect(checkOnServer('<a href="https://example.org" target="_blank" rel="noopener noreferrer">x</a>')).toBe(true);
+  });
+
+  it('rejects markup outside the allowlist, including nested under allowed elements', () => {
+    expect(checkOnServer('<p onclick="void 0">x</p>')).toBe(false);
+    expect(checkOnServer('<script>void 0</script>')).toBe(false);
+    expect(checkOnServer('<ul><li><p><em><span onclick="void 0">x</span></em></p></li></ul>')).toBe(false);
+    expect(checkOnServer('<p><strong><div>x</div></strong></p>')).toBe(false);
+    expect(checkOnServer('<a href="javascript:void(0)" target="_blank" rel="noopener noreferrer">x</a>')).toBe(false);
+    expect(checkOnServer('<h2 id="Not A Slug">x</h2>')).toBe(false);
+    expect(checkOnServer('<p>ok</p><!-- note -->')).toBe(false);
+    expect(checkOnServer('<svg><a href="/docs">x</a></svg>')).toBe(false);
   });
 });

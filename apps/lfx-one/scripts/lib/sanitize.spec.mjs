@@ -9,7 +9,7 @@ import {
   DOCS_HTML_ALLOWED_IMG_SCHEMES,
   DOCS_HTML_ALLOWED_SCHEMES,
   DOCS_HTML_ALLOWED_TAGS,
-} from '@lfx-one/shared/constants/docs.constant';
+} from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
 import {

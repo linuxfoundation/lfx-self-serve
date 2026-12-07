@@ -201,14 +201,5 @@ describe('DocsArticleComponent', () => {
       // The fallback path never trusts the string, so heading ids are dropped too.
       expect(body.querySelector('h2')?.hasAttribute('id')).toBe(false);
     });
-
-    it('drops a heading id outside the slug shape', () => {
-      article = buildArticle('<h2 id="Not A Slug">Heading</h2>');
-      const fixture = TestBed.createComponent(DocsArticleComponent);
-
-      const heading = renderedBody(fixture).querySelector('h2');
-      expect(heading?.textContent).toBe('Heading');
-      expect(heading?.hasAttribute('id')).toBe(false);
-    });
   });
 });

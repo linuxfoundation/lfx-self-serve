@@ -72,7 +72,9 @@ export const DOCS_TAXONOMY_ORDER: readonly string[] = [
  * (`apps/lfx-one/scripts/lib/sanitize.mjs`, which keeps an in-file copy for
  * the same Node-ESM reason as `DOCS_TAXONOMY_ORDER`) and the render-time
  * check in `DocsArticleComponent`. `sanitize.spec.mjs` asserts the two copies
- * match, so the build cannot emit markup the runtime would reject.
+ * match. The build can still emit shapes the runtime check rejects (for
+ * example protocol-relative hrefs), so `docs-body-html.util.spec.ts` runs the
+ * runtime check over every generated article and fails CI on any rejection.
  */
 export const DOCS_HTML_ALLOWED_TAGS: readonly string[] = [
   'p',
@@ -103,7 +105,7 @@ export const DOCS_HTML_ALLOWED_TAGS: readonly string[] = [
   'img',
   'br',
   'span',
-];
+] as const;
 
 /**
  * Per-element attribute allowlist for docs article HTML. Elements missing from
@@ -122,19 +124,21 @@ export const DOCS_HTML_ALLOWED_ATTRIBUTES: Readonly<Record<string, readonly stri
   h6: ['id'],
   span: ['class'],
   code: ['class'],
-};
+} as const;
 
 /** URL schemes allowed in docs article `href` values. Scheme-less internal paths (`/docs/...`) are always allowed. */
-export const DOCS_HTML_ALLOWED_SCHEMES: readonly string[] = ['http', 'https', 'mailto', 'tel'];
+export const DOCS_HTML_ALLOWED_SCHEMES: readonly string[] = ['http', 'https', 'mailto', 'tel'] as const;
 
 /** URL schemes allowed in docs article `<img src>` values. Scheme-less internal paths are always allowed. */
-export const DOCS_HTML_ALLOWED_IMG_SCHEMES: readonly string[] = ['http', 'https'];
+export const DOCS_HTML_ALLOWED_IMG_SCHEMES: readonly string[] = ['http', 'https'] as const;
 
 /**
  * Shape of a heading `id` in docs article HTML: the output of `slugify()` in
  * `marked-config.mjs`. Ids of any other shape are dropped at build time and
- * rejected at render time, because a named element can shadow `window.foo` /
- * `document.foo` (DOM clobbering).
+ * rejected at render time. This keeps ids to plain slugs but does not stop
+ * DOM clobbering on its own: a slug-shaped id still creates a named property
+ * on `window` (a heading "Foo" becomes `window.foo`), so app code must not
+ * read globals that a docs heading slug could shadow.
  */
 export const DOCS_HEADING_ID_PATTERN = /^[a-z0-9-]+$/;
 
