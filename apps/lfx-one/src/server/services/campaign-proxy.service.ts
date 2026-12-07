@@ -1029,7 +1029,7 @@ function isJsonLdTag(html: string, tagStart: number, openEnd: number): boolean {
  */
 function scanExtractable(html: string): { prose: string; jsonLd: string } {
   const scan = html.length > MAX_SCAN_CHARS ? html.slice(0, MAX_SCAN_CHARS) : html;
-  const expired = scanDeadline(SCAN_TIME_BUDGET_MS);
+  const { expired, tripped } = scanDeadline(SCAN_TIME_BUDGET_MS);
   let prose = '';
   let kept = 0;
   let jsonLd = '';
@@ -1057,6 +1057,7 @@ function scanExtractable(html: string): { prose: string; jsonLd: string } {
       // Out of time. `cursor` is never inside a block here, so everything before it is prose: the
       // same partial result an unclosed block returns.
       flush(cursor);
+      logScanTimeout(cursor, scan.length);
       return { prose: normalizeProse(prose), jsonLd };
     }
 
@@ -1139,6 +1140,9 @@ function scanExtractable(html: string): { prose: string; jsonLd: string } {
       // out of time before finding it. Either way what follows is still INSIDE the element, so it
       // must not be copied out as prose. An earlier revision advanced past the opening tag here and
       // fed a 1.2 MiB script body to the prompt.
+      if (tripped()) {
+        logScanTimeout(lt, scan.length);
+      }
       return { prose: normalizeProse(prose), jsonLd };
     }
 
@@ -1211,7 +1215,13 @@ const INERT_TOKEN_MAX = 8;
  * quoted candidates.
  *
  * Quote mode opens only on a quote that follows `=`, matching `startTagEnd` -- a stray apostrophe
- * in an unquoted value is a character, not a delimiter. Every window starts outside a value.
+ * in an unquoted value is a character, not a delimiter.
+ *
+ * The quote state starts CLOSED at the window's first character. That holds when the walk resumes
+ * at a region or tag boundary, but not always after a clear-lookahead step: inside a single quoted
+ * value longer than `INERT_LOOKAHEAD - INERT_TOKEN_MAX`, the next window starts mid-value, and a
+ * token later in that value is read as markup. The rescanning helper this replaced had the same
+ * limit, since it also started each window closed.
  */
 function firstInertOpening(window: string): { offset: number; rawTag: string } | null {
   let quote = '';
@@ -1251,19 +1261,37 @@ function firstInertOpening(window: string): { offset: number; rawTag: string } |
 }
 
 /**
- * A check that answers true once `budgetMs` of wall-clock time has passed since it was made.
+ * A time budget for one scan: `expired` answers true once `budgetMs` of wall-clock time has passed
+ * since the budget was made.
  *
- * Read at the head of every scan loop. One clock read costs tens of nanoseconds, so even a page
+ * `expired` is read at the head of every scan loop. One clock read costs tens of nanoseconds, so even a page
  * that makes a loop turn once per character adds only milliseconds, and a real page adds nothing
  * measurable. It stays true once it has tripped.
  */
-function scanDeadline(budgetMs: number): () => boolean {
+function scanDeadline(budgetMs: number): { expired: () => boolean; tripped: () => boolean } {
   const deadline = performance.now() + budgetMs;
   let tripped = false;
-  return () => {
-    tripped = tripped || performance.now() > deadline;
-    return tripped;
+  return {
+    expired: () => {
+      tripped = tripped || performance.now() > deadline;
+      return tripped;
+    },
+    // Whether `expired` has already answered true, without reading the clock again.
+    tripped: () => tripped,
   };
+}
+
+/**
+ * Record that a scan stopped on its time budget. DEBUG, not WARN: the page's shape is chosen by
+ * whoever the caller points the scan at, so a trip is not on-call-relevant on its own. Counts only,
+ * never the URL or any page text.
+ */
+function logScanTimeout(scannedChars: number, pageChars: number): void {
+  logger.debug(undefined, 'campaign_page_scan', 'Page scan ran out of time; kept the text read so far', {
+    budget_ms: SCAN_TIME_BUDGET_MS,
+    scanned_chars: scannedChars,
+    page_chars: pageChars,
+  });
 }
 
 /**

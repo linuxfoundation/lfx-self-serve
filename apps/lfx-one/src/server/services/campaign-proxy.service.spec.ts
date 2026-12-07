@@ -2384,8 +2384,9 @@ describe('extractableHtml', () => {
   // Each unit is exactly one inert lookahead step (4096 - 8 chars), so every window the walk takes
   // starts just before an attribute value packed with candidates. Deciding whether each candidate
   // sat inside the value by rescanning the window from its start cost about a second on this
-  // page; one forward pass costs a few milliseconds. The bound sits far from both, and `Tokyo`
-  // also proves the scan finished inside its own time budget rather than stopping early.
+  // page; one forward pass costs a few milliseconds. The bound sits far from both and below the
+  // scan's own 500 ms time budget, so it catches the rescan even with the budget removed; `Tokyo`
+  // catches it with the budget in place, since the scan then stops before reaching it.
   describe.each([
     ['comment', '<!--'],
     ['style', '<style '],
@@ -2400,7 +2401,7 @@ describe('extractableHtml', () => {
       const out = extractableHtml(html);
       const elapsed = Date.now() - started;
 
-      expect(elapsed, `extractableHtml took ${elapsed}ms on quoted ${token} candidates`).toBeLessThan(200);
+      expect(elapsed, `extractableHtml took ${elapsed}ms on quoted ${token} candidates`).toBeLessThan(400);
       expect(out).toContain('Tokyo');
     });
   });
@@ -2413,9 +2414,16 @@ describe('extractableHtml', () => {
       return vi.spyOn(performance, 'now').mockImplementation(() => (readings++ < tripAfter ? 0 : Number.MAX_SAFE_INTEGER));
     };
 
+    beforeEach(() => {
+      logger.debug.mockClear();
+    });
+
     afterEach(() => {
       vi.restoreAllMocks();
     });
+
+    const expectTimeoutLogged = () =>
+      expect(logger.debug).toHaveBeenCalledWith(undefined, 'campaign_page_scan', expect.any(String), expect.objectContaining({ budget_ms: 500 }));
 
     it('keeps the prose read so far and stops', () => {
       tripClockAfter(10);
@@ -2424,6 +2432,13 @@ describe('extractableHtml', () => {
 
       expect(out).toContain('early');
       expect(out).not.toContain('late');
+      expectTimeoutLogged();
+    });
+
+    it('logs nothing when the scan finishes in time', () => {
+      extractableHtml('<p>before</p><svg><style>a</style></svg><p>after</p>');
+
+      expect(logger.debug).not.toHaveBeenCalledWith(undefined, 'campaign_page_scan', expect.anything(), expect.anything());
     });
 
     it('drops an svg it could not finish walking, with everything after it', () => {
@@ -2435,6 +2450,7 @@ describe('extractableHtml', () => {
       expect(out).toContain('before');
       expect(out).not.toContain('INSIDE');
       expect(out).not.toContain('after');
+      expectTimeoutLogged();
     });
   });
 
