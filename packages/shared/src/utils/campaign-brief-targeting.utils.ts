@@ -42,8 +42,10 @@ export function normalizeGoogleBriefAudience(raw: unknown): GoogleBriefAudience 
   const segments: string[] = [];
   const seen = new Set<string>();
   for (const entry of Array.isArray(record['segments']) ? record['segments'] : []) {
+    // Checked on the whole entry, before the cut, so a long segment cannot lose its "lookalikes" to the length limit.
+    if (typeof entry === 'string' && GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN.test(entry.replace(/\s+/g, ' '))) continue;
     const segment = briefText(entry, limits.segmentLength);
-    if (segment === '' || seen.has(segment.toLowerCase()) || GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN.test(segment)) continue;
+    if (segment === '' || seen.has(segment.toLowerCase())) continue;
     seen.add(segment.toLowerCase());
     segments.push(segment);
     if (segments.length === limits.maxSegments) break;

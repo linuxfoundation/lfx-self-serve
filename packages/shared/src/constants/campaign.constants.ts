@@ -2524,9 +2524,10 @@ export const GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST: readonly string[] = ['IN', 'CN'];
 
 /**
  * Segment types a brief never recommends (#6734, Google Ads reviewer B8): Google retired similar audiences
- * (lookalikes) in 2023, so a segment naming one cannot be built.
+ * (lookalikes) in 2023, so a segment naming one cannot be built. The words may be joined by spaces, an ASCII
+ * hyphen or a Unicode hyphen or dash ("Look alike", "Look‑alike", "Similar-audiences"), or not at all.
  */
-export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar audiences?\b|\blook-?alikes?\b/i;
+export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015]*audiences?\b|\blook[\s\-\u2010-\u2015]*alikes?\b/iu;
 
 /**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since

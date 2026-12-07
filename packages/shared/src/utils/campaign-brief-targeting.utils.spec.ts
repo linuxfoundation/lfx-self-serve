@@ -48,6 +48,20 @@ describe('normalizeGoogleBriefAudience', () => {
       { approach: 'prospecting', segments: ['Similar audiences: lookalikes of past attendee lists', 'Look-alike: event site visitors', 'In-market: Cloud'] },
       { approach: 'prospecting', segments: ['In-market: Cloud'], rationale: '' },
     ],
+    [
+      'leaves them out however the words are joined, and past the length limit',
+      {
+        approach: 'prospecting',
+        segments: [
+          'Look alike: past attendees',
+          'Look\u2011alike: past attendees',
+          'Similar-audiences: site visitors',
+          `${words(30)}: lookalikes`,
+          'In-market: Cloud',
+        ],
+      },
+      { approach: 'prospecting', segments: ['In-market: Cloud'], rationale: '' },
+    ],
     ['is null when nothing usable is left', { approach: 'nope', segments: ['  '], rationale: 3 }, null],
     ['is null for a non-object', ['prospecting'], null],
     ['is null when absent', undefined, null],
