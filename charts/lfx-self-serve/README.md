@@ -1065,9 +1065,10 @@ it is off, a CDP company's Overview is greyed in place and every Overview data r
 `SECTION_OFF_BY_DESIGN`; requests made with an account id never read it.
 
 The CDP Projects switch ([lfx-self-serve#6610](https://github.com/linuxfoundation/lfx-self-serve/issues/6610)) defaults to
-`"false"` until its warehouse tables are built in production, and accepts the same `"auto"` value. While it is off, a CDP
-company's Projects page is greyed in place and `GET /api/orgs/{CDP id}/lens/projects` answers 403 `SECTION_OFF_BY_DESIGN`;
-requests made with an account id never read it.
+`"true"`, now that its warehouse tables are built in production, so every release serves the page to LF staff. It accepts
+the same `"auto"` value, and `"false"` in an environment's values turns it off. While it is off, a CDP company's Projects
+page is greyed in place and `GET /api/orgs/{CDP id}/lens/projects` answers 403 `SECTION_OFF_BY_DESIGN`; requests made
+with an account id never read it.
 
 #### AI Service Configuration
 
