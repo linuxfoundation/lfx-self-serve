@@ -49,8 +49,9 @@ export interface SnowflakeQueryOptions {
   /**
    * This caller set a deadline it expects to miss sometimes (the CDP search): when the query times out
    * on the service's own `timeout` timer, the miss is not counted toward the circuit breaker — the HALF_OPEN probe slot
-   * is released, as for pool backpressure — and the query still rejects so the caller can degrade. Every other error
-   * still counts, and an OPEN breaker still fails the query fast. Scoped to the caller that sets it, never global.
+   * is released, as for pool backpressure — and the query still rejects so the caller can degrade. Every other
+   * service-health error still counts (a rejected statement never does; see `isStatementFaultError`), and an OPEN
+   * breaker still fails the query fast. Scoped to the caller that sets it, never global.
    */
   expectTimeout?: boolean;
 }

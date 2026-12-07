@@ -920,7 +920,7 @@ This is a request fault, not a Snowflake outage, so it does not count toward the
 queue, it only frees the HALF_OPEN probe slot. Unrecognized value-conversion errors have the same exemption (see §7),
 and so does any other statement Snowflake rejects as a compilation or data error (see §9). Lost access still counts —
 including "does not exist or not authorized", which can mean a revoked GRANT — unless the caller passed
-`expectMissingObject` (or `expectInvalidIdentifier`). `SnowflakeService` then treats it like the request faults above: the failure count and circuit state are left untouched and only the HALF_OPEN probe slot
+`expectMissingObject`. `SnowflakeService` then treats it like the request faults above: the failure count and circuit state are left untouched and only the HALF_OPEN probe slot
 is freed. It does NOT record a success, which would reset the pod-wide count other queries have accumulated — reachable
 whenever an exempt object and a core table are missing together, since Snowflake blames only one of them. That caller
 must alert on the error itself.
@@ -1007,9 +1007,9 @@ or the path to it, is unhealthy. A statement that request input can break must n
   carry no SQLSTATE.
 - Authentication and session errors (§1), statement and pool acquire timeouts (§2, §3), and pool creation failures.
 - Any `OperationFailedError` outside classes `42` and `22`, or without a SQLSTATE.
-- Lost access (`isAccessLossError`), even though Snowflake reports some of it as a class-42 error: "does not exist or not
-  authorized" (002003 / 42S02), insufficient privileges (003001 / 42501), no active warehouse, or a resource monitor
-  stopping the warehouse. Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query.
+- Lost access (`isAccessLossError`), even though Snowflake reports some of it as a class-42 or class-22 error: "does
+  not exist or not authorized" (002003 / 42S02), insufficient privileges (003001 / 42501), a session with no current
+  database or schema (090105 / 090106), no active warehouse, or a resource monitor stopping the warehouse. Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query.
   The `snowflake_query` error log carries `access_loss: true` for these, so an alert can tell them apart from an
   outage.
 

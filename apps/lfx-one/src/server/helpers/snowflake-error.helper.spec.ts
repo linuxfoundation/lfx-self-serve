@@ -209,7 +209,6 @@ describe('isStatementFaultError', () => {
     ['an unrecognized date', operationFailed('100040', '22007', "Date 'x' is not recognized")],
     ['a division by zero', operationFailed('100051', '22012', 'Division by zero')],
     ['an out-of-range row count', operationFailed('002011', '2201X', "Invalid row count '1e+25' in result offset clause")],
-    ['a lowercase SQLSTATE', operationFailed('001003', '42000'.toLowerCase(), 'SQL compilation error: syntax error')],
   ])('matches %s', (_label, error) => {
     expect(isStatementFaultError(error)).toBe(true);
   });
@@ -218,6 +217,8 @@ describe('isStatementFaultError', () => {
     ['a revoked or missing object', operationFailed('002003', '42S02', "SQL compilation error: Object 'A.B.C' does not exist or not authorized.")],
     ['insufficient privileges', operationFailed('003001', '42501', "SQL access control error: Insufficient privileges to operate on schema 'B'")],
     ['a missing object with an unexpected SQLSTATE', operationFailed('002003', '42000', "Object 'A.B.C' does not exist or not authorized.")],
+    ['a lowercase access-loss SQLSTATE', operationFailed('000000', '42s02', 'Other failure')],
+    ['a session with no current database', operationFailed('090105', '22000', 'Cannot perform SELECT. This session does not have a current database.')],
     ['no active warehouse', operationFailed('000606', '42000', 'No active warehouse selected in the current session.')],
     ['a statement timeout', operationFailed('000630', '57014', 'Statement reached its statement or warehouse timeout of 60 second(s) and was canceled.')],
     ['a session error', operationFailed('390114', '08001', 'Authentication token has expired.  The user must authenticate again.')],
@@ -242,6 +243,10 @@ describe('isAccessLossError', () => {
     ['the 003001 code alone', Object.assign(new Error('Other failure'), { code: '003001' })],
     ['the 42S02 SQLSTATE alone', Object.assign(new Error('Other failure'), { sqlState: '42S02' })],
     ['the 42501 SQLSTATE alone', Object.assign(new Error('Other failure'), { sqlState: '42501' })],
+    ['a lowercase 42s02 SQLSTATE', Object.assign(new Error('Other failure'), { sqlState: '42s02' })],
+    ['the 090105 code alone', Object.assign(new Error('Other failure'), { code: '090105' })],
+    ['the 090106 code alone', Object.assign(new Error('Other failure'), { code: '090106' })],
+    ['a no-current-schema message', new Error('Cannot perform SELECT. This session does not have a current schema.')],
     ['a missing-object message', new Error("Object 'A.B.C' does not exist or not authorized.")],
     ['an insufficient-privileges message', new Error("Insufficient privileges to operate on warehouse 'WH'")],
     ['a no-warehouse message', new Error('No active warehouse selected in the current session.')],

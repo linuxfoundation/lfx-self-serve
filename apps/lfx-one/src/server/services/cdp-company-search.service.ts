@@ -25,7 +25,7 @@ const SEARCH_TABLE = 'CDP_COMPANY_SEARCH';
  * check (the route runs `requireCdpAudience` first, so nothing here is read or filled for an outsider).
  *
  * - Bounded by a 1-second deadline that does not count toward the shared circuit breaker (`expectTimeout`); every
- *   other error counts, and an open breaker fails the search fast.
+ *   other service-health error counts (see `isStatementFaultError`), and an open breaker fails the search fast.
  * - A missed deadline, an error, or a list built more than 48 hours ago answers no rows and `unavailable: true`,
  *   with a warning naming the reason. B2B search is a separate request and is never affected.
  * - Rows are cached per normalized term for 15 minutes with the list's build time; the 48-hour limit is checked on
