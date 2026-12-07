@@ -3,8 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS, GOOGLE_BRIEF_CALLOUT_COUNT, GOOGLE_BRIEF_SNIPPET_COUNT } from '../constants/campaign.constants';
 import {
+  GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
+  GOOGLE_BRIEF_CALLOUT_COUNT,
+  GOOGLE_BRIEF_SNIPPET_COUNT,
+  MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES,
+} from '../constants/campaign.constants';
+import {
+  carriesBriefExtensionEdits,
   googleStructuredSnippetFromInput,
   isOffGoalSitelinkUrl,
   restoreGoogleStructuredSnippets,
@@ -151,6 +157,7 @@ describe('restoreGoogleStructuredSnippets (B9)', () => {
       { header: 'styles', values: ['A', 'B', 'C'] },
       { header: 'Brands', values: ['A', 'a'] },
       { header: 'Models', values: ['A', 'B', 'C', 4] },
+      { header: 'Shows', values: Array.from({ length: MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES + 1 }, (_, i) => ['A', 'B', 'C'][i % 3]) },
       'Types',
     ];
     expect(restoreGoogleStructuredSnippets(stored)).toEqual([
@@ -171,5 +178,20 @@ describe('sameGoogleStructuredSnippets (B9)', () => {
     ['an added value', list, [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs', 'Demos'] }], false],
   ])('%s', (_label, a, b, expected) => {
     expect(sameGoogleStructuredSnippets(a, b)).toBe(expected);
+  });
+});
+
+describe('carriesBriefExtensionEdits (B9)', () => {
+  const same = (a: string[] | undefined, b: string[] | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  it.each([
+    ['an unchanged baseline', ['Gen'], ['Gen'], ['Edited'], true],
+    ['absent on both sides, hand-typed entries', undefined, undefined, ['Typed'], true],
+    ['an emptied list over a list the brief holds', ['Gen'], ['Gen'], [], true],
+    ['a regenerated list', ['New'], ['Gen'], ['Edited'], false],
+    ['a brief that lost its list', undefined, ['Gen'], ['Edited'], false],
+    ['an empty draft for a brief that never had a list', undefined, undefined, [], false],
+    ['no draft list', ['Gen'], ['Gen'], undefined, false],
+  ])('%s', (_label, brief, generated, draft, expected) => {
+    expect(carriesBriefExtensionEdits(brief, generated, draft, same)).toBe(expected);
   });
 });

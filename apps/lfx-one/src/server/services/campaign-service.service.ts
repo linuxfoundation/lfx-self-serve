@@ -5467,7 +5467,7 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       reddit: brief.redditCopy ?? null,
       meta: brief.metaCopy ?? null,
       // Written as `null` when the brief has no list, NOT as `[]`, and the difference is load-bearing
-      // on the way back: `populateFromBrief` seeds these two on `!== undefined`. `null` restores as
+      // on the way back: `populateFromBrief` seeds these three on `!== undefined`. `null` restores as
       // absent — the generator produced nothing, or ran before these fields existed — and leaves an
       // editor the operator may have typed into alone. `[]` says something narrower and reaches here
       // from one producer only: `briefWithCarriedExtensions`, which carries the operator's own
@@ -5479,7 +5479,6 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       // these fit; the same reasoning `targeting` carries for the planning fields.
       googleCallouts: brief.googleCallouts ?? null,
       googleSitelinks: brief.googleSitelinks ?? null,
-      // #6737: on the same `null`-is-absent rule as the two above.
       googleStructuredSnippets: brief.googleStructuredSnippets ?? null,
       // Stored beside them, and read back on the same `null`-is-absent rule, though nothing here
       // CLEARS an editor: the Optimize tab's negative-keyword editor opens pre-filled from this

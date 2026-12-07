@@ -781,19 +781,19 @@ export class PlanningTabComponent implements OnInit {
    *
    * Held here rather than emitted straight through because generation and the hand-off are
    * separate moments: the SSE events arrive while the operator is still reading the brief, and
-   * `onProceedToImplementation` is what posts them onward. There is no editor for either on THIS
-   * tab -- the Implementation tab owns that, and owns the cap enforcement with it.
+   * `onProceedToImplementation` is what posts them onward. There is no editor for any of the three
+   * (callouts, sitelinks and, since #6737, structured snippets) on THIS tab -- the Implementation tab
+   * owns that, and owns the cap enforcement with it.
    */
   protected readonly googleCallouts = signal<string[]>([]);
   protected readonly googleSitelinks = signal<CampaignSitelink[]>([]);
-  /** Structured snippets the generator drafted (#6737), held on the same terms as the two lists above. */
   protected readonly googleStructuredSnippets = signal<CampaignStructuredSnippet[]>([]);
   /**
    * Negative keywords the generator produced, carried to the Optimize tab's editor the same way
-   * the two above are carried to the Implementation tab's — held here, emitted by
+   * the three above are carried to the Implementation tab's — held here, emitted by
    * `onProceedToImplementation`, no editor on THIS tab.
    *
-   * Set by the GENERATE stream only, as those two are. A refinement leaves it alone, and not for
+   * Set by the GENERATE stream only, as those three are. A refinement leaves it alone, and not for
    * their reason — there is nothing of the operator's here for a regeneration to overwrite, since
    * the only place they edit these is the Optimize tab's own text box after launch. It is that
    * `streamRefinedBrief` never scrapes: it has no event details to build negatives from, so a
@@ -2244,15 +2244,15 @@ export class PlanningTabComponent implements OnInit {
       // things from here on: `[]` is a list and CLEARS the Implementation tab's editor, while
       // absence leaves entries the operator typed by hand alone. Emitting `[]` unconditionally
       // would store `[]` on every row this app writes and make the `null`-vs-`[]` contract
-      // `toBriefInput` and `populateFromBrief` are built on unreachable. Neither signal is operator-
-      // editable on this tab — they are set from the stream and cleared on reset — so an empty one
+      // `toBriefInput` and `populateFromBrief` are built on unreachable. None of the three signals is
+      // operator-editable on this tab — they are set from the stream and cleared on reset — so an empty one
       // can only mean the list was never generated.
       googleCallouts: this.googleCallouts().length > 0 ? this.googleCallouts() : undefined,
       googleSitelinks: this.googleSitelinks().length > 0 ? this.googleSitelinks() : undefined,
       googleStructuredSnippets: this.googleStructuredSnippets().length > 0 ? this.googleStructuredSnippets() : undefined,
-      // `undefined` rather than `[]` on the same rule as the two above, though the consequence is
+      // `undefined` rather than `[]` on the same rule as the three above, though the consequence is
       // milder: nothing is cleared by an empty negative list, it simply offers the Optimize tab
-      // nothing. Kept identical so one reader of these three lines does not have to hold two rules.
+      // nothing. Kept identical so one reader of these four lines does not have to hold two rules.
       negativeKeywords: this.negativeKeywords().length > 0 ? this.negativeKeywords() : undefined,
       hsUtm: this.hsUtm(),
       totalBudget: budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : null,

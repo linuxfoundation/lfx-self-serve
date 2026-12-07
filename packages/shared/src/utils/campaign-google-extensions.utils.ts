@@ -12,6 +12,7 @@ import {
   GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH,
   GOOGLE_BRIEF_SNIPPET_COUNT,
   GOOGLE_BRIEF_SNIPPET_HEADERS,
+  MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES,
   googleAdsToLower,
   googleAdsTrimSpace,
 } from '../constants/campaign.constants';
@@ -171,7 +172,8 @@ export function shapeGoogleStructuredSnippets(parsed: unknown, max: number = GOO
  *
  * Each entry is kept only when {@link googleStructuredSnippetFromInput} accepts it against the entries kept before it,
  * so a row written by an older or foreign client cannot open the editor on a snippet the operator could not have
- * added. An unusable entry is dropped, not the list. The header is NOT held to {@link GOOGLE_BRIEF_SNIPPET_HEADERS}:
+ * added. An unusable entry is dropped, not the list, and so is one holding more values than the create would accept
+ * ({@link MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES}, repeats included, since the add-guard keeps repeats as typed). The header is NOT held to {@link GOOGLE_BRIEF_SNIPPET_HEADERS}:
  * a stored list may hold the operator's own edits, which the editor takes under any header.
  */
 export function restoreGoogleStructuredSnippets(value: unknown): CampaignStructuredSnippet[] | undefined {
@@ -181,6 +183,7 @@ export function restoreGoogleStructuredSnippets(value: unknown): CampaignStructu
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const record = entry as Record<string, unknown>;
     if (typeof record['header'] !== 'string' || !Array.isArray(record['values'])) continue;
+    if (record['values'].length > MAX_GOOGLE_CREATIVE_NESTED_LIST_ENTRIES) continue;
     const values = record['values'].filter((item): item is string => typeof item === 'string');
     const snippet = googleStructuredSnippetFromInput(record['header'], values, snippets);
     if (snippet) snippets.push(snippet);
@@ -207,4 +210,21 @@ export function sameGoogleStructuredSnippets(
       return snippet.header === other.header && snippet.values.length === other.values.length && snippet.values.every((value, i) => value === other.values[i]);
     })
   );
+}
+
+/**
+ * Whether the extension carry (`briefWithCarriedExtensions`) puts the operator's edited list on an incoming brief, for
+ * one extension list (#6737): the draft holds a list, the incoming brief still holds the list those edits were typed
+ * over (`same` against the generator baseline, absent matching absent), and the draft is not an empty list for a brief
+ * that never had one, which would write a clearance of a list that was never there.
+ */
+export function carriesBriefExtensionEdits<T>(
+  briefList: readonly T[] | undefined,
+  generatedList: readonly T[] | undefined,
+  draftList: readonly T[] | undefined,
+  same: (a: T[] | undefined, b: T[] | undefined) => boolean
+): boolean {
+  if (draftList === undefined) return false;
+  if (!same(briefList as T[] | undefined, generatedList as T[] | undefined)) return false;
+  return !(briefList === undefined && draftList.length === 0);
 }
