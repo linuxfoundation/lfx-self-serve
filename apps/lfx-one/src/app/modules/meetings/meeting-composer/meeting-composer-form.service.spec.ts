@@ -2744,10 +2744,17 @@ describe('MeetingComposerFormService — series edit save gate', () => {
 });
 
 describe('MeetingComposerFormService — recurrence/start date consistency (linuxfoundation/lfx-self-serve-ops#2143)', () => {
-  // The 2nd Monday of January 2030, in UTC — matches the pattern below.
-  const consistentStartDate = new Date('2030-01-14T17:00:00.000Z');
+  // Local-constructor dates, not an ISO 'Z' string: recurrenceMatchesStartDateValidator reads
+  // startDate's own getDay()/getDate() directly (it's already a wall-clock carrier in production,
+  // never re-zoned — see recurrenceMatchesWallClockDate's doc). An ISO 'Z' string's local getters
+  // depend on the test runner's own system timezone instead of the date actually intended, which
+  // is exactly what made this flaky in CI (recurrence.validators.spec.ts's wallClock() exists for
+  // the same reason).
+  const wallClock = (year: number, month: number, day: number): Date => new Date(year, month - 1, day, 12, 0, 0);
+  // The 2nd Monday of January 2030 — matches the pattern below.
+  const consistentStartDate = wallClock(2030, 1, 14);
   // The 1st Monday of January 2030 — same weekday, wrong ordinal, the incident's exact shape.
-  const inconsistentStartDate = new Date('2030-01-07T17:00:00.000Z');
+  const inconsistentStartDate = wallClock(2030, 1, 7);
   const monthlySecondMonday = { type: RecurrenceType.MONTHLY, repeat_interval: 3, monthly_week: 2, monthly_week_day: 2 };
 
   function openCreate(): MeetingComposerFormService {

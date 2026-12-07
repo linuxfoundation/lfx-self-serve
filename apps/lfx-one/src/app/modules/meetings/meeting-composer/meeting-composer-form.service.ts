@@ -1370,7 +1370,11 @@ export class MeetingComposerFormService {
         important_links: new FormArray([]),
         committees: new FormControl([]),
       },
-      { validators: futureDateTimeValidator() }
+      // recurrenceMatchesStartDateValidator here covers create, where updateFormValidator() (the
+      // edit-mode hydration path) never runs; that path replaces this whole array via
+      // setValidators() and re-adds it unconditionally for anything but an occurrence edit, so this
+      // initial copy only has to cover create.
+      { validators: [futureDateTimeValidator(), recurrenceMatchesStartDateValidator()] }
     );
   }
 
