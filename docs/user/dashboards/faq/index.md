@@ -75,7 +75,7 @@ The Health Metrics page (`/foundation/health-metrics`) is available only to the 
 
 ## Why don't I see Campaigns or Campaign Impact?
 
-Both pages are under **Marketing** in the Foundation lens. **Campaigns** is available only to the foundation's executive director. **Campaign Impact** is available to the executive director, and Linux Foundation staff see its social listening summary only. Anyone else who opens either page is taken to the Foundation overview. See [Campaigns](../campaigns/) and [Campaign Impact](../campaign-impact/).
+Both pages are under **Marketing** in the Foundation lens. **Campaigns** is available only to executive directors. **Campaign Impact** is available to executive directors, and Linux Foundation staff see its social listening summary only. Anyone else who opens either page is taken to the Foundation overview. See [Campaigns](../campaigns/) and [Campaign Impact](../campaign-impact/).
 
 ## Why don't I see Projects in the Foundation lens?
 
