@@ -383,6 +383,35 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()).toBeNull();
     });
 
+    it('looks past a brief that names no edition and offers a dated one for this edition, else keeps it (#6803)', async () => {
+      const undated: CampaignBriefLoadResult = {
+        ...loaded('kubecon-cloudnativecon-europe'),
+        briefId: 'brief-undated',
+        brief: {
+          ...exampleBrief,
+          eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-cloudnativecon-europe', name: 'Kubecon Cloudnativecon Europe', dates: '' },
+        },
+      } as CampaignBriefLoadResult;
+      const edition = `kubecon-cloudnativecon-europe-${year + 1}`;
+      const dated: CampaignBriefLoadResult = {
+        ...loaded(edition),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: edition, dates: `March 15-18, ${year + 1}` } },
+      } as CampaignBriefLoadResult;
+      const stored = new Map<string, CampaignBriefLoadResult>([
+        ['kubecon-cloudnativecon-europe', undated],
+        [edition, dated],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe(edition);
+
+      campaignService.loadBrief.mockImplementation((slug: string) => of(slug === 'kubecon-cloudnativecon-europe' ? undated : none));
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-japan/');
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-cloudnativecon-europe');
+    });
+
     it('reports a failed lookup as it is, without guessing further', async () => {
       campaignService.loadBrief.mockImplementation(() => throwError(() => new Error('upstream down')));
 

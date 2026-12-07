@@ -74,6 +74,19 @@ export function campaignEditedEditionSlug(slug: string, fromYear: number | null,
 }
 
 /**
+ * Whether a stored brief names no edition at all: no dates with a year, no year in its event name, no year segment in
+ * its key ({@link campaignEventEditionYear} is `null`).
+ *
+ * Such a brief cannot be judged another edition ({@link campaignBriefIsEarlierEdition} keeps it), but it cannot be
+ * shown to be this one either. The Plan tab's URL lookup therefore keeps looking past it through the edition keys,
+ * offers a dated brief found there, and falls back to this one only when none is (#6803). An undated legacy brief
+ * under the year-less key otherwise hid the approved brief for the edition being planned (KubeCon EU 2027).
+ */
+export function campaignBriefNamesNoEdition(details: CampaignBriefEditionFacts): boolean {
+  return campaignEventEditionYear(details) === null;
+}
+
+/**
  * Whether a stored brief is for an edition that has already started by `now`, so it cannot be the
  * one being planned.
  *

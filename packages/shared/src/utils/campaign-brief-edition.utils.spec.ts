@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
 import {
   campaignBriefIsEarlierEdition,
+  campaignBriefNamesNoEdition,
   campaignBriefIsOtherEdition,
   campaignEditedEditionSlug,
   campaignEditionBriefSlug,
@@ -60,6 +61,19 @@ describe('campaignEditedEditionSlug', () => {
     expect(campaignEditedEditionSlug('kubecon-europe', 2026, 2027)).toBe('kubecon-europe');
     expect(campaignEditedEditionSlug('kubecon-europe-2026', 2026, 2026)).toBe('kubecon-europe-2026');
     expect(campaignEditedEditionSlug('kubecon-europe-2026', null, 2027)).toBe('kubecon-europe-2026');
+  });
+});
+
+describe('campaignBriefNamesNoEdition (#6803)', () => {
+  it.each<[string, Partial<CampaignBriefEditionFacts>, boolean]>([
+    ['a brief with no dates, no year in its name and a year-less key', {}, true],
+    ['a brief whose name only has no year', { name: 'Kubecon Cloudnativecon Europe' }, true],
+    ['a brief whose dates name a day and year', { dates: 'March 15-18, 2027' }, false],
+    ['a brief whose dates name only a year', { dates: 'Spring 2027' }, false],
+    ['a brief whose name names the year', { name: 'KubeCon EU 2027' }, false],
+    ['a brief filed under an edition key', { slug: 'kubecon-cloudnativecon-europe-2027' }, false],
+  ])('%s', (_name, overrides, expected) => {
+    expect(campaignBriefNamesNoEdition(facts(overrides))).toBe(expected);
   });
 });
 

@@ -43,6 +43,7 @@ import {
 import {
   briefSlugYearCandidates,
   campaignBriefIsOtherEdition,
+  campaignBriefNamesNoEdition,
   campaignEditedEditionSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
@@ -3047,7 +3048,8 @@ export class PlanningTabComponent implements OnInit {
    * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
    * found, unreadable or failed answer is the answer, except that a brief for another edition
-   * counts as a miss (`skipOtherEdition`, #6654, #6666). A survey is skipped, since its
+   * counts as a miss (`skipOtherEdition`, #6654, #6666), and a brief that names no edition at all is
+   * offered only when no year-suffixed key holds one (#6803). A survey is skipped, since its
    * slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
@@ -3061,8 +3063,20 @@ export class PlanningTabComponent implements OnInit {
       );
     // Nor a newsletter: its slug already names the issue.
     const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear(), stage === 'Post-Event');
+    // A brief that names no edition (`campaignBriefNamesNoEdition`, #6803) is held as a fallback while the edition keys
+    // are asked: a dated brief found there is this edition's and takes its place, and a miss or a failure keeps it.
+    const undated = (found: CampaignBriefLookupHit): boolean =>
+      found.result?.status === 'loaded' && found.result.brief !== null && campaignBriefNamesNoEdition(found.result.brief.eventDetails);
+    const keepLooking = (found: CampaignBriefLookupHit): boolean => found.result !== null && (found.result.status === 'none' || undated(found));
     return candidates.reduce(
-      (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
+      (found$, candidate) =>
+        found$.pipe(
+          switchMap((found) =>
+            keepLooking(found)
+              ? lookup(candidate).pipe(map((next) => (undated(found) && (next.result === null || next.result.status === 'none') ? found : next)))
+              : of(found)
+          )
+        ),
       lookup(slug)
     );
   }
