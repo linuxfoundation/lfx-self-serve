@@ -29,6 +29,7 @@ import {
   VoteResultsResponse,
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
+import { DueDateLabelPipe } from '@pipes/due-date-label.pipe';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { VoteDescriptionPipe } from '../pipes/vote-description.pipe';
 import { CommitteeService } from '@services/committee.service';
@@ -153,7 +154,7 @@ describe('VoteDetailComponent', () => {
         set: {
           imports: [NgTemplateOutlet, LinkifyHtmlPipe, VoteDescriptionPipe, ...realImports],
           schemas: [NO_ERRORS_SCHEMA],
-          providers: [{ provide: DialogService, useValue: dialogService }],
+          providers: [{ provide: DialogService, useValue: dialogService }, DueDateLabelPipe],
         },
       })
       .compileComponents();
@@ -4479,13 +4480,16 @@ describe('VoteDetailComponent', () => {
         expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum not reached yet (25% turnout, 75% required)');
       });
 
-      it('shows the rules only while secret-ballot results are held', async () => {
+      it('keeps turnout but no leader lines or verdict while secret-ballot results are held (#6486)', async () => {
         voteService.fetchVote.mockReturnValue(of(majorityVote({ pseudo_anonymity: true })));
         voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
         const fixture = await setupMajority();
 
         expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50%');
-        expect(testId(fixture, 'vote-majority-quorum-status')).toBeNull();
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum reached so far (75% turnout, 50% required)');
+        expect(testId(fixture, 'vote-majority-quorum-voters-needed')).toBeNull();
+        expect(testId(fixture, 'vote-majority-quorum-leaders')).toBeNull();
+        expect(testId(fixture, 'vote-majority-quorum-send-reminder')).toBeNull();
         expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
       });
 
@@ -4567,14 +4571,15 @@ describe('VoteDetailComponent', () => {
         expect(testId(fixture, 'vote-majority-outcome-question-1')).toBeNull();
       });
 
-      it('shows the rules only while secret-ballot results are held', async () => {
+      it('keeps turnout but no leader lines while secret-ballot results are held (#6486)', async () => {
         voteService.fetchVote.mockReturnValue(of(majorityVote({ pseudo_anonymity: true })));
         voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
         const fixture = await setupMajority();
         const card = testId(fixture, 'vote-detail-overview-results');
 
         expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
-        expect(testId(fixture, 'vote-majority-quorum-status')).toBeNull();
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-status"]'))).toBe('Quorum reached so far (75% turnout, 50% required)');
+        expect(testId(fixture, 'vote-majority-quorum-leaders')).toBeNull();
       });
 
       it('keeps a count-only Abstain row under the rebased bars of a closed one-question vote (#6485)', async () => {
@@ -4675,6 +4680,100 @@ describe('VoteDetailComponent', () => {
         const fixture = await setupMajority();
 
         expect(squash(testId(fixture, 'vote-detail-results-empty'))).toBe('No votes recorded yet.');
+      });
+    });
+
+    describe('live quorum card (#6486)', () => {
+      const hoursAhead = (hours: number): string => new Date(Date.now() + hours * 3600 * 1000).toISOString();
+      const openVote = (overrides: Partial<Vote> = {}): Vote =>
+        majorityVote({ status: PollStatus.ACTIVE, quorum_percentage: 75, end_time: hoursAhead(240), ...overrides });
+      const quorumCard = (fixture: ComponentFixture<VoteDetailComponent>): HTMLElement | null => testId(fixture, 'vote-majority-quorum');
+      const clickCardReminder = (fixture: ComponentFixture<VoteDetailComponent>): void =>
+        (fixture.nativeElement.querySelector('[data-testid="vote-majority-quorum-send-reminder"] button') as HTMLButtonElement).click();
+
+      it.each(['overview', 'results'])('shows voters needed and the leader line on the %s tab', async (tab) => {
+        queryParamMap.next(convertToParamMap({ tab }));
+        voteService.fetchVote.mockReturnValue(of(openVote()));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-voters-needed'))).toBe('2 more voters needed to reach quorum');
+        expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 100% of votes cast for an option (needs 50% or more)');
+        expect(quorumCard(fixture)?.classList.contains('bg-gray-50')).toBe(true);
+      });
+
+      it('keeps the Overview summary and card line on the same option-only base with abstentions (#6485, #6486)', async () => {
+        // Yes 3, No 1 and one abstention: both lines use 3 of 4 votes cast for an option (75%), not 3 of 5 responses (60%).
+        voteService.fetchVote.mockReturnValue(of(openVote({ quorum_percentage: 50 })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(3, 1, 5, 6)));
+        const fixture = await setupMajority();
+
+        expect(read(fixture, 'overviewSummary')).toEqual([expect.objectContaining({ text: 'Yes leads with 75%' })]);
+        expect(squash(testId(fixture, 'vote-majority-quorum-leaders'))).toBe('Yes leads with 75% of votes cast for an option (needs 50% or more)');
+      });
+
+      it('opens the reminder dialog from the card', async () => {
+        const vote = openVote();
+        voteService.fetchVote.mockReturnValue(of(vote));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        clickCardReminder(fixture);
+
+        expect(dialogService.open).toHaveBeenCalledWith(VoteReminderDialogComponent, expect.objectContaining({ data: { vote } }));
+      });
+
+      it('turns amber with the closing label when the deadline is near', async () => {
+        voteService.fetchVote.mockReturnValue(of(openVote({ end_time: hoursAhead(2) })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(quorumCard(fixture)?.classList.contains('bg-amber-50')).toBe(true);
+        expect(squash(testId(fixture, 'vote-majority-quorum-voters-needed'))).toMatch(/^2 more voters needed to reach quorum · Closes (today|tomorrow)$/);
+      });
+
+      it('stays neutral with a far deadline', async () => {
+        voteService.fetchVote.mockReturnValue(of(openVote()));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(quorumCard(fixture)?.classList.contains('bg-gray-50')).toBe(true);
+        expect(quorumCard(fixture)?.classList.contains('bg-amber-50')).toBe(false);
+      });
+
+      it('drops voters needed and the card reminder once quorum is reached', async () => {
+        voteService.fetchVote.mockReturnValue(of(openVote({ end_time: hoursAhead(2) })));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(3, 0, 3, 4)));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum reached so far (75% turnout, 75% required)');
+        expect(testId(fixture, 'vote-majority-quorum-voters-needed')).toBeNull();
+        expect(testId(fixture, 'vote-majority-quorum-send-reminder')).toBeNull();
+        expect(quorumCard(fixture)?.classList.contains('bg-amber-50')).toBe(false);
+      });
+
+      it('offers no card reminder to a non-manager', async () => {
+        projectService.getProjectStrict.mockReturnValue(of({ writer: false } as Project));
+        voteService.fetchVote.mockReturnValue(of(openVote()));
+        voteService.getVoteResults.mockReturnValue(of(majorityResults(1, 0, 1, 4)));
+        const fixture = await setupMajority();
+
+        expect(testId(fixture, 'vote-majority-quorum-send-reminder')).toBeNull();
+      });
+
+      it('keeps turnout, voters needed and the card reminder on an open vote with held results', async () => {
+        const vote = openVote({ pseudo_anonymity: true, quorum_percentage: 100 });
+        voteService.fetchVote.mockReturnValue(of(vote));
+        voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
+        const fixture = await setupMajority();
+
+        expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum not reached yet (75% turnout, 100% required)');
+        expect(squash(testId(fixture, 'vote-majority-quorum-voters-needed'))).toBe('1 more voter needed to reach quorum');
+        expect(testId(fixture, 'vote-majority-quorum-leaders')).toBeNull();
+
+        clickCardReminder(fixture);
+
+        expect(dialogService.open).toHaveBeenCalledWith(VoteReminderDialogComponent, expect.objectContaining({ data: { vote } }));
       });
     });
   });

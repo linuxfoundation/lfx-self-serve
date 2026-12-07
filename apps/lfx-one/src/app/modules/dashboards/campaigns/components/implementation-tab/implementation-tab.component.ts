@@ -484,6 +484,7 @@ import {
   googleAdsDevicesOn,
   googleAdsTextWeight,
   googleAdsToUpperCode,
+  googleBriefEventFacts,
   googleCallExtensionRefusal,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
@@ -521,6 +522,7 @@ import {
   googleGeoLabelsFor,
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
+  googleImageAdHeadlineSource,
   isGoogleAdsGeoTargetType,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
@@ -720,6 +722,7 @@ import {
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
+  googleStructuredSnippetFromInput,
   metaCreateRefusal,
   metaDraftFields,
   metaDraftRestore,
@@ -7997,34 +8000,13 @@ export class ImplementationTabComponent implements OnInit {
    * Boolean for the reason {@link addGoogleSitelink} is: a refusal must leave the sub-form filled,
    * so the operator can fix the field the warning names rather than retype a header and four values.
    *
-   * One refusal per branch of upstream's `validateStructuredSnippets`, in its order — the cap on the
-   * raw list, a blank header, the header's rune bound, the case-folded header duplicate, then the
-   * values in ITS loop's order (blanks skipped, each remaining value's rune bound, case-folded
-   * repeats collapsed), and finally the minimum and maximum counted on what survived that loop. A
-   * snippet that passes every one is one upstream accepts.
-   *
-   * The values are stored AS TYPED, minus blank lines: the repeats upstream collapses are left in
-   * place, because the guard above has already established that enough distinct ones remain and
-   * dropping them here would make the dispatched list disagree with the one this app judged.
+   * The rule is upstream's `validateStructuredSnippets`, one refusal per branch in its order, held in the shared
+   * {@link googleStructuredSnippetFromInput} (#6737) so the brief's generator and restore apply the same one.
    */
   protected addGoogleStructuredSnippet(header: string, values: string[]): boolean {
-    if (this.googleStructuredSnippets().length >= GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS) return false;
-
-    const trimmedHeader = googleAdsTrimSpace(header);
-    if (!trimmedHeader) return false;
-    if ([...trimmedHeader].length > GOOGLE_ADS_MAX_SNIPPET_HEADER_RUNES) return false;
-    if (this.googleStructuredSnippets().some((s) => googleAdsToLower(s.header) === googleAdsToLower(trimmedHeader))) return false;
-
-    const trimmedValues = values.map((value) => googleAdsTrimSpace(value)).filter((value) => value !== '');
-    // The rune bound BEFORE the repeat is collapsed, exactly as upstream's loop checks it — so an
-    // over-long value that merely repeats an earlier one is still refused.
-    if (trimmedValues.some((value) => [...value].length > GOOGLE_ADS_MAX_SNIPPET_VALUE_RUNES)) return false;
-
-    const distinct = new Set(trimmedValues.map((value) => googleAdsToLower(value))).size;
-    if (distinct < GOOGLE_ADS_MIN_SNIPPET_VALUES) return false;
-    if (distinct > GOOGLE_ADS_MAX_SNIPPET_VALUES) return false;
-
-    this.googleStructuredSnippets.update((snippets) => [...snippets, { header: trimmedHeader, values: trimmedValues }]);
+    const snippet = googleStructuredSnippetFromInput(header, values, this.googleStructuredSnippets());
+    if (!snippet) return false;
+    this.googleStructuredSnippets.update((snippets) => [...snippets, snippet]);
     this.emitDraft();
     return true;
   }
@@ -11177,7 +11159,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
    * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), and failing that the first Search description the descriptions did not take. A headline reads as a headline, so it is
+   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
+   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
    * preferred over a description; skipping values already seeded keeps the ad from repeating one line
    * in two of its fields. When every candidate is taken the field is left for the operator.
    */
@@ -11187,8 +11170,14 @@ export class ImplementationTabComponent implements OnInit {
     // On campaign-service's de-duplication key ({@link creativeRepeatKey}), as the lists above are, so a
     // candidate differing from a seeded line only in case or a Go-trimmed space does not repeat it.
     const taken = new Set([...copy.headlines, ...copy.descriptions].map((value) => this.creativeRepeatKey(value)));
+    // Held to the same place-and-date rule as the short headlines (B3), so a line left out there does not come back here (#6732).
+    const headlines = googleImageAdHeadlineSource(
+      this.asArray(this.generatedDemandGenCopy(brief)?.['headlines']),
+      [],
+      googleBriefEventFacts(brief.eventDetails)
+    );
     const candidates = [
-      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['headlines'])),
+      ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
     ];
     this.seedGoogleCreative(channel, {
@@ -11211,15 +11200,15 @@ export class ImplementationTabComponent implements OnInit {
   ): { headlines: string[]; descriptions: string[]; businessName: string; callToActionText: string } {
     const search = this.generatedCopy(brief, ['google_search']);
     const demandGen = this.generatedDemandGenCopy(brief);
-    const list = (control: string, key: string): string[] =>
-      this.cappedCreativeCopy(
-        channel,
-        control,
-        this.fittingCreativeCopy(channel, control, [...this.asArray(demandGen?.[key]), ...this.asArray(search?.[key])])
-      );
+    const list = (control: string, candidates: unknown[]): string[] =>
+      this.cappedCreativeCopy(channel, control, this.fittingCreativeCopy(channel, control, candidates));
     return {
-      headlines: list('headlines', 'headlines'),
-      descriptions: list('descriptions', 'descriptions'),
+      // Headlines that only give a place and a date are left out of the padding from Search as well (B3).
+      headlines: list(
+        'headlines',
+        googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
+      ),
+      descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
       businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };
@@ -11790,6 +11779,10 @@ export class ImplementationTabComponent implements OnInit {
     // an object, and a shallow spread would leave the brief's own entries reachable from the editor.
     if (brief.googleSitelinks !== undefined) {
       this.googleSitelinks.set(brief.googleSitelinks.map((s) => ({ ...s })));
+    }
+    // #6737: on the same presence rule, values copied for the reason the sitelinks are.
+    if (brief.googleStructuredSnippets !== undefined) {
+      this.googleStructuredSnippets.set(brief.googleStructuredSnippets.map((s) => ({ ...s, values: [...s.values] })));
     }
 
     // After `resetGoogleFields` emptied the creative groups, like the Search copy above; the draft

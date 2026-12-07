@@ -3,7 +3,7 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, computed, inject, Injectable, linkedSignal, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import {
@@ -32,7 +32,25 @@ import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { catchError, combineLatest, EMPTY, exhaustMap, filter, finalize, first, forkJoin, map, merge, Observable, of, switchMap, take, tap, timer } from 'rxjs';
+import {
+  catchError,
+  combineLatest,
+  defaultIfEmpty,
+  EMPTY,
+  exhaustMap,
+  filter,
+  finalize,
+  first,
+  forkJoin,
+  map,
+  merge,
+  Observable,
+  of,
+  switchMap,
+  take,
+  tap,
+  timer,
+} from 'rxjs';
 
 /**
  * State of the redesigned groups page, provided by the page component.
@@ -47,6 +65,7 @@ export class GroupsHomeStore {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly importService = inject(CommitteeMemberImportService);
   private readonly projectContext = inject(ProjectContextService);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** `project` on the project and foundation lens routes, which list every group of the active context. */
   public readonly scope: 'me' | 'project' = this.readScope();
@@ -63,6 +82,8 @@ export class GroupsHomeStore {
   private readonly leftUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
   /** Member counts of groups left on a project page, as loaded before leaving. */
   private readonly leftTotalsState: WritableSignal<ReadonlyMap<string, number>> = signal(new Map());
+  /** Groups deleted here; they stay hidden while the index catches up. */
+  private readonly deletedUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
   /** The context the groups were last requested for; `null` before the first request. */
   private contextUid: string | null = null;
   private readonly visibleCountState: WritableSignal<number> = linkedSignal({
@@ -81,11 +102,13 @@ export class GroupsHomeStore {
   /** Every group on the page, A–Z, with `behavioralClass` and `classDisplay` set. */
   public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
-    if (!left.size) return this.loadedGroups();
+    const deleted = this.deletedUidsState();
+    const loaded = deleted.size ? this.loadedGroups().filter((group) => !deleted.has(group.uid)) : this.loadedGroups();
+    if (!left.size) return loaded;
     // A project page keeps a group the viewer left, without their role or their member-only mailing lists.
     if (this.scope === 'project') {
       const totals = this.leftTotalsState();
-      return this.loadedGroups().map((group) => {
+      return loaded.map((group) => {
         if (!left.has(group.uid)) return group;
         // Count the viewer out until a fetch returns a changed count.
         const before = totals.get(group.uid);
@@ -93,7 +116,7 @@ export class GroupsHomeStore {
         return { ...group, total_members: totalMembers, my_role: undefined, my_member_uid: undefined, mailing_lists: undefined };
       });
     }
-    return this.loadedGroups().filter((group) => !left.has(group.uid));
+    return loaded.filter((group) => !left.has(group.uid));
   });
   /** Groups per behavioral class, over every group. */
   public readonly classCounts: Signal<Record<GroupBehavioralClass, number>> = this.initClassCounts();
@@ -149,12 +172,36 @@ export class GroupsHomeStore {
       this.leftTotalsState.update((totals) => new Map(totals).set(uid, total));
     }
     this.leftUidsState.update((left) => new Set(left).add(uid));
-    if (this.scope === 'project') return;
-    // A tab or scope with no groups left disappears, so the list falls back to every group.
-    const tab = this.tabState();
-    if (tab !== 'all' && this.classCounts()[tab] === 0) this.tabState.set('all');
-    const scope = this.filtersState().scope;
-    if (scope && !this.groups().some((group) => group.project_uid === scope)) this.clearFilter('scope');
+    if (this.scope !== 'project') this.dropEmptyTabAndScope();
+  }
+
+  /** Drops a group deleted here from the list, tabs and counts, on every page. */
+  public deleteGroup(uid: string): void {
+    this.deletedUidsState.update((deleted) => new Set(deleted).add(uid));
+    this.dropEmptyTabAndScope();
+  }
+
+  /** The membership index lags a join, so polls until the group is listed as the viewer's, then refreshes the groups in place. */
+  public refreshAfterJoin(uid: string): void {
+    this.restoreGroup(uid);
+    timer(400, 400)
+      .pipe(
+        take(6),
+        exhaustMap(() => this.committeeService.getMyCommitteeUids()),
+        filter((uids) => uids.includes(uid)),
+        take(1),
+        defaultIfEmpty(null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => this.refresh());
+  }
+
+  /** Refreshes the groups until the group's server-side member count includes `added` new members. */
+  public refreshAfterAdd(uid: string, added: number): void {
+    const total = this.loadedGroups().find((group) => group.uid === uid)?.total_members ?? 0;
+    this.reconcileImportedTotals(new Map([[uid, total + added]]))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
   }
 
   /** Shows a group left earlier in this visit again, once the viewer rejoins it. */
@@ -253,6 +300,7 @@ export class GroupsHomeStore {
           if (changed) {
             this.leftUidsState.set(new Set());
             this.leftTotalsState.set(new Map());
+            this.deletedUidsState.set(new Set());
             this.resetFilters();
             this.visibleCountState.set(GROUPS_HOME_PAGE_SIZE);
           }
@@ -273,7 +321,10 @@ export class GroupsHomeStore {
                 })
                 .sort((a, b) => a.name.localeCompare(b.name))
             ),
-            tap(() => this.failedState.set(false)),
+            tap((groups) => {
+              this.failedState.set(false);
+              this.dropChangedLeftTotals(groups);
+            }),
             catchError((error: HttpErrorResponse) => {
               console.error('Failed to load groups:', error.status, error.message);
               if (silent) return EMPTY;
@@ -286,6 +337,23 @@ export class GroupsHomeStore {
       ),
       { initialValue: [] }
     );
+  }
+
+  /** A tab or scope with no groups left disappears, so the list falls back to every group. */
+  private dropEmptyTabAndScope(): void {
+    const tab = this.tabState();
+    if (tab !== 'all' && this.classCounts()[tab] === 0) this.tabState.set('all');
+    const scope = this.filtersState().scope;
+    if (scope && !this.groups().some((group) => group.project_uid === scope)) this.clearFilter('scope');
+  }
+
+  /** A fetch with a new count for a left group already counts the viewer out, so its saved count is dropped for good. */
+  private dropChangedLeftTotals(groups: readonly GroupsPageGroup[]): void {
+    const totals = this.leftTotalsState();
+    if (!totals.size) return;
+    const next = new Map(totals);
+    for (const group of groups) if (next.has(group.uid) && next.get(group.uid) !== group.total_members) next.delete(group.uid);
+    if (next.size !== totals.size) this.leftTotalsState.set(next);
   }
 
   /** Retained reports cover settlements before the page loads; refreshes never replay notifications or restart an attempt. */

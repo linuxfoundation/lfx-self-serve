@@ -4,7 +4,7 @@ description: Link, verify, and remove the social and email identities used to at
 audience: [all]
 product_area: Account
 tags: [account, identities, github, gitlab, email, verification, linux-com-alias, meeting-invitations, merge-accounts]
-last_updated: 2026-11-16
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -21,7 +21,7 @@ The **Identities** tab is where you manage the accounts used to identify you and
 ## Open Identities
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
+2. Select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar.
 3. Open the **Identities** tab, or go directly to `/profile/identities`.
 
 ## Verified vs unverified identities

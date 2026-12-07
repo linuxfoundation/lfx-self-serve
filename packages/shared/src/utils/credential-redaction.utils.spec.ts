@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
+import { CREDENTIAL_REDACTION_MAX_URL_DEPTH, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
 import {
   redactInviteToken,
   redactGatewazeProxyCredentials,
@@ -11,6 +11,31 @@ import {
   redactMeetingPassword,
   redactMeetingPasswordInText,
 } from './credential-redaction.utils';
+
+/** `inner` carried as a percent-encoded `returnTo` `levels` times, as nested redirects carry a URL. */
+function nested(inner: string, levels: number): string {
+  let url = inner;
+  for (let level = 0; level < levels; level++) {
+    url = `/login?returnTo=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
+/** `url`'s `returnTo` unwrapped `levels` times. */
+function unwrap(url: string, levels: number): string {
+  let value = url;
+  for (let level = 0; level < levels; level++) {
+    value = new URL(value, 'http://localhost').searchParams.get('returnTo') as string;
+  }
+  return value;
+}
+
+/**
+ * The most a redacted URL can grow over its input, per UTF-16 code unit: a three-byte character such
+ * as `漢` percent-encodes to nine characters, and each nested level that is written back encodes its
+ * three `%` signs once more (`%` to `%25`), adding six.
+ */
+const MAX_REDACTION_GROWTH = 9 + 6 * CREDENTIAL_REDACTION_MAX_URL_DEPTH;
 
 describe('redactInviteToken', () => {
   const ORIGIN = 'https://lfx.example.com';
@@ -183,7 +208,7 @@ describe('redactGatewazeProxyCredentials', () => {
     expect(redactGatewazeProxyCredentials(url, 'http://localhost')).toBe(url);
   });
 
-  it('redacts a proxy URL nested in returnTo, at any depth', () => {
+  it('redacts a proxy URL nested in returnTo, one and two levels deep', () => {
     const inner = '/api/gatewaze/supabase/storage/v1/object/sign/a?token=SIGNED';
     const once = redactGatewazeProxyCredentials(`/login?returnTo=${encodeURIComponent(inner)}`, 'http://localhost');
     const twice = redactGatewazeProxyCredentials(
@@ -200,6 +225,55 @@ describe('redactGatewazeProxyCredentials', () => {
     expect(redactGatewazeProxyCredentials('https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=S', 'https://app.example.test')).toBe(
       'https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted'
     );
+  });
+});
+
+describe('nested URL depth', () => {
+  const CAP = CREDENTIAL_REDACTION_MAX_URL_DEPTH;
+
+  it.each([
+    ['a meeting passcode', '/meetings/m-1?password=SECRET', redactMeetingPassword, '/meetings/m-1?password=redacted'],
+    ['an invite token', '/invite?token=SECRET', redactInviteToken, '/invite?token=redacted'],
+    ['a proxy credential', '/api/gatewaze/x?token=SECRET', redactGatewazeProxyCredentials, '/api/gatewaze/x?token=redacted'],
+  ])('redacts %s nested as deep as the cap, and drops the query of one nested deeper', (_label, inner, redact, expected) => {
+    const atCap = redact(nested(inner, CAP), 'http://localhost');
+    expect(unwrap(atCap, CAP)).toBe(expected);
+
+    const pastCap = redact(nested(inner, CAP + 1), 'http://localhost');
+    expect(pastCap).not.toContain('SECRET');
+    expect(unwrap(pastCap, CAP + 1)).toBe(inner.slice(0, inner.indexOf('?')));
+  });
+
+  it.each([
+    ['a meeting passcode', '/m?passcode=SECRET'],
+    ['an invite token', '/invite?token=SECRET'],
+    ['a proxy credential', '/api/gatewaze/x?token=SECRET'],
+  ])('keeps the output a small multiple of a URL with %s under hundreds of unencoded levels', (_label, inner) => {
+    const url = '/a?returnTo='.repeat(160) + inner;
+
+    const redacted = redactLoggedUrl(url, 'http://localhost');
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
+  });
+
+  it('redacts a request-line-sized URL nested thousands of levels deep, its output bounded', () => {
+    const url = '/a?r='.repeat(3_270) + '/m?passcode=SECRET';
+    expect(url.length).toBeGreaterThan(16_000);
+
+    const redacted = redactLoggedUrl(url, 'http://localhost');
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
+  });
+
+  it.each(['é', '漢', '😀'])('bounds the growth of a long non-ASCII value (%s) nested as deep as the cap', (character) => {
+    const url = '/a?r='.repeat(CAP) + `/${character.repeat(3_000)}?passcode=SECRET`;
+
+    const redacted = redactLoggedUrl(url, 'http://localhost');
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
   });
 });
 

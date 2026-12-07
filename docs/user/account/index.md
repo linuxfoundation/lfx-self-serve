@@ -4,7 +4,7 @@ description: Manage your LFX account — work history and affiliations, identiti
 audience: [all]
 product_area: Account
 tags: [account, settings, affiliations, identities, individual-enrollment, cla, transactions]
-last_updated: 2026-11-05
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -27,7 +27,7 @@ All authenticated users have an account. Every user can view and manage their ow
 
 ## Navigation
 
-Account areas live under the **Profile & Account** hub. Go to **app.lfx.dev**, select [**Profile & Account**](/profile) from the left navigation sidebar, and choose a tab:
+Account areas live under the **Profile & Account** hub. Go to **app.lfx.dev**, select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar, and choose a tab:
 
 | Tab                         | Route                            | Description                                                                                             | Documentation                                     |
 | --------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |

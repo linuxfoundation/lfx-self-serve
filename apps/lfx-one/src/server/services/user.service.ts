@@ -744,7 +744,7 @@ export class UserService {
     // v1_meeting index so the organizer chip resolves on Me-lens past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
 
-    const accessed = await this.accessCheckService.addAccessToResources(req, withCreatedBy, 'v1_past_meeting', 'organizer');
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
     const withAccess = options?.includeAttendance ? await attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
     if (options?.includeArtifacts) this.applyPastMeetingArtifacts(withAccess, recordingUrls, primarySummaries);
     return withAccess;
@@ -928,7 +928,7 @@ export class UserService {
     // Webhook-created past meetings carry a service-account created_by — join back to the live
     // v1_meeting index so the organizer chip resolves on Me-lens latest-past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
-    return this.accessCheckService.addAccessToResources(req, withCreatedBy, 'v1_past_meeting', 'organizer');
+    return this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
   }
 
   /**

@@ -194,19 +194,19 @@ describe('MeetingDetailsToolsComponent', () => {
 
     beforeEach(() => startTime.set(minutesFromNow(-10)));
 
-    it('shows the organizer the key the BFF sends while Join shows', async () => {
+    it('shows the key the BFF sends while Join shows, to organizers and meeting hosts', async () => {
       await render(KEY, 'soon');
+      expect(find('meeting-details-host-key')).not.toBeNull();
+      await render({ ...KEY, organizer: false }, 'soon');
       expect(find('meeting-details-host-key')).not.toBeNull();
       await render(KEY, 'live');
       expect(find('meeting-details-host-key')).not.toBeNull();
     });
 
-    it('stays hidden outside the join window, for anyone but the organizer, and without a key from the BFF', async () => {
+    it('stays hidden outside the join window and without a key from the BFF', async () => {
       await render(KEY, 'far');
       expect(find('meeting-details-host-key')).toBeNull();
       await render(KEY, 'ended');
-      expect(find('meeting-details-host-key')).toBeNull();
-      await render({ ...KEY, organizer: false }, 'soon');
       expect(find('meeting-details-host-key')).toBeNull();
       await render({ ...KEY, can_view_host_key: false }, 'soon');
       expect(find('meeting-details-host-key')).toBeNull();

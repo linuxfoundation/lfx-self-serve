@@ -1858,10 +1858,11 @@ describe('MeetingCardComponent — RSVP cache freshness', () => {
 /**
  * Covers the `readOnly` flag the card hands the summary modal.
  * @description The "See AI Summary" button is shown to every viewer who may see the summary, but
- * the modal's Edit and Approve actions only succeed for an organizer (the relation the upstream
+ * the modal's Edit and Approve actions only succeed for a summary approver (FGA
+ * `v1_past_meeting#summary_approver`: an organizer or a Meeting Host, the relation the upstream
  * write checks) with a summary uid to write back to. The card decides that from the same
- * `meeting().organizer` snapshot the review banner uses, so a non-organizer opens the modal
- * view-only instead of seeing actions the write path would refuse.
+ * `can_review_summary` / `organizer` snapshot the review banner uses, so a viewer who can only
+ * read opens the modal view-only instead of seeing actions the write path would refuse.
  */
 describe('MeetingCardComponent — summary modal read-only', () => {
   const PAST_MEETING = { id: 'past-1', meeting_and_occurrence_id: 'meeting-1-0', project_uid: 'project-1', title: 'TAC Sync' } as PastMeeting;
@@ -1932,7 +1933,8 @@ describe('MeetingCardComponent — summary modal read-only', () => {
   it.each([
     ['organizer: false', { ...PAST_MEETING, organizer: false }],
     ['organizer absent', PAST_MEETING],
-  ])('opens read-only for a viewer who is not an organizer (%s)', async (_label, meeting) => {
+    ['can_review_summary: false', { ...PAST_MEETING, organizer: false, can_review_summary: false }],
+  ])('opens read-only for a viewer who cannot review the summary (%s)', async (_label, meeting) => {
     const component = await mount(meeting, SUMMARY);
 
     component.openSummaryModal();
@@ -1948,6 +1950,22 @@ describe('MeetingCardComponent — summary modal read-only', () => {
 
     expect(dialogOpen).toHaveBeenCalledTimes(1);
     expect(dialogOpen.mock.calls[0][1].data).toMatchObject({ summaryUid: 'sum-1', readOnly: false });
+  });
+
+  it('offers the actions to a host who is not an organizer (can_review_summary)', async () => {
+    const component = await mount({ ...PAST_MEETING, organizer: false, can_review_summary: true }, SUMMARY);
+
+    expect(component.canReviewSummary()).toBe(true);
+    component.openSummaryModal();
+
+    expect(dialogOpen).toHaveBeenCalledTimes(1);
+    expect(dialogOpen.mock.calls[0][1].data).toMatchObject({ summaryUid: 'sum-1', readOnly: false });
+  });
+
+  it('does not treat a plain viewer as able to review the summary', async () => {
+    const component = await mount({ ...PAST_MEETING, organizer: false, can_review_summary: false }, SUMMARY);
+
+    expect(component.canReviewSummary()).toBe(false);
   });
 
   it('still opens read-only for an organizer when the summary has no uid', async () => {

@@ -28,7 +28,7 @@ const { stripPersonalFields } = await import('./org-lens-employee-view.helper');
  *    controllers answer about the caller themselves and carry no third party's name or address at all.
  */
 
-type Disposition = 'redacts' | 'blocked' | 'counts-only' | 'staff-only' | 'self-only';
+type Disposition = 'redacts' | 'blocked' | 'counts-only' | 'self-only';
 
 const CONTROLLER_DISPOSITION: Record<string, Disposition> = {
   'org-lens-access.controller.ts': 'blocked', // People page, Access tab
@@ -45,7 +45,7 @@ const CONTROLLER_DISPOSITION: Record<string, Disposition> = {
   'org-lens-people.controller.ts': 'blocked',
   'org-lens-project-detail.controller.ts': 'redacts',
   'org-lens-projects.controller.ts': 'redacts',
-  'org-lens-roi.controller.ts': 'staff-only', // requireOrgLensRoiAudience: LF staff only, never the employee view
+  'org-lens-roi.controller.ts': 'counts-only', // modelled portfolio figures; no person-level rows
   'org-lens-training.controller.ts': 'counts-only', // stats, filters and group tables are counts; the roster panel is blocked
 };
 

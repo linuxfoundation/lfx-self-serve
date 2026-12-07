@@ -206,7 +206,7 @@
           }
         </div>
         @if (joinable()) {
-          <!-- Host key sits just before Join for the organizer. -->
+          <!-- Host key sits just before Join for organizers and meeting hosts. -->
           <span class="z-[1] col-[2/-1] row-start-3 inline-flex items-center gap-[6px] self-end justify-self-end @[481px]:self-auto">
             @if (hostKey(); as key) {
               <lfx-meeting-host-key compact size="small" [hostKey]="key" data-testid="meetings-home-row-host-key" />

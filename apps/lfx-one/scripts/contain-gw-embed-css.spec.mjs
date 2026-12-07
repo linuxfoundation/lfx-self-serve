@@ -131,6 +131,36 @@ describe('containCss', () => {
     expect(css).toContain('animation-name: enter-from');
   });
 
+  it('treats keyframe names as literal identifiers, not patterns', () => {
+    // The stylesheet comes from upstream, so a name is text to compare. `a.c` must not match `abc`.
+    const { css } = containCss('@keyframes a.c { to { opacity: 1 } } .x { animation: abc 1s; }');
+
+    expect(css).toContain('animation: abc 1s');
+  });
+
+  it('renames a reference to a keyframe name with non-ASCII characters', () => {
+    const { css } = containCss('@keyframes fade-é { to { opacity: 1 } } .x { animation: fade-é 1s; }');
+
+    expect(css).toContain(`animation: ${NAME_PREFIX}fade-é 1s`);
+  });
+
+  it('leaves a long declaration alone when keyframe names hold pattern syntax', () => {
+    const subject = 'a'.repeat(10_000);
+    const { css } = containCss(`@keyframes (a*)*b { to { opacity: 1 } } @keyframes a[ { } .x { animation: ${subject} 1s; }`);
+
+    expect(css).toContain(`animation: ${subject} 1s`);
+  });
+
+  it('renames every reference when a sheet defines many keyframes', () => {
+    const count = 2_000;
+    const sheet = Array.from({ length: count }, (_, i) => `@keyframes k${i} { to { opacity: 1 } } .c${i} { animation: k${i} 1s, other 2s; }`).join('\n');
+
+    const { css } = containCss(sheet);
+
+    expect(css).toContain(`animation: ${NAME_PREFIX}k0 1s, other 2s`);
+    expect(css).toContain(`animation: ${NAME_PREFIX}k${count - 1} 1s, other 2s`);
+  });
+
   it('leaves keyframe steps alone', () => {
     const { css } = containCss('@keyframes spin { from { opacity: 0 } to { opacity: 1 } }');
 

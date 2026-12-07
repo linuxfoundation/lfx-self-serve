@@ -5,7 +5,6 @@ import { ApplicationRef, signal, TemplateRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { GROUPS_HOME_UNDO_MS } from '@lfx-one/shared/constants';
 import { PendingInvitation, UiToastConfig } from '@lfx-one/shared/interfaces';
-import { CommitteeService } from '@services/committee.service';
 import { InvitationAcceptFlowService } from '@services/invitation-accept-flow.service';
 import { InvitationService } from '@services/invitation.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
@@ -43,8 +42,7 @@ describe('GroupInvitationsComponent', () => {
   let decline: ReturnType<typeof vi.fn<() => Observable<void>>>;
   let show: ReturnType<typeof vi.fn<(config: UiToastConfig) => { id: string; dismiss: () => void }>>;
   let dismiss: ReturnType<typeof vi.fn<() => void>>;
-  let refresh: ReturnType<typeof vi.fn>;
-  let restoreGroup: ReturnType<typeof vi.fn>;
+  let refreshAfterJoin: ReturnType<typeof vi.fn>;
   let openDrawer: ReturnType<typeof vi.fn>;
   let closeDrawer: ReturnType<typeof vi.fn<() => void>>;
 
@@ -84,8 +82,7 @@ describe('GroupInvitationsComponent', () => {
     decline = vi.fn(() => of(undefined));
     dismiss = vi.fn<() => void>();
     show = vi.fn(() => ({ id: 'toast', dismiss }));
-    refresh = vi.fn();
-    restoreGroup = vi.fn();
+    refreshAfterJoin = vi.fn();
     closeDrawer = vi.fn<() => void>();
     // Renders the drawer template straight into the page; the uikit drawer has its own spec.
     openDrawer = vi.fn((template: TemplateRef<unknown>) => {
@@ -129,8 +126,7 @@ describe('GroupInvitationsComponent', () => {
           },
         },
         { provide: InvitationAcceptFlowService, useValue: { accept } },
-        { provide: CommitteeService, useValue: { getMyCommitteeUids: () => of(['committee-a']) } },
-        { provide: GroupsHomeStore, useValue: { refresh, restoreGroup } },
+        { provide: GroupsHomeStore, useValue: { refreshAfterJoin } },
         { provide: UiDrawerService, useValue: { open: openDrawer } },
         { provide: UiToastService, useValue: { show } },
       ],
@@ -194,19 +190,14 @@ describe('GroupInvitationsComponent', () => {
     );
   });
 
-  it('accepts, drops the row, confirms the join and refreshes the groups once the group is listed', async () => {
+  it('accepts, drops the row, confirms the join and refreshes the groups', async () => {
     await render([invitation('a'), invitation('b')]);
     await open();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     (all('groups-redesign-invitations-row')[0].querySelector('[data-testid="groups-redesign-invitations-accept"] button') as HTMLButtonElement).click();
 
     expect(accept).toHaveBeenCalledWith(expect.objectContaining({ committeeUid: 'committee-a', inviteUid: 'a', committeeName: 'Synthetic Group a' }));
     expect(show).toHaveBeenCalledWith({ message: "You've joined Synthetic Group a" });
-    expect(restoreGroup).toHaveBeenCalledWith('committee-a');
-    expect(refresh).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(400);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+    expect(refreshAfterJoin).toHaveBeenCalledWith('committee-a');
     await settle();
     expect(all('groups-redesign-invitations-row')).toHaveLength(1);
   });

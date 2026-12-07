@@ -17,6 +17,7 @@ import { InvitationService } from '@services/invitation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
+import { DialogService } from 'primeng/dynamicdialog';
 import { EMPTY, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,6 +78,7 @@ describe('GroupsRedesignComponent', () => {
     );
     TestBed.configureTestingModule({
       providers: [
+        DialogService,
         {
           provide: CommitteeService,
           useValue: {

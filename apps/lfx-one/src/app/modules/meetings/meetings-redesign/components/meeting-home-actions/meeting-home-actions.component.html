@@ -39,6 +39,11 @@
     }
     @if (canDelete()) {
       <lfx-ui-menu-separator />
+      @if (cancellableOccurrence()) {
+        <lfx-ui-menu-item icon="fa-light fa-ban" (triggered)="cancelOccurrence()" data-testid="meetings-home-row-actions-cancel-occurrence"
+          >Cancel Occurrence</lfx-ui-menu-item
+        >
+      }
       <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="deleteMeeting()" data-testid="meetings-home-row-actions-delete"
         >Delete Meeting</lfx-ui-menu-item
       >

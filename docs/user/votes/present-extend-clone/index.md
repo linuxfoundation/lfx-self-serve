@@ -23,7 +23,7 @@ You need permission to manage the vote. If you don't have it, **Present** isn't 
 
 ### While the vote is open
 
-The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet**, which changes to **Reached** once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable.
+The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet · 2 more voters needed to reach quorum**, which changes to **Reached**, without the count of voters needed, once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable.
 
 Descriptions follow the same [formatting rules](../create-vote/#description-formatting) as the ballot and vote page, including a literal fallback for mixed unsupported placeholders and HTML.
 

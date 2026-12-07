@@ -32,6 +32,8 @@ const CREDENTIAL_URL_PATHS = new Set(['/invite', '/invite/error', '/mentorship/m
 // credentials. Mirrors GW_HOST_SESSION_PROXY_API_MOUNT and GW_HOST_SESSION_PROXY_CREDENTIAL_QUERY_PARAMS.
 const GATEWAZE_PROXY_MOUNT = '/api/gatewaze';
 const GATEWAZE_PROXY_CREDENTIAL_PARAMS = ['token', 'access_token', 'refresh_token', 'code'];
+// Levels of `returnTo` followed; a deeper one loses its query. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
+const MAX_RETURN_TO_DEPTH = 4;
 // Upstream path that carries the mentor invite token as a segment.
 export const MENTOR_INVITE_UPSTREAM_PATH = '/mentorship/v1/mentor-invites/';
 // Upstream mentor candidate search, whose `?search=` can be a full email address. Mirrors the path the BFF builds in
@@ -41,8 +43,13 @@ export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/progra
 /**
  * Returns a root-relative request URL with an invite `token` replaced by `redacted`, on the
  * credential pages and inside a `returnTo` that points at one; any other URL comes back unchanged.
+ * A `returnTo` nested more than {@link MAX_RETURN_TO_DEPTH} levels deep loses its query string.
  */
 export function redactCredentialUrl(rawUrl) {
+  return redactCredentialUrlAt(rawUrl, 0);
+}
+
+function redactCredentialUrlAt(rawUrl, depth) {
   try {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
@@ -62,7 +69,7 @@ export function redactCredentialUrl(rawUrl) {
     }
     const returnTo = url.searchParams.get('returnTo');
     if (returnTo) {
-      const redactedReturnTo = redactCredentialUrl(returnTo);
+      const redactedReturnTo = depth < MAX_RETURN_TO_DEPTH ? redactCredentialUrlAt(returnTo, depth + 1) : returnTo.split('?')[0];
       if (redactedReturnTo !== returnTo) {
         url.searchParams.set('returnTo', redactedReturnTo);
         redacted = true;
