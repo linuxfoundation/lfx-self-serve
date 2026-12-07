@@ -999,11 +999,7 @@ export class OrgLensProjectsService {
    * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is one
    * idempotent bulk add; there is no single-slug membership probe, whose write would outlive a failed seed.
    */
-  private async resolveExplicitEditWorkspace(
-    req: Request,
-    accountId: string,
-    workspaceId: string
-  ): Promise<{ workspaceId: string; projectSlugs: string[] }> {
+  private async resolveExplicitEditWorkspace(req: Request, accountId: string, workspaceId: string): Promise<{ workspaceId: string; projectSlugs: string[] }> {
     const workspaces = await this.fetchWorkspaceMetadata(req, accountId);
     let workspace = workspaces.find((item) => item.id === workspaceId);
     if (!workspace && workspaceId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
