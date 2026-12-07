@@ -8,6 +8,7 @@ import {
   GW_EMBED_STYLESHEET_FAILURE_CACHE_MAX_ENTRIES,
   GW_EMBED_STYLESHEET_MAX_BYTES,
   GW_EMBED_STYLESHEET_MAX_IN_FLIGHT,
+  GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS,
   GW_EMBED_STYLESHEET_NEGATIVE_CACHE_MS,
 } from '@lfx-one/shared/constants';
 import { SCOPE } from '../../../scripts/lib/contain-gw-embed-css.mjs';
@@ -203,6 +204,14 @@ describe('GwEmbedStylesheetService', () => {
     it('rejects a non-CSS content type and does not cache it', async () => {
       fetchMock.mockImplementationOnce(async () => cssResponse('<html>proxy error</html>', { contentType: 'text/html' }));
       expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_bad_content_type' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a sheet with more selectors than the cap, and remembers the failure', async () => {
+      fetchMock.mockImplementationOnce(async () => cssResponse(`${'a,'.repeat(GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS)}b{color:red}`));
+
+      expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
+      expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 

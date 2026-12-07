@@ -18,4 +18,11 @@ export interface ContainCssResult {
   compoundRootSelectors: string[];
 }
 
-export function containCss(css: string): ContainCssResult;
+export interface ContainCssOptions {
+  /** Most selectors the transform scopes before it throws ContainCssLimitError. Unbounded when omitted. */
+  maxSelectors?: number;
+}
+
+export class ContainCssLimitError extends Error {}
+
+export function containCss(css: string, options?: ContainCssOptions): ContainCssResult;

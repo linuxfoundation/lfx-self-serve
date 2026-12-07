@@ -111,7 +111,10 @@ function remToPx(value) {
         return chunk;
       }
       // Negative lookbehind keeps custom properties like `--x-rem` and words ending in "rem".
-      return chunk.replace(/(?<![\w-])(-?\d*\.?\d+)rem\b/g, (_match, num) => `${parseFloat(num) * REM_BASELINE_PX}px`);
+      // The number is read inside a lookahead and then consumed by backreference, so it is matched
+      // once, at its full length. A plain `\d*\.?\d+` retries every shorter split of a digit run
+      // when `rem` doesn't follow it, which is quadratic in the run's length.
+      return chunk.replace(/(?<![\w-])(-?(?=(\d*\.?\d+))\2)rem\b/g, (_match, num) => `${parseFloat(num) * REM_BASELINE_PX}px`);
     })
     .join('');
 }
@@ -215,7 +218,21 @@ function renameAnimations(value, keyframeNames) {
   return value.replace(/[\w\u0080-￿-]+/g, (token) => (keyframeNames.has(token) ? `${NAME_PREFIX}${token}` : token));
 }
 
-export function containCss(css) {
+/** Thrown when a stylesheet holds more selectors than the caller allows; see `containCss`. */
+export class ContainCssLimitError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ContainCssLimitError';
+  }
+}
+
+/**
+ * Scopes `css` to the embed containers. `maxSelectors` bounds how many selectors it will scope.
+ * Each one gains the scope prefix, about a hundred characters, so a sheet made of short selectors
+ * grows far past its input size. Past the bound it throws `ContainCssLimitError` before writing
+ * any output. The build script trusts its input and passes no bound.
+ */
+export function containCss(css, { maxSelectors = Infinity } = {}) {
   const root = postcss.parse(css);
   const stats = { rules: 0, keyframes: 0, dropped: 0, remValues: 0 };
 
@@ -258,6 +275,7 @@ export function containCss(css) {
   });
 
   // Pass 4: scope every selector.
+  let scopedSelectors = 0;
   root.walkRules((rule) => {
     // Keyframe steps (`from`, `50%`) are not selectors and must never be scoped.
     const parentAt = rule.parent?.type === 'atrule' ? rule.parent.name.toLowerCase() : '';
@@ -268,7 +286,13 @@ export function containCss(css) {
       return;
     }
 
-    rule.selectors = rule.selectors.map((selector) => scopeSelector(selector, compoundRootSelectors));
+    const selectors = rule.selectors;
+    scopedSelectors += selectors.length;
+    if (scopedSelectors > maxSelectors) {
+      throw new ContainCssLimitError(`The stylesheet holds more than ${maxSelectors} selectors`);
+    }
+
+    rule.selectors = selectors.map((selector) => scopeSelector(selector, compoundRootSelectors));
     stats.rules += 1;
   });
 

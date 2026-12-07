@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { containCss, NAME_PREFIX, SCOPE } from './lib/contain-gw-embed-css.mjs';
+import { ContainCssLimitError, containCss, NAME_PREFIX, SCOPE } from './lib/contain-gw-embed-css.mjs';
 
 /**
  * The embed's stylesheet is authored for a page it owns outright. These assertions are what stops
@@ -183,6 +183,19 @@ describe('containCss', () => {
     expect(css).toContain('font-size: 12.25px');
   });
 
+  it('rebases signed and fractional rem values', () => {
+    const { css } = containCss('.a { margin: -0.5rem .5rem 1.25rem; }');
+
+    expect(css).toContain('margin: -7px 7px 17.5px');
+  });
+
+  it('reads a long run of digits once when rem does not follow it', () => {
+    const digits = '1'.repeat(200_000);
+    const { css } = containCss(`.a { margin: 1rem ${digits}; }`);
+
+    expect(css).toContain(`margin: 14px ${digits}`);
+  });
+
   it('leaves rem inside strings and urls untouched', () => {
     const { css } = containCss('.a { content: "1rem"; background: url(a-1rem.png); }');
 
@@ -276,6 +289,19 @@ describe('containCss', () => {
 
       expect(css).not.toMatch(/(^|})\s*(html|body|:root)[.:[]/);
     });
+  });
+
+  it('scopes up to maxSelectors selectors and refuses a sheet with more', () => {
+    const sheet = '.a, .b { color: red } .c { color: blue }';
+
+    expect(containCss(sheet, { maxSelectors: 3 }).stats.rules).toBe(2);
+    expect(() => containCss(sheet, { maxSelectors: 2 })).toThrow(ContainCssLimitError);
+  });
+
+  it('does not count keyframe steps or @font-face toward maxSelectors', () => {
+    const sheet = '@keyframes k { from { opacity: 0 } to { opacity: 1 } } @font-face { font-family: x } .a { color: red }';
+
+    expect(containCss(sheet, { maxSelectors: 1 }).stats.rules).toBe(1);
   });
 
   it('is idempotent, so re-running the build step cannot double-scope', () => {

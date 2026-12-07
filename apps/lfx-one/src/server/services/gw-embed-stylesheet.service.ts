@@ -10,11 +10,12 @@ import {
   GW_EMBED_STYLESHEET_FAILURE_CACHE_MAX_ENTRIES,
   GW_EMBED_STYLESHEET_MAX_BYTES,
   GW_EMBED_STYLESHEET_MAX_IN_FLIGHT,
+  GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS,
   GW_EMBED_STYLESHEET_NEGATIVE_CACHE_MS,
   GW_EMBED_STYLESHEET_UPSTREAM_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
 import { GwEmbedScopedStylesheet } from '@lfx-one/shared/interfaces';
-import { containCss } from '../../../scripts/lib/contain-gw-embed-css.mjs';
+import { ContainCssLimitError, containCss, type ContainCssResult } from '../../../scripts/lib/contain-gw-embed-css.mjs';
 import { MicroserviceError } from '../errors';
 import { getGwEmbedBaseUrl, loadGwEmbedTheme } from '../helpers/gw-embed.helper';
 import { logger } from './logger.service';
@@ -178,7 +179,17 @@ export class GwEmbedStylesheetService {
 
     const raw = await readBounded(response, GW_EMBED_STYLESHEET_MAX_BYTES, tooLarge);
 
-    const { css: contained, stats, compoundRootSelectors } = containCss(raw);
+    let result: ContainCssResult;
+    try {
+      result = containCss(raw, { maxSelectors: GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS });
+    } catch (error) {
+      if (error instanceof ContainCssLimitError) {
+        logger.warning(req, OPERATION, 'The embed stylesheet holds more selectors than allowed', { name, bytes_in: raw.length });
+        throw tooLarge();
+      }
+      throw error;
+    }
+    const { css: contained, stats, compoundRootSelectors } = result;
     if (stats.rules === 0) {
       logger.warning(req, OPERATION, 'The embed stylesheet contained no rules after transform', { name, bytes_in: raw.length });
       throw new MicroserviceError('The embed stylesheet is empty', 502, 'gw_embed_stylesheet_empty', { operation: OPERATION, service: SERVICE });
