@@ -4066,6 +4066,31 @@ describe('VoteDetailComponent', () => {
       const fixture = await setupOutcome();
 
       expect(inner(fixture, 'question-1', 'explanation')).toBe('Elected to fill 2 seats using Meek STV proportional counting.');
+      expect(testId(fixture, 'vote-detail-overview-seats-question-1')).toBeNull();
+    });
+
+    it.each([
+      { pollType: PollType.MEEK_STV, numWinners: 3, expected: 'Filling 3 seats' },
+      { pollType: PollType.MEEK_STV, numWinners: 1, expected: 'Filling 1 seat' },
+      { pollType: PollType.MEEK_STV, numWinners: undefined, expected: null },
+      { pollType: PollType.MEEK_STV, numWinners: 0, expected: null },
+      { pollType: PollType.INSTANT_RUNOFF_VOTE, numWinners: 3, expected: null },
+    ])('keeps seat context on a single-question no-winner Overview ($pollType, $numWinners)', async ({ pollType, numWinners, expected }) => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: pollType, num_winners: numWinners, status: PollStatus.ENDED })));
+      const results = rankedFinalResults();
+      results.poll_results[0].ranked_choice_winner_info = { poll_choices: [] };
+      voteService.getVoteResults.mockReturnValue(of(results));
+      const fixture = await setupOutcome();
+
+      expect(outcomes(fixture).get('question-1')?.result).toBe('none');
+      expect(inner(fixture, 'question-1', 'label')).toBe('No winner');
+      expect(inner(fixture, 'question-1', 'explanation')).toBe('');
+      const seatLine = testId(fixture, 'vote-detail-overview-seats-question-1');
+      if (expected) {
+        expect(seatLine?.textContent?.trim()).toBe(expected);
+      } else {
+        expect(seatLine).toBeNull();
+      }
     });
 
     it.each([

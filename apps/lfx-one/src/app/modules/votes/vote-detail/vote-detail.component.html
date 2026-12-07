@@ -366,7 +366,7 @@
                   [variant]="overviewSummary().length > 1 ? 'compact' : 'full'"
                   [ariaLabel]="overviewSummary().length > 1 ? 'Q' + (idx + 1) + ' outcome' : 'Outcome'"
                   [attr.data-testid]="'vote-detail-overview-outcome-' + line.questionId" />
-                @if (overviewSummary().length > 1 && meekStvSeatLine(); as seatLine) {
+                @if ((overviewSummary().length > 1 || outcome.result === 'none') && meekStvSeatLine(); as seatLine) {
                   <p class="text-sm text-slate-600" [attr.data-testid]="'vote-detail-overview-seats-' + line.questionId">{{ seatLine }}</p>
                 }
               } @else {
