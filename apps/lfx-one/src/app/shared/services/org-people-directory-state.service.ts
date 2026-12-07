@@ -22,9 +22,7 @@ import { map, Observable, of, shareReplay, tap } from 'rxjs';
  * The All Employees tab reads one directory per time range, commit filters, team members pick and organization scope;
  * the "Assign to Email" pickers in the Board/Committee/Key-Contacts modals read the unranged roster (no `range` sent,
  * and the filters do not apply). Concurrent callers are deduped via `shareReplay`; resolved responses are
- * memoized for a short TTL (or until `invalidate`, e.g. on retry), keyed by
- * `${orgUid}:${range}:${projectScope}:${commitScope}:${metric}:${teamMembers}:${orgScope}`, or `${orgUid}:roster` for the unranged roster,
- * suffixed with `:${company}` when a family roll-up's directory is narrowed to one of its organizations.
+ * memoized for a short TTL (or until `invalidate`, e.g. on retry).
  */
 // Client-side TTL so a long-lived SPA session re-hits the merged endpoint and picks up newly added live
 // people, rather than replaying the first response forever (which would bypass the server's short TTL).
@@ -50,7 +48,6 @@ export class OrgPeopleDirectoryStateService {
     orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE,
     company = ''
   ): Observable<OrgAllEmployeesResponse> {
-    // The company goes last, so `invalidate`'s organization prefix still drops every narrowed directory.
     const viewKey = range ? `${orgUid}:${range}:${orgCommitFiltersKey(filters)}:${teamMembers}:${orgScope}` : `${orgUid}:roster`;
     const key = company ? `${viewKey}:${company}` : viewKey;
     const companyParam = company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {};

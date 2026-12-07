@@ -20,7 +20,6 @@ import type {
 export class AllEmployeesService {
   private readonly http = inject(HttpClient);
 
-  /** `company` narrows a family roll-up's roster to one of its organizations; omitted, every organization served is listed. */
   public getAllEmployees(
     orgUid: string,
     range: OrgLensTimeRange,

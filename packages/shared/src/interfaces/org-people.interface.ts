@@ -210,14 +210,17 @@ export interface OrgAllEmployeeKeyContactOption {
 }
 
 /** Pre-decorated All Employees row — wire shape plus per-row derivatives baked once so the template stays method-free. */
+export interface OrgAllEmployeeRosterView {
+  showCurrent: boolean;
+  showFormer: boolean;
+  showUnclassified: boolean;
+}
+
 export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
-  /** The row's identity: the person key, prefixed with the row's organization in a family roll-up, where one person has a row per company. */
   rowKey: string;
-  /** The expanded-detail cache key: the organization the detail is read under and the person key. */
   detailKey: string;
   initials: string;
   avatarColorClass: string;
-  /** Composite `rowKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
   avatarKey: string;
   /** Org Lens access for the current org, or `null` when the employee has no access record. Drives the access cell badge. */
   access: OrgAccessBadgeState | null;

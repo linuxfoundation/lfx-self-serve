@@ -2,16 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { ORG_PEOPLE_UNKNOWN_MEMBER_NAME } from '@lfx-one/shared/constants';
-import type { OrgAllEmployeeRow } from '@lfx-one/shared/interfaces';
+import type { OrgAllEmployeeRosterView, OrgAllEmployeeRow } from '@lfx-one/shared/interfaces';
 
-/** Which rows the selected employment view lists. */
-export interface AllEmployeeRosterView {
-  showCurrent: boolean;
-  showFormer: boolean;
-  showUnclassified: boolean;
-}
-
-/** A row's identity: its person key, prefixed with its organization when it carries one (a family roll-up lists a person once per company). */
 export function allEmployeeRowKey(row: Pick<OrgAllEmployeeRow, 'personKey' | 'organization'>): string {
   return row.organization ? `${row.organization.accountId}:${row.personKey}` : row.personKey;
 }
@@ -49,13 +41,12 @@ export function allEmployeeKeyContactRoles(row: OrgAllEmployeeRow): string[] {
  * The two warehouse rosters are disjoint within a build but cached separately, so right after a build one can
  * be stale. Someone on both is treated as current (matched on person key or the stored username): under "All"
  * they are shown once, as the stored current row, and the Former view leaves them out.
- * The caller passes rows of one organization only, already checked against the selected account.
  */
 export function reconcileAllEmployeeRows(
   liveRows: readonly OrgAllEmployeeRow[],
   formerRows: readonly OrgAllEmployeeRow[],
   unclassifiedUsernameList: readonly string[],
-  view: AllEmployeeRosterView
+  view: OrgAllEmployeeRosterView
 ): OrgAllEmployeeRow[] {
   const unclassifiedUsernames = new Set(unclassifiedUsernameList.map((username) => usernameKey(username)).filter((username) => !!username));
   // Usernames are matched case-insensitively, as the server merge does.
@@ -116,16 +107,11 @@ export function reconcileAllEmployeeRows(
   return view.showFormer ? [...currentRows, ...shownFormerRows] : currentRows;
 }
 
-/**
- * A family roll-up's rows, reconciled within each organization only: the same person key or username at two companies
- * is two people's rows as far as matching goes, so a former row at one company never folds into a current row at another.
- * Each organization's off-roster usernames apply to its own rows.
- */
 export function reconcileAllEmployeeRowsByCompany(
   liveRows: readonly OrgAllEmployeeRow[],
   formerRows: readonly OrgAllEmployeeRow[],
   unclassifiedUsernamesByAccount: Readonly<Record<string, readonly string[]>> | undefined,
-  view: AllEmployeeRosterView
+  view: OrgAllEmployeeRosterView
 ): OrgAllEmployeeRow[] {
   const accountIds = [...new Set([...liveRows, ...formerRows].map((row) => row.organization?.accountId ?? ''))];
   return accountIds.flatMap((accountId) =>

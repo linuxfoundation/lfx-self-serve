@@ -127,10 +127,15 @@ import {
   servedOrgScopeForCaption,
 } from '@lfx-one/shared/utils';
 
+import {
+  allEmployeeKeyContactRoles,
+  allEmployeeRowKey,
+  reconcileAllEmployeeRows,
+  reconcileAllEmployeeRowsByCompany,
+} from '../../helpers/all-employees-roster.helper';
 import { AllEmployeesService } from '../../services/all-employees.service';
 
 import { AllEmployeesDetailComponent } from './all-employees-detail.component';
-import { allEmployeeKeyContactRoles, allEmployeeRowKey, reconcileAllEmployeeRows, reconcileAllEmployeeRowsByCompany } from './all-employees-roster.util';
 
 /** All Employees tab body — filter bar, 5 stat cards, sortable table with chevron-toggled detail rows. */
 @Component({
@@ -243,7 +248,6 @@ export class AllEmployeesComponent {
   // Follows `?orgScope=`: whose code the rosters, their code columns and the code tile count — the Insights organization's
   // or every related organization's. Governance, events and training rows are not affected.
   protected readonly selectedOrgScope = signal<OrgScopeFilter>(this.initialOrgScope);
-  // Follows `?company=` in a family roll-up: the one organization every roster read is narrowed to; empty reads them all.
   private readonly urlCompany = toSignal(
     this.route.queryParamMap.pipe(map((params) => AllEmployeesComponent.parseCompany(params.get(ORG_PEOPLE_COMPANY_QUERY_PARAM)))),
     {
@@ -290,7 +294,6 @@ export class AllEmployeesComponent {
   private readonly showFormer = computed(() => this.selectedEmployment() !== 'current');
   private readonly showUnclassified = computed(() => this.selectedEmployment() === 'all');
   protected readonly selectedCodeFilters: Signal<OrgCodeFilterValues> = computed(() => orgCodeFilterValues(this.selectedFilters()));
-  // Range, commit filters, team members, organization scope and company as one value, so a change to several (Clear filters, a URL step) starts a single read.
   private readonly rosterQuery = computed(() => ({
     range: this.selectedRange(),
     filters: this.selectedFilters(),
@@ -600,7 +603,6 @@ export class AllEmployeesComponent {
       // Someone with no employment record (`isUnclassified`) opens as People → Contributors opens them: never badged
       // former, and their address lookup finds none, as code alone never puts a person on the address model's roster.
       isFormer: row.isFormer === true,
-      // A family roll-up's row reads the person under its own organization; the person reads refuse a roll-up key.
       ...(row.organization ? { organization: row.organization } : {}),
     });
   }
@@ -771,9 +773,8 @@ export class AllEmployeesComponent {
   }
 
   /**
-   * The selected view's rows, reconciled current against off-roster (`reconcileAllEmployeeRows`) only once both reads
-   * belong to the selected account, so a previous account's live roster never joins the next account's former employees.
-   * A family roll-up is reconciled within each organization only.
+   * Rows are only reconciled once both reads belong to the selected account, so a previous account's live roster
+   * never joins the next account's former employees.
    */
   private initRosterRows(): OrgAllEmployeeRow[] {
     const accountId = this.currentAccountId();
@@ -1099,7 +1100,6 @@ export class AllEmployeesComponent {
     return `${this.detailOrgUid(row)}:${row.personKey}`;
   }
 
-  /** The organization a row's detail is read under: its own in a family roll-up, whose key the detail read refuses; else the selected one. */
   private detailOrgUid(row: Pick<OrgAllEmployeeRow, 'organization'>): string {
     return row.organization?.accountId ?? this.accountContext.selectedAccount().uid;
   }

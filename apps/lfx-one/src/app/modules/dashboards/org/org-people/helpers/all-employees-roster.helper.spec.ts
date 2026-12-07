@@ -4,7 +4,7 @@
 import type { OrgAllEmployeeRow, OrgLensRowOrganization } from '@lfx-one/shared/interfaces';
 import { describe, expect, it } from 'vitest';
 
-import { allEmployeeRowKey, reconcileAllEmployeeRows, reconcileAllEmployeeRowsByCompany } from './all-employees-roster.util';
+import { allEmployeeRowKey, reconcileAllEmployeeRows, reconcileAllEmployeeRowsByCompany } from './all-employees-roster.helper';
 
 const ACME: OrgLensRowOrganization = { accountId: '001000000000000AAA', name: 'Acme' };
 const ACME_LABS: OrgLensRowOrganization = { accountId: '001000000000000BBB', name: 'Acme Labs' };
@@ -70,7 +70,6 @@ describe('reconcileAllEmployeeRowsByCompany', () => {
     const former = [row('lfid-1', { organization: ACME_LABS, lfUsername: 'jdoe', isFormer: true })];
 
     expect(summary(reconcileAllEmployeeRowsByCompany(live, former, undefined, ALL_VIEW))).toEqual(['Acme Labs:lfid-1:former', 'Acme:lfid-1:current']);
-    // Reconciled across the family, the stored current row would hide the other company's former row.
     expect(summary(reconcileAllEmployeeRows(live, former, [], ALL_VIEW))).toEqual(['Acme:lfid-1:current']);
   });
 
