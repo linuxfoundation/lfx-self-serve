@@ -23,9 +23,7 @@ describe('PastMeetingArtifactDeleteService', () => {
 
   beforeEach(() => {
     meetingService = {
-      deletePastMeetingRecording: vi.fn().mockReturnValue(of(undefined)),
-      deletePastMeetingTranscript: vi.fn().mockReturnValue(of(undefined)),
-      deletePastMeetingSummary: vi.fn().mockReturnValue(of(undefined)),
+      deletePastMeetingArtifact: vi.fn().mockReturnValue(of(undefined)),
     };
     toast = vi.fn();
     confirm = vi.fn();
@@ -48,7 +46,7 @@ describe('PastMeetingArtifactDeleteService', () => {
       rejectLabel: 'Cancel',
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
     });
-    expect(meetingService['deletePastMeetingRecording']).not.toHaveBeenCalled();
+    expect(meetingService['deletePastMeetingArtifact']).not.toHaveBeenCalled();
   });
 
   it('deletes the recording on accept, toasts and reports it deleted', () => {
@@ -56,24 +54,20 @@ describe('PastMeetingArtifactDeleteService', () => {
     service.confirmDelete(confirmationService, { kind: 'recording', pastMeetingUid: 'pm-1' }, onDeleted);
     accept();
 
-    expect(meetingService['deletePastMeetingRecording']).toHaveBeenCalledWith('pm-1');
+    expect(meetingService['deletePastMeetingArtifact']).toHaveBeenCalledWith({ kind: 'recording', pastMeetingUid: 'pm-1' });
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Recording deleted' }));
     expect(onDeleted).toHaveBeenCalledWith('recording');
   });
 
-  it('routes a transcript and a summary to their own endpoints', () => {
-    service.confirmDelete(confirmationService, { kind: 'transcript', pastMeetingUid: 'pm-1' }, vi.fn());
-    accept();
-    confirm.mockClear();
+  it('passes the summary uid through with the request', () => {
     service.confirmDelete(confirmationService, { kind: 'summary', pastMeetingUid: 'pm-1', summaryUid: 'sum-1' }, vi.fn());
     accept();
 
-    expect(meetingService['deletePastMeetingTranscript']).toHaveBeenCalledWith('pm-1');
-    expect(meetingService['deletePastMeetingSummary']).toHaveBeenCalledWith('pm-1', 'sum-1');
+    expect(meetingService['deletePastMeetingArtifact']).toHaveBeenCalledWith({ kind: 'summary', pastMeetingUid: 'pm-1', summaryUid: 'sum-1' });
   });
 
   it('toasts the failure and leaves the caller unchanged when the delete fails', () => {
-    meetingService['deletePastMeetingSummary'].mockReturnValue(throwError(() => new Error('500')));
+    meetingService['deletePastMeetingArtifact'].mockReturnValue(throwError(() => new Error('500')));
     const onDeleted = vi.fn();
     service.confirmDelete(confirmationService, { kind: 'summary', pastMeetingUid: 'pm-1', summaryUid: 'sum-1' }, onDeleted);
     accept();
@@ -85,7 +79,7 @@ describe('PastMeetingArtifactDeleteService', () => {
 
   it('marks the delete in flight and ignores a second request for it', () => {
     const pending = new Subject<void>();
-    meetingService['deletePastMeetingRecording'].mockReturnValue(pending);
+    meetingService['deletePastMeetingArtifact'].mockReturnValue(pending);
     service.confirmDelete(confirmationService, { kind: 'recording', pastMeetingUid: 'pm-1' }, vi.fn());
     accept();
 

@@ -99,7 +99,7 @@ import type { Request } from 'express';
 
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
-import { ResourceNotFoundError } from '../errors';
+import { MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { getEffectiveEmail, getUsernameFromAuth } from '../utils/auth-helper';
 import { getPastMeetingTranscriptUrl } from '@lfx-one/shared/utils';
 
@@ -2909,5 +2909,44 @@ describe('MeetingService.getPastMeetingTranscriptContent', () => {
   it('returns null for an HTML page served in place of the file', async () => {
     respond('<!doctype html><html><body>Sign in</body></html>', 'text/html');
     await expect(service.getPastMeetingTranscriptContent(req, 'past-1')).resolves.toBeNull();
+  });
+});
+
+describe('MeetingService past meeting artifact deletes', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockResolvedValue(undefined);
+    service = new MeetingService();
+  });
+
+  it("sends each delete to its ITX path with the caller's own token, never an M2M override", async () => {
+    await service.deletePastMeetingRecording(req, 'pm-1');
+    await service.deletePastMeetingTranscript(req, 'pm-1');
+    await service.deletePastMeetingSummary(req, 'pm-1', 'sum-1');
+
+    expect(proxyRequest.mock.calls.map((call) => call.slice(1, 4))).toEqual([
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/recording', 'DELETE'],
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/transcript', 'DELETE'],
+      ['LFX_V2_SERVICE', '/itx/past_meetings/pm-1/summaries/sum-1', 'DELETE'],
+    ]);
+    for (const call of proxyRequest.mock.calls) {
+      expect(call[0]).toBe(req);
+      expect(call.length).toBe(4);
+    }
+  });
+
+  it('rejects a path-climbing id with a validation error before calling upstream', async () => {
+    await expect(service.deletePastMeetingSummary(req, 'pm-1', '..')).rejects.toBeInstanceOf(ServiceValidationError);
+    await expect(service.deletePastMeetingRecording(req, '.')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+
+  it("passes upstream's 403 for a non-organizer through unchanged", async () => {
+    const forbidden = new MicroserviceError('Forbidden', 403, 'FORBIDDEN');
+    proxyRequest.mockRejectedValueOnce(forbidden);
+
+    await expect(service.deletePastMeetingTranscript(req, 'pm-1')).rejects.toBe(forbidden);
   });
 });

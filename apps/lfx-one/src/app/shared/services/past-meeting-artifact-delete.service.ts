@@ -7,7 +7,7 @@ import { PastMeetingArtifactDeleteRequest, PastMeetingArtifactKind } from '@lfx-
 import { getPastMeetingArtifactDeleteConfirmation } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { finalize, Observable, take, throwError } from 'rxjs';
+import { finalize, take } from 'rxjs';
 
 /**
  * Confirms and deletes a past meeting's recording, transcript or AI summary for its organizer.
@@ -55,7 +55,8 @@ export class PastMeetingArtifactDeleteService {
     const copy = PAST_MEETING_ARTIFACT_COPY[request.kind];
     this.pending.update((keys) => new Set(keys).add(key));
 
-    this.deleteRequest(request)
+    this.meetingService
+      .deletePastMeetingArtifact(request)
       .pipe(
         take(1),
         finalize(() =>
@@ -75,19 +76,6 @@ export class PastMeetingArtifactDeleteService {
           this.messageService.add({ severity: 'error', summary: 'Error', detail: `Couldn't delete the ${copy.noun}. Please try again.` });
         },
       });
-  }
-
-  private deleteRequest(request: PastMeetingArtifactDeleteRequest): Observable<void> {
-    switch (request.kind) {
-      case 'recording':
-        return this.meetingService.deletePastMeetingRecording(request.pastMeetingUid);
-      case 'transcript':
-        return this.meetingService.deletePastMeetingTranscript(request.pastMeetingUid);
-      case 'summary':
-        return request.summaryUid
-          ? this.meetingService.deletePastMeetingSummary(request.pastMeetingUid, request.summaryUid)
-          : throwError(() => new Error('Missing summary uid'));
-    }
   }
 
   private key(kind: PastMeetingArtifactKind, pastMeetingUid: string): string {

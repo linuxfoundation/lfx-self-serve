@@ -12,7 +12,7 @@ import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { Observable, take } from 'rxjs';
+import { take } from 'rxjs';
 
 /**
  * Confirms deleting a past meeting's recording, transcript or AI summary, then runs the delete; closes with true once done.
@@ -42,7 +42,9 @@ export class MeetingArtifactDeleteModalComponent {
   protected confirm(): void {
     if (this.busy()) return;
     this.busy.set(true);
-    this.request()
+    const { pastMeetingId, kind, summaryUid } = this.data;
+    this.meetingService
+      .deletePastMeetingArtifact({ kind, pastMeetingUid: pastMeetingId, summaryUid: summaryUid ?? undefined })
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
@@ -57,12 +59,5 @@ export class MeetingArtifactDeleteModalComponent {
           this.toast.show({ variant: 'error', position: 'bottom-center', message: 'Delete failed', description });
         },
       });
-  }
-
-  private request(): Observable<void> {
-    const { pastMeetingId, kind, summaryUid } = this.data;
-    if (kind === 'recording') return this.meetingService.deletePastMeetingRecording(pastMeetingId);
-    if (kind === 'transcript') return this.meetingService.deletePastMeetingTranscript(pastMeetingId);
-    return this.meetingService.deletePastMeetingSummary(pastMeetingId, summaryUid ?? '');
   }
 }

@@ -158,7 +158,9 @@
           <span
             class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-not-allowed"
             tabindex="0"
+            role="group"
             aria-disabled="true"
+            [attr.aria-label]="recordingDeletedTooltip"
             [pTooltip]="recordingDeletedTooltip"
             tooltipPosition="top"
             tooltipEvent="both"
@@ -195,7 +197,9 @@
           <span
             class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-not-allowed"
             tabindex="0"
+            role="group"
             aria-disabled="true"
+            [attr.aria-label]="summaryDeletedTooltip"
             [pTooltip]="summaryDeletedTooltip"
             tooltipPosition="top"
             tooltipEvent="both"

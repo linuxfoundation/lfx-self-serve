@@ -526,7 +526,6 @@ export class MeetingsHomeStore {
     });
   }
 
-  /** Records an organizer's edit or approval of the summary opened from row `key`; the Last card takes it only while that row is last. */
   /** Records an organizer's deletion of a past meeting artifact this session, until the feed reports it. */
   public applyArtifactDeleted(key: string, kind: PastMeetingArtifactKind): void {
     this.deletedArtifactsState.update((deleted) => new Map(deleted).set(key, new Set([...(deleted.get(key) ?? []), kind])));
@@ -541,6 +540,7 @@ export class MeetingsHomeStore {
     return false;
   }
 
+  /** Records an organizer's edit or approval of the summary opened from row `key`; the Last card takes it only while that row is last. */
   public applySummaryChange(key: string, summary: PastMeetingSummary): void {
     if (this.lastMeeting()?.key === key) this.lastMeetingSummaryState.set(summary);
     if (!isPastMeetingSummaryAwaitingApproval(summary)) this.approvedSummariesState.update((approved) => new Map(approved).set(key, summary.uid));

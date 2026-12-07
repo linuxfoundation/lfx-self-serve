@@ -2036,7 +2036,7 @@ describe('MeetingCardComponent — deleting past meeting artifacts', () => {
             getMeetingAttachments: vi.fn().mockReturnValue(of([])),
             getPastMeetingAttachments: vi.fn().mockReturnValue(of([])),
             getPublicMeetingJoinUrl: vi.fn().mockReturnValue(of({ link: '' })),
-            deletePastMeetingRecording: deleteRecording,
+            deletePastMeetingArtifact: deleteRecording,
           },
         },
       ],
@@ -2080,7 +2080,7 @@ describe('MeetingCardComponent — deleting past meeting artifacts', () => {
     expect(deleteRecording).not.toHaveBeenCalled();
     confirm.mock.calls[0][0].accept();
 
-    expect(deleteRecording).toHaveBeenCalledWith('meeting-1-0');
+    expect(deleteRecording).toHaveBeenCalledWith({ kind: 'recording', pastMeetingUid: 'meeting-1-0' });
     expect(component.recordingDeleted()).toBe(true);
     expect(component.hasRecording()).toBe(false);
   });

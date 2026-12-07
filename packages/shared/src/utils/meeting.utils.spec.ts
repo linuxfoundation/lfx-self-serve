@@ -95,6 +95,7 @@ import {
   sortPastMeetingsDescending,
   toMeetingApiVotingStatuses,
   meetingSelectionHasVotingFilter,
+  transformV1SummaryToV2,
 } from './meeting.utils';
 
 /**
@@ -2147,5 +2148,19 @@ describe('getMeetingCommitteeSelectionKey', () => {
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-b', allowed_voting_statuses: ['voting_rep'] }]));
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-a', allowed_voting_statuses: ['observer'] }]));
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-a' }]));
+  });
+});
+
+describe('transformV1SummaryToV2 tombstone', () => {
+  it("keeps an organizer's deletion marker on a v1 summary", () => {
+    const v1 = { id: 'sum-1', content: '', deleted_at: '2026-12-07T12:00:00Z', deleted_by: 'organizer' } as unknown as PastMeetingSummary;
+
+    expect(transformV1SummaryToV2(v1)).toMatchObject({ uid: 'sum-1', deleted_at: '2026-12-07T12:00:00Z', deleted_by: 'organizer' });
+  });
+
+  it('adds no deletion fields to a summary that was never deleted', () => {
+    const v1 = { id: 'sum-1', content: 'Notes' } as unknown as PastMeetingSummary;
+
+    expect(transformV1SummaryToV2(v1)).not.toHaveProperty('deleted_at');
   });
 });

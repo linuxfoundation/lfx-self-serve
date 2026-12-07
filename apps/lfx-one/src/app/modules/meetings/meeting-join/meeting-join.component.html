@@ -597,9 +597,12 @@
                         <span
                           class="block"
                           tabindex="0"
+                          role="group"
+                          [attr.aria-label]="recordingDeletedTooltip"
                           [pTooltip]="recordingDeletedTooltip"
                           tooltipPosition="top"
                           tooltipEvent="both"
+                          tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
                           data-testid="recording-deleted">
                           <button
                             type="button"
@@ -651,9 +654,12 @@
                         <span
                           class="block"
                           tabindex="0"
+                          role="group"
+                          [attr.aria-label]="summaryDeletedTooltip"
                           [pTooltip]="summaryDeletedTooltip"
                           tooltipPosition="top"
                           tooltipEvent="both"
+                          tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
                           data-testid="summary-deleted">
                           <button
                             type="button"
@@ -711,9 +717,12 @@
                         <span
                           class="block"
                           tabindex="0"
+                          role="group"
+                          [attr.aria-label]="transcriptDeletedTooltip"
                           [pTooltip]="transcriptDeletedTooltip"
                           tooltipPosition="top"
                           tooltipEvent="both"
+                          tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
                           data-testid="transcript-deleted">
                           <button
                             type="button"

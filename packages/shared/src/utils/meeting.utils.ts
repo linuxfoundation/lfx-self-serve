@@ -1037,6 +1037,10 @@ export function transformV1SummaryToV2(summary: PastMeetingSummary): PastMeeting
 
     created_at: summary.created_at || raw.summary_created_time || '',
     updated_at: summary.updated_at || raw.summary_last_modified_time || raw.modified_at || '',
+
+    // An organizer's deletion keeps the record as a tombstone; drop these and the summary reads as never deleted.
+    ...(summary.deleted_at ? { deleted_at: summary.deleted_at } : {}),
+    ...(summary.deleted_by ? { deleted_by: summary.deleted_by } : {}),
   };
 }
 

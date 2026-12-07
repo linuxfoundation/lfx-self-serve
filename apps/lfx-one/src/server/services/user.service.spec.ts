@@ -1757,6 +1757,51 @@ describe('UserService.attachPastMeetingArtifacts', () => {
     ]);
   });
 
+  it("flags an organizer's deleted recording and summary instead of offering them", async () => {
+    const deletedAt = '2026-12-07T12:00:00Z';
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting_recording') {
+        return queryPage([
+          {
+            meeting_and_occurrence_id: 'm1:1',
+            deleted_at: deletedAt,
+            sessions: [{ uuid: 's', start_time: yesterday, total_size: 1, share_url: 'https://zoom.example/rec/1' }],
+          },
+        ]);
+      }
+      if (params?.type === 'v1_past_meeting_summary')
+        return queryPage([
+          { id: 'summary-1', meeting_and_occurrence_id: 'm1:1', content: 'Notes', approved: false, requires_approval: true, deleted_at: deletedAt },
+        ]);
+      return queryPage([]);
+    });
+    const rows = [{ id: 'past-uid-1', meeting_and_occurrence_id: 'm1:1', start_time: yesterday, organizer: true }] as unknown as PastMeeting[];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows[0]).toMatchObject({ recording_deleted: true, has_recording: false, ai_summary_deleted: true, has_ai_summary: false });
+    expect(rows[0].recording_share_url).toBeUndefined();
+    expect(rows[0].ai_summary_uid).toBeUndefined();
+    expect(rows[0].ai_summary_awaiting_approval).toBeUndefined();
+  });
+
+  it('leaves the deleted flags off a meeting whose artifacts are intact', async () => {
+    proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params?: { type?: string }) => {
+      if (params?.type === 'v1_past_meeting_recording') {
+        return queryPage([
+          { meeting_and_occurrence_id: 'm1:1', sessions: [{ uuid: 's', start_time: yesterday, total_size: 1, share_url: 'https://zoom.example/rec/1' }] },
+        ]);
+      }
+      return queryPage([]);
+    });
+    const rows = [{ id: 'past-uid-1', meeting_and_occurrence_id: 'm1:1', start_time: yesterday }] as unknown as PastMeeting[];
+
+    await new UserService().attachPastMeetingArtifacts(req, rows, 'get_past_meetings');
+
+    expect(rows[0].recording_deleted).toBeUndefined();
+    expect(rows[0].ai_summary_deleted).toBeUndefined();
+  });
+
   it('makes no request for rows without an occurrence id', async () => {
     await new UserService().attachPastMeetingArtifacts(req, [{ id: 'past-uid-1' } as unknown as PastMeeting], 'get_past_meetings');
 

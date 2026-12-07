@@ -62,7 +62,14 @@
       <!-- Full width: the main half grows and the menu half stays square. -->
       @if (artifactsService.recordingDeleted()) {
         <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
-        <span class="flex w-full" tabindex="0" [lfxUiTooltip]="deletedTooltip.recording" lfxUiTooltipNoWrap data-testid="meeting-details-recording-deleted">
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="deletedTooltip.recording"
+          [lfxUiTooltip]="deletedTooltip.recording"
+          lfxUiTooltipNoWrap
+          data-testid="meeting-details-recording-deleted">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
         </span>
       } @else if (artifacts.recordingUrl; as recordingUrl) {
@@ -101,7 +108,14 @@
       }
 
       @if (artifactsService.summaryDeleted()) {
-        <span class="flex w-full" tabindex="0" [lfxUiTooltip]="deletedTooltip.summary" lfxUiTooltipNoWrap data-testid="meeting-details-summary-deleted">
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="deletedTooltip.summary"
+          [lfxUiTooltip]="deletedTooltip.summary"
+          lfxUiTooltipNoWrap
+          data-testid="meeting-details-summary-deleted">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-sparkles" fullWidth disabled>AI Summary</lfx-ui-button>
         </span>
       } @else if (artifactsService.summaryContent() && artifactsService.summary(); as summary) {
@@ -142,7 +156,14 @@
       }
 
       @if (artifactsService.transcriptDeleted()) {
-        <span class="flex w-full" tabindex="0" [lfxUiTooltip]="deletedTooltip.transcript" lfxUiTooltipNoWrap data-testid="meeting-details-transcript-deleted">
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="deletedTooltip.transcript"
+          [lfxUiTooltip]="deletedTooltip.transcript"
+          lfxUiTooltipNoWrap
+          data-testid="meeting-details-transcript-deleted">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-file-lines" fullWidth disabled>Transcript</lfx-ui-button>
         </span>
       } @else if (artifacts.transcriptUrl) {
