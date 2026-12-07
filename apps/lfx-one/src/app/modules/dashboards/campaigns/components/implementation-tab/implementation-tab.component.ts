@@ -6102,10 +6102,10 @@ export class ImplementationTabComponent implements OnInit {
     // invalid with no visible control to fix, and ticking Search back on with the copy already
     // emptied would leave it valid and submit an ad with no text.
     //
-    // Driven off `searchCopyApplies` rather than off the two checkboxes, because the checkboxes
-    // are not the only thing that moves it. `showGoogleSection()` is the other half of that gate
+    // Driven off `searchCopyApplies` rather than off the Search checkbox, because the checkbox
+    // is not the only thing that moves it. `showGoogleSection()` is the other half of that gate
     // and it reads `selectedPlatforms`, a SIGNAL INPUT — unticking Google in the parent changes
-    // the answer without either checkbox emitting anything. And the validators run once at
+    // the answer without the checkbox emitting anything. And the validators run once at
     // construction, while the gate signal does not yet exist and `searchCopyRequired` returns a
     // deliberate `null`; an effect runs after construction, so its first pass is also what
     // settles that placeholder into the real answer. Neither of those was covered by the
@@ -12510,8 +12510,8 @@ export class ImplementationTabComponent implements OnInit {
    * Nothing re-runs a validator when a SIBLING control changes, so ticking or unticking a channel
    * box does not by itself move this array's validity — the constructor `effect` that watches
    * `searchCopyApplies` is what revalidates both arrays, and this validator is inert without it.
-   * The gate is watched rather than the two checkboxes because it has a third input: unticking
-   * Google in the parent moves `showGoogleSection()` without either checkbox emitting.
+   * The gate is watched rather than the Search checkbox because it has a second input: unticking
+   * Google in the parent moves `showGoogleSection()` without the checkbox emitting.
    *
    * The `searchCopyApplies` guard is for construction order: `fb.array(…, { validators })`
    * validates immediately, which happens while `campaignForm` itself is still being built and the
