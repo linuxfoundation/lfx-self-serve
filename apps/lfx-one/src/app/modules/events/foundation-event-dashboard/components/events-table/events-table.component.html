@@ -120,18 +120,29 @@
       <!-- Action -->
       <td>
         <div class="flex flex-wrap items-center gap-2">
-          @if (isPastEvents() && hasWorkspace(event.id)) {
+          @if (hasWorkspace(event.id)) {
+            <!-- The way into the workspace is a labelled button, not a cue on the name. -->
             <lfx-button
-              label="View Recap"
+              [label]="isPastEvents() ? 'View Recap' : 'Workspace'"
               severity="primary"
-              [outlined]="event.isOutlined"
               [routerLink]="['/foundation/events', event.id]"
               [queryParams]="workspaceQueryParams()"
               size="small"
               styleClass="whitespace-nowrap"
-              [attr.data-testid]="'event-recap-button-' + event.id" />
-          }
-          @if (isPastEvents() && !hasWorkspace(event.id)) {
+              [attr.data-testid]="'event-workspace-button-' + event.id" />
+            <lfx-button
+              label="Event page"
+              icon="fa-light fa-arrow-up-right-from-square"
+              iconPos="right"
+              severity="primary"
+              [outlined]="true"
+              [href]="event.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              styleClass="whitespace-nowrap"
+              [attr.data-testid]="'event-action-button-' + event.id" />
+          } @else if (isPastEvents()) {
             <lfx-button
               [label]="event.actionLabel"
               severity="primary"
@@ -148,7 +159,7 @@
               icon="fa-light fa-arrow-up-right-from-square"
               iconPos="right"
               severity="primary"
-              [outlined]="isPastEvents() || event.isOutlined"
+              [outlined]="event.isOutlined"
               [href]="event.url"
               target="_blank"
               rel="noopener noreferrer"

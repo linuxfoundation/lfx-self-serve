@@ -60,22 +60,29 @@ describe('EventsTableComponent row links', () => {
       expect(nameLink(el, CVENT).querySelector('.fa-arrow-up-right-from-square')).toBeNull();
     });
 
-    it('keeps "Event page" with an external icon in the action column of an upcoming row', () => {
+    it('has a primary Workspace button into the workspace, and a secondary Event page button, on an upcoming row', () => {
       const el = render({ ids: [CVENT] });
-      const button = actionButton(el, CVENT)!;
+      const workspace = q(el, `event-workspace-button-${CVENT}`)!;
+      const page = actionButton(el, CVENT)!;
 
-      expect(button.textContent).toContain('Event page');
-      expect(button.textContent).not.toContain('View Details');
-      expect(button.innerHTML).toContain('fa-arrow-up-right-from-square');
-      expect(button.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
+      expect(workspace.textContent).toContain('Workspace');
+      expect(workspace.querySelector('a')?.getAttribute('href')).toContain(`/foundation/events/${CVENT}`);
+      expect(workspace.querySelector('a')?.getAttribute('target')).not.toBe('_blank');
+      expect(page.textContent).toContain('Event page');
+      expect(page.textContent).not.toContain('View Details');
+      expect(page.innerHTML).toContain('fa-arrow-up-right-from-square');
+      expect(page.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
     });
 
-    it('offers View Recap into the workspace on a past row, next to Event page', () => {
+    it('has a primary View Recap button into the workspace, and a secondary Event page button, on a past row', () => {
       const el = render({ ids: [CVENT], isPast: true });
+      const recap = q(el, `event-workspace-button-${CVENT}`)!;
 
-      expect(q(el, `event-recap-button-${CVENT}`)?.textContent).toContain('View Recap');
-      expect(q(el, `event-recap-button-${CVENT}`)?.querySelector('a')?.getAttribute('href')).toContain(`/foundation/events/${CVENT}`);
+      expect(recap.textContent).toContain('View Recap');
+      expect(recap.textContent).not.toContain('Workspace');
+      expect(recap.querySelector('a')?.getAttribute('href')).toContain(`/foundation/events/${CVENT}`);
       expect(actionButton(el, CVENT)?.textContent).toContain('Event page');
+      expect(actionButton(el, CVENT)?.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
     });
   });
 
@@ -95,7 +102,8 @@ describe('EventsTableComponent row links', () => {
       const el = render({ ids: [id] });
 
       expect(actionButton(el, id)?.textContent).toContain('Event page');
-      expect(q(el, `event-recap-button-${id}`)).toBeNull();
+      expect(actionButton(el, id)?.textContent).not.toContain('Workspace');
+      expect(q(el, `event-workspace-button-${id}`)).toBeNull();
       expect(el.querySelector('[href*="/foundation/events/"]')).toBeNull();
     });
 
@@ -104,7 +112,7 @@ describe('EventsTableComponent row links', () => {
 
       expect(actionButton(el, id)?.textContent).toContain('View Recap');
       expect(actionButton(el, id)?.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
-      expect(q(el, `event-recap-button-${id}`)).toBeNull();
+      expect(q(el, `event-workspace-button-${id}`)).toBeNull();
     });
   });
 
@@ -122,6 +130,8 @@ describe('EventsTableComponent row links', () => {
   it('never leads a click to the unavailable page: mixed rows link into the app only for the Cvent one', () => {
     const el = render({ ids: [CVENT, GATEWAZE, COMMUNITY] });
 
-    expect(el.querySelectorAll('[href*="/foundation/events/"]').length).toBe(1);
+    // The Cvent row has two ways in (its name and its Workspace button); the other rows have none.
+    expect(el.querySelectorAll('[href*="/foundation/events/"]').length).toBe(2);
+    expect(el.querySelectorAll(`[data-testid="event-row-${CVENT}"] [href*="/foundation/events/"]`).length).toBe(2);
   });
 });
