@@ -67,20 +67,33 @@
       </span>
       <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="cancelEdit()" data-testid="meetings-home-dialog-summary-cancel">Cancel</lfx-ui-button>
       <lfx-ui-button [disabled]="!canSave()" [loading]="saving()" (click)="save()" data-testid="meetings-home-dialog-summary-save">Save</lfx-ui-button>
-    } @else if (!readOnly) {
-      <lfx-ui-button
-        class="mr-auto"
-        variant="secondary"
-        icon="fa-light fa-pen"
-        [disabled]="approving()"
-        (click)="edit()"
-        data-testid="meetings-home-dialog-summary-edit"
-        >Edit</lfx-ui-button
-      >
-      @if (!summary().approved) {
-        <lfx-ui-button icon="fa-light fa-check" [loading]="approving()" (click)="approve()" data-testid="meetings-home-dialog-summary-approve"
-          >Approve</lfx-ui-button
+    } @else {
+      @if (canDelete) {
+        <lfx-ui-button
+          class="mr-auto"
+          variant="danger-tertiary"
+          icon="fa-light fa-trash"
+          [disabled]="approving()"
+          (click)="deleteArtifact()"
+          data-testid="meetings-home-dialog-summary-delete"
+          >Delete</lfx-ui-button
         >
+      }
+      @if (!readOnly) {
+        <lfx-ui-button
+          [class.mr-auto]="!canDelete"
+          variant="secondary"
+          icon="fa-light fa-pen"
+          [disabled]="approving()"
+          (click)="edit()"
+          data-testid="meetings-home-dialog-summary-edit"
+          >Edit</lfx-ui-button
+        >
+        @if (!summary().approved) {
+          <lfx-ui-button icon="fa-light fa-check" [loading]="approving()" (click)="approve()" data-testid="meetings-home-dialog-summary-approve"
+            >Approve</lfx-ui-button
+          >
+        }
       }
     }
   </ng-container>

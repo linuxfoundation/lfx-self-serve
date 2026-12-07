@@ -2410,6 +2410,39 @@ export class MeetingService {
   }
 
   /**
+   * Deletes a past meeting's recording via ITX proxy. Upstream removes the asset and keeps a
+   * tombstone (`deleted_at` / `deleted_by`) on the indexed record.
+   */
+  public async deletePastMeetingRecording(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_recording', 'Deleting past meeting recording', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/recording`, 'DELETE');
+  }
+
+  /**
+   * Deletes a past meeting's transcript via ITX proxy
+   */
+  public async deletePastMeetingTranscript(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_transcript', 'Deleting past meeting transcript', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/transcript`, 'DELETE');
+  }
+
+  /**
+   * Deletes a past meeting's AI summary via ITX proxy
+   */
+  public async deletePastMeetingSummary(req: Request, pastMeetingUid: string, summaryUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_summary', 'Deleting past meeting summary', { past_meeting_id: pastMeetingUid, summary_uid: summaryUid });
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
+      'DELETE'
+    );
+  }
+
+  /**
    * Deletes a past meeting attachment via ITX proxy
    */
   public async deletePastMeetingAttachment(req: Request, pastMeetingUid: string, attachmentUid: string): Promise<void> {

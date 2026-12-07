@@ -5,14 +5,18 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MEETINGS_HOME_SUMMARY_ARTIFACT } from '@lfx-one/shared/constants';
-import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting } from '@lfx-one/shared/interfaces';
-import { getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
+import { Meeting, MeetingHomeArtifact, MeetingHomeRow, PastMeeting, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
+import { getPastMeetingArtifactsDeletedNote, getPastMeetingSummaryContent, isPastMeetingSummaryAwaitingApproval } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
+import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { finalize, Observable, take } from 'rxjs';
 
+import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
 import { MeetingsHomeDialogsService } from '../../services/meetings-home-dialogs.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
@@ -23,7 +27,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
  */
 @Component({
   selector: 'lfx-meeting-home-artifacts',
-  imports: [UiButtonComponent, UiSplitButtonComponent],
+  imports: [UiButtonComponent, UiMenuComponent, UiMenuItemComponent, UiMenuSeparatorComponent, UiSplitButtonComponent],
   templateUrl: './meeting-home-artifacts.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents' },
@@ -31,6 +35,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
 export class MeetingHomeArtifactsComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
+  private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly store = inject(MeetingsHomeStore);
@@ -41,11 +46,27 @@ export class MeetingHomeArtifactsComponent {
   // Comes with the feed so the copy runs within the click; no link (or a failed lookup) hides the button.
   protected readonly recordingUrl: Signal<string | null> = computed(() => {
     const meeting: Partial<PastMeeting> = this.row().meeting;
-    return meeting.recording_share_url || null;
+    return this.store.isArtifactDeleted(this.row(), 'recording') ? null : meeting.recording_share_url || null;
   });
+  protected readonly recordingDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'recording'));
+  protected readonly summaryDeleted: Signal<boolean> = computed(() => this.store.isArtifactDeleted(this.row(), 'summary'));
   protected readonly hasSummary: Signal<boolean> = computed(() => {
     const meeting: Meeting | PastMeeting = this.row().meeting;
-    return 'has_ai_summary' in meeting && meeting.has_ai_summary === true;
+    return !this.summaryDeleted() && 'has_ai_summary' in meeting && meeting.has_ai_summary === true;
+  });
+  /** Only the organizer (write access) may delete; upstream enforces it too. */
+  protected readonly organizer: Signal<boolean> = computed(() => this.row().meeting.organizer === true);
+  /** The feed's summary uid, which the delete needs. */
+  protected readonly summaryUid: Signal<string | null> = computed(() => {
+    const meeting: Partial<PastMeeting> = this.row().meeting;
+    return meeting.ai_summary_uid ?? null;
+  });
+  /** One note in place of every deleted artifact's button, e.g. "Recording and AI summary deleted". */
+  protected readonly deletedNote: Signal<string | null> = computed(() => {
+    const kinds: PastMeetingArtifactKind[] = [];
+    if (this.recordingDeleted()) kinds.push('recording');
+    if (this.summaryDeleted()) kinds.push('summary');
+    return getPastMeetingArtifactsDeletedNote(kinds);
   });
   /** The organizer's summary awaits approval: the Last card's copy, else false once the feed's summary was approved this session, else the feed. */
   protected readonly summaryPending: Signal<boolean> = computed(() => {
@@ -65,13 +86,31 @@ export class MeetingHomeArtifactsComponent {
     this.dialogs.copyRecordingLink(shareUrl);
   }
 
+  /** Organizer only: confirms and deletes, then the row shows the deleted note in place of the button. */
+  protected deleteArtifact(kind: PastMeetingArtifactKind): void {
+    const row = this.row();
+    if (!this.organizer()) return;
+    const summaryUid = this.summaryUid();
+    if (kind === 'summary' && !summaryUid) return;
+    this.artifactDelete
+      .delete(row.key, kind, summaryUid)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((deleted) => {
+        if (deleted) this.store.applyArtifactDeleted(row.key, kind);
+      });
+  }
+
   protected openSummary(): void {
     const row = this.row();
     this.load(this.loadingSummary, this.meetingService.getPastMeetingSummary(row.key), MEETINGS_HOME_SUMMARY_ARTIFACT, (summary) => {
       // The dialog leaves the visibility check to its caller.
       const visible = getPastMeetingSummaryContent(row.meeting, summary) !== null;
       // The Last meeting card shows this summary too when the row is the last meeting.
-      if (visible) this.dialogs.openSummary(row, summary, (change) => this.store.applySummaryChange(row.key, change));
+      if (visible) {
+        this.dialogs.openSummary(row, summary, (change) => this.store.applySummaryChange(row.key, change), {
+          onDeleted: () => this.store.applyArtifactDeleted(row.key, 'summary'),
+        });
+      }
       return visible;
     });
   }

@@ -3,7 +3,15 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { inject, Provider, Signal } from '@angular/core';
-import { Meeting, MeetingDetailsDrawerData, MeetingDetailsTab, MeetingHomeRow, MeetingOccurrence, PastMeetingSummary } from '@lfx-one/shared/interfaces';
+import {
+  Meeting,
+  MeetingDetailsDrawerData,
+  MeetingDetailsTab,
+  MeetingHomeRow,
+  MeetingOccurrence,
+  PastMeetingArtifactKind,
+  PastMeetingSummary,
+} from '@lfx-one/shared/interfaces';
 
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
@@ -41,6 +49,8 @@ export abstract class MeetingDetailsSource {
   public readonly selfInviteOf?: (meetingId: string) => readonly string[] | undefined;
   /** Refreshes unindexed self-invites and restarts the host's bounded confirmation reads. */
   public readonly retrySelfInvites?: () => void;
+  /** Mirrors an artifact deletion into the host's list; the standalone page has none. */
+  public readonly applyArtifactDeleted?: (key: string, kind: PastMeetingArtifactKind) => void;
   /** Shows another row, such as an upcoming date picked from a past one. */
   public abstract open(row: MeetingHomeRow): void;
   /** Mirrors a summary edit into the host's list. */
@@ -62,6 +72,7 @@ export function provideMeetingDetailsDrawerSource(): Provider {
         hostRef: inject(DialogRef),
         open: data.open,
         applySummaryChange: (key, summary) => store.applySummaryChange(key, summary),
+        applyArtifactDeleted: (key, kind) => store.applyArtifactDeleted(key, kind),
         markSelfInvited: (meetingId, registrantUids) => store.markSelfInvited(meetingId, registrantUids),
         selfInviteOf: (meetingId) => store.selfInviteOf(meetingId),
         retrySelfInvites: () => store.retrySelfInvites(),

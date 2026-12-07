@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { Clipboard } from '@angular/cdk/clipboard';
-import { DIALOG_DATA } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MEETING_SUMMARY_EXPORT_FORMATS } from '@lfx-one/shared/constants';
 import { MeetingExportFormatOption, MeetingSummaryDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
@@ -22,6 +23,7 @@ import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { take } from 'rxjs';
 
+import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
 import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 import { MeetingDownloadMenuComponent } from '../meeting-download-menu/meeting-download-menu.component';
@@ -44,12 +46,17 @@ import { MeetingDownloadMenuComponent } from '../meeting-download-menu/meeting-d
 export class MeetingsHomeSummaryDialogComponent {
   private readonly data = inject<MeetingSummaryDialogData>(DIALOG_DATA);
   private readonly meetingService = inject(MeetingService);
+  private readonly artifactDelete = inject(MeetingArtifactDeleteService);
+  private readonly dialogRef = inject(DialogRef);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(UiToastService);
   private readonly clipboard = inject(Clipboard);
   private readonly exporter = inject(MeetingsHomeExportService);
   // showPending skips the approval gate, the helper's only reviewer branch.
   private readonly reader = this.data.showPending ? { can_review_summary: true } : this.data.row.meeting;
 
+  /** Only the organizer (write access) may delete; upstream enforces it too. */
+  protected readonly canDelete: boolean = this.data.row.meeting.organizer === true && !!this.data.summary.uid;
   protected readonly row = this.data.row;
   protected readonly origin = this.data.origin ?? 'page';
   protected readonly exportFormats = MEETING_SUMMARY_EXPORT_FORMATS;
@@ -140,6 +147,19 @@ export class MeetingsHomeSummaryDialogComponent {
     if (!content) return;
     const row = this.data.row;
     this.exporter.download(row, 'summary', option, () => buildMeetingSummaryMarkdown(row.title, formatMeetingWhenFull(row), content));
+  }
+
+  /** Organizer only: confirms and deletes, then closes; the opener shows the deletion. */
+  protected deleteArtifact(): void {
+    if (!this.canDelete) return;
+    this.artifactDelete
+      .delete(this.data.row.key, 'summary', this.summary().uid)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((deleted) => {
+        if (!deleted) return;
+        this.data.onDeleted?.();
+        this.dialogRef.close();
+      });
   }
 
   /** Reports each saved change straight away, so the opener is in step however the dialog is closed. */

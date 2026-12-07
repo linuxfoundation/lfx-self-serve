@@ -61,6 +61,7 @@ import {
   getSurveyDisplayStatus,
   hasMeetingEnded,
   isMeetingInviteResponsesEnabled,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
@@ -1274,15 +1275,19 @@ export class UserService {
       });
   }
 
-  /** Looks up the recording share URL and primary AI summary of each past meeting occurrence; no ids issues no requests. */
+  /** Looks up the recording and primary AI summary of each past meeting occurrence; no ids issues no requests. */
   private fetchPastMeetingArtifactMaps(
     req: Request,
     operation: string,
     pastMeetingIds: string[]
-  ): Promise<[Map<string, string | null>, Map<string, PastMeetingSummary | null>]> {
+  ): Promise<[Map<string, PastMeetingRecording | null>, Map<string, PastMeetingSummary | null>]> {
     return Promise.all([
-      this.fetchPastMeetingArtifacts<PastMeetingRecording, string | null>(req, operation, 'v1_past_meeting_recording', pastMeetingIds, ([recording]) =>
-        getLargestSessionShareUrl(recording ?? null)
+      this.fetchPastMeetingArtifacts<PastMeetingRecording, PastMeetingRecording | null>(
+        req,
+        operation,
+        'v1_past_meeting_recording',
+        pastMeetingIds,
+        ([recording]) => recording ?? null
       ),
       // selectPrimaryPastMeetingSummary reads only `data` from each item.
       this.fetchPastMeetingArtifacts<PastMeetingSummary, PastMeetingSummary | null>(req, operation, 'v1_past_meeting_summary', pastMeetingIds, (summaries) =>
@@ -1294,16 +1299,24 @@ export class UserService {
   /** Writes looked-up artifacts onto past meetings by `meeting_and_occurrence_id`; ids missing from a map stay undefined. */
   private applyPastMeetingArtifacts(
     meetings: PastMeeting[],
-    recordingUrls: Map<string, string | null>,
+    recordings: Map<string, PastMeetingRecording | null>,
     primarySummaries: Map<string, PastMeetingSummary | null>
   ): void {
     for (const meeting of meetings) {
       const key = meeting.meeting_and_occurrence_id ?? meeting.id;
-      const recordingUrl = recordingUrls.get(key);
-      meeting.has_recording = recordingUrl === undefined ? undefined : recordingUrl !== null;
+      const recording = recordings.get(key);
+      // An organizer's deletion leaves a tombstone record, so the home list can say so instead of dropping the button.
+      const recordingDeleted = isPastMeetingArtifactDeleted(recording);
+      if (recordingDeleted) meeting.recording_deleted = true;
+      const recordingUrl = recording === undefined || recordingDeleted ? undefined : getLargestSessionShareUrl(recording);
+      meeting.has_recording = recording === undefined ? undefined : !!recordingUrl;
       // Sent with the feed so the home page copies it within the click (Safari drops clipboard access after an await).
       if (recordingUrl) meeting.recording_share_url = recordingUrl;
-      meeting.has_ai_summary = primarySummaries.has(key) ? getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null : undefined;
+      const summaryDeleted = isPastMeetingArtifactDeleted(primarySummaries.get(key));
+      if (summaryDeleted) meeting.ai_summary_deleted = true;
+      meeting.has_ai_summary = primarySummaries.has(key)
+        ? !summaryDeleted && getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null
+        : undefined;
       // Only an organizer gets a summary that awaits approval, so the flag never reaches an invitee.
       const summary = meeting.has_ai_summary ? primarySummaries.get(key) : null;
       if (summary) {

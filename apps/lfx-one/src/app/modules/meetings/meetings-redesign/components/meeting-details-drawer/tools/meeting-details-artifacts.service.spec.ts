@@ -59,7 +59,13 @@ describe('MeetingDetailsArtifactsService', () => {
   it('loads the ended date’s artifacts and treats a failed lookup as none, logging only a failure other than 404', async () => {
     const service = await create();
 
-    expect(service.artifacts()).toEqual({ recordingUrl: 'https://zoom.example/rec', transcriptUrl: null, summary: null });
+    expect(service.artifacts()).toEqual({
+      recordingUrl: 'https://zoom.example/rec',
+      transcriptUrl: null,
+      summary: null,
+      recordingDeleted: false,
+      transcriptDeleted: false,
+    });
     expect(service.flags()).toEqual({ recording: true, transcript: false, summary: false });
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(consoleError).toHaveBeenCalledWith('Failed to load the past meeting summary:', expect.any(HttpErrorResponse));

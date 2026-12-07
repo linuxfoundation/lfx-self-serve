@@ -1,9 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DIALOG_DATA } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, inject, signal, Signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MEETING_TRANSCRIPT_EXPORT_FORMATS } from '@lfx-one/shared/constants';
 import { MeetingExportFormatOption, MeetingTranscriptDialogData, TranscriptCue, TranscriptCueRow } from '@lfx-one/shared/interfaces';
 import {
@@ -21,6 +21,7 @@ import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiSpinnerComponent } from '@shared/uikit/spinner/spinner.component';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
+import { MeetingArtifactDeleteService } from '../../services/meeting-artifact-delete.service';
 import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 import { MeetingDownloadMenuComponent } from '../meeting-download-menu/meeting-download-menu.component';
@@ -46,8 +47,13 @@ import { MeetingDownloadMenuComponent } from '../meeting-download-menu/meeting-d
 export class MeetingTranscriptDialogComponent {
   private readonly data = inject<MeetingTranscriptDialogData>(DIALOG_DATA);
   private readonly meetingService = inject(MeetingService);
+  private readonly artifactDelete = inject(MeetingArtifactDeleteService);
+  private readonly dialogRef = inject(DialogRef);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly exporter = inject(MeetingsHomeExportService);
 
+  /** Only the organizer (write access) may delete; upstream enforces it too. */
+  protected readonly canDelete: boolean = this.data.row.meeting.organizer === true;
   protected readonly row = this.data.row;
   protected readonly origin = this.data.origin ?? 'page';
   protected readonly exportFormats = MEETING_TRANSCRIPT_EXPORT_FORMATS;
@@ -68,6 +74,19 @@ export class MeetingTranscriptDialogComponent {
     const cues = this.exportCues();
     if (!cues) return;
     this.exporter.download(this.row, 'transcript', option, () => buildMeetingTranscriptText(this.row.title, formatMeetingWhenFull(this.row), cues));
+  }
+
+  /** Organizer only: confirms and deletes, then closes; the opener shows the deletion. */
+  protected deleteArtifact(): void {
+    if (!this.canDelete) return;
+    this.artifactDelete
+      .delete(this.data.pastMeetingId, 'transcript', null)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((deleted) => {
+        if (!deleted) return;
+        this.data.onDeleted?.();
+        this.dialogRef.close();
+      });
   }
 
   private initCues(): Signal<TranscriptCue[] | 'error' | undefined> {

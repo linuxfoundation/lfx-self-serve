@@ -857,6 +857,24 @@ export class MeetingService {
     return this.updatePastMeetingSummary(pastMeetingUid, summaryUid, { approved: true });
   }
 
+  /** Deletes a past meeting's recording; organizer only. Drops the cached recording so the next read shows the deletion. */
+  public deletePastMeetingRecording(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`).pipe(
+      take(1),
+      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+    );
+  }
+
+  /** Deletes a past meeting's transcript; organizer only. */
+  public deletePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(take(1));
+  }
+
+  /** Deletes a past meeting's AI summary; organizer only. */
+  public deletePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`).pipe(take(1));
+  }
+
   public addMeetingRegistrants(
     meetingUid: string,
     registrantData: CreateMeetingRegistrantRequest[]
