@@ -78,6 +78,21 @@ describe('UploadQueueService', () => {
     expect(kept.start).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the files behind a cancelled waiting upload that now fit', () => {
+    const queue = new UploadQueueService();
+    const running = pending(queue, UPLOAD_CALLER_MAX_BYTES * 0.6);
+    const blocked = pending(queue, UPLOAD_CALLER_MAX_BYTES * 0.5);
+    const behind = pending(queue, UPLOAD_CALLER_MAX_BYTES * 0.4);
+
+    expect(running.start).toHaveBeenCalledTimes(1);
+    expect(behind.start).not.toHaveBeenCalled();
+
+    blocked.subscription.unsubscribe();
+
+    expect(blocked.start).not.toHaveBeenCalled();
+    expect(behind.start).toHaveBeenCalledTimes(1);
+  });
+
   it('frees an upload that settles as soon as it starts exactly once', () => {
     const queue = new UploadQueueService();
     const blocker = pending(queue, UPLOAD_CALLER_MAX_BYTES);

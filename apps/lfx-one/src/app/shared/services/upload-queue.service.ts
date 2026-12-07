@@ -53,6 +53,7 @@ export class UploadQueueService {
         if (state === 'waiting') {
           state = 'done';
           this.waiting.splice(this.waiting.indexOf(entry), 1);
+          this.drain();
           return;
         }
         running?.unsubscribe();
