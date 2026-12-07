@@ -2965,6 +2965,129 @@ describe('MeetingComposerFormService — recurrence/start date consistency (linu
   });
 });
 
+describe('MeetingComposerFormService — moved occurrences (linuxfoundation/lfx-self-serve-ops#2143)', () => {
+  const SERIES: Partial<Meeting> = {
+    id: 'meeting-1',
+    title: 'Weekly sync',
+    description: 'Agenda',
+    organizer: true,
+    project_uid: 'project-1',
+    timezone: 'UTC',
+    start_time: '2030-01-07T15:00:00.000Z',
+    duration: 60,
+    recurrence: { type: 2, repeat_interval: 1 } as Meeting['recurrence'],
+    occurrences: [
+      { occurrence_id: '1894060800', start_time: '2030-01-07T15:00:00.000Z', duration: 60 },
+      {
+        occurrence_id: '1894752000',
+        start_time: '2030-01-16T15:00:00.000Z',
+        duration: 60,
+        overridden: { original_occurrence_id: '1894665600', original_start_time: '2030-01-15T15:00:00.000Z' },
+      },
+      {
+        occurrence_id: '1895961600',
+        start_time: '2030-01-30T15:00:00.000Z',
+        duration: 60,
+        status: 'cancel',
+        overridden: { original_occurrence_id: '1895875200', original_start_time: '2030-01-29T15:00:00.000Z' },
+      },
+    ],
+  };
+
+  function openWholeSeriesEdit(): MeetingComposerFormService {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    return service;
+  }
+
+  it('lists only the non-cancelled moved occurrence, with original and current dates', () => {
+    const service = openWholeSeriesEdit();
+
+    expect(service.movedOccurrences()).toEqual([{ originalDate: 'Jan 15', currentDate: 'Jan 16' }]);
+  });
+
+  it('is empty on a create', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: {} },
+      ],
+    });
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    expect(service.movedOccurrences()).toEqual([]);
+  });
+
+  it('is empty for a single-occurrence edit, even though the series itself has moved occurrences', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1', occurrenceId: '1894752000' });
+
+    expect(service.movedOccurrences()).toEqual([]);
+  });
+
+  it('is empty when the series has no moved occurrences', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of({ ...SERIES, occurrences: [SERIES.occurrences![0]] } as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    expect(service.movedOccurrences()).toEqual([]);
+  });
+});
+
+
 describe('MeetingComposerFormService — timezone preselect', () => {
   const setup = (platformId: 'browser' | 'server'): MeetingComposerFormService => {
     TestBed.configureTestingModule({
