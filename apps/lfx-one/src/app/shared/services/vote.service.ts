@@ -14,7 +14,7 @@ import {
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_SPECULATIVE_DELETE_RETRY_DELAY_MS,
 } from '@lfx-one/shared/constants';
-import { PollStatus, PollType, VoteRowParticipationState } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteRowParticipationState, VoteSort } from '@lfx-one/shared/enums';
 import {
   CommentResponseInput,
   CreateVoteRequest,
@@ -106,7 +106,8 @@ export class VoteService {
     pageToken?: string,
     searchName?: string,
     filters?: string[],
-    closingOnly?: boolean
+    closingOnly?: boolean,
+    sort?: VoteSort
   ): Observable<VoteListResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
 
@@ -129,6 +130,7 @@ export class VoteService {
     }
 
     if (closingOnly !== undefined) params = params.set('closing_soon', String(closingOnly));
+    if (sort) params = params.set('sort', sort);
 
     // Deliberately carries no catchError fallback: the votes dashboard's cursor walk must distinguish a
     // failed request from cursor exhaustion (empty result with no token), so HTTP errors propagate to the caller.

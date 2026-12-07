@@ -1,0 +1,114 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- Exact px from the design throughout: the 14px root shrinks the rem scale. -->
+<section class="flex flex-col gap-[14px] rounded-ui-md bg-white p-[18px] ring-1 ring-gray-200" aria-label="Group preview" data-testid="group-composer-preview">
+  <span class="text-[10px] font-semibold uppercase leading-[12px] tracking-[0.06em] text-gray-500">Preview</span>
+
+  <div class="flex items-start gap-[10px]">
+    @if (type(); as type) {
+      <span class="grid size-[40px] shrink-0 place-items-center rounded-[10px] bg-blue-100 text-[16px] text-blue-700" aria-hidden="true">
+        <i [class]="type.icon"></i>
+      </span>
+    } @else {
+      <span
+        class="grid size-[40px] shrink-0 place-items-center rounded-[10px] bg-gray-50 text-[16px] text-gray-300 ring-1 ring-inset ring-gray-200"
+        aria-hidden="true">
+        <i class="fa-light fa-people-group"></i>
+      </span>
+    }
+
+    <div class="flex min-w-0 flex-1 flex-col justify-center gap-[4px]">
+      @if (name().trim()) {
+        <span class="line-clamp-2 break-words text-[14px] font-semibold leading-[20px] text-gray-900" data-testid="group-composer-preview-name">{{
+          name()
+        }}</span>
+      } @else {
+        <span class="block h-[10px] w-[80%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">Unnamed group</span>
+      }
+      @if (type(); as type) {
+        <span class="text-[12px] leading-[16px] text-gray-600" data-testid="group-composer-preview-type">{{ type.label }}</span>
+      } @else {
+        <span class="block h-[8px] w-[55%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">Group type not set</span>
+      }
+    </div>
+  </div>
+
+  @if (description().trim()) {
+    <p class="m-0 line-clamp-3 break-words text-[12px] leading-[18px] text-gray-700" data-testid="group-composer-preview-description">{{ description() }}</p>
+  }
+
+  <ul class="m-0 flex list-none flex-col gap-[7px] border-t border-gray-100 p-0 pt-[10px]">
+    <!-- Join mode, visibility and voting: set on the Settings step. -->
+    @if (settingsVisited()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
+          ><i [class]="joinModeChoice().icon"></i
+        ></span>
+        <span data-testid="group-composer-preview-join-mode">{{ joinModeChoice().label }}</span>
+      </li>
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span
+          class="flex size-[16px] shrink-0 items-center justify-center text-[13px]"
+          [class]="isPublic() ? 'text-blue-600' : 'text-gray-500'"
+          aria-hidden="true"
+          ><i [class]="isPublic() ? 'fa-light fa-globe' : 'fa-light fa-lock'"></i
+        ></span>
+        <span data-testid="group-composer-preview-visibility">{{ isPublic() ? 'Public group' : 'Private group' }}</span>
+      </li>
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span
+          class="flex size-[16px] shrink-0 items-center justify-center text-[13px]"
+          [class]="voting() ? 'text-emerald-600' : 'text-gray-500'"
+          aria-hidden="true"
+          ><i [class]="voting() ? 'fa-solid fa-check-to-slot' : 'fa-light fa-check-to-slot'"></i
+        ></span>
+        <span data-testid="group-composer-preview-voting">{{ voting() ? 'Voting enabled' : 'Voting disabled' }}</span>
+      </li>
+    } @else {
+      @for (width of ['70%', '40%', '45%']; track $index) {
+        <li class="flex min-h-[20px] items-center gap-[10px]">
+          <span class="block h-[8px] rounded-[4px] bg-gray-100" [style.width]="width" aria-hidden="true"></span>
+        </li>
+      }
+      <li class="sr-only">Settings not set</li>
+    }
+    <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+      @if (basicVisited()) {
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
+          ><i class="fa-light fa-sitemap"></i
+        ></span>
+        <span class="min-w-0 break-words" data-testid="group-composer-preview-parent">{{ parent() ? 'Sub-group of ' + parent() : 'Top-level group' }}</span>
+      } @else {
+        <span class="block h-[8px] w-[50%] rounded-[4px] bg-gray-100" aria-hidden="true"></span>
+        <span class="sr-only">Parent group not set</span>
+      }
+    </li>
+    @if (settingsVisited() && chatLabel()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"><i [class]="chatIcon()"></i></span>
+        <span class="min-w-0 truncate" [title]="chatLabel()" data-testid="group-composer-preview-chat">{{ chatLabel() }}</span>
+      </li>
+    }
+    @if (settingsVisited() && mailingLists()) {
+      <li class="flex min-h-[20px] items-center gap-[10px] text-[12px] leading-[18px] text-gray-700">
+        <span class="flex size-[16px] shrink-0 items-center justify-center text-[13px] text-gray-500" aria-hidden="true"
+          ><i class="fa-light fa-envelope"></i
+        ></span>
+        <span data-testid="group-composer-preview-mailing-lists">{{ mailingListLabel() }}</span>
+      </li>
+    }
+  </ul>
+
+  @if (members().length) {
+    <div class="flex flex-col gap-[8px] border-t border-gray-100 pt-[10px]" data-testid="group-composer-preview-members">
+      <span class="text-[10px] font-semibold uppercase leading-[12px] tracking-[0.06em] text-gray-500">Members</span>
+      <div class="flex items-center gap-[8px]">
+        <lfx-ui-avatar-group [items]="avatars()" [size]="26" [limit]="5" />
+        <span class="text-[12px] leading-[16px] text-gray-600">{{ membersLabel() }}</span>
+      </div>
+    </div>
+  }
+</section>

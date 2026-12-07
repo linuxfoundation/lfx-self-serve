@@ -25,6 +25,7 @@ import {
   MENTORSHIP_ADMIN_DECLINE_BY_TERM_DONE_TEMPLATE,
   MENTORSHIP_ADMIN_DECLINE_BY_TERM_HEADER,
   MENTORSHIP_ADMIN_DECLINE_CONFIRM_MESSAGE,
+  MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER,
   MENTORSHIP_ADMIN_GRADUATE_CONFIRM_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_LOAD_ERROR_MESSAGE,
   MENTORSHIP_ADMIN_MENTEES_PAGE_SIZE,
@@ -32,6 +33,7 @@ import {
   MENTORSHIP_ADMIN_REOPEN_CONFIRM_MESSAGE,
   MENTORSHIP_ADMIN_REOPEN_CONFLICT_MESSAGE,
   MENTORSHIP_ADMIN_TASKS_LOAD_ERROR_MESSAGE,
+  MENTORSHIP_ADMIN_UNDO_END_CONFIRM_TEMPLATE,
   MENTORSHIP_ADMIN_UNDO_GRADUATION_CONFIRM_MESSAGE,
   MENTORSHIP_ADMIN_WITHDRAW_CONFIRM_MESSAGE,
   MENTORSHIP_ALL_OPEN_TERMS_OPTION_LABEL,
@@ -46,6 +48,7 @@ import {
   MENTORSHIP_CURRENT_MENTEE_ACTION_LABELS,
   MENTORSHIP_CURRENT_MENTEE_ACTIONS_BY_STATUS,
   MENTORSHIP_IMPERSONATION_READ_ONLY_ERROR_CODE,
+  MENTORSHIP_MENTEE_STATUS_LABELS,
   MENTORSHIP_NOTE_DIALOG_HEADER,
 } from '@lfx-one/shared/constants';
 import {
@@ -58,6 +61,7 @@ import {
   MentorshipApplicantTask,
   MentorshipCurrentMenteeAction,
   MentorshipAttendanceType,
+  MentorshipEndMentorshipDecision,
   MentorshipTaskCreateRequest,
   MentorshipProgramApplicant,
   MentorshipRowAction,
@@ -85,7 +89,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
-import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
+import { catchError, debounceTime, defer, distinctUntilChanged, map, Observable, of, switchMap, take, tap } from 'rxjs';
 
 import { AdminNoteSaveService } from '../../../../services/admin-note-save.service';
 import { MentorshipComingSoonService } from '../../../../services/mentorship-coming-soon.service';
@@ -96,6 +100,7 @@ import { MenteeNoteDialogComponent } from '../../../../components/mentee-note-di
 import { MenteesDownloadMenuComponent } from '../../../../components/mentees-download-menu/mentees-download-menu.component';
 import { AcceptApplicationDialogComponent } from '../accept-application-dialog/accept-application-dialog.component';
 import { DeclineByTermDialogComponent } from '../decline-by-term-dialog/decline-by-term-dialog.component';
+import { EndMentorshipDialogComponent } from '../end-mentorship-dialog/end-mentorship-dialog.component';
 import { PersonCellComponent } from '../../../../components/person-cell/person-cell.component';
 import { RowActionsComponent } from '../../../../components/row-actions/row-actions.component';
 
@@ -104,7 +109,8 @@ import { RowActionsComponent } from '../../../../components/row-actions/row-acti
  * time. Search, status and term filters go upstream, and any change of them, or a page change, reads that page
  * again. View Tasks reads an application's tasks on the first click only; the result stays cached until the table
  * next reloads, so collapsing and expanding a row makes no request. Row actions depend on the status. Accept
- * (with an attendance type), Decline, Withdraw, Graduate, Undo graduation, Re-open and Decline by Term write through the BFF;
+ * (with an attendance type), Decline, Withdraw, Graduate, End without graduating (with a reason and a note), Undo
+ * graduation, Undo on an ended mentorship, Re-open and Decline by Term write through the BFF;
  * each reloads the page and tells the parent to refresh the tab counts, and a 409 or 422 answers with its own
  * message. Graduate always confirms, warning from the row's task counts without reading any task. Create task
  * opens the task form and then creates through the BFF like the other writes, reloading even on a failure, which may
@@ -213,6 +219,7 @@ export class CurrentMenteesTabComponent {
     this.initFilters();
     this.initPageReads();
     this.initSavedNotes();
+    this.initLandedNoteWrites();
   }
 
   protected onLazyLoad(event: { first?: number | null }): void {
@@ -223,9 +230,17 @@ export class CurrentMenteesTabComponent {
     this.reloadCount.update((count) => count + 1);
   }
 
-  /** Opens the note dialog on the row's note; an unchanged note, or a dismissed dialog, saves nothing. */
+  /**
+   * Opens the note dialog on the row's note; an unchanged note, or a dismissed dialog, saves nothing. It stays shut while
+   * the note is saving, and while an ended mentorship's appended reason is still on its way into the row, since a save
+   * replaces the whole note upstream.
+   */
   protected onOpenNote(id: string, name: string, note?: string): void {
     if (this.noteSave.isSaving(id)) return;
+    if (this.noteSave.isLocked(id)) {
+      this.showPleaseWait();
+      return;
+    }
     const current = (note ?? '').trim();
     // `open()` returns null when a dialog of the same component is still registered,
     // which a quick second click on another row's note can do.
@@ -306,6 +321,9 @@ export class CurrentMenteesTabComponent {
       case 'graduate':
         this.onGraduate(mentee, action.label);
         return;
+      case 'end-without-graduating':
+        this.onEndMentorship(mentee);
+        return;
       case 'undo-graduation':
         this.confirmDecision({
           header: action.label,
@@ -314,6 +332,16 @@ export class CurrentMenteesTabComponent {
           danger: false,
           // No attendance type: upstream keeps the one the mentee was accepted with.
           accept: () => this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, { status: 'accepted' }), 'ungraduated'),
+        });
+        return;
+      case 'undo-end':
+        this.confirmDecision({
+          header: action.label,
+          message: MENTORSHIP_ADMIN_UNDO_END_CONFIRM_TEMPLATE.replace('{status}', MENTORSHIP_MENTEE_STATUS_LABELS[mentee.status]),
+          acceptLabel: action.label,
+          danger: false,
+          // As with Undo graduation, no attendance type: upstream keeps the one the mentee was accepted with.
+          accept: () => this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, { status: 'accepted' }), 'restored'),
         });
         return;
       case 'reopen':
@@ -421,6 +449,51 @@ export class CurrentMenteesTabComponent {
       const body: MentorshipAdminApplicationStatusUpdate = { status: 'accepted', attendanceType };
       this.decide(this.mentorshipAdminService.updateApplicationStatus(mentee.id, body), 'accepted');
     });
+  }
+
+  /**
+   * Asks why the accepted mentee did not graduate and for a note with the reason; the answer sets the status. Declining
+   * a mentee accepted by mistake is one of the answers, so it toasts as a decline.
+   */
+  private onEndMentorship(mentee: MentorshipProgramApplicant): void {
+    // Upstream appends the reason to the note; a note save still in flight could land after it and replace it.
+    if (this.noteSave.isSaving(mentee.id)) {
+      this.showPleaseWait();
+      return;
+    }
+    const dialogRef: DynamicDialogRef | null = this.dialogService.open(EndMentorshipDialogComponent, {
+      header: MENTORSHIP_ADMIN_END_MENTORSHIP_DIALOG_HEADER,
+      width: '34rem',
+      style: { maxWidth: '90vw' },
+      modal: true,
+      closable: true,
+      dismissableMask: true,
+      data: { personName: mentee.name },
+    });
+    if (!dialogRef) return;
+
+    dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((decision: MentorshipEndMentorshipDecision | undefined) => {
+      if (!decision) return;
+      const body: MentorshipAdminApplicationStatusUpdate = { status: decision.status, note: decision.note };
+      this.decide(this.lockingNote(mentee.id, this.mentorshipAdminService.updateApplicationStatus(mentee.id, body)), decision.status);
+    });
+  }
+
+  /**
+   * Locks the application's note while a write that appends to it is in flight, and keeps it locked once it lands until
+   * a page read begun afterwards answers, in this tab or in one a tab switch rebuilt (see `AdminNoteSaveService`). A
+   * failed write unlocks at once. The lock is taken only when the write is sent, so a write `runWrite` refuses takes none.
+   */
+  private lockingNote(applicationId: string, write: Observable<void>): Observable<void> {
+    return defer(() => {
+      this.noteSave.lock(applicationId);
+      return write;
+    }).pipe(
+      tap({
+        next: () => this.noteSave.markLanded(applicationId),
+        error: () => this.noteSave.unlock(applicationId),
+      })
+    );
   }
 
   /** Always confirms. The task warning comes from the row's counts; no task is read, so the cache plays no part. */
@@ -646,6 +719,8 @@ export class CurrentMenteesTabComponent {
         switchMap(({ programId, search, status, termId, offset }) => {
           // A note saved while this read is in flight may be missing from its answer, so the read keeps it.
           const notesVersion = this.noteSave.currentVersion();
+          // A note whose appending write landed before this read began is current in its answer, so the answer unlocks it.
+          const landedSequence = this.noteSave.currentLandedSequence();
           return this.mentorshipAdminService
             .getProgramMentees(programId, {
               type: 'current',
@@ -656,13 +731,13 @@ export class CurrentMenteesTabComponent {
               limit: MENTORSHIP_ADMIN_MENTEES_PAGE_SIZE,
             })
             .pipe(
-              map((page) => ({ page: { ...page, data: this.withNotesSavedSince(page.data, notesVersion) } })),
-              catchError(() => of({ page: null }))
+              map((page) => ({ page: { ...page, data: this.withNotesSavedSince(page.data, notesVersion) }, landedSequence })),
+              catchError(() => of({ page: null, landedSequence }))
             );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(({ page }) => {
+      .subscribe(({ page, landedSequence }) => {
         this.loading.set(false);
         const rereadId = this.rereadTasksForId;
         this.rereadTasksForId = null;
@@ -674,6 +749,7 @@ export class CurrentMenteesTabComponent {
         }
         this.applications.set(page.data);
         this.total.set(page.total);
+        this.noteSave.releaseReadSince(landedSequence);
         // A row re-expanded while this read was in flight has already started its own tasks read.
         if (!rereadId || this.tasksByApplication().has(rereadId)) return;
         if (this.expandedTaskMenteeIds()[rereadId] && page.data.some((row) => row.id === rereadId)) this.loadTasks(rereadId);
@@ -689,6 +765,15 @@ export class CurrentMenteesTabComponent {
     this.noteSave.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ applicationId, note }) => {
       this.applications.update((applications) => applications.map((row) => (row.id === applicationId ? { ...row, note } : row)));
     });
+  }
+
+  /**
+   * Reads the page again when a write appending to a note lands, so the note it locked is brought back and unlocked.
+   * The tab that sent the write reloads anyway; this covers a tab that a tab switch rebuilt while the write was in
+   * flight, whose rows may hold the note from before it. Both reloads in one tick give one read.
+   */
+  private initLandedNoteWrites(): void {
+    this.noteSave.landed$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.reloadCount.update((count) => count + 1));
   }
 
   /** Lays the notes saved since a read started over its rows, so an answer older than a save cannot undo it. */
@@ -712,7 +797,8 @@ export class CurrentMenteesTabComponent {
       statusBadgeClass: MENTORSHIP_APPLICANT_STATUS_BADGE_CLASSES[displayStatus],
       createdLabel: formatIsoDateLabel(person.createdOn),
       updatedLabel: formatIsoDateLabel(person.updatedOn),
-      // The column is headed "Other Active Applications", so declined and withdrawn ones drop out.
+      // The column is headed "Other Active Applications", so declined and withdrawn ones drop out; see
+      // MENTORSHIP_ACTIVE_APPLICATION_STATUSES for why ended mentorships stay.
       otherApplications: (person.otherApplications ?? [])
         .filter((application) => MENTORSHIP_ACTIVE_APPLICATION_STATUSES.includes(application.status))
         .map((application) => ({

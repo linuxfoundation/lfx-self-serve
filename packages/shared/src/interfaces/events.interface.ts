@@ -4,6 +4,7 @@
 import type { EVENT_REQUEST_SOURCE_TABLES, MY_EVENT_STATUS } from '../constants/events.constants';
 
 import type { OffsetPaginatedResponse } from './api.interface';
+import type { EventRegistration } from './event-registration.interface';
 
 /**
  * The set of valid status filter values for foundation events.
@@ -34,11 +35,13 @@ export interface MyEvent {
   url: string;
   /** Event registration URL */
   registrationUrl: string | null;
+  /** Resolved registration mode and URL (#6530). `registrationUrl` is kept for compatibility. */
+  registration?: EventRegistration;
   /** Foundation short name (e.g. "CNCF", "OpenSSF") */
   foundation: string;
-  /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z") — used for date-range filtering */
-  startDate: string;
-  /** Human-readable date string (e.g. "Nov 10–13, 2026") */
+  /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z"); null for the undated travel fund community event */
+  startDate: string | null;
+  /** Human-readable date string (e.g. "Nov 10–13, 2026"); empty when the event has no dates */
   date: string;
   /** Human-readable location string (e.g. "Salt Lake City, UT") */
   location: string;
@@ -50,6 +53,15 @@ export interface MyEvent {
   isRegistered: boolean;
   /** ISO 8601 absolute timestamp (with offset) for the cutoff after which travel fund applications are no longer accepted; null when not set */
   travelFundEnd: string | null;
+  /**
+   * Travel fund and visa letter pickers only: the platform event ID, so a deep link can use either ID. `id` is the
+   * Salesforce event ID there (for visa letters, the platform event ID when the event has no Salesforce match).
+   */
+  platformEventId?: string;
+  /** Travel fund picker only: the standing community event, which needs the applicant's own event details */
+  isCommunityEvent?: boolean;
+  /** Travel fund picker only: the event's Salesforce project ID, which decides the project-specific questions (CNCF, PyTorch) */
+  projectId?: string;
 }
 
 /**
@@ -58,17 +70,25 @@ export interface MyEvent {
  */
 export interface MyEventRow {
   EVENT_ID: string;
+  /**
+   * Travel fund and visa letter picker reads only. EVENT_ID is the Salesforce event ID there
+   * (for visa letters, falling back to the platform EVENT_ID when the event has no Salesforce match).
+   */
+  PLATFORM_EVENT_ID?: string | null;
+  /** Travel fund picker read only: the undated, always-open community event */
+  IS_COMMUNITY_EVENT?: boolean;
   EVENT_NAME: string;
-  EVENT_START_DATE: Date | string;
+  /** Null only for the travel fund community event */
+  EVENT_START_DATE: Date | string | null;
   EVENT_END_DATE: Date | string | null;
   EVENT_LOCATION: string | null;
   EVENT_CITY: string | null;
   EVENT_COUNTRY: string | null;
   PROJECT_ID: string;
   PROJECT_NAME: string;
-  /** Null on the travel fund picker read; the events table does not carry it */
+  /** Null on the travel fund picker read; the travel fund table does not carry it */
   PROJECT_SLUG: string | null;
-  /** Null on the travel fund picker read; the events table does not carry it */
+  /** Null on the travel fund picker read; the travel fund table does not carry it */
   ACCOUNT_NAME: string | null;
   ACCOUNT_LOGO_URL: string | null;
   /** Null when the user has not registered for this event */
@@ -620,7 +640,26 @@ export interface TravelFundAboutMe {
   preferNotToAnswer: boolean;
   attendingForCompany: string;
   willingToBlog: string;
+  /** Partial funding description, asked only when canReceiveFunds is 'partial_assistance' */
+  companyPayDescription?: string;
+  /** CNCF events only */
+  scholarshipReason?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  receivedTravelFundingLast12Months?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isActiveKubernetesMaintainer?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isCncfAmbassador?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isActiveCncfProjectMaintainer?: string;
+  /** CNCF events only */
+  contributedCncfProjectsList?: string;
+  /** PyTorch events only: 'yes' | 'no' */
+  isActivePytorchContributorOrMaintainer?: string;
 }
+
+/** How the applicant's company will fund the trip — maps to fundingTypeFromOrganization in the user-service API. 'yes' is CNCF only. */
+export type TravelFundOrgFundingType = 'yes' | 'partial_assistance' | 'no_funding';
 
 export interface TravelFundExpenses {
   airfareCost: number;
@@ -632,14 +671,42 @@ export interface TravelFundExpenses {
   estimatedTotal: number;
 }
 
+/** The event outside the LF calendar a community travel fund application is for. Dates are YYYY-MM-DD. */
+export interface TravelFundCommunityEvent {
+  name: string;
+  country: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface TravelFundApplication {
   eventId: string;
   eventName: string;
+  /** Required when the selected event is the community event */
+  communityEvent?: TravelFundCommunityEvent;
   termsAccepted: boolean;
   /** Salesforce user record ID — client-provided in the request shape; the server should ignore it and derive/validate the effective user from the session */
   userId: string;
   aboutMe: TravelFundAboutMe;
   expenses: TravelFundExpenses;
+}
+
+/** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */
+export interface OpenTravelFundEvent {
+  salesforceEventId: string;
+  isCommunityEvent: boolean;
+  /** Salesforce project ID; null for the community event */
+  projectId: string | null;
+}
+
+/** Server-derived project flags for a travel fund event; sent to user-service as isCNCFEvent / isPyTorchEvent */
+export interface TravelFundProjectFlags {
+  isCNCFEvent: boolean;
+  isPyTorchEvent: boolean;
 }
 
 export interface TravelFundApplicationResponse {

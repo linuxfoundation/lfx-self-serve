@@ -1,11 +1,11 @@
 ---
 title: Review Applications and Decide
-description: How a Program Admin accepts, declines, withdraws or graduates an LFX Mentorship application, and walks back a graduation, decline or withdrawal.
+description: How a Program Admin accepts, declines, withdraws or graduates an LFX Mentorship application, ends a mentorship without graduating, and walks back a graduation, an ended mentorship, a decline or a withdrawal.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, program-admin, applications, accept, decline, graduate, undo-graduation, re-open, withdraw, mentees]
+tags: [mentorship, program-admin, applications, accept, decline, graduate, end-without-graduating, undo-graduation, re-open, withdraw, mentees]
 last_generated: 2026-10-26
-last_updated: 2026-11-24
+last_updated: 2026-12-02
 intercom_collection: Mentorship
 ---
 
@@ -28,16 +28,20 @@ The **Current Mentees** tab is where a Program Admin decides on applications for
 
 4. Use the row actions:
 
-   | Action              | What it does                                                                                                          |
-   | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-   | **Accept**          | Puts the applicant on the term. You must choose an attendance type: **Full time** or **Part time**                    |
-   | **Decline**         | Turns the application down. The mentee is told it was declined                                                        |
-   | **Withdraw**        | Pulls the application on the mentee's behalf. You can **Re-open** it later                                            |
-   | **Graduate**        | Marks an accepted mentee as having completed the term                                                                 |
-   | **Undo graduation** | Moves a graduated mentee back to **Accepted**. See [Undoing a graduation](#undoing-a-graduation)                      |
-   | **Re-open**         | Moves a declined or withdrawn application back to review. See [Re-opening an application](#re-opening-an-application) |
-   | **Create task**     | Assigns work. See [Create and Assign Tasks](../manage-tasks/)                                                         |
-   | **Contact Mentee**  | Opens an email to the mentee in your mail app. Offered at every status, and asks for no confirmation                  |
+   | Action                     | What it does                                                                                                                                            |
+   | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | **Accept**                 | Puts the applicant on the term. You must choose an attendance type: **Full time** or **Part time**                                                      |
+   | **Decline**                | Turns an application under review down. The mentee is told it was declined                                                                              |
+   | **Withdraw**               | Pulls an application under review on the mentee's behalf. You can **Re-open** it later                                                                  |
+   | **Graduate**               | Marks an accepted mentee as having completed the term                                                                                                   |
+   | **End without graduating** | Ends an accepted mentee's mentorship, with the reason and a note. See [Ending a mentorship without graduating](#ending-a-mentorship-without-graduating) |
+   | **Undo graduation**        | Moves a graduated mentee back to **Accepted**. See [Undoing a graduation](#undoing-a-graduation)                                                        |
+   | **Undo**                   | Moves a mentee whose mentorship ended without graduating back to **Accepted**. See [Undoing an ended mentorship](#undoing-an-ended-mentorship)          |
+   | **Re-open**                | Moves a declined or withdrawn application back to review. See [Re-opening an application](#re-opening-an-application)                                   |
+   | **Create task**            | Assigns work. See [Create and Assign Tasks](../manage-tasks/)                                                                                           |
+   | **Contact Mentee**         | Opens an email to the mentee in your mail app. Offered at every status, and asks for no confirmation                                                    |
+
+   An accepted mentee has two decisions: **Graduate** or **End without graduating**. Decline and Withdraw are for applications still under review.
 
 5. Confirm in the dialog.
 
@@ -45,14 +49,17 @@ The tab is paged ten mentees at a time, and the search waits briefly after your 
 
 ## Applicant status
 
-| Status              | What it means                               |
-| ------------------- | ------------------------------------------- |
-| **Applied**         | Submitted; prerequisites not all finished   |
-| **Tasks Completed** | Prerequisites finished, awaiting a decision |
-| **Accepted**        | On the term                                 |
-| **Declined**        | Turned down                                 |
-| **Withdrawn**       | Pulled by the mentee, or on their behalf    |
-| **Graduated**       | Finished the term                           |
+| Status                 | What it means                               |
+| ---------------------- | ------------------------------------------- |
+| **Applied**            | Submitted; prerequisites not all finished   |
+| **Tasks Completed**    | Prerequisites finished, awaiting a decision |
+| **Accepted**           | On the term                                 |
+| **Declined**           | Turned down                                 |
+| **Withdrawn**          | Pulled by the mentee, or on their behalf    |
+| **Graduated**          | Finished the term                           |
+| **Dropped out**        | Left or stopped responding                  |
+| **Removed**            | Asked to stop due to poor performance       |
+| **Withdrawn by admin** | Ended for a reason outside their control    |
 
 ## Decline by term
 
@@ -64,13 +71,32 @@ If there is no open term, the dialog says so instead.
 
 If the mentee still has tasks that are not Submitted or Completed, the confirmation says how many. You can still graduate them.
 
+## Ending a mentorship without graduating
+
+When an accepted mentee will not finish the term, pick **End without graduating** on their row. The dialog asks **Why did the mentee not graduate?**, and the answer sets their status:
+
+| Reason                                              | Status                 | Can apply again | Email to the mentee       |
+| --------------------------------------------------- | ---------------------- | --------------- | ------------------------- |
+| The mentee left or stopped responding               | **Dropped out**        | No              | None                      |
+| We asked the mentee to stop due to poor performance | **Removed**            | No              | None                      |
+| A reason outside the mentee's control               | **Withdrawn by admin** | Yes             | The usual withdrawn email |
+| The mentee was accepted by mistake                  | **Declined**           | Yes             | The usual decline email   |
+
+The reason you pick is added to the end of the application's reviewer note with the date, the status and your name, and never replaces what is there. You can add an **Additional note** of up to 500 characters; it follows the reason in the same entry. The program's mentors can read that note, so don't include health or family details.
+
+No email is sent for **Dropped out** or **Removed**: contact the mentee yourself if you need to. These statuses are not public: the mentee leaves the program's page and the mentee directory. A mentee marked **Dropped out** or **Removed** cannot apply to another mentorship, as with a graduate. A mentee who is **Withdrawn by admin** or **Declined** can apply again in another term.
+
+## Undoing an ended mentorship
+
+If you ended a mentorship by mistake, pick **Undo** on the mentee's row and confirm. The mentee goes back to **Accepted** with the attendance type they had, and no email is sent. The undo is refused for the same reasons as [undoing a graduation](#undoing-a-graduation).
+
 ## When an action is refused
 
-Accept, Graduate, Undo graduation and Re-open can be refused because of the program, the term or the mentee's other applications. The error message says which: for example, "This application can't be accepted: the mentee is still accepted in another mentorship." A mentee can hold only one accepted mentorship at a time, none of these actions works while the program is hidden, and Accept, Undo graduation and Re-open need the term to be open.
+Accept, Graduate, Undo graduation, Undo and Re-open can be refused because of the program, the term or the mentee's other applications. The error message says which: for example, "This application can't be accepted: the mentee is still accepted in another mentorship." A mentee can hold only one accepted mentorship at a time, none of these actions works while the program is hidden, and Accept, Undo graduation, Undo and Re-open need the term to be open.
 
 ## Undoing a graduation
 
-If you graduated a mentee by mistake, pick **Undo graduation** on their row and confirm. The mentee goes back to **Accepted** with the attendance type they had, and from there the usual actions apply again: you can graduate or decline them. No email is sent, and the graduation email they already received is not recalled.
+If you graduated a mentee by mistake, pick **Undo graduation** on their row and confirm. The mentee goes back to **Accepted** with the attendance type they had, and from there the usual actions apply again: you can graduate them, or end their mentorship without graduating. No email is sent, and the graduation email they already received is not recalled.
 
 A mentee can hold only one accepted mentorship at a time, so the undo is refused if they have since been accepted in another program. It is also refused once the term is no longer open, or while the program is hidden.
 
@@ -90,6 +116,8 @@ A re-opened application is checked like a new one: it can't be re-opened while t
 | "…: the program is hidden. Unhide it, then try again."                                                                        | Select **Unhide Program** first; see [Hide or Show a Program](../program-visibility/).                                                                   |
 | "Another change is still being saved. Try again in a moment."                                                                 | One decision at a time.                                                                                                                                  |
 | "This graduation can't be undone: …"                                                                                          | The message names the reason. See [Undoing a graduation](#undoing-a-graduation).                                                                         |
+| "This mentee can't go back to Accepted: …"                                                                                    | The message names the reason. See [Undoing an ended mentorship](#undoing-an-ended-mentorship).                                                           |
+| "Choose a reason to continue."                                                                                                | **End without graduating** needs a reason. The additional note is optional.                                                                              |
 | "This application can't be re-opened: …"                                                                                      | The message names the reason. See [Re-opening an application](#re-opening-an-application).                                                               |
 | A message that lists several reasons, such as "the program is hidden, the term is closed, or …"                               | The action was refused, but the service didn't say which of these applies. Check each one.                                                               |
 | "This application can't be re-opened: it changed, or the mentee has applied to this term again. The list has been refreshed." | The mentee has applied to the term again since withdrawing, so their newer application is the one to decide on. Otherwise someone else changed it first. |

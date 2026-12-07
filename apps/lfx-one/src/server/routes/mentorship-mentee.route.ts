@@ -9,9 +9,9 @@ import { MicroserviceError } from '../errors';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it reaches the global error handler,
- * which keeps the real statusCode only for BaseApiError instances and would otherwise flatten it into a 500. Mirrors
- * `mentorship-admin.route.ts`'s `handleMentorshipLogoParseError`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this route's limit; the
+ * global error handler would answer it with a generic 413. Mirrors `mentorship-admin.route.ts`'s
+ * `handleMentorshipLogoParseError`.
  */
 function handleTaskFileParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {

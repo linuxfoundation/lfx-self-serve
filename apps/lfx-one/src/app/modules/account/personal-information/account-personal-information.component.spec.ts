@@ -5,8 +5,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { PENDING_PRIMARY_EMAIL_KEY, PENDING_PROFILE_SAVE_KEY, PERSONAL_INFORMATION_COPY, PROFILE_BIO_MAX_LENGTH } from '@lfx-one/shared/constants';
-import { CombinedProfile, EmailManagementData, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
+import { PENDING_PROFILE_SAVE_KEY, PERSONAL_INFORMATION_COPY, PROFILE_BIO_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { CombinedProfile, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { AccountProfileService } from '@services/account-profile.service';
 import { AccountUnsavedChangesService } from '@services/account-unsaved-changes.service';
 import { ProfileSaveSyncService } from '@services/profile-save-sync.service';
@@ -28,14 +28,6 @@ const PROFILE = {
     t_shirt_size: 'Straight-Cut Medium',
   },
 } as unknown as CombinedProfile;
-
-const EMAILS: EmailManagementData = {
-  primary_email: 'ada@example.com',
-  alternate_emails: [
-    { email: 'ada@work.example', verified: true },
-    { email: 'pending@example.com', verified: false },
-  ],
-} as EmailManagementData;
 
 const EXPERIENCES = [{ organization: 'Acme Motors' }, { organization: 'ACME MOTORS' }, { organization: 'Vendor Corp' }] as WorkExperienceEntry[];
 
@@ -63,11 +55,10 @@ describe('AccountPersonalInformationComponent', () => {
       impersonating,
       effectiveAvatarUrl: signal(''),
       getCurrentUserProfile: vi.fn(overrides['getCurrentUserProfile'] ?? (() => of(PROFILE))),
-      getUserEmails: vi.fn(overrides['getUserEmails'] ?? (() => of(EMAILS))),
       getWorkExperiences: vi.fn(overrides['getWorkExperiences'] ?? (() => of(EXPERIENCES))),
       updateUserProfile: vi.fn(overrides['updateUserProfile'] ?? (() => of({}))),
-      setPrimaryEmail: vi.fn(overrides['setPrimaryEmail'] ?? (() => of({ message: 'ok' }))),
       uploadProfilePicture: vi.fn(overrides['uploadProfilePicture'] ?? (() => of({ public_url: 'https://cdn.example/a.png' }))),
+      deleteProfilePicture: vi.fn(overrides['deleteProfilePicture'] ?? (() => of(undefined))),
     };
     TestBed.configureTestingModule({
       providers: [
@@ -92,7 +83,7 @@ describe('AccountPersonalInformationComponent', () => {
   afterEach(() => sessionStorage.clear());
 
   describe('state', () => {
-    it('seeds the fields, username, bio count and primary email from the profile', async () => {
+    it('seeds the fields, username and bio count from the profile', async () => {
       const page = await createState();
 
       expect(page.form.getRawValue()).toEqual(
@@ -100,15 +91,8 @@ describe('AccountPersonalInformationComponent', () => {
       );
       expect(page.username()).toBe('ada');
       expect(page.bioLength()).toBe(5);
-      expect(page.selectedPrimaryEmail()).toBe('ada@example.com');
       expect(page.dirty()).toBe(false);
       expect(register).toHaveBeenCalledWith(expect.objectContaining({ dirty: page.dirty, saving: page.saving }), expect.anything());
-    });
-
-    it('offers verified emails only, primary first', async () => {
-      const page = await createState();
-
-      expect(page.emailOptions().map((option) => option.email)).toEqual(['ada@example.com', 'ada@work.example']);
     });
 
     it('offers each work-history company once, and matches the saved company to its option', async () => {
@@ -126,18 +110,16 @@ describe('AccountPersonalInformationComponent', () => {
       expect(page.form.controls.organization.disabled).toBe(true);
     });
 
-    it('is dirty after an edit or a new primary email, and Revert puts both back', async () => {
+    it('is dirty after an edit, and Revert puts it back', async () => {
       const page = await createState();
       page.form.controls.job_title.setValue('Maintainer');
       page.form.controls.job_title.markAsDirty();
       page.form.updateValueAndValidity();
       expect(page.dirty()).toBe(true);
 
-      page.selectedPrimaryEmail.set('ada@work.example');
       page.revert();
 
       expect(page.form.controls.job_title.value).toBe('Engineer');
-      expect(page.selectedPrimaryEmail()).toBe('ada@example.com');
       expect(page.dirty()).toBe(false);
     });
 
@@ -155,33 +137,6 @@ describe('AccountPersonalInformationComponent', () => {
 
       page.form.controls.city.markAsTouched();
       expect(page['fieldErrors']().city).toBe('Must be 50 characters or fewer');
-    });
-
-    it('offers only the sign-in address, unchangeable, when the email list fails to load', async () => {
-      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      const page = await createState({ getUserEmails: () => throwError(() => new Error('down')) });
-
-      expect(page.emailsFailed()).toBe(true);
-      expect(page.shownPrimaryEmail()).toBe('ada@example.com');
-      expect(page.dirty()).toBe(false);
-      expect(error).toHaveBeenCalled();
-      error.mockRestore();
-    });
-
-    it('picks again a primary email chosen before a Flow C redirect', async () => {
-      sessionStorage.setItem(PENDING_PRIMARY_EMAIL_KEY, JSON.stringify({ savedAt: Date.now(), email: 'ada@work.example' }));
-      const page = await createState();
-
-      expect(page.selectedPrimaryEmail()).toBe('ada@work.example');
-      expect(page.dirty()).toBe(true);
-      expect(sessionStorage.getItem(PENDING_PRIMARY_EMAIL_KEY)).toBeNull();
-    });
-
-    it('ignores a stale or unverified kept primary email', async () => {
-      sessionStorage.setItem(PENDING_PRIMARY_EMAIL_KEY, JSON.stringify({ savedAt: Date.now(), email: 'pending@example.com' }));
-      const page = await createState();
-
-      expect(page.selectedPrimaryEmail()).toBe('ada@example.com');
     });
 
     it('shows the saved company in its option case while read-only', async () => {
@@ -218,35 +173,9 @@ describe('AccountPersonalInformationComponent', () => {
       expect(userService['updateUserProfile']).toHaveBeenCalledWith({
         user_metadata: expect.objectContaining({ job_title: '', given_name: 'Ada', city: 'London' }),
       });
-      expect(userService['setPrimaryEmail']).not.toHaveBeenCalled();
       expect(apply).toHaveBeenCalledWith(expect.objectContaining({ job_title: '' }), PROFILE.user);
       expect(show).toHaveBeenCalledWith({ variant: 'dark', message: PERSONAL_INFORMATION_COPY.saved });
       expect(page.dirty()).toBe(false);
-    });
-
-    it('saves only the primary email when that is the only change', async () => {
-      const page = await createState();
-      page.selectedPrimaryEmail.set('ada@work.example');
-      page.save();
-
-      expect(userService['updateUserProfile']).not.toHaveBeenCalled();
-      expect(userService['setPrimaryEmail']).toHaveBeenCalledWith('ada@work.example');
-      expect(page.primaryEmail()).toBe('ada@work.example');
-      expect(page.dirty()).toBe(false);
-    });
-
-    it('keeps a failed primary email change on the page after the fields saved, with the reason', async () => {
-      const page = await createState({
-        setPrimaryEmail: () => throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Invite email is pinned' } })),
-      });
-      editJobTitle(page, 'Maintainer');
-      page.selectedPrimaryEmail.set('ada@work.example');
-      page.save();
-
-      expect(show).toHaveBeenCalledWith({ variant: 'error', message: 'Invite email is pinned' });
-      expect(page.form.dirty).toBe(false);
-      expect(page.dirty()).toBe(true);
-      expect(page.saving()).toBe(false);
     });
 
     it('keeps the edit and goes to authorize when the save needs Flow C', async () => {
@@ -288,20 +217,6 @@ describe('AccountPersonalInformationComponent', () => {
       expect(page.form.controls.organization.enabled).toBe(true);
     });
 
-    it('keeps the fields locked until the primary email change after them ends', async () => {
-      const email = new Subject<{ message: string }>();
-      const page = await createState({ setPrimaryEmail: () => email });
-      editJobTitle(page, 'Maintainer');
-      page.selectedPrimaryEmail.set('ada@work.example');
-      page.save();
-      TestBed.tick();
-
-      expect(page.form.disabled).toBe(true);
-      email.next({ message: 'ok' });
-      email.complete();
-      expect(page.form.enabled).toBe(true);
-    });
-
     it('takes a save replayed after Flow C into the fields the user has not touched', async () => {
       const page = await createState();
       page.form.controls.city.setValue('Paris');
@@ -325,27 +240,6 @@ describe('AccountPersonalInformationComponent', () => {
 
       expect(page.form.controls.job_title.value).toBe('Maintainer');
       expect(page.form.controls.city.value).toBe('');
-    });
-
-    it('keeps the email choice and goes to authorize when the primary email change needs Flow C', async () => {
-      const page = await createState({ setPrimaryEmail: () => forbidden({ error: 'management_token_required', authorize_url: '#authorize' }) });
-      page.selectedPrimaryEmail.set('ada@work.example');
-      page.save();
-
-      expect(JSON.parse(sessionStorage.getItem(PENDING_PRIMARY_EMAIL_KEY) ?? '{}').email).toBe('ada@work.example');
-      expect(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY)).toBeNull();
-      expect(show).not.toHaveBeenCalled();
-    });
-
-    it('keeps both the fields and the email choice when the fields need Flow C first', async () => {
-      const page = await createState({ updateUserProfile: () => forbidden({ error: 'management_token_required', authorize_url: '#authorize' }) });
-      editJobTitle(page, 'Maintainer');
-      page.selectedPrimaryEmail.set('ada@work.example');
-      page.save();
-
-      expect(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY)).not.toBeNull();
-      expect(JSON.parse(sessionStorage.getItem(PENDING_PRIMARY_EMAIL_KEY) ?? '{}').email).toBe('ada@work.example');
-      expect(userService['setPrimaryEmail']).not.toHaveBeenCalled();
     });
 
     it('says so when the fields fail to save', async () => {
@@ -390,6 +284,28 @@ describe('AccountPersonalInformationComponent', () => {
       expect(show).toHaveBeenCalledWith({ variant: 'error', message: 'Image must be 2MB or smaller.' });
     });
 
+    it('removes the photo at once, leaving the initials everywhere', async () => {
+      const page = await createState();
+      page['removeAvatar']();
+
+      expect(userService['deleteProfilePicture']).toHaveBeenCalled();
+      expect(apply).toHaveBeenCalledWith({ picture: '' }, PROFILE.user);
+      expect(show).toHaveBeenCalledWith({ variant: 'dark', message: 'Profile photo removed' });
+    });
+
+    it('keeps unsaved fields when removing the photo needs Flow C', async () => {
+      const page = await createState({ deleteProfilePicture: () => forbidden({ error: 'management_token_required', authorize_url: '#authorize' }) });
+      page.form.controls.city.setValue('Paris');
+      page.form.controls.city.markAsDirty();
+      page['removeAvatar']();
+
+      const pending = JSON.parse(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY) ?? '{}');
+      expect(pending.userMetadata).toEqual(expect.objectContaining({ city: 'Paris' }));
+      expect(pending.avatarRemovalPending).toBe(true);
+      expect(pending.avatarPending).toBeUndefined();
+      expect(leaveForAuthorization).toHaveBeenCalledWith('#authorize');
+    });
+
     it('keeps unsaved fields and asks for the photo again after Flow C', async () => {
       const page = await createState({ uploadProfilePicture: () => forbidden({ error: 'management_token_required', authorize_url: '#authorize' }) });
       page.form.controls.city.setValue('Paris');
@@ -400,19 +316,45 @@ describe('AccountPersonalInformationComponent', () => {
       expect(pending.avatarPending).toBe(true);
       expect(pending.userMetadata).toEqual(expect.objectContaining({ city: 'Paris' }));
     });
-
-    it('keeps an unsaved primary email choice when the photo needs Flow C', async () => {
-      const page = await createState({ uploadProfilePicture: () => forbidden({ error: 'management_token_required', authorize_url: '#authorize' }) });
-      page.selectedPrimaryEmail.set('ada@work.example');
-      choose(page, image());
-
-      expect(JSON.parse(sessionStorage.getItem(PENDING_PRIMARY_EMAIL_KEY) ?? '{}').email).toBe('ada@work.example');
-    });
   });
 });
 
 describe('AccountPersonalInformationComponent — render', () => {
-  it('shows the four cards, the bio count and the Primary badge on the chosen email', async () => {
+  async function render(avatarUrl: string) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideNoopAnimations(),
+        AccountProfileService,
+        { provide: PLATFORM_ID, useValue: 'browser' },
+        {
+          provide: UserService,
+          useValue: {
+            impersonating: signal(false),
+            effectiveAvatarUrl: signal(avatarUrl),
+            getCurrentUserProfile: () => of(PROFILE),
+            getWorkExperiences: () => of(EXPERIENCES),
+          },
+        },
+        { provide: ProfileSaveSyncService, useValue: { apply: vi.fn() } },
+        { provide: AccountUnsavedChangesService, useValue: { register: vi.fn() } },
+        { provide: UiToastService, useValue: { show: vi.fn() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AccountPersonalInformationComponent);
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('offers Remove photo only while a photo shows', async () => {
+    const withPhoto = await render('https://cdn.example/a.png');
+    expect(withPhoto.querySelector('[data-testid="account-personal-info-remove-photo"] button')?.getAttribute('aria-label')).toBe('Remove photo');
+
+    TestBed.resetTestingModule();
+    const initials = await render('');
+    expect(initials.querySelector('[data-testid="account-personal-info-remove-photo"]')).toBeNull();
+  });
+
+  it('shows the three cards and the bio count, leaving the primary email to Email settings', async () => {
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
@@ -424,7 +366,6 @@ describe('AccountPersonalInformationComponent — render', () => {
             impersonating: signal(false),
             effectiveAvatarUrl: signal(''),
             getCurrentUserProfile: () => of(PROFILE),
-            getUserEmails: () => of(EMAILS),
             getWorkExperiences: () => of(EXPERIENCES),
           },
         },
@@ -439,12 +380,9 @@ describe('AccountPersonalInformationComponent — render', () => {
     const text = (testId: string) => host.querySelector(`[data-testid="${testId}"]`)?.textContent?.trim();
 
     expect(text('account-personal-info-details-title')).toBe('Personal information');
-    expect(text('account-personal-info-email-title')).toBe('Primary email address');
-    expect(text('account-personal-info-location-title')).toBe('Location');
+    expect(host.querySelector('[data-testid="account-personal-info-email"]')).toBeNull();
+    expect(text('account-personal-info-location-title')).toBe('Address and contact');
     expect(text('account-personal-info-tshirt-title')).toBe('T-shirt size');
     expect(text('account-personal-info-bio-count')).toBe(`5 / ${PROFILE_BIO_MAX_LENGTH}`);
-    expect(text('account-personal-info-email-ada@example.com')).toContain('Primary');
-    expect(text('account-personal-info-email-ada@work.example')).not.toContain('Primary');
-    expect(host.querySelector('[data-testid="account-personal-info-email-pending@example.com"]')).toBeNull();
   });
 });

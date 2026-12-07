@@ -6,6 +6,7 @@ import { inject, Injectable, signal, WritableSignal } from '@angular/core';
 import {
   ActivityEvent,
   Committee,
+  CommitteeCreateRequest,
   CommitteeDocument,
   CommitteeDocumentType,
   CommitteeEngagementResponse,
@@ -187,7 +188,7 @@ export class CommitteeService {
     );
   }
 
-  public createCommittee(committee: Partial<Committee>): Observable<Committee> {
+  public createCommittee(committee: Partial<Committee> | CommitteeCreateRequest): Observable<Committee> {
     return this.http.post<Committee>('/api/committees', committee).pipe(take(1));
   }
 

@@ -12,8 +12,8 @@
   } @else {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <p class="text-xs text-gray-500" data-testid="audience-card-grid-summary">
-        {{ totalLists() }} list{{ totalLists() === 1 ? '' : 's' }} across {{ populated().length }} signal{{ populated().length === 1 ? '' : 's' }}. Tick the
-        ones this send should include, or choose Exclude to keep a list's contacts off the send.
+        {{ totalLists() }} list{{ totalLists() === 1 ? '' : 's' }} found. Tick the ones this send should include, or choose Exclude to keep a list's contacts
+        off the send.
       </p>
       <div class="flex gap-1.5">
         <button
@@ -35,85 +35,93 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-      @for (bucket of populated(); track bucket.signal) {
-        <div
-          class="flex flex-col gap-3 rounded-lg border border-gray-200 border-l-4 bg-white p-4"
-          [class]="bucket.accentClass"
-          [attr.data-testid]="'audience-bucket-' + bucket.signal">
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between gap-2">
-              <h5 class="text-sm font-semibold text-gray-900">{{ bucket.label }}</h5>
-              <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{{ bucket.lists.length }}</span>
-            </div>
-            <p class="text-xs text-gray-500">{{ bucket.description }}</p>
-          </div>
-
-          <div class="flex flex-col gap-2">
-            @for (list of bucket.lists; track list.listId) {
-              <div
-                class="flex items-start gap-2 rounded-md border p-2"
-                [class]="list.excluded ? 'border-red-200 bg-red-50' : 'border-gray-100 bg-gray-50 hover:border-gray-200'"
-                [attr.data-testid]="'audience-card-grid-row-' + list.listId">
-                <input
-                  type="checkbox"
-                  class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300"
-                  [checked]="list.selected"
-                  [disabled]="disabled()"
-                  (change)="onToggle(list.listId)"
-                  [attr.id]="'audience-list-' + list.listId"
-                  [attr.data-testid]="'audience-card-grid-toggle-' + list.listId"
-                  [attr.aria-label]="'Include ' + list.name" />
-                <div class="flex min-w-0 flex-1 flex-col gap-1">
-                  <div class="flex items-start justify-between gap-2">
-                    <label class="cursor-pointer text-xs font-medium break-words text-gray-900" [attr.for]="'audience-list-' + list.listId">{{
-                      list.name
-                    }}</label>
-                    <!-- Exclude is the other side of the same choice: marking it unticks Include. -->
-                    <button
-                      type="button"
-                      (click)="onToggleExclude(list.listId)"
-                      [disabled]="disabled()"
-                      [attr.aria-pressed]="list.excluded"
-                      [class]="
-                        list.excluded
-                          ? 'shrink-0 rounded-md border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 disabled:opacity-50'
-                          : 'shrink-0 rounded-md border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50'
-                      "
-                      [attr.aria-label]="(list.excluded ? 'Stop excluding ' : 'Exclude ') + list.name"
-                      [attr.data-testid]="'audience-card-grid-exclude-' + list.listId">
-                      {{ list.excluded ? 'Excluded' : 'Exclude' }}
-                    </button>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-                    <span>{{ list.sizeText }}</span>
-                    @if (list.listType) {
-                      <!-- Verbatim HubSpot processingType. A MANUAL list's membership is frozen, so it
-                           will not pick up contacts who register after it was built — which is why the
-                           raw value is shown rather than a friendlier label that hides it. -->
-                      <span class="rounded bg-white px-1.5 py-0.5 text-gray-600 ring-1 ring-gray-200">{{ list.listType }}</span>
-                    }
-                    @if (list.scope) {
-                      <span class="rounded bg-white px-1.5 py-0.5 text-gray-600 ring-1 ring-gray-200">{{ list.scope }}</span>
-                    }
-                    @if (list.hubspotUrl) {
-                      <a
-                        [href]="list.hubspotUrl"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="text-blue-600 hover:underline"
-                        [attr.data-testid]="'audience-card-grid-link-' + list.listId">
-                        Open in HubSpot
-                      </a>
-                    }
-                  </div>
-                  <p class="text-xs text-gray-400">{{ list.reason }}</p>
-                </div>
-              </div>
-            }
-          </div>
+    @for (group of groups(); track group.id) {
+      <section class="flex flex-col gap-2" [attr.aria-label]="group.label" [attr.data-testid]="'audience-card-grid-group-' + group.id">
+        <div class="flex flex-col">
+          <h4 class="text-sm font-semibold text-gray-900">{{ group.label }}</h4>
+          <p class="text-xs text-gray-500">{{ group.description }}</p>
         </div>
-      }
-    </div>
+        <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          @for (bucket of group.buckets; track bucket.signal) {
+            <div
+              class="flex flex-col gap-3 rounded-lg border border-gray-200 border-l-4 bg-white p-4"
+              [class]="bucket.accentClass"
+              [attr.data-testid]="'audience-bucket-' + bucket.signal">
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center justify-between gap-2">
+                  <h5 class="text-sm font-semibold text-gray-900">{{ bucket.label }}</h5>
+                  <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{{ bucket.lists.length }}</span>
+                </div>
+                <p class="text-xs text-gray-500">{{ bucket.description }}</p>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                @for (list of bucket.lists; track list.listId) {
+                  <div
+                    class="flex items-start gap-2 rounded-md border p-2"
+                    [class]="list.excluded ? 'border-red-200 bg-red-50' : 'border-gray-100 bg-gray-50 hover:border-gray-200'"
+                    [attr.data-testid]="'audience-card-grid-row-' + list.listId">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300"
+                      [checked]="list.selected"
+                      [disabled]="disabled()"
+                      (change)="onToggle(list.listId)"
+                      [attr.id]="'audience-list-' + list.listId"
+                      [attr.data-testid]="'audience-card-grid-toggle-' + list.listId"
+                      [attr.aria-label]="'Include ' + list.name" />
+                    <div class="flex min-w-0 flex-1 flex-col gap-1">
+                      <div class="flex items-start justify-between gap-2">
+                        <label class="cursor-pointer text-xs font-medium break-words text-gray-900" [attr.for]="'audience-list-' + list.listId">{{
+                          list.name
+                        }}</label>
+                        <!-- Exclude is the other side of the same choice: marking it unticks Include. -->
+                        <button
+                          type="button"
+                          (click)="onToggleExclude(list.listId)"
+                          [disabled]="disabled()"
+                          [attr.aria-pressed]="list.excluded"
+                          [class]="
+                            list.excluded
+                              ? 'shrink-0 rounded-md border border-red-300 bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 disabled:opacity-50'
+                              : 'shrink-0 rounded-md border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50'
+                          "
+                          [attr.aria-label]="(list.excluded ? 'Stop excluding ' : 'Exclude ') + list.name"
+                          [attr.data-testid]="'audience-card-grid-exclude-' + list.listId">
+                          {{ list.excluded ? 'Excluded' : 'Exclude' }}
+                        </button>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                        <span>{{ list.sizeText }}</span>
+                        @if (list.listType) {
+                          <!-- Verbatim HubSpot processingType. A MANUAL list's membership is frozen, so it
+                               will not pick up contacts who register after it was built — which is why the
+                               raw value is shown rather than a friendlier label that hides it. -->
+                          <span class="rounded bg-white px-1.5 py-0.5 text-gray-600 ring-1 ring-gray-200">{{ list.listType }}</span>
+                        }
+                        @if (list.scope) {
+                          <span class="rounded bg-white px-1.5 py-0.5 text-gray-600 ring-1 ring-gray-200">{{ list.scope }}</span>
+                        }
+                        @if (list.hubspotUrl) {
+                          <a
+                            [href]="list.hubspotUrl"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-blue-600 hover:underline"
+                            [attr.data-testid]="'audience-card-grid-link-' + list.listId">
+                            Open in HubSpot
+                          </a>
+                        }
+                      </div>
+                      <p class="text-xs text-gray-400">{{ list.reason }}</p>
+                    </div>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    }
   }
 </div>

@@ -51,6 +51,57 @@ describe('LinkedIn source ingestion', () => {
     });
     expect(result.content_text).toBe('A&B © 🚀 &lt;literal&gt;');
   });
+  it('reads a page of deeply nested unclosed elements and unmatched end tags in one pass', async () => {
+    const html = `<p>Real text</p>${'<b>'.repeat(170_000)}${'</i>'.repeat(130_000)}`;
+    expect(Buffer.byteLength(html)).toBeLessThan(1024 * 1024);
+
+    const file = await new LinkedinSourceService().ingest({
+      content_source: 'file',
+      content_file_name: 'nested.html',
+      content_file_base64: Buffer.from(html).toString('base64'),
+    });
+    expect(file.content_text).toBe('Real text');
+  });
+  it('separates table cells a page leaves unclosed, and leaves out form controls and styles', async () => {
+    const result = await new LinkedinSourceService().ingest({
+      content_source: 'file',
+      content_file_name: 'loose.html',
+      content_file_base64: Buffer.from(
+        '<table><tr><td>a<td>b<tr><th>c<td>d</table><style>p{}</style><select><option>Pick</option></select><textarea>Draft</textarea><p>After</p>'
+      ).toString('base64'),
+    });
+    expect(result.content_text).toMatch(/^a\tb\n+c\td\n+After$/);
+  });
+  it('ends an option a page leaves unclosed at the next option or the end of its list', async () => {
+    const result = await new LinkedinSourceService().ingest({
+      content_source: 'file',
+      content_file_name: 'options.html',
+      content_file_base64: Buffer.from(
+        '<p>Before</p><select><option>A<option>B<optgroup label="g"><option>C</select><p>Middle</p><datalist><option>D</datalist><p>After</p>'
+      ).toString('base64'),
+    });
+    expect(result.content_text).toBe('Before\n\nMiddle\n\nAfter');
+  });
+  it.each([
+    ['an unclosed option before a form control', '<p>Before</p><select><option>Pick<input><p>After</p>', 'Before\n\nAfter'],
+    ['a script whose code quotes a script tag', '<script/>const example = "<script>";</script><p>Release</p>', 'Release'],
+    [
+      'an unclosed cell around a nested table',
+      '<table><tr><td>outer<table><tr><td>inner</td></tr></table>tail<td>next</td></tr></table>',
+      'outer\n\ninner\n\ntail\tnext',
+    ],
+    ['a self-closing style inside svg', '<svg><style/></svg><p>After</p>', 'After'],
+    ['a raw-text end tag followed by a slash', '<script>ignored</script/><p>Release</p>', 'Release'],
+    ['cell end tags outside a table', '<p>a</td>b</th>c</p>', 'abc'],
+    ['a title that quotes a raw-text end tag', '<title>Guide to </script/> syntax</title><p>Article</p>', 'Guide to </script/> syntax\nArticle'],
+  ])('reads %s as a browser would', async (_case, html, expected) => {
+    const result = await new LinkedinSourceService().ingest({
+      content_source: 'file',
+      content_file_name: 'loose.html',
+      content_file_base64: Buffer.from(html).toString('base64'),
+    });
+    expect(result.content_text).toBe(expected);
+  });
   it('refuses binary, unsupported and oversize uploads', async () => {
     for (const answers of [
       { content_file_name: 'binary.txt', content_file_base64: '/w==' },

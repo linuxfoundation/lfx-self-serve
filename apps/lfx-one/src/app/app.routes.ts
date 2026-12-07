@@ -3,6 +3,7 @@
 
 import {
   COMMITTEE_LABEL,
+  DEFER_WRITER_GRANTS_ROUTE_DATA_KEY,
   DOCUMENT_LABEL,
   MAILING_LIST_LABEL,
   MKTG_OS_AGENTS_LABEL,
@@ -19,6 +20,7 @@ import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 
 import { authGuard } from './shared/guards/auth.guard';
+import { cdpCompanyGuard, cdpCompanyMatchGuard } from './shared/guards/cdp-company.guard';
 import { authenticatedMatchGuard } from './shared/guards/authenticated-match.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
 import { dashboardAccessGuard } from './shared/guards/dashboard-access.guard';
@@ -544,6 +546,18 @@ export const routes: Routes = [
           // Legacy `/company/{page}` addresses (no organization named) (spec 050 Phase 5 adds the default-organization redirect guard).
           ...orgLensPageRoutes(),
           {
+            // `/company/{CDP id}/{section}`: a company seen only in open source activity. Declared
+            // before `:orgSegment` and matched only by a CDP-shaped segment, which `isOrgSlugSegment` rejects, so the
+            // two trees never share an address. The shell renders every outcome in place: an outsider, an unknown and
+            // a malformed id read the same. The id is never adopted as the selected B2B company.
+            path: ':cdpId',
+            canMatch: [cdpCompanyMatchGuard],
+            canActivate: [cdpCompanyGuard],
+            data: { lens: 'org' },
+            loadComponent: () => import('./modules/dashboards/company/cdp-company-shell/cdp-company-shell.component').then((m) => m.CdpCompanyShellComponent),
+            loadChildren: () => import('./modules/dashboards/company/cdp-company.routes').then((m) => m.CDP_COMPANY_ROUTES),
+          },
+          {
             // Spec 050 — `/company/{orgSegment}/{page}`: the organization is named in the address (slug, or
             // 18-char SFID when it has none). Declared after every static page so a page name can never
             // be taken for an organization; the matcher rejects those values as belt-and-braces and the
@@ -973,6 +987,16 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
+        // Register deep link (#6530): placeholder until the real flow (#6531). Mounted ahead of the generic events mount and, like the vote
+        // permalink, without lensRedirectGuard / project guards so the persisted lens (Project, Foundation) cannot rewrite the canonical URL.
+        path: 'events/:slug/register',
+        pathMatch: 'full',
+        title: 'Register',
+        data: { preload: false },
+        canActivate: [authGuard],
+        loadComponent: () => import('./modules/events/event-register/event-register.component').then((m) => m.EventRegisterComponent),
+      },
+      {
         path: 'events',
         title: 'Events',
         canActivate: [openprofileMeLensGuard, myEventsRequestLensGuard, lensRedirectGuard, projectQueryParamGuard],
@@ -1064,15 +1088,18 @@ export const routes: Routes = [
     loadComponent: () => import('./modules/votes/vote-presenter/vote-presenter.component').then((m) => m.VotePresenterComponent),
   },
   // Paired like `meetings/:id` below: the redesigned not-found page when `meetingPageRedesignGuard` matches, else the legacy one.
+  // All four top-level meeting routes defer the writer-grants lookup: these pages never read it (#6417/#6418).
   {
     path: 'meetings/not-found',
     title: 'Meeting Not Found',
     canMatch: [meetingPageRedesignGuard],
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-page/not-found/meeting-page-not-found.component').then((m) => m.MeetingPageNotFoundComponent),
   },
   {
     path: 'meetings/not-found',
     title: 'Meeting Not Found',
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-not-found/meeting-not-found.component').then((m) => m.MeetingNotFoundComponent),
   },
   // Paired by path: the redesigned page when `meetingPageRedesignGuard` matches, else the legacy page below.
@@ -1081,11 +1108,13 @@ export const routes: Routes = [
     path: 'meetings/:id',
     title: 'Meeting',
     canMatch: [meetingPageRedesignGuard],
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-page/meeting-page.component').then((m) => m.MeetingPageComponent),
   },
   {
     path: 'meetings/:id',
     title: 'Meeting',
+    data: { [DEFER_WRITER_GRANTS_ROUTE_DATA_KEY]: true },
     loadComponent: () => import('./modules/meetings/meeting-join/meeting-join.component').then((m) => m.MeetingJoinComponent),
   },
   {

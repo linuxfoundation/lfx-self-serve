@@ -75,7 +75,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', undefined, undefined);
-      expect(close).toHaveBeenCalledWith(true);
+      expect(close).toHaveBeenCalledWith({ withReason: false });
     });
 
     it("counts the guests from the row's invited total when the feed has no registrant counts", async () => {
@@ -84,10 +84,10 @@ describe('MeetingDeleteModalComponent', () => {
       expect(query('meetings-home-delete-guests')?.textContent?.trim()).toBe('Guests: 1 guest');
     });
 
-    it("counts a series row's guests from its date's invited total", async () => {
+    it('shows no guests line when deleting a whole series', async () => {
       await render(buildData({ ...SERIES, registrant_count: undefined } as Meeting, null, { ...OCCURRENCE, rsvp_summary: { ...RSVP_SUMMARY, invited: 4 } }));
 
-      expect(query('meetings-home-delete-guests')?.textContent?.trim()).toBe('Guests: 4 guests');
+      expect(query('meetings-home-delete-guests')).toBeNull();
     });
 
     it('hides the guests line rather than show 0 when no count is known', async () => {
@@ -155,7 +155,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(cancelOccurrence).toHaveBeenCalledWith('synthetic-meeting', OCCURRENCE.occurrence_id, 'Holiday');
-      expect(close).toHaveBeenCalledWith(true);
+      expect(close).toHaveBeenCalledWith({ withReason: true });
     });
 
     it('reads Canceling... while the cancel runs', async () => {

@@ -4,6 +4,8 @@
 import { Router } from 'express';
 
 import { AnalyticsController } from '../controllers/analytics.controller';
+import { CdpOverviewController } from '../controllers/cdp-overview.controller';
+import { cdpOverviewByAccountIdParam } from '../middleware/require-cdp-overview.middleware';
 import { requireDashboardAccess } from '../middleware/require-dashboard-access.middleware';
 import { requireMarketingAuditor, requireMarketingAuditorOrLfStaff, requireNorthStarAccess } from '../middleware/require-marketing-access.middleware';
 import { requireOrgAnalyticsAccess, requireOrgAnalyticsAccessAllowingEmployeeView } from '../middleware/require-org-analytics-access.middleware';
@@ -11,6 +13,7 @@ import { requireOrgAnalyticsAccess, requireOrgAnalyticsAccessAllowingEmployeeVie
 const router = Router();
 
 const analyticsController = new AnalyticsController();
+const cdpOverviewController = new CdpOverviewController();
 
 // User analytics routes
 router.get('/active-weeks-streak', (req, res, next) => analyticsController.getActiveWeeksStreak(req, res, next));
@@ -157,17 +160,31 @@ router.get('/org-certified-employees-distribution', requireOrgAnalyticsAccess, (
 
 // Organization involvement endpoints (cross-foundation, accountId only — org overview page). Aggregate counts only, so these
 // four (and only these) admit the all employee view (epic #5845); the handlers still redact.
-router.get('/org-foundation-coverage', requireOrgAnalyticsAccessAllowingEmployeeView, (req, res, next) =>
-  analyticsController.orgFoundationCoverage(req, res, next)
+// Each starts with the Overview key resolver: a CDP id in `accountId` (a company with no linked account) is answered
+// from the CDP tables behind the LF-staff check; any other id falls through to the account check and handler, unchanged.
+router.get(
+  '/org-foundation-coverage',
+  cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.foundationCoverage(req, res, next)),
+  requireOrgAnalyticsAccessAllowingEmployeeView,
+  (req, res, next) => analyticsController.orgFoundationCoverage(req, res, next)
 );
-router.get('/org-involvement-contributors-monthly', requireOrgAnalyticsAccessAllowingEmployeeView, (req, res, next) =>
-  analyticsController.orgContributorsMonthly(req, res, next)
+router.get(
+  '/org-involvement-contributors-monthly',
+  cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.contributorsMonthly(req, res, next)),
+  requireOrgAnalyticsAccessAllowingEmployeeView,
+  (req, res, next) => analyticsController.orgContributorsMonthly(req, res, next)
 );
-router.get('/org-involvement-maintainers-monthly', requireOrgAnalyticsAccessAllowingEmployeeView, (req, res, next) =>
-  analyticsController.orgMaintainersMonthly(req, res, next)
+router.get(
+  '/org-involvement-maintainers-monthly',
+  cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.maintainersMonthly(req, res, next)),
+  requireOrgAnalyticsAccessAllowingEmployeeView,
+  (req, res, next) => analyticsController.orgMaintainersMonthly(req, res, next)
 );
-router.get('/org-involvement-event-attendance-monthly', requireOrgAnalyticsAccessAllowingEmployeeView, (req, res, next) =>
-  analyticsController.orgEventAttendanceMonthly(req, res, next)
+router.get(
+  '/org-involvement-event-attendance-monthly',
+  cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.eventAttendanceMonthly(req, res, next)),
+  requireOrgAnalyticsAccessAllowingEmployeeView,
+  (req, res, next) => analyticsController.orgEventAttendanceMonthly(req, res, next)
 );
 
 // Marketing-ops gated (LFXV2-2235): returns web activity summary metrics. Shared with LF Staff

@@ -45,6 +45,7 @@ import {
   describeMajorityOutcome,
   describeMajorityVerdictDetail,
   computeVoteRowParticipation,
+  formatMajorityVotersNeeded,
   isRankedPollType,
   toAbsoluteUrl,
   toMajorityRules,
@@ -217,16 +218,18 @@ export class VotePresenterComponent {
   );
   protected readonly questions: Signal<VoteResultsQuestion[]> = this.initQuestions();
   protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.results(), this.vote()?.poll_type));
-  /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). */
+  /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). A Majority question carries its winning threshold for the bar tick (#6485). */
   protected readonly tally: Signal<VotePresenterTallyQuestion[]> = computed(() =>
     this.questions().map((q) => ({
       questionId: q.questionId,
       question: q.question,
+      thresholdPercent: q.thresholdPercent ?? null,
       rows: q.options.map((o) => ({
         id: o.choiceId,
         text: o.text,
         count: o.voteCount,
         percent: o.percentage,
+        barPercent: o.barPercentage ?? o.percentage,
         barClass: tallyBarClass(o),
       })),
     }))
@@ -243,6 +246,11 @@ export class VotePresenterComponent {
   );
   /** Live turnout against a Majority quorum (raw ratio, as the detail page judges it); null without a quorum or counts. */
   protected readonly liveQuorum: Signal<VoteMajorityQuorumStatus | null> = this.initLiveQuorum();
+  /** "N more voters needed to reach quorum" on the live quorum line while it is not reached (#6486); empty otherwise. */
+  protected readonly liveQuorumVotersNeeded: Signal<string> = computed(() => {
+    const quorum = this.liveQuorum();
+    return quorum && !quorum.reached && quorum.votersNeeded > 0 ? formatMajorityVotersNeeded(quorum.votersNeeded) : '';
+  });
   /** Clock time the vote closed, formatted here because a pipe inside `??` would bind to the right operand only. */
   protected readonly closedClock = computed(() => {
     const vote = this.vote();

@@ -34,9 +34,9 @@ import {
 import { canSetLinkedInDocument, canSetLinkedInVideoAds, canSetMetaVideo, canSetRedditVideo } from '../services/campaign-service.service';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which keeps the real status only for BaseApiError instances
- * and would otherwise flatten it into a 500. Mirrors `mentorship-mentee.route.ts`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413. Mirrors
+ * `mentorship-mentee.route.ts`.
  */
 function handleCreativeAssetParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
@@ -341,6 +341,7 @@ router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optim
 // `compose-master` creates real contact lists in the production HubSpot portal, and nothing here
 // gates that beyond the campaign-manager check — the caller's authorization IS the control.
 router.get('/audience-builder/capabilities', (req, res, next) => audienceBuilderController.getCapabilities(req, res, next));
+router.get('/audience-builder/events', (req, res, next) => audienceBuilderController.getUpcomingEvents(req, res, next));
 router.post('/audience-builder/discover', (req, res, next) => audienceBuilderController.discover(req, res, next));
 router.get('/audience-builder/lists/search', (req, res, next) => audienceBuilderController.searchLists(req, res, next));
 router.get('/audience-builder/suppression-lists', (req, res, next) => audienceBuilderController.getSuppressionLists(req, res, next));

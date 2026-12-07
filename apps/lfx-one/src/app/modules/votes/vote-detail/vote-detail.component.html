@@ -267,6 +267,7 @@
                 [variant]="optionVariant()"
                 testIdPrefix="vote-detail-option-"
                 [showVoterLinks]="showNamedBallotLinks()"
+                [thresholdPercent]="question.thresholdPercent ?? null"
                 (viewVoters)="onViewOptionVoters(question.questionId, $event)" />
               @if (showMajorityVerdict() && majorityOutcomes().get(question.questionId); as outcome) {
                 <lfx-vote-majority-outcome [outcome]="outcome" />
@@ -304,6 +305,7 @@
             [stats]="participationStats()"
             [variant]="isVoteClosed() ? 'final' : 'live'"
             testId="vote-detail-option-abstain"
+            [countOnly]="isMajorityPoll()"
             [showVoterLinks]="showNamedBallotLinks()"
             (viewVoters)="onViewAbstainedVoters()" />
         }
@@ -343,7 +345,11 @@
                 ariaLabel="Outcome"
                 [attr.data-testid]="'vote-detail-overview-outcome-' + q.questionId" />
             }
-            <lfx-vote-option-results [options]="q.options" variant="compact" testIdPrefix="vote-detail-overview-option-" />
+            <lfx-vote-option-results
+              [options]="q.options"
+              variant="compact"
+              testIdPrefix="vote-detail-overview-option-"
+              [thresholdPercent]="q.thresholdPercent ?? null" />
           </div>
         } @else {
           @for (line of overviewSummary(); track line.questionId; let idx = $index) {
@@ -372,23 +378,30 @@
               [stats]="participationStats()"
               variant="inline"
               testId="vote-detail-overview-abstain"
+              [countOnly]="isMajorityPoll()"
               [showVoterLinks]="showNamedBallotLinks()"
               (viewVoters)="onViewAbstainedVoters()" />
           } @else {
-            <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" />
+            <lfx-vote-abstain-result [stats]="participationStats()" variant="live" testId="vote-detail-overview-abstain" [countOnly]="isMajorityPoll()" />
           }
         }
       }
     </ng-template>
 
-    <!-- Majority rules and turnout against the quorum, on the Overview and Results tabs (#6392); held secret-ballot totals show the rules only. -->
+    <!-- Majority rules and turnout against the quorum, on the Overview and Results tabs (#6392). While an open vote is below quorum the
+         card adds voters needed, Send reminder, a near-deadline warning and live leader lines (#6486); held secret-ballot totals hide only the leader lines. -->
     <ng-template #majorityQuorumCard>
       @if (isMajorityPoll() && hasLoadedResults()) {
         <lfx-vote-majority-quorum
           [status]="majorityQuorum()"
           [rules]="majorityRules()"
           [variant]="showMajorityVerdict() ? 'final' : 'live'"
-          [held]="resultsHeld()" />
+          [held]="resultsHeld()"
+          [open]="isActive()"
+          [closingLabel]="majorityClosingLabel()"
+          [leaderLines]="majorityLeaderLines()"
+          [canSendReminder]="canSendReminder()"
+          (sendReminder)="onSendReminder()" />
       }
     </ng-template>
 

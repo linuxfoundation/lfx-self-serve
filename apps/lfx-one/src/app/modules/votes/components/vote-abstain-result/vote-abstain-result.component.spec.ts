@@ -19,10 +19,11 @@ describe('VoteAbstainResultComponent', () => {
     fixture = TestBed.createComponent(VoteAbstainResultComponent);
   });
 
-  function render(value: VoteParticipationStats, variant?: 'live' | 'final' | 'inline', testId?: string): HTMLElement | null {
+  function render(value: VoteParticipationStats, variant?: 'live' | 'final' | 'inline', testId?: string, countOnly?: boolean): HTMLElement | null {
     fixture.componentRef.setInput('stats', value);
     if (variant) fixture.componentRef.setInput('variant', variant);
     if (testId) fixture.componentRef.setInput('testId', testId);
+    if (countOnly !== undefined) fixture.componentRef.setInput('countOnly', countOnly);
     fixture.detectChanges();
     return fixture.nativeElement.querySelector(`[data-testid="${testId ?? 'vote-results-option-abstain'}"]`);
   }
@@ -72,6 +73,36 @@ describe('VoteAbstainResultComponent', () => {
   it('applies the given test id', () => {
     expect(render(stats(1, 20), 'final', 'vote-results-voter-option-abstain')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="vote-results-option-abstain"]')).toBeNull();
+  });
+
+  describe('Majority count only (#6485)', () => {
+    it('renders the live row with the count and no rate or bar', () => {
+      const row = render(stats(1, 20), 'live', undefined, true);
+
+      expect(text(row)).toBe('Abstain 1 abstention');
+      expect(row?.querySelector('[style]')).toBeNull();
+      expect(row?.querySelector('.bg-slate-300')).toBeNull();
+    });
+
+    it('renders the final card with the count and no rate or bar', () => {
+      const row = render(stats(2, 40), 'final', undefined, true);
+
+      expect(text(row)).toBe('Abstain 2 abstentions');
+      expect(row?.classList).toContain('rounded-lg');
+      expect(row?.querySelector('.bg-slate-400')).toBeNull();
+      expect(row?.querySelector('.mb-2')).toBeNull();
+    });
+
+    it('renders the inline line with the count only', () => {
+      expect(text(render(stats(4, 8), 'inline', undefined, true))).toBe('4 abstentions');
+    });
+
+    it.each(['live', 'final', 'inline'] as const)('keeps the view-voters link in the %s variant', (variant) => {
+      fixture.componentRef.setInput('showVoterLinks', true);
+      render(stats(2, 40), variant, undefined, true);
+
+      expect(fixture.nativeElement.querySelector('button[data-testid="vote-results-option-abstain-view-voters"]')?.textContent?.trim()).toBe('2 abstentions');
+    });
   });
 
   describe('voter links (#3914, #4450)', () => {

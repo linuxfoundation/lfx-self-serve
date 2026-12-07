@@ -7,8 +7,9 @@ import type { MailingListSyncMode } from '../enums/mailing-list.enum';
 import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { GroupsIOMailingList } from './mailing-list.interface';
 import type { MeetingAttachment } from './meeting-attachment.interface';
+import type { StagedCommitteeMemberRequest } from './member.interface';
 import type { UserSearchResult } from './search.interface';
-import type { UiTone } from './uikit.interface';
+import type { UiChoiceboxIconTone, UiTone } from './uikit.interface';
 
 /** Outcome of checking committee-scoped write access in candidate order. */
 export interface CommitteeWriterProbeResult {
@@ -80,6 +81,8 @@ export interface GroupsHomeFilters {
   /** A foundation's or project's uid; a foundation also matches its projects' groups. */
   scope: string | null;
   voting: 'enabled' | 'disabled' | null;
+  /** Project and foundation pages only; a group with no join mode counts as invite only. */
+  joinMode: JoinMode | null;
 }
 
 /** Groups with voting enabled and disabled, for the Voting capability filter options. */
@@ -96,26 +99,27 @@ export interface GroupsHomeFilterChip {
   label: string;
 }
 
-/** One figure in the redesigned Groups page metrics row. */
-export interface GroupsHomeMetric {
-  label: string;
-  /** Font Awesome class string. */
-  icon: string;
-  /** Formatted value, or `—` when unknown. */
-  value: string;
-  /** Note under the value, such as how fresh it is, "Sample data", or that it covers only some groups. */
-  subLine?: string;
+/** A group on the redesigned Groups page; `my_role` and `my_member_uid` are set only when the viewer is a member. */
+export interface GroupsPageGroup extends Committee {
+  my_role?: MyCommittee['my_role'];
+  my_member_uid?: string;
 }
 
 /** One row of the redesigned Groups page table: the group plus what its cells show. */
 export interface GroupsTableRow extends Record<string, unknown> {
   uid: string;
-  group: MyCommittee;
+  group: GroupsPageGroup;
+  /** The name up to and including its last space. */
+  nameLead: string;
+  /** The name's last word. */
+  nameLast: string;
+  /** The description without surrounding whitespace; empty when it has none. */
+  description: string;
   /** The group's own type, such as "Technical Advisory Committee"; the class label when it has none. */
   typeLabel: string;
   typeIcon: string;
   typeTone: UiTone;
-  /** The viewer's role, `Member` when they have none. */
+  /** The viewer's role, `Member` when they have none; empty when they are not a member. */
   role: string;
   members: string;
   commands: string[];
@@ -538,6 +542,8 @@ export interface Committee {
   sso_group_name?: string;
   /** Committee website URL */
   website?: string | null;
+  /** Repository URL of the group */
+  repository?: string | null;
   /** Whether committee membership requires review */
   requires_review?: boolean;
   /** Timestamp when committee was created */
@@ -849,8 +855,8 @@ export interface CommitteeCreateData {
   category: string;
   /** Optional committee description */
   description?: string;
-  /** Parent committee UID for hierarchical structure */
-  parent_uid?: string;
+  /** Parent committee UID for hierarchical structure; `null` for a top-level group */
+  parent_uid?: string | null;
   /** Require business email for membership */
   business_email_required?: boolean;
   /** Enable voting functionality */
@@ -867,6 +873,10 @@ export interface CommitteeCreateData {
   sso_group_name?: string;
   /** Committee website URL */
   website?: string | null;
+  /** Repository URL of the group */
+  repository?: string | null;
+  /** Chat channel URL of the group */
+  chat_channel?: string | null;
   /** Associated project UID */
   project_uid?: string;
   /** How users can join this group */
@@ -877,6 +887,11 @@ export interface CommitteeCreateData {
   show_meeting_attendees?: boolean;
   /** Whether the group's members can view the foundation's Social Listening */
   members_can_view_social_listening?: boolean;
+}
+
+/** Create request body: the create data plus the calendar visibility the app sends with it. */
+export interface CommitteeCreateRequest extends CommitteeCreateData {
+  calendar?: { public: boolean };
 }
 
 /**
@@ -1489,4 +1504,77 @@ export interface CommitteeCategoryInfo {
   description: string;
   examples: string;
   color: string;
+}
+
+/** Step of the Create Group composer. */
+export type GroupComposerStepId = 'type' | 'basic' | 'settings' | 'members';
+
+/** One step of the Create Group composer: rail label and icon, then the section title and description. */
+export interface GroupComposerStep {
+  id: GroupComposerStepId;
+  label: string;
+  icon: string;
+  title: string;
+  description: string;
+}
+
+/** Rail state of one composer step. */
+export interface GroupComposerRailRow {
+  step: GroupComposerStep;
+  active: boolean;
+  /** Visited and valid; never set on the active row. */
+  complete: boolean;
+  /** Visited but invalid; never set on the active row. */
+  needsAttention: boolean;
+  /** False while an earlier step is invalid. */
+  reachable: boolean;
+}
+
+/** One tile of the composer's group type list, built from the committee category constants. */
+export interface GroupTypeOption {
+  value: string;
+  label: string;
+  description: string;
+  examples: string;
+  icon: string;
+  checkedIcon: string;
+  tone: UiChoiceboxIconTone;
+}
+
+/** Radio tile of the composer's Settings step (join mode, member visibility). */
+export interface GroupComposerChoice<T extends string = string> {
+  value: T;
+  label: string;
+  description: string;
+  icon: string;
+  checkedIcon: string;
+  tone: UiChoiceboxIconTone;
+}
+
+/** Feature toggle row of the composer's Settings step, with its tile styled for the current state. */
+export interface GroupFeatureRow {
+  feature: CommitteeSettingsFeature;
+  on: boolean;
+  icon: string;
+  tileClass: string;
+}
+
+/** Prefix icon and hint of a link field in the composer, from the platform its URL names. */
+export interface GroupLinkHint {
+  icon: string;
+  hint: string;
+}
+
+/** Row of the Create Group composer's members list. */
+export interface GroupMemberRow {
+  member: StagedCommitteeMemberRequest;
+  email: string;
+  name: string;
+  initials: string;
+  subline: string;
+  isSelf: boolean;
+  /** What the group's settings still need from this member, such as a company. */
+  missing: string[];
+  /** Missing a name or a company, which only the member form can add. */
+  needsDetails: boolean;
 }

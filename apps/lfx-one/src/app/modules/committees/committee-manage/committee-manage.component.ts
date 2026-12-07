@@ -26,6 +26,7 @@ import {
   getMissingCommitteeMemberRequirements,
   getSelectableCommitteeCategories,
 } from '@lfx-one/shared/utils';
+import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
 import { PersonaService } from '@services/persona.service';
@@ -294,6 +295,7 @@ export class CommitteeManageComponent {
       },
       display_name: this.resolveDisplayName(),
       website: this.form.value.website || null,
+      repository: this.form.value.repository?.trim() || null,
       project_uid: this.committee()?.project_uid || this.project()?.uid || null,
     };
 
@@ -398,6 +400,7 @@ export class CommitteeManageComponent {
       },
       display_name: this.resolveDisplayName(),
       website: this.form.value.website || null,
+      repository: this.form.value.repository?.trim() || null,
       project_uid: this.committee()?.project_uid || this.project()?.uid || null,
     };
 
@@ -636,6 +639,7 @@ export class CommitteeManageComponent {
       sso_group_enabled: committee.sso_group_enabled,
       sso_group_name: committee.sso_group_name,
       website: committee.website,
+      repository: committee.repository ?? null,
       join_mode: committee.join_mode || 'invite_only',
       member_visibility: committee.member_visibility || 'hidden',
       show_meeting_attendees: committee.show_meeting_attendees || false,
@@ -661,6 +665,7 @@ export class CommitteeManageComponent {
       // formControlName setup dereferences null and the field silently drops out of the
       // create/update payload (GH-1566 review).
       chat_channel: new FormControl(null),
+      repository: new FormControl<string | null>(null, groupLinkUrl()),
       business_email_required: new FormControl(false),
       enable_voting: new FormControl(false),
       is_audit_enabled: new FormControl(false),
@@ -800,8 +805,8 @@ export class CommitteeManageComponent {
         return !!(this.form.get('name')?.value && this.form.get('name')?.valid);
 
       case this.formSteps.SETTINGS:
-        // Settings step is always valid (all toggles are optional)
-        return true;
+        // Every setting is optional; only a filled-in repository must be a valid URL.
+        return !!this.form.get('repository')?.valid;
 
       case this.formSteps.ADD_MEMBERS:
         // Members step is optional

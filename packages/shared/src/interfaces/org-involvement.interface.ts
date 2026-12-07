@@ -11,14 +11,16 @@ export interface OrgFoundationCoverageFoundation {
 /** GET /api/analytics/org-foundation-coverage — how many LF foundations this organization is involved in. */
 export interface OrgFoundationCoverageResponse {
   accountId: string;
-  foundationCount: number;
+  /** `null` when the count could not be read (a CDP company's table missing or failing); never a 0 that was not measured. */
+  foundationCount: number | null;
   foundations: OrgFoundationCoverageFoundation[];
 }
 
 /** GET /api/analytics/org-involvement-contributors-monthly — active contributors in all projects (lfx-self-serve#4694). */
 export interface OrgInvolvementContributorsMonthlyResponse {
   accountId: string;
-  totalActiveContributors: number;
+  /** `null` when the headline could not be read (a CDP company's table missing or failing); never a 0 that was not measured. */
+  totalActiveContributors: number | null;
   monthlyData: number[];
   monthlyLabels: string[];
 }
@@ -41,9 +43,9 @@ export interface OrgInvolvementEventAttendanceMonthlyResponse {
   accountId: string;
   accountName: string;
   /** Distinct people who registered or attended foundation events over the window — NOT the sum of the monthly points. */
-  totalAttended: number;
-  /** Distinct accepted speakers over the window — NOT the sum of the monthly points. */
-  totalSpeakers: number;
+  totalAttended: number | null;
+  /** Distinct accepted speakers over the window — NOT the sum of the monthly points. `null` when it could not be read. */
+  totalSpeakers: number | null;
   attendeesMonthlyData: number[];
   speakersMonthlyData: number[];
   monthlyLabels: string[];

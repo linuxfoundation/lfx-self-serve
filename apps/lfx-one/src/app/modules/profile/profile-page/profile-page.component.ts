@@ -80,10 +80,12 @@ export class ProfilePageComponent {
   protected readonly profile = this.accountProfile.profile;
   protected readonly profileFailed = this.accountProfile.failed;
   protected readonly avatarUploading = this.accountProfile.avatarUploading;
+  protected readonly avatarRemoving = this.accountProfile.avatarRemoving;
   protected readonly impersonating = this.userService.impersonating;
-  // A photo uploaded this session first, then the one this page loaded, then the sign-in picture.
+  // A photo uploaded this session first, then the one this page loaded, then the sign-in picture. An empty one is a removed
+  // photo and stays empty, so the initials show rather than the sign-in picture.
   protected readonly avatarUrl = computed(
-    () => this.userService.uploadedAvatarUrl() || this.profile()?.profile?.picture || this.userService.effectiveAvatarUrl()
+    () => this.userService.uploadedAvatarUrl() ?? this.profile()?.profile?.picture ?? this.userService.effectiveAvatarUrl()
   );
   // The empty-field prompts wait for a stored record: a failed metadata read also comes back without one.
   protected readonly recordLoaded = computed(() => this.profile()?.profile != null);

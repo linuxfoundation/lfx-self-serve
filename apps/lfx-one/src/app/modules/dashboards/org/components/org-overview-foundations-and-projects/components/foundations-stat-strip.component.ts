@@ -3,21 +3,28 @@
 
 import { Component, computed, input } from '@angular/core';
 
-import { MEMBERSHIP_TIER_ORDER } from '@lfx-one/shared/constants';
+import { TagComponent } from '@components/tag/tag.component';
+import { MEMBERSHIP_TIER_ORDER, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP } from '@lfx-one/shared/constants';
 import type { OrgLensFoundationsStatStrip } from '@lfx-one/shared/interfaces';
 
 /** Foundations / Projects / Governance / Meetings stat strip; zero-bucket entries suppressed, single em-dash detail when a tile is fully zero. */
 @Component({
   selector: 'lfx-foundations-stat-strip',
-  imports: [],
+  imports: [TagComponent],
   templateUrl: './foundations-stat-strip.component.html',
 })
 export class FoundationsStatStripComponent {
   public readonly strip = input.required<OrgLensFoundationsStatStrip>();
+  /** False when the member-foundations count is not known (a company with no linked account): the tile shows the default "0" with the "Not available" tag. */
+  public readonly membershipAvailable = input<boolean>(true);
+
+  protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
+  protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
 
   private static readonly emptyDetail = '—';
 
-  protected readonly foundationsTotal = computed(() => this.strip().foundations.total);
+  /** `null` (membership not known) renders the non-member default, 0; the tag beside it says it was not measured. */
+  protected readonly foundationsTotal = computed(() => this.strip().foundations.total ?? 0);
   protected readonly projectsTotal = computed(() => this.strip().projects.total);
   protected readonly governanceTotal = computed(() => this.strip().governanceRoles.total);
   protected readonly meetingsTotal = computed(() => this.strip().meetingsThisWeek.total);

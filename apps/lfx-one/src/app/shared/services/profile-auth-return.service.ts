@@ -89,17 +89,20 @@ export class ProfileAuthReturnService {
     // profile-edit authorization isn't silently replayed by a later, unrelated profile-auth return.
     let userMetadata: Partial<UserMetadata> | undefined;
     let avatarPending = false;
+    let avatarRemovalPending = false;
     try {
       const envelope = JSON.parse(savedState) as {
         savedAt?: unknown;
         userMetadata?: Partial<UserMetadata>;
         form?: Partial<UserMetadata>;
         avatarPending?: boolean;
+        avatarRemovalPending?: boolean;
       };
       if (typeof envelope?.savedAt !== 'number' || Date.now() - envelope.savedAt > ProfileAuthReturnService.pendingSaveTtlMs) {
         return;
       }
       avatarPending = envelope.avatarPending === true;
+      avatarRemovalPending = envelope.avatarRemovalPending === true;
       if (envelope.userMetadata) {
         userMetadata = envelope.userMetadata;
       } else if (envelope.form) {
@@ -114,6 +117,10 @@ export class ProfileAuthReturnService {
     // `window.location.href` in the drawer is wiped by the same-tick navigation before it can be read.
     if (avatarPending) {
       this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Please re-select your image to upload it.' });
+    }
+    // A removal is not replayed on its own: the user confirms it by selecting Remove photo again.
+    if (avatarRemovalPending) {
+      this.messageService.add({ severity: 'info', summary: 'Authorization complete', detail: 'Select Remove photo again to remove your photo.' });
     }
 
     if (!userMetadata) {

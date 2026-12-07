@@ -17,19 +17,21 @@
     >
   }
 
-  <span modalHeaderActions class="flex items-center gap-[4px]">
-    <lfx-ui-button
-      variant="tertiary"
-      [iconOnly]="true"
-      icon="fa-light fa-copy"
-      ariaLabel="Copy summary"
-      lfxUiTooltip="Copy summary"
-      lfxUiTooltipSide="bottom"
-      [disabled]="!content() || editing()"
-      (click)="copy()"
-      data-testid="meetings-home-dialog-summary-copy" />
-    <span class="mx-[4px] h-[20px] w-px bg-gray-200" aria-hidden="true"></span>
-  </span>
+  @if (exportContent()) {
+    <span modalHeaderActions class="flex items-center gap-[4px]" data-testid="meetings-home-dialog-summary-actions">
+      <lfx-ui-button
+        variant="tertiary"
+        [iconOnly]="true"
+        icon="fa-light fa-copy"
+        ariaLabel="Copy summary"
+        lfxUiTooltip="Copy summary"
+        lfxUiTooltipSide="bottom"
+        (click)="copy()"
+        data-testid="meetings-home-dialog-summary-copy" />
+      <lfx-meeting-download-menu [formats]="exportFormats" (selected)="download($event)" />
+      <span class="mx-[4px] h-[20px] w-px bg-gray-200" aria-hidden="true"></span>
+    </span>
+  }
 
   <!-- The padding offsets the context block's own full-bleed margin. -->
   <div modalHeaderExtra class="px-[24px]">

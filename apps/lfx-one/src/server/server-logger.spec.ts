@@ -184,4 +184,43 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/invite?token=SUPER_SECRET')).url).toBe('/invite?token=redacted');
     expect(reqSerializer(req('/meetings/m-1?tab=a')).url).toBe('/meetings/m-1?tab=a');
   });
+
+  it('emits the UTM tags of a landing URL as plain fields', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const tagged = reqSerializer(
+      req('/company/0014100000AcmeAAAA/overview?utm_source=myorg-banner&utm_content=home&utm_medium=referral&utm_campaign=myorg-to-lens-2026q4')
+    );
+    expect(tagged.utm).toEqual({
+      source: 'myorg-banner',
+      medium: 'referral',
+      campaign: 'myorg-to-lens-2026q4',
+      content: 'home',
+    });
+
+    expect(reqSerializer(req('/company/0014100000AcmeAAAA/overview')).utm).toBeUndefined();
+    expect(reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_source=myorg-banner')).utm).toEqual({ source: 'myorg-banner' });
+  });
+
+  it('redacts a credential carried inside a UTM tag, as it does for the logged URL', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const passcode = reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_source=myorg-banner&utm_content=%2Fmeetings%2Fm-1%3Fpassword%3DSUPER_SECRET'));
+    expect(passcode.utm).toEqual({ source: 'myorg-banner', content: '/meetings/m-1?password=redacted' });
+    expect(JSON.stringify(passcode)).not.toContain('SUPER_SECRET');
+
+    const invite = reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_campaign=%2Finvite%3Ftoken%3DSUPER_SECRET'));
+    expect(invite.utm).toEqual({ campaign: '/invite?token=redacted' });
+
+    // A credential param the shared redaction does not cover drops the value rather than logging it.
+    const uncovered = reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_content=%2Ffoo%3Fsecret%3DSUPER_SECRET'));
+    expect(uncovered.utm).toBeUndefined();
+
+    // So does one hidden behind another round of percent encoding.
+    expect(reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_content=%2Ffoo%253Fsecret%253DSUPER_SECRET')).utm).toBeUndefined();
+
+    // A huge tag is capped, so it cannot flood a log line.
+    const long = reqSerializer(req(`/company/0014100000AcmeAAAA/overview?utm_source=${'a'.repeat(400)}`));
+    expect(long.utm?.['source']).toHaveLength(256);
+  });
 });

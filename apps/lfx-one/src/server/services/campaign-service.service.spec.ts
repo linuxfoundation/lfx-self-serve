@@ -1263,6 +1263,7 @@ describe('fromBriefResponse', () => {
       ...briefWithSlug('kubecon-eu-2026'),
       googleCallouts: ['Early bird pricing', 'Co-located events'],
       googleSitelinks: [{ text: 'Register', finalUrl: 'https://events.linuxfoundation.org/kubecon-eu-2026/register/' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     };
 
     await new CampaignServiceClient().saveBrief(req, original, 'kubecon-eu-2026', 'tlf', 'b-1');
@@ -4973,6 +4974,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -5726,9 +5728,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), and Google's location targeting mode (#6557): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
+    ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
@@ -6027,6 +6030,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -6373,6 +6377,36 @@ describe('CampaignServiceClient google ads insight reads', () => {
   const audienceResult = { window: 'last_30_days', buckets: [], bucket_count: 0 };
 
   describe('HubSpot UTM transport', () => {
+    it('adds the campaigns a broad search finds that name the event, as related campaigns (#6505)', async () => {
+      const europe2028 = { id: '1', name: 'Kubecon Cloudnativecon Europe 2028', utm: 'eu-2028' };
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) =>
+        query.q === 'Kubecon'
+          ? {
+              campaigns: [europe2028, { id: '2', name: 'KubeCon-EU-2027', utm: 'eu-2027' }, { id: '3', name: 'KubeCon-NA-2026', utm: 'na-2026' }],
+              capped: true,
+            }
+          : { campaigns: [europe2028], capped: false }
+      );
+
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      // The event search's answer comes back as it was; the broad search only adds related campaigns.
+      expect(payload).toEqual({ campaigns: [europe2028], capped: false });
+      expect(related.map((c) => c.name)).toEqual(['KubeCon-EU-2027']);
+    });
+
+    it('returns the event search answer and no related campaigns when the broad search fails', async () => {
+      proxyRequest.mockImplementation(async (_req: unknown, _svc: unknown, _path: unknown, _method: unknown, query: { q: string }) => {
+        if (query.q === 'Kubecon') throw new Error('campaign-service unavailable');
+        return { campaigns: [{ id: '1', name: 'Kubecon Cloudnativecon Europe 2028' }], capped: false };
+      });
+
+      const { payload, related } = await new CampaignServiceClient().searchHubSpotCampaignsForEvent(req, 'cncf', 'Kubecon Cloudnativecon Europe');
+
+      expect(payload.campaigns.map((c) => c.name)).toEqual(['Kubecon Cloudnativecon Europe 2028']);
+      expect(related).toEqual([]);
+    });
+
     // These two are the ONE place in this service where argument POSITION carries meaning that
     // typechecking cannot: `q` must be the fifth argument (query) and `{ name }` the sixth
     // (body). A swap compiles cleanly, and the controller specs mock this layer -- so a POST

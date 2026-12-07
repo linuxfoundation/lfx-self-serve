@@ -3,7 +3,12 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 @if (hostKey(); as key) {
-  <lfx-meeting-details-host-key [hostKey]="key" />
+  <!-- Side shadows paint the card padding edge to edge; in the drawer it meets the RSVP separator. -->
+  <lfx-meeting-host-key
+    class="bg-[color-mix(in_srgb,theme(colors.blue.100)_50%,theme(colors.blue.50))] py-[16px] shadow-[-20px_0_0_color-mix(in_srgb,theme(colors.blue.100)_50%,theme(colors.blue.50)),20px_0_0_color-mix(in_srgb,theme(colors.blue.100)_50%,theme(colors.blue.50))]"
+    [class]="page ? '' : '-mb-[16px]'"
+    [hostKey]="key"
+    data-testid="meeting-details-host-key" />
 }
 
 @if (showRsvp()) {

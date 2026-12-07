@@ -3,7 +3,7 @@
 
 <!-- Exact px, not rem; 14px root: 12px between the legend and the tiles. -->
 <fieldset
-  class="m-0 min-w-0 border-0 p-0"
+  [class]="fieldsetClasses()"
   [attr.role]="isRadio() ? 'radiogroup' : null"
   [attr.aria-label]="label() ? null : ariaLabel() || null"
   (focusout)="onFocusOut($event)"

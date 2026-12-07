@@ -9,6 +9,8 @@ import { MetricCardComponent } from '@components/metric-card/metric-card.compone
 import {
   BASE_BAR_CHART_OPTIONS,
   BASE_LINE_CHART_OPTIONS,
+  CDP_COMPANY_ROUTE_PREFIX,
+  CDP_OVERVIEW_TRAINING_TOOLTIPS,
   DEFAULT_ORG_EVENTS_PARTICIPATION,
   lfxColors,
   ORG_INVOLVEMENT_METRICS,
@@ -26,8 +28,8 @@ import {
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
 import { buildOrgTrainingStatTiles, hexToRgba, orgTrainingStatCaptionParts, orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
-import { AccountContextService } from '@services/account-context.service';
 import { OrgInvolvementAnalyticsService } from '@services/org-involvement-analytics.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
@@ -59,7 +61,7 @@ const OVERVIEW_TRAINING_STATS_QUERY: OrgTrainingStatsQuery = orgTrainingStatsQue
 })
 export class OrgOverviewInvolvementComponent {
   private readonly analyticsService = inject(OrgInvolvementAnalyticsService);
-  private readonly accountContextService = inject(AccountContextService);
+  private readonly overviewCompany = inject(OrgOverviewCompanyService);
   private readonly trainingService = inject(OrgLensTrainingService);
   private readonly router = inject(Router);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
@@ -80,8 +82,9 @@ export class OrgOverviewInvolvementComponent {
     { id: 'education', label: 'Education' },
   ];
 
-  private readonly selectedAccountId$: Observable<string> = toObservable(this.accountContextService.selectedAccount).pipe(
-    map((account) => account.accountId),
+  /** The key the involvement rows are read by: the account id, or a CDP company's CDP id. */
+  private readonly selectedAccountId$: Observable<string> = toObservable(this.overviewCompany.company).pipe(
+    map((company) => company.key),
     distinctUntilChanged()
   );
 
@@ -91,7 +94,7 @@ export class OrgOverviewInvolvementComponent {
   private readonly trainingStats = this.initializeTrainingStats();
   private readonly eventAttendanceMonthlyData = this.initializeEventAttendanceMonthlyData();
 
-  public readonly accountName = computed<string>(() => this.accountContextService.selectedAccount().accountName || 'Company');
+  public readonly accountName = computed<string>(() => this.overviewCompany.company().name || 'Company');
 
   public readonly subtitleText = computed<string>(() => this.initSubtitleText());
 
@@ -109,8 +112,13 @@ export class OrgOverviewInvolvementComponent {
     this.selectedFilter.set(filter);
   }
 
-  /** The Education tiles open Training & Certification in its default state: no query, so the page shows the same numbers. */
+  /** The Education tiles open Training & Certification in its default state: no query, so the page shows the same numbers. A CDP company's opens its own Training section. */
   public openTraining(): void {
+    const company = this.overviewCompany.company();
+    if (company.kind === 'cdp') {
+      if (company.key) void this.router.navigate([`/${CDP_COMPANY_ROUTE_PREFIX}`, company.key, 'training']);
+      return;
+    }
     void this.router.navigate(this.orgLensNavigation.orgLensLink('training'));
   }
 
@@ -141,8 +149,8 @@ export class OrgOverviewInvolvementComponent {
   /** The shared training stats for the Training page's default range, Past 2 years (Org Lens training route, keyed by org uid); null while loading or when the read fails. */
   private initializeTrainingStats(): Signal<OrgTrainingStats | null> {
     return toSignal(
-      toObservable(this.accountContextService.selectedAccount).pipe(
-        map((account) => account.uid ?? ''),
+      toObservable(this.overviewCompany.company).pipe(
+        map((company) => company.lensKey),
         distinctUntilChanged(),
         switchMap((uid) => {
           if (!uid) {
@@ -220,6 +228,8 @@ export class OrgOverviewInvolvementComponent {
       return '';
     }
     const coverage = this.coverageData();
+    // An unknown count (a CDP company's figure that could not be read) claims nothing.
+    if (coverage.foundationCount === null) return '';
     return coverage.foundationCount > 0 ? `across ${coverage.foundationCount} LF foundations` : 'No engagement yet';
   }
 
@@ -267,7 +277,7 @@ export class OrgOverviewInvolvementComponent {
     return {
       ...metric,
       loading: this.contributorsLoading(),
-      value: data.totalActiveContributors.toString(),
+      value: OrgOverviewInvolvementComponent.countOrDash(data.totalActiveContributors),
       // Everyone credited to the org at the time of the work, with or without an employment record.
       subtitle: `${ORG_LENS_DEFAULT_VIEW_PHRASE}, credited to ${this.accountName()} at the time of their work`,
       tooltipText: ORG_OVERVIEW_ACTIVE_CONTRIBUTORS_DEFINITION,
@@ -296,7 +306,7 @@ export class OrgOverviewInvolvementComponent {
       ...metric,
       loading: this.maintainersLoading(),
       // `null` means the roles are unavailable (roles table missing or the read failed): a dash, never zero.
-      value: data.maintainerRoles === null ? '—' : String(data.maintainerRoles),
+      value: OrgOverviewInvolvementComponent.countOrDash(data.maintainerRoles),
       subtitle: ORG_LENS_DEFAULT_VIEW_PHRASE,
       tooltipText: ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
       chartOptions: this.createBarChartOptions(ORG_MAINTAINER_ROLES_LABEL),
@@ -323,7 +333,7 @@ export class OrgOverviewInvolvementComponent {
     return {
       ...metric,
       loading: this.eventsLoading(),
-      value: data.totalAttended.toString(),
+      value: OrgOverviewInvolvementComponent.countOrDash(data.totalAttended),
       subtitle: ORG_OVERVIEW_EVENT_ATTENDEES_SUBTITLE,
       chartCaption: OrgOverviewInvolvementComponent.eventsWindowCaption(data.monthlyLabels),
       tooltipText: OrgOverviewInvolvementComponent.eventsTooltip(ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE[DEFAULT_ORG_EVENTS_PARTICIPATION]),
@@ -352,7 +362,7 @@ export class OrgOverviewInvolvementComponent {
     return {
       ...metric,
       loading: this.eventsLoading(),
-      value: data.totalSpeakers.toString(),
+      value: OrgOverviewInvolvementComponent.countOrDash(data.totalSpeakers),
       subtitle: ORG_OVERVIEW_EVENT_SPEAKERS_SUBTITLE,
       chartCaption: OrgOverviewInvolvementComponent.eventsWindowCaption(data.monthlyLabels),
       tooltipText: OrgOverviewInvolvementComponent.eventsTooltip(ORG_EVENTS_SPEAKERS_CAPTION_PHRASE),
@@ -386,7 +396,7 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: people.display,
       subtitle: people.caption,
-      tooltipText: people.tooltip,
+      tooltipText: this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.peopleWithTrainingActivity : people.tooltip,
     };
   }
 
@@ -404,7 +414,7 @@ export class OrgOverviewInvolvementComponent {
       value: people.display,
       // A failed or pending stats read shows a dash, never a zero that reads as "nobody certified", and no as-of date.
       subtitle: stats === null ? people.caption : this.certifiedEmployeesSubtitle(certifications.display, stats),
-      tooltipText: `${people.tooltip} ${certifications.tooltip}`,
+      tooltipText: this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.certifiedPeople : `${people.tooltip} ${certifications.tooltip}`,
     };
   }
 
@@ -423,8 +433,13 @@ export class OrgOverviewInvolvementComponent {
       loading: this.trainingStatsLoading(),
       value: coursesTaken.display,
       subtitle: coursesTaken.caption,
-      tooltipText: coursesTaken.tooltip,
+      tooltipText: this.isCdpCompany() ? CDP_OVERVIEW_TRAINING_TOOLTIPS.coursesTaken : coursesTaken.tooltip,
     };
+  }
+
+  /** A CDP company has no people list, so its training tiles say who they count instead. */
+  private isCdpCompany(): boolean {
+    return this.overviewCompany.company().kind === 'cdp';
   }
 
   /** Title-keyed lookup into ORG_INVOLVEMENT_METRICS; throws on missing card so renames surface as a clear error. */
@@ -434,6 +449,11 @@ export class OrgOverviewInvolvementComponent {
       throw new Error(`ORG_INVOLVEMENT_METRICS is missing card titled '${title}'`);
     }
     return config;
+  }
+
+  /** A headline count, or the dash for one that could not be read (never a 0 that was not measured). */
+  private static countOrDash(value: number | null): string {
+    return value === null ? '—' : value.toString();
   }
 
   /** Overview Events tooltip: what is counted, by whom (the pinned Employee match default), and the distinct-people rule. */

@@ -3,11 +3,13 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute } from '@angular/router';
 import { GROUPS_VIEW_MODE_STORAGE_KEY } from '@lfx-one/shared/constants';
-import { GroupsEngagementStats, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
+import { CommitteeMemberRole } from '@lfx-one/shared/enums';
+import { Committee, MemberImportRunSummary, MemberImportSettlement, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { Observable, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,24 +20,42 @@ const group = (uid: string, category: string, extra: Partial<MyCommittee> = {}):
 
 describe('GroupsHomeStore', () => {
   let groups$: Observable<MyCommittee[]>;
-  let stats: GroupsEngagementStats | null;
-  let statsFlag: ReturnType<typeof signal<boolean>>;
-  let getGroupsEngagementStats: ReturnType<typeof vi.fn>;
   let getGroups: ReturnType<typeof vi.fn>;
   let summaries: ReturnType<typeof signal<ReadonlyMap<string, MemberImportRunSummary>>>;
   let settlements: Subject<MemberImportSettlement>;
   let owner: ReturnType<typeof signal<string | null>>;
+  let contextUid: ReturnType<typeof signal<string>>;
+  let isFoundation: ReturnType<typeof signal<boolean>>;
+  let getProjectGroups: ReturnType<typeof vi.fn>;
+  let getMine: ReturnType<typeof vi.fn>;
+  let getMineUids: ReturnType<typeof vi.fn>;
 
-  const create = (): GroupsHomeStore => {
+  const create = (lens?: 'project' | 'foundation'): GroupsHomeStore => {
     TestBed.configureTestingModule({
       providers: [
         GroupsHomeStore,
-        { provide: CommitteeService, useValue: { getMyCommitteesOrError: getGroups, getGroupsEngagementStats } },
+        {
+          provide: CommitteeService,
+          useValue: {
+            getMyCommitteesOrError: getGroups,
+            getCommitteesByProjectOrThrow: getProjectGroups,
+            getMyCommittees: getMine,
+            getMyCommitteeUids: getMineUids,
+          },
+        },
+        { provide: ActivatedRoute, useValue: { snapshot: { pathFromRoot: [{ data: {} }, { data: lens ? { lens } : {} }] } } },
+        {
+          provide: ProjectContextService,
+          useValue: {
+            activeContextUid: contextUid,
+            activeContext: () => ({ uid: contextUid(), slug: 'synthetic-prj', name: 'Synthetic Project' }),
+            isFoundationContext: isFoundation,
+          },
+        },
         {
           provide: CommitteeMemberImportService,
           useValue: { viewerSubject: owner, getSummary: (uid: string) => summaries().get(uid), settlements$: settlements },
         },
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => statsFlag } },
       ],
     });
     const store = TestBed.inject(GroupsHomeStore);
@@ -45,13 +65,15 @@ describe('GroupsHomeStore', () => {
 
   beforeEach(() => {
     groups$ = of([]);
-    stats = null;
-    statsFlag = signal(false);
-    getGroupsEngagementStats = vi.fn(() => of(stats));
     getGroups = vi.fn(() => groups$);
     summaries = signal<ReadonlyMap<string, MemberImportRunSummary>>(new Map());
     settlements = new Subject();
     owner = signal<string | null>('synthetic-manager');
+    contextUid = signal('prj');
+    isFoundation = signal(false);
+    getProjectGroups = vi.fn(() => of([]));
+    getMine = vi.fn(() => of([]));
+    getMineUids = vi.fn(() => of([]));
   });
 
   afterEach(() => {
@@ -271,54 +293,6 @@ describe('GroupsHomeStore', () => {
     expect(store.filteredGroups().map((g) => g.uid)).toEqual(['a']);
   });
 
-  it('computes the metrics over every group, and shows a dash while active members are unknown', () => {
-    groups$ = of([group('a', 'Board', { public: true, enable_voting: true }), group('b', 'Working Group', { public: true }), group('c', 'Working Group')]);
-    const store = create();
-    store.setTab('governing-board');
-
-    expect(store.metrics().map((m) => [m.label, m.value])).toEqual([
-      ['Total Groups', '3'],
-      ['Public Groups', '2'],
-      ['Voting Enabled Groups', '1'],
-      ['Active Members', '—'],
-    ]);
-    expect(getGroupsEngagementStats).not.toHaveBeenCalled();
-  });
-
-  it('shows the unique active members and their freshness once the engagement flag is on', () => {
-    stats = { active_members: 1204, source: 'live', computed_at: new Date().toISOString() } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-
-    expect(store.metrics()[3]).toEqual(expect.objectContaining({ value: '1,204', subLine: expect.stringMatching(/^Updated /) }));
-  });
-
-  it('marks sample data and a count that covers only some groups', () => {
-    stats = { active_members: 7, source: 'mock', computed_at: new Date().toISOString(), coverage: { covered: 2, total: 3 } } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-
-    expect(store.metrics()[3].subLine).toBe('Sample data · across 2 of 3 groups');
-  });
-
-  it('shows a dash and Unavailable when the stats have no active members', () => {
-    stats = { active_members: null, source: 'live', computed_at: new Date().toISOString() } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-
-    expect(store.metrics()[3]).toEqual(expect.objectContaining({ value: '—', subLine: 'Unavailable' }));
-  });
-
-  it('goes back to a dash when the engagement flag turns off', () => {
-    stats = { active_members: 12, source: 'live', computed_at: new Date().toISOString() } as GroupsEngagementStats;
-    statsFlag.set(true);
-    const store = create();
-    expect(store.metrics()[3].value).toBe('12');
-
-    statsFlag.set(false);
-    expect(store.metrics()[3]).toEqual(expect.objectContaining({ value: '—', subLine: undefined }));
-  });
-
   it('shows 20 groups at a time and starts over on a new tab', () => {
     groups$ = of([...Array.from({ length: 45 }, (_, i) => group(`w${String(i).padStart(2, '0')}`, 'Working Group')), group('b', 'Board')]);
     const store = create();
@@ -360,14 +334,13 @@ describe('GroupsHomeStore', () => {
     localStorage.removeItem(GROUPS_VIEW_MODE_STORAGE_KEY);
   });
 
-  it('drops a group the viewer left from the list, tab counts and metrics', () => {
+  it('drops a group the viewer left from the list and tab counts', () => {
     groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
     const store = create();
 
     store.removeGroup('a');
     expect(store.groups().map((g) => g.uid)).toEqual(['b']);
     expect(store.classCounts()['governing-board']).toBe(0);
-    expect(store.metrics()[0].value).toBe('1');
   });
 
   it('shows a left group again once the viewer rejoins it', () => {
@@ -383,12 +356,43 @@ describe('GroupsHomeStore', () => {
     groups$ = of([group('a', 'Board', { project_uid: 'fdn', is_foundation: true }), group('b', 'Working Group', { project_uid: 'prj' })]);
     const store = create();
     store.setTab('governing-board');
-    store.setFilters({ scope: 'fdn', voting: null });
+    store.setFilters({ scope: 'fdn', voting: null, joinMode: null });
 
     store.removeGroup('a');
     expect(store.tab()).toBe('all');
     expect(store.filters().scope).toBeNull();
     expect(store.filteredGroups().map((g) => g.uid)).toEqual(['b']);
+  });
+
+  it('drops a deleted group from the list and tabs, and falls back when it empties the tab', () => {
+    groups$ = of([group('a', 'Board'), group('b', 'Working Group')]);
+    const store = create();
+    store.setTab('governing-board');
+
+    store.deleteGroup('a');
+    store.refresh();
+    TestBed.tick();
+    expect(store.groups().map((g) => g.uid)).toEqual(['b']);
+    expect(store.tab()).toBe('all');
+  });
+
+  it('refreshes after a join once the membership index lists the group', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    groups$ = of([group('a', 'Board')]);
+    const store = create();
+    store.removeGroup('a');
+    getMineUids.mockReturnValueOnce(of([])).mockReturnValue(of(['a']));
+
+    store.refreshAfterJoin('a');
+    expect(store.groups().map((g) => g.uid)).toEqual(['a']);
+    vi.advanceTimersByTime(400);
+    TestBed.tick();
+    expect(getGroups).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(400);
+    TestBed.tick();
+    expect(getGroups).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(4000);
+    expect(getMineUids).toHaveBeenCalledTimes(2);
   });
 
   describe('search and filters', () => {
@@ -422,9 +426,9 @@ describe('GroupsHomeStore', () => {
       groups$ = of(scoped());
       const store = create();
 
-      store.setFilters({ scope: 'fdn', voting: null });
+      store.setFilters({ scope: 'fdn', voting: null, joinMode: null });
       expect(uids(store)).toEqual(['p', 'f']);
-      store.setFilters({ scope: 'prj', voting: null });
+      store.setFilters({ scope: 'prj', voting: null, joinMode: null });
       expect(uids(store)).toEqual(['p']);
     });
 
@@ -444,7 +448,7 @@ describe('GroupsHomeStore', () => {
       store.setTab('working-group');
 
       expect(store.votingCounts()).toEqual({ enabled: 2, disabled: 1 });
-      store.setFilters({ scope: null, voting: 'enabled' });
+      store.setFilters({ scope: null, voting: 'enabled', joinMode: null });
       expect(uids(store)).toEqual(['o']);
     });
 
@@ -453,7 +457,7 @@ describe('GroupsHomeStore', () => {
       const store = create();
 
       expect(store.votingCounts()).toEqual({ enabled: 0, disabled: 1 });
-      store.setFilters({ scope: null, voting: 'disabled' });
+      store.setFilters({ scope: null, voting: 'disabled', joinMode: null });
       expect(uids(store)).toEqual(['n']);
     });
 
@@ -461,12 +465,12 @@ describe('GroupsHomeStore', () => {
       groups$ = of(scoped());
       const store = create();
 
-      store.setFilters({ scope: 'fdn', voting: 'disabled' });
+      store.setFilters({ scope: 'fdn', voting: 'disabled', joinMode: null });
       expect(store.filterChips()).toEqual([
         { key: 'scope', prefix: 'Foundation:', label: 'Synthetic Foundation' },
         { key: 'voting', prefix: 'Voting:', label: 'Disabled' },
       ]);
-      store.setFilters({ scope: 'prj', voting: null });
+      store.setFilters({ scope: 'prj', voting: null, joinMode: null });
       expect(store.filterChips()).toEqual([{ key: 'scope', prefix: 'Project:', label: 'Synthetic Project' }]);
 
       store.clearFilter('scope');
@@ -478,12 +482,183 @@ describe('GroupsHomeStore', () => {
       const store = create();
       store.setSearch('nothing matches');
       store.setTab('governing-board');
-      store.setFilters({ scope: 'prj', voting: 'enabled' });
+      store.setFilters({ scope: 'prj', voting: 'enabled', joinMode: null });
       expect(uids(store)).toEqual([]);
 
       store.resetFilters();
       expect(store.tab()).toBe('all');
       expect(uids(store)).toHaveLength(3);
+    });
+  });
+
+  describe('on a project or foundation page', () => {
+    const projectGroup = (uid: string, extra: Partial<Committee> = {}): Committee =>
+      ({ uid, name: `Group ${uid}`, category: 'Working Group', public: true, enable_voting: false, total_members: 3, ...extra }) as Committee;
+
+    it("lists every group of the project, with the viewer's role on their own", () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('b'), projectGroup('a')]));
+      getMine.mockReturnValue(
+        of([group('a', 'Working Group', { my_role: CommitteeMemberRole.CHAIR, my_member_uid: 'm-1', mailing_lists: [{ uid: 'ml-1', group_name: 'dev' }] })])
+      );
+      const store = create('project');
+
+      expect(store.scope).toBe('project');
+      expect(getProjectGroups).toHaveBeenCalledWith('prj');
+      expect(getMine).toHaveBeenCalledWith('prj');
+      expect(getGroups).not.toHaveBeenCalled();
+      expect(store.groups().map((g) => [g.uid, g.my_role, g.my_member_uid])).toEqual([
+        ['a', CommitteeMemberRole.CHAIR, 'm-1'],
+        ['b', undefined, undefined],
+      ]);
+      expect(store.groups().map((g) => g.mailing_lists?.length ?? 0)).toEqual([1, 0]);
+    });
+
+    it('fills a row without tier or project metadata from the requested context', () => {
+      isFoundation.set(true);
+      getProjectGroups.mockReturnValue(of([projectGroup('a'), projectGroup('b', { is_foundation: false, project_slug: 'own', project_name: 'Own' })]));
+      const store = create('foundation');
+
+      expect(store.groups().map((g) => [g.uid, g.is_foundation, g.project_slug, g.project_name])).toEqual([
+        ['a', true, 'synthetic-prj', 'Synthetic Project'],
+        ['b', false, 'own', 'Own'],
+      ]);
+    });
+
+    it("reads a foundation's memberships by foundation", () => {
+      isFoundation.set(true);
+      create('foundation');
+
+      expect(getMine).toHaveBeenCalledWith(undefined, 'prj');
+    });
+
+    it('counts join modes in order, only those in use, before the tab, and filters and chips them', () => {
+      getProjectGroups.mockReturnValue(
+        of([
+          projectGroup('a', { join_mode: 'closed' }),
+          projectGroup('b', { join_mode: 'open', category: 'Board' }),
+          projectGroup('c'),
+          projectGroup('d', { join_mode: 'open' }),
+        ])
+      );
+      const store = create('project');
+      store.setTab('working-group');
+
+      expect(store.joinModeOptions()).toEqual([
+        { value: 'open', label: 'Open (2)' },
+        { value: 'invite_only', label: 'Invite Only (1)' },
+        { value: 'closed', label: 'Closed (1)' },
+      ]);
+      store.setFilters({ scope: null, voting: null, joinMode: 'invite_only' });
+      expect(store.filteredGroups().map((g) => g.uid)).toEqual(['c']);
+      expect(store.filterChips()).toEqual([{ key: 'joinMode', prefix: 'Join mode:', label: 'Invite Only' }]);
+    });
+
+    it('keeps a group the viewer left, without their role or member-only mailing lists', () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('a')]));
+      getMine.mockReturnValue(of([group('a', 'Working Group', { mailing_lists: [{ uid: 'ml-1', group_name: 'dev' }] })]));
+      const store = create('project');
+      expect(store.groups()[0].mailing_lists).toHaveLength(1);
+
+      store.removeGroup('a');
+      expect(store.groups().map((g) => [g.uid, g.my_role, g.mailing_lists])).toEqual([['a', undefined, undefined]]);
+    });
+
+    it('counts the viewer out of a group they left until a fetch returns a changed count, never below 0', () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 }), projectGroup('b', { total_members: 0 })]));
+      const store = create('project');
+
+      store.removeGroup('a');
+      store.removeGroup('a');
+      store.removeGroup('b');
+      expect(store.groups().map((g) => g.total_members)).toEqual([2, 0]);
+
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups()[0].total_members).toBe(2);
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 2 })]));
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups()[0].total_members).toBe(2);
+    });
+
+    it('drops the saved count once a fetch changes it, so a later rejoin by someone else shows', () => {
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 })]));
+      const store = create('project');
+      store.removeGroup('a');
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 2 })]));
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups()[0].total_members).toBe(2);
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 })]));
+      store.refresh();
+      TestBed.tick();
+      expect(store.groups().map((g) => [g.total_members, g.my_role])).toEqual([[3, undefined]]);
+    });
+
+    it('waits for the server count plus the added members, not the count shown after a leave', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 3 })]));
+      const store = create('project');
+      store.removeGroup('a');
+      expect(store.groups()[0].total_members).toBe(2);
+
+      store.refreshAfterAdd('a', 1);
+      TestBed.tick();
+      const calls = getProjectGroups.mock.calls.length;
+      for (let i = 0; i < 3; i++) {
+        vi.advanceTimersByTime(400);
+        TestBed.tick();
+      }
+      // Still polling at 3: the shown count of 2 plus 1 would have stopped after the first poll.
+      expect(getProjectGroups.mock.calls.length).toBe(calls + 3);
+
+      getProjectGroups.mockReturnValue(of([projectGroup('a', { total_members: 4 })]));
+      vi.advanceTimersByTime(400);
+      TestBed.tick();
+      const settled = getProjectGroups.mock.calls.length;
+      vi.advanceTimersByTime(4000);
+      expect(getProjectGroups.mock.calls.length).toBe(settled);
+    });
+
+    it('loads again and starts over when the active context changes', () => {
+      getProjectGroups.mockReturnValue(of(Array.from({ length: 30 }, (_, i) => projectGroup(String(i).padStart(2, '0')))));
+      const store = create('project');
+      store.loadMore();
+      expect(store.visibleGroups()).toHaveLength(30);
+
+      contextUid.set('other');
+      TestBed.tick();
+
+      expect(getProjectGroups).toHaveBeenLastCalledWith('other');
+      expect(store.visibleGroups()).toHaveLength(20);
+    });
+
+    it('clears the search when the active context changes', () => {
+      const store = create('project');
+      store.setSearch('docs');
+
+      contextUid.set('other');
+      TestBed.tick();
+
+      expect(store.search()).toBe('');
+    });
+
+    it('loads a new context as a normal load even after a refresh, so a failure shows', () => {
+      const store = create('project');
+      store.refresh();
+      TestBed.tick();
+      const next = new Subject<Committee[]>();
+      getProjectGroups.mockReturnValue(next);
+
+      contextUid.set('other');
+      TestBed.tick();
+      expect(store.loading()).toBe(true);
+
+      next.error(new Error('offline'));
+      expect(store.failed()).toBe(true);
     });
   });
 });

@@ -236,13 +236,38 @@ export interface MeetingEditScopeDialogData {
   origin?: MeetingDialogOrigin;
 }
 
-/** What the meetings home delete dialogs open with: the recurring scope picker, and the delete or cancel confirmation. */
+/** What the meetings home delete or cancel confirmation opens with. */
 export interface MeetingDeleteDialogData {
   row: MeetingHomeRow;
-  /** Picker: the date it opens on. Confirmation: the date to cancel; null deletes the whole meeting. */
+  /** The date to cancel; null deletes the whole meeting. */
   occurrence: MeetingOccurrence | null;
   /** Defaults to `page`. */
   origin?: MeetingDialogOrigin;
+}
+
+/** What the delete or cancel confirmation closes with once the request succeeded. */
+export interface MeetingDeleteDialogResult {
+  /** A reason went out in the cancellation email to guests. */
+  withReason: boolean;
+}
+
+/** What a meetings home dialog exports. */
+export type MeetingExportKind = 'transcript' | 'summary';
+
+/** File formats a meeting transcript or summary can be downloaded as. */
+export type MeetingExportFormat = 'txt' | 'md' | 'docx' | 'pdf';
+
+/** One item of a meeting dialog's Download menu. */
+export interface MeetingExportFormatOption {
+  format: MeetingExportFormat;
+  /** Menu label, e.g. "Plain text". */
+  label: string;
+  /** Font Awesome classes of the item's icon. */
+  icon: string;
+  /** Colour class of the icon, in the format's colour. */
+  iconClass: string;
+  /** MIME type of the generated file. */
+  mimeType: string;
 }
 
 /** A past meeting artifact a meetings home row loads on click, named for its error copy. */
@@ -524,6 +549,8 @@ export interface MeetingRegisterDialogData {
   meetingTitle: string;
   /** The signed-in user, whose profile fills the form. */
   user: User | null;
+  /** The list row it was opened from, shown as the dialog's context; absent from the drawer. */
+  row?: MeetingHomeRow;
 }
 
 /** What the Reconcile Attendance dialog opens with. */

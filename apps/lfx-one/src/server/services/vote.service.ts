@@ -17,7 +17,7 @@ import {
   VOTE_VOTER_REMOVED_ERROR_CODE,
   VOTE_VOTERS_DRAFT,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '@lfx-one/shared/enums';
 import {
   CreateVoteRequest,
   CreateVoteResponseRequest,
@@ -56,10 +56,12 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   compareVotesByRecency,
+  compareVotesBySort,
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
   isVoteClosingSoon,
+  isVoteSort,
   matchesVotePollTypeFilter,
   normalizePollStatus,
   normalizeVotePollType,
@@ -215,12 +217,17 @@ export class VoteService {
    * counts (#3687) and the same Voting Type normalization as the table (#6361), so a legacy vote with
    * no `poll_type` still matches Plurality. Ordering holds across pagination and filters.
    * Recently-opened interplay (GH-2730/GH-1558 review): a vote opened inside
-   * the index-lag window still reads `disabled` in the drained set, so the status tier places it after
-   * the active block and the client's `mergeRecentlyOpenedVotes` rebadge can't reposition it (or
-   * surface it on page 1 when more than a page of active votes exists). Accepted: tier-2's
-   * `creation_time`-desc puts a just-created vote first within its tier, the carrier TTL (30 s) bounds
-   * the window, and reconciling client carrier state pre-sort would bleed optimistic UI state into
-   * this endpoint's contract. `includeProject` (default true) enriches the returned slice with
+   * the index-lag window can still read `disabled` in the drained set. In recency order the status
+   * tier places it after the active block; tier-2's `creation_time`-desc puts a just-created vote
+   * first within its tier. Client overlays cannot surface an indexed row assigned to another page.
+   * The carrier TTL (30 s) bounds the window; reconciling client carrier state pre-sort would bleed
+   * optimistic UI state into this endpoint's contract. An optional `sort` (a `VoteSort` value, #6568)
+   * replaces recency with `compareVotesBySort` over the same drained set before pagination; it never
+   * goes upstream, and an unrecognized value is a 400. Callers that omit it (group feed, committee
+   * activity) keep recency order. The client's `mergeRecentlyCreatedVotes` inserts missing live
+   * carriers on page 1 only. Management dashboards reapply their selected sort after both carrier
+   * overlays, without changing indexed page membership/cursors or globally re-paginating extras.
+   * `includeProject` (default true) enriches the returned slice with
    * `project_name`, `project_slug`, `is_foundation` and `parent_project_uid`; opt out when the
    * caller discards them.
    */
@@ -231,9 +238,15 @@ export class VoteService {
     });
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, ...upstreamParams } = query;
+    const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, sort, ...upstreamParams } = query;
     if (closingSoon !== undefined && closingSoon !== 'true' && closingSoon !== 'false') {
       throw ServiceValidationError.forField('closing_soon', 'Expected a single true or false value', { operation: 'get_votes', service: 'vote_service' });
+    }
+    if (sort !== undefined && !isVoteSort(sort)) {
+      throw ServiceValidationError.forField('sort', `Expected a single value of ${Object.values(VoteSort).join(', ')}`, {
+        operation: 'get_votes',
+        service: 'vote_service',
+      });
     }
 
     // Unscoped calls drain the entire vote index and re-sort per request (GH-1558 review) — every
@@ -245,7 +258,8 @@ export class VoteService {
 
     const scoped = await this.fetchScopedIndexedVotes(req, upstreamParams);
     const nowMs = Date.now();
-    const sorted = (closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped).sort(compareVotesByRecency);
+    const filtered = closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped;
+    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : filtered.sort((a, b) => compareVotesBySort(a, b, sort));
 
     const pageSize = this.parseVoteListPageSize(rawPageSize);
     const offset = this.parseVoteListOffset(rawPageToken);

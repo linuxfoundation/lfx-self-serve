@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 // Tailwind has no 1.4s blink keyframe; the loop runs only when motion is allowed, else the dots stay at 60%.
-@media (prefers-reduced-motion: no-preference) {
+// Outside @media: the style shim misses a minified animation inside one and leaves its keyframes unscoped.
+.dot {
+  animation: loading-dots-blink 1.4s infinite both;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .dot {
-    animation: loading-dots-blink 1.4s infinite both;
+    animation: none;
   }
 }
 

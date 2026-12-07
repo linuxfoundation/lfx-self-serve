@@ -10,6 +10,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingsHomeExportService } from '../../services/meetings-home-export.service';
 import { MeetingsHomeSummaryDialogComponent } from './meetings-home-summary-dialog.component';
 
 function buildRow(organizer?: boolean): MeetingHomeRow {
@@ -41,6 +42,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
   let update: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
   let approve: ReturnType<typeof vi.fn<(...args: unknown[]) => Observable<unknown>>>;
   let copy: ReturnType<typeof vi.fn>;
+  let download: ReturnType<typeof vi.fn>;
 
   const render = async (
     row: MeetingHomeRow,
@@ -54,6 +56,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
         { provide: MeetingService, useValue: { updatePastMeetingSummary: update, approvePastMeetingSummary: approve } },
         { provide: UiToastService, useValue: { show: showToast } },
         { provide: Clipboard, useValue: { copy } },
+        { provide: MeetingsHomeExportService, useValue: { download } },
       ],
     });
     const fixture = TestBed.createComponent(MeetingsHomeSummaryDialogComponent);
@@ -83,6 +86,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
     update = vi.fn().mockReturnValue(of({}));
     approve = vi.fn().mockReturnValue(of({}));
     copy = vi.fn().mockReturnValue(true);
+    download = vi.fn();
   });
 
   afterEach(() => vi.unstubAllGlobals());
@@ -127,6 +131,28 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
     expect(showToast).toHaveBeenCalledWith({ variant: 'error', position: 'bottom-center', message: 'Failed to copy summary' });
   });
 
+  it('downloads the saved summary as markdown under its title and date line', async () => {
+    const fixture = await render(buildRow(), buildSummary());
+
+    await click(fixture, 'meeting-download-menu-trigger');
+    (document.querySelector('[data-testid="meeting-download-menu-md"]') as HTMLElement).click();
+
+    expect(download).toHaveBeenCalledWith(buildRow(), 'summary', expect.objectContaining({ format: 'md' }), expect.any(Function));
+    const build = download.mock.calls[0][3] as () => string;
+    expect(build()).toBe('# Synthetic sync — AI Summary\n\n## Notes\n**Approved** the budget.\n');
+  });
+
+  it('offers Copy and Download only for an organizer while the summary awaits approval', async () => {
+    const invitee = await render(buildRow(false), buildSummary({ approved: false }), { showPending: true });
+    expect(query(invitee, 'meetings-home-dialog-summary-content')).toBeTruthy();
+    expect(query(invitee, 'meetings-home-dialog-summary-actions')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const organizer = await render(buildRow(true), buildSummary({ approved: false }));
+    expect(query(organizer, 'meetings-home-dialog-summary-copy')).toBeTruthy();
+    expect(query(organizer, 'meeting-download-menu-trigger')).toBeTruthy();
+  });
+
   it('shows the edited text over the generated one', async () => {
     const fixture = await render(buildRow(), buildSummary({ summary_data: { ...buildSummary().summary_data, edited_content: 'Edited notes' } }));
 
@@ -139,6 +165,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
     expect(query(fixture, 'meetings-home-dialog-summary-content')).toBeNull();
     expect(query(fixture, 'meetings-home-dialog-summary-empty')?.textContent?.trim()).toBe('No summary content available.');
     expect(query(fixture, 'meetings-home-dialog-summary-pending-review')).toBeNull();
+    expect(query(fixture, 'meetings-home-dialog-summary-actions')).toBeNull();
   });
 
   it('shows a summary awaiting approval to an invitee, read-only, as Pending Review when asked to', async () => {
@@ -197,7 +224,7 @@ describe('MeetingsHomeSummaryDialogComponent', () => {
 
       await click(fixture, 'meetings-home-dialog-summary-edit');
       expect(query(fixture, 'meetings-home-dialog-summary-markdown-note')?.textContent?.trim()).toBe('Markdown formatting is supported');
-      expect((query(fixture, 'meetings-home-dialog-summary-copy')?.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+      expect(query(fixture, 'meetings-home-dialog-summary-actions')).toBeNull();
       const textarea = query(fixture, 'meetings-home-dialog-summary-editor')?.querySelector('textarea') as HTMLTextAreaElement;
       expect(textarea.value).toBe(summary.summary_data.content);
       await click(fixture, 'meetings-home-dialog-summary-cancel');

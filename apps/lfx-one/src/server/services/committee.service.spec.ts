@@ -955,6 +955,25 @@ describe('CommitteeService — chat_webhook_url (LFXV2-3080)', () => {
       await expect(service.updateCommittee(req, COMMITTEE_UID, { name: 'Updated' })).resolves.toMatchObject({ uid: COMMITTEE_UID });
     });
 
+    it('sends repository and website to the core PUT as separate fields', async () => {
+      fetchWithETag.mockResolvedValueOnce({
+        data: { uid: COMMITTEE_UID, name: 'Test', project_uid: 'project-1', website: 'https://example.org', repository: null },
+        etag: 'etag-1',
+      });
+      updateWithETag.mockResolvedValueOnce({ uid: COMMITTEE_UID, name: 'Test', project_uid: 'project-1' });
+
+      await service.updateCommittee(req, COMMITTEE_UID, { repository: 'https://github.com/org/repo' });
+
+      expect(updateWithETag).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        `/committees/${COMMITTEE_UID}`,
+        'etag-1',
+        expect.objectContaining({ website: 'https://example.org', repository: 'https://github.com/org/repo' }),
+        'update_committee'
+      );
+    });
+
     it('throws a typed 502 (not an untyped 500, and not a silent success) when updateWithETag returns a null body', async () => {
       fetchWithETag.mockResolvedValueOnce({ data: { uid: COMMITTEE_UID, name: 'Test', project_uid: 'project-1' }, etag: 'etag-1' });
       updateWithETag.mockResolvedValueOnce(null);

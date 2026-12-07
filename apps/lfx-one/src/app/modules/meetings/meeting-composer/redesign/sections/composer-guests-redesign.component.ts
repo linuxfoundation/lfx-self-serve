@@ -11,6 +11,8 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { ConfirmationService } from 'primeng/api';
@@ -37,7 +39,9 @@ import { ComposerGuestsInputComponent } from './composer-guests-input.component'
     UiButtonComponent,
     UiEmptyStateComponent,
     UiNoteComponent,
+    UiOptionComponent,
     UiSearchInputComponent,
+    UiSelectComponent,
     UiTabsComponent,
     UiTooltipDirective,
   ],
