@@ -537,6 +537,7 @@ import {
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
   googleSeededFlight,
+  googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
   googleSuggestedNegativeKeywordsText,
@@ -12478,18 +12479,12 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Whether the Search/Demand Gen ad-copy arrays are being asked for at all.
+   * Whether the shared ad-copy arrays are being asked for at all: shown, and required.
    *
-   * The two arrays are ONE ad's copy, and exactly two channels build an ad from them. `search`
-   * does on both create roads. `demand-gen` does on the LEGACY road — `campaign-proxy.service.ts`
-   * composes its Demand Gen ad from these same `headlines` and `descriptions` — which is why it is
-   * named here rather than only `search`: gating on Search alone would have hidden and
-   * un-required the copy that a cutover-dark Demand Gen create still sends, turning a working
-   * campaign into an empty one.
-   *
-   * `performance-max`, `display` and `video` never read them on either road. Their copy is a
-   * creative object with its own counts and widths ({@link GOOGLE_CREATIVE_FIELD_SPECS}), collected in
-   * its own section.
+   * The two arrays are ONE ad's copy, and only the Search ad reads them, on both create roads
+   * (#6543). The rule, and why the other types do not read them, is in the shared
+   * `googleSharedAdCopyApplies`. The other types' copy is a creative object with its own counts and
+   * widths ({@link GOOGLE_CREATIVE_FIELD_SPECS}), collected in its own section.
    *
    * Gated on the Google platform too: with Google unselected these arrays are not on screen, and
    * a LinkedIn-only or Meta-only create must not be blocked by an empty Google headline.
@@ -12498,8 +12493,7 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       void this.campaignFormRevision();
       if (!this.showGoogleSection()) return false;
-      const channels = this.selectedGoogleChannels();
-      return channels.includes('search') || channels.includes('demand-gen');
+      return googleSharedAdCopyApplies(this.selectedGoogleChannels());
     });
   }
 

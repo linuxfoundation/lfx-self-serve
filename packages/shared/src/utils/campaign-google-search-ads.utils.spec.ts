@@ -10,9 +10,12 @@ import {
   googleCreateNegativeKeywordsRefusal,
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
+  googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleSuggestedNegativeKeywordsText,
 } from './campaign-google-search-ads.utils';
+
+import type { GoogleCampaignChannel } from '../interfaces/campaign.interface';
 
 /**
  * The Search ads, display path and create-time negative refusals are the ONE judge both the
@@ -181,6 +184,18 @@ describe('googleSuggestedNegativeKeywordsText', () => {
     expect(googleSuggestedNegativeKeywordsText(['x'.repeat(80)])).toBe('x'.repeat(80));
     expect(googleSuggestedNegativeKeywordsText(undefined)).toBe('');
     expect(googleSuggestedNegativeKeywordsText('jobs')).toBe('');
+  });
+});
+
+describe('googleSharedAdCopyApplies', () => {
+  it.each<[readonly GoogleCampaignChannel[], boolean]>([
+    [['search'], true],
+    [['search', 'demand-gen'], true],
+    [['demand-gen'], false],
+    [['performance-max', 'display', 'video'], false],
+    [[], false],
+  ])('%j → %s', (channels, expected) => {
+    expect(googleSharedAdCopyApplies(channels)).toBe(expected);
   });
 });
 
