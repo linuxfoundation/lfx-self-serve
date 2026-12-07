@@ -214,6 +214,7 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
       quorum_percentage_custom: new FormControl(rules['quorum_percentage_custom'] ?? null),
       winning_threshold_percentage: new FormControl('winning_threshold_percentage' in rules ? rules['winning_threshold_percentage'] : 50),
       winning_threshold_percentage_custom: new FormControl(rules['winning_threshold_percentage_custom'] ?? null),
+      num_winners: new FormControl('num_winners' in rules ? rules['num_winners'] : 2),
       questions: new FormArray([
         new FormGroup({
           question: new FormControl('Who should chair the board?'),
@@ -296,6 +297,23 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
 
       expect(element('vote-review-quorum')).toBeNull();
       expect(element('vote-review-threshold')).toBeNull();
+    });
+  });
+
+  describe('Meek STV Seats to fill (#6630)', () => {
+    it.each([
+      [3, '3'],
+      [11, 'Invalid seat count'],
+    ])('shows a seat count of %j as "%s"', async (numWinners, label) => {
+      await render(PollType.MEEK_STV, false, { num_winners: numWinners });
+
+      expect(element('vote-review-seats')?.textContent?.trim()).toBe(label);
+    });
+
+    it.each([PollType.GENERIC, PollType.MAJORITY, PollType.CONDORCET_IRV])('hides Seats to fill for %s', async (pollType) => {
+      await render(pollType, false, { num_winners: 3 });
+
+      expect(element('vote-review-seats')).toBeNull();
     });
   });
 });
