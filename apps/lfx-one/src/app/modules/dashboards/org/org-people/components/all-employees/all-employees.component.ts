@@ -821,9 +821,9 @@ export class AllEmployeesComponent {
 
   private initCompany(): string {
     const picked = this.pickedCompany();
-    if (!this.isRollUp() || !picked) return '';
+    if (!this.isRollUp() || !picked || picked === this.rejectedCompany()) return '';
     const organizations = this.organizations();
-    if (!organizations) return picked === this.rejectedCompany() ? '' : picked;
+    if (!organizations) return picked;
     return organizations.some((organization) => organization.accountId === picked) ? picked : '';
   }
 

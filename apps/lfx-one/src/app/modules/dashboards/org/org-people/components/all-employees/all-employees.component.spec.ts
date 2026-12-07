@@ -2447,6 +2447,26 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(rowKeys()).toHaveLength(3);
     });
 
+    it('clears a listed company the server refuses after the roll-up has loaded, and reads the whole family', async () => {
+      getAllEmployees.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          (company === ACME_LABS.accountId
+            ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' }))
+            : of(familyResponse(company))) as unknown as Subject<OrgAllEmployeesResponse>
+      );
+      await mount('browser');
+      await settle();
+
+      harness().filterForm.controls.company.setValue(ACME_LABS.accountId);
+      await settleRouter();
+      await settleRouter();
+
+      expect(TestBed.inject(Router).url).not.toContain('company=');
+      expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+      expect(el().querySelector('[data-testid="org-people-all-employees-error"]')).toBeNull();
+      expect(rowKeys()).toHaveLength(3);
+    });
+
     it('clears a picked foundation the newly picked company does not have, and keeps one it has', async () => {
       await mount('browser');
       await settle();
