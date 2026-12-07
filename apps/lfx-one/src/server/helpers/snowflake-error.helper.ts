@@ -98,7 +98,7 @@ export function isInvalidIdentifierError(error: unknown, expectedIdentifier?: st
  * True when an error can mean the service lost access to Snowflake objects or compute, rather than that one
  * statement was wrong: an object that "does not exist or not authorized" (002003 / 42S02, which is also how a
  * revoked GRANT reads), insufficient privileges (003001 / 42501), a session with no current database or schema
- * (090105 / 090106, which can mean a revoked USAGE grant), no usable warehouse, or a resource monitor stopping the
+ * (090105 / 090106, which can mean a revoked USAGE grant), no usable warehouse (000606), or a resource monitor stopping the
  * warehouse. Matched on the code, the SQLSTATE and the message, so a missing field can't hide one.
  * These keep counting toward the circuit breaker even though Snowflake reports some of them as SQL errors.
  */
@@ -110,6 +110,7 @@ export function isAccessLossError(error: unknown): boolean {
   return (
     errorCode === '2003' ||
     errorCode === '3001' ||
+    errorCode === '606' ||
     errorCode === '90105' ||
     errorCode === '90106' ||
     sqlState === '42S02' ||

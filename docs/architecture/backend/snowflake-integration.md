@@ -1009,7 +1009,7 @@ or the path to it, is unhealthy. A statement that request input can break must n
 - Any `OperationFailedError` outside classes `42` and `22`, or without a SQLSTATE.
 - Lost access (`isAccessLossError`), even though Snowflake reports some of it as a class-42 or class-22 error: "does
   not exist or not authorized" (002003 / 42S02), insufficient privileges (003001 / 42501), a session with no current
-  database or schema (090105 / 090106), no active warehouse, or a resource monitor stopping the warehouse. Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query.
+  database or schema (090105 / 090106), no active warehouse (000606), or a resource monitor stopping the warehouse. Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query.
   The `snowflake_query` error log carries `access_loss: true` for these, so an alert can tell them apart from an
   outage.
 
