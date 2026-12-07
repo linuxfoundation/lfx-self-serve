@@ -36,21 +36,11 @@
         </ng-template>
       </lfx-message>
     } @else if (empty()) {
-      @if (canBecomeInitial()) {
-        <div class="flex flex-col gap-3 max-w-2xl" data-testid="org-easycla-managers-become">
-          <p class="text-sm text-gray-700 m-0">{{ copy.becomeIntro }}</p>
-          <div>
-            <lfx-button
-              [label]="copy.becomeAction"
-              icon="fa-light fa-user-shield"
-              [disabled]="writing() || loading()"
-              (onClick)="becomeInitialManager()"
-              data-testid="org-easycla-managers-become-action" />
-          </div>
-        </div>
-      } @else {
-        <lfx-empty-state icon="fa-light fa-user-shield" [title]="copy.empty" data-testid="org-easycla-managers-empty" />
-      }
+      <lfx-empty-state
+        icon="fa-light fa-user-shield"
+        [title]="copy.empty"
+        [subtitle]="canAddInitial() ? copy.emptyCanAdd : ''"
+        data-testid="org-easycla-managers-empty" />
     } @else if (rows(); as rows) {
       <table class="w-full text-sm" data-testid="org-easycla-managers-table">
         <thead>

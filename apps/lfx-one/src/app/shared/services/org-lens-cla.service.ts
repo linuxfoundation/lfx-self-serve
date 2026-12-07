@@ -154,12 +154,12 @@ export class OrgLensClaService {
     return this.http.get<OrgClaManagerList>(`${this.managersUrl(orgUid, signatureId)}`);
   }
 
-  public claimInitialManager(orgUid: string, signatureId: string): Observable<OrgClaManager> {
-    return this.http.post<OrgClaManager>(`${this.managersUrl(orgUid, signatureId)}/self`, null);
-  }
-
   public addManager(orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Observable<OrgClaManager> {
     return this.http.post<OrgClaManager>(`${this.managersUrl(orgUid, signatureId)}`, request);
+  }
+
+  public addInitialManager(orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Observable<OrgClaManager> {
+    return this.http.post<OrgClaManager>(`${this.managersUrl(orgUid, signatureId)}/initial`, request);
   }
 
   public removeManager(orgUid: string, signatureId: string, lfUsername: string): Observable<void> {

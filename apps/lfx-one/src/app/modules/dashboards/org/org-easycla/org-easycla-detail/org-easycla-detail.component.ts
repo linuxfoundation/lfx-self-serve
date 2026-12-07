@@ -99,10 +99,10 @@ import { AccountContextService } from '@services/account-context.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { OrgClaAutoEclaWritesService } from '@shared/services/org-cla-auto-ecla-writes.service';
-import { OrgClaSelfClaimsService } from '@shared/services/org-cla-self-claims.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 import { OrgClaReturnService } from '@shared/services/org-cla-return.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
@@ -187,11 +187,11 @@ export class OrgEasyclaDetailComponent {
   private readonly accountContext = inject(AccountContextService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  private readonly orgEditAccess = inject(OrgEditAccessService);
   private readonly claService = inject(OrgLensClaService);
   private readonly claReturn = inject(OrgClaReturnService);
   private readonly autoEclaWrites = inject(OrgClaAutoEclaWritesService);
   private readonly selfRemovals = inject(OrgClaSelfRemovalsService);
-  private readonly selfClaims = inject(OrgClaSelfClaimsService);
   private readonly messageService = inject(MessageService);
   private readonly dialogService = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -858,18 +858,6 @@ export class OrgEasyclaDetailComponent {
         this.retriedList$.next(refreshed.list);
       });
 
-    // A claim that landed after the Managers panel closed could not tell the page, so the page
-    // picks it up here and re-reads the list once for that organization.
-    toObservable(computed(() => (this.selfClaims.pending(this.selectedOrgUid()) ? this.selectedOrgUid() : '')))
-      .pipe(
-        filter((uid) => !!uid),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((uid) => {
-        this.selfClaims.forget(uid);
-        this.rosterChanged$.next(uid);
-      });
-
     // Drop a remembered value once the list row carries it. Until then it survives a project
     // change, because that change does not refetch the list.
     toObservable(computed(() => this.initAutoEclaSettledRow()))
@@ -1532,7 +1520,7 @@ export class OrgEasyclaDetailComponent {
 
   private initViewOnly(): boolean {
     const group = this.claGroup();
-    return !!group && orgClaIsViewOnly(group);
+    return !!group && orgClaIsViewOnly(group, this.orgEditAccess.canEditSelected());
   }
 
   private initStatus(): OrgClaStatusDisplay | null {
@@ -1887,7 +1875,6 @@ export class OrgEasyclaDetailComponent {
         this.easyclaRoleMissing.set(false);
         this.autoEclaWrites.forgetSettled();
         this.selfRemovals.forgetAll();
-        this.selfClaims.forgetAll();
         this.listReloaded$.next();
       }),
       switchMap((uid) =>

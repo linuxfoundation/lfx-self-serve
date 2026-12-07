@@ -22,7 +22,7 @@ const {
   updateEclaAutoCreate,
   checkAcs,
   getManagers,
-  claimInitialManager,
+  addInitialManager,
   addManager,
   removeManager,
   getContributorAcknowledgments,
@@ -44,7 +44,7 @@ const {
   updateEclaAutoCreate: vi.fn(),
   checkAcs: vi.fn(),
   getManagers: vi.fn(),
-  claimInitialManager: vi.fn(),
+  addInitialManager: vi.fn(),
   addManager: vi.fn(),
   removeManager: vi.fn(),
   getContributorAcknowledgments: vi.fn(),
@@ -66,7 +66,7 @@ vi.mock('../services/org-cla.service', () => ({
     public updateApprovalList = updateApprovalList;
     public updateEclaAutoCreate = updateEclaAutoCreate;
     public getManagers = getManagers;
-    public claimInitialManager = claimInitialManager;
+    public addInitialManager = addInitialManager;
     public addManager = addManager;
     public removeManager = removeManager;
     public getContributorAcknowledgments = getContributorAcknowledgments;
@@ -1318,50 +1318,64 @@ describe('OrgClasController.checkPermission', () => {
   });
 });
 
-describe('OrgClasController.claimInitialManager', () => {
+describe('OrgClasController.addInitialManager', () => {
   const ORG_UID = '0014100000Te2ovAAB';
   const SIGNATURE_ID = '0f9b8c7d-1234-4abc-89de-0123456789ab';
+  const body = { firstName: ' Ada ', lastName: 'Porter', email: 'ada.porter@example.org ' };
+  const request = (overrides: Record<string, unknown> = {}) =>
+    ({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID }, body: { ...body, ...overrides } }) as any;
 
-  it('allows an org editor and returns 201 with the manager row', async () => {
-    resolveOrgLensEdit.mockResolvedValue({ kind: 'allowed' });
-    claimInitialManager.mockResolvedValue({ lfUsername: 'aporter', name: 'Ada Porter', email: 'aporter@example.org', isViewer: true });
+  it('lets someone who can edit the company add the named person, and answers 201 with the row', async () => {
+    addInitialManager.mockResolvedValue({ lfUsername: 'aporter', name: 'Ada Porter', email: 'ada.porter@example.org' });
     const res = buildRes();
 
-    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, res, vi.fn());
+    await new OrgClasController().addInitialManager(request(), res, vi.fn());
 
-    expect(resolveOrgLensEdit).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'claim_org_cla_initial_manager');
-    expect(claimInitialManager).toHaveBeenCalledWith(expect.anything(), ORG_UID, SIGNATURE_ID);
+    expect(resolveOrgLensEdit).toHaveBeenCalledWith(expect.anything(), ORG_UID, 'add_org_cla_initial_manager');
+    expect(addInitialManager).toHaveBeenCalledWith(expect.anything(), ORG_UID, SIGNATURE_ID, {
+      firstName: 'Ada',
+      lastName: 'Porter',
+      email: 'ada.porter@example.org',
+    });
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
-  it('refuses a non-editor with 403', async () => {
+  it('refuses someone who cannot edit the company with 403, before validating or calling upstream', async () => {
     resolveOrgLensEdit.mockResolvedValue({ kind: 'denied' });
     const next = vi.fn();
 
-    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, buildRes(), next);
+    await new OrgClasController().addInitialManager(request(), buildRes(), next);
 
-    expect(claimInitialManager).not.toHaveBeenCalled();
+    expect(addInitialManager).not.toHaveBeenCalled();
     expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 403 });
   });
 
-  it('answers 503 when edit access is unverifiable', async () => {
+  it('answers 503 when edit access cannot be verified', async () => {
     resolveOrgLensEdit.mockResolvedValue({ kind: 'unverifiable', path: '/access-check' });
     const next = vi.fn();
 
-    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, buildRes(), next);
+    await new OrgClasController().addInitialManager(request(), buildRes(), next);
 
-    expect(claimInitialManager).not.toHaveBeenCalled();
+    expect(addInitialManager).not.toHaveBeenCalled();
     expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 503, code: 'ROLE_GRANTS_UNAVAILABLE' });
   });
 
-  it('requires a session email before calling upstream', async () => {
-    getEffectiveEmail.mockReturnValue(null);
+  it('validates the person with the same rules as the manager-only add', async () => {
     const next = vi.fn();
 
-    await new OrgClasController().claimInitialManager({ params: { orgUid: ORG_UID, signatureId: SIGNATURE_ID } } as any, buildRes(), next);
+    await new OrgClasController().addInitialManager(request({ email: 'not-an-email' }), buildRes(), next);
 
-    expect(claimInitialManager).not.toHaveBeenCalled();
-    expect(next.mock.calls[0][0]).toBeInstanceOf(AuthenticationError);
+    expect(addInitialManager).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+  });
+
+  it('answers 404 when the agreement is not on the organization', async () => {
+    addInitialManager.mockResolvedValue(null);
+    const res = buildRes();
+
+    await new OrgClasController().addInitialManager(request(), res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(404);
   });
 });
 

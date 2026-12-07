@@ -28,6 +28,7 @@ import {
   type OrgClaDesigneeRequest,
   type OrgClaInvalidateAcknowledgmentRequest,
   type OrgClaInvalidationReason,
+  type OrgClaManager,
   type OrgClaManagerAddRequest,
   type OrgClaPermissionCheckRequest,
   type OrgClaSignRequest,
@@ -917,67 +918,32 @@ export class OrgClasController {
     }
   }
 
-  // POST /api/orgs/:orgUid/lens/cla-groups/:signatureId/managers/self
-  public async claimInitialManager(req: Request, res: Response, next: NextFunction): Promise<void> {
-    const startTime = logger.startOperation(req, 'claim_org_cla_initial_manager');
-
-    try {
-      const { orgUid, signatureId } = await this.requireAgreementContext(req, 'claim_org_cla_initial_manager');
-      await this.assertOrgLensEditor(req, orgUid, 'claim_org_cla_initial_manager');
-
-      const userEmail = getEffectiveEmail(req);
-      if (!userEmail?.trim()) {
-        throw new AuthenticationError('A session email address is required to become the CLA manager', {
-          operation: 'claim_org_cla_initial_manager',
-        });
-      }
-
-      const manager = await this.orgClaService.claimInitialManager(req, orgUid, signatureId);
-
-      res.setHeader('Cache-Control', 'no-store');
-
-      if (!manager) {
-        logger.success(req, 'claim_org_cla_initial_manager', startTime, { org_uid: orgUid, signature_id: signatureId, found: false });
-        res.status(404).json({ message: 'Agreement not found' });
-        return;
-      }
-
-      logger.success(req, 'claim_org_cla_initial_manager', startTime, { org_uid: orgUid, signature_id: signatureId });
-      res.status(201).json(manager);
-    } catch (error) {
-      next(error);
-    }
-  }
-
   // POST /api/orgs/:orgUid/lens/cla-groups/:signatureId/managers
   public async addManager(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'add_org_cla_manager');
 
     try {
       const { orgUid, signatureId } = await this.requireAgreementContext(req, 'add_org_cla_manager');
+      const request = this.managerAddRequest(req, 'add_org_cla_manager');
 
-      const body = (req.body ?? {}) as Partial<OrgClaManagerAddRequest>;
-      const validation = validateOrgClaManagerAdd(body);
-      if (hasOrgClaManagerAddErrors(validation)) {
-        throw ServiceValidationError.fromFieldErrors(validation as Record<string, string>, 'Validation failed', { operation: 'add_org_cla_manager' });
-      }
+      const manager = await this.orgClaService.addManager(req, orgUid, signatureId, request);
+      this.sendAddedManager(req, res, 'add_org_cla_manager', startTime, orgUid, signatureId, manager);
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      const manager = await this.orgClaService.addManager(req, orgUid, signatureId, {
-        firstName: body.firstName!.trim(),
-        lastName: body.lastName!.trim(),
-        email: body.email!.trim(),
-      });
+  // POST /api/orgs/:orgUid/lens/cla-groups/:signatureId/managers/initial
+  public async addInitialManager(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'add_org_cla_initial_manager');
 
-      res.setHeader('Cache-Control', 'no-store');
+    try {
+      const { orgUid, signatureId } = await this.requireAgreementContext(req, 'add_org_cla_initial_manager');
+      await this.assertOrgLensEditor(req, orgUid, 'add_org_cla_initial_manager');
+      const request = this.managerAddRequest(req, 'add_org_cla_initial_manager');
 
-      if (!manager) {
-        logger.success(req, 'add_org_cla_manager', startTime, { org_uid: orgUid, signature_id: signatureId, found: false });
-        res.status(404).json({ message: 'Agreement not found' });
-        return;
-      }
-
-      logger.success(req, 'add_org_cla_manager', startTime, { org_uid: orgUid, signature_id: signatureId });
-      res.status(201).json(manager);
+      const manager = await this.orgClaService.addInitialManager(req, orgUid, signatureId, request);
+      this.sendAddedManager(req, res, 'add_org_cla_initial_manager', startTime, orgUid, signatureId, manager);
     } catch (error) {
       next(error);
     }
@@ -1095,6 +1061,37 @@ export class OrgClasController {
     }
 
     return { orgUid, signatureId };
+  }
+
+  private managerAddRequest(req: Request, operation: string): OrgClaManagerAddRequest {
+    const body = (req.body ?? {}) as Partial<OrgClaManagerAddRequest>;
+    const validation = validateOrgClaManagerAdd(body);
+    if (hasOrgClaManagerAddErrors(validation)) {
+      throw ServiceValidationError.fromFieldErrors(validation as Record<string, string>, 'Validation failed', { operation });
+    }
+
+    return { firstName: body.firstName!.trim(), lastName: body.lastName!.trim(), email: body.email!.trim() };
+  }
+
+  private sendAddedManager(
+    req: Request,
+    res: Response,
+    operation: string,
+    startTime: number,
+    orgUid: string,
+    signatureId: string,
+    manager: OrgClaManager | null
+  ): void {
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (!manager) {
+      logger.success(req, operation, startTime, { org_uid: orgUid, signature_id: signatureId, found: false });
+      res.status(404).json({ message: 'Agreement not found' });
+      return;
+    }
+
+    logger.success(req, operation, startTime, { org_uid: orgUid, signature_id: signatureId });
+    res.status(201).json(manager);
   }
 
   private async assertOrgLensEditor(req: Request, orgUid: string, operation: string): Promise<void> {

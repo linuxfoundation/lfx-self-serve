@@ -95,7 +95,7 @@ import { urlSchemeForLog } from '../helpers/validation.helper';
 import { claReturnUrl, toClaGroupOption, withoutUpstreamBody, withProducerRefusalMessage } from './cla.service';
 import { logger } from './logger.service';
 import { generateM2MToken } from '../utils/m2m-token.util';
-import { getEffectiveEmail, getEffectiveLfUsername, isImpersonating } from '../utils/auth-helper';
+import { getEffectiveLfUsername, isImpersonating } from '../utils/auth-helper';
 
 const SERVICE = 'org_cla_service';
 
@@ -395,6 +395,17 @@ function asManagerRefusal(error: unknown, operation: string, errorMessage: strin
     service: SERVICE,
     errorBody: { error: refusal },
   });
+}
+
+function asInitialManagerRefusal(error: unknown, operation: string): unknown {
+  if (error instanceof MicroserviceError && error.statusCode === 409 && !error.transportFailure) {
+    return new MicroserviceError('Failed to add the CLA manager: refused (has-managers)', 409, error.code, {
+      operation,
+      service: SERVICE,
+      errorBody: { error: 'has-managers' },
+    });
+  }
+  return asManagerRefusal(error, operation, 'Failed to add the CLA manager');
 }
 
 /** The status each designee refusal is relayed at; the client reads the reason off `upstreamCode`. */
@@ -1259,102 +1270,12 @@ export class OrgClaService {
     };
   }
 
-  public async claimInitialManager(req: Request, orgUid: string, signatureId: string): Promise<OrgClaManager | null> {
-    const actingUsername = getEffectiveLfUsername(req);
-    const actingEmail = getEffectiveEmail(req);
-    if (!actingUsername?.trim() || !actingEmail?.trim()) {
-      throw new MicroserviceError('A verified LF identity is required to become the CLA manager', 400, 'ACTING_IDENTITY_REQUIRED', {
-        operation: 'org_cla_claim_initial_manager',
-        service: SERVICE,
-      });
-    }
-
-    const target = await this.resolveManagerTarget(req, orgUid, signatureId, 'org_cla_claim_initial_manager');
-    if (!target) return null;
-
-    requireSignedManagerTarget(target, 'org_cla_claim_initial_manager');
-    const projectSfid = requireProjectSfid(target, 'org_cla_claim_initial_manager');
-
-    const bearerToken = await generateM2MToken(req);
-    let created: EasyClaCompanyClaManager | null;
-    try {
-      created = await gatewayFetch<EasyClaCompanyClaManager>(
-        req,
-        `${claServiceBaseUrl(SERVICE)}/v4/company/${encodeURIComponent(target.companyId)}/project/${encodeURIComponent(projectSfid)}/cla-manager/self`,
-        {
-          operation: 'org_cla_claim_initial_manager',
-          service: SERVICE,
-          errorMessage: 'Failed to become the CLA manager',
-          errorCode: 'UPSTREAM_ERROR',
-          method: 'POST',
-          bearerToken,
-          body: { actingUsername, actingEmail },
-          redactResponseBodyFromLogs: true,
-        }
-      );
-    } catch (error) {
-      throw asManagerRefusal(error, 'org_cla_claim_initial_manager', 'Failed to become the CLA manager');
-    }
-
-    if (!created || !upstreamTrimmedString(created.lf_username)) {
-      throw new MicroserviceError('Failed to become the CLA manager: upstream returned no manager row', 502, 'UPSTREAM_INVALID_RESPONSE', {
-        operation: 'org_cla_claim_initial_manager',
-        service: SERVICE,
-      });
-    }
-
-    logger.debug(req, 'org_cla_claim_initial_manager', 'caller became a cla manager', { org_uid: orgUid, signature_id: signatureId });
-    return { ...toOrgClaManager(created), isViewer: true as const };
+  public async addManager(req: Request, orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Promise<OrgClaManager | null> {
+    return this.writeManager(req, orgUid, signatureId, request, false);
   }
 
-  public async addManager(req: Request, orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Promise<OrgClaManager | null> {
-    const target = await this.resolveManagerTarget(req, orgUid, signatureId, 'org_cla_add_manager');
-    if (!target) return null;
-
-    requireSignedManagerTarget(target, 'org_cla_add_manager');
-    const projectSfid = requireProjectSfid(target, 'org_cla_add_manager');
-
-    try {
-      // The write answers with an updated Signature (`signature_acl`), not a `company-cla-manager`
-      // row, so success is re-read from the manager list rather than parsed off the POST body.
-      await gatewayFetch<unknown>(
-        req,
-        `${claServiceBaseUrl(SERVICE)}/v4/company/${encodeURIComponent(target.companyId)}/project/${encodeURIComponent(projectSfid)}/cla-manager`,
-        {
-          operation: 'org_cla_add_manager',
-          service: SERVICE,
-          errorMessage: 'Failed to add the CLA manager',
-          errorCode: 'UPSTREAM_ERROR',
-          method: 'POST',
-          body: { firstName: request.firstName, lastName: request.lastName, userEmail: request.email },
-          redactResponseBodyFromLogs: true,
-        }
-      );
-    } catch (error) {
-      throw asManagerRefusal(error, 'org_cla_add_manager', 'Failed to add the CLA manager');
-    }
-
-    try {
-      const roster = await this.getManagers(req, orgUid, signatureId);
-      const normalizedEmail = request.email.trim().toLowerCase();
-      const added = roster?.managers.find((manager) => manager.email?.trim().toLowerCase() === normalizedEmail);
-      if (added?.lfUsername?.trim()) {
-        logger.debug(req, 'org_cla_add_manager', 'added a cla manager', { org_uid: orgUid, signature_id: signatureId });
-        return added;
-      }
-    } catch (error) {
-      logger.warning(req, 'org_cla_add_manager', 'add succeeded but re-reading the roster failed', {
-        org_uid: orgUid,
-        signature_id: signatureId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-
-    logger.debug(req, 'org_cla_add_manager', 'added a cla manager; roster re-read did not return the new row yet', {
-      org_uid: orgUid,
-      signature_id: signatureId,
-    });
-    return this.managerFromAddRequest(request);
+  public async addInitialManager(req: Request, orgUid: string, signatureId: string, request: OrgClaManagerAddRequest): Promise<OrgClaManager | null> {
+    return this.writeManager(req, orgUid, signatureId, request, true);
   }
 
   public async removeManager(req: Request, orgUid: string, signatureId: string, lfUsername: string): Promise<boolean> {
@@ -1723,6 +1644,73 @@ export class OrgClaService {
   }
 
   /** Toast copy when the write succeeded but the roster re-read has not caught up yet. */
+  private async writeManager(
+    req: Request,
+    orgUid: string,
+    signatureId: string,
+    request: OrgClaManagerAddRequest,
+    initial: boolean
+  ): Promise<OrgClaManager | null> {
+    const operation = initial ? 'org_cla_add_initial_manager' : 'org_cla_add_manager';
+    const actorUsername = initial ? getEffectiveLfUsername(req)?.trim() : undefined;
+    if (initial && !actorUsername) {
+      throw new MicroserviceError('An LF username is required to add the first CLA manager', 400, 'ACTOR_IDENTITY_REQUIRED', {
+        operation,
+        service: SERVICE,
+      });
+    }
+
+    const target = await this.resolveManagerTarget(req, orgUid, signatureId, operation);
+    if (!target) return null;
+
+    requireSignedManagerTarget(target, operation);
+    const projectSfid = requireProjectSfid(target, operation);
+    const bearerToken = initial ? await generateM2MToken(req) : undefined;
+
+    try {
+      // The write answers with an updated Signature (`signature_acl`), not a `company-cla-manager`
+      // row, so success is re-read from the manager list rather than parsed off the POST body.
+      await gatewayFetch<unknown>(
+        req,
+        `${claServiceBaseUrl(SERVICE)}/v4/company/${encodeURIComponent(target.companyId)}/project/${encodeURIComponent(projectSfid)}/cla-manager${initial ? '/initial' : ''}`,
+        {
+          operation,
+          service: SERVICE,
+          errorMessage: 'Failed to add the CLA manager',
+          errorCode: 'UPSTREAM_ERROR',
+          method: 'POST',
+          body: { firstName: request.firstName, lastName: request.lastName, userEmail: request.email, ...(initial ? { actorUsername } : {}) },
+          ...(bearerToken ? { bearerToken } : {}),
+          redactResponseBodyFromLogs: true,
+        }
+      );
+    } catch (error) {
+      throw initial ? asInitialManagerRefusal(error, operation) : asManagerRefusal(error, operation, 'Failed to add the CLA manager');
+    }
+
+    try {
+      const roster = await this.getManagers(req, orgUid, signatureId);
+      const normalizedEmail = request.email.trim().toLowerCase();
+      const added = roster?.managers.find((manager) => manager.email?.trim().toLowerCase() === normalizedEmail);
+      if (added?.lfUsername?.trim()) {
+        logger.debug(req, operation, 'added a cla manager', { org_uid: orgUid, signature_id: signatureId });
+        return added;
+      }
+    } catch (error) {
+      logger.warning(req, operation, 'add succeeded but re-reading the roster failed', {
+        org_uid: orgUid,
+        signature_id: signatureId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    logger.debug(req, operation, 'added a cla manager; roster re-read did not return the new row yet', {
+      org_uid: orgUid,
+      signature_id: signatureId,
+    });
+    return this.managerFromAddRequest(request);
+  }
+
   private managerFromAddRequest(request: OrgClaManagerAddRequest): OrgClaManager {
     const name = [request.firstName.trim(), request.lastName.trim()].filter(Boolean).join(' ');
     return {

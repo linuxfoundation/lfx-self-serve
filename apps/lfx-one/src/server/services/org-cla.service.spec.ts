@@ -24,17 +24,15 @@ import type {
 } from '../types/cla.types';
 import { orgClaPairProjectSfid } from '../../../../../packages/shared/src/utils/org-cla-permissions';
 
-const { gatewayFetch, gatewayFetchBinary, isImpersonating, getEffectiveLfUsername, getEffectiveEmail, generateM2MToken, loggerWarning, loggerInfo } =
-  vi.hoisted(() => ({
-    gatewayFetch: vi.fn(),
-    gatewayFetchBinary: vi.fn(),
-    isImpersonating: vi.fn(() => false),
-    getEffectiveLfUsername: vi.fn<(req: unknown) => string>(() => 'aporter'),
-    getEffectiveEmail: vi.fn<(req: unknown) => string>(() => 'aporter@example.org'),
-    generateM2MToken: vi.fn<(req: unknown) => Promise<string>>(() => Promise.resolve('m2m-token')),
-    loggerWarning: vi.fn(),
-    loggerInfo: vi.fn(),
-  }));
+const { gatewayFetch, gatewayFetchBinary, isImpersonating, getEffectiveLfUsername, generateM2MToken, loggerWarning, loggerInfo } = vi.hoisted(() => ({
+  gatewayFetch: vi.fn(),
+  gatewayFetchBinary: vi.fn(),
+  isImpersonating: vi.fn(() => false),
+  getEffectiveLfUsername: vi.fn<(req: unknown) => string>(() => 'aporter'),
+  generateM2MToken: vi.fn<(req: unknown) => Promise<string>>(() => Promise.resolve('m2m-token')),
+  loggerWarning: vi.fn(),
+  loggerInfo: vi.fn(),
+}));
 
 // The shared utils barrel reaches Angular through unrelated siblings (form/meeting/vote), which the
 // node test environment cannot compile. Only the real identifier helper is wanted here — pulled
@@ -78,7 +76,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
 vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
 vi.mock('../helpers/gateway-fetch-binary.helper', () => ({ gatewayFetchBinary }));
 vi.mock('../helpers/cla-service-url.helper', () => ({ claServiceBaseUrl: () => 'https://gw.example.org/cla-service' }));
-vi.mock('../utils/auth-helper', () => ({ isImpersonating, getEffectiveLfUsername, getEffectiveEmail }));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating, getEffectiveLfUsername }));
 vi.mock('../utils/m2m-token.util', () => ({ generateM2MToken }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), warning: loggerWarning, error: vi.fn(), debug: vi.fn(), info: loggerInfo },
@@ -2637,46 +2635,79 @@ describe('OrgClaService.getManagers', () => {
   });
 });
 
-describe('OrgClaService.claimInitialManager', () => {
-  it('uses the Self Serve M2M token and sends the acting user in the request body', async () => {
-    gatewayFetch
-      .mockResolvedValueOnce(upstreamList(upstreamEntry()))
-      .mockResolvedValueOnce(upstreamManager({ lf_username: 'aporter', user_email: 'aporter@example.org' }));
+describe('OrgClaService.addInitialManager', () => {
+  const request = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
 
-    const manager = await new OrgClaService().claimInitialManager(req(), ORG_UID, 'signature-uuid-1');
+  it('sends the person and the caller as actor to the first-manager route with the Self Serve M2M token', async () => {
+    getEffectiveLfUsername.mockReturnValue('company-admin');
+    mockAddManagerUpstream();
+
+    await new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request);
 
     expect(generateM2MToken).toHaveBeenCalledTimes(1);
     expect(gatewayFetch).toHaveBeenNthCalledWith(
       2,
       expect.anything(),
-      expect.stringContaining('/cla-manager/self'),
+      expect.stringMatching(/\/company\/company-uuid-1\/project\/a09410000182dD3AAI\/cla-manager\/initial$/),
       expect.objectContaining({
         method: 'POST',
         bearerToken: 'm2m-token',
-        body: { actingUsername: 'aporter', actingEmail: 'aporter@example.org' },
+        body: { firstName: 'Ada', lastName: 'Porter', userEmail: 'ada.porter@example.org', actorUsername: 'company-admin' },
       })
     );
-    expect(manager).toEqual(expect.objectContaining({ lfUsername: 'aporter', isViewer: true }));
   });
 
-  it('maps upstream 403 refusals (managers exist, unsigned CCLA)', async () => {
+  it('keeps the manager-only add on the user token, with no actor and no M2M token', async () => {
+    mockAddManagerUpstream();
+
+    await new OrgClaService().addManager(req(), ORG_UID, 'signature-uuid-1', request);
+
+    expect(generateM2MToken).not.toHaveBeenCalled();
+    const options = gatewayFetch.mock.calls[1][2] as Record<string, unknown>;
+    expect(gatewayFetch.mock.calls[1][1]).toMatch(/\/cla-manager$/);
+    expect(options['bearerToken']).toBeUndefined();
+    expect(options['body']).toEqual({ firstName: 'Ada', lastName: 'Porter', userEmail: 'ada.porter@example.org' });
+  });
+
+  it('returns the added row re-read from the roster', async () => {
+    mockAddManagerUpstream(upstreamEntry(), upstreamManager({ lf_username: 'aporter', user_email: 'ada.porter@example.org' }));
+
+    const manager = await new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request);
+
+    expect(manager).toEqual(expect.objectContaining({ lfUsername: 'aporter', email: 'ada.porter@example.org' }));
+  });
+
+  it('relabels a 409 as has-managers, not as the person already being a manager', async () => {
     gatewayFetch
       .mockResolvedValueOnce(upstreamList(upstreamEntry()))
-      .mockRejectedValueOnce(new MicroserviceError('refused', 403, 'UPSTREAM_ERROR', { errorBody: 'already has managers' }));
+      .mockRejectedValueOnce(new MicroserviceError('refused', 409, 'UPSTREAM_ERROR', { errorBody: 'already has CLA managers' }));
 
-    await expect(new OrgClaService().claimInitialManager(req(), ORG_UID, 'signature-uuid-1')).rejects.toMatchObject({
-      statusCode: 403,
+    await expect(new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request)).rejects.toMatchObject({
+      statusCode: 409,
+      errorBody: { error: 'has-managers' },
     });
   });
 
-  it('refuses when the acting identity is missing', async () => {
-    getEffectiveEmail.mockReturnValueOnce('');
+  it('classifies other refusals the same way as the manager-only add', async () => {
+    gatewayFetch
+      .mockResolvedValueOnce(upstreamList(upstreamEntry()))
+      .mockRejectedValueOnce(new MicroserviceError('refused', 400, 'UPSTREAM_ERROR', { errorBody: 'user has no LF Login account' }));
 
-    await expect(new OrgClaService().claimInitialManager(req(), ORG_UID, 'signature-uuid-1')).rejects.toMatchObject({
+    await expect(new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request)).rejects.toMatchObject({
       statusCode: 400,
-      code: 'ACTING_IDENTITY_REQUIRED',
+      errorBody: { error: 'no-lf-login' },
+    });
+  });
+
+  it('refuses without calling upstream when the session has no LF username', async () => {
+    getEffectiveLfUsername.mockReturnValueOnce('');
+
+    await expect(new OrgClaService().addInitialManager(req(), ORG_UID, 'signature-uuid-1', request)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'ACTOR_IDENTITY_REQUIRED',
     });
     expect(gatewayFetch).not.toHaveBeenCalled();
+    expect(generateM2MToken).not.toHaveBeenCalled();
   });
 });
 

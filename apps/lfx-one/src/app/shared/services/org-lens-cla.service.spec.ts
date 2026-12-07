@@ -95,14 +95,6 @@ describe('OrgLensClaService manager client', () => {
     expect(http.get).toHaveBeenCalledWith(managersBase);
   });
 
-  it('claimInitialManager POSTs no body to the encoded self route under managers', async () => {
-    const manager = { lfUsername: 'aporter', name: 'Ada Porter', email: 'ada.porter@example.org', isViewer: true };
-    http.post.mockReturnValue(of(manager));
-
-    await expect(firstValueFrom(service.claimInitialManager(ORG, SIGNATURE))).resolves.toEqual(manager);
-    expect(http.post).toHaveBeenCalledWith(`${managersBase}/self`, null);
-  });
-
   it('addManager POSTs the add payload to the managers BFF route', async () => {
     const request: OrgClaManagerAddRequest = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
     const manager = { lfUsername: 'aporter', name: 'Ada Porter', email: request.email };
@@ -110,6 +102,15 @@ describe('OrgLensClaService manager client', () => {
 
     await expect(firstValueFrom(service.addManager(ORG, SIGNATURE, request))).resolves.toEqual(manager);
     expect(http.post).toHaveBeenCalledWith(managersBase, request);
+  });
+
+  it('addInitialManager POSTs the same payload to the first-manager BFF route', async () => {
+    const request: OrgClaManagerAddRequest = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
+    const manager = { lfUsername: 'aporter', name: 'Ada Porter', email: request.email };
+    http.post.mockReturnValue(of(manager));
+
+    await expect(firstValueFrom(service.addInitialManager(ORG, SIGNATURE, request))).resolves.toEqual(manager);
+    expect(http.post).toHaveBeenCalledWith(`${managersBase}/initial`, request);
   });
 
   it('removeManager DELETEs with an encoded LF username path segment', async () => {
