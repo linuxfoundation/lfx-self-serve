@@ -2834,6 +2834,50 @@ describe('MeetingComposerFormService — recurrence/start date consistency (linu
     // what an override is) — the series-level check must not fire here.
     expect(service.recurrenceStartDateMismatch()).toBe(false);
   });
+
+  it('validates the series origin that will actually be submitted, not the displayed next-occurrence stand-in', () => {
+    // The series origin (start_time) is a consistent 2nd Monday; the displayed next occurrence is a
+    // moved occurrence on a Wednesday, off-pattern -- exactly what an override is meant to do. An
+    // untouched whole-series save resends the origin (prepareMeetingData's own doc), so the check
+    // must pass even though the raw displayed field would fail it.
+    const SERIES: Partial<Meeting> = {
+      id: 'meeting-1',
+      title: 'Monthly sync',
+      description: 'Series agenda',
+      organizer: true,
+      project_uid: 'project-1',
+      timezone: 'UTC',
+      start_time: '2030-01-14T17:00:00.000Z', // the 2nd Monday of January 2030, consistent with the pattern below
+      next_occurrence_start_time: '2030-01-16T17:00:00.000Z', // a moved occurrence, Wednesday
+      duration: 60,
+      meeting_type: MeetingType.NONE,
+      recurrence: monthlySecondMonday as Meeting['recurrence'],
+      occurrences: [{ occurrence_id: '1894752000', start_time: '2030-01-16T17:00:00.000Z', duration: 60 }],
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Untouched: Start date/time still show the displayed next-occurrence stand-in.
+    expect(service.recurrenceStartDateMismatch()).toBe(false);
+  });
 });
 
 describe('MeetingComposerFormService — timezone preselect', () => {

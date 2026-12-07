@@ -72,20 +72,32 @@ export function recurrenceMatchesStartDate(startDate: Date, timezone: string, re
 }
 
 /**
- * Cross-field `ValidatorFn` for the meeting composer's top-level form group — reads `startDate` and
- * the nested `recurrence` group, and fails with `recurrenceStartDateMismatch` when
- * {@link recurrenceMatchesWallClockDate} does. Calls that directly, not {@link recurrenceMatchesStartDate}:
- * the composer's `startDate` is already a wall-clock carrier for the meeting's own timezone (hydrated
- * via `toZonedTime`, same as every other reader of this control), so zoning it again would double-shift
- * it whenever the browser's own timezone differs from the meeting's — see
- * {@link recurrenceMatchesWallClockDate}'s doc. `timezone` is only read as a readiness gate (the
- * organizer hasn't finished setting up the meeting until it's set), not passed into the check itself.
- * A no-op until `startDate`, `timezone` and `recurrence.type` are all set, so it never blocks an
- * in-progress create before the organizer has picked a pattern.
+ * Cross-field `ValidatorFn` for the meeting composer's top-level form group — fails with
+ * `recurrenceStartDateMismatch` when {@link recurrenceMatchesWallClockDate} does for the group's
+ * `recurrence` and whatever `resolveStartDate` reads.
+ *
+ * `resolveStartDate` defaults to the group's raw `startDate` control, but the composer's own caller
+ * must override it: editing an entire series hydrates `startDate`/`startTime` from the *next
+ * occurrence* (GH-4944), not the series' own `start_time`, and `prepareMeetingData()` substitutes
+ * the true series origin back in when the organizer never touched those fields (see that method's
+ * own doc for why). A next occurrence is allowed to diverge from the base pattern — that is what a
+ * single-occurrence override is — so validating the raw displayed field would block an untouched,
+ * perfectly consistent series purely because its next occurrence happens to be a moved one. The
+ * caller must resolve the same value `prepareMeetingData()` will actually submit, already as a
+ * wall-clock carrier (zone a genuine instant like the series origin via `toZonedDateCarrier` first;
+ * the raw displayed `startDate` is already a carrier — see {@link recurrenceMatchesWallClockDate}'s
+ * doc for why neither may be re-zoned twice).
+ *
+ * `timezone` is only read as a readiness gate (the organizer hasn't finished setting up the meeting
+ * until it's set), not passed into the check itself. A no-op until the resolved start date,
+ * `timezone` and `recurrence.type` are all set, so it never blocks an in-progress create before the
+ * organizer has picked a pattern.
  */
-export function recurrenceMatchesStartDateValidator(): ValidatorFn {
+export function recurrenceMatchesStartDateValidator(
+  resolveStartDate: (group: AbstractControl) => Date | null = (group) => group.get('startDate')?.value ?? null
+): ValidatorFn {
   return (group: AbstractControl): ValidationErrors | null => {
-    const startDate = group.get('startDate')?.value as Date | null;
+    const startDate = resolveStartDate(group);
     const timezone = group.get('timezone')?.value as string | null;
     const recurrence = group.get('recurrence')?.value as MeetingRecurrence | null;
 

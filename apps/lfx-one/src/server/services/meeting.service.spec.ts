@@ -2916,6 +2916,28 @@ describe('MeetingService recurrence/start_time consistency (linuxfoundation/lfx-
 
     expect(proxyRequestWithResponse).not.toHaveBeenCalled();
   });
+
+  it('runs the check when only the timezone changes, even with an unchanged start_time and pattern', async () => {
+    // 2026-12-07T02:00:00Z is Monday Dec 7 in UTC, but still Sunday Dec 6 in America/Los_Angeles
+    // (UTC-8 in December) -- a weekly-Monday pattern is consistent under the stored timezone and
+    // inconsistent under the new one, with start_time and the pattern fields both unchanged.
+    const sameInstant = '2026-12-07T02:00:00Z';
+    const weeklyMonday = { type: RecurrenceType.WEEKLY, repeat_interval: 1, weekly_days: '2' };
+    proxyRequest.mockResolvedValueOnce({
+      start_time: sameInstant,
+      timezone: 'UTC',
+      recurrence: weeklyMonday,
+      meeting_type: 'Technical',
+      restricted: false,
+      organizers: [],
+    });
+
+    await expect(
+      service.updateMeeting(req, 'meeting-1', { ...baseFields, start_time: sameInstant, timezone: 'America/Los_Angeles', recurrence: weeklyMonday })
+    ).rejects.toThrow(ServiceValidationError);
+
+    expect(proxyRequestWithResponse).not.toHaveBeenCalled();
+  });
 });
 
 describe('MeetingService.createMeetingRsvp — acknowledged response', () => {

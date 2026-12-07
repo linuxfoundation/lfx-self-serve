@@ -1373,7 +1373,12 @@ export class MeetingComposerFormService {
       // recurrenceMatchesStartDateValidator here covers create, where updateFormValidator() (the
       // edit-mode hydration path) never runs; that path replaces this whole array via
       // setValidators() and re-adds it unconditionally for anything but an occurrence edit, so this
-      // initial copy only has to cover create.
+      // initial copy only has to cover create. The default resolver (raw `startDate` control) is
+      // correct here: GH-4944's next-occurrence stand-in only exists once edit-mode hydration has
+      // populated it, so there is nothing to substitute yet on a create. Using
+      // effectiveStartDateForRecurrenceCheck here instead would throw -- this validator runs
+      // synchronously as part of the `this.form` signal's own initializer, before originalStartTime,
+      // seriesOriginStartTime, isEditMode and the other signals that method reads are assigned.
       { validators: [futureDateTimeValidator(), recurrenceMatchesStartDateValidator()] }
     );
   }
@@ -1962,26 +1967,37 @@ export class MeetingComposerFormService {
     return JSON.stringify({ ...this.prepareMeetingData(), project_uid: undefined });
   }
 
-  private prepareMeetingData(): CreateMeetingRequest | UpdateMeetingRequest {
-    // Use getRawValue() to include disabled controls (e.g., locked committees from group context)
-    const formValue = this.form().getRawValue();
-    const duration = formValue.duration === 'custom' ? Number(formValue.customDuration) : Number(formValue.duration);
+  /**
+   * The `start_time` ISO string {@link prepareMeetingData} actually submits.
+   * @description Editing the entire series hydrates Start date/time from the next occurrence
+   * (GH-4944), not the series' own `start_time`, so an organizer who never touches those fields
+   * must still resend the true, unmodified origin -- not the displayed next-occurrence stand-in.
+   * Submitting the next occurrence's date unconditionally would move the series anchor on every
+   * save, and when that date came from an individually-rescheduled occurrence (or one just past the
+   * no-buffer reconciliation window) it no longer equals the pattern slot upstream's change-detection
+   * compares against, so the save would be misread as a deliberate time change and re-email every
+   * registrant. Comparing against `originalStartTime` (the same next-occurrence default actually
+   * displayed), not `seriesOriginStartTime` itself, correctly treats a deliberate edit back to the
+   * original date as a real, intentional change.
+   * The substitution must also stand down once the meeting stops being recurring (turning off
+   * "Recurring Meeting" makes this a one-time meeting on the displayed date, not the historical
+   * series) and once the timezone the organizer is saving under no longer matches the one the
+   * displayed default was computed in (otherwise the origin, computed under the old zone, could
+   * be paired with the new one and mean a different local time than what's shown on screen).
+   * Split out from {@link prepareMeetingData} so {@link recurrenceMatchesStartDateValidator}'s
+   * resolver can validate what will really be saved, not the displayed stand-in -- see
+   * `updateFormValidator`.
+   * @param group Defaults to `this.form()` for {@link prepareMeetingData}'s own call. The resolver
+   * `updateFormValidator()` installs must instead pass through the `FormGroup` Angular hands it,
+   * rather than default to `this.form()`: it is the same group, but reading it as a parameter keeps
+   * this method usable by a resolver that could run before `this.form()` is safe to call (as
+   * `createMeetingFormGroup()`'s own validators do, synchronously, as part of the `this.form`
+   * signal's own initializer -- see that method's comment for why it uses the validator's default
+   * resolver instead of this one).
+   */
+  private effectiveStartDateTimeIso(group: FormGroup = this.form()): string {
+    const formValue = group.getRawValue();
     const combinedStartDateTime = combineDateTime(formValue.startDate, formValue.startTime, formValue.timezone);
-    // Editing the entire series hydrates Start date/time from the next occurrence (GH-4944), not
-    // the series' own start_time, so an organizer who never touches those fields must still resend
-    // the true, unmodified origin -- not the displayed next-occurrence stand-in. Submitting the
-    // next occurrence's date unconditionally would move the series anchor on every save, and when
-    // that date came from an individually-rescheduled occurrence (or one just past the no-buffer
-    // reconciliation window) it no longer equals the pattern slot upstream's change-detection
-    // compares against, so the save would be misread as a deliberate time change and re-email every
-    // registrant. Comparing against originalStartTime (the same next-occurrence default actually
-    // displayed), not seriesOriginStartTime itself, correctly treats a deliberate edit back to the
-    // original date as a real, intentional change.
-    // The substitution must also stand down once the meeting stops being recurring (turning off
-    // "Recurring Meeting" makes this a one-time meeting on the displayed date, not the historical
-    // series) and once the timezone the organizer is saving under no longer matches the one the
-    // displayed default was computed in (otherwise the origin, computed under the old zone, could
-    // be paired with the new one and mean a different local time than what's shown on screen).
     const original = this.originalStartTime();
     const seriesOrigin = this.seriesOriginStartTime();
     const startUnchanged =
@@ -1991,7 +2007,33 @@ export class MeetingComposerFormService {
       !!original &&
       formValue.timezone === this.originalTimezone() &&
       isSameMinute(combinedStartDateTime, original);
-    const startDateTime = startUnchanged && seriesOrigin ? seriesOrigin : combinedStartDateTime;
+    return startUnchanged && seriesOrigin ? seriesOrigin : combinedStartDateTime;
+  }
+
+  /**
+   * The start date {@link recurrenceMatchesStartDateValidator} should actually check, as a
+   * wall-clock carrier -- resolves {@link effectiveStartDateTimeIso}'s ISO string the same way
+   * {@link recurrenceMatchesStartDate} would for a genuine instant (the series origin case),
+   * since unlike the composer's own `startDate` control that ISO string is a real instant, not
+   * already a carrier.
+   */
+  private effectiveStartDateForRecurrenceCheck(group: FormGroup = this.form()): Date | null {
+    const iso = this.effectiveStartDateTimeIso(group);
+    if (!iso) {
+      return null;
+    }
+    const timezone = group.get('timezone')?.value as string | null;
+    if (!timezone) {
+      return null;
+    }
+    return toZonedDateCarrier(new Date(iso), timezone);
+  }
+
+  private prepareMeetingData(): CreateMeetingRequest | UpdateMeetingRequest {
+    // Use getRawValue() to include disabled controls (e.g., locked committees from group context)
+    const formValue = this.form().getRawValue();
+    const duration = formValue.duration === 'custom' ? Number(formValue.customDuration) : Number(formValue.duration);
+    const startDateTime = this.effectiveStartDateTimeIso();
     const recurrenceObject = this.buildRecurrencePayload(formValue);
 
     return {
@@ -2329,8 +2371,10 @@ export class MeetingComposerFormService {
     } else {
       // A single-occurrence edit's start date is explicitly meant to diverge from the series
       // pattern (that's what an override is) — this check only applies to a create or a
-      // whole-series save, matching lfx-pcc#3874's precedent.
-      form.addValidators(recurrenceMatchesStartDateValidator());
+      // whole-series save, matching lfx-pcc#3874's precedent. The resolver reads what
+      // prepareMeetingData() will actually submit, not the raw displayed next-occurrence stand-in
+      // (GH-4944) -- see effectiveStartDateForRecurrenceCheck.
+      form.addValidators(recurrenceMatchesStartDateValidator((group) => this.effectiveStartDateForRecurrenceCheck(group as FormGroup)));
     }
 
     form.updateValueAndValidity();

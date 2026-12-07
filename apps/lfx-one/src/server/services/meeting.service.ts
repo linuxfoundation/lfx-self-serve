@@ -709,14 +709,15 @@ export class MeetingService {
     // end up stored, not just whatever this one request happened to resend.
     const effectiveRecurrence = meetingData.recurrence === undefined ? existingMeeting.recurrence : meetingData.recurrence;
     const effectiveStartTime = meetingData.start_time ?? existingMeeting.start_time;
+    const effectiveTimezone = meetingData.timezone ?? existingMeeting.timezone;
     // The composer resends the series' own stored start_time whenever the organizer hasn't touched
     // the date (see meeting-composer-form.service.ts), including on a meeting whose stored start_time
     // already predates this check (e.g. linuxfoundation/lfx-self-serve-ops#2143's own incident
     // meetings) — this save isn't making that inconsistency any worse, so only a save that actually
-    // changes the date or the pattern needs to pass the check, not one that merely resends what's
-    // already live.
-    if (effectiveRecurrence?.type && !this.isRecurrencePatternUnchanged(existingMeeting, effectiveStartTime, effectiveRecurrence)) {
-      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', effectiveStartTime, meetingData.timezone ?? existingMeeting.timezone, effectiveRecurrence);
+    // changes the date, the timezone, or the pattern needs to pass the check, not one that merely
+    // resends what's already live.
+    if (effectiveRecurrence?.type && !this.isRecurrencePatternUnchanged(existingMeeting, effectiveStartTime, effectiveTimezone, effectiveRecurrence)) {
+      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', effectiveStartTime, effectiveTimezone, effectiveRecurrence);
     }
 
     // Include organizers in the update payload
@@ -2860,15 +2861,19 @@ export class MeetingService {
   }
 
   /**
-   * Whether `startTime`/`recurrence`'s pattern-relevant fields are identical to what's already
-   * stored on `existingMeeting` — i.e. this save isn't changing the date/pattern relationship at
-   * all, just resending it (see the `updateMeeting` call site for why that matters). Compares only
-   * the fields {@link recurrenceMatchesStartDate} itself reads, not the whole recurrence object (an
+   * Whether `startTime`/`timezone`/`recurrence`'s pattern-relevant fields are identical to what's
+   * already stored on `existingMeeting` — i.e. this save isn't changing the date/pattern
+   * relationship at all, just resending it (see the `updateMeeting` call site for why that
+   * matters). `timezone` is included because {@link recurrenceMatchesStartDate} zones `startTime`
+   * into it to decide the effective local date -- an unchanged UTC instant under a changed
+   * timezone can still be a different wall-clock day, so skipping the check on `startTime` and
+   * pattern fields alone would let a timezone-only change bypass it. Compares only the fields
+   * {@link recurrenceMatchesStartDate} itself reads, not the whole recurrence object (an
    * end-condition change, say, doesn't affect whether the date is consistent).
    */
-  private isRecurrencePatternUnchanged(existingMeeting: Meeting, startTime: string, recurrence: MeetingRecurrence): boolean {
+  private isRecurrencePatternUnchanged(existingMeeting: Meeting, startTime: string, timezone: string, recurrence: MeetingRecurrence): boolean {
     const existing = existingMeeting.recurrence;
-    if (!existing || startTime !== existingMeeting.start_time) {
+    if (!existing || startTime !== existingMeeting.start_time || timezone !== existingMeeting.timezone) {
       return false;
     }
     return (
@@ -2893,11 +2898,9 @@ export class MeetingService {
       return;
     }
 
-    logger.warning(req, operation, 'Rejecting start_time inconsistent with recurrence pattern', {
-      start_time: startTime,
-      timezone,
-      recurrence_type: recurrence.type,
-    });
+    // No logger.warning() here: apiErrorHandler already logs every ServiceValidationError at WARN
+    // via getSeverity() (see .claude/rules/logging-patterns.md), so an explicit call here would log
+    // the same rejection twice.
     throw ServiceValidationError.forField(
       'recurrence',
       "This meeting's start date doesn't match its recurrence pattern (e.g. a different week of the month).",
