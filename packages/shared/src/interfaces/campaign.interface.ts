@@ -770,6 +770,7 @@ export type CampaignSSEEventType =
   | 'negativeKeywords'
   | 'callouts'
   | 'sitelinks'
+  | 'structuredSnippets'
   | 'linkedin_strategy'
   | 'error'
   | 'done'
@@ -1150,6 +1151,17 @@ export interface CampaignBriefOutput {
    * would end up attributed to a campaign other than the one that bought the click.
    */
   googleSitelinks?: CampaignSitelink[];
+  /**
+   * Google structured snippets the brief drafted (#6737, Google Ads reviewer B9), for the Implementation tab's editor
+   * to open on.
+   *
+   * Held on exactly the same terms as {@link googleCallouts}: a seed the operator edits, with absent and empty meaning
+   * different things. The generator (`shapeGoogleStructuredSnippets`) keeps up to `GOOGLE_BRIEF_SNIPPET_COUNT`, each
+   * under a header from `GOOGLE_BRIEF_SNIPPET_HEADERS` and each one the editor's own add-guard accepts; the restore
+   * path (`restoreGoogleStructuredSnippets`) holds a stored list to the add-guard alone, because it may carry the
+   * operator's edits under any header.
+   */
+  googleStructuredSnippets?: CampaignStructuredSnippet[];
 }
 
 /**
@@ -2082,13 +2094,11 @@ export interface CampaignImplementationDraft {
    * campaigns page: it survives switching away from the Implement tab and back, and nothing else. It
    * is cleared on every hand-over from Planning and on Start Over, and a reload never had it.
    *
-   * Callouts and sitelinks outlive that clear because they also exist on `CampaignBriefOutput` —
-   * they are GENERATED from the event page, so `briefWithCarriedExtensions` replays the operator's
-   * edits onto an incoming brief whose generated lists are the ones those edits were typed over.
-   * Snippets are typed by hand, have no brief counterpart, and are outside that carry: a re-generate
-   * or a Start Over drops them and the operator types them again. That is the accepted scope of this
-   * slice, not an oversight — a carry needs a generated baseline to compare against, and there is
-   * none until snippet generation exists.
+   * Since #6737 the brief drafts snippets too (`CampaignBriefOutput.googleStructuredSnippets`), so
+   * they join callouts and sitelinks in outliving that clear: `briefWithCarriedExtensions` replays
+   * the operator's edits onto an incoming brief whose generated list is the one those edits were
+   * typed over (absent matching absent when neither brief drafted any). A Start Over still drops
+   * them, as it drops the other two.
    */
   googleStructuredSnippets?: CampaignStructuredSnippet[];
   /**
@@ -2099,8 +2109,8 @@ export interface CampaignImplementationDraft {
    * restores unchanged and sends them at the campaign level too.
    *
    * Held and restored on the same rule as {@link googleCallouts}: absent and empty agree, and a list
-   * saved under a non-Search channel is kept rather than discarded. Typed by hand like
-   * {@link googleStructuredSnippets}, so it shares their shorter lifetime.
+   * saved under a non-Search channel is kept rather than discarded. Typed by hand, with no brief
+   * counterpart, so a re-generate or a Start Over drops them.
    */
   googleAudienceSegments?: string[];
   /**
@@ -2112,10 +2122,9 @@ export interface CampaignImplementationDraft {
   /**
    * Google's call, promotion and price extensions, as the operator added them.
    *
-   * Held, restored and cleared on exactly the rule {@link googleStructuredSnippets} is: absent and
-   * empty agree, a list saved under a non-Search channel is kept rather than discarded, and — being
-   * typed by hand with no brief counterpart — none of the three outlives a re-generate or a Start
-   * Over.
+   * Held and restored on exactly the rule {@link googleCallouts} is: absent and empty agree, and a
+   * list saved under a non-Search channel is kept rather than discarded. Being typed by hand with no
+   * brief counterpart, none of the three outlives a re-generate or a Start Over.
    */
   googleCallExtensions?: CampaignCallExtension[];
   googlePromotions?: CampaignPromotion[];

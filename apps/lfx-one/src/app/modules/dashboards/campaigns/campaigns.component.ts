@@ -111,7 +111,9 @@ import {
   hasVisibleHtmlText,
   isSentEmailTemplate,
   namesEditionPlace,
+  carriesBriefExtensionEdits,
   normalizeSponsors,
+  sameGoogleStructuredSnippets,
   sanitizeDisplayText,
   stripDiacritics,
   stripResourceLoadingHtml,
@@ -465,7 +467,7 @@ export class CampaignsComponent {
    * Not a signal: nothing reactive reads it. It is written at handover and cleared by
    * {@link resetToPlanning}, alongside the draft whose validity it qualifies.
    */
-  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks'> | null = null;
+  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> | null = null;
 
   /**
    * What each conflict means to the user. A map rather than nested ternaries, which the lint
@@ -3995,6 +3997,7 @@ export class CampaignsComponent {
     this.generatorExtensions = {
       googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
       googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
+      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
     };
     // The X fields survive a same-event proceed (see `carriedTwitterDraft`); read BEFORE the clear.
     this.carriedTwitterDraft.set(this.twitterCarryDiscarded ? null : this.twitterDraftToCarry(brief));
@@ -7941,10 +7944,10 @@ export class CampaignsComponent {
   }
 
   /**
-   * The incoming brief with the operator's current callouts and sitelinks in place of the ones it
-   * was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
+   * The incoming brief with the operator's current callouts, sitelinks and structured snippets
+   * (#6737) in place of the ones it was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
    *
-   * Only these two fields are carried, and only when the incoming brief still holds the lists the
+   * Only these three fields are carried, and only when the incoming brief still holds the lists the
    * edits were typed over: every other field the draft holds IS reproduced by the brief that
    * replaces it, so carrying those would be the stale-edit bug the clear exists to prevent. Refine
    * for the same event hands back the same extension lists the operator has since edited, so
@@ -7957,8 +7960,9 @@ export class CampaignsComponent {
    * the slug cannot: New Brief re-arms Generate without leaving the event, and the Planning tab's
    * own template reaches `reset()` from both its Cancel and its New Brief controls. Without the
    * second guard a re-generated brief opened on the previous generation's extensions and
-   * `persistBrief` stored them. Each field is gated independently, so a brief that regenerates one
-   * list and preserves the other keeps the carry wherever it is still valid.
+   * `persistBrief` stored them. Each field is gated independently (the shared
+   * `carriesBriefExtensionEdits`), so a brief that regenerates one list and preserves another keeps
+   * the carry wherever it is still valid.
    *
    * It rides on the brief rather than on a surviving partial draft because
    * {@link CampaignImplementationDraft} declares most of its members REQUIRED, so an
@@ -7973,7 +7977,7 @@ export class CampaignsComponent {
    * An empty list is carried as `[]`, not dropped. On {@link CampaignBriefOutput} `[]` CLEARS the
    * editor while absent leaves it untouched, so `[]` is the only value that preserves "the operator
    * removed every entry" — and the polarity is safe to rely on here because this draft was built by
-   * `buildDraft` in this same session, which always emits both fields as arrays. (The opposite rule
+   * `buildDraft` in this same session, which always emits all three fields as arrays. (The opposite rule
    * on the draft itself — absent and empty agree — is about drafts persisted before the fields
    * existed, which this in-memory signal can never hold.)
    *
@@ -7997,20 +8001,25 @@ export class CampaignsComponent {
 
     const callouts = draft.googleCallouts;
     const sitelinks = draft.googleSitelinks;
-    const carryCallouts =
-      callouts !== undefined &&
-      this.sameCallouts(brief.googleCallouts, generated.googleCallouts) &&
-      !(brief.googleCallouts === undefined && callouts.length === 0);
-    const carrySitelinks =
-      sitelinks !== undefined &&
-      this.sameSitelinks(brief.googleSitelinks, generated.googleSitelinks) &&
-      !(brief.googleSitelinks === undefined && sitelinks.length === 0);
-    if (!carryCallouts && !carrySitelinks) return brief;
+    const snippets = draft.googleStructuredSnippets;
+    const carryCallouts = carriesBriefExtensionEdits(brief.googleCallouts, generated.googleCallouts, callouts, (a, b) => this.sameCallouts(a, b));
+    const carrySitelinks = carriesBriefExtensionEdits(brief.googleSitelinks, generated.googleSitelinks, sitelinks, (a, b) => this.sameSitelinks(a, b));
+    // Snippets (#6737) on the same rule. A brief often drafts none, and then absent matches absent: snippets the
+    // operator typed by hand carry onto a later brief that drafted none either, where before #6737 the clear dropped
+    // them — the rule callouts and sitelinks already followed for a brief without either list.
+    const carrySnippets = carriesBriefExtensionEdits(
+      brief.googleStructuredSnippets,
+      generated.googleStructuredSnippets,
+      snippets,
+      sameGoogleStructuredSnippets
+    );
+    if (!carryCallouts && !carrySitelinks && !carrySnippets) return brief;
 
     return {
       ...brief,
-      ...(carryCallouts ? { googleCallouts: [...callouts] } : {}),
-      ...(carrySitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carryCallouts && callouts ? { googleCallouts: [...callouts] } : {}),
+      ...(carrySitelinks && sitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carrySnippets && snippets ? { googleStructuredSnippets: snippets.map((s) => ({ ...s, values: [...s.values] })) } : {}),
     };
   }
 

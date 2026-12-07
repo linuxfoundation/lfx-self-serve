@@ -14,6 +14,11 @@ import {
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
   GOOGLE_BRIEF_SITELINK_COUNT,
+  GOOGLE_BRIEF_SNIPPET_COUNT,
+  GOOGLE_BRIEF_SNIPPET_HEADERS,
+  GOOGLE_ADS_MAX_SNIPPET_VALUE_RUNES,
+  GOOGLE_ADS_MAX_SNIPPET_VALUES,
+  GOOGLE_ADS_MIN_SNIPPET_VALUES,
   GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
@@ -47,7 +52,7 @@ import {
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
-import { isOffGoalSitelinkUrl, shapeGoogleCallouts } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
+import { isOffGoalSitelinkUrl, shapeGoogleCallouts, shapeGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
@@ -742,6 +747,12 @@ const KEYWORD_SYSTEM_PROMPT = `You are a paid search keyword strategist for Goog
  * does not reach this one, so naming both platforms here would describe a caller that cannot exist.
  */
 const CALLOUT_SYSTEM_PROMPT = `You are a Google Ads extensions strategist. Return only a valid JSON array of strings. No markdown fences, no explanation.`;
+
+/**
+ * Names Google Ads alone, for the reason {@link CALLOUT_SYSTEM_PROMPT} does: structured snippets are a Google
+ * extension asset, generated behind the same gate as callouts (#6737).
+ */
+const STRUCTURED_SNIPPET_SYSTEM_PROMPT = `You are a Google Ads extensions strategist. Return only a valid JSON array of objects. No markdown fences, no explanation.`;
 
 /**
  * Names both search platforms, as {@link KEYWORD_SYSTEM_PROMPT} does and unlike
@@ -2179,6 +2190,22 @@ export class CampaignProxyService {
         logger.warning(req, 'campaign_brief_callouts', 'Callout generation failed', { err: error });
         yield { type: 'status', data: 'Callout generation failed, skipping...' };
       }
+
+      // Its own call and its own catch, so a snippet failure never costs the operator the callouts above (#6737, B9).
+      yield { type: 'status', data: 'Generating structured snippets...' };
+      try {
+        const snippetPrompt = buildStructuredSnippetPrompt(body, eventDetails);
+        const snippetText = stripJsonFences(await aiChat(STRUCTURED_SNIPPET_SYSTEM_PROMPT, snippetPrompt, signal));
+        const snippets = shapeGoogleStructuredSnippets(JSON.parse(snippetText));
+        // Guarded for the reason the callout yield is: an empty array clears a list the operator may be holding.
+        if (snippets.length > 0) {
+          yield { type: 'structuredSnippets', data: snippets };
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        logger.warning(req, 'campaign_brief_structured_snippets', 'Structured snippet generation failed', { err: error });
+        yield { type: 'status', data: 'Structured snippet generation failed, skipping...' };
+      }
     }
 
     // `!isEmailLike` is not redundant with the platform check. Today's client never sends
@@ -3342,6 +3369,41 @@ CRITICAL RULES:
 - No phone numbers, URLs, or special characters beyond & and -.
 - Each callout must say something DIFFERENT from the others.
 - Make each one as high intent as possible (a concrete reason to ${isEducation ? 'enrol' : 'attend'}) or as informational as possible (what ${isEducation ? 'the learner gets' : 'happens there'}). No filler.`;
+}
+
+/**
+ * The structured-snippet prompt (#6737, Google Ads reviewer B9). Offers only {@link GOOGLE_BRIEF_SNIPPET_HEADERS}, the
+ * predefined English headers that fit an event or a course, because Google serves no snippet under a header outside
+ * its list; `shapeGoogleStructuredSnippets` drops any other header the model returns anyway.
+ */
+function buildStructuredSnippetPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
+  const e = eventDetails || {};
+  const isEducation = body.programType === 'education';
+  const subject = (e['name'] as string) || body.url;
+  const themes = Array.isArray(e['themes']) ? (e['themes'] as string[]).join(', ') : '';
+  // The page's own description and format notes too: a session format or an amenity is often named only there, and
+  // the no-invention rule below would otherwise leave that snippet out.
+  const pageBlock = `\nFormat: ${e['format_notes'] || ''}\nDescription: ${e['description'] || ''}`;
+  const detailBlock = isEducation
+    ? `COURSE: ${subject}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}\nCertification: ${e['certification_code'] || ''}${pageBlock}`
+    : `EVENT: ${subject}\nDates: ${e['dates'] || ''}\nLocation: ${e['city'] || ''}\nThemes: ${themes}\nAudience: ${e['audience'] || ''}${pageBlock}`;
+  const headers = GOOGLE_BRIEF_SNIPPET_HEADERS.map((header) => `"${header}"`).join(', ');
+
+  return `Generate up to ${GOOGLE_BRIEF_SNIPPET_COUNT} Google Ads structured snippets for this ${isEducation ? 'training/certification program' : 'event'}.
+
+${detailBlock}
+
+A structured snippet is a header followed by a list of things of that kind, shown under a search ad as "Header: value, value, value".
+
+Return a JSON array of objects: [{"header": "...", "values": ["...", "..."]}].
+
+CRITICAL RULES:
+- The header must be exactly one of: ${headers}. Google shows no snippet under any other header, so never use "Speakers", "Topics", "Tracks" or a header of your own.
+- "Types" lists the kinds of session or format (for example Keynotes, Workshops, Lightning Talks). "Courses" lists named trainings or certifications. "Amenities" lists what is provided (for example Lunch Included, Recordings).
+- Use each header at most once, and only when the details above support at least ${GOOGLE_ADS_MIN_SNIPPET_VALUES} values for it. Fewer snippets beat invented ones.
+- ${GOOGLE_ADS_MIN_SNIPPET_VALUES} to ${GOOGLE_ADS_MAX_SNIPPET_VALUES} values per snippet, each ${GOOGLE_ADS_MAX_SNIPPET_VALUE_RUNES} characters or fewer, in Title Case, with no ending punctuation.
+- Values are nouns, not benefits or calls to action. Do NOT invent course names, session formats or amenities the details above do not establish.
+- Each value must differ from the others in its snippet.`;
 }
 
 /**

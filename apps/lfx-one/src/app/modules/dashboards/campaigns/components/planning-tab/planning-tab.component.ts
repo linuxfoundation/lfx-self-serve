@@ -101,6 +101,7 @@ import type {
   CampaignProgramTypeOption,
   CampaignSavedBriefOffer,
   CampaignSitelink,
+  CampaignStructuredSnippet,
   CampaignSSEEventType,
   GoogleBriefTargeting,
   HubSpotUtmLookupResult,
@@ -781,17 +782,19 @@ export class PlanningTabComponent implements OnInit {
    *
    * Held here rather than emitted straight through because generation and the hand-off are
    * separate moments: the SSE events arrive while the operator is still reading the brief, and
-   * `onProceedToImplementation` is what posts them onward. There is no editor for either on THIS
-   * tab -- the Implementation tab owns that, and owns the cap enforcement with it.
+   * `onProceedToImplementation` is what posts them onward. There is no editor for any of the three
+   * (callouts, sitelinks and, since #6737, structured snippets) on THIS tab -- the Implementation tab
+   * owns that, and owns the cap enforcement with it.
    */
   protected readonly googleCallouts = signal<string[]>([]);
   protected readonly googleSitelinks = signal<CampaignSitelink[]>([]);
+  protected readonly googleStructuredSnippets = signal<CampaignStructuredSnippet[]>([]);
   /**
    * Negative keywords the generator produced, carried to the Optimize tab's editor the same way
-   * the two above are carried to the Implementation tab's — held here, emitted by
+   * the three above are carried to the Implementation tab's — held here, emitted by
    * `onProceedToImplementation`, no editor on THIS tab.
    *
-   * Set by the GENERATE stream only, as those two are. A refinement leaves it alone, and not for
+   * Set by the GENERATE stream only, as those three are. A refinement leaves it alone, and not for
    * their reason — there is nothing of the operator's here for a regeneration to overwrite, since
    * the only place they edit these is the Optimize tab's own text box after launch. It is that
    * `streamRefinedBrief` never scrapes: it has no event details to build negatives from, so a
@@ -1553,6 +1556,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
+    this.googleStructuredSnippets.set([]);
     this.negativeKeywords.set([]);
     this.linkedInStrategy.set(null);
     this.errorMessage.set(null);
@@ -2118,6 +2122,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
+    this.googleStructuredSnippets.set([]);
     this.negativeKeywords.set([]);
     this.linkedInStrategy.set(null);
     this.errorMessage.set(null);
@@ -2235,14 +2240,15 @@ export class PlanningTabComponent implements OnInit {
       // things from here on: `[]` is a list and CLEARS the Implementation tab's editor, while
       // absence leaves entries the operator typed by hand alone. Emitting `[]` unconditionally
       // would store `[]` on every row this app writes and make the `null`-vs-`[]` contract
-      // `toBriefInput` and `populateFromBrief` are built on unreachable. Neither signal is operator-
-      // editable on this tab — they are set from the stream and cleared on reset — so an empty one
+      // `toBriefInput` and `populateFromBrief` are built on unreachable. None of the three signals is
+      // operator-editable on this tab — they are set from the stream and cleared on reset — so an empty one
       // can only mean the list was never generated.
       googleCallouts: this.googleCallouts().length > 0 ? this.googleCallouts() : undefined,
       googleSitelinks: this.googleSitelinks().length > 0 ? this.googleSitelinks() : undefined,
-      // `undefined` rather than `[]` on the same rule as the two above, though the consequence is
+      googleStructuredSnippets: this.googleStructuredSnippets().length > 0 ? this.googleStructuredSnippets() : undefined,
+      // `undefined` rather than `[]` on the same rule as the three above, though the consequence is
       // milder: nothing is cleared by an empty negative list, it simply offers the Optimize tab
-      // nothing. Kept identical so one reader of these three lines does not have to hold two rules.
+      // nothing. Kept identical so one reader of these four lines does not have to hold two rules.
       negativeKeywords: this.negativeKeywords().length > 0 ? this.negativeKeywords() : undefined,
       hsUtm: this.hsUtm(),
       totalBudget: budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : null,
@@ -2757,6 +2763,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);
+    this.googleStructuredSnippets.set(brief.googleStructuredSnippets ?? []);
     this.negativeKeywords.set(brief.negativeKeywords ?? []);
     this.hsUtm.set(brief.hsUtm);
     this.linkedInStrategy.set(brief.linkedInCopy?.strategy ?? null);
@@ -2823,6 +2830,7 @@ export class PlanningTabComponent implements OnInit {
       eventDetails: { ...base.eventDetails, registrationUrl: built.eventDetails.registrationUrl },
       googleCallouts: built.googleCallouts ?? base.googleCallouts,
       googleSitelinks: built.googleSitelinks ?? base.googleSitelinks,
+      googleStructuredSnippets: built.googleStructuredSnippets ?? base.googleStructuredSnippets,
       negativeKeywords: built.negativeKeywords ?? base.negativeKeywords,
       linkedInCopy: this.editedLinkedInCopy(base, built, linkedInChanged),
       // The HubSpot token identifies the event's campaign for attribution. The review step offers no
@@ -3830,8 +3838,8 @@ export class PlanningTabComponent implements OnInit {
       case 'negativeKeywords':
         this.negativeKeywords.set(event.data as string[]);
         break;
-      // Only the GENERATE stream carries these two — and the `negativeKeywords` arm above, which is
-      // why none of the three has a counterpart in `handleRefineSSEEvent`. `streamRefinedBrief`
+      // Only the GENERATE stream carries these three — and the `negativeKeywords` arm above, which is
+      // why none of the four has a counterpart in `handleRefineSSEEvent`. `streamRefinedBrief`
       // yields no extension list because regenerating one would overwrite whatever the operator has
       // since edited into it, and no negative-keyword list because it never scrapes, so it has
       // nothing to rebuild the suggestion from.
@@ -3840,6 +3848,9 @@ export class PlanningTabComponent implements OnInit {
         break;
       case 'sitelinks':
         this.googleSitelinks.set(event.data as CampaignSitelink[]);
+        break;
+      case 'structuredSnippets':
+        this.googleStructuredSnippets.set(event.data as CampaignStructuredSnippet[]);
         break;
       case 'linkedin_strategy': {
         const raw = event.data as Record<string, unknown>;
