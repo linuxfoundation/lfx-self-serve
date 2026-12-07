@@ -171,7 +171,8 @@ The **Frontend Test Weights** workflow (`.github/workflows/frontend-test-weights
 Monday and on demand against the latest green push to main. When the weights moved more than 20% it
 goes red, and its summary and `frontend-test-durations` artifact hold the new file. It does not open
 the PR itself: a PR pushed with `GITHUB_TOKEN` does not trigger the required Quality Checks, and
-commits here must be signed by a person. To refresh, from `apps/lfx-one`:
+commits here must be signed by a person. `--run` downloads the job logs with `gh api
+--allow-escape-sequences`, so it needs gh 2.97.0 or later. To refresh, from `apps/lfx-one`:
 
 ```bash
 node scripts/refresh-test-durations.mjs --run <quality-checks-run-id>          # report the drift only
