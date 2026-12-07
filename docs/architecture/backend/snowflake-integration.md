@@ -917,10 +917,10 @@ Solution:
 ```
 
 This is a request fault, not a Snowflake outage, so it does not count toward the circuit breaker; like a full pool
-queue, it only frees the HALF_OPEN probe slot. Unrecognized value-conversion errors have the same exemption (see §7).
-Every other compilation error still counts — including "does not exist or not authorized", which can mean a revoked
-GRANT — unless the caller passed `expectMissingObject` (or `expectInvalidIdentifier`). `SnowflakeService` then treats it
-like the request faults above: the failure count and circuit state are left untouched and only the HALF_OPEN probe slot
+queue, it only frees the HALF_OPEN probe slot. Unrecognized value-conversion errors have the same exemption (see §7),
+and so does any other statement Snowflake rejects as a compilation or data error (see §9). Lost access still counts —
+including "does not exist or not authorized", which can mean a revoked GRANT — unless the caller passed
+`expectMissingObject` (or `expectInvalidIdentifier`). `SnowflakeService` then treats it like the request faults above: the failure count and circuit state are left untouched and only the HALF_OPEN probe slot
 is freed. It does NOT record a success, which would reset the pod-wide count other queries have accumulated — reachable
 whenever an exempt object and a core table are missing together, since Snowflake blames only one of them. That caller
 must alert on the error itself.
@@ -960,8 +960,8 @@ Accepted strings are `YYYY-MM-DD` or `YYYY-MM-DDTHH:mm:ss(.sss)?Z`, with no frac
 UTC calendar checks also reject impossible dates/times. Valid strings are passed to the existing binds unchanged.
 
 For conversion errors that still reach Snowflake, `isValueConversionError` matches the typed "is not recognized"
-message family or confirmed numeric conversion code `100038`. It does not exempt other compilation or authorization
-errors. The query still rejects with the existing 500 `SNOWFLAKE_QUERY_ERROR` and generic client message, logged once
+message family or confirmed numeric conversion code `100038`. Other compilation and data errors fall under §9, and
+authorization errors still count. The query still rejects with the existing 500 `SNOWFLAKE_QUERY_ERROR` and generic client message, logged once
 by `apiErrorHandler`; the span is marked erroneous with `snowflake.value_conversion`. Failure count and circuit state
 stay untouched, and the HALF_OPEN probe slot is released so another query can probe recovery. Dirty table values can
 produce the same conversion error and are also exempted: a data fault is not evidence of a Snowflake outage.
@@ -983,6 +983,38 @@ position would switch snowflake-sdk to array binding, which Snowflake rejects as
 `SnowflakeService.execute` rejects the statement before `checkCircuit`, so it never reaches Snowflake, never takes the
 HALF_OPEN probe slot, and never counts toward the circuit breaker. `errorBody` carries only the bind's index and type,
 never its value.
+
+#### 9. What Counts Toward the Circuit Breaker
+
+The breaker is pod-wide: `CIRCUIT_BREAKER_FAILURE_THRESHOLD` consecutive failures open it, and every Snowflake-backed
+route on the pod then fails fast for `CIRCUIT_BREAKER_RESET_TIMEOUT_MS`. So it counts only failures that say Snowflake,
+or the path to it, is unhealthy. A statement that request input can break must not be able to open it for everyone.
+
+**Does not count** (frees the HALF_OPEN probe slot; failure count and state untouched):
+
+- Statement faults (`isStatementFaultError` in `helpers/snowflake-error.helper.ts`): a snowflake-sdk
+  `OperationFailedError` whose SQLSTATE is class `42` (compilation: syntax error, invalid identifier) or class `22`
+  (data exception: unconvertible value, division by zero, numeric overflow, out-of-range row count). The statement's
+  text or binds caused it. The span gets `snowflake.statement_fault` and the service logs it at warning, because some
+  callers swallow the rethrown error.
+- The narrower exemptions above: a full pool queue (§2), an out-of-range row count (§5), a value conversion (§7), and
+  the caller-declared `expectMissingObject`, `expectInvalidIdentifier` and `expectTimeout`.
+- Requests rejected before `checkCircuit` (§6, §8) never reach the breaker at all.
+
+**Counts** (`recordFailure`), including anything unclassified:
+
+- Network and HTTP errors from the SDK (`NetworkError`, `RequestFailedError`, for example 401001 and 401002), which
+  carry no SQLSTATE.
+- Authentication and session errors (§1), statement and pool acquire timeouts (§2, §3), and pool creation failures.
+- Any `OperationFailedError` outside classes `42` and `22`, or without a SQLSTATE.
+- Lost access (`isAccessLossError`), even though Snowflake reports some of it as a class-42 error: "does not exist or not
+  authorized" (002003 / 42S02), insufficient privileges (003001 / 42501), no active warehouse, or a resource monitor
+  stopping the warehouse. Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query.
+  The `snowflake_query` error log carries `access_loss: true` for these, so an alert can tell them apart from an
+  outage.
+
+When you add a new exemption, keep it this narrow: an error that matches nothing must keep counting, so an outage that
+shows up in a new shape still opens the breaker.
 
 ## 🎯 Best Practices
 

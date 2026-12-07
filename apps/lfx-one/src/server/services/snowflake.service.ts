@@ -18,10 +18,12 @@ import snowflakeSdk from 'snowflake-sdk';
 
 import { MicroserviceError } from '../errors';
 import {
+  isAccessLossError,
   isInvalidIdentifierError,
   isInvalidRowCountError,
   isMissingObjectError,
   isPoolQueueFullError,
+  isStatementFaultError,
   isValueConversionError,
 } from '../helpers/snowflake-error.helper';
 import { tracer } from '../server-tracer';
@@ -274,6 +276,8 @@ export class SnowflakeService {
             const poolQueueFull = isPoolQueueFullError(error);
             const invalidRowCount = isInvalidRowCountError(error);
             const valueConversion = isValueConversionError(error);
+            // Any other compilation or data error Snowflake reports for this statement (see isStatementFaultError).
+            const statementFault = isStatementFaultError(error);
             // Only a miss of this query's own timer: a timeout reported by the SDK or the pool is a Snowflake fault.
             const expectedTimeout = options?.expectTimeout === true && timedOut;
 
@@ -329,7 +333,26 @@ export class SnowflakeService {
               });
               span.setAttribute(invalidRowCount ? 'snowflake.invalid_row_count' : 'snowflake.value_conversion', true);
               this.releaseProbe();
+            } else if (statementFault) {
+              // Snowflake rejected this statement's text or binds. That says nothing about Snowflake's health, so
+              // the breaker is left untouched and only the HALF_OPEN probe slot is freed. Logged at warning so a
+              // caller that swallows the rethrown error still leaves a trace of a broken query.
+              span.setStatus({
+                code: SpanStatusCode.ERROR,
+                message: error instanceof Error ? error.message : String(error),
+              });
+              span.setAttribute('snowflake.statement_fault', true);
+              this.releaseProbe();
+              logger.warning(undefined, 'snowflake_query', 'Snowflake rejected the statement; not counted toward the circuit breaker', {
+                query_hash: queryHash,
+                sql_preview: sqlText.substring(0, 100).replace(/\s+/g, ' ').trim(),
+                err: error,
+              });
             } else {
+              // Counts toward the breaker: connection, network, authentication, session, timeout, warehouse and pool
+              // failures, anything unclassified, and lost access to an object or warehouse (isAccessLossError), which
+              // can mean a revoked GRANT. `access_loss` lets an alert tell that last case apart.
+              const accessLoss = isAccessLossError(error);
               span.setStatus({
                 code: SpanStatusCode.ERROR,
                 message: error instanceof Error ? error.message : String(error),
@@ -342,6 +365,7 @@ export class SnowflakeService {
                 sql_preview: sqlText.substring(0, 100).replace(/\s+/g, ' ').trim(),
                 circuit_state: this.circuitState,
                 consecutive_failures: this.consecutiveFailures,
+                ...(accessLoss && { access_loss: true }),
               });
             }
 

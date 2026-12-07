@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { isInvalidIdentifierError, isInvalidRowCountError, isMissingObjectError, isPoolQueueFullError, isValueConversionError } from './snowflake-error.helper';
+import {
+  isAccessLossError,
+  isInvalidIdentifierError,
+  isInvalidRowCountError,
+  isMissingObjectError,
+  isPoolQueueFullError,
+  isStatementFaultError,
+  isValueConversionError,
+} from './snowflake-error.helper';
 
 describe('isMissingObjectError', () => {
   it('matches a realistically wrapped missing-table error', () => {
@@ -185,5 +193,69 @@ describe('isValueConversionError', () => {
 
   it.each([null, undefined, { message: 'Other failure' }])('handles non-Error rejection values %j', (error) => {
     expect(isValueConversionError(error)).toBe(false);
+  });
+});
+
+/** The shape snowflake-sdk hands back for an error Snowflake reports on a statement. */
+function operationFailed(code: string, sqlState: string | undefined, message: string): Error {
+  return Object.assign(new Error(message), { name: 'OperationFailedError', code, sqlState });
+}
+
+describe('isStatementFaultError', () => {
+  it.each([
+    ['a syntax error', operationFailed('001003', '42000', "SQL compilation error: syntax error line 1 at position 7 unexpected 'FROM'.")],
+    ['an invalid identifier', operationFailed('000904', '42000', "SQL compilation error: error line 1 at position 7 invalid identifier 'NOPE'")],
+    ['an unrecognized numeric value', operationFailed('100038', '22018', "Numeric value 'abc' is not recognized")],
+    ['an unrecognized date', operationFailed('100040', '22007', "Date 'x' is not recognized")],
+    ['a division by zero', operationFailed('100051', '22012', 'Division by zero')],
+    ['an out-of-range row count', operationFailed('002011', '2201X', "Invalid row count '1e+25' in result offset clause")],
+    ['a lowercase SQLSTATE', operationFailed('001003', '42000'.toLowerCase(), 'SQL compilation error: syntax error')],
+  ])('matches %s', (_label, error) => {
+    expect(isStatementFaultError(error)).toBe(true);
+  });
+
+  it.each([
+    ['a revoked or missing object', operationFailed('002003', '42S02', "SQL compilation error: Object 'A.B.C' does not exist or not authorized.")],
+    ['insufficient privileges', operationFailed('003001', '42501', "SQL access control error: Insufficient privileges to operate on schema 'B'")],
+    ['a missing object with an unexpected SQLSTATE', operationFailed('002003', '42000', "Object 'A.B.C' does not exist or not authorized.")],
+    ['no active warehouse', operationFailed('000606', '42000', 'No active warehouse selected in the current session.')],
+    ['a statement timeout', operationFailed('000630', '57014', 'Statement reached its statement or warehouse timeout of 60 second(s) and was canceled.')],
+    ['a session error', operationFailed('390114', '08001', 'Authentication token has expired.  The user must authenticate again.')],
+    ['an operation error with no SQLSTATE', operationFailed('001003', undefined, 'SQL compilation error: syntax error')],
+    ['a network error', Object.assign(new Error('Network error. Could not reach Snowflake.'), { name: 'NetworkError', code: 401001 })],
+    ['an HTTP failure', Object.assign(new Error('Request to Snowflake failed.'), { name: 'RequestFailedError', code: 401002 })],
+    ['a SQLSTATE on a non-operation error', Object.assign(new Error('Syntax error'), { name: 'ClientError', sqlState: '42000' })],
+    ['a pool acquire timeout', new Error('ResourceRequest timed out')],
+    ['the per-query timeout', new Error('Snowflake query timed out after 60000ms')],
+  ])('does not match %s', (_label, error) => {
+    expect(isStatementFaultError(error)).toBe(false);
+  });
+
+  it.each([null, undefined, 'SQL compilation error', { name: 'OperationFailedError', sqlState: 42000 }])('handles non-Error rejection value %j', (error) => {
+    expect(isStatementFaultError(error)).toBe(false);
+  });
+});
+
+describe('isAccessLossError', () => {
+  it.each([
+    ['the 002003 code alone', Object.assign(new Error('Other failure'), { code: '002003' })],
+    ['the 003001 code alone', Object.assign(new Error('Other failure'), { code: '003001' })],
+    ['the 42S02 SQLSTATE alone', Object.assign(new Error('Other failure'), { sqlState: '42S02' })],
+    ['the 42501 SQLSTATE alone', Object.assign(new Error('Other failure'), { sqlState: '42501' })],
+    ['a missing-object message', new Error("Object 'A.B.C' does not exist or not authorized.")],
+    ['an insufficient-privileges message', new Error("Insufficient privileges to operate on warehouse 'WH'")],
+    ['a no-warehouse message', new Error('No active warehouse selected in the current session.')],
+    ['a resource monitor message', new Error("Warehouse 'WH' cannot be resumed because resource monitor 'RM' has exceeded its quota.")],
+  ])('matches %s', (_label, error) => {
+    expect(isAccessLossError(error)).toBe(true);
+  });
+
+  it.each([
+    new Error('SQL compilation error: syntax error'),
+    Object.assign(new Error('Other failure'), { code: '000904', sqlState: '42000' }),
+    null,
+    undefined,
+  ])('does not match %s', (error) => {
+    expect(isAccessLossError(error)).toBe(false);
   });
 });

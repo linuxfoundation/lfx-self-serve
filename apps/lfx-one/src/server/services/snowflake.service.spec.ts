@@ -298,6 +298,98 @@ describe('SnowflakeService circuit breaker', () => {
     expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.CLOSED);
   });
 
+  describe('statement faults and service-health failures', () => {
+    const operationFailed = (code: string, sqlState: string | undefined, message: string) => () =>
+      Promise.reject(Object.assign(new Error(message), { name: 'OperationFailedError', code, sqlState }));
+    const compilationError = operationFailed('001003', '42000', "SQL compilation error: syntax error line 1 at position 7 unexpected 'FROM'.");
+
+    it.each([
+      ['a compilation error', compilationError],
+      ['an invalid identifier', operationFailed('000904', '42000', "SQL compilation error: invalid identifier 'NOPE'")],
+      ['a division by zero', operationFailed('100051', '22012', 'Division by zero')],
+      ['a numeric overflow', operationFailed('100039', '22003', "Numeric value '1e99' is out of range")],
+    ])('keeps the circuit closed when Snowflake rejects the statement with %s', async (_label, failure) => {
+      const { service } = serviceWithPool(vi.fn(failure));
+
+      await expect(service.execute('SELECT 1')).rejects.toMatchObject({ statusCode: 500, code: 'SNOWFLAKE_QUERY_ERROR' });
+      await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD * 2);
+
+      expect(service.getCircuitStats()).toMatchObject({ state: SnowflakeCircuitState.CLOSED, consecutiveFailures: 0 });
+      expect(span.setAttribute).toHaveBeenCalledWith('snowflake.statement_fault', true);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warning).toHaveBeenCalledWith(undefined, 'snowflake_query', expect.any(String), expect.objectContaining({ err: expect.any(Error) }));
+    });
+
+    it('does not reset or increment genuine failures when a statement is rejected', async () => {
+      const use = vi.fn().mockImplementationOnce(queryFailure).mockImplementation(compilationError);
+      const { service } = serviceWithPool(use);
+
+      await runQueries(service, 1 + SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD);
+
+      expect(service.getCircuitStats()).toMatchObject({ state: SnowflakeCircuitState.CLOSED, consecutiveFailures: 1 });
+    });
+
+    it('frees the HALF_OPEN probe slot when the probe is a rejected statement', async () => {
+      const use = vi.fn().mockImplementationOnce(compilationError).mockImplementation(querySuccess);
+      const { service, internals } = serviceWithPool(use);
+      internals.circuitState = SnowflakeCircuitState.OPEN;
+      internals.lastFailureTime = Date.now() - SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_RESET_TIMEOUT_MS - 1;
+
+      await expect(service.execute('SELECT 1')).rejects.toMatchObject({ code: 'SNOWFLAKE_QUERY_ERROR' });
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.HALF_OPEN);
+
+      await expect(service.execute('SELECT 2')).resolves.toEqual({ rows: [], metadata: [] });
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.CLOSED);
+    });
+
+    it.each([
+      ['network errors', () => Promise.reject(Object.assign(new Error('Network error. Could not reach Snowflake.'), { name: 'NetworkError', code: 401001 }))],
+      ['pool acquire timeouts', () => Promise.reject(new Error('ResourceRequest timed out'))],
+      ['statement timeouts', operationFailed('000630', '57014', 'Statement reached its statement or warehouse timeout of 60 second(s) and was canceled.')],
+      ['expired sessions', operationFailed('390114', '08001', 'Authentication token has expired.  The user must authenticate again.')],
+      ['operation errors without a SQLSTATE', operationFailed('001003', undefined, 'SQL compilation error: syntax error')],
+    ])('still opens the circuit after repeated %s', async (_label, failure) => {
+      const { service } = serviceWithPool(vi.fn(failure));
+
+      await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD);
+
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+    });
+
+    it.each([
+      ['missing or revoked objects', operationFailed('002003', '42S02', "SQL compilation error: Object 'A.B.C' does not exist or not authorized.")],
+      ['insufficient-privilege errors', operationFailed('003001', '42501', "SQL access control error: Insufficient privileges to operate on schema 'B'")],
+      ['no-active-warehouse errors', operationFailed('000606', '42000', 'No active warehouse selected in the current session.')],
+    ])('still opens the circuit after repeated %s, and marks the log for alerting', async (_label, failure) => {
+      const { service } = serviceWithPool(vi.fn(failure));
+
+      await runQueries(service, SNOWFLAKE_CONFIG.CIRCUIT_BREAKER_FAILURE_THRESHOLD);
+
+      expect(service.getCircuitStats().state).toBe(SnowflakeCircuitState.OPEN);
+      expect(logger.error).toHaveBeenCalledWith(
+        undefined,
+        'snowflake_query',
+        expect.any(Number),
+        expect.any(Error),
+        expect.objectContaining({ access_loss: true })
+      );
+    });
+
+    it('does not mark an ordinary service-health failure as access loss', async () => {
+      const { service } = serviceWithPool(vi.fn(queryFailure));
+
+      await service.execute('SELECT 1').catch(() => undefined);
+
+      expect(logger.error).toHaveBeenCalledWith(
+        undefined,
+        'snowflake_query',
+        expect.any(Number),
+        expect.any(Error),
+        expect.not.objectContaining({ access_loss: true })
+      );
+    });
+  });
+
   describe('non-scalar binds', () => {
     // Shapes a query parameter takes when it is repeated or sent with brackets, after a handler casts it to string.
     const nonScalarBinds: [string, unknown[], number, string][] = [

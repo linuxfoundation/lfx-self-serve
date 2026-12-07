@@ -92,3 +92,46 @@ export function isInvalidIdentifierError(error: unknown, expectedIdentifier?: st
   const expected = expectedIdentifier.replace(/["']/g, '').toUpperCase();
   return actual !== undefined && (actual === expected || actual.endsWith(`.${expected}`));
 }
+
+/**
+ * True when an error can mean the service lost access to Snowflake objects or compute, rather than that one
+ * statement was wrong: an object that "does not exist or not authorized" (002003 / 42S02, which is also how a
+ * revoked GRANT reads), insufficient privileges (003001 / 42501), no usable warehouse, or a resource monitor
+ * stopping the warehouse. Matched on the code, the SQLSTATE and the message, so a missing field can't hide one.
+ * These keep counting toward the circuit breaker even though Snowflake reports some of them as SQL errors.
+ */
+export function isAccessLossError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const fields = typeof error === 'object' && error !== null ? (error as { code?: unknown; sqlState?: unknown }) : {};
+  const errorCode = String(fields.code ?? '').replace(/^0+/, '');
+  const sqlState = typeof fields.sqlState === 'string' ? fields.sqlState.toUpperCase() : '';
+  return (
+    errorCode === '2003' ||
+    errorCode === '3001' ||
+    sqlState === '42S02' ||
+    sqlState === '42501' ||
+    /does not exist or not authorized|insufficient privileges|no active warehouse|resource monitor/i.test(message)
+  );
+}
+
+/**
+ * True when Snowflake executed nothing because the statement itself was rejected: a compilation error (SQLSTATE
+ * class 42, such as a syntax error or an invalid identifier) or a data exception (class 22, such as an
+ * unconvertible value, a division by zero or an out-of-range row count). The statement's text or binds caused
+ * it, so it says nothing about Snowflake's health and must not count toward the circuit breaker.
+ *
+ * Deliberately conservative, so an unclassified error still counts: it needs the snowflake-sdk
+ * `OperationFailedError` that carries the SQLSTATE Snowflake returned, and it excludes `isAccessLossError`.
+ * Network, HTTP, authentication, session, timeout, warehouse and pool errors never match.
+ */
+export function isStatementFaultError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const { name, sqlState } = error as { name?: unknown; sqlState?: unknown };
+  if (name !== 'OperationFailedError' || typeof sqlState !== 'string') {
+    return false;
+  }
+  const sqlStateClass = sqlState.slice(0, 2).toUpperCase();
+  return (sqlStateClass === '22' || sqlStateClass === '42') && !isAccessLossError(error);
+}
