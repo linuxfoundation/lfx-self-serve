@@ -221,7 +221,7 @@ export class VotePresenterComponent {
   protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
     buildRankedQuestionViews(this.results(), this.vote()?.poll_type, this.vote()?.num_winners)
   );
-  /** "Filling 3 seats" on the open artboard for a Meek STV vote with a known seat count (#6669); every question shares the vote's count. */
+  /** "Filling 3 seats" for a Meek STV vote with a known seat count (#6669), on the open artboard and on the ended artboard while results are held; every question shares the vote's count. */
   protected readonly openSeatLine: Signal<string | null> = computed(() => {
     const vote = this.vote();
     const seats = vote?.poll_type === PollType.MEEK_STV ? formatSeatCount(vote.num_winners) : null;
