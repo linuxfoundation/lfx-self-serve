@@ -87,19 +87,26 @@ const MONTHS: readonly (readonly [RegExp, number])[] = [
 
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?`;
 const DAY = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
+/** The joins of a range sharing the month: "-26", " – 26", " to 26", " through 26". */
+const RANGE_JOIN = String.raw`\s?[-–—]\s?|\s(?:to|through|thru)\s`;
 /**
- * The last day of a range or pair sharing the month: "-26", " – 26", " to 26", " through 26", and
- * " and 26" or " & 26" (#6732), so "August 25 and 26" reads both days, not the first alone.
+ * What may follow the second day of " and 26" or " & 26" after a month and day (#6732): the end of the
+ * line, punctuation, a year or a word that carries on a date ("in", "at"). Anything else makes the
+ * number a count ("Aug 25 and 30 sessions") or the start of another date ("Aug 25 and 26 September"),
+ * so "August 25 and 26" reads both days while those read the first day alone.
  */
-const RANGE_TAIL = String.raw`(?:(?:\s?[-–—]\s?|\s(?:to|through|thru|and|&)\s)${DAY})?`;
+const PAIR_END = String.raw`(?=$|[,.!?;:)]|\s(?:(?:19|20)\d{2}|in|at|on|for|with|from)\b)`;
 /** A year after the date (", 2026", " 2026"), taken out with it. */
 const YEAR_TAIL = String.raw`(?:,?\s(?:19|20)\d{2}\b)?`;
 /** "Aug 27", "August 25-26", "Aug. 25 – 27", "Aug 25 to 26, 2026". */
-const MONTH_DAY = new RegExp(String.raw`\b${MONTH}\s${DAY}${RANGE_TAIL}(?!\d|:)${YEAR_TAIL}`, 'giu');
+const MONTH_DAY = new RegExp(String.raw`\b${MONTH}\s${DAY}(?:(?:${RANGE_JOIN})${DAY}|\s(?:and|&)\s${DAY}${PAIR_END})?(?!\d|:)${YEAR_TAIL}`, 'giu');
 /** The month and first day of a {@link MONTH_DAY} match alone, read where that match starts. */
 const MONTH_DAY_HEAD = new RegExp(String.raw`${MONTH}\s${DAY}`, 'iuy');
-/** "27 Aug", "25–26 August", "25th of August", "25 to 26 August 2026". */
-const DAY_MONTH = new RegExp(String.raw`\b${DAY}${RANGE_TAIL}\s(?:of\s)?${MONTH}\b${YEAR_TAIL}`, 'giu');
+/**
+ * "27 Aug", "25–26 August", "25th of August", "25 to 26 August 2026", "25 and 26 August". With match
+ * indices (`d`), so a match that overlaps a month-first one can still yield its own last day.
+ */
+const DAY_MONTH = new RegExp(String.raw`\b${DAY}(?:(?:${RANGE_JOIN}|\s(?:and|&)\s)${DAY})?\s(?:of\s)?${MONTH}\b${YEAR_TAIL}`, 'dgiu');
 
 /** One date a line or the event's dates mention: a month and a first and last day. */
 interface DateMention {
@@ -128,11 +135,13 @@ function dateMentions(text: string): DateMention[] {
     const month = monthNumber(match[1]);
     const first = Number(match[2]);
     const index = match.index ?? 0;
-    let last = match[3] === undefined ? first : Number(match[3]);
+    const tail = match[3] ?? match[4];
+    let last = tail === undefined ? first : Number(tail);
     let length = match[0].length;
-    // A range within one month runs upwards, so a smaller number after it is a count, not a last day:
-    // "Aug 25 and 2 days of labs" mentions Aug 25 alone (#6732).
-    if (last < first) {
+    // A range within one month runs upwards, so a smaller number after it is a count, not a last day
+    // ("Aug 25 and 2 days of labs"), and a number past 31 is never a day; either way the mention is
+    // the first day alone, so that day is still checked (#6732).
+    if (last < first || !validDay(last)) {
       MONTH_DAY_HEAD.lastIndex = index;
       last = first;
       length = MONTH_DAY_HEAD.exec(text)?.[0].length ?? length;
@@ -141,12 +150,25 @@ function dateMentions(text: string): DateMention[] {
   }
   for (const match of text.matchAll(DAY_MONTH)) {
     const month = monthNumber(match[3]);
-    const first = Number(match[1]);
+    let first = Number(match[1]);
     const last = match[2] === undefined ? first : Number(match[2]);
-    const index = match.index ?? 0;
-    // "Aug 25-26 September" is not a thing; skip a day-month match inside a month-day one.
-    if (mentions.some((m) => index >= m.index && index < m.index + m.length)) continue;
-    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length: match[0].length });
+    let index = match.index ?? 0;
+    let length = match[0].length;
+    const end = index + length;
+    const inside = (at: number): boolean => mentions.some((m) => at >= m.index && at < m.index + m.length);
+    if (inside(index)) {
+      // The first day belongs to a month-first date. Its last day, with the month after it, is a date
+      // of its own: "Aug 25 and 26 September" mentions September 26 too (#6732).
+      const tailAt = match.indices?.[2]?.[0];
+      if (tailAt === undefined || inside(tailAt)) continue;
+      first = last;
+      index = tailAt;
+      length = end - tailAt;
+    } else if (last < first) {
+      // As month-first: "25 and 2 August" cannot be a range, so it reads the day next to the month.
+      first = last;
+    }
+    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length });
   }
   return mentions.sort((a, b) => a.index - b.index);
 }
@@ -229,12 +251,13 @@ function sentences(text: string): string[] {
 /**
  * `line` with every month-and-day mention taken out, together with its year and the word that leads
  * into it: "Join us on Aug 27 to meet maintainers." becomes "Join us to meet maintainers.". It works
- * sentence by sentence: a sentence whose point is the date ({@link DATE_IS_OBJECT}) goes whole, and
- * the line's other sentences stay (#6732). `''` when nothing is left.
+ * sentence by sentence, and only on a sentence that names a day the event does not run on: a sentence
+ * whose point is the date ({@link DATE_IS_OBJECT}) goes whole, and the line's other sentences, those
+ * with the event's own dates included, stay (#6732). `''` when nothing is left.
  */
-function withoutDates(line: string): string {
+function withoutDates(line: string, range: GoogleEventDayRange): string {
   return sentences(collapseSpace(line))
-    .map((sentence) => (dateMentions(sentence).length === 0 ? sentence : sentenceWithoutDates(sentence)))
+    .map((sentence) => (hasDateOutsideEvent(sentence, range) ? sentenceWithoutDates(sentence) : sentence))
     .filter((sentence) => sentence !== '')
     .join(' ');
 }
@@ -270,7 +293,7 @@ export function checkGoogleLinesAgainstEventDates(lines: readonly string[], rang
   const repaired: string[] = [];
   const seen = new Set<string>();
   for (const line of lines) {
-    const kept = hasDateOutsideEvent(line, range) ? withoutDates(line) : line;
+    const kept = hasDateOutsideEvent(line, range) ? withoutDates(line, range) : line;
     const key = kept.toLowerCase();
     if (kept === '' || seen.has(key)) continue;
     seen.add(key);

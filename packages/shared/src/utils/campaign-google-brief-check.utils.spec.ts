@@ -113,6 +113,11 @@ describe('hasDateOutsideEvent (B10)', () => {
     ['See you Aug 25 and 27', true],
     ['Join us August 25 & 26', false],
     ['Join us Aug 25 and 2 days of labs', false],
+    ['Join us Aug 25 and 30 sessions', false],
+    ['Join us Aug 27 and 50 speakers', true],
+    ['Join us Aug 25 and 26 September', true],
+    ['Join us Aug 25 and 26 in Yokohama', false],
+    ['Join us Aug 25 and 27, 2026', true],
     ['Register before May', false],
     ['Over 300 sessions in 2 days', false],
   ])('%s → %s', (line, expected) => {
@@ -152,6 +157,13 @@ describe('checkGoogleLinesAgainstEventDates (B10)', () => {
   it('drops only the sentence the date completes, keeping the rest of the line', () => {
     expect(checkGoogleLinesAgainstEventDates(['Doors open Aug 27. Meet the maintainers.', 'Register now.'], range, 2)).toEqual([
       'Meet the maintainers.',
+      'Register now.',
+    ]);
+  });
+
+  it('repairs only the sentence with the wrong date, leaving one with the event date as it is', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Doors open Aug 25. Workshops on Aug 27.', 'Register now.'], range, 2)).toEqual([
+      'Doors open Aug 25. Workshops.',
       'Register now.',
     ]);
   });
