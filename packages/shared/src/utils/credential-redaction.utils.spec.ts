@@ -70,6 +70,24 @@ describe('redactInviteToken', () => {
     );
   });
 
+  it('redacts an invite URL in any returnTo when the param repeats, keeping every value in order', () => {
+    const url = `/login?returnTo=%2Fhome&returnTo=${encodeURIComponent('/invite?token=SECRET_TWO')}`;
+    const redacted = redactInviteToken(url, ORIGIN);
+
+    expect(redacted).not.toContain('SECRET');
+    expect(new URL(redacted, ORIGIN).searchParams.getAll('returnTo')).toEqual(['/home', '/invite?token=redacted']);
+  });
+
+  it('redacts an invite URL nested in a param other than returnTo', () => {
+    const url = `/a?next=${encodeURIComponent('/invite?token=SECRET')}`;
+
+    expect(new URL(redactInviteToken(url, ORIGIN), ORIGIN).searchParams.get('next')).toBe('/invite?token=redacted');
+  });
+
+  it('redacts every value of a repeated token, keeping each one', () => {
+    expect(redactInviteToken('/invite?token=AAA&from=mail&token=BBB', ORIGIN)).toBe('/invite?token=redacted&from=mail&token=redacted');
+  });
+
   it('redacts the token on the mentorship mentor-invite page, keeping a relative URL relative', () => {
     expect(redactInviteToken(`${ORIGIN}/mentorship/mentor/invites?token=SUPER.SECRET`, ORIGIN)).toBe(`${ORIGIN}/mentorship/mentor/invites?token=redacted`);
     expect(redactInviteToken('/mentorship/mentor/invites/?token=SUPER.SECRET', ORIGIN)).toBe('/mentorship/mentor/invites/?token=redacted');
@@ -103,8 +121,21 @@ describe('redactMeetingPassword', () => {
     expect(redactMeetingPassword(`/login?returnTo=${encodeURIComponent('/meetings/m-1?%70asscode=SUPER_SECRET')}`, ORIGIN)).not.toContain('SUPER_SECRET');
   });
 
-  it('redacts every occurrence of a repeated param', () => {
-    expect(redactMeetingPassword(`${ORIGIN}/meetings/m-1?password=AAA&password=BBB`, ORIGIN)).toBe(`${ORIGIN}/meetings/m-1?password=redacted`);
+  it('redacts every occurrence of a repeated param, keeping each one', () => {
+    expect(redactMeetingPassword(`${ORIGIN}/meetings/m-1?password=AAA&password=BBB`, ORIGIN)).toBe(
+      `${ORIGIN}/meetings/m-1?password=redacted&password=redacted`
+    );
+  });
+
+  it('rewrites a passcode that already reads as the marker, so a caller can tell a credential was there', () => {
+    expect(redactMeetingPassword('/meetings/m-1?password=%72edacted', ORIGIN)).toBe('/meetings/m-1?password=redacted');
+  });
+
+  it('keeps every other value of a repeated param, in order', () => {
+    const url = `/a?next=${encodeURIComponent('/meetings/m-1?password=SECRET')}&next=%2Fhome&z=1`;
+
+    expect(new URL(redactMeetingPassword(url, ORIGIN), ORIGIN).searchParams.getAll('next')).toEqual(['/meetings/m-1?password=redacted', '/home']);
+    expect(redactMeetingPassword(url, ORIGIN)).toMatch(/&z=1$/);
   });
 
   it('resolves a relative URL against the base and keeps it relative', () => {
@@ -219,6 +250,12 @@ describe('redactGatewazeProxyCredentials', () => {
     expect(once).not.toContain('SIGNED');
     expect(new URL(once, 'http://localhost').searchParams.get('returnTo')).toBe('/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted');
     expect(twice).not.toContain('SIGNED');
+  });
+
+  it('redacts every value of a repeated credential param, keeping each entry in order', () => {
+    expect(redactGatewazeProxyCredentials('/api/gatewaze/x?token=AAA&a=1&token=BBB', 'http://localhost')).toBe(
+      '/api/gatewaze/x?token=redacted&a=1&token=redacted'
+    );
   });
 
   it('keeps an absolute URL absolute', () => {
