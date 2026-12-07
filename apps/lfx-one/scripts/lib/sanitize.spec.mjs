@@ -1,20 +1,39 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import {
+  DOCS_EXTERNAL_LINK_REL,
+  DOCS_EXTERNAL_LINK_TARGET,
+  DOCS_HEADING_ID_PATTERN,
+  DOCS_HTML_ALLOWED_ATTRIBUTES,
+  DOCS_HTML_ALLOWED_IMG_SCHEMES,
+  DOCS_HTML_ALLOWED_SCHEMES,
+  DOCS_HTML_ALLOWED_TAGS,
+} from '@lfx-one/shared/constants/docs.constant';
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeDocsHtml } from './sanitize.mjs';
+import {
+  ALLOWED_ATTRIBUTES,
+  ALLOWED_IMG_SCHEMES,
+  ALLOWED_SCHEMES,
+  ALLOWED_TAGS,
+  EXTERNAL_LINK_REL,
+  EXTERNAL_LINK_TARGET,
+  SLUG_ID_PATTERN,
+  sanitizeDocsHtml,
+} from './sanitize.mjs';
 
 /** Stand-in for the article's own absolute URL (`docsArticleUrl(slug)`). */
 const ARTICLE_URL = '/docs/topic/article';
 
 /**
  * Regression pin for the build-time sanitize allowlist. The docs-article
- * component trusts manifest HTML via `bypassSecurityTrustHtml`, so this pass
- * is the ONLY sanitization boundary — a widened allowlist (a later edit, or a
- * sanitize-html upgrade changing a default) would reach a public [innerHTML]
- * sink as live XSS with no runtime backstop. Each assertion maps to a shape
- * that must never survive.
+ * component re-checks manifest HTML against the shared `DOCS_HTML_*`
+ * allowlist before trusting it via `bypassSecurityTrustHtml`, but this pass
+ * is still the first boundary: a widened allowlist (a later edit, or a
+ * sanitize-html upgrade changing a default) must not let script-bearing
+ * markup into the manifest. Each assertion maps to a shape that must never
+ * survive.
  */
 describe('sanitizeDocsHtml', () => {
   it('strips <script> elements and their contents', () => {
@@ -76,5 +95,28 @@ describe('sanitizeDocsHtml', () => {
     const out = sanitizeDocsHtml('<a href="//evil.test">x</a>', ARTICLE_URL);
     expect(out).toContain('target="_blank"');
     expect(out).toContain('rel="noopener noreferrer"');
+  });
+});
+
+/**
+ * The render-time check in `DocsArticleComponent` uses the `@lfx-one/shared`
+ * copy of the allowlist; this script keeps its own copy because it runs as
+ * plain Node ESM. If the two drift, the build emits markup the runtime
+ * rejects (articles lose their heading ids) or the runtime accepts markup the
+ * build never emits.
+ */
+describe('docs HTML allowlist parity with @lfx-one/shared', () => {
+  it('uses the same tags, attributes, schemes and link values', () => {
+    expect(ALLOWED_TAGS).toEqual(DOCS_HTML_ALLOWED_TAGS);
+    expect(ALLOWED_ATTRIBUTES).toEqual(DOCS_HTML_ALLOWED_ATTRIBUTES);
+    expect(ALLOWED_SCHEMES).toEqual(DOCS_HTML_ALLOWED_SCHEMES);
+    expect(ALLOWED_IMG_SCHEMES).toEqual(DOCS_HTML_ALLOWED_IMG_SCHEMES);
+    expect(EXTERNAL_LINK_REL).toBe(DOCS_EXTERNAL_LINK_REL);
+    expect(EXTERNAL_LINK_TARGET).toBe(DOCS_EXTERNAL_LINK_TARGET);
+  });
+
+  it('uses the same heading id pattern', () => {
+    expect(SLUG_ID_PATTERN.source).toBe(DOCS_HEADING_ID_PATTERN.source);
+    expect(SLUG_ID_PATTERN.flags).toBe(DOCS_HEADING_ID_PATTERN.flags);
   });
 });

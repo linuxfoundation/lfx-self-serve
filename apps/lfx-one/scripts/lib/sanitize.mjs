@@ -7,18 +7,26 @@ import sanitizeHtml from 'sanitize-html';
  * Build-time HTML allowlist for rendered docs articles (research R4).
  *
  * The build pipeline runs marked → cross-link rewriter → THIS sanitizer, then
- * stores the result in the manifest. This pass is the single sanitization
- * boundary: at runtime the docs-article component trusts the stored string
- * via `bypassSecurityTrustHtml` (no second Angular sanitize pass), so
- * allowlisted attributes like heading ids reach the DOM. Never feed
- * non-repo-authored content into the manifest without revisiting this
- * allowlist — the runtime no longer re-sanitizes.
+ * stores the result in the manifest. This is the first of two boundaries: at
+ * render time `DocsArticleComponent` re-checks every article body against the
+ * same allowlist (`isAllowlistedDocsBodyHtml`) before trusting it via
+ * `bypassSecurityTrustHtml`, so allowlisted attributes like heading ids reach
+ * the DOM. A body that fails the check is rendered through Angular's built-in
+ * sanitizer instead, which keeps the content but drops the heading ids, so
+ * `#fragment` deep-links on that article stop working. The render-time check
+ * also enforces the link post-processing below, so keep the two in step.
+ *
+ * The allowlist constants are exported and mirror `DOCS_HTML_*` /
+ * `DOCS_HEADING_ID_PATTERN` in `@lfx-one/shared` (an in-file copy for the
+ * same Node-ESM reason as `DOCS_TAXONOMY_ORDER` in build-manifest.mjs).
+ * `sanitize.spec.mjs` fails if the copies drift. Never feed non-repo-authored
+ * content into the manifest without revisiting this allowlist.
  *
  * Anything not in the allowlist is stripped silently. The intent is to
  * accept the prose, lists, tables, blockquotes, and inline code that show up
  * in real help content while rejecting anything script-bearing.
  */
-const ALLOWED_TAGS = [
+export const ALLOWED_TAGS = [
   'p',
   'h1',
   'h2',
@@ -50,13 +58,42 @@ const ALLOWED_TAGS = [
 ];
 
 /**
+ * Per-element attribute allowlist. Heading anchor ids are emitted by the
+ * marked renderer override; their values are restricted to slugify() shape by
+ * dropUnsafeHeadingId. span/code may carry a class for future syntax
+ * highlighting; the rest of the allowlist ignores arbitrary classes.
+ */
+export const ALLOWED_ATTRIBUTES = {
+  a: ['href', 'title', 'rel', 'target'],
+  img: ['src', 'alt', 'title', 'width', 'height'],
+  h1: ['id'],
+  h2: ['id'],
+  h3: ['id'],
+  h4: ['id'],
+  h5: ['id'],
+  h6: ['id'],
+  span: ['class'],
+  code: ['class'],
+};
+
+/** URL schemes allowed in `href`; scheme-less paths are allowed too. */
+export const ALLOWED_SCHEMES = ['http', 'https', 'mailto', 'tel'];
+
+/** URL schemes allowed in `<img src>`; scheme-less paths are allowed too. */
+export const ALLOWED_IMG_SCHEMES = ['http', 'https'];
+
+/** `rel` / `target` added to every external link. */
+export const EXTERNAL_LINK_REL = 'noopener noreferrer';
+export const EXTERNAL_LINK_TARGET = '_blank';
+
+/**
  * Heading ids must match the shape `slugify()` emits (marked-config.mjs).
  * marked passes raw-HTML headings in authored markdown through untouched, so
  * without this a hand-written `<h2 id="...">` could carry any value into the
  * DOM — a DOM-clobbering vector (a named element shadows `window.foo` /
- * `document.foo`) now that the runtime no longer re-sanitizes.
+ * `document.foo`), since the trusted render path keeps heading ids.
  */
-const SLUG_ID_PATTERN = /^[a-z0-9-]+$/;
+export const SLUG_ID_PATTERN = /^[a-z0-9-]+$/;
 
 /**
  * transformTags handler for h1-h6: drops an `id` that doesn't match
@@ -91,24 +128,9 @@ function dropUnsafeHeadingId(tagName, attribs) {
 export function sanitizeDocsHtml(html, articleUrl) {
   return sanitizeHtml(html, {
     allowedTags: ALLOWED_TAGS,
-    allowedAttributes: {
-      a: ['href', 'title', 'rel', 'target'],
-      img: ['src', 'alt', 'title', 'width', 'height'],
-      // Heading anchor ids emitted by the marked renderer override; values
-      // restricted to slugify() shape by dropUnsafeHeadingId.
-      h1: ['id'],
-      h2: ['id'],
-      h3: ['id'],
-      h4: ['id'],
-      h5: ['id'],
-      h6: ['id'],
-      // span/code may carry a class for future syntax highlighting; the rest
-      // of the allowlist ignores arbitrary classes.
-      span: ['class'],
-      code: ['class'],
-    },
-    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
-    allowedSchemesByTag: { img: ['http', 'https'] },
+    allowedAttributes: ALLOWED_ATTRIBUTES,
+    allowedSchemes: ALLOWED_SCHEMES,
+    allowedSchemesByTag: { img: ALLOWED_IMG_SCHEMES },
     allowedSchemesAppliedToAttributes: ['href', 'src'],
     transformTags: {
       h1: dropUnsafeHeadingId,
@@ -140,8 +162,8 @@ export function sanitizeDocsHtml(html, articleUrl) {
           tagName,
           attribs: {
             ...attribs,
-            target: '_blank',
-            rel: 'noopener noreferrer',
+            target: EXTERNAL_LINK_TARGET,
+            rel: EXTERNAL_LINK_REL,
           },
         };
       },
