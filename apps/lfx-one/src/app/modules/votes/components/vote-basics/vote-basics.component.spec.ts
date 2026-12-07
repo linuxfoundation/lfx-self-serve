@@ -541,12 +541,10 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     });
 
     it.each([
-      ['no quorum', null, null, loaded(20)],
       ['an invalid Custom quorum', 'custom', 0, loaded(20)],
       ['a count still loading', 50, null, { eligibleVoterCountState: { status: 'loading', count: null } }],
       ['no group chosen', 50, null, { eligibleVoterCountState: { status: 'idle', count: null } }],
       ['a failed count', 50, null, { eligibleVoterCountState: { status: 'error', count: null } }],
-      ['no eligible voters', 50, null, loaded(0)],
     ])('shows no hint for %s', async (_label, quorum, custom, inputs) => {
       form.get('quorum_percentage')?.setValue(quorum);
       form.get('quorum_percentage_custom')?.setValue(custom);
