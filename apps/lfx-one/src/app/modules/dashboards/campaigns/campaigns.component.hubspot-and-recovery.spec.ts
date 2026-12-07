@@ -451,6 +451,21 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     expect(persisted.googleSitelinks).toEqual(emitted!.googleSitelinks);
   });
 
+  it('keeps the latest extension edits across Edit brief and a second Proceed (#6745)', STATE_ONLY, () => {
+    // First round: the operator's callout edit is carried onto the brief on Implement.
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['First edit'], googleSitelinks: [] });
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['First edit']);
+
+    // Edited again, then Edit brief: Planning hands back the lists it opened on, the first edit.
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['Second edit'], googleSitelinks: [] });
+    (fixture.componentInstance as unknown as { onEditBriefFromImplement(): void }).onEditBriefFromImplement();
+    internals().onProceedToImplementation({ ...internals().briefOutput()! });
+
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['Second edit']);
+  });
+
   it('leaves a brief that carries no extension lists exactly as it arrived', STATE_ONLY, () => {
     // `buildDraft` always emits both fields as arrays, so without the empty-and-absent exception a
     // second Proceed would add `googleCallouts: []` to a brief that never had one — a field written

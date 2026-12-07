@@ -3895,7 +3895,7 @@ export class CampaignsComponent {
         brief,
         (status) => {
           if (status === 'none') {
-            this.openInPlanningEditor(brief);
+            this.reopenImplementBrief(brief);
             return;
           }
           this.editBriefError.set('The saved brief could not be opened here, so nothing was opened. Reload the page and open it from the Plan tab.');
@@ -3904,7 +3904,7 @@ export class CampaignsComponent {
       );
       return;
     }
-    this.openInPlanningEditor(brief);
+    this.reopenImplementBrief(brief);
   }
 
   /**
@@ -3994,11 +3994,7 @@ export class CampaignsComponent {
     // restore path included — a restored brief's lists are equally the ones the editor opens on,
     // and leaving a previous generation's baseline standing behind it would let edits typed over
     // the restored brief carry onto a later, unrelated generation.
-    this.generatorExtensions = {
-      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
-      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
-      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
-    };
+    this.generatorExtensions = this.extensionBaselineOf(brief);
     // The X fields survive a same-event proceed (see `carriedTwitterDraft`); read BEFORE the clear.
     this.carriedTwitterDraft.set(this.twitterCarryDiscarded ? null : this.twitterDraftToCarry(brief));
     this.twitterCarryDiscarded = false;
@@ -8899,6 +8895,28 @@ export class CampaignsComponent {
           onError();
         },
       });
+  }
+
+  /**
+   * Reopen the brief on the Implement tab in Planning's editor, with the extension baseline moved to its lists (#6745).
+   *
+   * Planning hands back the lists it opened on, and those are this brief's, which may already hold an earlier carried
+   * edit. Against the generator's baseline that earlier edit reads as a regeneration, so the next Proceed dropped the
+   * edits typed since. Only for Implement's own copy: a different saved brief (Open to edit, a re-read row) was never
+   * what the draft was typed over, so its lists must not become the baseline.
+   */
+  private reopenImplementBrief(brief: CampaignBriefOutput): void {
+    this.generatorExtensions = this.extensionBaselineOf(brief);
+    this.openInPlanningEditor(brief);
+  }
+
+  /** A copy of a brief's extension lists, the baseline {@link briefWithCarriedExtensions} compares against. */
+  private extensionBaselineOf(brief: CampaignBriefOutput): Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> {
+    return {
+      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
+      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
+      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
+    };
   }
 
   /** Hand a brief to the paid planner's editor and show the Plan tab (#4983). */
