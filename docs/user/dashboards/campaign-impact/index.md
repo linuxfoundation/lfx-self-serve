@@ -45,7 +45,12 @@ Use the period menu at the top right. **Year to Date** is the default. You can a
 | **Social**           | **Social accounts**: followers, impressions, engagement rate and posts published, then performance by account and monthly growth by platform                                                                                                                                               |
 | **Social Listening** | **Social listening**: total mentions and positive and negative sentiment, then a sentiment breakdown, mentions by project and top mentions                                                                                                                                                 |
 
-Select an event in the **Events** list to open a panel with its registration pacing, revenue, sponsorship by tier, where registrations come from, and the email and paid campaigns that promoted it.
+Each event in the **Events** list opens a panel in one of two views:
+
+- **Registrations**: select the event, or its **REGISTRATIONS** figure, to see its registrations, registration pacing, registration revenue, where registrations come from, and the email and paid campaigns that promoted it.
+- **Sponsorship**: select its **SPONSORSHIP REV.** figure to see sponsorship revenue against its goal and sponsorship by tier.
+
+With **Events** selected, **Event Attendance** shows only the registrations column and opens the registrations view, and **Event Sponsorship** shows only the sponsorship column and opens the sponsorship view.
 
 The social listening tab is a summary and can differ from the [Social Listening](../../social-listening/) page. See [Why do the numbers on the Campaign Impact tab differ from the Social Listening page?](../../social-listening/faq/#why-do-the-numbers-on-the-campaign-impact-tab-differ-from-the-social-listening-page)
 
