@@ -57,8 +57,8 @@ independently, so a failure in one does not prevent the others from reporting:
     growth warning. It installs no dependencies and is the only job that fetches full history.
   - `format`: `yarn format:check`.
   - `lint`: `yarn lint:check`, its three ESLint runs in sequence on an 8 GB heap.
-  - `types`: `yarn check-types` (which runs `docs:build` first), then E2E collection (no browser
-    execution).
+  - `types`: `yarn check-types` (shared's `tsc`, then apps/lfx-one's `docs:build` and its four
+    `tsc --noEmit` projects), then E2E collection (no browser execution).
 - `build`: the full `yarn build`.
 - `unit-tests`: a matrix with `fail-fast: false` of three server shards (Vitest `--shard=1/3`,
   `2/3` and `3/3`) and the shared package suite. Each server shard builds the shared package and

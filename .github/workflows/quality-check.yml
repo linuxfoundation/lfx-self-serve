@@ -152,7 +152,7 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
-      # Runs docs:build first (apps/lfx-one check-types), then the four tsc --noEmit projects.
+      # Turbo runs shared's tsc first, then apps/lfx-one's docs:build and its four tsc --noEmit projects.
       - name: Type checking
         run: yarn check-types
 

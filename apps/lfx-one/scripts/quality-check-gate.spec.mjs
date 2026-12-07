@@ -29,9 +29,14 @@ describe('aggregate Code Quality Checks gate', () => {
     expect(script).toBeTruthy();
   });
 
-  it('gates every other job in the workflow', () => {
-    const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([a-z][\w-]*):$/gm)].map((match) => match[1]).filter((id) => id !== 'quality-checks');
-    expect(jobIds.sort()).toEqual([...dependencies].sort());
+  // A job that runs after the gate (`needs: quality-checks`, like the commented-out e2e-tests) is not a prerequisite.
+  it('gates every upstream job in the workflow', () => {
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^(?=  [a-z][\w-]*:$)/m).slice(1);
+    const upstream = jobs
+      .filter((body) => !/^    needs:.*\bquality-checks\b/m.test(body))
+      .map((body) => /^  ([\w-]+):/.exec(body)[1])
+      .filter((id) => id !== 'quality-checks');
+    expect(upstream.sort()).toEqual([...dependencies].sort());
   });
 
   it('succeeds when every prerequisite succeeds', () => {
