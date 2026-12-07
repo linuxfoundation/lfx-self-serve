@@ -54,11 +54,6 @@ describe('fitGoogleDescriptions (B2, #6794)', () => {
   ])('%s', (_name, lines, min, expected) => {
     expect(fitGoogleDescriptions(lines, 60, min)).toEqual(expected);
   });
-
-  it('does not count a line the later check would remove toward the minimum', () => {
-    const offDate = 'Early bird ends Jul 15.';
-    expect(fitGoogleDescriptions([wordCut, offDate, whole], 60, 2, undefined, (line) => line !== offDate)).toEqual([cut, offDate, whole]);
-  });
 });
 
 describe('fitGoogleDescription (B2)', () => {

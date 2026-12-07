@@ -2922,12 +2922,12 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((copy['google_display'] as { descriptions: string[] }).descriptions).toEqual(['Register today.', 'Meet the maintainers.']);
     });
 
-    it('keeps a cut Google description when the event-date check would otherwise take its ad under the minimum', () => {
+    it('runs the event-date check before the description fit, so neither takes an ad under its minimum', () => {
       const cutOnly = 'Explore Kubernetes, AI infrastructure, and CNCF projects with hands-on sessions and expert speakers';
       const offDate = 'Early bird ends Jul 15.';
       const copy: Record<string, unknown> = {
         google_search: { descriptions: [cutOnly, offDate, 'Register now.'] },
-        google_display: { descriptions: [cutOnly, offDate] },
+        google_display: { descriptions: ['Meet maintainers on Aug 27 and explore cloud native, AI and platform engineering talks'] },
       };
 
       truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
@@ -2937,8 +2937,8 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(search).toHaveLength(2);
       expect(search[0]).toMatch(/^Explore Kubernetes/);
       expect(search[1]).toBe('Register now.');
-      expect(display.length).toBeGreaterThanOrEqual(1);
-      expect(display).not.toContain(offDate);
+      expect(display).toHaveLength(1);
+      expect(display[0]).not.toMatch(/Aug 27/);
     });
 
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {

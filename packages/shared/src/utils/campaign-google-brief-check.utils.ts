@@ -79,23 +79,17 @@ export function fitGoogleDescription(text: string, maxWidth: number, charWidth?:
  * fit could only cut at a word: one long sentence with no sentence end to fall back to, which would reach Google
  * mid-phrase ("…with hands-on sessions and expert", B2, #6794). A line is dropped only while the list keeps
  * `minLines` USABLE whole lines; below that, the earliest distinct usable word-cut lines are kept, so no ad loses a
- * slot it requires. A line counts as usable when it is not blank, is not a repeat under campaign-service's key (Go
- * `TrimSpace`, then lower case: the Implement tab drops such repeats before the request), and passes `isUsable`,
- * the later check that would remove it (the event-date check in `truncateAdCopy`). Blank lines are removed; order
- * is kept, and a line that fits, or is cut back to a whole sentence, is never dropped here.
+ * slot it requires. A line counts as usable when it is not blank and is not a repeat under campaign-service's key
+ * (Go `TrimSpace`, then lower case: the Implement tab drops such repeats before the request). Blank lines are
+ * removed; order is kept, and a line that fits, or is cut back to a whole sentence, is never dropped here. Any check
+ * that removes or repairs lines (the event-date check in `truncateAdCopy`) runs BEFORE this one.
  */
-export function fitGoogleDescriptions(
-  lines: readonly string[],
-  maxWidth: number,
-  minLines: number,
-  charWidth?: CharWidth,
-  isUsable: (line: string) => boolean = () => true
-): string[] {
+export function fitGoogleDescriptions(lines: readonly string[], maxWidth: number, minLines: number, charWidth?: CharWidth): string[] {
   const fitted = lines.map((line) => fitDescription(line, maxWidth, charWidth)).filter((line) => googleAdsTrimSpace(line.text) !== '');
   const usableKeys = new Set<string>();
   const usableKey = (text: string): string | null => {
     const key = googleAdsToLower(googleAdsTrimSpace(text));
-    return usableKeys.has(key) || !isUsable(text) ? null : key;
+    return usableKeys.has(key) ? null : key;
   };
   for (const line of fitted) {
     const key = line.wordCut ? null : usableKey(line.text);

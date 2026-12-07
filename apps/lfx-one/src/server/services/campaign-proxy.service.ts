@@ -50,7 +50,6 @@ import {
   fitGoogleDescription,
   fitGoogleDescriptions,
   googleBriefEventFacts,
-  hasDateOutsideEvent,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -2979,16 +2978,15 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
 export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
   const days = parseGoogleEventDayRange(event?.dates);
-  // A line the fit could only cut mid-sentence is dropped while the ad keeps its minimum (B2, #6794), counting only
-  // lines the event-date check below keeps, so that check cannot take the ad under its minimum afterwards.
-  const keptByDateCheck = days === null ? undefined : (line: string): boolean => !hasDateOutsideEvent(line, days);
+  // A line the fit could only cut mid-sentence is dropped while the ad keeps its minimum (B2, #6794). The event-date
+  // check runs on the descriptions FIRST, so the lines the fit counts are the ones that check has already dropped or
+  // repaired, and nothing after the fit can take the ad under its minimum.
   const fitDescriptions = (arr: unknown[], max: number, min: number): string[] =>
     fitGoogleDescriptions(
       arr.filter((line): line is string => typeof line === 'string'),
       max,
       min,
-      googleWidth,
-      keptByDateCheck
+      googleWidth
     );
   const onEventDates = (rec: Record<string, unknown>, key: string, min: number): void => {
     if (Array.isArray(rec[key])) rec[key] = checkGoogleLinesAgainstEventDates(rec[key] as string[], days, min);
@@ -3025,20 +3023,20 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   for (const gs of all('google_search')) {
     normalizeGoogleBriefTargetingFields(gs, event?.countryCode);
     if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
+    onEventDates(gs, 'descriptions', GOOGLE_SEARCH_AD_MIN_LINES.descriptions);
     if (Array.isArray(gs['descriptions']))
       gs['descriptions'] = fitDescriptions(gs['descriptions'], widths.searchDescription, GOOGLE_SEARCH_AD_MIN_LINES.descriptions);
     onEventDates(gs, 'headlines', GOOGLE_SEARCH_AD_MIN_LINES.headlines);
-    onEventDates(gs, 'descriptions', GOOGLE_SEARCH_AD_MIN_LINES.descriptions);
   }
   const pickedSearchHeadlines = pick('google_search')?.['headlines'];
   const searchHeadlines = Array.isArray(pickedSearchHeadlines) ? pickedSearchHeadlines.filter((line): line is string => typeof line === 'string') : [];
   for (const gd of all('google_display', 'demand_gen')) {
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
+    onEventDates(gd, 'descriptions', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
     onEventDates(gd, 'headlines', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minHeadlines);
-    onEventDates(gd, 'descriptions', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     if (event && Array.isArray(gd['headlines'])) {
       gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
         max: GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.maxHeadlines,
