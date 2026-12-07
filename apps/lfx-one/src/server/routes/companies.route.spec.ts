@@ -52,7 +52,7 @@ const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const GATED_PATHS = [
   ['search', '/search?name=acme'],
   ['a CDP page', `/${CDP_ID}`],
-  ['a CDP section', `/${CDP_ID}/sections/projects`],
+  ['a CDP section', `/${CDP_ID}/sections/contributions`],
 ] as const;
 
 let server: Server;

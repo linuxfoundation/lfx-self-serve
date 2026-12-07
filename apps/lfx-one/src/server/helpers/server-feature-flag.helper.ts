@@ -1285,6 +1285,15 @@ export enum ServerFeatureFlag {
   OrgLensCdpOverview = 'LFX_ORG_LENS_CDP_OVERVIEW',
 
   /**
+   * Serves the Company Lens Projects page of a CDP company (lfx-self-serve#6610). OFF reports the `projects` section
+   * `off-by-design` in the page payload, and `GET /api/orgs/{CDP id}/lens/projects` is refused with 403
+   * `SECTION_OFF_BY_DESIGN` after the audience check. Requests made with an account id never read it. Unset in code
+   * means OFF. The chart default is "false" until the warehouse tables are built in production; the chart also accepts
+   * "auto" (on for the main dev release only) and "true" or "false" per environment.
+   */
+  OrgLensCdpProjects = 'LFX_ORG_LENS_CDP_PROJECTS',
+
+  /**
    * Opens the Company Lens "all employee view" (epic #5845): the `employee-view` qualification of
    * `assertOrgLensRead` and the `employeeView` verdict on `GET /api/orgs/me/role-grants`.
    *

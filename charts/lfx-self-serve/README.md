@@ -1044,10 +1044,11 @@ as long as the twin route is deployed, which is why step 1 precedes it.
 
 #### CDP Companies
 
-| Parameter                                      | Description                                                                                                                                                                                                                                    | Required | Default  |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------- |
-| `environment.LFX_ORG_LENS_CDP_MEETINGS_GROUPS` | Serve the CDP company Meetings and Groups sections to LF staff (`off-by-design` for everyone while off)                                                                                                                                        | No       | `"true"` |
-| `environment.LFX_ORG_LENS_CDP_OVERVIEW`        | Serve the Company Lens Overview of a CDP company to LF staff (`off-by-design`, and its data requests refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere | No       | `"auto"` |
+| Parameter                                      | Description                                                                                                                                                                                                                                        | Required | Default   |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------- |
+| `environment.LFX_ORG_LENS_CDP_MEETINGS_GROUPS` | Serve the CDP company Meetings and Groups sections to LF staff (`off-by-design` for everyone while off)                                                                                                                                            | No       | `"true"`  |
+| `environment.LFX_ORG_LENS_CDP_OVERVIEW`        | Serve the Company Lens Overview of a CDP company to LF staff (`off-by-design`, and its data requests refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere     | No       | `"auto"`  |
+| `environment.LFX_ORG_LENS_CDP_PROJECTS`        | Serve the Company Lens Projects page of a CDP company to LF staff (`off-by-design`, and its data request refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere | No       | `"false"` |
 
 See [lfx-self-serve#2092](https://github.com/linuxfoundation/lfx-self-serve/issues/2092). The CDP audience is LF staff
 only: the former global org admins switch (`LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS`) is removed, and a value left in an
@@ -1062,6 +1063,11 @@ previews. Set `"true"` or `"false"` in an environment's values to override it. D
 together: dev does not hold all the data, so the full comparison with LFX Insights can only be done in production. While
 it is off, a CDP company's Overview is greyed in place and every Overview data request made with a CDP id answers 403
 `SECTION_OFF_BY_DESIGN`; requests made with an account id never read it.
+
+The CDP Projects switch ([lfx-self-serve#6610](https://github.com/linuxfoundation/lfx-self-serve/issues/6610)) defaults to
+`"false"` until its warehouse tables are built in production, and accepts the same `"auto"` value. While it is off, a CDP
+company's Projects page is greyed in place and `GET /api/orgs/{CDP id}/lens/projects` answers 403 `SECTION_OFF_BY_DESIGN`;
+requests made with an account id never read it.
 
 #### AI Service Configuration
 
