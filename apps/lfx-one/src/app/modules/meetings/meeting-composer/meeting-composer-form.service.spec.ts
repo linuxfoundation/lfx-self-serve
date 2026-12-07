@@ -2878,6 +2878,91 @@ describe('MeetingComposerFormService — recurrence/start date consistency (linu
     // Untouched: Start date/time still show the displayed next-occurrence stand-in.
     expect(service.recurrenceStartDateMismatch()).toBe(false);
   });
+
+  it('does not block an untouched save of an already-inconsistent legacy series (linuxfoundation/lfx-self-serve#6641)', () => {
+    const LEGACY_SERIES: Partial<Meeting> = {
+      id: 'meeting-1',
+      title: 'Legacy sync',
+      description: 'Series agenda',
+      organizer: true,
+      project_uid: 'project-1',
+      timezone: 'UTC',
+      start_time: '2030-01-07T17:00:00.000Z', // the 1st Monday -- already inconsistent with the pattern below
+      duration: 60,
+      meeting_type: MeetingType.NONE,
+      recurrence: monthlySecondMonday as Meeting['recurrence'],
+      occurrences: [{ occurrence_id: '1894060800', start_time: '2030-01-07T17:00:00.000Z', duration: 60 }],
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(LEGACY_SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Mirrors the BFF's isRecurrencePatternUnchanged exemption (meeting.service.ts): this save's
+    // effective start/timezone/pattern are identical to what's already stored, so the mismatch is
+    // one this save didn't introduce and must not block an unrelated field like title.
+    expect(service.recurrenceStartDateMismatch()).toBe(false);
+    expect(service.isSectionValid('date-schedule')).toBe(true);
+  });
+
+  it('still blocks a genuinely new mismatch introduced on an already-inconsistent legacy series', () => {
+    const LEGACY_SERIES: Partial<Meeting> = {
+      id: 'meeting-1',
+      title: 'Legacy sync',
+      description: 'Series agenda',
+      organizer: true,
+      project_uid: 'project-1',
+      timezone: 'UTC',
+      start_time: '2030-01-07T17:00:00.000Z', // the 1st Monday -- already inconsistent with the pattern below
+      duration: 60,
+      meeting_type: MeetingType.NONE,
+      recurrence: monthlySecondMonday as Meeting['recurrence'],
+      occurrences: [{ occurrence_id: '1894060800', start_time: '2030-01-07T17:00:00.000Z', duration: 60 }],
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        {
+          provide: MeetingService,
+          useValue: {
+            getMeeting: vi.fn().mockReturnValue(of(LEGACY_SERIES as Meeting)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+
+    const service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+    // Deliberately moved to a Wednesday -- a change this save actually makes, so the exemption
+    // (which only covers what was already stored) must not swallow it.
+    service.form().patchValue({ startDate: wallClock(2030, 1, 9) });
+
+    expect(service.recurrenceStartDateMismatch()).toBe(true);
+    expect(service.isSectionValid('date-schedule')).toBe(false);
+  });
 });
 
 describe('MeetingComposerFormService — timezone preselect', () => {

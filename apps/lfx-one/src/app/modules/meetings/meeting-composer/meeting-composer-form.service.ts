@@ -320,6 +320,13 @@ export class MeetingComposerFormService {
   // under the *old* zone, is paired with the *new* one and means a different local time than the
   // organizer picked.
   private readonly originalTimezone = signal<string | null>(null);
+  // The series' own stored recurrence pattern (edit mode only), alongside seriesOriginStartTime and
+  // originalTimezone: together they let recurrenceMatchesStartDateValidator's resolver mirror the
+  // BFF's isRecurrencePatternUnchanged exemption (meeting.service.ts) client-side -- an
+  // already-inconsistent legacy series (recurrenceMatchesStartDate predates this validator, so one
+  // can exist whose start_time never matched its own pattern) must stay editable for an unrelated
+  // field like title, not have Save permanently disabled by a mismatch this save didn't introduce.
+  private readonly originalRecurrence = signal<MeetingRecurrence | null>(null);
 
   /**
    * Owner hydrated from the loaded meeting, and the baseline the save diffs the picker against.
@@ -462,6 +469,7 @@ export class MeetingComposerFormService {
     this.originalStartDate.set(null);
     this.seriesOriginStartTime.set(null);
     this.originalTimezone.set(null);
+    this.originalRecurrence.set(null);
     this.attachments.set([]);
     this.pendingAttachmentDeletions.set([]);
     this.registrantUpdates.set({ toAdd: [], toUpdate: [], toDelete: [] });
@@ -601,7 +609,12 @@ export class MeetingComposerFormService {
           // Edit mode reaches it — the API, PCC and Zoom all accept early-join values outside our range,
           // and `populateFormWithMeetingData` patches whatever is stored verbatim.
           !(form.get('early_join_time_minutes')?.invalid ?? true) &&
-          !form.errors?.['futureDateTime']
+          !form.errors?.['futureDateTime'] &&
+          // recurrenceMatchesStartDateValidator is a group-level cross-field validator -- it sets
+          // form.errors, not startDate/startTime's own .valid, so without this the section could
+          // report complete while Save stayed disabled for a reason nothing on screen explained
+          // (linuxfoundation/lfx-self-serve#6641 review -- Greptile, Copilot).
+          !form.errors?.['recurrenceStartDateMismatch']
         );
 
       case 'platform-features':
@@ -2026,7 +2039,34 @@ export class MeetingComposerFormService {
     if (!timezone) {
       return null;
     }
+    const recurrence = group.get('recurrence')?.value as MeetingRecurrence | null;
+    if (recurrence && this.isStoredRecurrencePatternUnchanged(iso, timezone, recurrence)) {
+      // Returning null (a no-op per recurrenceMatchesStartDateValidator's own doc) mirrors the
+      // BFF's isRecurrencePatternUnchanged exemption (meeting.service.ts): this save's effective
+      // start/timezone/pattern are identical to what's already stored, so any mismatch is one this
+      // save didn't introduce. Without this, an already-inconsistent legacy series (one that
+      // predates this validator) could never save again, even for an unrelated field like title
+      // (linuxfoundation/lfx-self-serve#6641 review -- Greptile, Copilot).
+      return null;
+    }
     return toZonedDateCarrier(new Date(iso), timezone);
+  }
+
+  /** Mirrors meeting.service.ts's isRecurrencePatternUnchanged client-side, for
+   * effectiveStartDateForRecurrenceCheck's exemption. */
+  private isStoredRecurrencePatternUnchanged(effectiveStartIso: string, timezone: string, recurrence: MeetingRecurrence): boolean {
+    const storedRecurrence = this.originalRecurrence();
+    const storedStart = this.seriesOriginStartTime();
+    if (!storedRecurrence || !storedStart || effectiveStartIso !== storedStart || timezone !== this.originalTimezone()) {
+      return false;
+    }
+    return (
+      recurrence.type === storedRecurrence.type &&
+      recurrence.weekly_days === storedRecurrence.weekly_days &&
+      recurrence.monthly_day === storedRecurrence.monthly_day &&
+      recurrence.monthly_week === storedRecurrence.monthly_week &&
+      recurrence.monthly_week_day === storedRecurrence.monthly_week_day
+    );
   }
 
   private prepareMeetingData(): CreateMeetingRequest | UpdateMeetingRequest {
@@ -2318,6 +2358,11 @@ export class MeetingComposerFormService {
       },
       { emitEvent: false }
     );
+    // Read back the control's own just-patched value, not `meeting.recurrence` directly: the API's
+    // raw shape and this control's normalized one (`|| null` above) disagree on how an inapplicable
+    // field reads (undefined vs. null), which would make `isStoredRecurrencePatternUnchanged`'s
+    // comparison spuriously fail for a perfectly unchanged series.
+    this.originalRecurrence.set(form.get('recurrence')?.value as MeetingRecurrence | null);
   }
 
   private populateExistingLinks(): void {
