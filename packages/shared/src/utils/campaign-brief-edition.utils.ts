@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import { CampaignBriefEditionFacts, CampaignBriefLookupHit } from '../interfaces/campaign.interface';
 import { campaignEventStartDate } from './campaign.utils';
 
 const YEAR_IN_TEXT = /\b(20\d{2})\b/;
@@ -84,6 +84,30 @@ export function campaignEditedEditionSlug(slug: string, fromYear: number | null,
  */
 export function campaignBriefNamesNoEdition(details: CampaignBriefEditionFacts): boolean {
   return campaignEventEditionYear(details) === null;
+}
+
+/**
+ * Whether the Plan tab's URL lookup asks the next key after `found` (#5492, #6803): after a miss, and after a brief that
+ * names no edition ({@link campaignBriefNamesNoEdition}), which is held while the edition keys are asked. A failed
+ * request (`null`) and any other answer stop the lookup.
+ */
+export function campaignBriefLookupKeepsLooking(found: CampaignBriefLookupHit): boolean {
+  const result = found.result;
+  return result !== null && (result.status === 'none' || isUndatedHit(found));
+}
+
+/**
+ * Which answer the URL lookup keeps after asking the next key (#6803). A held brief that names no edition is kept when
+ * the next key misses or its request fails; any other answer there (a dated brief, or an unreadable one, which is that
+ * edition's row and the save would meet it) takes its place. Otherwise the next answer is the answer.
+ */
+export function campaignBriefLookupPick(held: CampaignBriefLookupHit, next: CampaignBriefLookupHit): CampaignBriefLookupHit {
+  return isUndatedHit(held) && (next.result === null || next.result.status === 'none') ? held : next;
+}
+
+/** A loaded brief that names no edition. */
+function isUndatedHit(found: CampaignBriefLookupHit): boolean {
+  return found.result?.status === 'loaded' && found.result.brief !== null && campaignBriefNamesNoEdition(found.result.brief.eventDetails);
 }
 
 /**

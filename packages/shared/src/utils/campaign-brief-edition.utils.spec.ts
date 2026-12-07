@@ -3,11 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import { CampaignBriefEditionFacts, CampaignBriefLoadResult, CampaignBriefLookupHit } from '../interfaces/campaign.interface';
 import {
   campaignBriefIsEarlierEdition,
-  campaignBriefNamesNoEdition,
   campaignBriefIsOtherEdition,
+  campaignBriefLookupKeepsLooking,
+  campaignBriefLookupPick,
+  campaignBriefNamesNoEdition,
   campaignEditedEditionSlug,
   campaignEditionBriefSlug,
   campaignEventEditionYear,
@@ -74,6 +76,48 @@ describe('campaignBriefNamesNoEdition (#6803)', () => {
     ['a brief filed under an edition key', { slug: 'kubecon-cloudnativecon-europe-2027' }, false],
   ])('%s', (_name, overrides, expected) => {
     expect(campaignBriefNamesNoEdition(facts(overrides))).toBe(expected);
+  });
+});
+
+describe('the url lookup over the edition keys (#6803)', () => {
+  const hit = (
+    status: CampaignBriefLoadResult['status'] | null,
+    details: Partial<CampaignBriefEditionFacts> = {},
+    matchedSlug = 'k'
+  ): CampaignBriefLookupHit => ({
+    matchedSlug,
+    result:
+      status === null
+        ? null
+        : ({
+            status,
+            briefId: status === 'loaded' ? 'b' : null,
+            brief: status === 'loaded' ? { eventDetails: facts(details) } : null,
+            etag: null,
+            approved: true,
+          } as unknown as CampaignBriefLoadResult),
+  });
+  const undated = hit('loaded', {}, 'undated');
+  const dated = hit('loaded', { dates: 'March 15-18, 2027' }, 'dated');
+
+  it.each<[string, CampaignBriefLookupHit, boolean]>([
+    ['a miss', hit('none'), true],
+    ['a brief that names no edition', undated, true],
+    ['a dated brief', dated, false],
+    ['an unreadable brief', hit('unreadable'), false],
+    ['a failed request', hit(null), false],
+  ])('keeps looking after %s: %s', (_name, found, expected) => {
+    expect(campaignBriefLookupKeepsLooking(found)).toBe(expected);
+  });
+
+  it.each<[string, CampaignBriefLookupHit, CampaignBriefLookupHit, CampaignBriefLookupHit]>([
+    ['an undated brief over a miss', undated, hit('none'), undated],
+    ['an undated brief over a failed request', undated, hit(null), undated],
+    ['a dated brief over an undated one', undated, dated, dated],
+    ['an unreadable edition row over an undated brief', undated, hit('unreadable', {}, 'row'), hit('unreadable', {}, 'row')],
+    ['the next answer after a miss', hit('none'), dated, dated],
+  ])('keeps %s', (_name, held, next, expected) => {
+    expect(campaignBriefLookupPick(held, next)).toEqual(expected);
   });
 });
 

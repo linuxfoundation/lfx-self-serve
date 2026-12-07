@@ -43,7 +43,8 @@ import {
 import {
   briefSlugYearCandidates,
   campaignBriefIsOtherEdition,
-  campaignBriefNamesNoEdition,
+  campaignBriefLookupKeepsLooking,
+  campaignBriefLookupPick,
   campaignEditedEditionSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
@@ -3063,18 +3064,12 @@ export class PlanningTabComponent implements OnInit {
       );
     // Nor a newsletter: its slug already names the issue.
     const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear(), stage === 'Post-Event');
-    // A brief that names no edition (`campaignBriefNamesNoEdition`, #6803) is held as a fallback while the edition keys
-    // are asked: a dated brief found there is this edition's and takes its place, and a miss or a failure keeps it.
-    const undated = (found: CampaignBriefLookupHit): boolean =>
-      found.result?.status === 'loaded' && found.result.brief !== null && campaignBriefNamesNoEdition(found.result.brief.eventDetails);
-    const keepLooking = (found: CampaignBriefLookupHit): boolean => found.result !== null && (found.result.status === 'none' || undated(found));
+    // A brief that names no edition is held while the edition keys are asked, and yields to one found there (#6803).
     return candidates.reduce(
       (found$, candidate) =>
         found$.pipe(
           switchMap((found) =>
-            keepLooking(found)
-              ? lookup(candidate).pipe(map((next) => (undated(found) && (next.result === null || next.result.status === 'none') ? found : next)))
-              : of(found)
+            campaignBriefLookupKeepsLooking(found) ? lookup(candidate).pipe(map((next) => campaignBriefLookupPick(found, next))) : of(found)
           )
         ),
       lookup(slug)
@@ -3115,7 +3110,9 @@ export class PlanningTabComponent implements OnInit {
     const edition = this.generatedEdition;
     const baseSlug = edition !== null && edition.slug === generatedSlug ? edition.details.slug : generatedSlug;
     const lookUpKey = generatedSlug !== urlSlug && !this.offerIsFor(generatedSlug);
-    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug);
+    // Not when the offer is already the brief under the generated key: the save meets that one, and a brief under the
+    // year-less slug that names no edition would otherwise take its place and the key back (#6803).
+    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug) && !this.offerIsFor(generatedSlug);
     if (!lookUpKey && !lookUpBase) {
       return;
     }

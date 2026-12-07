@@ -463,6 +463,39 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
     });
 
+    it('keeps the edition brief the url lookup offered after generation, not an undated one under the year-less slug (#6803)', async () => {
+      const undated = {
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', name: 'Kubecon Europe', dates: '' } },
+        briefId: 'brief-undated',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult;
+      const edition = {
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe-2027', dates: 'March 23-26, 2027' } },
+        briefId: 'brief-2027',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult;
+      const stored = new Map<string, CampaignBriefLoadResult>([
+        ['kubecon-europe', undated],
+        ['kubecon-europe-2027', edition],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2027');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2027');
+    });
+
     it('keeps the key of a pre-edition brief for this edition when the url lookup answers after generation (#6654)', async () => {
       const pending = new Subject<CampaignBriefLoadResult>();
       campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
