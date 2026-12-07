@@ -103,6 +103,16 @@ describe('UserService.validateUserMetadata', () => {
       expect(service.validateUserMetadata({ [field]: '1'.repeat(limit) } as UserMetadata)).toBe(true);
     });
 
+    describe.each(Object.entries(PERSONAL_INFORMATION_FIELD_LIMITS))('%s runtime type', (field, limit) => {
+      it.each([[], ['1'.repeat(limit + 1)], 123, {}, false])('rejects non-string input %j', (value) => {
+        expect(() => service.validateUserMetadata({ [field]: value } as unknown as UserMetadata)).toThrow('Profile text fields must be strings');
+      });
+
+      it.each([undefined, null, ''])('accepts optional empty input %j', (value) => {
+        expect(service.validateUserMetadata({ [field]: value } as unknown as UserMetadata)).toBe(true);
+      });
+    });
+
     it.each([
       ['given_name', /First name is too long/],
       ['family_name', /Last name is too long/],

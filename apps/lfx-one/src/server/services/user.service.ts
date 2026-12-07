@@ -227,6 +227,15 @@ export class UserService {
    * @returns true if valid, throws error if invalid
    */
   public validateUserMetadata(metadata: UserMetadata): boolean {
+    // Requests arrive from a typed cast, so reject arrays and other non-string values before
+    // format coercion or length checks can let them bypass the editors' text-field constraints.
+    for (const field of Object.keys(PERSONAL_INFORMATION_FIELD_LIMITS) as (keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS)[]) {
+      const value = metadata?.[field];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        throw new Error('Profile text fields must be strings');
+      }
+    }
+
     // Validate t-shirt size if provided
     if (metadata?.t_shirt_size && !VALID_TSHIRT_SIZES.has(metadata.t_shirt_size)) {
       throw new Error(`Invalid t-shirt size. Must be one of: ${VALID_TSHIRT_SIZES_LABEL}`);

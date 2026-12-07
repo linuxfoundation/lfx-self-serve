@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal, WritableSignal } from '@angular/core';
+import { Component, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -17,12 +17,15 @@ import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 import { ProfileEditDrawerComponent } from './profile-edit-drawer.component';
 import { ProfileEditDrawerService } from './profile-edit-drawer.service';
 
+@Component({ selector: 'lfx-profile-edit-drawer-state-only', template: '' })
+class StateOnlyProfileEditDrawer extends ProfileEditDrawerComponent {}
+
 /**
  * Guards the impersonation read-only behavior of the profile edit drawer (#2399): the form must stay
  * genuinely disabled — including the organization control, which is re-synced independently of the
  * impersonation subscription on every drawer open (the bug a prior version of this fix missed) — and
- * every mutation handler must no-op while impersonating. Template is overridden empty so the class
- * logic runs without the PrimeNG/lfx wrapper children.
+ * every mutation handler must no-op while impersonating. The empty-template subclass exercises class
+ * logic without the PrimeNG/lfx wrapper children.
  */
 describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () => {
   const PROFILE: CombinedProfile = {
@@ -66,7 +69,7 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
     const drawer = new ProfileEditDrawerService();
 
     TestBed.configureTestingModule({
-      imports: [ProfileEditDrawerComponent],
+      imports: [StateOnlyProfileEditDrawer],
       providers: [
         { provide: PLATFORM_ID, useValue: 'browser' },
         {
@@ -85,10 +88,8 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
         { provide: ProfileEditDrawerService, useValue: drawer },
       ],
     });
-    // Empty template: exercise the class without rendering the PrimeNG/lfx wrapper children.
-    TestBed.overrideComponent(ProfileEditDrawerComponent, { set: { template: '', imports: [] } });
 
-    fixture = TestBed.createComponent(ProfileEditDrawerComponent);
+    fixture = TestBed.createComponent(StateOnlyProfileEditDrawer);
     comp = fixture.componentInstance;
     // Opening the drawer with a profile drives the seed + email/work-history reload pipelines.
     drawer.open(PROFILE);

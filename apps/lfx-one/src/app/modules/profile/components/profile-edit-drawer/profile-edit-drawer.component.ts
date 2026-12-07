@@ -17,6 +17,7 @@ import {
   normalizeTShirtSize,
   ORGANIZATION_INFO_TOOLTIP,
   PENDING_PROFILE_SAVE_KEY,
+  PERSONAL_INFORMATION_FIELD_LIMITS,
   PROFILE_BIO_MAX_LENGTH,
   TSHIRT_SIZES,
   US_STATES,
@@ -76,23 +77,23 @@ export class ProfileEditDrawerComponent {
 
   // Profile edit form
   public profileForm: FormGroup = this.fb.group({
-    given_name: ['', [Validators.maxLength(50)]],
-    family_name: ['', [Validators.maxLength(50)]],
+    given_name: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.given_name)]],
+    family_name: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.family_name)]],
     username: [{ value: '', disabled: true }],
-    country: ['', [Validators.maxLength(50)]],
-    state_province: ['', [Validators.maxLength(50)]],
-    city: ['', [Validators.maxLength(50)]],
-    address: ['', [Validators.maxLength(200)]],
-    postal_code: ['', [Validators.maxLength(20)]],
-    phone_number: ['', [Validators.maxLength(20)]],
+    country: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.country)]],
+    state_province: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.state_province)]],
+    city: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.city)]],
+    address: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.address)]],
+    postal_code: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.postal_code)]],
+    phone_number: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.phone_number)]],
     t_shirt_size: [''],
     // Code-point cap (not Validators.maxLength, which counts UTF-16 units) to match the
     // auth-service 2000-rune limit; the native maxlength attribute is intentionally dropped.
     bio: ['', [maxCodePointsValidator(PROFILE_BIO_MAX_LENGTH)]],
-    job_title: ['', [Validators.maxLength(100)]],
+    job_title: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.job_title)]],
     // Organization is selected from work-history orgs (a constrained list); the only remaining
-    // guard mirrors the backend limit (user.service.ts rejects organization > 200 chars).
-    organization: ['', [Validators.maxLength(200)]],
+    // guard mirrors the shared backend limit.
+    organization: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.organization)]],
   });
 
   // The profile currently being edited (seeded on each open). A signal so the computeds that read it
