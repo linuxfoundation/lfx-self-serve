@@ -1,7 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GOOGLE_BRIEF_AUDIENCE_APPROACHES, GOOGLE_BRIEF_TARGETING_LIMITS } from '../constants/campaign.constants';
+import {
+  GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_BRIEF_AUDIENCE_APPROACHES,
+  GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
+  GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN,
+  GOOGLE_BRIEF_TARGETING_LIMITS,
+  GOOGLE_GEO_REGION,
+} from '../constants/campaign.constants';
 import { getCountryByCode } from '../constants/countries.constants';
 import type { GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
@@ -20,7 +27,8 @@ function briefText(value: unknown, max: number): string {
 /**
  * The audience a brief's Google Search copy recommends (#6560), from its `recommended_audience`. An approach outside
  * `GOOGLE_BRIEF_AUDIENCE_APPROACHES` becomes `null`; segments are trimmed, de-duplicated case-insensitively, each cut
- * to `segmentLength` and capped at `maxSegments`; the rationale is cut to `rationaleLength`. `null` when nothing usable
+ * to `segmentLength` and capped at `maxSegments`, and a segment Google retired (similar audiences or lookalikes,
+ * {@link GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN}, #6734 B8) is left out; the rationale is cut to `rationaleLength`. `null` when nothing usable
  * is left, so the review step shows no empty Audience row.
  */
 export function normalizeGoogleBriefAudience(raw: unknown): GoogleBriefAudience | null {
@@ -34,6 +42,8 @@ export function normalizeGoogleBriefAudience(raw: unknown): GoogleBriefAudience 
   const segments: string[] = [];
   const seen = new Set<string>();
   for (const entry of Array.isArray(record['segments']) ? record['segments'] : []) {
+    // Checked on the whole entry, before the cut, so a long segment cannot lose its "lookalikes" to the length limit.
+    if (typeof entry === 'string' && GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN.test(entry.replace(/\s+/g, ' '))) continue;
     const segment = briefText(entry, limits.segmentLength);
     if (segment === '' || seen.has(segment.toLowerCase())) continue;
     seen.add(segment.toLowerCase());
@@ -52,12 +62,38 @@ export function normalizeGoogleBriefAssetsNote(raw: unknown): string {
 }
 
 /**
+ * The brief's suggested countries held to the venue's region (#6734, Google Ads reviewer B4): a country is kept only
+ * when {@link GOOGLE_GEO_REGION} puts it in the host country's region, and India and China
+ * ({@link GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST}) only when the event is held there. The host country goes first, added when
+ * the model left it out. There is no minimum: a short list beats padding. Without a host country Google can target
+ * (an online program, or a country outside the map), only the India and China rule applies. Codes are trimmed,
+ * upper-cased and de-duplicated; anything not a string is dropped. The Implement tab's seed ({@link googleBriefGeoSeed})
+ * still drops codes Google cannot target and caps the count.
+ */
+export function googleBriefVenueRegionGeos(geos: readonly unknown[], hostCountry?: string | null): string[] {
+  const host = typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
+  const hostTargetable = Object.hasOwn(GOOGLE_ADS_GEO_TARGET_MAP, host);
+  const region = hostTargetable ? (GOOGLE_GEO_REGION[host] ?? '') : '';
+  const kept = new Set<string>(hostTargetable ? [host] : []);
+  for (const entry of geos) {
+    if (typeof entry !== 'string') continue;
+    const code = entry.trim().toUpperCase();
+    if (code === '' || (code !== host && GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.includes(code))) continue;
+    if (region !== '' && GOOGLE_GEO_REGION[code] !== region) continue;
+    kept.add(code);
+  }
+  return [...kept];
+}
+
+/**
  * Hold a generated Google Search block's targeting fields to their bounds, in place (#6560), on the generate and refine
  * paths, so a saved brief stores what the review step shows. `recommended_audience` and `assets_note` are replaced by
- * their normalized form, or removed when nothing usable is left; `recommended_geos` is left to the Implement tab's seed
- * ({@link googleBriefGeoSeed}), which already filters it.
+ * their normalized form, or removed when nothing usable is left. `recommended_geos` is held to the venue's region
+ * ({@link googleBriefVenueRegionGeos}, #6734) and left to the Implement tab's seed for the rest.
  */
-export function normalizeGoogleBriefTargetingFields(search: Record<string, unknown>): void {
+export function normalizeGoogleBriefTargetingFields(search: Record<string, unknown>, hostCountry?: string | null): void {
+  if (Array.isArray(search['recommended_geos'])) search['recommended_geos'] = googleBriefVenueRegionGeos(search['recommended_geos'], hostCountry);
+
   const audience = normalizeGoogleBriefAudience(search['recommended_audience']);
   if (audience) search['recommended_audience'] = audience;
   else delete search['recommended_audience'];

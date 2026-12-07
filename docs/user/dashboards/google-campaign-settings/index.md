@@ -41,7 +41,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 intercom_collection: Dashboards
 ---
 
@@ -114,7 +114,7 @@ The campaign does not serve in the places listed here.
 - To exclude a city, region, metro or postal code, search for it by name or postal code in **Place or postal code** and pick it from the results. A place already excluded is listed but can't be picked again. Where the search isn't available, type the place's numeric Google geo target id in **Geo target id** and choose **Exclude**.
 - Each excluded place shows as a chip, with Google's name for a place you picked from the search. Select its **×** to remove it.
 - You can exclude up to 500 places. This limit is separate from the 500 places you can target.
-- A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then nearby high-intent countries, or the US and Canada (plus Mexico for an event there) for an event in North America. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
+- A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then only countries in the event's own region, or the US and Canada (plus Mexico for an event there) for an event in North America. India and China are suggested only for an event held there, because clicks in India cost so much less that they would take the whole budget; you can still add either by hand. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
 
 ## More demographics
 
@@ -246,8 +246,8 @@ Each image's size and shape are checked before anything is created. The images, 
 
 When a brief includes Google Ads, the **Plan** tab shows a **Google targeting** block under the suggested keywords, so you can check who the campaign will reach before you select **Proceed to Implement**:
 
-- **Locations**: the countries the brief recommends. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
-- **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
+- **Locations**: the countries the brief recommends. For an event in a country Google targeting supports here, they are all in the event's own region, and India and China are included only for an event held there. Refining the brief does not add a country from another region: add it on the **Implement** tab. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
+- **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Similar audiences (lookalikes) are never suggested, because Google retired them. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
 - **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max.
 
 The block is saved with the brief. A brief generated before this block existed shows only its locations, or no block at all.

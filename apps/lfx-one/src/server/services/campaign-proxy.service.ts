@@ -17,6 +17,7 @@ import {
   GOOGLE_ADS_MAX_SITELINKS,
   GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
+  GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
   GOOGLE_BRIEF_TARGETING_LIMITS,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
@@ -624,10 +625,10 @@ GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
 - Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters, so none runs into the limit. At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
-- recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the 10-15 highest-intent countries for attendees: the host country, its neighbours and the region's largest tech markets. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
+- recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the host country and only the countries in its own region whose people realistically travel to it (for an event in Japan, nearby East Asia and Pacific markets; for one in Europe, other European countries); never a country in another region. There is no minimum: a short list is better than padding. Never include ${GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.map((code) => `"${code}"`).join(' or ')} (India or China) unless the event is held there: clicks in India cost so much less that they take the whole budget, and China has its own sites. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
 - recommended_audience (in "google_search"): who the Google campaigns should reach, as an object:
   - approach: one of ${GOOGLE_BRIEF_AUDIENCE_APPROACHES.map((value) => `"${value}"`).join(', ')}. "prospecting" reaches new people through audience segments; "target_lists" reaches people already known through customer lists and remarketing; "both" does both. When the Campaign Goal is conversions or lead generation, lean "target_lists" or "both" (remarketing to site visitors, past attendees or learners). When it is brand awareness, traffic or engagement, or no goal is given, lean "prospecting".
-  - segments: 3-${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments} short descriptions of audience segment TYPES that Google Ads offers, each naming its type first, e.g. "Custom segment: people searching Kubernetes, cloud native", "Customer list: past attendees (HubSpot)", "Website visitors: event site, last 180 days", "In-market: Software / Cloud services". Describe segments only; never claim a list already exists in the account.
+  - segments: 3-${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments} short descriptions of audience segment TYPES that Google Ads offers, each naming its type first, e.g. "Website visitors: event site, last 180 days" (retargeting), "Custom segment: people searching Kubernetes, cloud native" (prospecting by intent), "Customer list: past attendees (HubSpot)", and "In-market: Software / Cloud services" or an affinity segment only layered on top of those. Never suggest similar audiences or lookalikes: Google retired them in 2023. Describe segments only; never claim a list already exists in the account.
   - rationale: ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.rationaleLength} characters, one plain sentence on why this approach fits the goal and audience.
 - assets_note (in "google_search"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo for Demand Gen and Performance Max; sitelinks and callouts are generated from the page. A note, not a checklist.
 
@@ -2935,7 +2936,8 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * ({@link ensureShortGoogleDescription}, #5494). The older nesting under `platforms`, and the older
  * `demand_gen` key, are held to the same limits. The Google Search block's targeting fields
  * (`recommended_audience`, `assets_note`) are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
- * brief saves what the Plan tab's Targeting block shows.
+ * brief saves what the Plan tab's Targeting block shows. Similar-audience segments are dropped (B8), and with the
+ * event's country the suggested countries are held to the venue's region (B4, #6734).
  *
  * With the event's facts, the Google copy is then checked against them (#6679, Google Ads reviewer
  * round 2). Lines naming a day the event does not run on are dropped, or the date
@@ -2984,7 +2986,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
-    normalizeGoogleBriefTargetingFields(gs);
+    normalizeGoogleBriefTargetingFields(gs, event?.countryCode);
     if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
     if (Array.isArray(gs['descriptions'])) gs['descriptions'] = fitDescriptions(gs['descriptions'], widths.searchDescription);
     onEventDates(gs, 'headlines', GOOGLE_SEARCH_AD_MIN_LINES.headlines);

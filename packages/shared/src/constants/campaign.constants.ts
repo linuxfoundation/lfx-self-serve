@@ -2477,6 +2477,59 @@ export const GOOGLE_ADS_GEO_TARGET_MAP: Record<string, string> = {
 };
 
 /**
+ * The region each {@link GOOGLE_ADS_GEO_TARGET_MAP} country belongs to, for the brief's venue-region rule (#6734,
+ * Google Ads reviewer B4): a brief suggests only countries in the venue's own region, because a Japan event's budget
+ * spent in the US or UK reaches few likely buyers. India is a region of its own, so an India event is not padded with
+ * East Asia and an East Asia event is not padded with India. Keep it in step with the map above: a country missing
+ * here is kept only for an event held there.
+ */
+export const GOOGLE_GEO_REGION: Readonly<Record<string, string>> = {
+  US: 'north-america',
+  CA: 'north-america',
+  MX: 'north-america',
+  BR: 'south-america',
+  GB: 'europe',
+  DE: 'europe',
+  FR: 'europe',
+  NL: 'europe',
+  SE: 'europe',
+  CH: 'europe',
+  IE: 'europe',
+  ES: 'europe',
+  IT: 'europe',
+  AT: 'europe',
+  FI: 'europe',
+  NO: 'europe',
+  DK: 'europe',
+  BE: 'europe',
+  PL: 'europe',
+  CZ: 'europe',
+  IL: 'middle-east',
+  IN: 'south-asia',
+  JP: 'east-asia-pacific',
+  KR: 'east-asia-pacific',
+  CN: 'east-asia-pacific',
+  TW: 'east-asia-pacific',
+  HK: 'east-asia-pacific',
+  SG: 'east-asia-pacific',
+  AU: 'east-asia-pacific',
+  NZ: 'east-asia-pacific',
+};
+
+/**
+ * Countries a brief never suggests unless the event is held there (#6734, B4): clicks in India cost so much less that
+ * they take the whole budget, and China is served by its own sites. An operator can still add either by hand.
+ */
+export const GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST: readonly string[] = ['IN', 'CN'];
+
+/**
+ * Segment types a brief never recommends (#6734, Google Ads reviewer B8): Google retired similar audiences
+ * (lookalikes) in 2023, so a segment naming one cannot be built. The words may be joined by spaces, an ASCII
+ * hyphen or a Unicode hyphen or dash ("Look alike", "Look‑alike", "Similar-audiences"), or not at all.
+ */
+export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015]*audiences?\b|\blook[\s\-\u2010-\u2015]*alikes?\b/iu;
+
+/**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
  * campaign-service v1.0.32).
  *
