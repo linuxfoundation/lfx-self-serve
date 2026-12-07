@@ -879,6 +879,17 @@ const MAX_SCAN_CHARS = 1024 * 1024;
 /** Prose characters the scan will collect, before the JSON-LD budget is added. */
 const MAX_SOURCE_CHARS = 150_000;
 
+/**
+ * Wall-clock milliseconds one scan may run before it stops and returns what it has.
+ *
+ * The scan runs synchronously on the event loop that also serves SSR and every API route, so its
+ * cost has to be bounded by TIME, not only by input size: every bound above caps how much is read,
+ * and none caps how much work a shape of markup can cause per character read. A real page scans
+ * in single-digit milliseconds and the densest adversarial pages in the spec in tens, so this
+ * never trips on either, even on a slow host; it is the backstop for a shape no one has found yet.
+ */
+const SCAN_TIME_BUDGET_MS = 500;
+
 /** Identifies a `<script>` whose `type` marks it as JSON-LD, tested against its opening tag only. */
 const JSON_LD_ATTR_RE = /\stype\s*=\s*(?:["']application\/ld\+json["']|application\/ld\+json(?=[\s/>]|$))/iy;
 
@@ -890,9 +901,10 @@ const EXTRACTABLE_BLOCK_RE = /^<(script|style|svg)(?=[\s/>])/i;
  *
  * Used only by the svg depth scan, to skip a nested raw-text body whose CONTENT can contain
  * `<svg`-looking text. The token alone, with the tag end resolved by `startTagEnd`, for the same
- * reason `SVG_TAG_RE` carries no attribute span.
+ * reason `SVG_TAG_RE` carries no attribute span. STICKY: tested only at a `<` the walk in
+ * `firstInertOpening` has already found outside an attribute value.
  */
-const RAW_TEXT_OPEN_RE = /<(script|style)(?=[\s/>])/gi;
+const RAW_TEXT_OPEN_RE = /<(script|style)(?=[\s/>])/iy;
 
 /** A nested `<svg>` open or close tag, used for depth matching. */
 const SVG_TAG_RE = /<(\/?)svg(?=[\s/>])/gi;
@@ -1011,12 +1023,13 @@ function isJsonLdTag(html: string, tagStart: number, openEnd: number): boolean {
  * anchored at a known offset with no lazy span to backtrack over. The shapes that stalled earlier
  * revisions -- 5 MiB of unmatched `<script `, `<svg ` or `<!-- ` -- cost single-digit milliseconds.
  *
- * Bounds, in order: `MAX_SCAN_CHARS` how much is read, `MAX_SOURCE_CHARS` how much prose is kept,
- * `MAX_JSON_LD_BLOCKS` how many structured blocks contribute, and `EXTRACTION_CHAR_CAP` /
- * `JSON_LD_BUDGET` at the caller how much reaches the prompt.
+ * Bounds, in order: `MAX_SCAN_CHARS` how much is read, `SCAN_TIME_BUDGET_MS` how long the scan may
+ * run, `MAX_SOURCE_CHARS` how much prose is kept, `MAX_JSON_LD_BLOCKS` how many structured blocks
+ * contribute, and `EXTRACTION_CHAR_CAP` / `JSON_LD_BUDGET` at the caller how much reaches the prompt.
  */
 function scanExtractable(html: string): { prose: string; jsonLd: string } {
   const scan = html.length > MAX_SCAN_CHARS ? html.slice(0, MAX_SCAN_CHARS) : html;
+  const expired = scanDeadline(SCAN_TIME_BUDGET_MS);
   let prose = '';
   let kept = 0;
   let jsonLd = '';
@@ -1040,6 +1053,13 @@ function scanExtractable(html: string): { prose: string; jsonLd: string } {
   // page the schema happened to sit -- and footer schema is ordinary. `flush` already refuses to
   // exceed the budget, so scanning on costs a walk over the remaining markup and nothing else.
   while (cursor < scan.length) {
+    if (expired()) {
+      // Out of time. `cursor` is never inside a block here, so everything before it is prose: the
+      // same partial result an unclosed block returns.
+      flush(cursor);
+      return { prose: normalizeProse(prose), jsonLd };
+    }
+
     const lt = scan.indexOf('<', cursor);
     if (lt === -1) {
       break;
@@ -1107,7 +1127,7 @@ function scanExtractable(html: string): { prose: string; jsonLd: string } {
     let blockEnd: number;
     let closeStart = -1;
     if (tag === 'svg') {
-      blockEnd = svgBlockEnd(scan, openEnd);
+      blockEnd = svgBlockEnd(scan, openEnd, expired);
     } else {
       const close = rawTextBlockEnd(scan, tag, openEnd);
       blockEnd = close === -1 ? -1 : close.blockEnd;
@@ -1115,9 +1135,10 @@ function scanExtractable(html: string): { prose: string; jsonLd: string } {
     }
 
     if (blockEnd === -1) {
-      // Unclosed -- genuinely, or because its close lies past `MAX_SCAN_CHARS`. Either way what
-      // follows is still INSIDE the element, so it must not be copied out as prose. An earlier
-      // revision advanced past the opening tag here and fed a 1.2 MiB script body to the prompt.
+      // Unclosed -- genuinely, because its close lies past `MAX_SCAN_CHARS`, or because the scan ran
+      // out of time before finding it. Either way what follows is still INSIDE the element, so it
+      // must not be copied out as prose. An earlier revision advanced past the opening tag here and
+      // fed a 1.2 MiB script body to the prompt.
       return { prose: normalizeProse(prose), jsonLd };
     }
 
@@ -1179,35 +1200,39 @@ const INERT_LOOKAHEAD = 4096;
 const INERT_TOKEN_MAX = 8;
 
 /**
- * `indexOf` that ignores hits inside a quoted attribute value.
+ * The first comment or `<script>`/`<style>` opening in `window` that is not inside a quoted
+ * attribute value: its offset, and the raw-text tag name (`''` for a comment). Null when there is
+ * none.
  *
- * A `<!--` written inside an attribute is text, not a comment opening; treating it as one made the
- * inert walk hunt for a `-->` that never comes and drop everything after it.
- */
-function quoteAwareIndexOf(haystack: string, needle: string): number {
-  let at = haystack.indexOf(needle);
-  while (at !== -1 && isInsideAttributeValue(haystack, at)) {
-    at = haystack.indexOf(needle, at + 1);
-  }
-  return at;
-}
-
-/**
- * Whether `index` falls inside a quoted attribute value, scanning from the start of `text`.
+ * A `<!--` or `<script` written inside an attribute is text, not markup. Treating it as markup made
+ * the inert walk hunt for a close that never comes and drop the page tail
+ * (`<svg><g data-x="<script>"/>...`). The quote state is tracked in ONE forward pass: re-deriving
+ * it from the window's start for each candidate cost O(candidates x window) on a window full of
+ * quoted candidates.
  *
  * Quote mode opens only on a quote that follows `=`, matching `startTagEnd` -- a stray apostrophe
- * in an unquoted value is a character, not a delimiter.
+ * in an unquoted value is a character, not a delimiter. Every window starts outside a value.
  */
-function isInsideAttributeValue(text: string, index: number): boolean {
+function firstInertOpening(window: string): { offset: number; rawTag: string } | null {
   let quote = '';
   let afterEquals = false;
-  for (let i = 0; i < index; i++) {
-    const ch = text[i];
+  for (let i = 0; i < window.length; i++) {
+    const ch = window[i];
     if (quote !== '') {
       if (ch === quote) {
         quote = '';
       }
       continue;
+    }
+    if (ch === '<') {
+      if (window.startsWith('<!--', i)) {
+        return { offset: i, rawTag: '' };
+      }
+      RAW_TEXT_OPEN_RE.lastIndex = i;
+      const raw = RAW_TEXT_OPEN_RE.exec(window);
+      if (raw !== null) {
+        return { offset: i, rawTag: raw[1].toLowerCase() };
+      }
     }
     if ((ch === '"' || ch === "'") && afterEquals) {
       quote = ch;
@@ -1222,7 +1247,23 @@ function isInsideAttributeValue(text: string, index: number): boolean {
       afterEquals = false;
     }
   }
-  return quote !== '';
+  return null;
+}
+
+/**
+ * A check that answers true once `budgetMs` of wall-clock time has passed since it was made.
+ *
+ * Read at the head of every scan loop. One clock read costs tens of nanoseconds, so even a page
+ * that makes a loop turn once per character adds only milliseconds, and a real page adds nothing
+ * measurable. It stays true once it has tripped.
+ */
+function scanDeadline(budgetMs: number): () => boolean {
+  const deadline = performance.now() + budgetMs;
+  let tripped = false;
+  return () => {
+    tripped = tripped || performance.now() > deadline;
+    return tripped;
+  };
 }
 
 /**
@@ -1235,8 +1276,10 @@ function isInsideAttributeValue(text: string, index: number): boolean {
  * The svg depth scan runs beneath the main loop and sees the element's raw interior, where a
  * `<svg`-looking token can be a comment's content or a nested `<style>` body's text rather than a
  * tag. Both have to be skipped, or the depth count is wrong in one direction or the other.
+ *
+ * Also -1 once `expired` trips, so the element reads as unclosed and nothing inside it is kept.
  */
-function advanceInert(html: string, from: number, at: number): number {
+function advanceInert(html: string, from: number, at: number, expired: () => boolean): number {
   let cursor = from;
 
   // Bounded by SLICING, not by testing the result of an unbounded search.
@@ -1248,6 +1291,9 @@ function advanceInert(html: string, from: number, at: number): number {
   // O(N x window) (~8s on 150k comments), while not slicing at all made every sibling `<svg>`
   // scan the rest of the page (24.7s on 5 MiB of svg markup).
   while (cursor < at) {
+    if (expired()) {
+      return -1;
+    }
     // Scan a bounded LOOKAHEAD rather than the whole remaining window. `INERT_LOOKAHEAD` is far
     // larger than any opening tag or comment marker, so a region starting within the window is
     // always found -- and when the lookahead is clear the cursor jumps by its whole length, which
@@ -1255,18 +1301,9 @@ function advanceInert(html: string, from: number, at: number): number {
     const limit = Math.min(cursor + INERT_LOOKAHEAD, at);
     const window = html.slice(cursor, limit);
 
-    const commentOffset = quoteAwareIndexOf(window, '<!--');
-    RAW_TEXT_OPEN_RE.lastIndex = 0;
-    let rawMatch = RAW_TEXT_OPEN_RE.exec(window);
-    // Skip candidates sitting INSIDE an attribute value. `startTagEnd` and `isJsonLdTag` were made
-    // quote-aware; this search was not, so `<svg><g data-x="<script>"/>...` read the attribute's
-    // text as a real `<script>` opening, failed to find its close, and dropped the page tail.
-    while (rawMatch !== null && isInsideAttributeValue(window, rawMatch.index)) {
-      RAW_TEXT_OPEN_RE.lastIndex = rawMatch.index + 1;
-      rawMatch = RAW_TEXT_OPEN_RE.exec(window);
-    }
+    const opening = firstInertOpening(window);
 
-    if (commentOffset === -1 && rawMatch === null) {
+    if (opening === null) {
       if (limit >= at) {
         return at;
       }
@@ -1276,10 +1313,9 @@ function advanceInert(html: string, from: number, at: number): number {
       continue;
     }
 
-    const commentFirst = rawMatch === null || (commentOffset !== -1 && commentOffset < rawMatch.index);
+    const start = cursor + opening.offset;
 
-    if (commentFirst) {
-      const start = cursor + commentOffset;
+    if (opening.rawTag === '') {
       const end = html.indexOf('-->', start + 4);
       if (end === -1) {
         return -1;
@@ -1291,7 +1327,6 @@ function advanceInert(html: string, from: number, at: number): number {
       continue;
     }
 
-    const start = cursor + (rawMatch as RegExpExecArray).index;
     const openEnd = startTagEnd(html, start);
     if (openEnd === -1) {
       return -1;
@@ -1307,7 +1342,7 @@ function advanceInert(html: string, from: number, at: number): number {
       }
       continue;
     }
-    const close = rawTextBlockEnd(html, (rawMatch as RegExpExecArray)[1].toLowerCase(), openEnd);
+    const close = rawTextBlockEnd(html, opening.rawTag, openEnd);
     if (close === -1) {
       return -1;
     }
@@ -1321,9 +1356,10 @@ function advanceInert(html: string, from: number, at: number): number {
  * The end of an `<svg>` element, counting nesting, or -1 if it does not close within the scan.
  *
  * `svg` is the one element here that can contain another of its own kind -- exported icons and
- * charts do it routinely -- so its end is the MATCHING close, not the first one.
+ * charts do it routinely -- so its end is the MATCHING close, not the first one. Also -1 once
+ * `expired` trips.
  */
-function svgBlockEnd(scan: string, openEnd: number): number {
+function svgBlockEnd(scan: string, openEnd: number, expired: () => boolean): number {
   SVG_TAG_RE.lastIndex = openEnd + 1;
   let depth = 1;
   // How far the inert-region walk has already classified. Forward-only; see the note below.
@@ -1331,6 +1367,9 @@ function svgBlockEnd(scan: string, openEnd: number): number {
   let tag = SVG_TAG_RE.exec(scan);
 
   while (tag !== null) {
+    if (expired()) {
+      return -1;
+    }
     // Anything between the opening tag and here that is NOT ordinary markup -- a comment, or a
     // nested `<script>`/`<style>` body -- can contain a `<svg`-looking token that is plain text.
     // Counting those broke the depth both ways: a commented opening left the element looking
@@ -1345,7 +1384,7 @@ function svgBlockEnd(scan: string, openEnd: number): number {
     // than once per tag -- re-deriving from the element start cost 6.4s on 1k levels of nesting.
     // `advanceInert` bounds the scan within that; see its own note.
     if (tag.index >= inertCursor) {
-      const skipTo = advanceInert(scan, inertCursor, tag.index);
+      const skipTo = advanceInert(scan, inertCursor, tag.index, expired);
       if (skipTo === -1) {
         // Unterminated inert region: nothing past it can be classified.
         return -1;
@@ -1406,13 +1445,14 @@ function normalizeProse(prose: string): string {
  * more per character: schema.org `Event` markup carries `startDate`, `endDate` and `location`
  * exactly as the prompt asks for them, while prose has to be read for the same facts.
  *
- * FOUR bounds sit in this path. Each answers a different question, so removing any one is not
+ * FIVE bounds sit in this path. Each answers a different question, so removing any one is not
  * covered by the others:
  *
  *   - `MAX_RESPONSE_BYTES` (5 MiB, `url-validation.ts`) — how much is DOWNLOADED. `fetchSafeUrl`
  *     validates the URL and every redirect hop against private ranges; this bounds the body it
  *     will buffer, which its 15s timeout does not.
  *   - `MAX_SCAN_CHARS` (1 MiB) — how much of that body is READ.
+ *   - `SCAN_TIME_BUDGET_MS` (500 ms) — how long the scan may RUN on the event loop.
  *   - `MAX_SOURCE_CHARS` (150k) — how much PROSE is kept.
  *   - `EXTRACTION_CHAR_CAP` (60k) with `JSON_LD_BUDGET` (20k) — how much reaches the PROMPT.
  */
