@@ -85,14 +85,13 @@ describe('Member 360 workbook and tracker round trips', () => {
       `<definedNames><definedName name="Tracked">${range}</definedName></definedNames>`
     );
 
-  it('reads only cell values, leaving merges, validations and defined names unexpanded', async () => {
+  it('loads cell values without the data validations or defined names a tracker carries', async () => {
     const xlsx = Object.getPrototypeOf(new ExcelJS.Workbook().xlsx) as { load: (...args: unknown[]) => Promise<ExcelJS.Workbook> };
     const load = vi.spyOn(xlsx, 'load');
     try {
       const bytes = await editedTracker({
         sheet: withSheetParts({
           trailing:
-            '<mergeCells count="1"><mergeCell ref="B2:C2"/></mergeCells>' +
             '<dataValidations count="1"><dataValidation type="list" sqref="B2:B2001"><formula1>"EMEA,APAC"</formula1></dataValidation></dataValidations>',
         }),
         workbook: withDefinedName('Tracker!$A$1:$C$2001'),
@@ -100,26 +99,26 @@ describe('Member 360 workbook and tracker round trips', () => {
       expect((await parseMember360Xlsx('tracker.xlsx', bytes)).rows).toEqual([{ company: SYNTHETIC_ORG_NAME, region: 'EMEA', owner: '' }]);
       const loaded = await load.mock.results[0].value;
       expect(loaded.definedNames.model).toEqual([]);
-      expect(loaded.worksheets[0].hasMerges).toBe(false);
       expect(loaded.worksheets[0].dataValidations.model).toEqual({});
     } finally {
       load.mockRestore();
     }
   });
 
-  it('parses a small workbook whose merge, validation, column span and defined name each cover the whole grid', async () => {
-    const grid = 'A1:XFD1048576';
+  it('parses a tracker with sheet-wide data validations, column spans and defined names', async () => {
     const bytes = await editedTracker({
       sheet: withSheetParts({
         cols: '<cols><col min="1" max="100000000" width="9"/></cols>',
-        trailing:
-          '<mergeCells count="1"><mergeCell ref="D2:XFD1048576"/></mergeCells>' +
-          `<dataValidations count="1"><dataValidation type="whole" sqref="${grid}"><formula1>1</formula1></dataValidation></dataValidations>`,
+        trailing: '<dataValidations count="1"><dataValidation type="whole" sqref="A1:XFD1048576"><formula1>1</formula1></dataValidation></dataValidations>',
       }),
       workbook: withDefinedName('Tracker!$A$1:$XFD$1048576'),
     });
-    expect(bytes.byteLength).toBeLessThan(16 * 1024);
     expect((await parseMember360Xlsx('tracker.xlsx', bytes)).rows).toEqual([{ company: SYNTHETIC_ORG_NAME, region: 'EMEA', owner: '' }]);
+  });
+
+  it('asks for merged cells to be unmerged rather than reading them as empty', async () => {
+    const bytes = await editedTracker({ sheet: withSheetParts({ trailing: '<mergeCells count="1"><mergeCell ref="B2:C2"/></mergeCells>' }) });
+    await expect(parseMember360Xlsx('tracker.xlsx', bytes)).rejects.toThrow('Unmerge the cells');
   });
 
   it('stops reading a sheet at the tracker row and cell caps', async () => {

@@ -38,11 +38,9 @@ export const MEMBER_360_CHART_NAMESPACES = {
 } as const;
 
 /**
- * ExcelJS options for reading an uploaded tracker, which needs only cell values. `ignoreNodes` skips
- * the worksheet parts ExcelJS expands one object per cell or column over the range they declare
- * (column spans, data validations, merges), so merged-away cells read as empty. ExcelJS reads
- * `maxRows` (row elements per sheet) and `maxCols` (cells per row) although its types omit them; a
- * sheet past either stops parsing there.
+ * ExcelJS options for reading an uploaded tracker, which needs only cell values, so the listed
+ * worksheet parts are not loaded. ExcelJS reads `maxRows` (row elements per sheet) and `maxCols`
+ * (cells per row) although its types omit them; a sheet past either stops parsing there.
  */
 export const MEMBER_360_TRACKER_XLSX_READ_OPTIONS = {
   ignoreNodes: ['cols', 'dataValidations', 'mergeCells'],
@@ -52,6 +50,12 @@ export const MEMBER_360_TRACKER_XLSX_READ_OPTIONS = {
 
 /** The workbook part ExcelJS reads defined names from, matched after it strips one leading slash. */
 export const MEMBER_360_TRACKER_WORKBOOK_PART = 'xl/workbook.xml';
+
+/** Worksheet part names, matched the way ExcelJS matches them. */
+export const MEMBER_360_TRACKER_WORKSHEET_PART = /xl\/worksheets\/sheet\d+\.xml/;
+
+/** A merged range in a worksheet part. */
+export const MEMBER_360_TRACKER_MERGE_CELL_TAG = /<mergeCell[\s/>]/;
 
 /** Opening and closing `<definedNames>` tags, renamed before load (see `parseMember360Xlsx`). */
 export const MEMBER_360_TRACKER_DEFINED_NAMES_TAG = /<(\/?)definedNames(?=[\s/>])/g;

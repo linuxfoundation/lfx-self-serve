@@ -124,10 +124,10 @@ The intake and ranking filters use LFX wrappers with reactive FormGroups. The fi
 `POST /api/mktg-agents/member-360/tracker?project=&filename=` receives raw
 `application/octet-stream` bytes, capped at 5 MB. The BFF requires the resolved
 project's writer grant before parsing. XLSX expansion is streamed and bounded before
-ExcelJS reads XML, and ExcelJS then loads only cell values: it skips column spans,
-data validations and merges (merged-away cells read as empty), the workbook's defined
-names are renamed out of its reach, and it stops at the row and cell caps, so no range a
-workbook declares is expanded cell by cell. Trackers have one sheet, unique
+ExcelJS reads XML, and ExcelJS then loads only cell values: it skips column spans
+and data validations, the workbook's defined names are renamed out of its reach, and
+it stops at the row and cell caps. A sheet with merged cells is refused with a request
+to unmerge them. Trackers have one sheet, unique
 non-empty headers, at most 2,000 rows and 100 columns. The form accepts up to ten files with a 5 MB combined parsed
 payload cap. Parsing stores rows privately in the same object-store purpose as run records, under `member-360-trackers/{project}/{opaqueId}.json`, bound to a hash of the creator subject. The response contains only an opaque id, row/column counts, parsed byte count and optional kind. Generate accepts `trackerIds`, not rows, resolves writer entitlement first, then reloads and validates the project/creator-bound records and aggregate size before rendering the unchanged upstream intake. Records expire for reads after six hours, allowing an interrupted intake to resume; expired or unavailable ids require re-upload. Only after `startForOneOff` durably registers the acknowledged Guild run does the controller request best-effort consumed-row deletion. A registration failure retains the receipts for retry. An expired owned read also deletes before rejection; a failed erase is retried once, then logged using an opaque receipt id/reason only. Explicit Remove reports failure after both attempts; background cleanup remains best-effort without row/provider-error data.
 

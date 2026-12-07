@@ -26,6 +26,9 @@ describe('upload body parser', { timeout: 30_000 }, () => {
   let port: number;
   // Resolves when a request reaches the budget route, before its reservation is checked.
   let onBudgetArrival: (() => void) | undefined;
+  // The slow route signals once it holds the body, then answers only when `slowAnswer` resolves.
+  let onSlowRoute: (() => void) | undefined;
+  let slowAnswer: Promise<void> = Promise.resolve();
 
   beforeAll(async () => {
     const { apiErrorHandler } = await import('./error-handler.middleware');
@@ -35,15 +38,21 @@ describe('upload body parser', { timeout: 30_000 }, () => {
       res.json({ isBuffer: Buffer.isBuffer(req.body), length: Buffer.isBuffer(req.body) ? req.body.length : null });
     };
     app.post('/api/upload', uploadBodyParser, echo);
+    const budgetParser = createUploadBodyParser(10);
     app.post(
       '/api/budget',
       (_req: Request, _res: Response, next: NextFunction) => {
         onBudgetArrival?.();
         next();
       },
-      createUploadBodyParser(10),
+      budgetParser,
       echo
     );
+    app.post('/api/budget-slow', budgetParser, async (req: Request, res: Response) => {
+      onSlowRoute?.();
+      await slowAnswer;
+      echo(req, res);
+    });
     app.use('/api/*', apiErrorHandler);
 
     await new Promise<void>((resolve) => {
@@ -129,13 +138,41 @@ describe('upload body parser', { timeout: 30_000 }, () => {
     expect(accepted.status).toBe(200);
   });
 
+  it('frees the budget when a client stops partway through its body', async () => {
+    const arrived = new Promise<void>((resolve) => (onBudgetArrival = resolve));
+    const held = open('/api/budget', { 'Content-Length': 8 });
+    held.result.catch(() => undefined);
+    held.req.write(Buffer.alloc(1));
+    await arrived;
+    onBudgetArrival = undefined;
+    held.req.destroy();
+
+    await expect.poll(async () => (await upload('/api/budget', Buffer.alloc(5))).status, { timeout: 5_000 }).toBe(200);
+  });
+
+  it('keeps the budget held while the route still has the body of a client that left', async () => {
+    let answer!: () => void;
+    slowAnswer = new Promise<void>((resolve) => (answer = resolve));
+    const reached = new Promise<void>((resolve) => (onSlowRoute = resolve));
+    const held = open('/api/budget-slow', { 'Content-Length': 8 });
+    held.result.catch(() => undefined);
+    held.req.end(Buffer.alloc(8));
+    await reached;
+    onSlowRoute = undefined;
+    held.req.destroy();
+
+    expect((await upload('/api/budget', Buffer.alloc(5))).status).toBe(503);
+    answer();
+    await expect.poll(async () => (await upload('/api/budget', Buffer.alloc(5))).status, { timeout: 5_000 }).toBe(200);
+  });
+
   it('is the only parser on the attachment and document upload routes', async () => {
     const routesDir = join(__dirname, '..', 'routes');
     const files = (await readdir(routesDir)).filter((file) => file.endsWith('.route.ts'));
     const sources = await Promise.all(files.map(async (file) => [file, await readFile(join(routesDir, file), 'utf8')] as const));
     expect(sources.filter(([, source]) => /express\.raw\(\s*\{\s*type:\s*'\*\/\*'/.test(source)).map(([file]) => file)).toEqual([]);
     for (const file of ['meetings.route.ts', 'past-meetings.route.ts', 'projects.route.ts', 'committees.route.ts']) {
-      expect(sources.find(([name]) => name === file)?.[1]).toMatch(/\/upload', uploadBodyParser,/);
+      expect(sources.find(([name]) => name === file)?.[1]).toMatch(/\/upload',\s*uploadBodyParser,/);
     }
   });
 });

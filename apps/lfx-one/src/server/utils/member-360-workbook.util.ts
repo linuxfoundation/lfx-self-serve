@@ -29,7 +29,9 @@ import {
   MEMBER_360_SUMMARY_WATCHLIST_ROWS,
   MEMBER_360_WORKBOOK_TIER_FILLS,
   MEMBER_360_TRACKER_DEFINED_NAMES_TAG,
+  MEMBER_360_TRACKER_MERGE_CELL_TAG,
   MEMBER_360_TRACKER_WORKBOOK_PART,
+  MEMBER_360_TRACKER_WORKSHEET_PART,
   MEMBER_360_TRACKER_XLSX_READ_OPTIONS,
 } from '../constants/member-360-workbook.constants';
 import { addMember360SummaryChart } from './member-360-chart.util';
@@ -102,7 +104,7 @@ export function member360TrackerFromRows(filename: string, matrix: string[][]): 
 export async function parseMember360Xlsx(filename: string, bytes: ArrayBuffer): Promise<Member360Tracker> {
   const zip = await validateTrackerZip(bytes);
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await withoutDefinedNames(zip, bytes), MEMBER_360_TRACKER_XLSX_READ_OPTIONS);
+  await workbook.xlsx.load(await prepareTrackerWorkbook(zip, bytes), MEMBER_360_TRACKER_XLSX_READ_OPTIONS);
   const sheet = workbook.worksheets[0];
   if (!sheet || sheet.rowCount > MEMBER_360_MAX_TRACKER_ROWS + 1 || sheet.columnCount > MEMBER_360_MAX_TRACKER_COLUMNS)
     throw trackerError(`Use a sheet with at most ${MEMBER_360_MAX_TRACKER_ROWS.toLocaleString('en-US')} rows and ${MEMBER_360_MAX_TRACKER_COLUMNS} columns.`);
@@ -117,14 +119,21 @@ export async function parseMember360Xlsx(filename: string, bytes: ArrayBuffer): 
 }
 
 /**
- * ExcelJS expands each workbook-level defined name one object per cell over its range, and no load
- * option skips them, so the `<definedNames>` element is renamed to one ExcelJS does not read. The
- * tracker never uses defined names. A workbook without them loads unchanged.
+ * Merged cells are refused: merges are not loaded (`MEMBER_360_TRACKER_XLSX_READ_OPTIONS`), so the
+ * cells a merge covers would otherwise read as empty. The tracker uses no defined names, and no load
+ * option leaves them out, so the `<definedNames>` element is renamed to one ExcelJS does not read. A
+ * workbook without defined names loads unchanged.
  */
-async function withoutDefinedNames(zip: JSZip, bytes: ArrayBuffer): Promise<ArrayBuffer> {
+async function prepareTrackerWorkbook(zip: JSZip, bytes: ArrayBuffer): Promise<ArrayBuffer> {
   let renamed = false;
   for (const entry of Object.values(zip.files)) {
-    if (entry.dir || entry.name.replace(/^\//, '') !== MEMBER_360_TRACKER_WORKBOOK_PART) continue;
+    if (entry.dir) continue;
+    if (MEMBER_360_TRACKER_WORKSHEET_PART.test(entry.name)) {
+      if (MEMBER_360_TRACKER_MERGE_CELL_TAG.test(await entry.async('string')))
+        throw trackerError('Unmerge the cells in the tracker sheet so every row keeps its own values.');
+      continue;
+    }
+    if (entry.name.replace(/^\//, '') !== MEMBER_360_TRACKER_WORKBOOK_PART) continue;
     const xml = await entry.async('string');
     const ignored = xml.replace(MEMBER_360_TRACKER_DEFINED_NAMES_TAG, '<$1lfxIgnoredNames');
     if (ignored === xml) continue;

@@ -4,6 +4,7 @@
 import { DOCUMENT_UPLOAD_CONCURRENCY, MAX_FILE_SIZE_BYTES } from '@lfx-one/shared/constants';
 import express, { NextFunction, Request, RequestHandler, Response } from 'express';
 
+import { UPLOAD_RESERVATION_MAX_HOLD_MS } from '../constants';
 import { MicroserviceError } from '../errors';
 
 /**
@@ -11,9 +12,11 @@ import { MicroserviceError } from '../errors';
  *
  * Before any byte is read, the request must declare its `Content-Length` (411 otherwise; browsers
  * always send it for a `File` body), stay within `MAX_FILE_SIZE_BYTES` (413), and fit in the
- * process-wide budget of upload bytes held at once (503). The reservation is released when the
- * response closes. `express.raw` then holds the body to that declared length: `inflate: false`
- * refuses a compressed body with 415, so the bytes held are the bytes received.
+ * process-wide budget of received upload bytes (503). The budget is shared by every caller. The
+ * reservation lasts until the route ends its response, even when the client has already gone, since
+ * the route may still hold the body; `UPLOAD_RESERVATION_MAX_HOLD_MS` bounds a route that never
+ * does. `express.raw` then holds the body to that declared length: `inflate: false` refuses a
+ * compressed body with 415, so the bytes held are the bytes received.
  */
 export function createUploadBodyParser(maxInFlightBytes: number): RequestHandler {
   const raw = express.raw({ type: '*/*', limit: MAX_FILE_SIZE_BYTES, inflate: false });
@@ -36,9 +39,20 @@ export function createUploadBodyParser(maxInFlightBytes: number): RequestHandler
       return;
     }
     inFlightBytes += length;
-    res.once('close', () => {
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      clearTimeout(fallback);
       inFlightBytes -= length;
-    });
+    };
+    const fallback = setTimeout(release, UPLOAD_RESERVATION_MAX_HOLD_MS);
+    fallback.unref();
+    const end = res.end.bind(res) as (...args: unknown[]) => Response;
+    res.end = ((...args: unknown[]): Response => {
+      release();
+      return end(...args);
+    }) as Response['end'];
     raw(req, res, next);
   };
 }
