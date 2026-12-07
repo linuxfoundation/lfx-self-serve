@@ -952,10 +952,7 @@ export class AllEmployeesComponent {
           }
           this.formerLoadingState.set(true);
           this.formerErrorState.set(false);
-          const former$ = company
-            ? this.dataService.getFormerEmployees(orgUid, range, filters, teamMembers, orgScope, company)
-            : this.dataService.getFormerEmployees(orgUid, range, filters, teamMembers, orgScope);
-          return former$.pipe(
+          return this.dataService.getFormerEmployees(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
             take(1),
             catchError((error: unknown) => {
               console.error('Failed to load former employees:', error);
@@ -1023,10 +1020,7 @@ export class AllEmployeesComponent {
     };
     const missingStoredRoster = (): Error => new Error('Live directory is missing the stored roster');
 
-    const stored$ = company
-      ? this.dataService.getAllEmployees(orgUid, range, filters, teamMembers, orgScope, company)
-      : this.dataService.getAllEmployees(orgUid, range, filters, teamMembers, orgScope);
-    const snowflake$ = stored$.pipe(
+    const snowflake$ = this.dataService.getAllEmployees(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
       take(1),
       mergeMap((res) => {
         if (state.liveLanded) return EMPTY;
@@ -1047,10 +1041,7 @@ export class AllEmployeesComponent {
         return state.liveFailed ? bothFailed() : EMPTY;
       })
     );
-    const directory$ = company
-      ? this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope, company)
-      : this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope);
-    const live$ = directory$.pipe(
+    const live$ = this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
       take(1),
       mergeMap((res) => {
         if (!res.rows.some((row) => row.sources.includes('snowflake'))) {
@@ -1101,7 +1092,7 @@ export class AllEmployeesComponent {
   }
 
   private detailOrgUid(row: Pick<OrgAllEmployeeRow, 'organization'>): string {
-    return row.organization?.accountId ?? this.accountContext.selectedAccount().uid;
+    return row.organization?.accountId ?? this.accountContext.selectedAccount().uid ?? '';
   }
 
   private clearDetailLoading(key: string): void {
@@ -1193,6 +1184,10 @@ export class AllEmployeesComponent {
 
   private static parseCompany(value: string | null): string {
     return (value ?? '').trim();
+  }
+
+  private static companyArg(company: string): [] | [string] {
+    return company ? [company] : [];
   }
 
   /** `?companyEmail=` value → filter; anything unknown (or absent) is every status. */

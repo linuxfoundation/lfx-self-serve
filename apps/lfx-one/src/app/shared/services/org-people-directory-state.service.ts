@@ -50,7 +50,6 @@ export class OrgPeopleDirectoryStateService {
   ): Observable<OrgAllEmployeesResponse> {
     const viewKey = range ? `${orgUid}:${range}:${orgCommitFiltersKey(filters)}:${teamMembers}:${orgScope}` : `${orgUid}:roster`;
     const key = company ? `${viewKey}:${company}` : viewKey;
-    const companyParam = company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {};
     this.pruneExpired(Date.now());
     const cached = this.byKey.get(key);
     if (cached) return of(cached.value);
@@ -61,7 +60,9 @@ export class OrgPeopleDirectoryStateService {
     const startedGeneration = this.generation.get(orgUid) ?? 0;
     const request$: Observable<OrgAllEmployeesResponse> = this.http
       .get<OrgAllEmployeesResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/people/all`, {
-        params: range ? { live: 'true', range, ...filters, teamMembers, orgScope, ...companyParam } : { live: 'true', ...companyParam },
+        params: range
+          ? { live: 'true', range, ...filters, teamMembers, orgScope, ...(company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {}) }
+          : { live: 'true', ...(company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {}) },
       })
       .pipe(
         tap({
