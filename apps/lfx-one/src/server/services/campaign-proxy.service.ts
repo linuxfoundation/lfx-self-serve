@@ -50,6 +50,7 @@ import {
   fitGoogleDescription,
   fitGoogleDescriptions,
   googleBriefEventFacts,
+  hasDateOutsideEvent,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -2977,15 +2978,18 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  */
 export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
-  // A line the fit could only cut mid-sentence is dropped while the ad keeps its minimum (B2, #6794).
+  const days = parseGoogleEventDayRange(event?.dates);
+  // A line the fit could only cut mid-sentence is dropped while the ad keeps its minimum (B2, #6794), counting only
+  // lines the event-date check below keeps, so that check cannot take the ad under its minimum afterwards.
+  const keptByDateCheck = days === null ? undefined : (line: string): boolean => !hasDateOutsideEvent(line, days);
   const fitDescriptions = (arr: unknown[], max: number, min: number): string[] =>
     fitGoogleDescriptions(
       arr.filter((line): line is string => typeof line === 'string'),
       max,
       min,
-      googleWidth
+      googleWidth,
+      keptByDateCheck
     );
-  const days = parseGoogleEventDayRange(event?.dates);
   const onEventDates = (rec: Record<string, unknown>, key: string, min: number): void => {
     if (Array.isArray(rec[key])) rec[key] = checkGoogleLinesAgainstEventDates(rec[key] as string[], days, min);
   };
