@@ -996,6 +996,7 @@ describe('EventsService event request eligibility', () => {
     // user-service's platform.event_view.sfid: the platform event ID when the event has one, else the Salesforce ID.
     expect(sql).toContain('SELECT COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS USER_SERVICE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID');
     expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
+    expect(sql).toContain('ORDER BY USER_SERVICE_EVENT_ID');
     expect(binds).toEqual(['sf-1', 'sf-1']);
   });
 

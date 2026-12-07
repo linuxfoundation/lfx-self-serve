@@ -763,6 +763,7 @@ export class EventsService {
       FROM ${TRAVEL_FUND_EVENTS_TABLE}
       WHERE ${this.travelFundEventIdMatchSql()}
         AND ${this.travelFundOpenEventSql()}
+      ORDER BY USER_SERVICE_EVENT_ID
       LIMIT 1
     `;
 
@@ -1288,7 +1289,8 @@ export class EventsService {
 
   /**
    * The ID the visa letter flow keys an event on: its Salesforce event ID, or EVENT_ID when the event has none
-   * (Bevy, Gatewaze and unmatched events). The picker returns it, eligibility checks it and user-service receives it.
+   * (Bevy, Gatewaze and unmatched events). The picker returns it and eligibility matches on it. Submits instead send the
+   * platform EVENT_ID that `getVisaRequestEventId` resolves, because user-service looks events up by `platform.event_view.sfid`.
    */
   private visaEventIdSql(alias?: string): string {
     const prefix = alias ? `${alias}.` : '';
