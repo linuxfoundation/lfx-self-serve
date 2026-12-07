@@ -133,9 +133,16 @@ export const GW_EMBED_STYLESHEET_MAX_BYTES = 8 * 1024 * 1024;
 /**
  * Most selectors the containment transform scopes in one upstream stylesheet. Each gains the scope
  * prefix, about a hundred characters, so this bounds how far the scoped copy can outgrow its input
- * (about 20MB at the cap). An 8MB sheet of ordinary rules holds under half this many.
+ * (about 20MB at the cap). The Gatewaze sheet holds about 11,000.
  */
 export const GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS = 200_000;
+
+/**
+ * Most `{` and `;` characters the containment transform accepts in one upstream stylesheet,
+ * counted before parsing. Parsing builds about one node per statement, so this bounds the parse
+ * tree's memory as well as its time. The Gatewaze sheet holds about 24,000.
+ */
+export const GW_EMBED_STYLESHEET_MAX_STATEMENTS = 150_000;
 
 /**
  * Scoped stylesheets kept in memory per server process. Names are content-hashed, so a cached
@@ -199,7 +206,7 @@ export const GW_EMBED_STYLESHEET_KEY_PATTERN = /^[A-Za-z0-9_-]{16}$/;
  *
  * A `postcss` upgrade does not rotate the key; if one changes the output, update this value by hand.
  */
-export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = '384ac0c7cd44787224b6b6c361ca4945ff69f06ff18865453231e9f17ce9bffe';
+export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = 'f8f035eb928ef538952d79f825befb932b2c9d31b7f5afd659d03c534ac6a573';
 
 /**
  * Longest the outlet's own paint check keeps the skeleton up after the loader reports the embed

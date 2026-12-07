@@ -9,6 +9,7 @@ import {
   GW_EMBED_STYLESHEET_MAX_BYTES,
   GW_EMBED_STYLESHEET_MAX_IN_FLIGHT,
   GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS,
+  GW_EMBED_STYLESHEET_MAX_STATEMENTS,
   GW_EMBED_STYLESHEET_NEGATIVE_CACHE_MS,
 } from '@lfx-one/shared/constants';
 import { SCOPE } from '../../../scripts/lib/contain-gw-embed-css.mjs';
@@ -213,6 +214,12 @@ describe('GwEmbedStylesheetService', () => {
       expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
       expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a sheet with more statements than the cap', async () => {
+      fetchMock.mockImplementationOnce(async () => cssResponse(`.a{${'b:c;'.repeat(GW_EMBED_STYLESHEET_MAX_STATEMENTS)}}`));
+
+      expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
     });
 
     it('rejects a body that contains no rules after the transform', async () => {

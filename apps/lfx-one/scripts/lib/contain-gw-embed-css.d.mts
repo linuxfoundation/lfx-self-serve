@@ -21,6 +21,8 @@ export interface ContainCssResult {
 export interface ContainCssOptions {
   /** Most selectors the transform scopes before it throws ContainCssLimitError. Unbounded when omitted. */
   maxSelectors?: number;
+  /** Most `{` and `;` characters, counted before parsing, before it throws ContainCssLimitError. Unbounded when omitted. */
+  maxStatements?: number;
 }
 
 export class ContainCssLimitError extends Error {}

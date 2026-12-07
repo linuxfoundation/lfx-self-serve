@@ -11,6 +11,7 @@ import {
   GW_EMBED_STYLESHEET_MAX_BYTES,
   GW_EMBED_STYLESHEET_MAX_IN_FLIGHT,
   GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS,
+  GW_EMBED_STYLESHEET_MAX_STATEMENTS,
   GW_EMBED_STYLESHEET_NEGATIVE_CACHE_MS,
   GW_EMBED_STYLESHEET_UPSTREAM_TIMEOUT_MS,
 } from '@lfx-one/shared/constants';
@@ -181,10 +182,10 @@ export class GwEmbedStylesheetService {
 
     let result: ContainCssResult;
     try {
-      result = containCss(raw, { maxSelectors: GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS });
+      result = containCss(raw, { maxSelectors: GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS, maxStatements: GW_EMBED_STYLESHEET_MAX_STATEMENTS });
     } catch (error) {
       if (error instanceof ContainCssLimitError) {
-        logger.warning(req, OPERATION, 'The embed stylesheet holds more selectors than allowed', { name, bytes_in: raw.length });
+        logger.warning(req, OPERATION, 'The embed stylesheet holds more selectors or statements than allowed', { name, bytes_in: raw.length });
         throw tooLarge();
       }
       throw error;

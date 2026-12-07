@@ -227,12 +227,37 @@ export class ContainCssLimitError extends Error {
 }
 
 /**
- * Scopes `css` to the embed containers. `maxSelectors` bounds how many selectors it will scope.
- * Each one gains the scope prefix, about a hundred characters, so a sheet made of short selectors
- * grows far past its input size. Past the bound it throws `ContainCssLimitError` before writing
- * any output. The build script trusts its input and passes no bound.
+ * Counts `{` and `;`, which open or end every rule, at-rule and declaration, so the count tracks
+ * how many nodes parsing would build. One pass over the text, before the parser allocates
+ * anything. A `{` or `;` inside a string or comment is counted too, which only errs toward refusing.
  */
-export function containCss(css, { maxSelectors = Infinity } = {}) {
+function countStatements(css) {
+  let count = 0;
+  for (let i = 0; i < css.length; i += 1) {
+    const code = css.charCodeAt(i);
+    if (code === 0x7b || code === 0x3b) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Scopes `css` to the embed containers. Two optional bounds, each throwing `ContainCssLimitError`
+ * before any output is written:
+ *
+ * - `maxStatements` bounds the `{` and `;` count, checked before parsing, so it also bounds the
+ *   parse tree's size.
+ * - `maxSelectors` bounds how many selectors get scoped. Each gains the scope prefix, about a
+ *   hundred characters, so a sheet of short selectors would grow far past its input size.
+ *
+ * The build script trusts its input and passes neither.
+ */
+export function containCss(css, { maxSelectors = Infinity, maxStatements = Infinity } = {}) {
+  if (maxStatements !== Infinity && countStatements(css) > maxStatements) {
+    throw new ContainCssLimitError(`The stylesheet holds more than ${maxStatements} statements`);
+  }
+
   const root = postcss.parse(css);
   const stats = { rules: 0, keyframes: 0, dropped: 0, remValues: 0 };
 

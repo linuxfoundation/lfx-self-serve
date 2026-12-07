@@ -304,6 +304,17 @@ describe('containCss', () => {
     expect(containCss(sheet, { maxSelectors: 1 }).stats.rules).toBe(1);
   });
 
+  it('accepts up to maxStatements braces and semicolons and refuses more before parsing', () => {
+    const sheet = '.a { color: red; } .b { color: blue; }';
+
+    expect(containCss(sheet, { maxStatements: 4 }).stats.rules).toBe(2);
+    expect(() => containCss(sheet, { maxStatements: 3 })).toThrow(ContainCssLimitError);
+  });
+
+  it('checks maxStatements before parsing, so a sheet over it is refused even when malformed', () => {
+    expect(() => containCss('.a { color: red; ;', { maxStatements: 2 })).toThrow(ContainCssLimitError);
+  });
+
   it('is idempotent, so re-running the build step cannot double-scope', () => {
     const once = containCss('.card { color: red }').css;
     const twice = containCss(once).css;
