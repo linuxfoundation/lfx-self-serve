@@ -398,10 +398,12 @@ export class OrgLensProjectsService {
       OrgLensProjectsService.memberServiceWriteHeaders
     );
 
-    // The seed's own answer is the membership member-service confirmed; projects are indexed one at a time, so the
-    // index can hold only the removed slug right after a seed and would report an empty workspace.
+    // Both reads can be partial: the seed's answer is complete at seed time, and the delete lookup's is complete when
+    // it had to ask member-service. Projects are indexed one at a time, so a single read can miss some of them; answer
+    // with the fuller of the two so the page never shows fewer projects than a source has reported.
     const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, targetId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
-    const knownSlugs = (seededSlugs.length > 0 ? seededSlugs : memberServiceSlugs).filter((item) => item !== normalizedSlug);
+    const known = seededSlugs.length >= memberServiceSlugs.length ? seededSlugs : memberServiceSlugs;
+    const knownSlugs = known.filter((item) => item !== normalizedSlug);
     return {
       id: targetId,
       name: '',
