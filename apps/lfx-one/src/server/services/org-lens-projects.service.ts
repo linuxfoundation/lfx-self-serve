@@ -258,11 +258,16 @@ export class OrgLensProjectsService {
    * no default-workspace bootstrap and no seed writes, so opening Projects never writes to a company
    * on someone else's behalf. `canEdit` comes from `OrgLensProjectsController.resolveCanEdit` (roster
    * only, deliberately); explicit workspace edits are separate calls.
+   *
+   * A read-only caller still sees the company's default list: with no workspace record, it gets the derived
+   * read-only default of {@link getEmployeeViewWorkspaces}; with a default workspace record that holds no
+   * projects, that record's slugs are derived the same way (the company's top projects by rank). Nothing is
+   * written. Custom workspaces keep their own, possibly empty, slugs.
    */
   public async getWorkspaces(req: Request, accountId: string, canEdit: boolean): Promise<OrgProjectsWorkspacesResponse> {
     let workspaces = await this.fetchWorkspaceMetadata(req, accountId);
     if (workspaces.length === 0 && !canEdit) {
-      return { workspaces: [] };
+      return this.getEmployeeViewWorkspaces(accountId);
     }
     if (workspaces.length === 0) {
       try {
@@ -285,13 +290,14 @@ export class OrgLensProjectsService {
     }
 
     const withProjects = await Promise.all(
-      workspaces.map(async (workspace) => ({
-        ...workspace,
-        projectSlugs: this.isCanonicalDefaultWorkspace(workspace)
-          ? // The retry waits for a seed write to be indexed; a read-only caller never writes one.
-            await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: canEdit })
-          : await this.fetchWorkspaceProjectSlugs(req, workspace.id),
-      }))
+      workspaces.map(async (workspace) => {
+        if (!this.isCanonicalDefaultWorkspace(workspace)) {
+          return { ...workspace, projectSlugs: await this.fetchWorkspaceProjectSlugs(req, workspace.id) };
+        }
+        // The retry waits for a seed write to be indexed; a read-only caller never writes one.
+        const projectSlugs = await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: canEdit });
+        return { ...workspace, projectSlugs: projectSlugs.length === 0 && !canEdit ? await this.fetchDefaultProjectSlugs(accountId) : projectSlugs };
+      })
     );
 
     if (!canEdit) {
@@ -364,7 +370,50 @@ export class OrgLensProjectsService {
     );
   }
 
+  /**
+   * An explicit add. On an empty default workspace it first stores the list the caller was shown
+   * ({@link resolveExplicitEditWorkspace}), so the add extends that list instead of replacing it.
+   */
   public async addProjectsToWorkspace(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
+    const { workspaceId: targetId } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    return this.bulkAddProjects(req, accountId, targetId, slugs);
+  }
+
+  /**
+   * An explicit remove. On an empty default workspace it first stores the list the caller was shown
+   * ({@link resolveExplicitEditWorkspace}), so the remove takes one project off that list.
+   */
+  public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
+    const { workspaceId: targetId, projectSlugs: seededSlugs } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    const normalizedSlug = slug.trim().toLowerCase();
+    const { projectKey, memberServiceSlugs, confirmed } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, targetId, normalizedSlug);
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_MEMBER_SERVICE',
+      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(targetId)}/projects/${encodeURIComponent(projectKey)}`,
+      'DELETE',
+      undefined,
+      undefined,
+      OrgLensProjectsService.memberServiceWriteHeaders
+    );
+
+    // Both reads can be partial: the seed's answer is complete at seed time, and the delete lookup's is complete when
+    // it had to ask member-service. Projects are indexed one at a time, so a single read can miss some of them; answer
+    // with the fuller of the two so the page never shows fewer projects than a source has reported.
+    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, targetId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
+    // The probe's answer is the current membership and outranks an older seed snapshot, which may still list a project
+    // another hide removed. Without a probe both sources are index-derived, so the fuller one is the better hint.
+    const known = confirmed || seededSlugs.length < memberServiceSlugs.length ? memberServiceSlugs : seededSlugs;
+    const knownSlugs = known.filter((item) => item !== normalizedSlug);
+    return {
+      id: targetId,
+      name: '',
+      projectSlugs: knownSlugs.length > 0 ? knownSlugs : indexedSlugs,
+    };
+  }
+
+  private async bulkAddProjects(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
     const uniqueSlugs = [...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter(Boolean))];
     let latestResponse: unknown = null;
     let memberServiceSlugs: string[] = [];
@@ -457,28 +506,6 @@ export class OrgLensProjectsService {
     return {
       ...workspace,
       projectSlugs,
-    };
-  }
-
-  public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
-    const normalizedSlug = slug.trim().toLowerCase();
-    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, workspaceId, normalizedSlug);
-    await this.microserviceProxy.proxyRequest<void>(
-      req,
-      'LFX_V2_MEMBER_SERVICE',
-      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectKey)}`,
-      'DELETE',
-      undefined,
-      undefined,
-      OrgLensProjectsService.memberServiceWriteHeaders
-    );
-
-    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, workspaceId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
-    const fallbackSlugs = memberServiceSlugs.filter((item) => item !== normalizedSlug);
-    return {
-      id: workspaceId,
-      name: '',
-      projectSlugs: fallbackSlugs.length > 0 ? fallbackSlugs : indexedSlugs,
     };
   }
 
@@ -859,23 +886,48 @@ export class OrgLensProjectsService {
       if (!projectSlugs.length) {
         return workspace;
       }
-      return this.addProjectsToWorkspace(req, accountId, workspace.id, projectSlugs);
+      return this.bulkAddProjects(req, accountId, workspace.id, projectSlugs);
     } catch (error: unknown) {
       logger.warning(req, 'bootstrap_org_projects_workspace', 'Workspace bootstrap write failed', {
         org_uid: accountId,
         project_count: projectSlugs.length,
         err: error,
       });
-      const existing = await this.fetchWorkspaceMetadata(req, accountId);
-      const defaultWorkspace = existing.find((workspace) => workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+      const defaultWorkspace = await this.waitForDefaultWorkspace(req, accountId);
       if (defaultWorkspace) {
-        if (!projectSlugs.length) {
-          return { ...defaultWorkspace, projectSlugs: [] };
+        // The request that won the create may already have seeded, and edited, the same workspace. Seeding again
+        // appends the whole derived list, which would restore a project that edit removed.
+        const existing = await this.fetchWorkspaceProjectSlugsWithRetry(req, defaultWorkspace.id, { retryIfEmpty: true });
+        if (existing.length > 0 || !projectSlugs.length) {
+          return { ...defaultWorkspace, projectSlugs: existing };
         }
-        return this.addProjectsToWorkspace(req, accountId, defaultWorkspace.id, projectSlugs);
+        return this.bulkAddProjects(req, accountId, defaultWorkspace.id, projectSlugs);
       }
       throw error;
     }
+  }
+
+  /**
+   * Two edits that both saw no workspace bootstrap at the same time, and member-service rejects the duplicate name. The
+   * other request's workspace exists, but the query index that lists it can lag, so one read is not enough: poll it, as
+   * loading waits for a seed write to be indexed, before giving up on the original error.
+   */
+  private async waitForDefaultWorkspace(req: Request, accountId: string): Promise<OrgProjectsWorkspace | undefined> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const existing = await this.fetchWorkspaceMetadata(req, accountId);
+        const found = existing.find((workspace) => workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+        if (found) {
+          return found;
+        }
+      } catch {
+        return undefined;
+      }
+      if (attempt < 4) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    return undefined;
   }
 
   private async ensureDefaultWorkspaceProjects(req: Request, accountId: string, workspace: OrgProjectsWorkspace): Promise<OrgProjectsWorkspace> {
@@ -912,7 +964,7 @@ export class OrgLensProjectsService {
         return { ...workspace, projectSlugs: memberSlugs };
       }
 
-      const updated = await this.addProjectsToWorkspace(req, accountId, workspace.id, seedSlugs);
+      const updated = await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
       return { ...workspace, name: updated.name || workspace.name, projectSlugs: updated.projectSlugs };
     } catch (error: unknown) {
       logger.warning(
@@ -933,6 +985,46 @@ export class OrgLensProjectsService {
         return { ...workspace, projectSlugs: [] };
       }
     }
+  }
+
+  /**
+   * A caller not on the company's admin list (`canEdit=false`) who can still write, such as a company-wide writer
+   * (`global_org_admin`, #3136), is shown the derived default list for a default workspace that holds no projects
+   * ({@link getWorkspaces}), and nothing is stored. Before that caller's explicit edit, store the list they were shown,
+   * as loading does for an editor ({@link ensureDefaultWorkspaceProjects}), and return the id of the workspace the edit
+   * applies to. A custom workspace, or a default that holds projects, is left as it is.
+   *
+   * With no workspace record at all the caller was shown the synthetic default id, which member-service does not accept
+   * (its workspace ids are UUIDs): the real default is created and seeded here, and its id is returned.
+   *
+   * Unlike loading, a failed warehouse read or seed write is not swallowed: the edit would then store only its own
+   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is one
+   * idempotent bulk add; there is no single-slug membership probe, whose write would outlive a failed seed.
+   */
+  private async resolveExplicitEditWorkspace(req: Request, accountId: string, workspaceId: string): Promise<{ workspaceId: string; projectSlugs: string[] }> {
+    const workspaces = await this.fetchWorkspaceMetadata(req, accountId);
+    let workspace = workspaces.find((item) => item.id === workspaceId);
+    if (!workspace && workspaceId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
+      workspace = workspaces.find((item) => this.isCanonicalDefaultWorkspace(item));
+      if (!workspace) {
+        const created = await this.bootstrapDefaultWorkspace(req, accountId);
+        return { workspaceId: created.id, projectSlugs: created.projectSlugs };
+      }
+    }
+    if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
+      return { workspaceId, projectSlugs: [] };
+    }
+    // The query index lags member-service writes, so a list materialised by the previous edit can still read empty
+    // here and re-seeding would restore a project the writer removed. Wait for the index, as loading does, before
+    // treating the default as unseeded.
+    let seededSlugs: string[] = [];
+    if ((await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: true })).length === 0) {
+      const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
+      if (seedSlugs.length > 0) {
+        seededSlugs = (await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs)).projectSlugs;
+      }
+    }
+    return { workspaceId: workspace.id, projectSlugs: seededSlugs };
   }
 
   /**
@@ -1039,12 +1131,12 @@ export class OrgLensProjectsService {
     accountId: string,
     workspaceId: string,
     slug: string
-  ): Promise<{ projectKey: string; memberServiceSlugs: string[] }> {
+  ): Promise<{ projectKey: string; memberServiceSlugs: string[]; confirmed: boolean }> {
     const rows = await this.fetchWorkspaceProjectRows(req, workspaceId);
     const match = rows.find((row) => this.workspaceProjectSlugMatches(row.project_slug, slug));
     if (match?.project_uid) {
       const indexedSlugs = rows.map((row) => this.normalizeWorkspaceProjectSlug(row.project_slug)).filter((item): item is string => !!item);
-      return { projectKey: match.project_uid, memberServiceSlugs: indexedSlugs };
+      return { projectKey: match.project_uid, memberServiceSlugs: indexedSlugs, confirmed: false };
     }
 
     const response = await this.microserviceProxy.proxyRequest<unknown>(
@@ -1067,6 +1159,7 @@ export class OrgLensProjectsService {
     return {
       projectKey,
       memberServiceSlugs: this.mapMemberServiceWorkspaceWithProjects(response, '', workspaceId).projectSlugs,
+      confirmed: true,
     };
   }
 

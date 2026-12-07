@@ -583,7 +583,7 @@ export class OrgProjectsComponent {
       if (!this.isStillSelectedAccount(accountUid)) {
         return;
       }
-      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name });
+      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name }, workspace.id);
       this.reload.update((n) => n + 1);
       this.addProjectsDialogOpen.set(false);
     } catch {
@@ -1451,9 +1451,15 @@ export class OrgProjectsComponent {
     if (!account?.uid || !workspace) {
       return;
     }
+    const accountUid = account.uid;
     try {
-      const { workspace: updated } = await firstValueFrom(this.projectsService.removeProjectFromWorkspace(account.uid, workspace.id, slug));
-      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name });
+      const { workspace: updated } = await firstValueFrom(this.projectsService.removeProjectFromWorkspace(accountUid, workspace.id, slug));
+      // A writer can switch company while the request runs, and the next company's list carries the same synthetic
+      // default id, so merging now would replace that company's workspace with this one's.
+      if (!this.isStillSelectedAccount(accountUid)) {
+        return;
+      }
+      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name }, workspace.id);
       this.reload.update((n) => n + 1);
     } catch {
       this.messageService.add({
@@ -1464,8 +1470,24 @@ export class OrgProjectsComponent {
     }
   }
 
-  private mergeWorkspace(workspace: OrgProjectsWorkspace): void {
-    this.workspaces.update((list) => list.map((item) => (item.id === workspace.id ? workspace : item)));
+  /**
+   * Replaces the workspace an edit was requested for. `replacesId` is that workspace's id before the edit: for a writer shown
+   * the synthetic default, the server creates the real default and answers with its UUID, so the answer's own id would match
+   * nothing in the list and the next edit would send the synthetic id again.
+   */
+  private mergeWorkspace(workspace: OrgProjectsWorkspace, replacesId: OrgProjectsWorkspaceId = workspace.id): void {
+    this.workspaces.update((list) => {
+      if (list.some((item) => item.id === replacesId)) {
+        return list.map((item) => (item.id === replacesId ? workspace : item));
+      }
+      // The first edit of the synthetic default already swapped that row to the real default's id, so a second edit
+      // still in flight no longer finds the synthetic id. Match the canonical default row by name, as the server does.
+      if (replacesId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
+        const target = list.find((item) => this.isCanonicalDefaultWorkspace(item));
+        return target ? list.map((item) => (item === target ? workspace : item)) : list;
+      }
+      return list;
+    });
   }
 
   private mapAddableOptions(results: OrgLensProjectSearchResult[]): AddableProjectOption[] {
