@@ -49,16 +49,43 @@ export function isMeetingExportServerFormat(value: unknown): value is MeetingExp
 }
 
 function pushBlock(blocks: MeetingExportBlock[], type: MeetingExportBlock['type'], text: string): void {
-  const plain = INLINE_MARKERS.reduce(stripMarkerPairs, text).trim();
+  // Code spans become placeholders, so emphasis markers inside them stay as written.
+  const spans: string[] = [];
+  const masked = maskCodeSpans(text, spans);
+  const stripped = EMPHASIS_MARKERS.reduce(stripMarkerPairs, masked);
+  const plain = stripped.replace(CODE_SPAN_PLACEHOLDER, (char) => spans[char.charCodeAt(0) - CODE_SPAN_BASE] ?? char).trim();
   if (plain) blocks.push({ type, text: plain });
 }
 
-// Doubled markers first, so `**` is not read as two `*`.
-const INLINE_MARKERS = ['**', '__', '*', '_', '`'] as const;
+// Longer markers first, so `***` and `**` are not read as single stars.
+const EMPHASIS_MARKERS = ['***', '___', '**', '__', '*', '_'] as const;
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+// Private-use characters stand in for code spans while emphasis is stripped.
+const CODE_SPAN_BASE = 0xe000;
+const CODE_SPAN_PLACEHOLDER = /[\uE000-\uF8FF]/g;
 
-/** Removes `marker` pairs that open at a word start and close at a word end; one forward pass, no regex backtracking. */
+/** Replaces each backtick pair with a placeholder and keeps its contents in `spans`; a lone backtick stays as text. */
+function maskCodeSpans(text: string, spans: string[]): string {
+  let result = '';
+  let from = 0;
+  let open = text.indexOf('`');
+  while (open !== -1 && spans.length < 0xf8ff - CODE_SPAN_BASE) {
+    const close = text.indexOf('`', open + 1);
+    if (close === -1) break;
+    result += text.slice(from, open) + String.fromCharCode(CODE_SPAN_BASE + spans.length);
+    spans.push(text.slice(open + 1, close));
+    from = close + 1;
+    open = text.indexOf('`', from);
+  }
+  return result + text.slice(from);
+}
+
+/**
+ * Removes `marker` pairs that wrap text; one forward pass, no regex backtracking.
+ * @description Like CommonMark, `_` and `__` only open and close at word boundaries, so `snake_case` stays as written.
+ */
 function stripMarkerPairs(text: string, marker: string): string {
+  const underscore = marker[0] === '_';
   const isWord = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char);
   const isSpace = (char: string | undefined): boolean => char === undefined || /\s/.test(char);
   // A marker touching another of its characters is part of a longer run, e.g. the stars in `2**10`.
@@ -67,13 +94,13 @@ function stripMarkerPairs(text: string, marker: string): string {
   let from = 0;
   let open = text.indexOf(marker);
   while (open !== -1) {
-    const opens = !isRun(open) && !isWord(text[open - 1]) && !isSpace(text[open + marker.length]);
+    const opens = !isRun(open) && !(underscore && isWord(text[open - 1])) && !isSpace(text[open + marker.length]);
     if (!opens) {
       open = text.indexOf(marker, open + 1);
       continue;
     }
     let close = text.indexOf(marker, open + marker.length);
-    while (close !== -1 && (isRun(close) || isSpace(text[close - 1]) || isWord(text[close + marker.length]))) {
+    while (close !== -1 && (isRun(close) || isSpace(text[close - 1]) || (underscore && isWord(text[close + marker.length])))) {
       close = text.indexOf(marker, close + 1);
     }
     // A close never depends on its opener, so with none ahead no later opener can match either.

@@ -41,6 +41,9 @@ describe('getMeetingExportFilename', () => {
     ['2026-09-26T02:00:00Z', 'America/Los_Angeles', '2026-09-25_sync_summary.pdf'],
     ['2026-09-25T15:00:00Z', 'Asia/Tokyo', '2026-09-26_sync_summary.pdf'],
     ['2026-09-25T23:30:00Z', 'Not/AZone', '2026-09-25_sync_summary.pdf'],
+    // An empty or null zone means the runtime's own zone; START is a local 23:30 on Sep 25.
+    [START, '', '2026-09-25_sync_summary.pdf'],
+    [START, null, '2026-09-25_sync_summary.pdf'],
   ])('dates %s in %s', (start, zone, expected) => {
     expect(getMeetingExportFilename(start, 'Sync', 'summary', 'pdf', zone)).toBe(expected);
   });

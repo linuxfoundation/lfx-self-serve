@@ -53,7 +53,19 @@ describe('summaryMarkdownToBlocks', () => {
   });
 
   it('keeps markers that are part of the text and strips only wrapping pairs', () => {
-    const markdown = ['Use __dirname here', '2**10 and 2 ** 3', 'snake_case_name', '*italic* and _also_', '**bold `code`** end', '**unclosed'].join('\n');
+    const markdown = [
+      'Use __dirname here',
+      '2**10 and 2 ** 3',
+      'snake_case_name',
+      '*italic* and _also_',
+      '**bold `code`** end',
+      '**unclosed',
+      'Match `*.*` files',
+      'Use `a *b* c` now',
+      '***decision*** and ___note___',
+      'Two **PR**s merged',
+      'a lone ` backtick',
+    ].join('\n');
     expect(summaryMarkdownToBlocks(markdown).map((block) => block.text)).toEqual([
       'Use __dirname here',
       '2**10 and 2 ** 3',
@@ -61,6 +73,11 @@ describe('summaryMarkdownToBlocks', () => {
       'italic and also',
       'bold code end',
       '**unclosed',
+      'Match *.* files',
+      'Use a *b* c now',
+      'decision and note',
+      'Two PRs merged',
+      'a lone ` backtick',
     ]);
   });
 
