@@ -62,6 +62,13 @@ describe('isAllowlistedDocsBodyHtml', () => {
     expect(check('<a href="https://example.org" target="_self" rel="noopener noreferrer">x</a>')).toBe(false);
   });
 
+  it('compares URL schemes case-insensitively, as the build sanitizer does', () => {
+    expect(check('<a href="HTTPS://example.org" target="_blank" rel="noopener noreferrer">x</a>')).toBe(true);
+    expect(check('<a href="Mailto:someone@example.org" target="_blank" rel="noopener noreferrer">x</a>')).toBe(true);
+    expect(check('<img src="HTTP://example.org/a.png" alt="A">')).toBe(true);
+    expect(check('<img src="DATA:image/png;base64,AAAA" alt="x">')).toBe(false);
+  });
+
   it('rejects hrefs the build never emits', () => {
     const external = 'target="_blank" rel="noopener noreferrer"';
     expect(check(`<a href="#section" ${external}>x</a>`)).toBe(false);

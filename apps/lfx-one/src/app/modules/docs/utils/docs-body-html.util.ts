@@ -99,7 +99,8 @@ function isAllowlistedAnchor(anchor: Element): boolean {
 }
 
 /**
- * Accepts a missing value, an internal path, or a URL whose lowercase scheme
+ * Accepts a missing value, an internal path, or a URL whose scheme, compared
+ * case-insensitively as browsers and the build's sanitize-html step both do,
  * is in `allowedSchemes`. Rejects any value containing whitespace or control
  * characters, which browsers strip or ignore when reading a URL's scheme.
  * Protocol-relative URLs, relative paths and bare fragments are rejected: the
@@ -117,7 +118,7 @@ function isAllowedUrl(value: string | null, allowedSchemes: readonly string[]): 
   if (isInternalPath(value)) {
     return true;
   }
-  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(value)?.[1];
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(value)?.[1]?.toLowerCase();
   return scheme !== undefined && allowedSchemes.includes(scheme);
 }
 
