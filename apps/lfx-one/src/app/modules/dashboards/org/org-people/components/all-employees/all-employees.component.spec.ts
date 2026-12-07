@@ -2447,10 +2447,11 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(rowKeys()).toHaveLength(3);
     });
 
-    it('clears a listed company the server refuses after the roll-up has loaded, and reads the whole family', async () => {
+    it('clears a listed company the server refuses after the roll-up has loaded, and lets a later pick try it again', async () => {
+      let refused = true;
       getAllEmployees.mockImplementation(
         (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
-          (company === ACME_LABS.accountId
+          (refused && company === ACME_LABS.accountId
             ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' }))
             : of(familyResponse(company))) as unknown as Subject<OrgAllEmployeesResponse>
       );
@@ -2465,6 +2466,14 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
       expect(el().querySelector('[data-testid="org-people-all-employees-error"]')).toBeNull();
       expect(rowKeys()).toHaveLength(3);
+
+      refused = false;
+      harness().filterForm.controls.company.setValue(ACME_LABS.accountId);
+      await settleRouter();
+
+      expect(TestBed.inject(Router).url).toContain(`company=${ACME_LABS.accountId}`);
+      expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+      expect(rowKeys()).toEqual([`org-people-all-employees-row-${ACME_LABS.accountId}:lfid-1`]);
     });
 
     it('clears a picked foundation the newly picked company does not have, and keeps one it has', async () => {

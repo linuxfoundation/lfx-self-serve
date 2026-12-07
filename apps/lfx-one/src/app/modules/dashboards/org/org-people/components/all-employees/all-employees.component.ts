@@ -547,7 +547,10 @@ export class AllEmployeesComponent {
     controls.metric.valueChanges.pipe(takeUntilDestroyed()).subscribe((metric) => this.onFiltersChange({ metric }));
     controls.teamMembers.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onTeamMembersChange(value));
     controls.orgScope.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onOrgScopeChange(value));
-    controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onCompanyChange(value));
+    controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
+      if (value) this.rejectedCompany.set('');
+      this.onCompanyChange(value);
+    });
     // URL changes, Clear filters, an account switch and the handlers write the signals; mirror them back without re-firing the handlers.
     toObservable(this.filterFormValue)
       .pipe(takeUntilDestroyed())
