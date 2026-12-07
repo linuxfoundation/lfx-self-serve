@@ -272,6 +272,9 @@
                   [class.text-gray-300]="!quorum.reached"
                   data-testid="vote-presenter-quorum">
                   Quorum {{ quorum.required }}% · {{ quorum.turnoutPercent }}% so far · {{ quorum.reached ? 'Reached' : 'Not reached yet' }}
+                  @if (liveQuorumVotersNeeded(); as needed) {
+                    · {{ needed }}
+                  }
                 </p>
               }
               @if (openSeatLine(); as seats) {

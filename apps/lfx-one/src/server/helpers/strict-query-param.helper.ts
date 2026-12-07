@@ -7,7 +7,7 @@ import { ServiceValidationError } from '../errors';
 
 /**
  * Strict single-value query reader: rejects (not silently discards) a defined-but-non-string value.
- * Express's default `qs`-based query parser (`express.urlencoded({ extended: true })` in `server.ts`)
+ * Express's default `qs`-based query parser (the `extended` query parser setting)
  * turns a repeated param (`?page_token=a&page_token=b`) into an array, not a string — treating that
  * the same as "absent" would silently restart pagination (`page_token`), ignore `since`, or fall back
  * `page_size` to its default, with no error surfaced to the caller.

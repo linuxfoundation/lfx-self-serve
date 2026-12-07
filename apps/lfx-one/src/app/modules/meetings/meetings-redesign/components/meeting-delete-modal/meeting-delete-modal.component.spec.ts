@@ -75,7 +75,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', undefined, undefined);
-      expect(close).toHaveBeenCalledWith(true);
+      expect(close).toHaveBeenCalledWith({ withReason: false });
     });
 
     it("counts the guests from the row's invited total when the feed has no registrant counts", async () => {
@@ -155,7 +155,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(cancelOccurrence).toHaveBeenCalledWith('synthetic-meeting', OCCURRENCE.occurrence_id, 'Holiday');
-      expect(close).toHaveBeenCalledWith(true);
+      expect(close).toHaveBeenCalledWith({ withReason: true });
     });
 
     it('reads Canceling... while the cancel runs', async () => {

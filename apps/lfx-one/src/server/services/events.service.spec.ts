@@ -18,9 +18,10 @@ const snowflakeMocks = vi.hoisted(() => ({
 vi.mock('@lfx-one/shared/interfaces', () => ({}));
 vi.mock('@lfx-one/shared/constants', async () => {
   // Use the real travel fund and request tables so the SQL assertions can't drift from the source of truth.
-  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE } = await vi.importActual<
-    typeof import('../../../../../packages/shared/src/constants/events.constants')
-  >('../../../../../packages/shared/src/constants/events.constants');
+  const actual = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/events.constants')>(
+    '../../../../../packages/shared/src/constants/events.constants'
+  );
+  const { EVENT_REQUEST_SOURCE_TABLES, TRAVEL_FUND_EVENTS_TABLE } = actual;
 
   return {
     COMING_SOON_SENTINEL: 'coming-soon',
@@ -30,6 +31,13 @@ vi.mock('@lfx-one/shared/constants', async () => {
     EVENT_SOURCE_BACKFILL: 'backfill',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
     TRAVEL_FUND_EVENTS_TABLE,
+    // Real travel fund question rules, so the payload and validation tests check the shipped values
+    TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH: actual.TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+    TRAVEL_FUND_ORG_FUNDING_OPTIONS: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS,
+    TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
+    TRAVEL_FUND_PROJECT_IDS: actual.TRAVEL_FUND_PROJECT_IDS,
+    TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH: actual.TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
+    YES_NO_OPTIONS: actual.YES_NO_OPTIONS,
     VALID_EVENT_SORT_FIELDS: new Set(['EVENT_NAME', 'PROJECT_NAME', 'EVENT_START_DATE', 'EVENT_CITY']),
     VALID_VISA_REQUEST_SORT_FIELDS: new Set(['EVENT_NAME', 'EVENT_CITY', 'APPLICATION_DATE']),
     WHOLE_NUMBER_PATTERN: /^\d+$/,
@@ -710,6 +718,17 @@ describe('EventsService.getTravelFundEvents', () => {
     expect(result.data[0]).not.toHaveProperty('isCommunityEvent');
   });
 
+  it('maps the project ID, which decides the project-specific questions', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [buildRow({ PROJECT_ID: 'a0941000002wBz4AAE' }), buildRow({ EVENT_ID: 'sf-community', PROJECT_ID: null })],
+    });
+
+    const result = await service.getTravelFundEvents({} as never, { pageSize: 10, offset: 0 } as never);
+
+    expect(result.data[0].projectId).toBe('a0941000002wBz4AAE');
+    expect(result.data[1]).not.toHaveProperty('projectId');
+  });
+
   it('lists the community event after all dated events', async () => {
     const [sql] = await callFor();
 
@@ -962,12 +981,16 @@ describe('EventsService.isEligibleForEventRequest', () => {
   });
 
   it('resolves a platform or Salesforce event ID to the open Salesforce event', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-1', IS_COMMUNITY_EVENT: true }] });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-1', IS_COMMUNITY_EVENT: false, PROJECT_ID: 'a0941000002wBz4AAE' }] });
 
-    await expect(service.getOpenTravelFundEvent({} as never, 'platform-1')).resolves.toEqual({ salesforceEventId: 'sf-1', isCommunityEvent: true });
+    await expect(service.getOpenTravelFundEvent({} as never, 'platform-1')).resolves.toEqual({
+      salesforceEventId: 'sf-1',
+      isCommunityEvent: false,
+      projectId: 'a0941000002wBz4AAE',
+    });
 
     const [sql, binds] = lastCall();
-    expect(sql).toContain('SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT');
+    expect(sql).toContain('SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID');
     expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
     expect(binds).toEqual(['platform-1', 'platform-1']);
   });
@@ -976,6 +999,16 @@ describe('EventsService.isEligibleForEventRequest', () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
     await expect(service.getOpenTravelFundEvent({} as never, 'evt-1')).resolves.toBeNull();
+  });
+
+  it('returns a null project ID for the community event', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-community', IS_COMMUNITY_EVENT: true, PROJECT_ID: null }] });
+
+    await expect(service.getOpenTravelFundEvent({} as never, 'sf-community')).resolves.toEqual({
+      salesforceEventId: 'sf-community',
+      isCommunityEvent: true,
+      projectId: null,
+    });
   });
 
   it('propagates Snowflake errors instead of reporting ineligible', async () => {
@@ -1139,37 +1172,78 @@ describe('EventsService.submitTravelFundApplication', () => {
     vi.unstubAllGlobals();
   });
 
-  async function submit(travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean }, extra: Record<string, unknown> = {}) {
-    await service
-      .submitTravelFundApplication(
-        { apiGatewayToken: 'token' } as never,
-        {
-          eventId: 'platform-1',
-          eventName: 'Example Community Summit',
-          termsAccepted: true,
-          userId: '',
-          aboutMe: {
-            firstName: 'Ada',
-            lastName: 'Example',
-            email: USER_EMAIL,
-            citizenshipCountry: 'Example Country',
-            organizationID: 'org-1',
-            travelFromCountry: 'Example Country',
-            accommodationNumberOfNights: 2,
-            openSourceInvolvement: 'Maintainer of an example project',
-          },
-          expenses: { estimatedTotal: 100 },
-          ...extra,
-        } as never,
-        travelFundEvent
-      )
-      .catch(() => undefined);
+  const CNCF_PROJECT_ID = 'a0941000002wBz4AAE';
+  const PYTORCH_PROJECT_ID = 'a092M00001LkQdtQAF';
+  const otherEvent = { salesforceEventId: 'sf-1', isCommunityEvent: false, projectId: 'proj-other' };
+  const cncfEvent = { salesforceEventId: 'sf-cncf', isCommunityEvent: false, projectId: CNCF_PROJECT_ID };
+  const pytorchEvent = { salesforceEventId: 'sf-pytorch', isCommunityEvent: false, projectId: PYTORCH_PROJECT_ID };
+
+  const baseAboutMe = {
+    firstName: 'Ada',
+    lastName: 'Example',
+    email: USER_EMAIL,
+    citizenshipCountry: 'Example Country',
+    organizationID: 'org-1',
+    canReceiveFunds: 'no_funding',
+    travelFromCountry: 'Example Country',
+    accommodationNumberOfNights: 2,
+    openSourceInvolvement: 'Maintainer of an example project',
+    attendingForCompany: 'yes',
+    willingToBlog: 'no',
+  };
+
+  const cncfAnswers = {
+    scholarshipReason: 'I need help to attend this event',
+    receivedTravelFundingLast12Months: 'yes',
+    isActiveKubernetesMaintainer: 'yes',
+    isCncfAmbassador: 'no',
+    isActiveCncfProjectMaintainer: 'yes',
+    contributedCncfProjectsList: 'Example Project',
+  };
+
+  function call(
+    travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean; projectId: string | null },
+    aboutMe: Record<string, unknown> = {},
+    extra: Record<string, unknown> = {}
+  ) {
+    return service.submitTravelFundApplication(
+      { apiGatewayToken: 'token' } as never,
+      {
+        eventId: 'platform-1',
+        eventName: 'Example Community Summit',
+        termsAccepted: true,
+        userId: '',
+        aboutMe: { ...baseAboutMe, ...aboutMe },
+        expenses: { estimatedTotal: 100 },
+        ...extra,
+      } as never,
+      travelFundEvent
+    );
+  }
+
+  async function submit(
+    travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean; projectId: string | null },
+    extra: Record<string, unknown> = {},
+    aboutMe: Record<string, unknown> = {}
+  ) {
+    await call(travelFundEvent, aboutMe, extra).catch(() => undefined);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     return JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
   }
 
+  async function expectValidationErrors(
+    travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean; projectId: string | null },
+    aboutMe: Record<string, unknown>,
+    fields: string[]
+  ) {
+    const error = await call(travelFundEvent, aboutMe).catch((err: unknown) => err);
+    expect(error).toMatchObject({ statusCode: 422, code: 'INVALID_REQUEST_FIELDS' });
+    expect((error as { errorBody?: { validationErrors: string[] } }).errorBody?.validationErrors).toEqual(expect.arrayContaining(fields));
+    expect(fetchMock).not.toHaveBeenCalled();
+  }
+
   it('submits the resolved Salesforce event ID, not the client ID', async () => {
-    const body = await submit({ salesforceEventId: 'sf-1', isCommunityEvent: false }, { communityEvent });
+    const body = await submit(otherEvent, { communityEvent });
 
     expect(body['eventID']).toBe('sf-1');
     expect(body).not.toHaveProperty('isCommunityEvent');
@@ -1177,7 +1251,7 @@ describe('EventsService.submitTravelFundApplication', () => {
   });
 
   it('sends the community event fields as openprofile does', async () => {
-    const body = await submit({ salesforceEventId: 'sf-community', isCommunityEvent: true }, { communityEvent });
+    const body = await submit({ salesforceEventId: 'sf-community', isCommunityEvent: true, projectId: null }, { communityEvent });
 
     expect(body).toMatchObject({
       eventID: 'sf-community',
@@ -1193,5 +1267,168 @@ describe('EventsService.submitTravelFundApplication', () => {
       communityEventEndDate: '2027-03-02T00:00:00Z',
       communityEventJustificationForFunding: 'Maintainer of an example project',
     });
+  });
+
+  it('sends the generic answers and default project fields for any other event', async () => {
+    const body = await submit(otherEvent, {}, { canReceiveFunds: 'partial_assistance', companyPayDescription: 'Hotel only' });
+
+    expect(body).toMatchObject({
+      fundingRequestOption: 'travel_funding_plus_complimentary_registration',
+      fundingTypeFromOrganization: 'partial_assistance',
+      fundedFromOrganization: true,
+      fundingFromOrgPartialDescription: 'Hotel only',
+      scholarshipReason: '',
+      projectInvolvementDescription: 'Maintainer of an example project',
+      receivedTravelFundingLast12Months: false,
+      isActiveKubernetesMaintainer: false,
+      isCNCFAmbassador: false,
+      isActiveCNCFProjectMaintainer: false,
+      isActivePytorchProjectContributorOrMaintainer: false,
+      contributedCNCFProjectsList: '',
+      attendingOnBehalfOfOrg: true,
+      isCNCFEvent: false,
+      isPyTorchEvent: false,
+    });
+  });
+
+  it('sends the CNCF answers and blanks the questions CNCF does not ask', async () => {
+    const body = await submit(cncfEvent, {}, { ...cncfAnswers, canReceiveFunds: 'yes', companyPayDescription: 'ignored unless partial' });
+
+    expect(body).toMatchObject({
+      eventID: 'sf-cncf',
+      fundingTypeFromOrganization: 'yes',
+      fundedFromOrganization: false,
+      fundingFromOrgPartialDescription: '',
+      scholarshipReason: 'I need help to attend this event',
+      projectInvolvementDescription: '',
+      receivedTravelFundingLast12Months: true,
+      isActiveKubernetesMaintainer: true,
+      isCNCFAmbassador: false,
+      isActiveCNCFProjectMaintainer: true,
+      isActivePytorchProjectContributorOrMaintainer: false,
+      contributedCNCFProjectsList: 'Example Project',
+      attendingOnBehalfOfOrg: false,
+      isCNCFEvent: true,
+      isPyTorchEvent: false,
+    });
+  });
+
+  it('sends the PyTorch answer alongside the generic answers', async () => {
+    const body = await submit(pytorchEvent, {}, { isActivePytorchContributorOrMaintainer: 'yes' });
+
+    expect(body).toMatchObject({
+      fundingTypeFromOrganization: 'no_funding',
+      fundedFromOrganization: false,
+      projectInvolvementDescription: 'Maintainer of an example project',
+      isActivePytorchProjectContributorOrMaintainer: true,
+      attendingOnBehalfOfOrg: true,
+      isCNCFEvent: false,
+      isPyTorchEvent: true,
+    });
+  });
+
+  it('sends every project field with its type on every application', async () => {
+    const body = await submit(otherEvent);
+
+    for (const field of [
+      'fundingRequestOption',
+      'fundingTypeFromOrganization',
+      'fundingFromOrgPartialDescription',
+      'scholarshipReason',
+      'projectInvolvementDescription',
+      'contributedCNCFProjectsList',
+    ]) {
+      expect(typeof body[field], field).toBe('string');
+    }
+    for (const field of [
+      'fundedFromOrganization',
+      'receivedTravelFundingLast12Months',
+      'isActiveKubernetesMaintainer',
+      'isCNCFAmbassador',
+      'isActiveCNCFProjectMaintainer',
+      'isActivePytorchProjectContributorOrMaintainer',
+      'attendingOnBehalfOfOrg',
+      'isCNCFEvent',
+      'isPyTorchEvent',
+    ]) {
+      expect(typeof body[field], field).toBe('boolean');
+    }
+  });
+
+  it('replaces CNCF and PyTorch answers sent for another event with the defaults', async () => {
+    const body = await submit(otherEvent, {}, { ...cncfAnswers, isActivePytorchContributorOrMaintainer: 'yes' });
+
+    expect(body).toMatchObject({
+      scholarshipReason: '',
+      receivedTravelFundingLast12Months: false,
+      isActiveKubernetesMaintainer: false,
+      isCNCFAmbassador: false,
+      isActiveCNCFProjectMaintainer: false,
+      isActivePytorchProjectContributorOrMaintainer: false,
+      contributedCNCFProjectsList: '',
+    });
+  });
+
+  it('no longer fills receivedTravelFundingLast12Months from the funding answer', async () => {
+    const body = await submit(cncfEvent, {}, { ...cncfAnswers, canReceiveFunds: 'yes', receivedTravelFundingLast12Months: 'no' });
+
+    expect(body['receivedTravelFundingLast12Months']).toBe(false);
+  });
+
+  it("rejects the CNCF-only 'yes' funding answer on another event", async () => {
+    await expectValidationErrors(otherEvent, { canReceiveFunds: 'yes' }, ['fundingTypeFromOrganization']);
+  });
+
+  it('rejects an unknown funding answer', async () => {
+    await expectValidationErrors(cncfEvent, { ...cncfAnswers, canReceiveFunds: 'maybe' }, ['fundingTypeFromOrganization']);
+  });
+
+  it('rejects a CNCF application missing a required CNCF answer', async () => {
+    await expectValidationErrors(cncfEvent, { ...cncfAnswers, scholarshipReason: '  ', isCncfAmbassador: '' }, ['scholarshipReason', 'isCNCFAmbassador']);
+  });
+
+  it('rejects CNCF answers over their length limits', async () => {
+    await expectValidationErrors(cncfEvent, { ...cncfAnswers, scholarshipReason: 'a'.repeat(751), contributedCncfProjectsList: 'a'.repeat(1001) }, [
+      'scholarshipReason',
+      'contributedCNCFProjectsList',
+    ]);
+  });
+
+  it('rejects non-string free-text answers with 422 instead of failing or forwarding them', async () => {
+    await expectValidationErrors(
+      cncfEvent,
+      {
+        ...cncfAnswers,
+        canReceiveFunds: 'partial_assistance',
+        scholarshipReason: 42,
+        contributedCncfProjectsList: ['a'.repeat(2000)],
+        companyPayDescription: { a: 1 },
+      },
+      ['scholarshipReason', 'contributedCNCFProjectsList', 'fundingFromOrgPartialDescription']
+    );
+    await expectValidationErrors(otherEvent, { openSourceInvolvement: 7 }, ['projectInvolvementDescription']);
+  });
+
+  it('ignores a partial funding description the applicant was not asked for', async () => {
+    const body = await submit(otherEvent, {}, { canReceiveFunds: 'no_funding', companyPayDescription: { a: 1 } });
+
+    expect(body['fundingFromOrgPartialDescription']).toBe('');
+  });
+
+  it('does not require the generic questions CNCF hides', async () => {
+    const body = await submit(cncfEvent, {}, { ...cncfAnswers, openSourceInvolvement: '', attendingForCompany: '' });
+
+    expect(body['isCNCFEvent']).toBe(true);
+  });
+
+  it('rejects a PyTorch application missing the PyTorch answer', async () => {
+    await expectValidationErrors(pytorchEvent, {}, ['isActivePytorchProjectContributorOrMaintainer']);
+  });
+
+  it('keeps the involvement and attending questions required for other events', async () => {
+    await expectValidationErrors(otherEvent, { openSourceInvolvement: '', attendingForCompany: '' }, [
+      'projectInvolvementDescription',
+      'attendingOnBehalfOfOrg',
+    ]);
   });
 });

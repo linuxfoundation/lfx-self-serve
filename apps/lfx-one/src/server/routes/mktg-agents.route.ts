@@ -17,8 +17,8 @@ import { logger } from '../services/logger.service';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it reaches
- * the global error handler, which would otherwise flatten it into a 500. Mirrors
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413. Mirrors
  * `mentorship-mentee.route.ts`'s `handleTaskFileParseError`.
  */
 function handleDocumentFileParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {

@@ -1279,8 +1279,8 @@ export enum ServerFeatureFlag {
    * Serves the Company Lens Overview of a CDP company (lfx-self-serve#6608). OFF reports the `overview` section
    * `off-by-design` in the page payload, so the page renders "off by design" in its place and the navigation greys it,
    * and every Overview data request made with a CDP id is refused with 403 `SECTION_OFF_BY_DESIGN` after the audience
-   * check. Requests made with an account id never read it. Unset in code means OFF; the chart default is OFF, turned
-   * on per environment: dev first, then production once the Insights comparison in dev has passed.
+   * check. Requests made with an account id never read it. Unset in code means OFF. The chart default is "auto": on for
+   * the main dev release (NODE_ENV=development in namespace ui), off elsewhere; set "true" or "false" per environment.
    */
   OrgLensCdpOverview = 'LFX_ORG_LENS_CDP_OVERVIEW',
 

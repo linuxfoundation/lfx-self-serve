@@ -197,6 +197,46 @@ export class AccessCheckService {
   }
 
   /**
+   * Adds `organizer` and `can_review_summary` to past meetings (`v1_past_meeting`).
+   *
+   * `can_review_summary` maps to the FGA relation `v1_past_meeting#summary_approver` (`organizer or host`),
+   * the relation the meeting service's summary PUT rule checks, so a Meeting Host can review and approve an
+   * AI summary without holding `organizer` (which also gates updating and deleting the past meeting).
+   *
+   * The two relations are checked in separate parallel calls on purpose: `checkAccess` degrades a failed
+   * call to all-false, so an environment whose OpenFGA model has no `summary_approver` yet loses only the
+   * host grant and never takes `organizer` down with it. The flag is also true for an organizer, because
+   * `summary_approver` includes `organizer`, so organizers keep working in that window.
+   * @param req Express request object with auth context
+   * @param resources Past meetings with a uid or id field (the id the `v1_past_meeting` grants are keyed by)
+   * @param options Optional per-call overrides (e.g. explicit bearer token)
+   * @returns Past meetings with `organizer` and `can_review_summary` set
+   */
+  public async addPastMeetingSummaryAccessToResources<T extends { uid: string } | { id: string }>(
+    req: Request,
+    resources: T[],
+    options?: ApiRequestOptions
+  ): Promise<(T & { organizer?: boolean; can_review_summary?: boolean })[]> {
+    if (resources.length === 0) {
+      return resources;
+    }
+
+    const [withOrganizer, approverResults] = await Promise.all([
+      this.addAccessToResources(req, resources, 'v1_past_meeting', 'organizer', options) as Promise<(T & { organizer?: boolean })[]>,
+      this.checkAccess(
+        req,
+        resources.map((resource) => ({ resource: 'v1_past_meeting' as const, id: this.getResourceId(resource), access: 'summary_approver' as const })),
+        options
+      ),
+    ]);
+
+    return withOrganizer.map((resource) => ({
+      ...resource,
+      can_review_summary: resource.organizer === true || approverResults.get(`${this.getResourceId(resource)}#summary_approver`) === true,
+    }));
+  }
+
+  /**
    * Adds the `writer` field to projects, resolved from `writer_guard` rather than bare `writer`.
    * Staff whose project access comes from a per-project `global_writer` team grant hold
    * `writer_guard` without holding `writer`. The field keeps the name `writer`

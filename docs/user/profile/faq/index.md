@@ -4,20 +4,20 @@ description: Frequently asked questions about your personal profile and public p
 audience: [all]
 product_area: Profile
 tags: [profile, faq, about-me, photo, public-profile, visibility, lfid, username, linux foundation id, search]
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
 ## Where do I edit my profile details?
 
-Open [**Profile & Account**](/profile) and select **Edit profile** in the profile panel on the right. A drawer opens where you can update your About Me, name, photo, job title, company, primary email, location, and t-shirt size. Select **Save Changes** when done. Two of these are exceptions that save immediately when you make them — uploading a **photo** and choosing a **primary email** — so **Cancel** will not revert those two. See [Edit your profile](../edit-profile/).
+Open [**Profile & Account**](https://app.lfx.dev/profile) and select **Edit profile** in the profile panel on the right. A drawer opens where you can update your About Me, name, photo, job title, company, primary email, location, and t-shirt size. Select **Save Changes** when done. Two of these are exceptions that save immediately when you make them — uploading a **photo** and choosing a **primary email** — so **Cancel** will not revert those two. See [Edit your profile](../edit-profile/).
 
 ## What is my LFID, and where do I find it?
 
 Your LFID (Linux Foundation ID) is your LFX **username**. It is not your email address. To find it, sign in to [app.lfx.dev](https://app.lfx.dev), then use any of these:
 
 - Open your account menu in the sidebar. Your LFID appears under your name and email.
-- Open [**Profile & Account**](/profile). Your LFID appears under your name in the profile panel, labelled **LFID**, with a button to copy it.
+- Open [**Profile & Account**](https://app.lfx.dev/profile). Your LFID appears under your name in the profile panel, labelled **LFID**, with a button to copy it.
 - In the profile panel, select **Edit profile**. Your LFID is the **Username (read-only)** field.
 
 You can't change your username. It is also the `<username>` in your public profile address, `app.lfx.dev/u/<username>`. See [Edit your profile](../edit-profile/#find-your-lfid-username).
@@ -32,7 +32,7 @@ Yes — **About Me** can hold up to **2,000 characters**. A live counter under t
 
 ## How do I make my profile public and control what it shows?
 
-Your profile is private by default. Open [**Profile & Account**](/profile), select **Public profile settings** in the profile panel, and switch **Profile visibility** to **Public**. From there you can toggle which sections appear (contributions, badges, About Me, and more). Changes save automatically. See [Public profile settings](../public-profile-settings/) and [Your public profile](../public-profile/).
+Your profile is private by default. Open [**Profile & Account**](https://app.lfx.dev/profile), select **Public profile settings** in the profile panel, and switch **Profile visibility** to **Public**. From there you can toggle which sections appear (contributions, badges, About Me, and more). Changes save automatically. See [Public profile settings](../public-profile-settings/) and [Your public profile](../public-profile/).
 
 ## Do I need a public profile to see my own contributions?
 
@@ -44,7 +44,7 @@ No. LFX Self Serve has no search for other people's profiles by name, email addr
 
 ## My name is displaying incorrectly. How do I fix it?
 
-Open [**Profile & Account**](/profile), select **Edit profile**, update your **First Name** and **Last Name** fields, and select **Save Changes**.
+Open [**Profile & Account**](https://app.lfx.dev/profile), select **Edit profile**, update your **First Name** and **Last Name** fields, and select **Save Changes**.
 
 This changes your name in LFX Self Serve only. It does not change the name on a training certificate that has already been issued. To correct a certificate, see [The name on my certificate is wrong](../../trainings/faq/#the-name-on-my-certificate-is-wrong-how-do-i-change-it).
 

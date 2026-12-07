@@ -30,10 +30,9 @@ import { requireOrgLensAccess } from '../middleware/require-org-lens-access.midd
 import { requireOrgLensRoiAudience } from '../middleware/require-org-lens-roi-audience.middleware';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which only preserves the real statusCode for BaseApiError
- * instances and would otherwise flatten this into a generic 500. Mirrors `profile.route.ts`'s
- * `handlePictureUploadParseError`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413. Mirrors
+ * `profile.route.ts`'s `handlePictureUploadParseError`.
  */
 function handleLogoUploadParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {

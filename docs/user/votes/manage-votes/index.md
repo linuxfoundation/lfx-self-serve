@@ -135,6 +135,8 @@ Remind eligible voters who haven't voted yet on an active vote. Only users who c
 4. Clear the voters you don't want to remind, or use the header checkbox to select or clear everyone.
 5. Select **Send**. Each selected voter receives the vote email again.
 
+You can also open the same dialog from the vote's page: select **Send reminder** in its header or, on an open Majority vote that hasn't reached its quorum, on the quorum card.
+
 If everyone has voted, the dialog says so and there is no one to remind. If the vote has closed, it explains that reminders can no longer be sent.
 
 The voter list is checked again before sending. If a selected voter is no longer eligible, no reminders are sent for that batch. Reload the voter list and choose recipients again. A voter who submits while reminders are being queued may still receive one.

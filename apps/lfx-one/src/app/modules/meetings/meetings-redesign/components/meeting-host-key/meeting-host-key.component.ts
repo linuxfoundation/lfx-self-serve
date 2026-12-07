@@ -21,7 +21,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 
 /**
- * The organizer's Zoom host key with how to claim host. Callers render it only for organizers inside the join window.
+ * The viewer's Zoom host key with how to claim host. Callers render it only for organizers and meeting hosts inside the join window.
  * @description The full section shows the masked key with show/hide and copy. The compact one is a "Host key" button that copies
  * the key without showing it, described by a tooltip on hover or keyboard focus. Clicks never reach a clickable card or row behind it.
  */

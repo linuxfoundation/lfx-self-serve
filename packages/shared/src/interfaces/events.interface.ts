@@ -60,6 +60,8 @@ export interface MyEvent {
   platformEventId?: string;
   /** Travel fund picker only: the standing community event, which needs the applicant's own event details */
   isCommunityEvent?: boolean;
+  /** Travel fund picker only: the event's Salesforce project ID, which decides the project-specific questions (CNCF, PyTorch) */
+  projectId?: string;
 }
 
 /**
@@ -638,7 +640,26 @@ export interface TravelFundAboutMe {
   preferNotToAnswer: boolean;
   attendingForCompany: string;
   willingToBlog: string;
+  /** Partial funding description, asked only when canReceiveFunds is 'partial_assistance' */
+  companyPayDescription?: string;
+  /** CNCF events only */
+  scholarshipReason?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  receivedTravelFundingLast12Months?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isActiveKubernetesMaintainer?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isCncfAmbassador?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isActiveCncfProjectMaintainer?: string;
+  /** CNCF events only */
+  contributedCncfProjectsList?: string;
+  /** PyTorch events only: 'yes' | 'no' */
+  isActivePytorchContributorOrMaintainer?: string;
 }
+
+/** How the applicant's company will fund the trip — maps to fundingTypeFromOrganization in the user-service API. 'yes' is CNCF only. */
+export type TravelFundOrgFundingType = 'yes' | 'partial_assistance' | 'no_funding';
 
 export interface TravelFundExpenses {
   airfareCost: number;
@@ -678,6 +699,14 @@ export interface TravelFundApplication {
 export interface OpenTravelFundEvent {
   salesforceEventId: string;
   isCommunityEvent: boolean;
+  /** Salesforce project ID; null for the community event */
+  projectId: string | null;
+}
+
+/** Server-derived project flags for a travel fund event; sent to user-service as isCNCFEvent / isPyTorchEvent */
+export interface TravelFundProjectFlags {
+  isCNCFEvent: boolean;
+  isPyTorchEvent: boolean;
 }
 
 export interface TravelFundApplicationResponse {

@@ -388,6 +388,7 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
       ...briefFor(slug),
       googleCallouts: ['Generated callout'],
       googleSitelinks: [{ text: 'Register', finalUrl: 'https://example.com/register' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     }) as unknown as CampaignBriefOutput;
 
   it('keeps an edited callout list when the same event is refined and proceeded again', async () => {
@@ -417,7 +418,8 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     const emitted = internals().implementationDraft();
     expect(emitted).not.toBeNull();
     expect(emitted!.eventSlug).toBe('kubecon-eu-2026');
-    internals().implementationDraft.set({ ...emitted!, googleCallouts: ['Early bird pricing'] });
+    const editedSnippets = [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Demos'] }];
+    internals().implementationDraft.set({ ...emitted!, googleCallouts: ['Early bird pricing'], googleStructuredSnippets: editedSnippets });
 
     // Back to Planning, refine, proceed again — the SAME event, so a new brief object carrying the
     // generator's original list arrives while the operator's edit lives only in the draft. The
@@ -431,6 +433,8 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     await fixture.whenStable();
 
     expect(internals().briefOutput()?.googleCallouts).toEqual(['Early bird pricing']);
+    // #6737: the snippets the operator edited carry on the same rule.
+    expect(internals().briefOutput()?.googleStructuredSnippets).toEqual(editedSnippets);
     // And the regenerated copy still wins for the fields refine actually produces.
     expect(headlineInput()?.value).toBe('Generated A');
 
@@ -445,6 +449,21 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     expect(persisted).toBe(internals().briefOutput());
     expect(persisted.googleCallouts).toEqual(['Early bird pricing']);
     expect(persisted.googleSitelinks).toEqual(emitted!.googleSitelinks);
+  });
+
+  it('keeps the latest extension edits across Edit brief and a second Proceed (#6745)', STATE_ONLY, () => {
+    // First round: the operator's callout edit is carried onto the brief on Implement.
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['First edit'], googleSitelinks: [] });
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['First edit']);
+
+    // Edited again, then Edit brief: Planning hands back the lists it opened on, the first edit.
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['Second edit'], googleSitelinks: [] });
+    (fixture.componentInstance as unknown as { onEditBriefFromImplement(): void }).onEditBriefFromImplement();
+    internals().onProceedToImplementation({ ...internals().briefOutput()! });
+
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['Second edit']);
   });
 
   it('leaves a brief that carries no extension lists exactly as it arrived', STATE_ONLY, () => {

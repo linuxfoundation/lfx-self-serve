@@ -1123,6 +1123,8 @@ export interface VoteMajorityQuorumStatus {
   met: boolean;
   /** A quorum is set and turnout has reached it — false when no quorum is set */
   reached: boolean;
+  /** Additional voters needed to reach the quorum (#6486); 0 when reached, when no quorum is set, or with no recipients */
+  votersNeeded: number;
 }
 
 /** Result of judging one Majority question (#6392). */

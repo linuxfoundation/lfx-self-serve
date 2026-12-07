@@ -23,6 +23,10 @@ export class OrgSearchFieldComponent {
 
   /** The parent FormGroup — must contain 'company' and 'organizationID' controls */
   public readonly form = input.required<FormGroup>();
+  /** Field label; some events ask for more than a company (e.g. a student or independent) */
+  public readonly label = input('Company');
+  /** The autocomplete input's ID, which the label points at so screen readers announce it on focus */
+  public readonly inputId = input('org-search-company-input');
 
   /** Separate form used only for the autocomplete binding — keeps the parent form controls clean */
   public readonly orgForm = new FormGroup({ company: new FormControl<OrgSearchResult | null>(null) });
