@@ -386,7 +386,7 @@ export class OrgLensProjectsService {
   public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
     const { workspaceId: targetId, projectSlugs: seededSlugs } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
     const normalizedSlug = slug.trim().toLowerCase();
-    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, targetId, normalizedSlug);
+    const { projectKey, memberServiceSlugs, confirmed } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, targetId, normalizedSlug);
 
     await this.microserviceProxy.proxyRequest<void>(
       req,
@@ -402,7 +402,9 @@ export class OrgLensProjectsService {
     // it had to ask member-service. Projects are indexed one at a time, so a single read can miss some of them; answer
     // with the fuller of the two so the page never shows fewer projects than a source has reported.
     const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, targetId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
-    const known = seededSlugs.length >= memberServiceSlugs.length ? seededSlugs : memberServiceSlugs;
+    // The probe's answer is the current membership and outranks an older seed snapshot, which may still list a project
+    // another hide removed. Without a probe both sources are index-derived, so the fuller one is the better hint.
+    const known = confirmed || seededSlugs.length < memberServiceSlugs.length ? memberServiceSlugs : seededSlugs;
     const knownSlugs = known.filter((item) => item !== normalizedSlug);
     return {
       id: targetId,
@@ -1129,12 +1131,12 @@ export class OrgLensProjectsService {
     accountId: string,
     workspaceId: string,
     slug: string
-  ): Promise<{ projectKey: string; memberServiceSlugs: string[] }> {
+  ): Promise<{ projectKey: string; memberServiceSlugs: string[]; confirmed: boolean }> {
     const rows = await this.fetchWorkspaceProjectRows(req, workspaceId);
     const match = rows.find((row) => this.workspaceProjectSlugMatches(row.project_slug, slug));
     if (match?.project_uid) {
       const indexedSlugs = rows.map((row) => this.normalizeWorkspaceProjectSlug(row.project_slug)).filter((item): item is string => !!item);
-      return { projectKey: match.project_uid, memberServiceSlugs: indexedSlugs };
+      return { projectKey: match.project_uid, memberServiceSlugs: indexedSlugs, confirmed: false };
     }
 
     const response = await this.microserviceProxy.proxyRequest<unknown>(
@@ -1157,6 +1159,7 @@ export class OrgLensProjectsService {
     return {
       projectKey,
       memberServiceSlugs: this.mapMemberServiceWorkspaceWithProjects(response, '', workspaceId).projectSlugs,
+      confirmed: true,
     };
   }
 
