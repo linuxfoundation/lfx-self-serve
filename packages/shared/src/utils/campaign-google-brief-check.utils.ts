@@ -48,6 +48,18 @@ function closesAbbreviation(text: string, index: number): boolean {
 }
 
 /**
+ * {@link closesAbbreviation} for splitting a whole line into sentences, where nothing has been cut away: a month's
+ * full stop ends the sentence only before a capital letter or the end of the line, so "Doors open 27 Aug. Meet the
+ * maintainers." holds two sentences while "Aug. 27" and "from Mar. through June" hold one (#6732). Description fitting
+ * keeps the plain rule, because a cut can remove the day after "Aug." and "the Aug. summit" must not end there.
+ */
+function closesAbbreviationInLine(text: string, index: number): boolean {
+  if (!closesAbbreviation(text, index)) return false;
+  const word = text.slice(0, index).split(/\s/u).pop() ?? '';
+  return monthNumber(word) === 0 || !/^(?:\s\p{Lu}|\s*$)/u.test(text.slice(index + 1));
+}
+
+/**
  * Fit a Google DESCRIPTION within `maxWidth`, and when it has to be cut, cut it back to its last whole
  * sentence (B2).
  *
@@ -87,14 +99,28 @@ const MONTHS: readonly (readonly [RegExp, number])[] = [
 
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?`;
 const DAY = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
-/** The last day of a range: "-26", " – 26", " to 26", " through 26". */
-const RANGE_TAIL = String.raw`(?:(?:\s?[-–—]\s?|\s(?:to|through|thru)\s)${DAY})?`;
+/** The joins of a range sharing the month: "-26", " – 26", " to 26", " through 26". */
+const RANGE_JOIN = String.raw`\s?[-–—]\s?|\s(?:to|through|thru)\s`;
+/**
+ * What may follow the second day of " and 26" or " & 26" after a month and day (#6732): the end of the
+ * line, punctuation (CJK sentence ends included, and a dash or pipe after a space, so a glued "26-hour" stays a
+ * count), a year or a word that carries on a
+ * date ("in", "at", "to"). Anything else makes the
+ * number a count ("Aug 25 and 30 sessions") or the start of another date ("Aug 25 and 26 September"),
+ * so "August 25 and 26" reads both days while those read the first day alone.
+ */
+const PAIR_END = String.raw`(?=$|[,.!?;:)。！？|]|\s[-–—|]|\s(?:(?:19|20)\d{2}|in|at|on|for|with|from|to)\b)`;
 /** A year after the date (", 2026", " 2026"), taken out with it. */
 const YEAR_TAIL = String.raw`(?:,?\s(?:19|20)\d{2}\b)?`;
 /** "Aug 27", "August 25-26", "Aug. 25 – 27", "Aug 25 to 26, 2026". */
-const MONTH_DAY = new RegExp(String.raw`\b${MONTH}\s${DAY}${RANGE_TAIL}(?!\d|:)${YEAR_TAIL}`, 'giu');
-/** "27 Aug", "25–26 August", "25th of August", "25 to 26 August 2026". */
-const DAY_MONTH = new RegExp(String.raw`\b${DAY}${RANGE_TAIL}\s(?:of\s)?${MONTH}\b${YEAR_TAIL}`, 'giu');
+const MONTH_DAY = new RegExp(String.raw`\b${MONTH}\s${DAY}(?:(?:${RANGE_JOIN})${DAY}|\s(?:and|&)\s${DAY}${PAIR_END})?(?!\d|:\d)${YEAR_TAIL}`, 'giu');
+/** The month and first day of a {@link MONTH_DAY} match alone, read where that match starts. */
+const MONTH_DAY_HEAD = new RegExp(String.raw`${MONTH}\s${DAY}`, 'iuy');
+/**
+ * "27 Aug", "25–26 August", "25th of August", "25 to 26 August 2026", "25 and 26 August". With match
+ * indices (`d`), so a match that overlaps a month-first one can still yield its own last day.
+ */
+const DAY_MONTH = new RegExp(String.raw`\b${DAY}(?:(?:${RANGE_JOIN}|\s(?:and|&)\s)${DAY})?\s(?:of\s)?${MONTH}\b${YEAR_TAIL}`, 'dgiu');
 
 /** One date a line or the event's dates mention: a month and a first and last day. */
 interface DateMention {
@@ -122,17 +148,43 @@ function dateMentions(text: string): DateMention[] {
   for (const match of text.matchAll(MONTH_DAY)) {
     const month = monthNumber(match[1]);
     const first = Number(match[2]);
-    const last = match[3] === undefined ? first : Number(match[3]);
-    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index: match.index ?? 0, length: match[0].length });
+    const index = match.index ?? 0;
+    const tail = match[3] ?? match[4];
+    let last = tail === undefined ? first : Number(tail);
+    let length = match[0].length;
+    // A range within one month runs upwards, so a smaller number after it is a count, not a last day
+    // ("Aug 25 and 2 days of labs"), and a number past 31 is never a day; either way the mention is
+    // the first day alone, so that day is still checked (#6732).
+    if (last < first || !validDay(last)) {
+      MONTH_DAY_HEAD.lastIndex = index;
+      last = first;
+      length = MONTH_DAY_HEAD.exec(text)?.[0].length ?? length;
+    }
+    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length });
   }
   for (const match of text.matchAll(DAY_MONTH)) {
     const month = monthNumber(match[3]);
-    const first = Number(match[1]);
+    let first = Number(match[1]);
     const last = match[2] === undefined ? first : Number(match[2]);
-    const index = match.index ?? 0;
-    // "Aug 25-26 September" is not a thing; skip a day-month match inside a month-day one.
-    if (mentions.some((m) => index >= m.index && index < m.index + m.length)) continue;
-    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length: match[0].length });
+    let index = match.index ?? 0;
+    let length = match[0].length;
+    const end = index + length;
+    const inside = (at: number): boolean => mentions.some((m) => at >= m.index && at < m.index + m.length);
+    if (inside(index)) {
+      // The first day belongs to a month-first date. Its last day, with the month after it, is a date
+      // of its own: "Aug 25 and 26 September" mentions September 26 too (#6732).
+      // "may" and "march" in lower case are verbs here ("Aug 25 and 26 may sell out"); every other month, and
+      // those two capitalised, is a date ("Aug 25 and 26 september").
+      const tailAt = match.indices?.[2]?.[0];
+      if (tailAt === undefined || inside(tailAt) || /^(?:may|march)$/u.test(match[3])) continue;
+      first = last;
+      index = tailAt;
+      length = end - tailAt;
+    } else if (last < first) {
+      // As month-first: "25 and 2 August" cannot be a range, so it reads the day next to the month.
+      first = last;
+    }
+    if (month && validDay(first) && validDay(last)) mentions.push({ month, first, last, index, length });
   }
   return mentions.sort((a, b) => a.index - b.index);
 }
@@ -174,12 +226,16 @@ function collapseSpace(text: string): string {
   return text.replace(/\s+/gu, ' ').trim();
 }
 
-/** A word that leads into a date and goes with it ("on Aug 27", "before Jul 15"). */
-const DATE_LEAD_IN = /(?:^| )(?:on|in|at|from|this|until|till|by|before|after|through)$/iu;
+/**
+ * A word that leads into a date and goes with it ("on Aug 27", "before Jul 15", the "to" of "from Aug
+ * 27 to Aug 28"), so removing the date does not leave "Join us to in Japan." behind (#6732).
+ */
+const DATE_LEAD_IN = /(?:^| )(?:on|in|at|from|this|until|till|by|before|after|through|thru|to)$/iu;
 
 /**
- * A word a date completes, so the line says nothing once the date is gone ("Early bird ends Jul 15",
- * "Doors open Aug 27"). A line with one of these before a wrong date is dropped, not repaired.
+ * A word a date completes, so the sentence says nothing once the date is gone ("Early bird ends Jul 15",
+ * "Doors open Aug 27"). A sentence with one of these before a wrong date is dropped whole, not repaired;
+ * the line's other sentences stay.
  */
 const DATE_IS_OBJECT = /(?:^| )(?:ends?|ending|closes?|closing|starts?|starting|begins?|opens?|expires?|due|is|are|deadline)$/iu;
 
@@ -194,13 +250,37 @@ function trimJoins(text: string): string {
   return text.slice(start, end);
 }
 
+/** `text` split after each sentence end ({@link SENTENCE_END}), skipping abbreviations; trimmed, none empty. */
+function sentences(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    const index = match.index ?? -1;
+    if (match[0] === '.' && closesAbbreviationInLine(text, index)) continue;
+    parts.push(text.slice(start, index + 1));
+    start = index + 1;
+  }
+  parts.push(text.slice(start));
+  return parts.map((part) => part.trim()).filter((part) => part !== '');
+}
+
 /**
  * `line` with every month-and-day mention taken out, together with its year and the word that leads
- * into it: "Join us on Aug 27 to meet maintainers." becomes "Join us to meet maintainers.". `''` when
- * the date is what the line is about ({@link DATE_IS_OBJECT}) or nothing is left.
+ * into it: "Join us on Aug 27 to meet maintainers." becomes "Join us to meet maintainers.". It works
+ * sentence by sentence, and only on a sentence that names a day the event does not run on: a sentence
+ * whose point is the date ({@link DATE_IS_OBJECT}) goes whole, and the line's other sentences, those
+ * with the event's own dates included, stay (#6732). `''` when nothing is left.
  */
-function withoutDates(line: string): string {
-  let out = collapseSpace(line);
+function withoutDates(line: string, range: GoogleEventDayRange): string {
+  return sentences(collapseSpace(line))
+    .map((sentence) => (hasDateOutsideEvent(sentence, range) ? sentenceWithoutDates(sentence) : sentence))
+    .filter((sentence) => sentence !== '')
+    .join(' ');
+}
+
+/** One sentence of {@link withoutDates}: `''` when the date is what it is about or nothing is left. */
+function sentenceWithoutDates(sentence: string): string {
+  let out = sentence;
   for (const mention of dateMentions(out).reverse()) {
     let before = out.slice(0, mention.index).trimEnd();
     if (DATE_IS_OBJECT.test(before)) return '';
@@ -229,7 +309,7 @@ export function checkGoogleLinesAgainstEventDates(lines: readonly string[], rang
   const repaired: string[] = [];
   const seen = new Set<string>();
   for (const line of lines) {
-    const kept = hasDateOutsideEvent(line, range) ? withoutDates(line) : line;
+    const kept = hasDateOutsideEvent(line, range) ? withoutDates(line, range) : line;
     const key = kept.toLowerCase();
     if (kept === '' || seen.has(key)) continue;
     seen.add(key);
@@ -316,8 +396,11 @@ export function googleEventNameHeadline(name: string | null | undefined, maxWidt
   return candidates.find((candidate) => candidate !== '' && width(candidate) <= maxWidth) ?? '';
 }
 
-/** Words that join a place and a date without saying anything ("Yokohama, August 25-26", "In Japan this May"). */
-const FILLER_WORDS = new Set(['in', 'on', 'at', 'the', 'and', 'to', 'from', 'of', 'this', 'th', 'st', 'nd', 'rd']);
+/**
+ * Words that join a place and a date without saying anything ("Yokohama, August 25-26", "In Japan this
+ * May"), including every range word the date parser reads ("Yokohama Aug 25 through 26", #6732).
+ */
+const FILLER_WORDS = new Set(['in', 'on', 'at', 'the', 'and', 'to', 'through', 'thru', 'from', 'of', 'this', 'th', 'st', 'nd', 'rd']);
 
 function countryName(code: string | null | undefined): string {
   if (!code || !/^[A-Za-z]{2}$/u.test(code)) return '';
@@ -357,7 +440,8 @@ export function isPlaceAndDateOnlyHeadline(line: string, event: Partial<GoogleBr
 /**
  * Check a Demand Gen headline list (B3). Headlines that only give a place and a date are dropped.
  * When none of the rest names the event, a headline with its name ({@link googleEventNameHeadline}) is
- * put first. The list is then filled up to `max` from the Search headlines that fit `maxWidth` and pass
+ * put first; when the first headline that names it sits past `max`, that headline moves to the front
+ * instead, so the cap does not cut it. The list is then filled up to `max` from the Search headlines that fit `maxWidth` and pass
  * the same place-and-date check, so the Implement tab, which pads a short Demand Gen list from the
  * Search headlines, finds nothing left to pad with. Never returns an empty list for a non-empty one:
  * with nothing that passes, the original list is kept.
@@ -371,9 +455,16 @@ export function checkDemandGenHeadlines(
   const charWidth = limits.charWidth ?? ((char: string) => char.length);
   const width = (text: string): number => [...text].reduce((sum, char) => sum + charWidth(char), 0);
   const kept = headlines.filter((line) => !isPlaceAndDateOnlyHeadline(line, event));
-  if (event.name && !kept.some((line) => googleHeadlineNamesEvent(line, event.name))) {
+  if (event.name) {
+    // The shortened name this check would insert ("Open Source Summit" for "Open Source Summit North
+    // America 2026") names the event too, so a list that already holds it gets no second copy (#6732).
     const named = googleEventNameHeadline(event.name, limits.maxWidth, charWidth);
-    if (named !== '') kept.unshift(named);
+    const namesEvent = (line: string): boolean =>
+      googleHeadlineNamesEvent(line, event.name) || (named !== '' && ` ${words(line)} `.includes(` ${words(named)} `));
+    const at = kept.findIndex(namesEvent);
+    // A naming headline past the cap would be cut below, so it moves to the front instead (#6732).
+    if (at >= limits.max) kept.unshift(...kept.splice(at, 1));
+    else if (at < 0 && named !== '') kept.unshift(named);
   }
   const seen = new Set(kept.map((line) => line.toLowerCase()));
   for (const line of searchHeadlines) {

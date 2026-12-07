@@ -57,6 +57,18 @@ describe('fitGoogleDescription (B2)', () => {
       'See you in Barcelona from Mar. 23 with talks on Kubernetes',
     ],
     [
+      'does not end a sentence at a month abbreviation mid-sentence (#6732)',
+      'Join the Aug. summit in Japan to meet maintainers and learn cloud native skills from industry experts.',
+      90,
+      'Join the Aug. summit in Japan to meet maintainers and learn cloud native skills',
+    ],
+    [
+      'falls back to the whole sentence when the cut removes the day after a month abbreviation (#6732)',
+      'Meet maintainers in Japan. Join us on Aug. 27 for hands-on labs and keynotes',
+      42,
+      'Meet maintainers in Japan.',
+    ],
+    [
       'does not treat dotted letters as a sentence end',
       'Meet the community in the U.S. this fall for talks on Kubernetes and security',
       60,
@@ -110,6 +122,24 @@ describe('hasDateOutsideEvent (B10)', () => {
     ['Keynotes on the 24th of August', true],
     ['See you Aug 25 to 27', true],
     ['Yokohama, August 25 to 26', false],
+    ['See you Aug 25 and 27', true],
+    ['Join us August 25 & 26', false],
+    ['Join us Aug 25 and 2 days of labs', false],
+    ['Join us Aug 25 and 30 sessions', false],
+    ['Join us Aug 27 and 50 speakers', true],
+    ['Join us Aug 25 and 26 September', true],
+    ['Join us Aug 25 and 26 in Yokohama', false],
+    ['Join us Aug 25 and 27, 2026', true],
+    ['Join us Aug 25 and 27 to meet maintainers.', true],
+    ['Join us Aug 25 and 27。', true],
+    ['Aug 25 and 27 - Yokohama', true],
+    ['Join us Aug 25 and 26-hour hackathons', false],
+    ['Aug 25 and 27 | Yokohama', true],
+    ['Join us Aug 25 and 27: keynotes and labs', true],
+    ['Join us Aug 25 and 26 may sell out', false],
+    ['Join us Aug 25 and 26 september', true],
+    ['Join us Aug 25 and 26 May', true],
+    ['Doors open Sept 9:00 AM on Aug 25', false],
     ['Register before May', false],
     ['Over 300 sessions in 2 days', false],
   ])('%s → %s', (line, expected) => {
@@ -137,12 +167,41 @@ describe('checkGoogleLinesAgainstEventDates (B10)', () => {
     ['a year after the date', 'Meet experts on Aug 27, 2026.', 'Meet experts.'],
     ['a date mid-line', 'Join us on Aug 27 to meet maintainers.', 'Join us to meet maintainers.'],
     ['a date after a comma', 'Meet experts in Yokohama, Aug 27.', 'Meet experts in Yokohama.'],
+    ['a from-to range', 'Join us from Aug 27 to Aug 28 in Japan.', 'Join us in Japan.'],
   ])('takes the whole date phrase out of %s', (_name, line, expected) => {
     expect(checkGoogleLinesAgainstEventDates([line, 'Register now.'], range, 2)).toEqual([expected, 'Register now.']);
   });
 
   it('drops a line the date completes rather than leave it broken', () => {
     expect(checkGoogleLinesAgainstEventDates(['Early bird ends Jul 15', 'Register now.'], range, 2)).toEqual(['Register now.']);
+  });
+
+  it('drops only the sentence the date completes, keeping the rest of the line', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Doors open Aug 27. Meet the maintainers.', 'Register now.'], range, 2)).toEqual([
+      'Meet the maintainers.',
+      'Register now.',
+    ]);
+  });
+
+  it('repairs only the sentence with the wrong date, leaving one with the event date as it is', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Doors open Aug 25. Workshops on Aug 27.', 'Register now.'], range, 2)).toEqual([
+      'Doors open Aug 25. Workshops.',
+      'Register now.',
+    ]);
+  });
+
+  it('reads a month abbreviation that ends a sentence as its end, keeping the next sentence', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Doors open 27 Aug. Meet the maintainers.', 'Register now.'], range, 2)).toEqual([
+      'Meet the maintainers.',
+      'Register now.',
+    ]);
+  });
+
+  it('keeps a month abbreviation inside a sentence when a lower-case word follows it', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Labs run from Mar. through June. Doors open Aug 27.', 'Register now.'], range, 2)).toEqual([
+      'Labs run from Mar. through June.',
+      'Register now.',
+    ]);
   });
 
   it('returns the lines unchanged without readable event dates', () => {
@@ -187,6 +246,7 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Yokohama, August 25-26', true],
     ['In Japan this August', true],
     ['Aug 25-26 2026', true],
+    ['Yokohama Aug 25 through 26', true],
     ['Master Cloud Native in Japan', false],
     ['Register Now', false],
     ['', false],
@@ -231,5 +291,15 @@ describe('event name in Demand Gen headlines (B3)', () => {
     const checked = checkDemandGenHeadlines(headlines, [], japan, limits);
     expect(checked).toHaveLength(5);
     expect(checked[0]).toBe('KubeCon + CloudNativeCon Japan');
+  });
+
+  it('moves a name headline past the maximum to the front rather than cut it', () => {
+    const headlines = ['One', 'Two', 'Three', 'Four', 'Five', 'KubeCon Japan is back'];
+    expect(checkDemandGenHeadlines(headlines, [], japan, limits)).toEqual(['KubeCon Japan is back', 'One', 'Two', 'Three', 'Four']);
+  });
+
+  it('adds no second copy of a shortened name headline already in the list', () => {
+    const headlines = ['Open Source Summit', 'Learn Linux from maintainers'];
+    expect(checkDemandGenHeadlines(headlines, [], { name: 'Open Source Summit North America 2026' }, limits)).toEqual(headlines);
   });
 });
