@@ -74,6 +74,7 @@ import {
   computeMajorityQuorumStatus,
   computeParticipationSegments,
   computeVoteParticipationStats,
+  formatSeatCount,
   getRecentCommentResponses,
   getUserTimezone,
   isRankedPollType,
@@ -371,6 +372,12 @@ export class VoteDetailComponent {
   protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
     buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type, this.vote()?.num_winners)
   );
+  /** Configured seats are safe to show even when pseudo-anonymous tallies are held (#6669). */
+  protected readonly meekStvSeatLine: Signal<string | null> = computed(() => {
+    const vote = this.vote();
+    const seats = vote?.poll_type === PollType.MEEK_STV ? formatSeatCount(vote.num_winners) : null;
+    return seats ? `Filling ${seats}` : null;
+  });
   /** Ranked outcomes from main wait for ended status and released final totals. */
   protected readonly showRankedOutcome: Signal<boolean> = computed(() => this.isEnded() && this.isVoteClosed());
   /** Condorcet IRV gets its own results layout (#5969); other ranked methods retain main's outcome and standings. */

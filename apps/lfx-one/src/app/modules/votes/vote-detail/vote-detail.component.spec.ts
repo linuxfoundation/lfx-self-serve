@@ -3285,6 +3285,32 @@ describe('VoteDetailComponent', () => {
       expect(card.properties['showAbstained']).toBe(true);
     });
 
+    it.each([
+      { pollType: PollType.MEEK_STV, numWinners: 3, status: PollStatus.ACTIVE, expected: 'Filling 3 seats' },
+      { pollType: PollType.MEEK_STV, numWinners: 1, status: PollStatus.ENDED, expected: 'Filling 1 seat' },
+      { pollType: PollType.MEEK_STV, numWinners: undefined, status: PollStatus.ACTIVE, expected: null },
+      { pollType: PollType.MEEK_STV, numWinners: 0, status: PollStatus.ACTIVE, expected: null },
+      { pollType: PollType.INSTANT_RUNOFF_VOTE, numWinners: 3, status: PollStatus.ACTIVE, expected: null },
+      { pollType: PollType.CONDORCET_IRV, numWinners: 3, status: PollStatus.ACTIVE, expected: null },
+    ])('shows only configured Meek seats beside held Results ($pollType, $numWinners, $status)', async ({ pollType, numWinners, status, expected }) => {
+      queryParamMap.next(convertToParamMap({ tab: 'results' }));
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: pollType, num_winners: numWinners, status, pseudo_anonymity: true })));
+      const fixture = await setup();
+      const seatLine = testId(fixture, 'vote-detail-held-seats');
+
+      if (expected) {
+        expect(seatLine?.textContent?.trim()).toBe(expected);
+        expect(testId(fixture, 'vote-detail-results-held')?.contains(seatLine)).toBe(true);
+      } else {
+        expect(seatLine).toBeNull();
+      }
+      expect(testId(fixture, 'vote-detail-results-held')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('lfx-vote-ranked-question-results')).toBeNull();
+      expect(fixture.nativeElement.querySelector('lfx-vote-condorcet-question-results')).toBeNull();
+      expect(fixture.nativeElement.querySelector('lfx-vote-abstain-result')).toBeNull();
+      expect(read(fixture, 'rankedQuestions')).toEqual([]);
+    });
+
     it('shows the held panel on Comments in place of the comment list', async () => {
       queryParamMap.next(convertToParamMap({ tab: 'comments' }));
       const fixture = await setup();
@@ -4040,6 +4066,32 @@ describe('VoteDetailComponent', () => {
       const fixture = await setupOutcome();
 
       expect(inner(fixture, 'question-1', 'explanation')).toBe('Elected to fill 2 seats using Meek STV proportional counting.');
+    });
+
+    it.each([
+      { pollType: PollType.MEEK_STV, numWinners: 2, expected: 'Filling 2 seats' },
+      { pollType: PollType.MEEK_STV, numWinners: 1, expected: 'Filling 1 seat' },
+      { pollType: PollType.MEEK_STV, numWinners: undefined, expected: null },
+      { pollType: PollType.MEEK_STV, numWinners: 0, expected: null },
+      { pollType: PollType.INSTANT_RUNOFF_VOTE, numWinners: 2, expected: null },
+    ])('keeps seat context on compact Overview outcomes Meek-only ($pollType, $numWinners)', async ({ pollType, numWinners, expected }) => {
+      voteService.fetchVote.mockReturnValue(of(makeVote({ poll_type: pollType, num_winners: numWinners, status: PollStatus.ENDED })));
+      voteService.getVoteResults.mockReturnValue(of(rankedFinalResults(['question-1', 'question-2'])));
+      const fixture = await setupOutcome();
+
+      for (const questionId of ['question-1', 'question-2']) {
+        const outcome = testId(fixture, `vote-detail-overview-outcome-${questionId}`);
+        const seatLine = testId(fixture, `vote-detail-overview-seats-${questionId}`);
+        expect(outcome).not.toBeNull();
+        expect(outcome?.querySelector('[data-testid="vote-overview-outcome-explanation"]')).toBeNull();
+        expect(outcome?.querySelector('ol')).toBeNull();
+        if (expected) {
+          expect(seatLine?.textContent?.trim()).toBe(expected);
+          expect(outcome?.parentElement?.contains(seatLine)).toBe(true);
+        } else {
+          expect(seatLine).toBeNull();
+        }
+      }
     });
 
     it('lists one compact line per question and keeps the text line for a question without an outcome', async () => {
