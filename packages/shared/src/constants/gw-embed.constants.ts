@@ -192,7 +192,7 @@ export const GW_EMBED_STYLESHEET_KEY_PATTERN = /^[A-Za-z0-9_-]{16}$/;
  *
  * A `postcss` upgrade does not rotate the key; if one changes the output, update this value by hand.
  */
-export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = '7a789f6bbb63afd0d5d2abacc2a0c2c03551724421ebb0ae8c2fc4acde62d498';
+export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = '1e82dc0318995572ec8ed7ce970aaa9ae1ed62de638a1dad1ecf50b7d56cc5da';
 
 /**
  * Longest the outlet's own paint check keeps the skeleton up after the loader reports the embed
