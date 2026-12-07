@@ -1,3 +1,8 @@
+# Copyright The Linux Foundation and each contributor to LFX.
+# SPDX-License-Identifier: MIT
+
+set -e
+
 # Check license headers
 ./check-headers.sh
 if [ $? -ne 0 ]; then
@@ -21,7 +26,18 @@ if [ $? -ne 0 ]; then
 fi
 
 # Run lint-staged for formatting and linting
-npx lint-staged
+# lint-staged 16.2.7 can report a Git staging failure but still exit 0.
+# Capture plain task output as well as the exit status so the hook fails closed.
+if lint_staged_output=$(FORCE_COLOR=0 TERM=dumb yarn exec lint-staged 2>&1); then
+  printf '%s\n' "$lint_staged_output"
+else
+  printf '%s\n' "$lint_staged_output" >&2
+  exit 1
+fi
+if printf '%s\n' "$lint_staged_output" | grep -Fq '[FAILED]'; then
+  echo "❌ lint-staged reported a failed task. Resolve it before committing." >&2
+  exit 1
+fi
 yarn format:check
 yarn lint:check
 yarn check-types
