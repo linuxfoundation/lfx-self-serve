@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import express from 'express';
 import { ReplyError } from 'ioredis';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -222,5 +223,18 @@ describe('reqSerializer', () => {
     // A huge tag is capped, so it cannot flood a log line.
     const long = reqSerializer(req(`/company/0014100000AcmeAAAA/overview?utm_source=${'a'.repeat(400)}`));
     expect(long.utm?.['source']).toHaveLength(256);
+  });
+
+  it('caps the logged URL after redaction, still reading UTM tags from the whole URL', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const long = reqSerializer(req(`/meetings/m-1?password=SUPER_SECRET&q=${'a'.repeat(5_000)}&utm_source=myorg-banner`));
+    expect(long.url).toHaveLength(LOGGED_URL_MAX_LENGTH);
+    expect(long.url.startsWith('/meetings/m-1?password=redacted&q=aaa')).toBe(true);
+    expect(long.utm).toEqual({ source: 'myorg-banner' });
+
+    const nested = reqSerializer(req(`${'/a?r='.repeat(3_270)}/m?passcode=SUPER_SECRET`));
+    expect(nested.url.length).toBeLessThanOrEqual(LOGGED_URL_MAX_LENGTH);
+    expect(JSON.stringify(nested)).not.toContain('SUPER_SECRET');
   });
 });

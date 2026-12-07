@@ -131,6 +131,20 @@ export const GW_EMBED_STYLESHEET_UPSTREAM_TIMEOUT_MS = 15_000;
 export const GW_EMBED_STYLESHEET_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
+ * Most selectors the containment transform scopes in one upstream stylesheet. Each gains the scope
+ * prefix, about a hundred characters, so this bounds how far the scoped copy can outgrow its input
+ * (about 20MB at the cap). The Gatewaze sheet holds about 11,000.
+ */
+export const GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS = 200_000;
+
+/**
+ * Most `{`, `;` and `/*` occurrences the containment transform accepts in one upstream stylesheet,
+ * counted before parsing. Parsing builds at most about two nodes per occurrence, so this bounds
+ * the parse tree's memory as well as its time. The Gatewaze sheet holds about 24,000.
+ */
+export const GW_EMBED_STYLESHEET_MAX_STATEMENTS = 150_000;
+
+/**
  * Scoped stylesheets kept in memory per server process. Names are content-hashed, so a cached
  * copy never goes stale on the upstream side; the cap only bounds memory across Gatewaze releases.
  */
@@ -192,7 +206,7 @@ export const GW_EMBED_STYLESHEET_KEY_PATTERN = /^[A-Za-z0-9_-]{16}$/;
  *
  * A `postcss` upgrade does not rotate the key; if one changes the output, update this value by hand.
  */
-export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = '7a789f6bbb63afd0d5d2abacc2a0c2c03551724421ebb0ae8c2fc4acde62d498';
+export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = '74ecf4e5a3110d77bbcf4845aadaa985b6f5566f5deff94dde19d1ef89fd3cc0';
 
 /**
  * Longest the outlet's own paint check keeps the skeleton up after the loader reports the embed

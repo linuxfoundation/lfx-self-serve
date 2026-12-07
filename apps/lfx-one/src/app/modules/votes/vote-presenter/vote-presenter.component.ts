@@ -41,12 +41,13 @@ import {
   buildVoteResultsQuestions,
   computeMajorityQuorumStatus,
   computeVoteParticipationStats,
+  describeMajorityNoWinner,
   describeMajorityOutcome,
+  describeMajorityVerdictDetail,
   computeVoteRowParticipation,
   formatMajorityVotersNeeded,
   formatSeatCount,
   isRankedPollType,
-  majorityNoWinnerLabel,
   toAbsoluteUrl,
   toMajorityRules,
   truncateVoteTitle,
@@ -343,9 +344,11 @@ export class VotePresenterComponent {
       const outcomes = this.majorityOutcomes();
       if (!this.resultsReady() || outcomes.length !== 1) return null;
       const [outcome] = outcomes;
-      if (outcome.result === 'winner') return { title: `Winner: ${outcome.winnerTexts[0]}`, detail: describeMajorityOutcome(outcome), result: outcome.result };
+      if (outcome.result === 'winner') {
+        return { title: `Winner: ${outcome.winnerTexts[0]}`, detail: describeMajorityVerdictDetail(outcome) ?? '', result: outcome.result };
+      }
       if (outcome.result === 'tie') return { title: 'Tied', detail: describeMajorityOutcome(outcome), result: outcome.result };
-      return { title: 'No winner', detail: majorityNoWinnerLabel(outcome.reason), result: outcome.result };
+      return { title: 'No winner', detail: describeMajorityNoWinner(outcome), result: outcome.result };
     });
   }
 

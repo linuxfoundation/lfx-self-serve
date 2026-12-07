@@ -87,7 +87,7 @@ Each page story applies these to **one** page. Nothing is exposed by default.
 | `assertOrgLensClaRead` / `requireOrgLensClaAccess` (EasyCLA router, mounted before `orgsRouter`) | Does not try the employee view at all (the gate is told `employeeView: false`), so a CLA Manager never waits on that lookup; an ordinary employee gets the read gate's 403 `FORBIDDEN` (not `EMPLOYEE_VIEW_FORBIDDEN`) unless they hold the CLA Manager scope |
 | `assertOrgAnalyticsRead` (`/api/analytics/*`)                                                    | **Refused by default**; a reviewed, redacting route opts in with `{ allowEmployeeView: true }`. `filterReadableAccountIds` / `filterConfirmedReadableAccountIds` never consult the employee view                                                              |
 | `resolveOrgLensRollUp`                                                                           | Never (shared roster skips the attempt; `employee-view` results are dropped)                                                                                                                                                                                  |
-| ROI, groups, meetings, training, people handlers                                                 | Behind the lens prefix; each page story applies `blockEmployeeView` or `redactForEmployeeView`                                                                                                                                                                |
+| Groups, meetings, training, people handlers                                                      | Behind the lens prefix; each page story applies `blockEmployeeView` or `redactForEmployeeView`                                                                                                                                                                |
 
 **Client flags are employee-only flags.** `employeeView` on role-grants, the selector row and the resolver is published through `resolveReduced`, which also asks the authorizer for `b2b_org#auditor` on that company. A caller who holds it (an authorizer-only reader such as a key contact absent from the roster) resolves `full` at the read gate, so they get no employee flag and the client keeps the full view. An authorizer failure publishes nothing.
 
@@ -96,6 +96,34 @@ The same overlap needs a positive signal, because the client never stores author
 ## Project detail (story #5849)
 
 The page and its counts and charts stay. **No card panel opens in the all employee view**: the Technical Influence cards (maintainers, contributors, commits, pull requests, average merge time) and every Ecosystem Influence card keep their numbers and charts but open nothing, and a card added later is blocked by default. `blockEmployeeView` guards `/lens/projects/:projectSlug/cards/:cardKey` and `.../cards/:cardKey/roster`, and the paths are also off the allow-list (`ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS`), so the roster and drawer reads answer 403. `blockEmployeeView` also guards `.../leaderboard/ecosystem/organizations/:organizationId`; the technical leaderboard row panel (company scores, no people) still opens. The Projects page's contributors count links to the project detail page without the card parameter, and a `?card=` deep link opens nothing. Every project detail response goes through `redactForEmployeeView`, whose shared strip also replaces an address embedded in a commit message, so no email address leaves the API. The client greys out every card and the ecosystem leaderboard rows (`canOpenCard`, `canOpenLeaderboardDetail`). A future update will rewrite these panels under different access models.
+
+## ROI Metrics (#6682)
+
+**Shown, unredacted.** The page opened to every caller the Company Lens admits when its LF-staff gate was
+removed, and the employee view was deliberately included rather than carved out. The product owner's
+requirement was "the ROI Metrics lens available to the employees for that specific company; company A
+employees only see company A ROI stuff; nothing LF Staff only", and the alternative — leaving ROI off
+`ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS` — would have shown an employee a nav item whose every endpoint
+answered 403.
+
+Why it needs no redaction: all eight ROI payloads are modelled, company-level money figures — investment,
+return, ROI, BCR, per-project rows, value-driver percentages — derived from public contribution activity
+priced at rates identical for every company. There are no person-level rows, no names and no email
+addresses, so `redactForEmployeeView` has nothing to remove; the sweep records the controller as
+`counts-only` and the register as `counts`.
+
+Why one company's employees cannot read another's: the per-company scoping is the lens gate's, not the
+allow-list's. The allow-list only says which paths exist in the employee view; `assertOrgLensRead` still
+answers for the `:orgUid` in the address, and the employee-view qualification matches the caller's own
+verified domain against one company. An employee of company A asking for company B's `:orgUid` is refused
+there, exactly as any other caller without a grant on B would be.
+
+To revise this later, remove the `roi` slot from `ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS`
+(`org-lens-view-mode.constants.ts`), add `roi` to `ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES` with
+`orgLensFullViewOnlyGuard()` on the route, and move the eight register rows from `counts` to `blocked`.
+`middleware/employee-view-allowed-paths.roi.spec.ts` and the register cross-check in
+`helpers/org-lens-employee-view-personal-data.spec.ts` pin the current answer, so a half-done change fails
+in CI rather than drifting.
 
 ## Hidden pages
 
@@ -128,7 +156,7 @@ Stories #5847-#5859 each handled one page; this table is the consolidated result
 | EasyCLA                                            | Hidden unless the caller holds the CLA Manager scope                                                  | #5857          | `assertOrgLensClaRead`                                                                                                                                                                                                                                                                       |
 | Profile (canonical record, addresses, logo upload) | Hidden                                                                                                | #5858          | `blockEmployeeViewOnOrgRecord` on `/uid/:uid*` and `/:id`                                                                                                                                                                                                                                    |
 | Groups                                             | Hidden                                                                                                | #5859          | `blockEmployeeView` on `/lens/groups`                                                                                                                                                                                                                                                        |
-| ROI Metrics                                        | Never (LF staff only, as before)                                                                      | pre-existing   | `requireOrgLensRoiAudience`                                                                                                                                                                                                                                                                  |
+| ROI Metrics                                        | Shown; modelled portfolio figures, no person-level rows                                               | #6682          | `assertOrgLensRead` only                                                                                                                                                                                                                                                                     |
 | Every non-GET under `/api/orgs/:orgUid/lens/*`     | Refused                                                                                               | S1 (#5846)     | `requireOrgLensAccess` read-only rule                                                                                                                                                                                                                                                        |
 | Org-scoped `/api/analytics/*` rows                 | Refused unless the route opts in with `allowEmployeeView`; only the four Overview involvement rows do | S1 (#5846)     | `requireOrgAnalyticsAccess`                                                                                                                                                                                                                                                                  |
 
@@ -136,7 +164,7 @@ Stories #5847-#5859 each handled one page; this table is the consolidated result
 
 - `routes/orgs.route.employee-view.spec.ts` reads the route table off the assembled router. Every route behind a page in `ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES` must answer 403 `EMPLOYEE_VIEW_FORBIDDEN` in the employee view and must not in the full view; each blocked panel route and every non-GET lens route is asserted too. A hidden page with no route mapping in that spec fails the suite, so adding a page to the hidden list forces its API to be listed.
 - `routes/analytics.route.employee-view.spec.ts` asserts every org-scoped analytics route refuses the employee view, except the four Overview involvement paths in its `ALLOWED_FOR_EMPLOYEE_VIEW` set, which must carry `requireOrgAnalyticsAccessAllowingEmployeeView`.
-- `helpers/org-lens-employee-view-sweep.spec.ts` is the stray name and email sweep: the redaction tool removes every listed field at any depth, and every `org-lens-*.controller.ts` needs a reviewed disposition (`redacts`, `blocked`, `counts-only`, `staff-only`), so a new Company Lens controller cannot ship unreviewed.
+- `helpers/org-lens-employee-view-sweep.spec.ts` is the stray name and email sweep: the redaction tool removes every listed field at any depth, and every `org-lens-*.controller.ts` needs a reviewed disposition (`redacts`, `blocked`, `counts-only`), so a new Company Lens controller cannot ship unreviewed.
 - These specs stub the read gate's decision. They do not prove who qualifies as an employee (that is `org-employee-view.service.spec.ts`) and they do not run Playwright: the repo's e2e suite signs in through Auth0 against a real dev server, so the employee-view user journey (allowed pages, nav, redirects) has to be walked by hand against a seeded environment. See the checklist below.
 
 ## Rollout checklist for `LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED`

@@ -196,7 +196,7 @@ describe('VotePresenterComponent', () => {
       await mount();
 
       expect(text('vote-presenter-banner-title')).toBe('Winner: Approve');
-      expect(text('vote-presenter-verdict')).toBe('Approve won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      expect(text('vote-presenter-verdict')).toBe('4 votes · 67% of votes cast for an option (needs 50% or more)');
       expect(bar('c-approve')?.classList.contains('bg-emerald-500')).toBe(true);
     });
 
@@ -206,7 +206,7 @@ describe('VotePresenterComponent', () => {
       await mount();
 
       expect(text('vote-presenter-banner-title')).toBe('Winner: Reject');
-      expect(text('vote-presenter-verdict')).toBe('Reject won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      expect(text('vote-presenter-verdict')).toBe('4 votes · 67% of votes cast for an option (needs 50% or more)');
       expect(bar('c-reject')?.classList.contains('bg-emerald-500')).toBe(true);
     });
 
@@ -226,7 +226,16 @@ describe('VotePresenterComponent', () => {
       await mount();
 
       expect(text('vote-presenter-banner-title')).toBe('No winner');
-      expect(text('vote-presenter-verdict')).toBe('Threshold not met');
+      expect(text('vote-presenter-verdict')).toBe('Approve led with 67%, below the 75% threshold');
+    });
+
+    it('names the tied options in the ended banner of a tie (#6487)', async () => {
+      fetchVote.mockReturnValue(of(endedMajority()));
+      getVoteResults.mockReturnValue(of(majorityResults(3, 3)));
+      await mount();
+
+      expect(text('vote-presenter-banner-title')).toBe('Tied');
+      expect(text('vote-presenter-verdict')).toBe('Approve and Reject tied with 3 votes each · 50% of votes cast for an option (needs 50% or more)');
     });
 
     it('keeps the banner neutral and judges each question of a multi-question vote', async () => {
@@ -236,7 +245,7 @@ describe('VotePresenterComponent', () => {
 
       expect(text('vote-presenter-banner-title')).toBe('Vote ended');
       expect(has('vote-presenter-verdict')).toBe(false);
-      expect(text('vote-presenter-verdict-q2')).toBe('Approve won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      expect(text('vote-presenter-verdict-q2')).toBe('Approve won with 4 votes · 67% of votes cast for an option (needs 50% or more)');
     });
 
     it('keeps the plurality banner neutral with the same tallies', async () => {

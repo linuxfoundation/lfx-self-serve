@@ -121,9 +121,10 @@ export class SnowflakeService {
     // Validate that query is read-only
     this.validateReadOnlyQuery(sqlText);
 
-    // Reject request-sized statements before the breaker is consulted: they neither take the HALF_OPEN
-    // probe slot nor count as a Snowflake failure.
+    // Reject request-sized or request-shaped statements before the breaker is consulted: they neither take
+    // the HALF_OPEN probe slot nor count as a Snowflake failure.
     this.validateBindCount(binds);
+    this.validateBindValues(binds);
 
     // Fail fast if the circuit is OPEN (Snowflake is known to be unreachable)
     this.checkCircuit();
@@ -803,5 +804,31 @@ export class SnowflakeService {
         errorBody: { bind_count: bindCount, max_bind_count: SNOWFLAKE_CONFIG.MAX_BIND_VARIABLES },
       }
     );
+  }
+
+  /**
+   * Reject a statement whose binds are not all scalars (string, number, boolean, null or Date) with a 400.
+   * A query parameter repeated or sent with brackets (`?slug[]=a`, `?slug[k]=a`) parses to an array or object,
+   * and a handler that casts it to string passes it through. An array in the first position switches the SDK to
+   * array binding, which Snowflake rejects as a compilation error. That is a request fault, so it must not reach
+   * the pod-wide circuit breaker. Only the index and type of the bind are reported, never its value.
+   * @private
+   */
+  private validateBindValues(binds: (Bind | Date)[] | undefined): void {
+    const index = binds?.findIndex((bind) => !this.isScalarBind(bind)) ?? -1;
+    if (index === -1) {
+      return;
+    }
+    const bind: unknown = binds?.[index];
+    throw new MicroserviceError(`Snowflake bind at index ${index} is not a scalar value`, 400, 'SNOWFLAKE_INVALID_BIND', {
+      clientMessage: 'Invalid request parameters. Check the request and try again.',
+      operation: 'snowflake_bind_validation',
+      service: 'snowflake',
+      errorBody: { bind_index: index, bind_type: Array.isArray(bind) ? 'array' : typeof bind },
+    });
+  }
+
+  private isScalarBind(bind: unknown): boolean {
+    return bind === null || bind instanceof Date || typeof bind === 'string' || typeof bind === 'number' || typeof bind === 'boolean';
   }
 }

@@ -149,9 +149,10 @@ export const ORG_LENS_ROI_DONUT_REMAINDER_COLOR = lfxColors.gray[400];
 
 /**
  * The in-app synopsis of the contribution ROI model, shown in the disclosure under the KPI cards.
- * It is the page's only explanation of what the model does while the staff ROI documentation is
- * unpublished, so keep every claim here true to the model methodology (lf-dbt, docs/lfx_roi) rather
- * than simplifying it into something stronger than the model supports.
+ * It is what a reader gets without leaving the page — the Help Center's ROI section (linked beside it
+ * through `ORG_LENS_ROI_DOCS_URL`) carries the full account — so keep every claim here true to the
+ * model methodology (lf-dbt, docs/lfx_roi) rather than simplifying it into something stronger than
+ * the model supports.
  *
  * `investment` carries the page's standing privacy commitment — rates identical for every
  * company, no pay data — which is asserted by e2e. Do not weaken it.
@@ -174,13 +175,8 @@ export const ORG_LENS_ROI_MODEL_OVERVIEW = {
 /** The research the markup calibration is anchored to, linked from the model overview. */
 export const ORG_LENS_ROI_SURVEY_URL = 'https://www.linuxfoundation.org/research/contribution-roi';
 
-/**
- * Target for the model documentation link in the overview disclosure. Empty on purpose: the ROI
- * articles were removed from the Help Center in #5257 because the page is LF Staff Only, and the
- * link stays unrendered until staff-facing documentation is published. Setting this is the only
- * change needed to bring it back.
- */
-export const ORG_LENS_ROI_DOCS_URL = '';
+/** Target for the model documentation link in the overview disclosure: the Help Center's ROI section. */
+export const ORG_LENS_ROI_DOCS_URL = '/docs/roi';
 
 /**
  * Per-metric definitions for the project detail page. The portfolio page explains itself through
@@ -192,7 +188,7 @@ export const ORG_LENS_ROI_KPI_EXPLANATION = {
   totalReturn:
     'The modelled economic value your company received back from the projects it contributed to, estimated from the wider project ecosystem rather than measured from your own systems.',
   profit:
-    'Total return less investment — what the modelled return is worth after the modelled cost of earning it. Negative for a project that returned less than it cost, which is a real and reasonably common outcome rather than a data problem.',
+    'Total return less investment — what the modelled return is worth after the modelled cost of earning it. Both sides are model estimates, so read it as a modelled difference rather than an accounting result.',
   roi: 'Net return divided by investment, shown as a percentage. 100% means you got back your investment again on top of it. Blank when there is no investment to divide by.',
   bcr: 'Total return divided by investment. A benefit-cost ratio of 5× means every dollar of modelled investment is associated with five dollars of modelled return. Always exactly one more than ROI.',
 } as const;
@@ -205,7 +201,7 @@ export const ORG_LENS_ROI_PROJECT_VIEW_LABELS: Record<(typeof ORG_LENS_ROI_PROJE
   sankey: 'Where it flows',
   bubble: 'Efficiency',
   table: 'All projects',
-  drivers: 'Value drivers',
+  drivers: 'Where the value shows up',
 };
 
 /** The three views driven by the shared project selection; the table and value drivers always cover the complete portfolio. */
@@ -339,18 +335,18 @@ export const ORG_LENS_ROI_VALUE_DRIVERS_COLORS = {
  * Wording is tied to the warehouse model (lf-dbt#3163, docs/lfx_roi/decomposition.md):
  * `PCT_DEVIATION_FROM_TYPICAL_MARKUP` is the percent by which a category moves the portfolio's
  * markup away from the typical company-project pair. The UI says "return" for it, since that is
- * the page's own vocabulary. Keep these claims in step with that doc.
+ * the page's own vocabulary. Keep these claims in step with that doc and with
+ * `docs/user/roi/value-drivers/index.md`.
  */
 export const ORG_LENS_ROI_VALUE_DRIVERS_COPY = {
   howToRead:
-    'Each bar shows how much a value driver contributes to your portfolio’s return, relative to the typical company-project pair. The middle line is the typical pair. A bar to the right (green) means that driver contributes more return than it does for a typical pair. A bar to the left (amber) means it contributes less. A bar of +14% means 14% more return than typical from that driver.',
+    'Each bar is one kind of value your projects give back, next to what a typical company and project get. The centre line is that typical pairing. A green bar to the right means your projects return more of that kind of value than typical; an amber bar to the left means less. A bar at +14% means 14% more return from that kind of value.',
   typical:
-    'Typical is the average across all company-project pairs LFX models. A bar at 0 means your portfolio is typical for that driver, not that the driver provides no value.',
-  association:
-    'These are associations, not proven causes. Each category is built from measurable activity that tends to go with higher return, not from anything your company reported.',
-  fit: 'The model explains only part of the variation in return, and the bars show that explained part.',
-  methodDifference: 'Direct cost savings (shared R&D) can differ noticeably between the two estimation methods. The other categories mostly agree.',
-  directional: 'Value driver decomposition can be sensitive to small portfolios. Treat these results as directional.',
+    'Typical is the average across every company and project LFX models. A bar sitting on the centre line means your projects are average for that kind of value — not that it is worth nothing.',
+  association: 'These are patterns, not proven causes. Each kind of value is built from activity LFX can measure, never from anything your company reported.',
+  fit: 'The model explains only part of why return varies between companies, and these bars show the part it can explain.',
+  methodDifference: 'Direct cost savings (shared R&D) can look quite different under the two estimation methods. The other kinds mostly agree.',
+  directional: 'With only a few projects these figures move around. Read them as a direction, not an exact number.',
   moreLegend: 'More return than typical',
   lessLegend: 'Less return than typical',
   axisCenter: 'Typical',

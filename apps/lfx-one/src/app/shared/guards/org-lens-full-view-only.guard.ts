@@ -21,7 +21,7 @@ import { OrgRoleGrantsService } from '../services/org-role-grants.service';
  * { path: 'people', canActivate: [orgLensFullViewOnlyGuard()], ... }
  * ```
  *
- * Mirrors `orgLensLfStaffOnlyGuard`'s redirect: the fallback stays in the company the address names, so an absolute
+ * The fallback stays in the company the address names, so an absolute
  * `/company/overview` never lands on the cookie company. The view mode is only known once the role grants have
  * loaded, so the guard waits for them (bounded); a lookup that never answers admits the page, which is safe because the
  * server refuses the hidden page's data in the employee view regardless (`blockEmployeeView`). Browser-only for the same

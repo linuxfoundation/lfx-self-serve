@@ -165,6 +165,12 @@
                           <p class="text-sm text-gray-700">Voters ranked the choices in order of preference.</p>
                         </div>
                       }
+                      @if (isMajorityPoll()) {
+                        <div class="rounded-lg bg-gray-50 border border-gray-200 p-4 flex items-start gap-3" data-testid="vote-detail-results-majority-method">
+                          <i class="fa-light fa-scale-balanced text-2xl text-blue-600 flex-shrink-0 mt-0.5" aria-hidden="true"></i>
+                          <p class="text-sm text-gray-700">{{ majorityMethodNote() }}</p>
+                        </div>
+                      }
                       <!-- Before results load (or if they fail) the totals would read as zero; resultsBody shows the loading/error state. -->
                       @if (audience() === 'creator' && hasLoadedResults()) {
                         <lfx-vote-participation-card
@@ -311,7 +317,7 @@
       }
     </ng-template>
 
-    <!-- Compact Overview results: bars for a single generic question, else one leader/winner line per question, or the final ranked outcome once it is known (#6124); the full breakdown stays on the Results tab (#4450, #4769). -->
+    <!-- Compact Overview results: bars for a single generic question (a closed one-question Majority vote adds its verdict banner above them, #6487), else one leader/winner line per question, or the final ranked or Majority outcome once it is known (#6124); the full breakdown stays on the Results tab (#4450, #4769). -->
     <ng-template #overviewResultsSummary>
       @if (loadingVoteResults()) {
         <div class="flex flex-col gap-3" data-testid="vote-detail-results-loading">
@@ -332,14 +338,18 @@
         } @else if (overviewQuestion(); as q) {
           <div class="flex flex-col gap-3" data-testid="vote-detail-overview-bars">
             <h3 class="text-sm font-semibold text-gray-900">{{ q.question }}</h3>
+            @if (overviewOutcomes().get(q.questionId); as outcome) {
+              <lfx-vote-overview-outcome
+                [outcome]="outcome"
+                variant="full"
+                ariaLabel="Outcome"
+                [attr.data-testid]="'vote-detail-overview-outcome-' + q.questionId" />
+            }
             <lfx-vote-option-results
               [options]="q.options"
               variant="compact"
               testIdPrefix="vote-detail-overview-option-"
               [thresholdPercent]="q.thresholdPercent ?? null" />
-            @if (showMajorityVerdict() && majorityOutcomes().get(q.questionId); as outcome) {
-              <lfx-vote-majority-outcome [outcome]="outcome" />
-            }
           </div>
         } @else {
           @for (line of overviewSummary(); track line.questionId; let idx = $index) {
@@ -366,7 +376,7 @@
           }
         }
         @if (showAbstain()) {
-          @if (overviewOutcomes().size > 0) {
+          @if (overviewOutcomes().size > 0 && !overviewQuestion()) {
             <lfx-vote-abstain-result
               [stats]="participationStats()"
               variant="inline"

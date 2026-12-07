@@ -7,6 +7,7 @@ import {
   TWITTER_MIN_START_LEAD_MS,
   TWITTER_TCO_URL_WEIGHT,
 } from '../constants/campaign.constants';
+import { utf8ByteLength } from './string.utils';
 
 /**
  * Whether campaign-service would refuse `startDate` as too soon at `nowMs`: it sends the date as
@@ -90,7 +91,7 @@ export function twitterTweetTextError(tweetText: string, lenient = false): strin
   const trimmed = tweetText.trim();
   // campaign-service's raw bound (`maxTweetRawBytes`), checked FIRST so the weighing below never
   // runs over an absurd caller-supplied string: no tweet within 280 weighted characters is this big.
-  if (new TextEncoder().encode(trimmed).length > TWITTER_MAX_TWEET_RAW_BYTES) {
+  if (utf8ByteLength(trimmed) > TWITTER_MAX_TWEET_RAW_BYTES) {
     return `The tweet text is longer than X can take. Keep it within ${TWITTER_MAX_TWEET_WEIGHTED_CHARS} characters.`;
   }
   const carriesLink = new RegExp(TWEET_URL_RUN.source, 'iu').test(trimmed);
