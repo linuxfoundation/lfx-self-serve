@@ -110,6 +110,9 @@ describe('campaignBriefIsOtherEdition', () => {
     ["last year's edition", facts({ dates: 'November 12-15, 2025' }), null, true],
     ['its own edition, drafted a few weeks ahead', facts({ dates: 'December 28-30, 2026' }), null, false],
     ["next year's edition under a year-less slug", facts({ dates: 'November 9-12, 2027' }), null, true],
+    ['an edition three months ahead, past the advance-drafting allowance', facts({ dates: 'March 4-6, 2027' }), null, true],
+    ['next June, while last June is still inside the window', facts({ dates: 'June 4-6, 2027' }), null, true],
+    ['last June, 183 days back', facts({ dates: 'June 4-6, 2026' }), null, false],
     ['a later year when the dates name no day', facts({ dates: 'Fall 2027' }), null, true],
     ['this year when the dates name no day', facts({ dates: 'Fall 2026' }), null, false],
   ])('for a Post-Event send: %s is %s', (_label, saved, generated, expected) => {

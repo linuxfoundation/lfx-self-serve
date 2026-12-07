@@ -12,6 +12,13 @@ const YEAR_IN_SLUG = /(?:^|-)(20\d{2})(?:-|$)/;
 const POST_EVENT_EDITION_WINDOW_DAYS = 183;
 
 /**
+ * How far ahead of its own edition a Post-Event send may be drafted and still meet that edition's brief. Kept well
+ * under half a year, so it never overlaps {@link POST_EVENT_EDITION_WINDOW_DAYS} across a yearly cycle: next year's
+ * edition is never on offer while this year's still is (#6666).
+ */
+const POST_EVENT_ADVANCE_DRAFT_DAYS = 60;
+
+/**
  * The year of the event edition a brief is about, or `null` when nothing names one.
  *
  * From the event's start date first (`campaignEventStartDate`), so a run across New Year belongs to
@@ -96,11 +103,10 @@ export function campaignBriefIsEarlierEdition(saved: CampaignBriefEditionFacts, 
  *
  * - An edition that has already started is never offered ({@link campaignBriefIsEarlierEdition}).
  * - For a Post-Event send, the generated edition decides nothing, since the event page may already
- *   be about next year's edition. What is refused is a later edition: the next yearly edition of one
- *   still inside the Post-Event window starts about half a year or more after `now`, so a brief that
- *   starts more than {@link POST_EVENT_EDITION_WINDOW_DAYS} days ahead is a later one. A post-event
- *   send drafted ahead of its own edition still meets that edition's brief. When the dates name no
- *   full day, a year after `now`'s counts as later.
+ *   be about next year's edition. What is refused is a later edition: one that starts more than
+ *   {@link POST_EVENT_ADVANCE_DRAFT_DAYS} days after `now`. A post-event send drafted a few weeks ahead
+ *   of its own edition still meets that edition's brief. When the dates name no full day, a year after
+ *   `now`'s counts as later.
  * - Otherwise, once a brief has been generated (`generated`, kept across a regenerate until the new
  *   event arrives), a brief naming another edition year is refused. When either side names no year,
  *   it is not.
@@ -117,7 +123,7 @@ export function campaignBriefIsOtherEdition(
   if (postEvent) {
     const start = campaignEventStartDate(saved.dates);
     if (start !== null) {
-      return start > isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + POST_EVENT_EDITION_WINDOW_DAYS));
+      return start > isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + POST_EVENT_ADVANCE_DRAFT_DAYS));
     }
     const year = campaignEventEditionYear(saved);
     return year !== null && year > now.getFullYear();
