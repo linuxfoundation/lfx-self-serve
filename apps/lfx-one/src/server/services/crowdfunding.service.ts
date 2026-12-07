@@ -54,6 +54,7 @@ import {
 import { MicroserviceError } from '../errors';
 import { getHttpErrorCode } from '../helpers/http-status.helper';
 import {
+  isKnownCfSubscriptionStatus,
   mapAnnouncementWire,
   mapToInitiativeBase,
   mapToInitiativeDetail,
@@ -187,6 +188,20 @@ async function cfFetchNullable<T>(req: Request, operation: string, path: string)
   return response.json() as Promise<T>;
 }
 
+/**
+ * Logs CF subscription statuses Self Serve doesn't recognise. They show as Inactive with no Cancel (lfx-crowdfunding#512),
+ * so a new CF status is visible in the logs instead of silently changing what donors see.
+ */
+function warnOnUnknownSubscriptionStatuses(req: Request, operation: string, subscriptions: BackendSubscription[]): void {
+  const unknown = subscriptions.filter((s) => !isKnownCfSubscriptionStatus(s.status));
+  if (unknown.length === 0) return;
+  logger.warning(req, operation, 'Unrecognised subscription status shown as Inactive', {
+    count: unknown.length,
+    statuses: [...new Set(unknown.map((s) => String(s.status)))],
+    subscriptionIds: unknown.map((s) => s.id),
+  });
+}
+
 export class CrowdfundingService {
   /**
    * The caller's own initiatives, or — with a `scope` — every initiative attributed to that project or organization
@@ -305,6 +320,7 @@ export class CrowdfundingService {
     const all = await cfFetchAllPages<BackendSubscription>(req, 'getMyRecurringDonations', '/crowdfunding/me/subscriptions');
 
     const canceled = all.filter((s) => s.status === 'canceled').length;
+    warnOnUnknownSubscriptionStatuses(req, 'cf_get_my_recurring_donations', all);
     logger.success(req, 'cf_get_my_recurring_donations', startTime, { total: all.length, canceled });
     return { data: all.map(mapSubscriptionToRecurringDonation), total: all.length, pageSize: all.length, offset: 0 };
   }
@@ -353,6 +369,7 @@ export class CrowdfundingService {
       return null;
     }
 
+    warnOnUnknownSubscriptionStatuses(req, 'cf_get_recurring_donation_by_id', [raw]);
     logger.success(req, 'cf_get_recurring_donation_by_id', startTime, { subscriptionId });
     return mapSubscriptionToRecurringDonation(raw);
   }

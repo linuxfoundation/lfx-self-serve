@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { EMPTY_DONATION_STATS, EMPTY_MY_DONATIONS, EMPTY_RECURRING_DONATIONS } from '@lfx-one/shared/constants';
 import { FundType } from '@lfx-one/shared/enums';
 import { MyDonation, RecurringDonation } from '@lfx-one/shared/interfaces';
 import { CrowdfundingService } from '@app/shared/services/crowdfunding.service';
 import { MessageService } from 'primeng/api';
-import { of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { of, Subject, throwError } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MyDonationsComponent } from './my-donations.component';
 
@@ -79,6 +79,7 @@ describe('MyDonationsComponent donor anonymity (lfx-crowdfunding#466)', () => {
         { provide: CrowdfundingService, useValue: service },
         { provide: MessageService, useValue: messages },
         { provide: Router, useValue: { navigate: vi.fn() } },
+        { provide: ActivatedRoute, useValue: { fragment: of(null) } },
       ],
     })
       .overrideComponent(MyDonationsComponent, { set: { imports: [], template: '' } })
@@ -126,5 +127,69 @@ describe('MyDonationsComponent donor anonymity (lfx-crowdfunding#466)', () => {
 
     expect(component().donationHistory()[2].anonymous).toBe(false);
     expect(messages.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+  });
+});
+
+describe('MyDonationsComponent Payment Methods deep link (lfx-crowdfunding#512)', () => {
+  let section: HTMLElement;
+  let scrollIntoView: ReturnType<typeof vi.fn>;
+  let donations$: Subject<typeof EMPTY_MY_DONATIONS>;
+
+  const create = async (fragment: string | null): Promise<ComponentFixture<MyDonationsComponent>> => {
+    await TestBed.configureTestingModule({
+      imports: [MyDonationsComponent],
+      providers: [
+        {
+          provide: CrowdfundingService,
+          useValue: {
+            getMyPaymentMethod: vi.fn(() => of(null)),
+            getMyDonationStats: vi.fn(() => of(EMPTY_DONATION_STATS)),
+            getMyRecurringDonations: vi.fn(() => of(EMPTY_RECURRING_DONATIONS)),
+            getMyDonations: vi.fn(() => donations$),
+          },
+        },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: Router, useValue: { navigate: vi.fn() } },
+        { provide: ActivatedRoute, useValue: { fragment: of(fragment) } },
+      ],
+    })
+      .overrideComponent(MyDonationsComponent, { set: { imports: [], template: '' } })
+      .compileComponents();
+    const fixture = TestBed.createComponent(MyDonationsComponent);
+    await fixture.whenStable();
+    return fixture;
+  };
+
+  beforeEach(() => {
+    donations$ = new Subject();
+    section = document.createElement('div');
+    section.id = 'payment-methods';
+    scrollIntoView = vi.fn();
+    section.scrollIntoView = scrollIntoView as unknown as HTMLElement['scrollIntoView'];
+    document.body.appendChild(section);
+  });
+
+  afterEach(() => section.remove());
+
+  it('scrolls to Payment Methods only once the page has loaded', async () => {
+    const fixture = await create('payment-methods');
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    donations$.next(EMPTY_MY_DONATIONS);
+    TestBed.tick();
+    await fixture.whenStable();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+  });
+
+  it.each([null, 'donation-history'])('does not scroll for the fragment %s', async (fragment) => {
+    const fixture = await create(fragment);
+
+    donations$.next(EMPTY_MY_DONATIONS);
+    TestBed.tick();
+    await fixture.whenStable();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
