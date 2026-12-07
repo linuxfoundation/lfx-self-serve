@@ -499,6 +499,53 @@ describe('OrgLensProjectsService explicit edits of an empty default workspace (l
     expect(workspace.projectSlugs).toEqual(['k8s']);
   });
 
+  it('applies a hide over the workspace the winning hide already seeded', async () => {
+    // The winner created the default, seeded [k8s, envoy, etcd] and hid envoy before the index listed the workspace.
+    const stored = ['k8s', 'etcd'];
+    let indexReads = 0;
+    let bulkAdds = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            return { resources: indexReads >= 2 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: stored.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          bulkAdds += 1;
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'etcd');
+
+    expect(bulkAdds).toBe(0);
+    expect(stored).toEqual(['k8s']);
+    expect(workspace.projectSlugs).toEqual(['k8s']);
+  });
+
   it('does not seed the default a competing create already filled', async () => {
     execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
     const stored = ['k8s'];
