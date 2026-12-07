@@ -38,6 +38,25 @@ describe('otel.mjs invite-token redaction', () => {
     expect(new URL(redacted, 'http://localhost').searchParams.get('returnTo')).toBe('/mentorship/mentor/invites?token=redacted');
   });
 
+  it('redacts every value of a repeated credential param, keeping their order', () => {
+    expect(redactCredentialUrl('/invite?token=FIRST&x=1&token=SECOND')).toBe('/invite?token=redacted&x=1&token=redacted');
+    expect(redactCredentialUrl('/api/gatewaze/x?code=FIRST&code=SECOND')).toBe('/api/gatewaze/x?code=redacted&code=redacted');
+  });
+
+  it('redacts an invite URL carried in a second returnTo', () => {
+    const redacted = redactCredentialUrl(`/login?returnTo=%2Fhome&returnTo=${encodeURIComponent('/invite?token=SUPER.SECRET')}`);
+
+    expect(redacted).not.toContain('SECRET');
+    expect(new URL(redacted, 'http://localhost').searchParams.getAll('returnTo')).toEqual(['/home', '/invite?token=redacted']);
+  });
+
+  it('redacts an invite URL carried in a param other than returnTo', () => {
+    const redacted = redactCredentialUrl(`/login?next=${encodeURIComponent('/invite?token=SUPER.SECRET')}`);
+
+    expect(redacted).not.toContain('SECRET');
+    expect(new URL(redacted, 'http://localhost').searchParams.get('next')).toBe('/invite?token=redacted');
+  });
+
   it('drops the query of a returnTo nested past the depth cap, its output bounded', () => {
     const url = `${'/a?returnTo='.repeat(1_400)}/invite?token=SECRET`;
     expect(url.length).toBeGreaterThan(16_000);
