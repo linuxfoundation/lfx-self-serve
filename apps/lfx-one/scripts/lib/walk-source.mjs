@@ -7,6 +7,25 @@ import { join, posix, relative, sep } from 'node:path';
 import matter from 'gray-matter';
 
 /**
+ * gray-matter picks the front-matter engine from the opening delimiter
+ * (`---js`, `---javascript`), and its default `javascript` engine evaluates
+ * the block. Docs front matter is data only, so those engines throw and the
+ * file falls through to the FR-028 malformed-front-matter warning path.
+ * Lookup tries the literal name, then a lowercased alias, so overriding
+ * `javascript` also covers spellings such as `---JS`.
+ */
+const rejectCodeFrontMatter = () => {
+  throw new Error('front-matter language is not supported; use YAML');
+};
+
+const MATTER_OPTIONS = {
+  engines: {
+    js: rejectCodeFrontMatter,
+    javascript: rejectCodeFrontMatter,
+  },
+};
+
+/**
  * @typedef {Object} SourceRecord
  * @property {string} sourcePath  Path relative to repo root, e.g. 'docs/user/meetings/schedule-meeting/index.md'.
  * @property {string} slug        Article slug, e.g. 'meetings/schedule-meeting' (empty string for the root landing).
@@ -23,7 +42,8 @@ import matter from 'gray-matter';
  * `docs/user/index.md` (research R8) — the build pipeline produces a
  * synthesized root landing instead, so the user-authored stub is ignored.
  *
- * Front-matter is parsed with `gray-matter`; per FR-028, malformed YAML MUST
+ * Front-matter is parsed with `gray-matter` as YAML (or JSON) data only;
+ * code-evaluating engines are rejected. Per FR-028, malformed YAML MUST
  * NOT abort the build. Each record carries a `warnings` array that the
  * orchestrator merges into the build log.
  *
@@ -92,7 +112,7 @@ function parseRecord({ absPath, sourceRoot, repoRoot }) {
 
   const raw = readFileSync(absPath, 'utf8');
   try {
-    const parsed = matter(raw);
+    const parsed = matter(raw, MATTER_OPTIONS);
     frontMatter = /** @type {Record<string, unknown>} */ (parsed.data ?? {});
     body = parsed.content ?? '';
   } catch (err) {
