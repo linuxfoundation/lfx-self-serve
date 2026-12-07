@@ -661,7 +661,10 @@ export class MeetingsDashboardComponent {
         this.meetingsLoading.set(true);
         const filters = this.buildMeetingTypeFilters(meetingType);
         return this.meetingService
-          .getMeetingsByProjectPaginated(project.uid, undefined, undefined, searchQuery || undefined, filters, this.rollupQueryOptions())
+          .getMeetingsByProjectPaginated(project.uid, undefined, undefined, searchQuery || undefined, filters, {
+            ...this.rollupQueryOptions(),
+            upcomingOnly: true,
+          })
           .pipe(
             map((r): PageResult<Meeting> => ({ ...r, reset: true })),
             catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: true })),
@@ -681,23 +684,29 @@ export class MeetingsDashboardComponent {
         this.loadingMore.set(true);
         const searchName = this.debouncedSearchQuery() || undefined;
         const filters = this.buildMeetingTypeFilters(this.meetingTypeFilter());
-        return this.meetingService.getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, this.rollupQueryOptions()).pipe(
-          map((r): PageResult<Meeting> => ({ ...r, reset: false })),
-          catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
-          // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
-          filter(() => version === this.upcomingQueryVersion),
-          finalize(() => this.loadingMore.set(false))
-        );
+        return this.meetingService
+          .getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, { ...this.rollupQueryOptions(), upcomingOnly: true })
+          .pipe(
+            map((r): PageResult<Meeting> => ({ ...r, reset: false })),
+            catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
+            // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
+            filter(() => version === this.upcomingQueryVersion),
+            finalize(() => this.loadingMore.set(false))
+          );
       })
     );
 
     return toSignal(
       merge(meLens$, firstPage$, nextPage$).pipe(
         tap((response) => this.upcomingPageToken.set(response.page_token)),
-        scan((acc: Meeting[], response: PageResult<Meeting>) => {
-          const filtered = this.filterAndSortUpcomingMeetings(response.data);
-          return response.reset ? filtered : [...acc, ...filtered];
-        }, [])
+        // Sort the full accumulator (not just the incoming page): the upstream query-service has no
+        // start_time sort (only name_asc/desc, updated_asc/desc, best_match — see lfx-v2-query-service's
+        // `Sortable` design type), so pages come back alphabetical by title. Re-sorting the merged list by
+        // next occurrence keeps the rendered order chronological across "Load More". (#6770)
+        scan(
+          (acc: Meeting[], response: PageResult<Meeting>) => this.filterAndSortUpcomingMeetings(response.reset ? response.data : [...acc, ...response.data]),
+          []
+        )
       ),
       { initialValue: [] }
     );
@@ -894,8 +903,10 @@ export class MeetingsDashboardComponent {
   }
 
   private filterAndSortUpcomingMeetings(meetings: Meeting[]): Meeting[] {
-    // Server filters past meetings before sending, but HTTP SWR cache can serve responses up to
-    // ~150s old. Re-apply the filter here as a safety net for meetings that ended after caching.
+    // The project/foundation lens query (upcomingOnly) filters on the series' root start_time server-side,
+    // but that's not sufficient on its own: it misses a recurring meeting whose series began in the past but
+    // still has future occurrences, and HTTP SWR cache can serve responses up to ~150s old. Re-apply the
+    // occurrence-aware filter here as the authoritative client-side check (#6770).
     const activeMeetings = meetings.filter((meeting) => {
       if (meeting.occurrences && meeting.occurrences.length > 0) {
         return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
