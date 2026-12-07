@@ -47,6 +47,8 @@ Reloading or closing the browser tab shows your browser's own leave prompt inste
 
 Some changes need you to confirm your sign-in first. If LFX sends you to sign in, your unsaved field changes are saved when you return. A photo you were uploading isn't kept: choose the file again. If you were removing your photo, select **Remove photo** again.
 
+If you're using the Edit Profile drawer, invalid unsaved fields keep you in the drawer before sign-in. Correct any format errors first: phone numbers support numbers, spaces, hyphens, parentheses and periods, with an optional leading **+**, but not extensions. Postal codes support letters, numbers, spaces and hyphens. Your edits stay in place while you correct them.
+
 ### Profile picture
 
 Select **Upload photo** next to your avatar to choose a new image. The upload happens immediately when you pick a file — it is not held until **Save changes**, and **Revert changes** does not undo it. You can also upload a new photo from the top of your [Profile page](../).

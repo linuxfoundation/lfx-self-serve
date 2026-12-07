@@ -9,6 +9,7 @@ import {
   PENDING_ACTION_BUTTON_ICON,
   PENDING_ACTION_SEVERITY,
   PERSONAL_INFORMATION_FIELD_LIMITS,
+  PERSONAL_INFORMATION_FIELD_PATTERNS,
   PROFILE_BIO_MAX_LENGTH,
   PROFILE_VISIBILITY_DEFAULTS,
   PROFILE_VISIBILITY_KEYS,
@@ -243,18 +244,14 @@ export class UserService {
 
     // Validate phone number format if provided
     if (metadata?.phone_number) {
-      // Basic phone number validation (can be enhanced based on requirements)
-      const phoneRegex = /^[+]?[\d\s-().]+$/;
-      if (!phoneRegex.test(metadata.phone_number)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.phone_number.test(metadata.phone_number)) {
         throw new Error('Invalid phone number format');
       }
     }
 
     // Validate postal code if provided
     if (metadata?.postal_code) {
-      // Basic postal code validation (alphanumeric with spaces and hyphens)
-      const postalRegex = /^[A-Za-z0-9\s-]+$/;
-      if (!postalRegex.test(metadata.postal_code)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.postal_code.test(metadata.postal_code)) {
         throw new Error('Invalid postal code format');
       }
     }

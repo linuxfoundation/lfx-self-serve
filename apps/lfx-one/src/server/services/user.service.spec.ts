@@ -95,6 +95,21 @@ describe('UserService.validateUserMetadata', () => {
     service = new UserService();
   });
 
+  it.each([
+    ['phone_number', '+1 (555) 123-4567'],
+    ['postal_code', 'SW1A 1AA'],
+    ['postal_code', '12345-6789'],
+  ])('accepts supported %s format %s', (field, value) => {
+    expect(service.validateUserMetadata({ [field]: value } as UserMetadata)).toBe(true);
+  });
+
+  it.each([
+    ['phone_number', '555-1234 ext 9', 'Invalid phone number format'],
+    ['postal_code', '123@45', 'Invalid postal code format'],
+  ])('rejects invalid %s format before saving', (field, value, message) => {
+    expect(() => service.validateUserMetadata({ [field]: value } as UserMetadata)).toThrow(message);
+  });
+
   // The caps mirror both profile editors' validators (PERSONAL_INFORMATION_FIELD_LIMITS), so a client that
   // skips them, e.g. a stale Flow C stash replay, can't save more than the editors allow.
   describe('text field length caps', () => {

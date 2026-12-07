@@ -18,6 +18,7 @@ import {
   ORGANIZATION_INFO_TOOLTIP,
   PENDING_PROFILE_SAVE_KEY,
   PERSONAL_INFORMATION_FIELD_LIMITS,
+  PERSONAL_INFORMATION_FIELD_PATTERNS,
   PROFILE_BIO_MAX_LENGTH,
   TSHIRT_SIZES,
   US_STATES,
@@ -84,8 +85,14 @@ export class ProfileEditDrawerComponent {
     state_province: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.state_province)]],
     city: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.city)]],
     address: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.address)]],
-    postal_code: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.postal_code)]],
-    phone_number: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.phone_number)]],
+    postal_code: [
+      '',
+      [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.postal_code), Validators.pattern(PERSONAL_INFORMATION_FIELD_PATTERNS.postal_code)],
+    ],
+    phone_number: [
+      '',
+      [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.phone_number), Validators.pattern(PERSONAL_INFORMATION_FIELD_PATTERNS.phone_number)],
+    ],
     t_shirt_size: [''],
     // Code-point cap (not Validators.maxLength, which counts UTF-16 units) to match the
     // auth-service 2000-rune limit; the native maxlength attribute is intentionally dropped.
@@ -546,7 +553,7 @@ export class ProfileEditDrawerComponent {
    * The unsaved text-field edits a Flow C stash carries across the authorization redirect, or null when
    * the caller must not redirect. A dirty form that fails the drawer's validators isn't stashed: onSubmit
    * would refuse it, and the return replays the stash without validating it. Instead the fields are marked
-   * touched and the user is told to shorten them and then retry the action (`retry`), keeping the edits.
+   * touched and the user is told to correct them and then retry the action (`retry`), keeping the edits.
    */
   private pendingEditsForAuthorization(retry: string): Pick<PendingProfileSave, 'userMetadata'> | null {
     if (!this.profileForm.dirty) {
@@ -554,7 +561,11 @@ export class ProfileEditDrawerComponent {
     }
     if (this.profileForm.invalid) {
       markFormControlsAsTouched(this.profileForm);
-      this.messageService.add({ severity: 'error', summary: 'Error', detail: `Some of your unsaved changes are too long. Shorten them, then ${retry}.` });
+      this.messageService.add({
+        severity: 'error',
+        summary: 'Error',
+        detail: `Some of your unsaved changes are invalid. Correct the highlighted fields, then ${retry}.`,
+      });
       return null;
     }
     return { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) };

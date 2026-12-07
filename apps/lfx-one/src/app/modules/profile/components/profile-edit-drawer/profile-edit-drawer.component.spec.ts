@@ -235,7 +235,7 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
     });
 
     // B1: onSubmit refuses an invalid form, and the return replays the stash unvalidated, so the
-    // redirect must not carry invalid edits — the user stays in the drawer to shorten them.
+    // redirect must not carry invalid edits — the user stays in the drawer to correct them.
     it('stays in the drawer and keeps the edits when unsaved changes fail validation', async () => {
       await setup({ impersonating: false });
       setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
@@ -253,7 +253,7 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
       expect(messageAdd).toHaveBeenCalledWith(
         expect.objectContaining({
           severity: 'error',
-          detail: 'Some of your unsaved changes are too long. Shorten them, then select your primary email again.',
+          detail: 'Some of your unsaved changes are invalid. Correct the highlighted fields, then select your primary email again.',
         })
       );
     });
@@ -270,8 +270,55 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
       expect(stashed()).toBeNull();
       expect(window.location.hash).toBe('');
       expect(messageAdd).toHaveBeenCalledWith(
-        expect.objectContaining({ severity: 'error', detail: 'Some of your unsaved changes are too long. Shorten them, then upload your image again.' })
+        expect.objectContaining({
+          severity: 'error',
+          detail: 'Some of your unsaved changes are invalid. Correct the highlighted fields, then upload your image again.',
+        })
       );
+    });
+
+    describe.each(['primary email', 'avatar upload'])('%s authorization format guard', (action) => {
+      it.each([
+        ['phone_number', '555-1234 ext 9'],
+        ['postal_code', '123@45'],
+      ])('keeps invalid %s and accompanying edits in the drawer', async (field, value) => {
+        await setup({ impersonating: false });
+        setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+        uploadProfilePicture.mockReturnValue(managementTokenRequired('#authorize'));
+        comp.profileForm.patchValue({ given_name: 'Grace', [field]: value });
+        comp.profileForm.markAsDirty();
+
+        if (action === 'primary email') {
+          comp.onPrimaryEmailChange('alt@example.com');
+        } else {
+          comp.onAvatarFileSelected(fileSelectEvent());
+        }
+        await fixture.whenStable();
+
+        expect(stashed()).toBeNull();
+        expect(window.location.hash).toBe('');
+        expect(comp.profileForm.get(field)!.hasError('pattern')).toBe(true);
+        expect(comp.profileForm.get(field)!.touched).toBe(true);
+        expect(comp.profileForm.get(field)!.value).toBe(value);
+        expect(comp.profileForm.get('given_name')!.value).toBe('Grace');
+      });
+    });
+
+    it.each([
+      ['+1 (555) 123-4567', 'SW1A 1AA'],
+      ['', ''],
+    ])('allows supported phone/postal formats and optional clears (%s, %s)', async (phone, postal) => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.patchValue({ phone_number: phone, postal_code: postal });
+      comp.profileForm.markAsDirty();
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(comp.profileForm.valid).toBe(true);
+      expect(stashed()).toEqual(expect.objectContaining({ primaryEmailPending: true }));
+      expect(window.location.hash).toBe('#authorize');
     });
 
     it('keeps valid unsaved edits in the avatar-upload stash', async () => {
@@ -398,6 +445,28 @@ describe('ProfileEditDrawerComponent — impersonation read-only rendering (#239
 
     const emailRadio = document.querySelector<HTMLInputElement>('[data-testid="profile-edit-drawer-email-radio-ada@example.com"]');
     expect(emailRadio?.disabled).toBe(false);
+  });
+
+  it('shows accessible format feedback and clears it after correction', async () => {
+    await setup(false);
+    const form = fixture.componentInstance.profileForm;
+    form.patchValue({ phone_number: '123 ext 4', postal_code: '123@45' });
+    form.markAllAsTouched();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    for (const field of ['phone', 'postal']) {
+      const error = document.querySelector(`[data-testid="profile-edit-drawer-${field}-format-error"]`);
+      expect(error?.textContent?.trim()).toBeTruthy();
+      const input = document.querySelector(`input[aria-describedby="drawer-${field}-format-error"]`);
+      expect(input?.getAttribute('aria-invalid')).toBe('true');
+    }
+
+    form.patchValue({ phone_number: '+1 (555) 123-4567', postal_code: 'SW1A 1AA' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
   });
 
   describe('Organization field help', () => {

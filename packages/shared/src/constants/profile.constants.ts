@@ -698,6 +698,12 @@ export const ACCOUNT_LINUX_EMAIL_COPY = {
   noVerifiedEmail: 'You don’t have a verified email address to forward to yet. Add and verify an email address first, then return here to set up forwarding.',
 } as const;
 
+/** Existing profile API format constraints; keep drawer validation aligned before authorization. */
+export const PERSONAL_INFORMATION_FIELD_PATTERNS = {
+  phone_number: /^[+]?[\d\s-().]+$/,
+  postal_code: /^[A-Za-z0-9\s-]+$/,
+} as const;
+
 /** Length limits of the Personal information fields; the server rejects longer values. */
 export const PERSONAL_INFORMATION_FIELD_LIMITS = {
   given_name: 50,
