@@ -46,6 +46,16 @@ These are short definitions. [Interpreting results](./interpreting-results/) exp
 
 Return is shown for one of two markup methods, **Logistic markup** (the default) or **Direct markup**, chosen in **Model assumptions** on the page. See [Stage 1: markups](./stage-1-markups/) for how they differ.
 
+## One project's figures
+
+Select a project's name in the **Projects** section of the ROI Metrics page to open its **Project ROI Detail** page (`/company/<company>/roi/projects/<project>`). Names that are not links have no ROI detail page. The page uses the markup method you chose on the ROI Metrics page and shows:
+
+- Five cards: **Investment**, **Return**, **Net Return**, **ROI** and **Benefit-Cost Ratio** for that project. Open **How these figures are calculated** for what each one means. A note appears when the project's return is less than its investment; that is a real outcome, not missing data.
+- **Investment by year**: a chart of the project's investment in each year. The yearly figures are split from the project's lifetime totals by each year's share of investment, so ROI and benefit-cost ratio are the same in every year and are not charted by year.
+- **View this project in Company Lens**, when the project has a page in the Company lens. ROI covers every project your company contributed to, which is more than the Company lens tracks, so some projects have no such link.
+
+If the project is not one your company has ROI figures for, the page shows **No ROI figures for this project**. Select **Back to ROI Metrics** to return.
+
 ## How the pieces fit
 
 The model works in three layers, from data to estimates. The technical pages follow the same layers.

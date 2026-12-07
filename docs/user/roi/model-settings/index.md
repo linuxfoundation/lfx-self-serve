@@ -5,7 +5,7 @@ audience: [all]
 product_area: Dashboards
 display_order: 14
 tags: [roi, parameters, defaults, settings, assumptions]
-last_updated: 2026-12-04
+last_updated: 2026-12-07
 intercom_collection: Dashboards
 ---
 
@@ -33,9 +33,9 @@ These are the fixed settings the ROI model currently runs with. They apply ident
 
 ## Estimation method shown on the page
 
-| Setting       | Default  | Effect                                                                                                                                                    |
-| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Markup method | Logistic | Choose Logistic or Direct in **Model assumptions** on the ROI page. The choice applies to every figure on the page and is remembered on your device only. |
+| Setting       | Default  | Effect                                                                                                                                                                                            |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markup method | Logistic | Choose Logistic or Direct in **Model assumptions** on the ROI page. The choice applies to every figure on the page and on each project's ROI detail page, and is remembered in this browser only. |
 
 ## Markup estimation (stage 1)
 
