@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -264,6 +265,7 @@ export class AllEmployeesComponent {
   // or every related organization's. Governance, events and training rows are not affected.
   protected readonly selectedOrgScope = signal<OrgScopeFilter>(this.initialOrgScope);
   private readonly pickedCompany = signal<string>(this.initialCompany);
+  private readonly rejectedCompany = signal<string>('');
   private readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => this.initOrganizations());
   private readonly selectedCompany: Signal<string> = computed(() => this.initCompany());
   private readonly requestedCompany = signal<string>('');
@@ -358,10 +360,7 @@ export class AllEmployeesComponent {
   );
 
   // Every view's rows are reconciled across both rosters, so the table waits for both.
-  protected readonly isLoading = computed(
-    () =>
-      this.loadingState() || this.formerLoadingState() || this.requestedCompany() !== this.selectedCompany()
-  );
+  protected readonly isLoading = computed(() => this.loadingState() || this.formerLoadingState() || this.requestedCompany() !== this.selectedCompany());
   // A failed former read is a full error only in the Former view. Under "All" and "Current" the current employees stay, with
   // a warning: "All" lists no former employees, and "Current" cannot fold the stored activity of someone who is current again.
   protected readonly fetchError = computed(
@@ -824,7 +823,7 @@ export class AllEmployeesComponent {
     const picked = this.pickedCompany();
     if (!this.isRollUp() || !picked) return '';
     const organizations = this.organizations();
-    if (!organizations) return picked;
+    if (!organizations) return picked === this.rejectedCompany() ? '' : picked;
     return organizations.some((organization) => organization.accountId === picked) ? picked : '';
   }
 
@@ -1132,6 +1131,10 @@ export class AllEmployeesComponent {
         return of(res);
       }),
       catchError((error: unknown) => {
+        if (company && error instanceof HttpErrorResponse && error.status === 400) {
+          this.rejectedCompany.set(company);
+          return EMPTY;
+        }
         console.error('Failed to load org people roster (Snowflake):', error);
         state.snowflake = 'failed';
         if (state.heldLive) return renderLive(state.heldLive);

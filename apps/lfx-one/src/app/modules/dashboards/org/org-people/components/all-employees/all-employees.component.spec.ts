@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, PLATFORM_ID, signal, type WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { FormControl, FormGroup } from '@angular/forms';
@@ -42,7 +43,7 @@ import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgPeopleDirectoryStateService } from '@services/org-people-directory-state.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { Tooltip } from 'primeng/tooltip';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { SYNTHETIC_ORG_ACCOUNT_ID, SYNTHETIC_ORG_NAME } from '../../../../../../../../e2e/fixtures/mock-data/synthetic-org.mock';
@@ -1721,6 +1722,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
         metric: FILTERS.metric,
         teamMembers: 'exclude',
         orgScope: 'insights',
+        company: '',
       });
       // The range and the commit filters change together, so no read starts for a half-cleared combination.
       expect(getDirectory.mock.calls.slice(reads)).toEqual([[ORG, '730d', FILTERS, 'exclude', 'insights']]);
@@ -2419,6 +2421,29 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
 
       expect(TestBed.inject(Router).url).not.toContain('company=');
       expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+      expect(rowKeys()).toHaveLength(3);
+    });
+
+    it('clears a company the server refuses before the roll-up lists its companies, and reads the whole family', async () => {
+      getAllEmployees.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          (company
+            ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' }))
+            : of(familyResponse())) as unknown as Subject<OrgAllEmployeesResponse>
+      );
+      getFormerEmployees.mockImplementation(
+        (_uid: string, _range: OrgLensTimeRange, _filters: OrgCommitFilters, _team: OrgTeamMembersFilter, _scope: OrgScopeFilter, company?: string) =>
+          company
+            ? throwError(() => new HttpErrorResponse({ status: 400, statusText: 'Bad Request' }))
+            : of({ ...response([], 0, ROLL_UP), organizations: [ACME, ACME_LABS] })
+      );
+      await mount('browser', '/?company=001000000000000ZZZ');
+      await settleRouter();
+      await settleRouter();
+
+      expect(TestBed.inject(Router).url).not.toContain('company=');
+      expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+      expect(el().querySelector('[data-testid="org-people-all-employees-error"]')).toBeNull();
       expect(rowKeys()).toHaveLength(3);
     });
 
