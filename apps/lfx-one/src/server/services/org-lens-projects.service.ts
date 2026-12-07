@@ -891,8 +891,11 @@ export class OrgLensProjectsService {
       });
       const defaultWorkspace = await this.waitForDefaultWorkspace(req, accountId);
       if (defaultWorkspace) {
-        if (!projectSlugs.length) {
-          return { ...defaultWorkspace, projectSlugs: [] };
+        // The request that won the create may already have seeded, and edited, the same workspace. Seeding again
+        // appends the whole derived list, which would restore a project that edit removed.
+        const existing = await this.fetchWorkspaceProjectSlugsWithRetry(req, defaultWorkspace.id, { retryIfEmpty: true });
+        if (existing.length > 0 || !projectSlugs.length) {
+          return { ...defaultWorkspace, projectSlugs: existing };
         }
         return this.bulkAddProjects(req, accountId, defaultWorkspace.id, projectSlugs);
       }
