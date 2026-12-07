@@ -41,7 +41,7 @@ Both open the **Edit meeting** drawer. A note under its title says which one you
 
 **When you edit the entire series**, the drawer says "You're editing the entire series. Changes apply to every upcoming occurrence."
 
-If any occurrence in the series was individually moved to a different date (a single-occurrence edit), saving the whole series shows a warning listing which ones and their original and current dates. Saving may reset any of these back to their default time if that date no longer fits the updated schedule -- review the list before confirming.
+If any occurrence in the series was individually moved to a different date (a single-occurrence edit), editing the whole series shows a warning listing which ones and their original and current dates. Review it before you save: saving the series may reset any of these back to their default time if that date no longer fits the updated schedule.
 
 ### Edit or cancel one occurrence from the join page
 

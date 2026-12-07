@@ -227,7 +227,7 @@ export class MeetingComposerFormService {
    * it yet (#385 is the list-view half of the same feature), so this stays empty on any surface
    * hydrating from that payload instead.
    */
-  public readonly movedOccurrences: Signal<{ originalDate: string; currentDate: string }[]> = computed(() => {
+  public readonly movedOccurrences: Signal<{ occurrenceId: string; originalDate: string; currentDate: string }[]> = computed(() => {
     const meeting = this.meeting();
     if (!meeting || this.isOccurrenceEdit()) {
       return [];
@@ -236,6 +236,10 @@ export class MeetingComposerFormService {
     return getActiveOccurrences(meeting.occurrences ?? [], meeting.cancelled_occurrences)
       .filter((occurrence): occurrence is MeetingOccurrence & { overridden: OccurrenceOverrideInfo } => !!occurrence.overridden)
       .map((occurrence) => ({
+        // The template tracks rows by this, not by originalDate + currentDate: those are short,
+        // year-less display strings (e.g. "Jan 15"), so two moved occurrences a year apart can
+        // collide and have one silently dropped by @for's track (PR #6759 review -- Cursor, lfx-one).
+        occurrenceId: occurrence.occurrence_id,
         originalDate: formatShortDateInTimezone(new Date(occurrence.overridden.original_start_time), timezone),
         currentDate: formatShortDateInTimezone(new Date(occurrence.start_time), timezone),
       }));

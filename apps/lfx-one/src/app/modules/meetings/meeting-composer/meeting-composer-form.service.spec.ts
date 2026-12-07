@@ -3021,7 +3021,7 @@ describe('MeetingComposerFormService — moved occurrences (linuxfoundation/lfx-
   it('lists only the non-cancelled moved occurrence, with original and current dates', () => {
     const service = openWholeSeriesEdit();
 
-    expect(service.movedOccurrences()).toEqual([{ originalDate: 'Jan 15', currentDate: 'Jan 16' }]);
+    expect(service.movedOccurrences()).toEqual([{ occurrenceId: '1894752000', originalDate: 'Jan 15', currentDate: 'Jan 16' }]);
   });
 
   it('is empty on a create', () => {
