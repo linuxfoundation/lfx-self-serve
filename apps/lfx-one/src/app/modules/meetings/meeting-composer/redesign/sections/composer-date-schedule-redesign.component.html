@@ -200,6 +200,11 @@
               <lfx-meeting-recurrence-pattern [form]="form()" appendTo="self" data-testid="composer-custom-recurrence" />
             </div>
           }
+          @if (recurrenceStartDateMismatchError()) {
+            <lfx-ui-error size="field" [announce]="false" data-testid="composer-recurrence-start-date-mismatch-error">
+              This start date doesn't match the recurrence pattern you've selected.
+            </lfx-ui-error>
+          }
         </div>
       }
     </div>
