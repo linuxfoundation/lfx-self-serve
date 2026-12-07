@@ -11,6 +11,7 @@ export * from './https-url.validator';
 export * from './linux-alias.validator';
 export * from './mailing-list.validators';
 export * from './max-code-points.validator';
+export * from './max-utf8-bytes.validator';
 export * from './meeting.validators';
 export * from './newsletter.validators';
 export * from './one-line.validator';
