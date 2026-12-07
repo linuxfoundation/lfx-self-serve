@@ -57,7 +57,9 @@ The filter goes back to **All** when you switch foundation.
 
 ## Open a project
 
-Select a project's name to switch to the **Projects** lens and open that project's dashboard. If the name is greyed out with **Project lens unavailable for this row**, the project cannot be opened in the Projects lens.
+If you can use the **Projects** lens, select a project's name to switch to it and open that project's dashboard. If the name is greyed out with **Project lens unavailable for this row**, the project cannot be opened in the Projects lens.
+
+Access to this page comes from your foundation roles, but opening a project needs the Projects lens, which comes from a project role, such as maintainer or committee member, or project admin access. If your only roles are foundation-level, such as a board seat, executive director or Linux Foundation staff, selecting a name does not open the project and you stay on the Foundation dashboard. Use **View on Insights** to see the project instead. See [Who can see each lens](../#who-can-see-each-lens).
 
 ## Messages you may see
 
