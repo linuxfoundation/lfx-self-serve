@@ -46,6 +46,7 @@ import {
   describeMajorityVerdictDetail,
   computeVoteRowParticipation,
   formatMajorityVotersNeeded,
+  formatSeatCount,
   isRankedPollType,
   toAbsoluteUrl,
   toMajorityRules,
@@ -217,7 +218,15 @@ export class VotePresenterComponent {
     this.isMajority() ? buildMajorityQuestionOutcomes(this.results(), this.majorityRules(), true) : []
   );
   protected readonly questions: Signal<VoteResultsQuestion[]> = this.initQuestions();
-  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.results(), this.vote()?.poll_type));
+  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
+    buildRankedQuestionViews(this.results(), this.vote()?.poll_type, this.vote()?.num_winners)
+  );
+  /** "Filling 3 seats" for a Meek STV vote with a known seat count (#6669), on the open artboard and on the ended artboard while results are held; every question shares the vote's count. */
+  protected readonly openSeatLine: Signal<string | null> = computed(() => {
+    const vote = this.vote();
+    const seats = vote?.poll_type === PollType.MEEK_STV ? formatSeatCount(vote.num_winners) : null;
+    return seats ? `Filling ${seats}` : null;
+  });
   /** Option rows for the Closed artboard's tally bars; the bar colour follows the result (winner, tie, other). A Majority question carries its winning threshold for the bar tick (#6485). */
   protected readonly tally: Signal<VotePresenterTallyQuestion[]> = computed(() =>
     this.questions().map((q) => ({

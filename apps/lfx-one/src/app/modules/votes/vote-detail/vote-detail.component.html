@@ -366,6 +366,9 @@
                   [variant]="overviewSummary().length > 1 ? 'compact' : 'full'"
                   [ariaLabel]="overviewSummary().length > 1 ? 'Q' + (idx + 1) + ' outcome' : 'Outcome'"
                   [attr.data-testid]="'vote-detail-overview-outcome-' + line.questionId" />
+                @if ((overviewSummary().length > 1 || outcome.result === 'none') && meekStvSeatLine(); as seatLine) {
+                  <p class="text-sm text-slate-600" [attr.data-testid]="'vote-detail-overview-seats-' + line.questionId">{{ seatLine }}</p>
+                }
               } @else {
                 <p class="text-sm text-gray-700 break-words" [attr.data-testid]="'vote-detail-overview-summary-' + line.questionId">{{ line.text }}</p>
               }
@@ -417,6 +420,9 @@
         <i class="fa-light fa-lock text-gray-500 mt-0.5" aria-hidden="true"></i>
         <div class="flex flex-col gap-1">
           <p class="text-sm font-semibold text-gray-900">{{ isEnded() ? 'Totals are being finalized' : 'Totals appear when voting closes' }}</p>
+          @if (testId === 'vote-detail-results-held' && meekStvSeatLine(); as seatLine) {
+            <p class="text-sm text-gray-700" data-testid="vote-detail-held-seats">{{ seatLine }}</p>
+          }
           @if (isEnded()) {
             <p class="text-sm text-gray-700">
               Voting has closed. Totals, abstentions and comments will appear here once they are finalized. If totals do not appear, reload this page.

@@ -3,7 +3,7 @@ title: Present, Extend, Clone, and Send a Summary
 description: How to present a vote on screen, extend its deadline, send the results summary, and clone a vote in LFX Self Serve.
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
-tags: [votes, present, extend, clone, summary, qr-code, deadline, majority]
+tags: [votes, present, extend, clone, summary, qr-code, deadline, majority, meek-stv, seats]
 last_updated: 2026-12-07
 intercom_collection: Votes
 ---
@@ -23,7 +23,7 @@ You need permission to manage the vote. If you don't have it, **Present** isn't 
 
 ### While the vote is open
 
-The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet · 2 more voters needed to reach quorum**, which changes to **Reached**, without the count of voters needed, once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable.
+The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet · 2 more voters needed to reach quorum**, which changes to **Reached**, without the count of voters needed, once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable. A Meek STV vote shows how many seats it fills, for example **Filling 3 seats**. The line is hidden when no seat count is stored, as with some votes created in PCC.
 
 Descriptions follow the same [formatting rules](../create-vote/#description-formatting) as the ballot and vote page, including a literal fallback for mixed unsupported placeholders and HTML.
 
@@ -53,7 +53,7 @@ For Condorcet IRV, the presenter and the vote's page use the same outcome interp
 
 For a Majority vote with one question, the banner shows the verdict once the final results load: **Winner:** followed by the winning option, with its vote count and share of the votes cast for an option against the threshold (for example **4 votes · 67% of votes cast for an option (needs 50% or more)**); **Tied**, naming the tied options; or **No winner** with the reason: **Quorum not met**, how close the leading option came (for example **Approve led with 48%, below the 50% threshold**), both, or **No votes were cast for an option**. Only a winning option's bar is green. Each bar shows the option's share of the votes cast for an option, so it matches the verdict. When a winning threshold is set, each bar has a line at that threshold with a **Winning threshold: N% or more** note under the options. Bar widths use unrounded shares; the labels and verdict shares round to whole numbers. Near the threshold line, rely on the verdict, which uses exact vote counts. **Abstain** shows only the count, with no bar or percentage. A Majority vote with several questions keeps the **Vote ended** banner and shows each question's verdict under its heading, worded as on the **Results** tab. See [Majority results](../vote-results/#majority-results).
 
-If results are still being finalized, the presenter keeps tallies, abstentions, and turnout hidden and checks again for a limited time. A failed check during that wait does not interrupt the finalizing message or stop the remaining checks. If results are still unavailable after the automatic checks stop, exit and reopen the presenter to try again.
+If results are still being finalized, the presenter keeps tallies, abstentions, and turnout hidden and checks again for a limited time. A Meek STV vote still shows **Filling N seats** when its seat count is stored; this is vote setup information, not a result. A failed check during that wait does not interrupt the finalizing message or stop the remaining checks. If results are still unavailable after the automatic checks stop, exit and reopen the presenter to try again.
 
 Press **Exit** or **Esc** to leave the presenter. Once the vote has ended it leaves straight away, with no question. It takes you to the vote's page in LFX.
 
