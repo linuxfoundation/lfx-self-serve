@@ -17,6 +17,7 @@ import {
 import { BehaviorSubject, catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
 
 import { retryTransientHttpError } from '@shared/utils/http-error.utils';
+import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
   providedIn: 'root',
@@ -26,6 +27,7 @@ export class ProjectService {
   public project$: BehaviorSubject<Project | null> = new BehaviorSubject<Project | null>(null);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadQueue = inject(UploadQueueService);
   private readonly projectCache = new Map<string, Observable<Project | null>>();
   private readonly strictProjectCache = new Map<string, Observable<Project>>();
   private readonly projectsCache = new Map<string, Observable<Project[]>>();
@@ -319,12 +321,14 @@ export class ProjectService {
       params = params.set('folder_uid', metadata.folder_uid);
     }
 
-    return this.http
-      .post<ProjectDocument>(`/api/projects/${projectUid}/documents/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<ProjectDocument>(`/api/projects/${projectUid}/documents/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   /**
