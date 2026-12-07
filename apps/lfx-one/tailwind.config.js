@@ -68,6 +68,7 @@ import {
   ORG_KEY_CONTACT_ROLE_PILL_FALLBACK,
   ORG_MEETINGS_KPI_ICON_CLASS,
   ORG_TRAINING_STAT_TILES,
+  RECURRING_DONATION_STATUS_BADGE_CLASSES,
 } from '@lfx-one/shared/src/constants/index.ts';
 import plugin from 'tailwindcss/plugin';
 import PrimeUI from 'tailwindcss-primeui';
@@ -126,6 +127,8 @@ export default {
     // ./src survived. Spread the source map so it cannot drift from the safelist.
     ...Object.values(AUDIENCE_SIGNAL_INFO).map((info) => info.accentClass),
     ...Object.values(MENTORSHIP_PROGRAM_STATUS_BADGE_CLASSES).flatMap((classes) => classes.split(' ')),
+    // Recurring donation status badges (lfx-crowdfunding#512): picked at runtime from @lfx-one/shared.
+    ...Object.values(RECURRING_DONATION_STATUS_BADGE_CLASSES).flatMap((classes) => classes.split(' ')),
     // Mentorship program-detail tabs: mentor/mentee status badges (Mentors / Applicants / Current
     // and Past Mentees) and term-row status badges come from shared constants, also outside `content`.
     // The class strings are assembled in @lfx-one/shared, which Tailwind never scans, so these

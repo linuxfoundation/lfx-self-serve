@@ -42,7 +42,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
-  campaignBriefIsEarlierEdition,
+  campaignBriefIsOtherEdition,
   campaignEditedEditionSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
@@ -83,6 +83,7 @@ import type {
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
   CampaignNewsletterSuggestion,
+  CampaignBriefEditionFacts,
   CampaignBriefEditRequest,
   CampaignBriefLoadResult,
   CampaignBriefLookupHit,
@@ -100,6 +101,7 @@ import type {
   CampaignProgramTypeOption,
   CampaignSavedBriefOffer,
   CampaignSitelink,
+  CampaignStructuredSnippet,
   CampaignSSEEventType,
   GoogleBriefTargeting,
   HubSpotUtmLookupResult,
@@ -780,17 +782,19 @@ export class PlanningTabComponent implements OnInit {
    *
    * Held here rather than emitted straight through because generation and the hand-off are
    * separate moments: the SSE events arrive while the operator is still reading the brief, and
-   * `onProceedToImplementation` is what posts them onward. There is no editor for either on THIS
-   * tab -- the Implementation tab owns that, and owns the cap enforcement with it.
+   * `onProceedToImplementation` is what posts them onward. There is no editor for any of the three
+   * (callouts, sitelinks and, since #6737, structured snippets) on THIS tab -- the Implementation tab
+   * owns that, and owns the cap enforcement with it.
    */
   protected readonly googleCallouts = signal<string[]>([]);
   protected readonly googleSitelinks = signal<CampaignSitelink[]>([]);
+  protected readonly googleStructuredSnippets = signal<CampaignStructuredSnippet[]>([]);
   /**
    * Negative keywords the generator produced, carried to the Optimize tab's editor the same way
-   * the two above are carried to the Implementation tab's — held here, emitted by
+   * the three above are carried to the Implementation tab's — held here, emitted by
    * `onProceedToImplementation`, no editor on THIS tab.
    *
-   * Set by the GENERATE stream only, as those two are. A refinement leaves it alone, and not for
+   * Set by the GENERATE stream only, as those three are. A refinement leaves it alone, and not for
    * their reason — there is nothing of the operator's here for a regeneration to overwrite, since
    * the only place they edit these is the Optimize tab's own text box after launch. It is that
    * `streamRefinedBrief` never scrapes: it has no event details to build negatives from, so a
@@ -1383,11 +1387,6 @@ export class PlanningTabComponent implements OnInit {
         if (generatedOffer !== null && generatedOffer.readAt === token) {
           return;
         }
-        // Once a brief has been generated, a late answer for another edition is not offered (#6654):
-        // it would bring back an offer a date correction has just dropped.
-        if (this.isOtherEdition(hit.result)) {
-          return;
-        }
         this.applySavedBrief(hit.result, token, hit.matchedSlug);
         this.rekeyGeneratedBrief();
       });
@@ -1557,6 +1556,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
+    this.googleStructuredSnippets.set([]);
     this.negativeKeywords.set([]);
     this.linkedInStrategy.set(null);
     this.errorMessage.set(null);
@@ -2122,6 +2122,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set([]);
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
+    this.googleStructuredSnippets.set([]);
     this.negativeKeywords.set([]);
     this.linkedInStrategy.set(null);
     this.errorMessage.set(null);
@@ -2239,14 +2240,15 @@ export class PlanningTabComponent implements OnInit {
       // things from here on: `[]` is a list and CLEARS the Implementation tab's editor, while
       // absence leaves entries the operator typed by hand alone. Emitting `[]` unconditionally
       // would store `[]` on every row this app writes and make the `null`-vs-`[]` contract
-      // `toBriefInput` and `populateFromBrief` are built on unreachable. Neither signal is operator-
-      // editable on this tab — they are set from the stream and cleared on reset — so an empty one
+      // `toBriefInput` and `populateFromBrief` are built on unreachable. None of the three signals is
+      // operator-editable on this tab — they are set from the stream and cleared on reset — so an empty one
       // can only mean the list was never generated.
       googleCallouts: this.googleCallouts().length > 0 ? this.googleCallouts() : undefined,
       googleSitelinks: this.googleSitelinks().length > 0 ? this.googleSitelinks() : undefined,
-      // `undefined` rather than `[]` on the same rule as the two above, though the consequence is
+      googleStructuredSnippets: this.googleStructuredSnippets().length > 0 ? this.googleStructuredSnippets() : undefined,
+      // `undefined` rather than `[]` on the same rule as the three above, though the consequence is
       // milder: nothing is cleared by an empty negative list, it simply offers the Optimize tab
-      // nothing. Kept identical so one reader of these three lines does not have to hold two rules.
+      // nothing. Kept identical so one reader of these four lines does not have to hold two rules.
       negativeKeywords: this.negativeKeywords().length > 0 ? this.negativeKeywords() : undefined,
       hsUtm: this.hsUtm(),
       totalBudget: budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : null,
@@ -2761,6 +2763,7 @@ export class PlanningTabComponent implements OnInit {
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);
+    this.googleStructuredSnippets.set(brief.googleStructuredSnippets ?? []);
     this.negativeKeywords.set(brief.negativeKeywords ?? []);
     this.hsUtm.set(brief.hsUtm);
     this.linkedInStrategy.set(brief.linkedInCopy?.strategy ?? null);
@@ -2827,6 +2830,7 @@ export class PlanningTabComponent implements OnInit {
       eventDetails: { ...base.eventDetails, registrationUrl: built.eventDetails.registrationUrl },
       googleCallouts: built.googleCallouts ?? base.googleCallouts,
       googleSitelinks: built.googleSitelinks ?? base.googleSitelinks,
+      googleStructuredSnippets: built.googleStructuredSnippets ?? base.googleStructuredSnippets,
       negativeKeywords: built.negativeKeywords ?? base.negativeKeywords,
       linkedInCopy: this.editedLinkedInCopy(base, built, linkedInChanged),
       // The HubSpot token identifies the event's campaign for attribution. The review step offers no
@@ -3042,8 +3046,8 @@ export class PlanningTabComponent implements OnInit {
    * A brief is saved under the generator's `eventDetails.slug`, which often adds the event's year
    * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
-   * found, unreadable or failed answer is the answer, except that a brief for an edition that has
-   * already started counts as a miss (`skipEarlierEdition`, #6654). A survey is skipped, since its
+   * found, unreadable or failed answer is the answer, except that a brief for another edition
+   * counts as a miss (`skipOtherEdition`, #6654, #6666). A survey is skipped, since its
    * slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
@@ -3052,7 +3056,7 @@ export class PlanningTabComponent implements OnInit {
     const now = new Date();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result: this.skipEarlierEdition(result, now), matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEdition(result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
@@ -3114,7 +3118,7 @@ export class PlanningTabComponent implements OnInit {
         switchMap((keyResult) =>
           (keyResult !== null && keyResult.status !== 'none') || !lookUpBase
             ? of({ result: keyResult, slug: generatedSlug })
-            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipEarlierEdition(result, now), slug: baseSlug })))
+            : load(baseSlug).pipe(map((result) => ({ result: result === null ? null : this.skipOtherEdition(result, now), slug: baseSlug })))
         ),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -3218,44 +3222,36 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * A loaded brief for an edition that has already started, reported as a miss (#6654). The URL
-   * lookup runs before generation and cannot know the edition being planned, but one that has
-   * already happened cannot be it, and offering it to edit filed this edition's campaigns on it.
-   * Event briefs only; the rule is `campaignBriefIsEarlierEdition`.
+   * A loaded brief for another edition, reported as a miss (#6654, #6666). The URL lookup runs before
+   * generation and cannot know the edition being planned, but one that has already started cannot be
+   * it, nor, once a brief has been generated, one naming another year; offering either to edit filed
+   * this edition's campaigns on it. The answer is judged when it arrives, so a late answer for another
+   * edition is a miss too and cannot bring back an offer a date correction has dropped. Event briefs
+   * only; the rule is `campaignBriefIsOtherEdition`.
    */
-  private skipEarlierEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
+  private skipOtherEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
     if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
       return result;
     }
-    // A Post-Event send is planned once its edition has started, so that edition stays on offer.
-    if (!campaignBriefIsEarlierEdition(result.brief.eventDetails, now, this.emailStage() === 'Post-Event')) {
+    if (!campaignBriefIsOtherEdition(result.brief.eventDetails, now, { postEvent: this.emailStage() === 'Post-Event', generated: this.draftEdition() })) {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
   }
 
   /**
-   * Whether a loaded brief names an edition year other than the generated draft on the page, for this
-   * same URL. A URL typed since then is another event, and a discarded draft decides nothing, so both
-   * apply the lookup as usual. Never for a Post-Event send, whose edition is the one that just ran,
-   * whatever year the event page has moved on to.
+   * The edition of the brief generated for the URL on screen, or `null` when there is none. A URL typed
+   * since then is another event and a discarded draft decides nothing. A regenerate clears
+   * `eventDetails` but keeps `generatedEdition` until its `event` message arrives (#6666), so the draft
+   * edition still applies in that gap; a brief opened in its place (another key on the page) does not.
    */
-  private isOtherEdition(result: CampaignBriefLoadResult | null): boolean {
+  private draftEdition(): CampaignBriefEditionFacts | null {
     const edition = this.generatedEdition;
-    if (
-      edition === null ||
-      edition.urlSlug !== this.currentSlug ||
-      this.eventDetails()?.slug !== edition.slug ||
-      this.emailStage() === 'Post-Event' ||
-      result === null ||
-      result.status !== 'loaded' ||
-      result.brief === null
-    ) {
-      return false;
+    if (edition === null || edition.urlSlug !== this.currentSlug) {
+      return null;
     }
-    const offered = campaignEventEditionYear(result.brief.eventDetails);
-    const generated = campaignEventEditionYear(edition.details);
-    return offered !== null && generated !== null && offered !== generated;
+    const current = this.eventDetails();
+    return current === null || current.slug === edition.slug ? edition.details : null;
   }
 
   /** Whether the brief on offer is the one stored under `slug` (the stored slug is the row's key). */
@@ -3842,8 +3838,8 @@ export class PlanningTabComponent implements OnInit {
       case 'negativeKeywords':
         this.negativeKeywords.set(event.data as string[]);
         break;
-      // Only the GENERATE stream carries these two — and the `negativeKeywords` arm above, which is
-      // why none of the three has a counterpart in `handleRefineSSEEvent`. `streamRefinedBrief`
+      // Only the GENERATE stream carries these three — and the `negativeKeywords` arm above, which is
+      // why none of the four has a counterpart in `handleRefineSSEEvent`. `streamRefinedBrief`
       // yields no extension list because regenerating one would overwrite whatever the operator has
       // since edited into it, and no negative-keyword list because it never scrapes, so it has
       // nothing to rebuild the suggestion from.
@@ -3852,6 +3848,9 @@ export class PlanningTabComponent implements OnInit {
         break;
       case 'sitelinks':
         this.googleSitelinks.set(event.data as CampaignSitelink[]);
+        break;
+      case 'structuredSnippets':
+        this.googleStructuredSnippets.set(event.data as CampaignStructuredSnippet[]);
         break;
       case 'linkedin_strategy': {
         const raw = event.data as Record<string, unknown>;

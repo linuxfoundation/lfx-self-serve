@@ -100,6 +100,6 @@
     }
   </ng-template>
   <ng-template lfxUiTableCell="actions" let-row>
-    <lfx-group-actions [group]="(row | groupsTableRow).group" />
+    <lfx-group-actions [group]="(row | groupsTableRow).group" [linkState]="linkState()" />
   </ng-template>
 </lfx-ui-table>

@@ -1,10 +1,27 @@
 ---
 title: People
-description: How to read the People page for the selected company — its All Employees, Board, Committee, Key Contacts, Contributors, Event Attendees, Trainees and Company Lens Access tabs — filter each tab, change board, committee and key contact seats as an Admin, and how the time range carries to Code Contributions.
+description: How to read the People page for the selected company — its All Employees, Board, Committee, Key Contacts, Contributors, Event Attendees, Trainees and Company Lens Access tabs — filter each tab, change board, committee and key contact seats as an Admin, how the time range carries to Code Contributions, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, people, employees, contributors, maintainers, board, committee, key-contacts, events, training, time-range, team-members]
-last_updated: 2026-11-17
+tags:
+  [
+    company,
+    org,
+    org-lens,
+    people,
+    employees,
+    contributors,
+    maintainers,
+    board,
+    committee,
+    key-contacts,
+    events,
+    training,
+    time-range,
+    team-members,
+    company-family,
+  ]
+last_updated: 2026-12-07
 intercom_collection: Company
 ---
 
@@ -208,6 +225,21 @@ Yes. The time range you pick on People carries to **Code Contributions** when yo
 - **Clear filters** on **All Employees** or **Contributors** puts the time range back to **Past 2 years**, so **Code Contributions** then opens on **Past 2 years** too.
 
 See [Code Contributions](../code-contributions/) for that page.
+
+## What does the People page show for a company family?
+
+For a company family, the People page combines the employees of every company in that family that you have access to. You pick a family in the company selector, where it is listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**). The page heading then reads **People — All Acme Companies**.
+
+For a company family, the page shows only the **All Employees** list, with no tabs. A link to another People tab opens **All Employees**.
+
+- The table has one row per person and company, with a **Company** column after **Employee**. A person who works at two of the family's companies has a row for each, and each row shows that company's own seats, contact roles, code, events and training. Select the **Company** heading to sort by company.
+- Selecting a person's name, or expanding their row, shows their details for that row's company.
+- The cards count across the whole family, and count a person once even when more than one of the family's companies lists them. The line under the cards says **A person at more than one company is counted once.** A person who is new since the data was last refreshed, such as someone recently given a board seat, can count once for each company until the next refresh.
+- A **Company** filter, next to the search, narrows the table and the cards to one company of the family. It starts on **All Companies**. It is kept in the page address (`?company=`), and **Clear filters** resets it. A company that is not in the family is removed from the address, and the page shows every company.
+- When you pick a company, a **Foundation** filter set to a foundation that company has no activity in goes back to **All Foundations**.
+- **Company scope** applies to each company separately: **Insights company** counts only each company's own LFX Insights page, and a company with no LFX Insights page counts all its related companies instead. **All related companies** counts every company related to each of them.
+
+If some of the family's companies are left out, a notice under the filters says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded. When none of the companies has anyone to list, the table says **No employees found for these companies.**
 
 ## Why is a People tab empty, or why did it fail to load?
 

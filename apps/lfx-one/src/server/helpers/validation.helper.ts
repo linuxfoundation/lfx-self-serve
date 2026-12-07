@@ -195,6 +195,26 @@ export function getStringQueryParam(req: Request, name: string): string | undefi
 }
 
 /**
+ * Reads the foundationSlug an access gate scopes against: from the JSON body on a POST, from the
+ * query otherwise. An absent slug returns ''. A slug that is present but not a string (an array,
+ * an object, null) cannot be scoped, so it is rejected with a 400 rather than treated as absent.
+ *
+ * @param req Express request object
+ * @param operation Operation name for the validation error
+ * @returns The slug as sent, or '' when absent
+ */
+export function getRequestedFoundationSlug(req: Request, operation: string): string {
+  const rawSlug: unknown = req.method === 'POST' ? req.body?.['foundationSlug'] : req.query['foundationSlug'];
+  if (rawSlug === undefined) {
+    return '';
+  }
+  if (typeof rawSlug !== 'string') {
+    throw ServiceValidationError.forField('foundationSlug', 'Invalid foundationSlug format', { operation });
+  }
+  return rawSlug;
+}
+
+/**
  * Truncates `value` to an integer within `[min, max]`; non-finite input (NaN, ±Infinity) returns `fallback`.
  * Values interpolated into SQL as literals (Snowflake cannot bind `LIMIT`/`OFFSET`) must pass through this.
  */

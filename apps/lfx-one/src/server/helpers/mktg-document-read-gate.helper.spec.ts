@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { Request } from 'express';
 import { describe, expect, it } from 'vitest';
 
 import { MktgDocumentReadGate } from './mktg-document-read-gate.helper';
@@ -117,5 +118,16 @@ describe('MktgDocumentReadGate parses', () => {
 
     await expect(failing).rejects.toThrow('bad bytes');
     expect(await next).toBe('read');
+  });
+});
+
+describe('MktgDocumentReadGate user keys', () => {
+  const signedIn = { impersonationActive: false, ip: '203.0.113.9', oidc: { user: { 'https://sso.linuxfoundation.org/claims/username': 'writer-a' } } };
+  it.each([
+    ['the signed-in username', signedIn, 'writer-a'],
+    ['the client address without a username', { impersonationActive: false, ip: '203.0.113.9' }, 'ip:203.0.113.9'],
+    ['a fixed key without a request', undefined, 'ip:unknown'],
+  ])('keys a read by %s', (_case, req, expected) => {
+    expect(MktgDocumentReadGate.userKey(req as Request | undefined)).toBe(expected);
   });
 });

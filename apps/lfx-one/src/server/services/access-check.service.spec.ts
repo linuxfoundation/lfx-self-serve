@@ -376,3 +376,74 @@ describe('AccessCheckService.addProjectWriterToResources / addProjectWriterToRes
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
+
+describe('AccessCheckService.addPastMeetingSummaryAccessToResources', () => {
+  let service: AccessCheckService;
+
+  // Answers each of the two parallel checks by the relation it asks for, so the test does not depend on call order.
+  // `grants` maps a relation to the past meeting ids that hold it; a relation set to `'error'` fails its upstream call.
+  const answerChecks = (grants: { organizer: string[] | 'error'; summary_approver: string[] | 'error' }): void => {
+    proxyRequest.mockImplementation(async (_req: unknown, _svc: string, _path: string, _method: string, _query: unknown, body: { requests: string[] }) => {
+      const relation = body.requests[0].split('#')[1] as 'organizer' | 'summary_approver';
+      const granted = grants[relation];
+      if (granted === 'error') throw new Error(`${relation} check failed`);
+      return { results: body.requests.map((request) => `${request}@user:alice\t${granted.includes(request.split('#')[0].split(':')[1])}`) };
+    });
+  };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    service = new AccessCheckService();
+  });
+
+  it('checks organizer and summary_approver on v1_past_meeting in separate calls', async () => {
+    answerChecks({ organizer: [], summary_approver: [] });
+
+    await service.addPastMeetingSummaryAccessToResources(req, [{ id: 'pm1' }]);
+
+    const asked = proxyRequest.mock.calls.map((call) => (call[5] as { requests: string[] }).requests);
+    expect(asked).toHaveLength(2);
+    expect(asked).toContainEqual(['v1_past_meeting:pm1#organizer']);
+    expect(asked).toContainEqual(['v1_past_meeting:pm1#summary_approver']);
+  });
+
+  it('lets a host review the summary without making them an organizer', async () => {
+    answerChecks({ organizer: [], summary_approver: ['pm1'] });
+
+    const [result] = await service.addPastMeetingSummaryAccessToResources(req, [{ id: 'pm1' }]);
+
+    expect(result).toEqual({ id: 'pm1', organizer: false, can_review_summary: true });
+  });
+
+  it('lets an organizer review the summary even if the summary_approver check says no', async () => {
+    answerChecks({ organizer: ['pm1'], summary_approver: [] });
+
+    const [result] = await service.addPastMeetingSummaryAccessToResources(req, [{ id: 'pm1' }]);
+
+    expect(result).toEqual({ id: 'pm1', organizer: true, can_review_summary: true });
+  });
+
+  it('keeps organizer when the summary_approver check fails, e.g. before that relation is deployed', async () => {
+    answerChecks({ organizer: ['pm1'], summary_approver: 'error' });
+
+    const [result] = await service.addPastMeetingSummaryAccessToResources(req, [{ id: 'pm1' }]);
+
+    expect(result).toEqual({ id: 'pm1', organizer: true, can_review_summary: true });
+  });
+
+  it('denies both for a viewer with neither, and tells rows apart', async () => {
+    answerChecks({ organizer: [], summary_approver: ['pm2'] });
+
+    const result = await service.addPastMeetingSummaryAccessToResources(req, [{ id: 'pm1' }, { uid: 'pm2' }]);
+
+    expect(result).toEqual([
+      { id: 'pm1', organizer: false, can_review_summary: false },
+      { uid: 'pm2', organizer: false, can_review_summary: true },
+    ]);
+  });
+
+  it('returns an empty list without an upstream call', async () => {
+    await expect(service.addPastMeetingSummaryAccessToResources(req, [])).resolves.toEqual([]);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});

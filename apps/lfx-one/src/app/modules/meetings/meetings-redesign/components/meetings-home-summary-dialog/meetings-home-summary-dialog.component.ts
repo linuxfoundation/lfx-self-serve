@@ -26,7 +26,7 @@ import { MeetingsHomeExportService } from '../../services/meetings-home-export.s
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 import { MeetingDownloadMenuComponent } from '../meeting-download-menu/meeting-download-menu.component';
 
-/** AI summary of a past meeting on the meetings home, as markdown; an organizer can also edit and approve it. */
+/** AI summary of a past meeting on the meetings home, as markdown; an organizer or Meeting Host can also edit and approve it. */
 @Component({
   selector: 'lfx-meetings-home-summary-dialog',
   imports: [
@@ -47,8 +47,8 @@ export class MeetingsHomeSummaryDialogComponent {
   private readonly toast = inject(UiToastService);
   private readonly clipboard = inject(Clipboard);
   private readonly exporter = inject(MeetingsHomeExportService);
-  // showPending skips the approval gate, the helper's only organizer branch.
-  private readonly reader = this.data.showPending ? { organizer: true } : this.data.row.meeting;
+  // showPending skips the approval gate, the helper's only reviewer branch.
+  private readonly reader = this.data.showPending ? { can_review_summary: true } : this.data.row.meeting;
 
   protected readonly row = this.data.row;
   protected readonly origin = this.data.origin ?? 'page';
@@ -62,12 +62,12 @@ export class MeetingsHomeSummaryDialogComponent {
   /** A blank summary is not saved. */
   protected readonly canSave: Signal<boolean> = computed(() => this.draft().trim() !== '');
   protected readonly content: Signal<string> = computed(() => getPastMeetingSummaryContent(this.reader, this.summary()) ?? '');
-  /** Saved text the viewer may copy or download: not while editing, and an unapproved one only for an organizer. */
+  /** Saved text the viewer may copy or download: not while editing, and an unapproved one only for a summary reviewer (organizer or Meeting Host). */
   protected readonly exportContent: Signal<string | null> = computed(() =>
     this.editing() ? null : getPastMeetingSummaryContent(this.data.row.meeting, this.summary())
   );
   protected readonly awaitingReview: Signal<boolean> = computed(() => !this.readOnly && isPastMeetingSummaryAwaitingApproval(this.summary()));
-  /** A reader shown a summary before an organizer approved it. */
+  /** A reader shown a summary before an organizer or Meeting Host approved it. */
   protected readonly pendingReview: Signal<boolean> = computed(
     () => this.readOnly && !!this.data.showPending && isPastMeetingSummaryAwaitingApproval(this.summary())
   );

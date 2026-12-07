@@ -37,12 +37,20 @@
             [class.hidden]="!isCommunityEvent()"
             (formValidityChange)="communityEventFormValid.set($event)"
             (formChange)="communityEventData.set($event)" />
-          <lfx-about-me-form (formValidityChange)="aboutMeFormValid.set($event)" (formChange)="aboutMeData.set($event)" />
+          <lfx-about-me-form
+            [eventId]="selectedEvent()?.id"
+            [isCncfEvent]="isCncfEvent()"
+            [isPytorchEvent]="isPytorchEvent()"
+            (formValidityChange)="aboutMeFormValid.set($event)"
+            (formChange)="aboutMeData.set($event)" />
         </div>
       }
       @if (expensesReached()) {
         <div [class.hidden]="step() !== 'expenses'" data-testid="travel-fund-expenses-step">
-          <lfx-travel-expenses-form (formValidityChange)="expensesFormValid.set($event)" (formChange)="expensesData.set($event)" />
+          <lfx-travel-expenses-form
+            [isCncfEvent]="isCncfEvent()"
+            (formValidityChange)="expensesFormValid.set($event)"
+            (formChange)="expensesData.set($event)" />
         </div>
       }
     </div>

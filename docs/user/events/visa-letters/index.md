@@ -4,13 +4,13 @@ description: Request a visa support letter to help international attendees obtai
 audience: [all]
 product_area: Events
 tags: [events, visa-letters, visa, travel, attendance]
-last_updated: 2026-11-05
+last_updated: 2026-12-05
 intercom_collection: Events
 ---
 
 A visa support letter helps international attendees obtain the travel documentation they need to enter the event's host country. You request a visa support letter from the **Visa Letters** tab on the Events page.
 
-> **Note:** You can request a visa support letter only for an event you are registered for. If you have not registered yet, register for the event first, then return to request your letter.
+> **Note:** You can request a visa support letter only for an event you are registered for. If you have not registered yet, register for the event first, then return to request your letter. A new registration can take 24 to 48 hours to appear in LFX, and the event isn't listed in **Choose an Event** until then, so allow time before your visa deadline.
 
 ## Steps
 

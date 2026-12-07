@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, contentChild, input, model, output, TemplateRef } from '@angular/core';
+import { Component, computed, contentChild, input, model, output, TemplateRef } from '@angular/core';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { SelectModule } from 'primeng/select';
 
@@ -48,6 +48,12 @@ export class SelectComponent {
   public readonly styleClass = input<string>('');
   public readonly style = input<Record<string, any> | null | undefined>(undefined);
   public readonly panelStyleClass = input<string>('');
+  /**
+   * Fixed Datadog RUM action name for every option row. RUM names a click from the clicked element's text unless it or an
+   * ancestor carries `data-dd-action-name`, and PrimeNG takes the click on the row itself, so this goes on the row (via
+   * PrimeNG pass-through) to keep a sensitive answer out of the action name.
+   */
+  public readonly optionActionName = input<string | undefined>(undefined);
   public readonly panelStyle = input<Record<string, any> | null | undefined>(undefined);
   public readonly appendTo = input<any>('body');
   public readonly variant = input<'filled' | 'outlined'>('outlined');
@@ -87,6 +93,11 @@ export class SelectComponent {
 
   // Templates
   public readonly itemTemplate = contentChild<TemplateRef<any>>('item');
+
+  protected readonly optionPt = computed(() => {
+    const name = this.optionActionName();
+    return name ? { option: { 'data-dd-action-name': name } } : undefined;
+  });
   public readonly selectedItemTemplate = contentChild<TemplateRef<any>>('selectedItem');
 
   // Events

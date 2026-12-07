@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [faq, mentorship, mentee, mentor, program-admin, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Mentorship
 ---
 
@@ -125,11 +125,11 @@ Open the program and select **Hide Program** from the **⋯** menu. Only an appr
 
 ### How do I contact support?
 
-Use the support chat button at the bottom right of any LFX Self Serve page. You can also email [mentorship@linuxfoundation.org](mailto:mentorship@linuxfoundation.org).
+Use the support chat button at the bottom right of any LFX Self Serve page.
 
 ### How do I report a problem with someone's behavior?
 
-Email a breach of the [Standards of Excellence](https://mentorship.linuxfoundation.org/docs/getting-started/standards-of-excellence) to [mentorship@linuxfoundation.org](mailto:mentorship@linuxfoundation.org), with any evidence such as screenshots. Report harassment through the reporting process in the project's own Code of Conduct.
+Report a breach of the [Standards of Excellence](https://mentorship.linuxfoundation.org/docs/getting-started/standards-of-excellence) through the support chat, with any evidence such as screenshots. Report harassment through the reporting process in the project's own Code of Conduct.
 
 ## Related sections
 

@@ -21,7 +21,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 
 /**
- * The organizer's Zoom host key with how to claim host. Callers render it only for organizers inside the join window.
+ * The viewer's Zoom host key with how to claim host. Callers render it only for organizers and meeting hosts inside the join window.
  * @description The full section shows the masked key with show/hide and copy. The compact one is a "Host key" button that copies
  * the key without showing it, described by a tooltip on hover or keyboard focus. Clicks never reach a clickable card or row behind it.
  */
@@ -35,6 +35,8 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
     '(pointerleave)': 'tooltipDismissed.set(false)',
     '(focusout)': 'tooltipDismissed.set(false)',
     '(keydown.escape)': 'tooltipDismissed.set(true)',
+    // Lets a parent lift its stacking only while the tooltip shows: Escape hides it while hover or focus stays.
+    '[attr.data-tooltip-dismissed]': 'tooltipDismissed() || null',
     // The tooltip can be hovered, so a click on it must not open the card or row behind.
     '(click)': '$event.stopPropagation()',
   },

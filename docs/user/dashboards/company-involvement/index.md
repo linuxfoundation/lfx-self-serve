@@ -4,7 +4,7 @@ description: What the Involvement section of the Foundation lens overview shows 
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, foundation, company, involvement, membership-tier, contributors, maintainers, event-attendees, event-speakers, certifications, training]
-last_updated: 2026-11-06
+last_updated: 2026-12-07
 intercom_collection: Dashboards
 ---
 
@@ -16,7 +16,7 @@ These steps apply to board members and executive directors in the **Foundation**
 
 The section shows the company that is selected for you in LFX Self Serve, the same one the **Company** lens opens, in the foundation you selected in the Foundation lens.
 
-- To see another foundation, select it in the context picker in the top navigation. See [Switch project context](../navigate-dashboards/#switch-project-context).
+- To see another foundation, select it in the context picker at the top of the left sidebar. See [Switch project context](../navigate-dashboards/#switch-project-context).
 - To see another company, switch companies in the Company lens, then return to the Foundation lens. See [Choose and switch a company](../../company/choose-a-company/).
 - If no company is selected for you, the heading reads **Company's Involvement**, the metric cards show 0 and **Membership Tier** shows **N/A**.
 
@@ -63,7 +63,7 @@ When one of the cards fails to load, the section shows a single message in place
 
 | Message                                                     | What it means and what to do                                                                                                          |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Please select a foundation project to view company data** | No foundation is selected. Select one in the context picker in the top navigation                                                     |
+| **Please select a foundation project to view company data** | No foundation is selected. Select one in the context picker at the top of the sidebar                                                 |
 | **This section could not be loaded**                        | Something went wrong loading the figures. The rest of the page is unaffected. Select **Retry**                                        |
 | **You do not have access to this company**                  | Access to the company's figures is granted by its own Company Lens administrators. Ask them for access, or select **Contact support** |
 | **Access could not be verified**                            | Your access could not be checked right now. This is temporary and does not change your permissions. Select **Retry**                  |

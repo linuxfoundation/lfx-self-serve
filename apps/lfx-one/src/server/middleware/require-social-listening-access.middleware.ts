@@ -4,6 +4,7 @@
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError } from '../errors';
+import { getRequestedFoundationSlug } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { socialListeningAccessService } from '../services/social-listening-access.service';
 
@@ -15,8 +16,7 @@ import { socialListeningAccessService } from '../services/social-listening-acces
 export async function requireSocialListeningAccess(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     // Feed and count are POSTs carrying foundationSlug in the body; every other route sends it as a query param.
-    const rawSlug = req.method === 'POST' ? req.body?.['foundationSlug'] : req.query['foundationSlug'];
-    const requestedSlug = typeof rawSlug === 'string' ? rawSlug : '';
+    const requestedSlug = getRequestedFoundationSlug(req, 'require_social_listening_access');
     const access = await socialListeningAccessService.getAccess(req, requestedSlug);
 
     if (access.canView) {

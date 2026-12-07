@@ -13,7 +13,7 @@ import { distinctUntilChanged, filter, skip } from 'rxjs';
 /**
  * A Majority vote's rules and turnout against its quorum (#6392). `live` (an open vote, or final totals still pending) says
  * whether turnout has reached the quorum so far; `final` says whether the vote met it. Never declares a winner — the
- * per-question verdict is `lfx-vote-majority-outcome`.
+ * per-question verdict is `lfx-vote-majority-outcome` on the Results tab and `lfx-vote-overview-outcome` on the Overview.
  *
  * While an open vote is below quorum (#6486) the live card also says how many more voters are needed, offers Send reminder to
  * managers, turns amber when the vote closes today or tomorrow, lists each question's leader against the threshold, and

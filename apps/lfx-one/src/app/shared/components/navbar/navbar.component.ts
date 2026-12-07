@@ -2,7 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 import { NgClass, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, afterRenderEffect, Component, computed, ElementRef, inject, Injector, input, Signal, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  afterRenderEffect,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  Signal,
+  signal,
+  viewChild,
+  WritableSignal,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NavigationEnd, RouterModule } from '@angular/router';
 import { BadgeComponent } from '@components/badge/badge.component';
@@ -57,6 +70,7 @@ import { NavbarCollapseService } from '@services/navbar-collapse.service';
 import { NavbarThemeService } from '@services/navbar-theme.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { SidebarNavService } from '@services/sidebar-nav.service';
+import { WriterGrantsService } from '@services/writer-grants.service';
 import { LogoutLinkDirective } from '@shared/directives/logout-link.directive';
 import { NavTooltipDirective } from '@shared/directives/nav-tooltip.directive';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
@@ -66,7 +80,7 @@ import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.comp
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Popover, PopoverModule } from 'primeng/popover';
-import { filter, pairwise } from 'rxjs';
+import { filter, finalize, pairwise } from 'rxjs';
 
 import { NavMenuBase } from './nav-menu-base.directive';
 
@@ -122,6 +136,7 @@ export class NavbarComponent extends NavMenuBase {
   private readonly createArtifactDialog = inject(CreateArtifactDialogService);
   private readonly changelogService = inject(ChangelogService);
   private readonly sidebarNavService = inject(SidebarNavService);
+  private readonly writerGrantsService = inject(WriterGrantsService);
   private readonly appService = inject(AppService);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   protected readonly createPermissionService = inject(CreatePermissionService);
@@ -242,6 +257,24 @@ export class NavbarComponent extends NavMenuBase {
 
   /** The inline retry row as the live region announces it: only once the visible panel shows it. */
   protected readonly announcedPartialLookupFailed: Signal<boolean> = computed(() => this.menuStateReady() && this.showPartialLookupFailed());
+
+  /** The menu's own lookup-error card or inline row is showing its Retry, which also re-runs a failed writer summary. */
+  private readonly menuRetryVisible: Signal<boolean> = computed(
+    () =>
+      this.menuStateReady() && (this.showPartialLookupFailed() || (this.showNoAccessState() !== null && (this.menuLookupFailed() || this.retryingLookups())))
+  );
+
+  /** A Retry from the writer-summary notice is running: the notice stays up, its button busy, until the lookup settles. */
+  protected readonly retryingWriterSummary: WritableSignal<boolean> = signal(false);
+
+  /**
+   * Lens discovery can fail before Foundation/Projects become selectable, so recovery is lens-independent (#6468).
+   * Hidden while the menu already offers its own Retry (that one re-runs the writer summary too), so a lens never
+   * shows two Retry buttons for the same failure; kept up while its own retry runs.
+   */
+  protected readonly showWriterSummaryFailed: Signal<boolean> = computed(
+    () => this.hydrated() && (this.retryingWriterSummary() || (this.writerGrantsService.lookupFailed() && !this.menuRetryVisible()))
+  );
 
   protected readonly noAccessGhostItems = NAVBAR_NO_ACCESS_GHOST_ITEMS;
 
@@ -434,6 +467,18 @@ export class NavbarComponent extends NavMenuBase {
 
   protected retryMenu(): void {
     this.sidebarNavService.retryMenuLookups();
+  }
+
+  protected retryWriterSummary(): void {
+    if (this.retryingWriterSummary() || !this.writerGrantsService.lookupFailed()) return;
+    this.retryingWriterSummary.set(true);
+    this.writerGrantsService
+      .retrySummary()
+      .pipe(
+        finalize(() => this.retryingWriterSummary.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
   }
 
   protected closeMobileDrawer(): void {

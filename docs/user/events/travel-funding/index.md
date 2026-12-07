@@ -4,7 +4,7 @@ description: Request travel funding to attend a Linux Foundation event that is a
 audience: [all]
 product_area: Events
 tags: [events, travel-funding, travel-fund, attendance]
-last_updated: 2026-12-03
+last_updated: 2026-12-04
 intercom_collection: Events
 ---
 
@@ -20,7 +20,7 @@ The Travel Fund helps open-source developers and community members attend Linux 
 4. Select **New Funding Application**.
 5. **Choose an Event** — select the event you want to attend, then select **Next Step**. The list shows events that offer travel funding and are still accepting applications. You do not need to be registered for the event. A standing community option, for events outside the Linux Foundation calendar, appears last with no dates and stays in the list whatever time filter you pick.
 6. **Terms and Conditions** — review them and select **I Agree**.
-7. **About Me** — fill in your details (see [About Me fields](#about-me-fields)), then select **Next Step**. If you chose the community option, this step first asks about that event (see [Community event fields](#community-event-fields)).
+7. **About Me** — fill in your details (see [About Me fields](#about-me-fields)), then select **Next Step**. If you chose the community option, this step first asks about that event (see [Community event fields](#community-event-fields)). CNCF and PyTorch events ask some questions of their own (see [CNCF events](#cncf-events) and [PyTorch events](#pytorch-events)).
 8. **Expenses** — enter your estimated costs (see [Expenses fields](#expenses-fields)).
 9. Select **Submit Application**. Use **Previous Step** to go back and change an earlier step.
 
@@ -33,13 +33,42 @@ Fields marked `*` are required.
 - **What country are you a citizen of?** \*
 - **Link to your LinkedIn, personal website or GitHub page** \*
 - **Company** \* — search for your company
-- **Can you receive funds from your company?** \*
-- **What country would you be travelling from?** \*
+- **Can you receive funds from your organization?** \* — **No** (the default) or **Partial Assistance** <!-- company-copy-ignore -->
+- **If you checked Partial Assistance above, please explain what the company will or will not pay for** — appears only when you choose **Partial Assistance** (optional)
 - **Briefly describe your involvement in open source communities and why you'd like to attend** \*
 - **Do you belong to an underrepresented and/or marginalized group? Check all that apply:** — **LGBTQIA+**, **Woman**, **Person with Disability**, **Other**, or **Prefer not to answer** (optional)
+- **How many nights of accommodation do you need?** \* — a whole number, up to 4 nights
+- **What country would you be travelling from?** \*
 - **Are you attending on behalf of a company?** \*
 - **Are you willing to write a blog about the event?** \*
-- **How many nights of accommodation do you need?** \* — a whole number, up to 4 nights
+
+If you go back and choose a different event, your answers to the funding question and to any CNCF or PyTorch questions are cleared, and the funding answer returns to **No**.
+
+### CNCF events
+
+For a CNCF event, the **About Me** step changes:
+
+- The company field is labelled **Company / Organization / Student / Independent**. <!-- company-copy-ignore -->
+- The funding question reads **Do you work for a company or organization that will assist with payment of your registration and/or travel to this event?** \* and offers **Yes**, **Partial Assistance** or **No** (the default). <!-- company-copy-ignore -->
+- The open source involvement question and **Are you attending on behalf of a company?** are not asked.
+- **What country would you be travelling from?** has a note asking you to check visa requirements with your local embassy before you apply.
+
+It also asks these questions. Fields marked `*` are required:
+
+- **Why you would like a scholarship to attend this event? Please be as specific as possible explaining your need, as well as why you selected this specific event & location** \* — up to 750 characters
+- **Have you received travel funding (as a speaker or scholarship recipient) from CNCF for any events in the past 12 months?** \* — Yes or No
+- **Are you an active Kubernetes maintainer?** \* — Yes or No
+- **Are you a CNCF Ambassador?** \* — Yes or No
+- **Are you an active CNCF project maintainer?** \* — Yes or No. Your name must appear on the [CNCF project maintainers list](https://github.com/cncf/foundation/blob/main/project-maintainers.csv).
+- **List the CNCF project(s) that you have contributed to** — up to 1,000 characters (optional)
+
+On the **Expenses** step, a CNCF event reads: _Applicable expenses include airfare, accommodations, visa fee, ground transportation to and from the airport only._ The step has no separate visa fee row.
+
+### PyTorch events
+
+A PyTorch event asks every question in [About Me fields](#about-me-fields), plus:
+
+- **Are you an active PyTorch contributor or maintainer?** \* — Yes or No
 
 ### Community event fields
 
@@ -58,7 +87,7 @@ The **Estimated Travel Expenses** step asks for your best estimate in each categ
 - **Hotel accommodation** — note the number of nights (max 4)
 - **Ground transportation** — airport transfers
 
-The step adds up an **Estimated Total:**, which must be greater than $0. A reminder underneath reads: _Lower cost requests are more likely to be approved. Funds may not be used for food, visa costs, non-airport transportation, or baggage fees._
+The step adds up an **Estimated Total:**, which must be greater than $0. A reminder underneath reads: _Lower cost requests are more likely to be approved. Funds may not be used for food, visa costs, non-airport transportation, or baggage fees._ For a CNCF event, the reminder leaves out visa costs.
 
 ## What travel funding can cover
 
@@ -69,7 +98,7 @@ The step adds up an **Estimated Total:**, which must be greater than $0. A remin
 ## What travel funding does not cover
 
 - Meals and food
-- Visa costs
+- Visa costs, except for CNCF events, which list a visa fee as an applicable expense
 - Baggage fees
 - Ground transportation that is not to or from the airport
 

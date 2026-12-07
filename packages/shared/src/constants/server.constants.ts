@@ -91,6 +91,12 @@ export const LOG_SCRUB_LIMITS = {
 } as const;
 
 /**
+ * Longest request URL the request log emits, cut after credential redaction so the cut can only
+ * drop text. The URL is bound to every log line of its request, so it is kept short.
+ */
+export const LOGGED_URL_MAX_LENGTH = 2048;
+
+/**
  * Standard HTTP header names with correct casing
  */
 export const HTTP_HEADERS = {

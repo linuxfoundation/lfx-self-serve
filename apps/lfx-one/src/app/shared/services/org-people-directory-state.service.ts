@@ -3,7 +3,7 @@
 
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { DEFAULT_ORG_COMMIT_FILTERS, DEFAULT_ORG_SCOPE, DEFAULT_ORG_TEAM_MEMBERS } from '@lfx-one/shared/constants';
+import { DEFAULT_ORG_COMMIT_FILTERS, DEFAULT_ORG_SCOPE, DEFAULT_ORG_TEAM_MEMBERS, ORG_PEOPLE_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type {
   KeyContactEmployee,
   OrgAllEmployeeRow,
@@ -22,8 +22,7 @@ import { map, Observable, of, shareReplay, tap } from 'rxjs';
  * The All Employees tab reads one directory per time range, commit filters, team members pick and organization scope;
  * the "Assign to Email" pickers in the Board/Committee/Key-Contacts modals read the unranged roster (no `range` sent,
  * and the filters do not apply). Concurrent callers are deduped via `shareReplay`; resolved responses are
- * memoized for a short TTL (or until `invalidate`, e.g. on retry), keyed by
- * `${orgUid}:${range}:${projectScope}:${commitScope}:${metric}:${teamMembers}:${orgScope}`, or `${orgUid}:roster` for the unranged roster.
+ * memoized for a short TTL (or until `invalidate`, e.g. on retry).
  */
 // Client-side TTL so a long-lived SPA session re-hits the merged endpoint and picks up newly added live
 // people, rather than replaying the first response forever (which would bypass the server's short TTL).
@@ -46,9 +45,11 @@ export class OrgPeopleDirectoryStateService {
     range?: OrgLensTimeRange,
     filters: OrgCommitFilters = DEFAULT_ORG_COMMIT_FILTERS,
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
-    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE,
+    company = ''
   ): Observable<OrgAllEmployeesResponse> {
-    const key = range ? `${orgUid}:${range}:${orgCommitFiltersKey(filters)}:${teamMembers}:${orgScope}` : `${orgUid}:roster`;
+    const viewKey = range ? `${orgUid}:${range}:${orgCommitFiltersKey(filters)}:${teamMembers}:${orgScope}` : `${orgUid}:roster`;
+    const key = company ? `${viewKey}:${company}` : viewKey;
     this.pruneExpired(Date.now());
     const cached = this.byKey.get(key);
     if (cached) return of(cached.value);
@@ -59,7 +60,9 @@ export class OrgPeopleDirectoryStateService {
     const startedGeneration = this.generation.get(orgUid) ?? 0;
     const request$: Observable<OrgAllEmployeesResponse> = this.http
       .get<OrgAllEmployeesResponse>(`/api/orgs/${encodeURIComponent(orgUid)}/lens/people/all`, {
-        params: range ? { live: 'true', range, ...filters, teamMembers, orgScope } : { live: 'true' },
+        params: range
+          ? { live: 'true', range, ...filters, teamMembers, orgScope, ...(company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {}) }
+          : { live: 'true', ...(company ? { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company } : {}) },
       })
       .pipe(
         tap({

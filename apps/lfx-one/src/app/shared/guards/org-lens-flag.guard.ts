@@ -32,7 +32,7 @@ const orgLensFlagGuard =
     // Spec 050: the fallback keeps the company the address names. This CanMatch runs during
     // recognition, before `orgPathParamGuard` has adopted `/company/{segment}/{page}`'s company, so
     // the selection may still be the cookie's — the URL being recognized is the authority
-    // (`orgLensPagePath`, as `orgLensLfStaffOnlyGuard` does). Only the legacy `/company/{page}` names no
+    // (`orgLensPagePath`). Only the legacy `/company/{page}` names no
     // company; there the selected one is the best available (`/company/overview` while none is).
     const fallback = (): UrlTree => {
       const target = router.getCurrentNavigation()?.extractedUrl;

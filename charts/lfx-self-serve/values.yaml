@@ -358,6 +358,11 @@ environment:
   # an environment's values. Production is the environment to verify it in: dev does not hold all the data.
   LFX_ORG_LENS_CDP_OVERVIEW:
     value: "auto"
+  # CDP Projects switch (lfx-self-serve#6610): serves the Company Lens Projects page of a CDP company to LF staff.
+  # Off by default until its warehouse tables are built in production. It takes the Overview switch's values:
+  # "auto" renders "true" only for the main dev release and "false" elsewhere; "true" and "false" are explicit.
+  LFX_ORG_LENS_CDP_PROJECTS:
+    value: "false"
   # CDP company switch (lfx-self-serve#2092): on by default since its parity check passed (2026-12-02),
   # it serves the CDP Meetings and Groups sections to LF staff. The CDP audience is LF staff only.
   # See the chart README, "CDP Companies".

@@ -3,10 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_BRIEF_TARGETING_LIMITS } from '../constants/campaign.constants';
+import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_BRIEF_TARGETING_LIMITS, GOOGLE_GEO_REGION } from '../constants/campaign.constants';
 import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import {
   googleBriefTargeting,
+  googleBriefVenueRegionGeos,
   normalizeGoogleBriefAssetsNote,
   normalizeGoogleBriefAudience,
   normalizeGoogleBriefTargetingFields,
@@ -42,6 +43,25 @@ describe('normalizeGoogleBriefAudience', () => {
       { approach: 'prospecting', segments: segments(9) },
       { approach: 'prospecting', segments: segments(GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments), rationale: '' },
     ],
+    [
+      'leaves out the similar-audience segments Google retired (B8)',
+      { approach: 'prospecting', segments: ['Similar audiences: lookalikes of past attendee lists', 'Look-alike: event site visitors', 'In-market: Cloud'] },
+      { approach: 'prospecting', segments: ['In-market: Cloud'], rationale: '' },
+    ],
+    [
+      'leaves them out however the words are joined, and past the length limit',
+      {
+        approach: 'prospecting',
+        segments: [
+          'Look alike: past attendees',
+          'Look\u2011alike: past attendees',
+          'Similar-audiences: site visitors',
+          `${words(30)}: lookalikes`,
+          'In-market: Cloud',
+        ],
+      },
+      { approach: 'prospecting', segments: ['In-market: Cloud'], rationale: '' },
+    ],
     ['is null when nothing usable is left', { approach: 'nope', segments: ['  '], rationale: 3 }, null],
     ['is null for a non-object', ['prospecting'], null],
     ['is null when absent', undefined, null],
@@ -75,12 +95,41 @@ describe('normalizeGoogleBriefTargetingFields', () => {
     [
       'replaces the fields with their normalized form and leaves the rest',
       { headlines: ['A'], recommended_geos: ['es'], recommended_audience: { approach: 'BOTH', segments: [' A '] }, assets_note: ' Logo ' },
-      { headlines: ['A'], recommended_geos: ['es'], recommended_audience: { approach: 'both', segments: ['A'], rationale: '' }, assets_note: 'Logo' },
+      { headlines: ['A'], recommended_geos: ['ES'], recommended_audience: { approach: 'both', segments: ['A'], rationale: '' }, assets_note: 'Logo' },
     ],
     ['removes fields with nothing usable', { headlines: ['A'], recommended_audience: { approach: 'x' }, assets_note: '  ' }, { headlines: ['A'] }],
   ])('%s', (_label, search, expected) => {
     normalizeGoogleBriefTargetingFields(search);
     expect(search).toEqual(expected);
+  });
+
+  it("holds the suggested countries to the host country's region", () => {
+    const search: Record<string, unknown> = { recommended_geos: ['JP', 'IN', 'US', 'KR'] };
+    normalizeGoogleBriefTargetingFields(search, 'JP');
+    expect(search['recommended_geos']).toEqual(['JP', 'KR']);
+  });
+});
+
+describe('googleBriefVenueRegionGeos (B4)', () => {
+  it.each<[string, unknown[], string | null, string[]]>([
+    [
+      'keeps a Japan event in East Asia and Pacific, without India, China, the US or the UK',
+      ['JP', 'KR', 'CN', 'SG', 'AU', 'IN', 'HK', 'TW', 'US', 'GB'],
+      'JP',
+      ['JP', 'KR', 'SG', 'AU', 'HK', 'TW'],
+    ],
+    ['keeps an India event to India', ['IN', 'CN', 'GB', 'US', 'DE', 'NL', 'IL'], 'IN', ['IN']],
+    ['keeps China for an event held there', ['CN', 'HK', 'IN'], 'CN', ['CN', 'HK']],
+    ['keeps a European event in Europe', ['NL', 'DE', 'GB', 'US', 'IL'], 'NL', ['NL', 'DE', 'GB']],
+    ['keeps North America as the prompt asks', ['MX', 'US', 'CA'], 'MX', ['MX', 'US', 'CA']],
+    ['puts the host country first, adding it when missing', ['de', ' fr '], 'at', ['AT', 'DE', 'FR']],
+    ['applies only the India and China rule without a host Google can target', ['US', 'IN', 'GB', 'CN', 42, 'us'], null, ['US', 'GB']],
+  ])('%s', (_label, geos, host, expected) => {
+    expect(googleBriefVenueRegionGeos(geos, host)).toEqual(expected);
+  });
+
+  it('gives every country Google can target a region, so none is dropped or turns the rule off', () => {
+    expect(Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).filter((code) => !Object.hasOwn(GOOGLE_GEO_REGION, code))).toEqual([]);
   });
 });
 

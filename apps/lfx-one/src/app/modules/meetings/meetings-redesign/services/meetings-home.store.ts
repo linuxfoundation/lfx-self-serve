@@ -308,7 +308,7 @@ export class MeetingsHomeStore {
   public readonly nextRowJoinable: Signal<boolean> = this.joinService.joinable(this.nextCardRow, this.now);
   /** Join link for the card's date, built for the real viewer while impersonating; null until joinable or when unavailable. */
   public readonly nextRowJoinUrl: Signal<string | null> = this.joinService.joinUrl(this.nextCardRow, this.nextRowJoinable);
-  /** The organizer's host key for the card's date while it is joinable and not over; null otherwise. */
+  /** The viewer's host key for the card's date while it is joinable and not over; null otherwise. */
   public readonly nextRowHostKey: Signal<string | null> = this.joinService.hostKey(this.nextCardRow, this.nextRowJoinable, this.now);
   /** The list's rows: the active tab's rows that match the search and filters, the Next meeting card's date included. */
   public readonly filteredRows: Signal<MeetingHomeRow[]> = computed(() =>

@@ -30,7 +30,7 @@ const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const next = vi.fn() as unknown as NextFunction;
 
 function makeReq(extra: Partial<Request> = {}): Request {
-  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'projects' }, ...extra } as unknown as Request;
+  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'contributions' }, ...extra } as unknown as Request;
 }
 
 function makeRes(): Response {
@@ -63,12 +63,12 @@ describe('CdpCompanyController reads for the audience the gate admitted, with no
     await controller.getSection(makeReq(), makeRes(), next);
 
     expect(getPage).toHaveBeenCalledWith(expect.anything(), CDP_ID);
-    expect(getSection).toHaveBeenCalledWith(expect.anything(), CDP_ID, 'projects');
+    expect(getSection).toHaveBeenCalledWith(expect.anything(), CDP_ID, 'contributions');
   });
 
-  it('section: the Overview is not a data section and answers 404', async () => {
+  it.each(['overview', 'projects'])('section: %s is not a data section and answers 404', async (section) => {
     const res = makeRes();
-    await controller.getSection(makeReq({ params: { cdpId: CDP_ID, section: 'overview' } as never }), res, next);
+    await controller.getSection(makeReq({ params: { cdpId: CDP_ID, section } as never }), res, next);
 
     expect(getSection).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(404);

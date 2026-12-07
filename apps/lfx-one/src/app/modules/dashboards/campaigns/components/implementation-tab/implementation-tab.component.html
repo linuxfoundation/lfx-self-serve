@@ -2842,8 +2842,8 @@
       }
 
       <!-- Google Ads: Headlines
-           Shown for the two channels that build an ad from these arrays — Search on both create
-           roads, Demand Gen on the legacy one. Performance Max, Display and Video collect their
+           Shown only for Search, the one ad that reads these arrays on either create road (#6543,
+           `googleSharedAdCopyApplies`). Demand Gen, Performance Max, Display and Video collect their
            copy in their own creative sections below, with their own counts and widths; rendering
            this one for them asked for a Search headline that would be sent nowhere, and its
            required validator blocked the create until it was filled in. See
