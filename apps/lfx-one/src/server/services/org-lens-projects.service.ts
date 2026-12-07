@@ -1093,7 +1093,10 @@ export class OrgLensProjectsService {
     if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
       return workspaceId;
     }
-    if ((await this.fetchWorkspaceProjectSlugs(req, workspace.id)).length === 0) {
+    // The query index lags member-service writes, so a list materialised by the previous edit can still read empty
+    // here and re-seeding would restore a project the writer removed. Wait for the index, as loading does, before
+    // treating the default as unseeded.
+    if ((await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: true })).length === 0) {
       const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
       if (seedSlugs.length > 0) {
         await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
