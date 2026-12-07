@@ -2170,6 +2170,17 @@ describe('OrgEasyclaDetailComponent', () => {
       expect(byTestId(fixture, 'org-easycla-detail-view-only-reason')).toBeNull();
     });
 
+    it('marks it again once the CLA Managers tab loads a roster that is not empty', async () => {
+      canEditSelected.set(true);
+      getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ viewerIsClaManager: false, claManagersCount: 0 })] }));
+
+      const fixture = await render();
+      fixture.componentInstance['onManagerCountChanged'](1);
+      fixture.detectChanges();
+
+      expect(byTestId(fixture, 'org-easycla-detail-view-only')).not.toBeNull();
+    });
+
     it('still marks a CCLA with no CLA Manager for someone who cannot edit the company', async () => {
       getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ viewerIsClaManager: false, claManagersCount: 0 })] }));
 

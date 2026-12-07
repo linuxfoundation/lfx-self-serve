@@ -1520,7 +1520,7 @@ export class OrgEasyclaDetailComponent {
 
   private initViewOnly(): boolean {
     const group = this.claGroup();
-    return !!group && orgClaIsViewOnly(group, this.orgEditAccess.canEditSelected());
+    return !!group && orgClaIsViewOnly({ ...group, claManagersCount: this.currentManagerCount() }, this.orgEditAccess.canEditSelected());
   }
 
   private initStatus(): OrgClaStatusDisplay | null {
@@ -1586,9 +1586,13 @@ export class OrgEasyclaDetailComponent {
   }
 
   private initManagersBadge(): string {
+    return String(this.currentManagerCount());
+  }
+
+  private currentManagerCount(): number {
     const loaded = this.loadedManagerCount();
     const current = loaded != null && loaded.signatureId === this.claGroup()?.id ? loaded.count : undefined;
-    return String(current ?? this.claGroup()?.claManagersCount ?? 0);
+    return current ?? this.claGroup()?.claManagersCount ?? 0;
   }
 
   private initTabs(): OrgClaDetailTabView[] {
