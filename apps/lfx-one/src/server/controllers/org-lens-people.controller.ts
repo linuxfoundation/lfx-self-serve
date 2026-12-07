@@ -27,6 +27,8 @@ import { NextFunction, Request, Response } from 'express';
 
 import { ServiceValidationError } from '../errors';
 import { assertOrgLensRead } from '../helpers/org-lens-read-access.helper';
+import { resolveOrgLensRollUp } from '../helpers/org-lens-roll-up.helper';
+import { withResolvedCompanyEmailStatus } from '../helpers/org-people-company-email.helper';
 import { assertOrgUid } from '../helpers/org-uid.helper';
 import { parseOptionalOrgCommitFilters, parseOrgCommitFilters, parseOrgScope, parseOrgTeamMembers } from '../helpers/org-commit-filters.helper';
 import { parseOrgEventsFilters } from '../helpers/org-events-filters.helper';
@@ -40,7 +42,7 @@ import { OrgPeopleContributorsService } from '../services/org-people-contributor
 import { OrgPeopleEventAttendeesService } from '../services/org-people-event-attendees.service';
 import { OrgPeopleKeyContactsService } from '../services/org-people-key-contacts.service';
 import { OrgPeopleTraineesService } from '../services/org-people-trainees.service';
-import { liveKeyContactAddresses, uncoveredLiveUsernames, withCompanyEmailStatus } from '../services/org-people-wire.mapper';
+import { withCompanyEmailStatus } from '../services/org-people-wire.mapper';
 
 /** HTTP boundary for the OrgLensPeopleService — validation, lifecycle logging, error propagation. */
 export class OrgLensPeopleController {
@@ -98,15 +100,13 @@ export class OrgLensPeopleController {
         this.service.getCompanyEmailKeys(req, orgUid),
       ]);
       const withAttendees = this.withEventAttendeesTotal(roster, eventAttendeesTotal);
-      // Live-only rows off the warehouse roster are read by LF account, or without one by the key-contact records at their
-      // address, as the drawer reads them, so the filter agrees with it.
-      const uncovered = companyEmailKeys ? uncoveredLiveUsernames(withAttendees, companyEmailKeys) : [];
-      const keyContactAddresses = companyEmailKeys ? liveKeyContactAddresses(withAttendees) : [];
-      const [lfUsernames, keyContactHolders] = await Promise.all([
-        uncovered.length ? this.service.getLfUsernameCompanyEmailStatuses(req, orgUid, uncovered) : null,
-        keyContactAddresses.length ? this.service.getLiveKeyContactAddressesWithCompanyEmail(req, orgUid, keyContactAddresses) : null,
-      ]);
-      const response = withCompanyEmailStatus(withAttendees, companyEmailKeys, lfUsernames, keyContactHolders);
+      const { response, uncoveredUsernames, uncoveredKeyContacts } = await withResolvedCompanyEmailStatus(
+        req,
+        this.service,
+        orgUid,
+        withAttendees,
+        companyEmailKeys
+      );
 
       logger.success(req, operation, startTime, {
         org_uid: orgUid,
@@ -115,8 +115,8 @@ export class OrgLensPeopleController {
         row_count: response.rows.length,
         foundation_count: response.foundations.length,
         active_in_oss: response.stats.activeInOss,
-        uncovered_usernames: uncovered.length,
-        uncovered_key_contacts: keyContactAddresses.length,
+        uncovered_usernames: uncoveredUsernames,
+        uncovered_key_contacts: uncoveredKeyContacts,
       });
 
       res.setHeader('Cache-Control', 'no-store');
