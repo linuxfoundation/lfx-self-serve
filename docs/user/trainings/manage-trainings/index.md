@@ -16,7 +16,7 @@ Use the Trainings section to view your Linux Foundation training enrollments, ce
 2. Select **Training & Certifications** from the left navigation sidebar (route: `/me/training`).
 3. Select a tab: **Certifications**, **Enrolled Trainings**, or **Rewards**.
 
-Each training and certification is shown as a card. Cards have no separate details page: everything LFX Self Serve shows about an item is on its card, and the card's buttons open the item on the Linux Foundation training platform.
+Each training and certification is shown as a card. Cards have no separate details page: everything LFX Self Serve shows about an item is on its card. The card's buttons open the course or exam on the LF Training Portal, or download your certificate.
 
 ## What the trainings page shows
 
