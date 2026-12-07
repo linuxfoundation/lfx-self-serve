@@ -703,6 +703,8 @@ export interface VoteLinkBallot {
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
   pseudo_anonymity?: boolean;
+  /** Meek STV seats to fill (#6669); absent when no winner count is stored upstream */
+  num_winners?: number;
   poll_questions: PollQuestion[];
   poll_comment_prompts?: PollCommentPrompt[];
   ballot: VoteLinkBallotState;
@@ -1141,6 +1143,8 @@ export interface VoteMajorityQuestionOutcome {
   reason: VoteMajorityNoWinnerReason | null;
   /** Option texts that won or tied; empty when there is no winner */
   winnerTexts: string[];
+  /** Leading option texts in ballot order, set for every outcome including no winner, so a missed threshold can name the leader (#6487) */
+  leaderTexts: string[];
   /** Votes for the leading option */
   leaderVotes: number;
   /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
@@ -1192,7 +1196,8 @@ export interface VoteResultsQuestion {
 /**
  * One-line results summary for a question
  * @description Built by `buildVoteResultsSummary` for the vote detail Overview card, which shows the leading choice
- * instead of the full breakdown; an ended ranked vote's final outcome uses `VoteOverviewOutcome` instead (#6124).
+ * instead of the full breakdown; an ended ranked vote or a closed Majority vote shows its final outcome with `VoteOverviewOutcome`
+ * instead (#6124, #6392).
  */
 export interface VoteResultsSummaryLine {
   /** Question identifier */
@@ -1214,10 +1219,11 @@ export interface VoteOverviewStanding {
 }
 
 /**
- * Method-agnostic final outcome of a ranked question for the vote detail Overview card (#6124)
- * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV) or `buildRankedOverviewOutcome` (IRV, Meek STV)
- * and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows after the winners, capped to
- * `VOTE_OVERVIEW_STANDINGS_LIMIT`; `hiddenCount` is how many more rows the Results tab lists.
+ * Method-agnostic final outcome of a ranked (#6124) or closed Majority (#6392, #6487) question for the vote detail Overview card
+ * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV), `buildRankedOverviewOutcome` (IRV, Meek STV) or
+ * `buildMajorityOverviewOutcome` (Majority), and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows
+ * after the winners, capped to `VOTE_OVERVIEW_STANDINGS_LIMIT` (always empty for Majority); `hiddenCount` is how many more
+ * rows the Results tab lists.
  */
 export interface VoteOverviewOutcome {
   questionId: string;
@@ -1228,6 +1234,8 @@ export interface VoteOverviewOutcome {
   winnerTexts: string[];
   /** How the result was decided; null when there is nothing to explain */
   explanation: string | null;
+  /** Majority no-winner reason shown instead of "No winner could be determined"; unset for ranked outcomes (#6487) */
+  noWinnerText?: string | null;
   standings: VoteOverviewStanding[];
   hiddenCount: number;
 }
@@ -1977,6 +1985,8 @@ export interface RankedQuestionView {
   standings: RankedStanding[];
   /** Round-by-round count for an instant-runoff outcome (`outcome.kind === 'irv'`) with round summaries; null otherwise */
   irvRounds: IrvRoundsView | null;
+  /** Seats a Meek STV question fills (#6669); null for other methods or when no count is stored */
+  seatCount: number | null;
 }
 
 /** A candidate in a Condorcet IRV question, in `question.choices` order (#5969). */

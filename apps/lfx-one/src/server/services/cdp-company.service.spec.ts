@@ -222,24 +222,27 @@ describe('CdpCompanyService Meetings and Groups follow their flag', () => {
     expect(sectionReads()).toEqual([]);
   });
 
-  it('lists every other page as on, and the Overview, Meetings and Groups by their flags', async () => {
+  it('lists every other page as on, and the Overview, Projects, Meetings and Groups by their flags', async () => {
     vi.stubEnv('LFX_ORG_LENS_CDP_MEETINGS_GROUPS', 'false');
     vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
+    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
 
     const result = await service.getPage(req, CDP_ID);
 
     const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
     expect(sections.find((section) => section.key === 'overview')?.state).toBe('on');
     expect(sections.find((section) => section.key === 'projects')?.state).toBe('on');
+    expect(sections.find((section) => section.key === 'contributions')?.state).toBe('on');
     expect(sections.find((section) => section.key === 'meetings')?.state).toBe('off-by-design');
   });
 
-  it('reports the Overview off by design while its flag is unset', async () => {
+  it('reports the Overview and Projects off by design while their flags are unset', async () => {
     const result = await service.getPage(req, CDP_ID);
 
     const sections = result.ok && 'sections' in result.value ? result.value.sections : [];
     expect(sections.find((section) => section.key === 'overview')?.state).toBe('off-by-design');
-    expect(sections.find((section) => section.key === 'projects')?.state).toBe('on');
+    expect(sections.find((section) => section.key === 'projects')?.state).toBe('off-by-design');
+    expect(sections.find((section) => section.key === 'contributions')?.state).toBe('on');
   });
 });
 

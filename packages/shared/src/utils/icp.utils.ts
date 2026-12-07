@@ -44,6 +44,7 @@ import { IcpEnvelope, IcpFormPayload, IcpFormPayloadOptions, IcpIntakeMode, IcpS
 import { extractMktgEnvelopeCandidates } from './mktg-envelope.utils';
 import { MKTG_INTAKE_ANSWER_LIMITS } from '../constants/mktg-intake.constants';
 import { validateMktgIntakeAnswerLengths } from './mktg-intake-validation.utils';
+import { utf8ByteLength } from './string.utils';
 
 /**
  * Answer keys the generate endpoint accepts (intake fields + auto-attached
@@ -424,7 +425,7 @@ export function validateIcpEnvelope(candidate: unknown): IcpValidationResult {
     if (missing.length > 0) {
       errors.push(`document_markdown is missing required headings: ${missing.join(' | ')}`);
     }
-    if (getUtf8ByteLength(documentMarkdown) > ICP_MAX_DOCUMENT_BYTES) {
+    if (utf8ByteLength(documentMarkdown) > ICP_MAX_DOCUMENT_BYTES) {
       errors.push(`document_markdown exceeds the ${ICP_MAX_DOCUMENT_BYTES}-byte object size cap`);
     }
   }
@@ -577,9 +578,4 @@ function validateIntake(intake: unknown): string[] {
     }
   });
   return errors;
-}
-
-/** UTF-8 byte length without assuming Buffer (browser-safe). */
-function getUtf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
 }

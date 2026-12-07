@@ -83,7 +83,7 @@ export function isCdpSectionEmpty(data: CdpCompanySectionPayloads[CdpDataSection
 
 /** The shared Company Lens empty state a shell state renders; null for `loading` and `ok`. */
 export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSectionOff = false): OrgLensEmptyStateName | null {
-  // A routed page the server reports off (the Overview behind its flag) renders "off by design" in its place.
+  // A routed page the server reports off (the Overview or Projects behind its flag) renders "off by design" in its place.
   if (state === 'ok' && routedSectionOff) return 'off-by-design';
   switch (state) {
     case 'no-company':

@@ -385,6 +385,11 @@ export class MeetingComposerHostComponent {
     this.composer.setSection('details-access');
   }
 
+  /** Jumps to the section that owns the start date and recurrence pattern. */
+  protected onGoToDateScheduleSection(): void {
+    this.composer.setSection('date-schedule');
+  }
+
   protected onSubmit(): void {
     if (this.formService.submitting() || !this.formService.validateForSubmit()) {
       return;

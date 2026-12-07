@@ -89,7 +89,7 @@ export type OrgAllEmployeeVotingStatus = 'Voting' | 'Non-voting' | 'Observer';
 export type OrgAllEmployeeTrainingStatus = 'Certified' | 'Enrolled';
 
 /** Sortable column on the All Employees table. */
-export type OrgAllEmployeeSortColumn = 'name' | 'seats' | 'keyContact' | 'commits' | 'events' | 'courses' | 'access';
+export type OrgAllEmployeeSortColumn = 'name' | 'company' | 'seats' | 'keyContact' | 'commits' | 'events' | 'courses' | 'access';
 
 /** Sort direction — `1` ascending, `-1` descending. */
 export type OrgAllEmployeeSortDirection = 1 | -1;

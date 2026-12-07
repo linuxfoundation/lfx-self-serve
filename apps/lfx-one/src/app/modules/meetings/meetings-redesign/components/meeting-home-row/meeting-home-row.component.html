@@ -206,8 +206,11 @@
           }
         </div>
         @if (joinable()) {
-          <!-- Host key sits just before Join for organizers and meeting hosts. -->
-          <span class="z-[1] col-[2/-1] row-start-3 inline-flex items-center gap-[6px] self-end justify-self-end @[481px]:self-auto">
+          <!-- Host key sits just before Join for organizers and meeting hosts. While its tooltip shows (hover or keyboard focus,
+               not dismissed with Escape) the wrapper rises above the sticky header (z-10), so the tooltip isn't drawn under the
+               toolbar, tabs or day headings; otherwise it stays at z-[1] and scrolls under them. -->
+          <span
+            class="z-[1] has-[lfx-meeting-host-key:not([data-tooltip-dismissed]):hover]:z-[11] has-[lfx-meeting-host-key:not([data-tooltip-dismissed])_button:focus-visible]:z-[11] col-[2/-1] row-start-3 inline-flex items-center gap-[6px] self-end justify-self-end @[481px]:self-auto">
             @if (hostKey(); as key) {
               <lfx-meeting-host-key compact size="small" [hostKey]="key" data-testid="meetings-home-row-host-key" />
             }

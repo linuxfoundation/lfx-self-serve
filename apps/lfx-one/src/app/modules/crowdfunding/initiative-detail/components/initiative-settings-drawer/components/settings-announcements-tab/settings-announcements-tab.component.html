@@ -23,7 +23,18 @@
       <h4 class="text-sm font-medium text-gray-700">New Announcement</h4>
       <div class="flex flex-col gap-1.5">
         <label class="text-sm font-medium text-gray-700">Title <span class="text-red-500" aria-hidden="true">*</span></label>
-        <lfx-input-text [form]="addForm" control="title" placeholder="Announcement title" dataTest="add-announcement-title" />
+        <lfx-input-text
+          [form]="addForm"
+          control="title"
+          placeholder="Announcement title"
+          dataTest="add-announcement-title"
+          [invalid]="addTitleTooLong()"
+          [describedBy]="addTitleTooLong() ? 'add-announcement-title-error' : null" />
+        @if (addTitleTooLong()) {
+          <p id="add-announcement-title-error" class="text-xs text-red-500" role="alert" data-testid="settings-announcement-add-title-error">
+            {{ titleTooLongMessage }}
+          </p>
+        }
       </div>
       <div class="flex flex-col gap-1.5">
         <label class="text-sm font-medium text-gray-700">Message <span class="text-red-500" aria-hidden="true">*</span></label>
@@ -33,6 +44,9 @@
           placeholder="Write your announcement…"
           [editorStyle]="{ minHeight: '160px' }"
           dataTest="add-announcement-body" />
+        @if (addMessageTooLong()) {
+          <p class="text-xs text-red-500" role="alert" data-testid="settings-announcement-add-message-error">{{ messageTooLongMessage }}</p>
+        }
       </div>
       <div class="flex justify-end gap-2">
         <lfx-button
@@ -110,7 +124,18 @@
             <div class="flex flex-col gap-3" data-testid="settings-announcement-edit-form">
               <div class="flex flex-col gap-1.5">
                 <label class="text-sm font-medium text-gray-700">Title <span class="text-red-500" aria-hidden="true">*</span></label>
-                <lfx-input-text [form]="editForm" control="title" placeholder="Announcement title" [dataTest]="'edit-announcement-title-' + a.id" />
+                <lfx-input-text
+                  [form]="editForm"
+                  control="title"
+                  placeholder="Announcement title"
+                  [dataTest]="'edit-announcement-title-' + a.id"
+                  [invalid]="editTitleTooLong()"
+                  [describedBy]="editTitleTooLong() ? 'edit-announcement-title-error' : null" />
+                @if (editTitleTooLong()) {
+                  <p id="edit-announcement-title-error" class="text-xs text-red-500" role="alert" data-testid="settings-announcement-edit-title-error">
+                    {{ titleTooLongMessage }}
+                  </p>
+                }
               </div>
               <div class="flex flex-col gap-1.5">
                 <label class="text-sm font-medium text-gray-700">Message <span class="text-red-500" aria-hidden="true">*</span></label>
@@ -120,6 +145,9 @@
                   placeholder="Write your announcement…"
                   [editorStyle]="{ minHeight: '160px' }"
                   [dataTest]="'edit-announcement-body-' + a.id" />
+                @if (editMessageTooLong()) {
+                  <p class="text-xs text-red-500" role="alert" data-testid="settings-announcement-edit-message-error">{{ messageTooLongMessage }}</p>
+                }
               </div>
               <div class="flex justify-end gap-2">
                 <lfx-button

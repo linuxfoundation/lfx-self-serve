@@ -41,7 +41,7 @@ const formatMonthLabel = (date: Date | string): string => new Date(date).toLocal
  * The Company Lens Overview of a CDP company (lfx-self-serve#2092): the same response objects the account Overview
  * endpoints return, read from the `CDP_OVERVIEW_*` tables keyed by the CDP id. Counts and labels only.
  *
- * Every method runs behind the Overview key resolver (`cdpOverviewGate`): the caller is LF staff and the id is a listed
+ * Every method runs behind the Overview key resolver (`cdpKeyGate`): the caller is LF staff and the id is a listed
  * CDP company, so each cache entry here is read and filled only after that check. Entries live in the CDP namespace
  * (`cdp-company:v1:<cdp id>:overview:<figure>`), never under the per-account keys.
  *
@@ -172,7 +172,7 @@ export class CdpOverviewService {
 
   /**
    * Foundations and Projects. The cache holds the unfiltered warehouse rows; per request, an LF project row is kept
-   * only when the caller passes `project#viewer` on it (one strict batch, as the CDP Projects section does), and a
+   * only when the caller passes `project#viewer` on it (one strict batch, as the CDP Projects page does), and a
    * foundation left with no project is dropped. Projects outside the LF have no LFX project to check and are kept.
    * An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`. Membership is not known for a CDP company: the
    * response says so and carries `null` for the membership figures.

@@ -1,0 +1,104 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { CDP_COMPANY_ERROR_CODES, DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT, ORG_LENS_PROJECT_ROW_COLUMNS_SQL, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import type { CdpCompanyServiceResult, CdpOverviewCompany, CdpProjectsRow, OrgLensProjectsResponse } from '@lfx-one/shared/interfaces';
+import type { Request } from 'express';
+
+import { anonymousProjectPeople, latestOrgLensProjectsTimestamp, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
+import { isMissingObjectError } from '../helpers/snowflake-error.helper';
+import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
+import { CdpCompanyService } from './cdp-company.service';
+import { logger } from './logger.service';
+import { SnowflakeService } from './snowflake.service';
+import { buildCdpCompanyCacheKey, valkeyService } from './valkey.service';
+
+const TABLE = 'CDP_PROJECTS';
+const OPERATION = 'get_cdp_projects';
+
+/**
+ * The Company Lens Projects page of a CDP company (lfx-self-serve#6610): the account page's `OrgLensProjectsResponse`,
+ * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse keeps LF projects only, the ones the Project lens lists
+ * (Active or Archived, with a slug), ranked as the account page ranks them; the read takes the top 50 by that rank.
+ *
+ * Runs behind the CDP key resolver: the caller is LF staff and the id a listed CDP company, so the cache entry
+ * (`cdp-company:v1:<cdp id>:projects:v1`, the unfiltered rows) is read and filled only after that check. Per request a
+ * row is kept only when the caller passes `project#viewer` on its project (one strict batch); a failed check answers
+ * 503 `SECTION_COULD_NOT_VERIFY`. A table not built yet, or a failed read, answers 503 `SECTION_COULD_NOT_LOAD` and is
+ * never stored: the page shows its error state, never an empty list that was not read.
+ *
+ * The table has counts, no people: each project's contributors and participants travel as anonymous placeholders of
+ * the counted length (as the all employee view sends them), and it lists no maintainers.
+ */
+export class CdpProjectsService {
+  private readonly snowflakeService = SnowflakeService.getInstance();
+  private readonly cdpCompanyService = new CdpCompanyService();
+
+  public async getProjects(req: Request, company: CdpOverviewCompany): Promise<CdpCompanyServiceResult<OrgLensProjectsResponse>> {
+    let rows: CdpProjectsRow[] | null;
+    try {
+      rows = await this.readRows(company.cdpId);
+    } catch (error) {
+      logger.warning(req, OPERATION, 'CDP Projects read failed', { err: error });
+      rows = null;
+    }
+    if (rows === null) {
+      return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_LOAD, outcome: 'could_not_load' };
+    }
+
+    let viewable: Set<string>;
+    try {
+      viewable = await this.cdpCompanyService.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.PROJECT_SLUG))]);
+    } catch (error) {
+      logger.warning(req, OPERATION, 'Project viewer check failed; CDP Projects cannot be verified', { err: error });
+      return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, outcome: 'could_not_verify' };
+    }
+
+    const kept = rows.filter((row) => viewable.has(row.PROJECT_SLUG));
+    return {
+      ok: true,
+      outcome: 'ok',
+      value: {
+        orgSlug: company.cdpId,
+        orgName: company.name,
+        dataUpdatedAt: latestOrgLensProjectsTimestamp(kept) ?? new Date().toISOString(),
+        projects: kept.map((row) =>
+          mapOrgLensProjectRow(row, {
+            maintainers: [],
+            contributors: anonymousProjectPeople(row.PROJECT_SLUG, 'contributor', row.CONTRIBUTORS_COUNT),
+            participants: anonymousProjectPeople(row.PROJECT_SLUG, 'participant', row.PARTICIPANTS_COUNT),
+          })
+        ),
+      },
+    };
+  }
+
+  /** The company's rows in rank order, unfiltered and cached; `null` when the table does not exist yet (never stored). */
+  private async readRows(cdpId: string): Promise<CdpProjectsRow[] | null> {
+    const sql = `
+      SELECT${ORG_LENS_PROJECT_ROW_COLUMNS_SQL},
+        CONTRIBUTORS_COUNT,
+        PARTICIPANTS_COUNT
+      FROM ${resolveLfxOnePlatinumSchema()}.${TABLE}
+      WHERE CDP_ID = ?
+      ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
+      LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
+    `;
+    const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null }>(
+      buildCdpCompanyCacheKey(cdpId, 'projects:v1'),
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        try {
+          const result = await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], { expectMissingObject: TABLE });
+          return { rows: result.rows };
+        } catch (error) {
+          if (isMissingObjectError(error, TABLE)) return { rows: null };
+          throw error;
+        }
+      },
+      (value) => typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows),
+      (value) => value.rows !== null
+    );
+    return entry.rows;
+  }
+}

@@ -697,7 +697,11 @@ export interface TravelFundApplication {
 
 /** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */
 export interface OpenTravelFundEvent {
-  salesforceEventId: string;
+  /**
+   * The event ID user-service accepts: its `platform.event_view.sfid`, which is the platform event ID when the event has one
+   * and the Salesforce event ID otherwise. Sending the Salesforce ID for a platform event fails with a 404.
+   */
+  userServiceEventId: string;
   isCommunityEvent: boolean;
   /** Salesforce project ID; null for the community event */
   projectId: string | null;

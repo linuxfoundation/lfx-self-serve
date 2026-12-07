@@ -111,7 +111,10 @@ function remToPx(value) {
         return chunk;
       }
       // Negative lookbehind keeps custom properties like `--x-rem` and words ending in "rem".
-      return chunk.replace(/(?<![\w-])(-?\d*\.?\d+)rem\b/g, (_match, num) => `${parseFloat(num) * REM_BASELINE_PX}px`);
+      // The number is read inside a lookahead and then consumed by backreference, so it is matched
+      // once, at its full length. A plain `\d*\.?\d+` retries every shorter split of a digit run
+      // when `rem` doesn't follow it, which is quadratic in the run's length.
+      return chunk.replace(/(?<![\w-])(-?(?=(\d*\.?\d+))\2)rem\b/g, (_match, num) => `${parseFloat(num) * REM_BASELINE_PX}px`);
     })
     .join('');
 }
@@ -215,7 +218,47 @@ function renameAnimations(value, keyframeNames) {
   return value.replace(/[\w\u0080-￿-]+/g, (token) => (keyframeNames.has(token) ? `${NAME_PREFIX}${token}` : token));
 }
 
-export function containCss(css) {
+/** Thrown when a stylesheet exceeds a bound the caller set (`maxStatements` or `maxSelectors`); see `containCss`. */
+export class ContainCssLimitError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ContainCssLimitError';
+  }
+}
+
+/**
+ * Counts `{`, `;` and `/*`. Every rule opens with `{`, every at-rule and declaration ends with `;`
+ * or closes its block, and every comment opens with `/*`, so parsing builds at most about twice
+ * this many nodes. One pass over the text, before the parser allocates anything. A character
+ * counted inside a string or comment only errs toward refusing.
+ */
+function countStatements(css) {
+  let count = 0;
+  for (let i = 0; i < css.length; i += 1) {
+    const code = css.charCodeAt(i);
+    if (code === 0x7b || code === 0x3b || (code === 0x2f && css.charCodeAt(i + 1) === 0x2a)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Scopes `css` to the embed containers. Two optional bounds, each throwing `ContainCssLimitError`
+ * before any output is written:
+ *
+ * - `maxStatements` bounds the count of `{`, `;` and `/*`, checked before parsing, so it also
+ *   bounds the parse tree's size.
+ * - `maxSelectors` bounds how many selectors get scoped. Each gains the scope prefix, about a
+ *   hundred characters, so a sheet of short selectors would grow far past its input size.
+ *
+ * Both are unbounded when omitted. The stylesheet service passes both.
+ */
+export function containCss(css, { maxSelectors = Infinity, maxStatements = Infinity } = {}) {
+  if (maxStatements !== Infinity && countStatements(css) > maxStatements) {
+    throw new ContainCssLimitError(`The stylesheet holds more than ${maxStatements} statements`);
+  }
+
   const root = postcss.parse(css);
   const stats = { rules: 0, keyframes: 0, dropped: 0, remValues: 0 };
 
@@ -258,6 +301,7 @@ export function containCss(css) {
   });
 
   // Pass 4: scope every selector.
+  let scopedSelectors = 0;
   root.walkRules((rule) => {
     // Keyframe steps (`from`, `50%`) are not selectors and must never be scoped.
     const parentAt = rule.parent?.type === 'atrule' ? rule.parent.name.toLowerCase() : '';
@@ -268,7 +312,13 @@ export function containCss(css) {
       return;
     }
 
-    rule.selectors = rule.selectors.map((selector) => scopeSelector(selector, compoundRootSelectors));
+    const selectors = rule.selectors;
+    scopedSelectors += selectors.length;
+    if (scopedSelectors > maxSelectors) {
+      throw new ContainCssLimitError(`The stylesheet holds more than ${maxSelectors} selectors`);
+    }
+
+    rule.selectors = selectors.map((selector) => scopeSelector(selector, compoundRootSelectors));
     stats.rules += 1;
   });
 

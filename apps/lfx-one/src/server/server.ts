@@ -4,7 +4,7 @@
 import { APP_BASE_HREF } from '@angular/common';
 import { REQUEST } from '@angular/core';
 import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResponseToNodeResponse } from '@angular/ssr/node';
-import { GW_EMBED_ROUTE_PREFIXES, GW_EMBED_STYLESHEET_ROUTE } from '@lfx-one/shared/constants';
+import { GW_EMBED_ROUTE_PREFIXES, GW_EMBED_STYLESHEET_ROUTE, LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { AuthContext, RuntimeConfig, ServerRequestContext, User } from '@lfx-one/shared/interfaces';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import express, { NextFunction, Request, Response } from 'express';
@@ -661,7 +661,7 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
       logger.error(req, 'ssr_render', ssrStartTime, error, {
         error_message: error.message,
         code: error.code,
-        url: redactLoggedUrl(req.url, 'http://localhost'),
+        url: redactLoggedUrl(req.url, 'http://localhost').slice(0, LOGGED_URL_MAX_LENGTH),
         method: req.method,
         user_agent: req.get('User-Agent'),
       });

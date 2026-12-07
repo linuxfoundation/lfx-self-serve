@@ -4,7 +4,7 @@ description: See who has access to a project or foundation in LFX Self Serve, wh
 audience: [all]
 product_area: Permissions
 tags: [permissions, access, manage, view, meeting-coordinator, maintainer, contributor, roles]
-last_updated: 2026-12-02
+last_updated: 2026-12-07
 intercom_collection: Permissions
 ---
 
@@ -12,7 +12,7 @@ The **Permissions** page lists the people who have been granted access to a proj
 
 ## Role labels are not permissions
 
-You may see a **Maintainer** or **Contributor** label next to a project in LFX Self Serve, for example on the **Project Involvement** cards on the [Work history & Affiliations](../account/work-history/) tab, or in the context picker in the top navigation. These labels describe your involvement with the project. They do not grant any access:
+You may see a **Maintainer** or **Contributor** label next to a project in LFX Self Serve, for example on the **Project Involvement** cards on the [Work history & Affiliations](../account/work-history/) tab, or in the context picker at the top of the left sidebar. These labels describe your involvement with the project. They do not grant any access:
 
 - A **Contributor** label does not stop you from viewing a project.
 - A **Maintainer** label does not let you manage a project.

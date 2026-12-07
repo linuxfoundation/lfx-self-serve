@@ -54,4 +54,4 @@ Under the **Company** lens, select **Crowdfunding** and open the **Donations** t
 - [Company Donations](./lens-donations/) — donations made on behalf of a company
 - [Crowdfunding FAQ](./faq/) — answers to common questions about initiatives and donations
 - [Transactions](../account/transactions/) — view purchase and billing history across all LFX products
-- [Profile](../profile/) — manage your account details associated with your donations
+- [Account & Settings](../account/) — manage the account details associated with your donations

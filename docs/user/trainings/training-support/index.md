@@ -15,7 +15,7 @@ LFX Self Serve shows your Linux Foundation training and certification purchases,
 1. Check the LF Education FAQ at [training.linuxfoundation.org/about/faqs](https://training.linuxfoundation.org/about/faqs/). For exams, courses, and certificates, you can also sign in to the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org), where you schedule exams and see your course details.
 2. If the FAQ doesn't answer your question, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
-Include your order ID when your question is about a purchase. You can find it on the **Transactions** tab (`/profile/transactions`).
+Include your order ID when your question is about a purchase. You can find it on the **Transactions** page in Account & Settings (`/account/transactions`).
 
 ## Questions the LF Education team handles
 

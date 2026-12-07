@@ -106,16 +106,15 @@ export class ProjectService {
   /**
    * Fail-closed on error: emits `null` (grants nothing), which `WriterGrantsService` surfaces as a
    * failed lookup the menu can offer to retry, rather than as "no writer grants". One retry, transient errors only — this is the
-   * bootstrap-critical fast path (LFXV2-2857), so a bare blip shouldn't leave the caller's lens
-   * set narrowed until the (much slower) deferred sweep eventually resolves it instead.
+   * only writer-grant lookup on bootstrap (LFXV2-2857, #6419): the server returns the complete answer,
+   * inherited grants included, so a bare blip shouldn't leave the caller's lens set narrowed.
    *
    * `timeout()` sits downstream of `retryTransientHttpError()` in the pipe, so the attempt, the
    * retry delay, and the retried attempt all share one `WRITER_SUMMARY_TIMEOUT_MS` budget rather
    * than each attempt getting its own — a transient failure followed by a stalled retry still
-   * fails closed at that one bound, instead of running up to roughly twice it. `WriterGrantsService`
-   * only schedules its deferred sweep once this call settles, so that bound matters: an unbounded
-   * hang here would silently starve the sweep — the recovery path for a stalled fast path — for
-   * the whole session.
+   * fails closed at that one bound, instead of running up to roughly twice it. That bound matters:
+   * `WriterGrantsService.summaryResolved` waits for this call to settle, so an unbounded hang here
+   * would leave consumers that decide "no access" pending for the whole session.
    */
   public getWriterSummary(): Observable<WriterSummary | null> {
     return this.http.get<WriterSummary>('/api/projects/writer-summary').pipe(
