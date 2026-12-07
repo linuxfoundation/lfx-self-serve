@@ -26,7 +26,7 @@ import { MeetingDetailsOwnActionsComponent } from '../tools/own-actions/meeting-
 
 /**
  * Sticky top row of the meeting details drawer: the compact project and title once the big title scrolls away, Copy Link,
- * the ⋯ menu (organizer actions, Subscribe to Calendar on a page, and the viewer's own actions on phones) and Close. On a page it leads with the project instead.
+ * the ⋯ menu (organizer actions including Cancel Occurrence and Delete Meeting, Subscribe to Calendar on a page, and the viewer's own actions on phones) and Close. On a page it leads with the project instead.
  */
 @Component({
   selector: 'lfx-meeting-details-header',
@@ -61,6 +61,10 @@ export class MeetingDetailsHeaderComponent {
       this.context.state() !== 'ended' &&
       !!this.context.meeting().project_slug &&
       !isPastMeetingCalendarRow(this.context.row().meeting)
+  );
+  /** Organizer of an upcoming meeting, as the row menu; never a past row, as Edit. */
+  protected readonly canDelete: Signal<boolean> = computed(
+    () => this.context.organizer() && this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
   );
   /** Organizer on an upcoming date of a series (the meeting page's rule); never a past row, as Edit. */
   protected readonly canCancel: Signal<boolean> = computed(
@@ -126,6 +130,18 @@ export class MeetingDetailsHeaderComponent {
         if (!cancelled) return;
         this.drawer?.requestClose();
         this.source.occurrenceCancelled?.(this.context.meeting(), occurrence);
+      });
+  }
+
+  protected deleteMeeting(): void {
+    // The drawer closes on a meeting that no longer exists; a page leaves for the meetings list.
+    this.deleteService
+      .delete(this.context.shownRow(), 'drawer')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((deleted) => {
+        if (!deleted) return;
+        this.drawer?.requestClose();
+        this.source.meetingDeleted?.();
       });
   }
 
