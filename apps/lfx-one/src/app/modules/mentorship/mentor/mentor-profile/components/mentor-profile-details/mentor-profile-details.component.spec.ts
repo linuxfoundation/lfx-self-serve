@@ -82,10 +82,9 @@ describe('MentorProfileDetailsComponent', () => {
     expect(element().querySelector('[data-testid="mentorship-mentor-profile-details-about-empty"]')).not.toBeNull();
   });
 
-  it('treats a stored aboutMe over the raw cap as non-empty without running the quadratic strip (lfx-self-serve-ops#37)', () => {
+  it('treats a stored aboutMe over the raw cap as non-empty without stripping it (lfx-self-serve-ops#37)', () => {
     // `aboutMe` comes back from the API, so it can exceed what the register form allows. Stripping
-    // this nested-bracket payload directly would take seconds and trip the test timeout; the raw-cap
-    // check skips it.
+    // this nested-bracket payload would leave it empty; the raw-cap check skips the strip.
     const hostile = `${'<'.repeat(100_000)}${'>'.repeat(100_000)}`;
     expect(hostile.length).toBeGreaterThan(MENTORSHIP_RICH_TEXT_RAW_MAX);
 

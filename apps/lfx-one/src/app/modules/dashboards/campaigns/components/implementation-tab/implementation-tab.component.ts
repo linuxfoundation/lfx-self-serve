@@ -484,6 +484,7 @@ import {
   googleAdsDevicesOn,
   googleAdsTextWeight,
   googleAdsToUpperCode,
+  googleBriefEventFacts,
   googleCallExtensionRefusal,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
@@ -521,6 +522,7 @@ import {
   googleGeoLabelsFor,
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
+  googleImageAdHeadlineSource,
   isGoogleAdsGeoTargetType,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
@@ -535,6 +537,7 @@ import {
   googleSearchAdCopyWidthRefusal,
   googleSearchAdPathsRefusal,
   googleSeededFlight,
+  googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
   googleSuggestedNegativeKeywordsText,
@@ -720,6 +723,7 @@ import {
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
+  googleStructuredSnippetFromInput,
   metaCreateRefusal,
   metaDraftFields,
   metaDraftRestore,
@@ -782,6 +786,7 @@ import {
   twitterTweetTextError,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  utf8ByteLength,
 } from '@lfx-one/shared/utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
@@ -4060,7 +4065,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleSitelinkUrlBytesOver = computed(() => {
     const url = googleAdsTrimSpace(this.googleSitelinkDraft().finalUrl);
     if (url === '' || this.googleSitelinkUrlInvalid()) return 0;
-    const bytes = new TextEncoder().encode(url).length;
+    const bytes = utf8ByteLength(url);
     return bytes > GOOGLE_ADS_MAX_FINAL_URL_BYTES ? bytes : 0;
   });
 
@@ -6098,10 +6103,10 @@ export class ImplementationTabComponent implements OnInit {
     // invalid with no visible control to fix, and ticking Search back on with the copy already
     // emptied would leave it valid and submit an ad with no text.
     //
-    // Driven off `searchCopyApplies` rather than off the two checkboxes, because the checkboxes
-    // are not the only thing that moves it. `showGoogleSection()` is the other half of that gate
+    // Driven off `searchCopyApplies` rather than off the Search checkbox, because the checkbox
+    // is not the only thing that moves it. `showGoogleSection()` is the other half of that gate
     // and it reads `selectedPlatforms`, a SIGNAL INPUT — unticking Google in the parent changes
-    // the answer without either checkbox emitting anything. And the validators run once at
+    // the answer without the checkbox emitting anything. And the validators run once at
     // construction, while the gate signal does not yet exist and `searchCopyRequired` returns a
     // deliberate `null`; an effect runs after construction, so its first pass is also what
     // settles that placeholder into the real answer. Neither of those was covered by the
@@ -7961,7 +7966,7 @@ export class ImplementationTabComponent implements OnInit {
     // Upstream treats a sitelink with no destination as UNSERVABLE, not as a lesser sitelink, and
     // refuses the whole create — so an empty URL is a refusal here, not an omitted optional field.
     if (!this.isServableDestination(finalUrl)) return false;
-    if (new TextEncoder().encode(finalUrl).length > GOOGLE_ADS_MAX_FINAL_URL_BYTES) return false;
+    if (utf8ByteLength(finalUrl) > GOOGLE_ADS_MAX_FINAL_URL_BYTES) return false;
 
     this.googleSitelinks.update((sitelinks) => [
       ...sitelinks,
@@ -7997,34 +8002,13 @@ export class ImplementationTabComponent implements OnInit {
    * Boolean for the reason {@link addGoogleSitelink} is: a refusal must leave the sub-form filled,
    * so the operator can fix the field the warning names rather than retype a header and four values.
    *
-   * One refusal per branch of upstream's `validateStructuredSnippets`, in its order — the cap on the
-   * raw list, a blank header, the header's rune bound, the case-folded header duplicate, then the
-   * values in ITS loop's order (blanks skipped, each remaining value's rune bound, case-folded
-   * repeats collapsed), and finally the minimum and maximum counted on what survived that loop. A
-   * snippet that passes every one is one upstream accepts.
-   *
-   * The values are stored AS TYPED, minus blank lines: the repeats upstream collapses are left in
-   * place, because the guard above has already established that enough distinct ones remain and
-   * dropping them here would make the dispatched list disagree with the one this app judged.
+   * The rule is upstream's `validateStructuredSnippets`, one refusal per branch in its order, held in the shared
+   * {@link googleStructuredSnippetFromInput} (#6737) so the brief's generator and restore apply the same one.
    */
   protected addGoogleStructuredSnippet(header: string, values: string[]): boolean {
-    if (this.googleStructuredSnippets().length >= GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS) return false;
-
-    const trimmedHeader = googleAdsTrimSpace(header);
-    if (!trimmedHeader) return false;
-    if ([...trimmedHeader].length > GOOGLE_ADS_MAX_SNIPPET_HEADER_RUNES) return false;
-    if (this.googleStructuredSnippets().some((s) => googleAdsToLower(s.header) === googleAdsToLower(trimmedHeader))) return false;
-
-    const trimmedValues = values.map((value) => googleAdsTrimSpace(value)).filter((value) => value !== '');
-    // The rune bound BEFORE the repeat is collapsed, exactly as upstream's loop checks it — so an
-    // over-long value that merely repeats an earlier one is still refused.
-    if (trimmedValues.some((value) => [...value].length > GOOGLE_ADS_MAX_SNIPPET_VALUE_RUNES)) return false;
-
-    const distinct = new Set(trimmedValues.map((value) => googleAdsToLower(value))).size;
-    if (distinct < GOOGLE_ADS_MIN_SNIPPET_VALUES) return false;
-    if (distinct > GOOGLE_ADS_MAX_SNIPPET_VALUES) return false;
-
-    this.googleStructuredSnippets.update((snippets) => [...snippets, { header: trimmedHeader, values: trimmedValues }]);
+    const snippet = googleStructuredSnippetFromInput(header, values, this.googleStructuredSnippets());
+    if (!snippet) return false;
+    this.googleStructuredSnippets.update((snippets) => [...snippets, snippet]);
     this.emitDraft();
     return true;
   }
@@ -11177,7 +11161,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
    * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), and failing that the first Search description the descriptions did not take. A headline reads as a headline, so it is
+   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
+   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
    * preferred over a description; skipping values already seeded keeps the ad from repeating one line
    * in two of its fields. When every candidate is taken the field is left for the operator.
    */
@@ -11187,8 +11172,14 @@ export class ImplementationTabComponent implements OnInit {
     // On campaign-service's de-duplication key ({@link creativeRepeatKey}), as the lists above are, so a
     // candidate differing from a seeded line only in case or a Go-trimmed space does not repeat it.
     const taken = new Set([...copy.headlines, ...copy.descriptions].map((value) => this.creativeRepeatKey(value)));
+    // Held to the same place-and-date rule as the short headlines (B3), so a line left out there does not come back here (#6732).
+    const headlines = googleImageAdHeadlineSource(
+      this.asArray(this.generatedDemandGenCopy(brief)?.['headlines']),
+      [],
+      googleBriefEventFacts(brief.eventDetails)
+    );
     const candidates = [
-      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['headlines'])),
+      ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
     ];
     this.seedGoogleCreative(channel, {
@@ -11211,15 +11202,15 @@ export class ImplementationTabComponent implements OnInit {
   ): { headlines: string[]; descriptions: string[]; businessName: string; callToActionText: string } {
     const search = this.generatedCopy(brief, ['google_search']);
     const demandGen = this.generatedDemandGenCopy(brief);
-    const list = (control: string, key: string): string[] =>
-      this.cappedCreativeCopy(
-        channel,
-        control,
-        this.fittingCreativeCopy(channel, control, [...this.asArray(demandGen?.[key]), ...this.asArray(search?.[key])])
-      );
+    const list = (control: string, candidates: unknown[]): string[] =>
+      this.cappedCreativeCopy(channel, control, this.fittingCreativeCopy(channel, control, candidates));
     return {
-      headlines: list('headlines', 'headlines'),
-      descriptions: list('descriptions', 'descriptions'),
+      // Headlines that only give a place and a date are left out of the padding from Search as well (B3).
+      headlines: list(
+        'headlines',
+        googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
+      ),
+      descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
       businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };
@@ -11790,6 +11781,10 @@ export class ImplementationTabComponent implements OnInit {
     // an object, and a shallow spread would leave the brief's own entries reachable from the editor.
     if (brief.googleSitelinks !== undefined) {
       this.googleSitelinks.set(brief.googleSitelinks.map((s) => ({ ...s })));
+    }
+    // #6737: on the same presence rule, values copied for the reason the sitelinks are.
+    if (brief.googleStructuredSnippets !== undefined) {
+      this.googleStructuredSnippets.set(brief.googleStructuredSnippets.map((s) => ({ ...s, values: [...s.values] })));
     }
 
     // After `resetGoogleFields` emptied the creative groups, like the Search copy above; the draft
@@ -12485,18 +12480,12 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Whether the Search/Demand Gen ad-copy arrays are being asked for at all.
+   * Whether the shared ad-copy arrays are being asked for at all: shown, and required.
    *
-   * The two arrays are ONE ad's copy, and exactly two channels build an ad from them. `search`
-   * does on both create roads. `demand-gen` does on the LEGACY road — `campaign-proxy.service.ts`
-   * composes its Demand Gen ad from these same `headlines` and `descriptions` — which is why it is
-   * named here rather than only `search`: gating on Search alone would have hidden and
-   * un-required the copy that a cutover-dark Demand Gen create still sends, turning a working
-   * campaign into an empty one.
-   *
-   * `performance-max`, `display` and `video` never read them on either road. Their copy is a
-   * creative object with its own counts and widths ({@link GOOGLE_CREATIVE_FIELD_SPECS}), collected in
-   * its own section.
+   * The two arrays are ONE ad's copy, and only the Search ad reads them, on both create roads
+   * (#6543). The rule, and why the other types do not read them, is in the shared
+   * `googleSharedAdCopyApplies`. The other types' copy is a creative object with its own counts and
+   * widths ({@link GOOGLE_CREATIVE_FIELD_SPECS}), collected in its own section.
    *
    * Gated on the Google platform too: with Google unselected these arrays are not on screen, and
    * a LinkedIn-only or Meta-only create must not be blocked by an empty Google headline.
@@ -12505,8 +12494,7 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       void this.campaignFormRevision();
       if (!this.showGoogleSection()) return false;
-      const channels = this.selectedGoogleChannels();
-      return channels.includes('search') || channels.includes('demand-gen');
+      return googleSharedAdCopyApplies(this.selectedGoogleChannels());
     });
   }
 
@@ -12523,8 +12511,8 @@ export class ImplementationTabComponent implements OnInit {
    * Nothing re-runs a validator when a SIBLING control changes, so ticking or unticking a channel
    * box does not by itself move this array's validity — the constructor `effect` that watches
    * `searchCopyApplies` is what revalidates both arrays, and this validator is inert without it.
-   * The gate is watched rather than the two checkboxes because it has a third input: unticking
-   * Google in the parent moves `showGoogleSection()` without either checkbox emitting.
+   * The gate is watched rather than the Search checkbox because it has a second input: unticking
+   * Google in the parent moves `showGoogleSection()` without the checkbox emitting.
    *
    * The `searchCopyApplies` guard is for construction order: `fb.array(…, { validators })`
    * validates immediately, which happens while `campaignForm` itself is still being built and the

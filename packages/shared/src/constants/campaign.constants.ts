@@ -2477,6 +2477,59 @@ export const GOOGLE_ADS_GEO_TARGET_MAP: Record<string, string> = {
 };
 
 /**
+ * The region each {@link GOOGLE_ADS_GEO_TARGET_MAP} country belongs to, for the brief's venue-region rule (#6734,
+ * Google Ads reviewer B4): a brief suggests only countries in the venue's own region, because a Japan event's budget
+ * spent in the US or UK reaches few likely buyers. India is a region of its own, so an India event is not padded with
+ * East Asia and an East Asia event is not padded with India. Keep it in step with the map above: a country missing
+ * here is kept only for an event held there.
+ */
+export const GOOGLE_GEO_REGION: Readonly<Record<string, string>> = {
+  US: 'north-america',
+  CA: 'north-america',
+  MX: 'north-america',
+  BR: 'south-america',
+  GB: 'europe',
+  DE: 'europe',
+  FR: 'europe',
+  NL: 'europe',
+  SE: 'europe',
+  CH: 'europe',
+  IE: 'europe',
+  ES: 'europe',
+  IT: 'europe',
+  AT: 'europe',
+  FI: 'europe',
+  NO: 'europe',
+  DK: 'europe',
+  BE: 'europe',
+  PL: 'europe',
+  CZ: 'europe',
+  IL: 'middle-east',
+  IN: 'south-asia',
+  JP: 'east-asia-pacific',
+  KR: 'east-asia-pacific',
+  CN: 'east-asia-pacific',
+  TW: 'east-asia-pacific',
+  HK: 'east-asia-pacific',
+  SG: 'east-asia-pacific',
+  AU: 'east-asia-pacific',
+  NZ: 'east-asia-pacific',
+};
+
+/**
+ * Countries a brief never suggests unless the event is held there (#6734, B4): clicks in India cost so much less that
+ * they take the whole budget, and China is served by its own sites. An operator can still add either by hand.
+ */
+export const GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST: readonly string[] = ['IN', 'CN'];
+
+/**
+ * Segment types a brief never recommends (#6734, Google Ads reviewer B8): Google retired similar audiences
+ * (lookalikes) in 2023, so a segment naming one cannot be built. The words may be joined by spaces, an ASCII
+ * hyphen or a Unicode hyphen or dash ("Look alike", "Look‑alike", "Similar-audiences"), or not at all.
+ */
+export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015]*audiences?\b|\blook[\s\-\u2010-\u2015]*alikes?\b/iu;
+
+/**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
  * campaign-service v1.0.32).
  *
@@ -3576,6 +3629,44 @@ export function googleAdsBoundExtensionText(value: unknown, maxRunes: number): s
 export const GOOGLE_ADS_MAX_SITELINKS = 20;
 
 /**
+ * How many sitelinks a brief drafts (#6736, Google Ads reviewer B7): six, the count Google wants for a good ad
+ * strength. Below {@link GOOGLE_ADS_MAX_SITELINKS}, which stays the editor's and upstream's bound.
+ */
+export const GOOGLE_BRIEF_SITELINK_COUNT = 6;
+
+/**
+ * How many callouts a brief drafts (#6736, C3): up to six. The callout prompt asks for more candidates than this,
+ * so dropping the over-long ones still leaves five or six. Below {@link GOOGLE_ADS_MAX_CALLOUTS}, the editor's bound.
+ */
+export const GOOGLE_BRIEF_CALLOUT_COUNT = 6;
+
+/**
+ * How many structured snippets a brief drafts (#6737, Google Ads reviewer B9): up to three, one per header in
+ * {@link GOOGLE_BRIEF_SNIPPET_HEADERS}. Below {@link GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS}, the editor's bound.
+ */
+export const GOOGLE_BRIEF_SNIPPET_COUNT = 3;
+
+/**
+ * The structured-snippet headers a brief may draft (#6737, B9), from Google's predefined English list.
+ *
+ * A membership list HERE, unlike the editor and upstream (see {@link GOOGLE_ADS_MAX_SNIPPET_HEADER_RUNES}), because
+ * the generator writes English copy and only these three fit an event or a course: "Types" for session formats,
+ * "Courses" for trainings and "Amenities" for what the venue or program provides. A header a model invents
+ * ("Speakers", "Topics") is not one Google serves, so a drafted snippet under it is dropped rather than seeded.
+ */
+export const GOOGLE_BRIEF_SNIPPET_HEADERS: readonly string[] = ['Types', 'Courses', 'Amenities'];
+
+/**
+ * Event pages a brief never drafts a sitelink to (#6736, B7), matched on the URL path or fragment: sponsorship, calls
+ * for papers, proposals or speakers, talk or speaker submission and volunteering. None of them serves an attendee
+ * deciding to register, and Japan's only sitelink was "Become a Sponsor". Matched on the path rather than trusted to
+ * the source key, so a page the extraction step files under the wrong key is still left out. `sponsor-hosted` is
+ * exempt: that names an attendee page (sponsor-hosted co-located events), not a page selling sponsorship.
+ */
+export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
+  /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
+
+/**
  * Upstream's per-sitelink link-text bound (`assets.go`'s `maxSitelinkTextRunes`), in RUNES.
  *
  * Count it with the spread (`[...text].length`), never `.length` — see
@@ -3594,7 +3685,7 @@ export const GOOGLE_ADS_MAX_SITELINK_DESCRIPTION_RUNES = 35;
  * Upstream's byte bound on a final URL (`adgroup_ad.go`'s `maxFinalURLBytes`).
  *
  * BYTES, not runes and not UTF-16 units: upstream measures `len(finalURL)` on a Go string, which is
- * its UTF-8 byte length. Mirror it with `new TextEncoder().encode(url).length`.
+ * its UTF-8 byte length. Mirror it with `utf8ByteLength(url)` from `string.utils`.
  *
  * It is also measured on the TAGGED url — upstream appends `utm_source`, `utm_medium` and,
  * when absent, `utm_campaign` and `utm_content` before checking. A guard here therefore cannot be
@@ -7476,6 +7567,29 @@ function demandGenFieldWidth(control: string): number {
   const width = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
   if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no width for ${control}`);
   return width;
+}
+
+/**
+ * The fewest headlines and descriptions a Google responsive search ad can be created with. The brief
+ * check (#6679) removes a generated line naming a wrong date only while at least these many remain.
+ */
+export const GOOGLE_SEARCH_AD_MIN_LINES = { headlines: 3, descriptions: 2 } as const;
+
+/**
+ * The Demand Gen image ad's headline and description counts, read from its catalogue: the brief check
+ * (#6679) fills the headlines up to `maxHeadlines` and keeps at least the minimums.
+ */
+export const GOOGLE_DEMAND_GEN_IMAGE_AD_LINES = {
+  minHeadlines: demandGenFieldCount('headlines', 'min'),
+  maxHeadlines: demandGenFieldCount('headlines', 'max'),
+  minDescriptions: demandGenFieldCount('descriptions', 'min'),
+} as const;
+
+/** The Demand Gen image ad's catalogue count for one list field, failing loudly if the catalogue loses it. */
+function demandGenFieldCount(control: string, bound: 'min' | 'max'): number {
+  const count = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.[bound];
+  if (count === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no ${bound} for ${control}`);
+  return count;
 }
 
 /**

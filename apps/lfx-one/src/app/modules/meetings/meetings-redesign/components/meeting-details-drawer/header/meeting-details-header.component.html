@@ -47,7 +47,7 @@
     } @else {
       <lfx-ui-button [variant]="copyVariant" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link">Copy Link</lfx-ui-button>
     }
-    @if (canEdit() || canSubscribe() || canCancel() || canResend() || canRemove()) {
+    @if (canEdit() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
       <lfx-ui-button
         #moreButton
         variant="secondary"
@@ -86,13 +86,20 @@
     @if (canRemove()) {
       <lfx-ui-menu-item icon="fa-light fa-user-xmark" (triggered)="confirmRemove()" data-testid="meeting-details-menu-remove">Remove Myself</lfx-ui-menu-item>
     }
-    @if (canCancel()) {
+    @if (canCancel() || canDelete()) {
       @if (canEdit() || canSubscribe() || canResend() || canRemove()) {
         <lfx-ui-menu-separator />
       }
-      <lfx-ui-menu-item variant="danger" icon="fa-light fa-ban" (triggered)="cancelOccurrence()" data-testid="meeting-details-cancel-occurrence"
-        >Cancel Occurrence</lfx-ui-menu-item
-      >
+      @if (canCancel()) {
+        <lfx-ui-menu-item icon="fa-light fa-ban" (triggered)="cancelOccurrence()" data-testid="meeting-details-cancel-occurrence"
+          >Cancel Occurrence</lfx-ui-menu-item
+        >
+      }
+      @if (canDelete()) {
+        <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="deleteMeeting()" data-testid="meeting-details-delete"
+          >Delete Meeting</lfx-ui-menu-item
+        >
+      }
     }
   </lfx-ui-menu>
 </ng-template>

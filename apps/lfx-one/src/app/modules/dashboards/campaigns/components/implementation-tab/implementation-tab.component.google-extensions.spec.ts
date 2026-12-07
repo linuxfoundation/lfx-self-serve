@@ -55,16 +55,19 @@ describe('ImplementationTabComponent google extension seeding', () => {
     fixture.detectChanges();
   }
 
-  it('seeds both editors from a brief that carries the generated lists', STATE_ONLY, () => {
+  it('seeds the extension editors from a brief that carries the generated lists', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true });
 
     remountBrief({
       googleCallouts: ['Free To Attend'],
       googleSitelinks: [{ text: 'View the Agenda', finalUrl: 'https://events.example.com/agenda' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     });
 
     expect(c['googleCallouts']()).toEqual(['Free To Attend']);
     expect(c['googleSitelinks']()).toEqual([{ text: 'View the Agenda', finalUrl: 'https://events.example.com/agenda' }]);
+    // #6737: the structured snippets the brief drafted.
+    expect(c['googleStructuredSnippets']()).toEqual([{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }]);
   });
 
   // #6451: the brief's Google countries seed the geo chips, keeping only codes the country picker offers.

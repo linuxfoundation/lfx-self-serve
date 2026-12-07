@@ -90,6 +90,10 @@ export class PastMeetingController {
       // The home fields gate on `organizer`, which access checks grant on the occurrence key, not the row's uid.
       if (include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS) || include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) {
         enriched = await this.withOccurrenceOrganizer(req, enriched);
+      } else {
+        // Plain lists (project and committee Past tabs) keep each row's own `organizer`, but the card's Review Summary
+        // banner needs `can_review_summary` too, so a Meeting Host gets it there as on the other surfaces.
+        enriched = await this.withSummaryReviewAccess(req, enriched);
       }
       if (include.includes(USER_PAST_MEETINGS_INCLUDE_ARTIFACTS)) await this.userService.attachPastMeetingArtifacts(req, enriched, 'get_past_meetings');
       if (include.includes(USER_MEETINGS_INCLUDE_ATTENDANCE)) enriched = await attachPastMeetingAttendanceSummaries(req, enriched);
@@ -147,7 +151,9 @@ export class PastMeetingController {
       // past-meeting-details project-context fallback) can reconcile project context from the
       // past meeting itself, mirroring getMeetingById's includeProject option.
       const meeting = await this.meetingService.getPastMeetingById(req, uid, { includeProject: true });
-      meeting.organizer = await this.isPastMeetingOrganizer(req, meeting, uid);
+      const access = await this.resolvePastMeetingAccess(req, meeting, uid);
+      meeting.organizer = access.organizer;
+      meeting.can_review_summary = access.can_review_summary;
 
       const counts = await this.addParticipantsCount(req, uid);
       meeting.individual_registrants_count = counts.individual_registrants_count;
@@ -1080,15 +1086,32 @@ export class PastMeetingController {
     }
   }
 
-  /** Sets `organizer` from the occurrence key each row's access grants use, keeping the row's own `id`. */
+  /**
+   * Sets `organizer` and `can_review_summary` (FGA `v1_past_meeting#summary_approver`, organizer or host)
+   * from the occurrence key each row's access grants use, keeping the row's own `id`.
+   */
   private async withOccurrenceOrganizer(req: Request, meetings: PastMeeting[]): Promise<PastMeeting[]> {
-    const checked = await this.accessCheckService.addAccessToResources(
+    const checked = await this.accessCheckService.addPastMeetingSummaryAccessToResources(
       req,
-      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id })),
-      'v1_past_meeting',
-      'organizer'
+      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id }))
     );
-    return meetings.map((meeting, index) => ({ ...meeting, organizer: checked[index].organizer ?? false }));
+    return meetings.map((meeting, index) => ({
+      ...meeting,
+      organizer: checked[index].organizer ?? false,
+      can_review_summary: checked[index].can_review_summary ?? false,
+    }));
+  }
+
+  /**
+   * Sets only `can_review_summary` (FGA `v1_past_meeting#summary_approver`, organizer or host) from the occurrence
+   * key the grants use, leaving each row's own `organizer` as the list query returned it.
+   */
+  private async withSummaryReviewAccess(req: Request, meetings: PastMeeting[]): Promise<PastMeeting[]> {
+    const checked = await this.accessCheckService.addPastMeetingSummaryAccessToResources(
+      req,
+      meetings.map((meeting) => ({ ...meeting, id: meeting.meeting_and_occurrence_id ?? meeting.id }))
+    );
+    return meetings.map((meeting, index) => ({ ...meeting, can_review_summary: checked[index].can_review_summary ?? false }));
   }
 
   /**
@@ -1110,6 +1133,26 @@ export class PastMeetingController {
       return meetingWithAccess.organizer ?? false;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Resolves whether the requesting user is the organizer of a past meeting, and whether they may review
+   * its AI summary (`can_review_summary`, FGA `v1_past_meeting#summary_approver`: organizer or host).
+   * Unauthenticated requests and access-check failures both default to false (fail closed).
+   */
+  private async resolvePastMeetingAccess(req: Request, pastMeeting: PastMeeting, uid: string): Promise<{ organizer: boolean; can_review_summary: boolean }> {
+    if (!req.oidc?.isAuthenticated()) {
+      return { organizer: false, can_review_summary: false };
+    }
+
+    try {
+      const [withAccess] = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, [
+        { ...pastMeeting, id: pastMeeting.meeting_and_occurrence_id ?? uid },
+      ]);
+      return { organizer: withAccess.organizer ?? false, can_review_summary: withAccess.can_review_summary ?? false };
+    } catch {
+      return { organizer: false, can_review_summary: false };
     }
   }
 }

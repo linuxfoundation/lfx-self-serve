@@ -264,6 +264,14 @@ export interface Meeting {
   /** Write access permission for current user (response only) */
   organizer?: boolean;
   /**
+   * Whether the current user may review, edit and approve this past meeting's AI summary (response only).
+   * Maps to the FGA relation `v1_past_meeting#summary_approver` (`organizer or host`), which the meeting
+   * service's summary PUT rule also checks. Wider than `organizer`: a Meeting Host holds it without being
+   * able to update or delete the meeting. Only set on past-meeting responses; readers go through
+   * `canReviewPastMeetingSummary`, which also accepts `organizer`.
+   */
+  can_review_summary?: boolean;
+  /**
    * The meeting creator, used to display the organizer's name (response only).
    * Present on the indexed `v1_meeting` list projection; the ITX detail payload and
    * webhook-created past meetings omit it, so the BFF enriches those paths by joining
@@ -480,6 +488,24 @@ export interface MeetingOccurrence {
   recurrence?: MeetingRecurrence | null;
   /** Guest responses for this date; organizers only, with `include=attendance`. */
   rsvp_summary?: MeetingRsvpSummary;
+  /**
+   * Set only when this occurrence's effective time comes from a single-occurrence override (a
+   * moved occurrence) rather than the series' base recurrence pattern. Absent for every other
+   * occurrence, including the first occurrence of a new all-following schedule — that's a visible
+   * schedule change, not a silent one. Present on the live ITX detail payload this app's meeting
+   * GET actually hydrates from (linuxfoundation/lfx-v2-meeting-service#386); not yet populated on
+   * the indexed query-service payload (linuxfoundation/lfx-v2-meeting-service#385 is the list-view
+   * half of the same feature). See linuxfoundation/lfx-self-serve-ops#2143.
+   */
+  overridden?: OccurrenceOverrideInfo;
+}
+
+/** A single-occurrence override's original (pre-move) time — see {@link MeetingOccurrence.overridden}. */
+export interface OccurrenceOverrideInfo {
+  /** The occurrence ID (unix timestamp as string) this override replaced */
+  original_occurrence_id: string;
+  /** original_occurrence_id resolved to RFC3339 */
+  original_start_time: string;
 }
 
 /**

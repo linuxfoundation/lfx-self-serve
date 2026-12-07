@@ -7,10 +7,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { environment } from '@environments/environment';
+import { RecurrenceType } from '@lfx-one/shared/enums';
 import {
   Meeting,
   MeetingDashboardView,
   MeetingHomeRow,
+  MeetingOccurrence,
   MeetingRegistrant,
   MeetingRegistrationRemovalResult,
   MeetingSelfInviteResult,
@@ -66,6 +68,7 @@ describe('MeetingHomeActionsComponent', () => {
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
   let edit: ReturnType<typeof vi.fn>;
   let deleteMeeting: ReturnType<typeof vi.fn>;
+  let cancelOccurrence: ReturnType<typeof vi.fn>;
   let checkingEdit: WritableSignal<boolean>;
   let add$: ReturnType<typeof vi.fn>;
   let addingSelf: WritableSignal<boolean>;
@@ -127,6 +130,7 @@ describe('MeetingHomeActionsComponent', () => {
     refreshUserMeetings = vi.fn();
     edit = vi.fn();
     deleteMeeting = vi.fn();
+    cancelOccurrence = vi.fn();
     checkingEdit = signal(false);
     remove$ = vi.fn().mockReturnValue(of({ removed_registrant_ids: ['synthetic-reg'], remaining_registrant_ids: [] }));
     addingSelf = signal(false);
@@ -148,7 +152,7 @@ describe('MeetingHomeActionsComponent', () => {
         },
         { provide: MeetingSelfRemovalService, useValue: { remove$, describeFailure: () => 'Unable to remove you from this meeting. Please try again.' } },
         { provide: MeetingsHomeEditService, useValue: { edit, isChecking: () => checkingEdit() } },
-        { provide: MeetingsHomeDeleteService, useValue: { delete: deleteMeeting } },
+        { provide: MeetingsHomeDeleteService, useValue: { delete: deleteMeeting, cancelOccurrence } },
         {
           provide: MeetingSelfInviteService,
           useValue: { add$, isPending: () => addingSelf(), describeFailure: () => 'Unable to add you to this meeting. Please try again.' },
@@ -288,6 +292,55 @@ describe('MeetingHomeActionsComponent', () => {
       await choose('meetings-home-row-actions-delete');
 
       expect(deleteMeeting).toHaveBeenCalledWith(value);
+    });
+  });
+
+  describe('Cancel Occurrence', () => {
+    const DATE = { occurrence_id: 'synthetic-date', start_time: '2050-01-08T09:00:00.000Z', duration: 30 } as MeetingOccurrence;
+    const NEXT = { ...DATE, occurrence_id: 'synthetic-next', start_time: '2050-01-01T09:00:00.000Z' } as MeetingOccurrence;
+    const SERIES = {
+      ...INVITEE,
+      organizer: true,
+      recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 },
+      occurrences: [NEXT, DATE],
+    } as unknown as Meeting;
+
+    it('sits between the separator and the red Delete Meeting on a recurring meeting', async () => {
+      await render(row(SERIES, { occurrence: DATE }));
+
+      expect(await openMenu()).toEqual(['Copy Link', 'Resend Invite', 'Remove Myself', 'Cancel Occurrence', 'Delete Meeting']);
+      const cancel = find('meetings-home-row-actions-cancel-occurrence');
+      expect(cancel?.previousElementSibling?.tagName.toLowerCase()).toBe('lfx-ui-menu-separator');
+      expect(cancel?.nextElementSibling?.getAttribute('data-testid')).toBe('meetings-home-row-actions-delete');
+    });
+
+    it.each([
+      ['a one-time meeting', row({ ...INVITEE, organizer: true }), 'upcoming' as MeetingDashboardView],
+      ['a past meeting', row(SERIES, { occurrence: DATE }), 'past' as MeetingDashboardView],
+      ['a viewer who is not an organizer', row({ ...SERIES, organizer: false } as Meeting, { occurrence: DATE }), 'upcoming' as MeetingDashboardView],
+      ['a series with no date left', row({ ...SERIES, occurrences: [] } as Meeting), 'upcoming' as MeetingDashboardView],
+    ])('is not offered on %s', async (_case, value, view) => {
+      await render(value, view);
+      await openMenu();
+
+      expect(find('meetings-home-row-actions-cancel-occurrence')).toBeNull();
+    });
+
+    it("cancels the row's own date", async () => {
+      const value = row(SERIES, { occurrence: DATE });
+      await render(value);
+      await choose('meetings-home-row-actions-cancel-occurrence');
+
+      expect(cancelOccurrence).toHaveBeenCalledWith(value, DATE);
+      expect(deleteMeeting).not.toHaveBeenCalled();
+    });
+
+    it('cancels the next date when the row carries none', async () => {
+      const value = row(SERIES);
+      await render(value);
+      await choose('meetings-home-row-actions-cancel-occurrence');
+
+      expect(cancelOccurrence).toHaveBeenCalledWith(value, NEXT);
     });
   });
 

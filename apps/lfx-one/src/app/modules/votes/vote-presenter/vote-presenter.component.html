@@ -102,6 +102,9 @@
               <p class="m-0 text-lg text-gray-300" role="status" data-testid="vote-presenter-results-held">
                 Final results are being finalized and will appear here shortly.
               </p>
+              @if (openSeatLine(); as seats) {
+                <p class="m-0 text-xl font-semibold text-gray-300" data-testid="vote-presenter-seats">{{ seats }}</p>
+              }
             } @else if (!resultsReady()) {
               <!-- The final numbers arrive with /results; until then nothing derived from the zero defaults is shown. -->
               <div class="flex flex-col gap-[18px]" aria-busy="true" data-testid="vote-presenter-results-loading">
@@ -272,7 +275,13 @@
                   [class.text-gray-300]="!quorum.reached"
                   data-testid="vote-presenter-quorum">
                   Quorum {{ quorum.required }}% · {{ quorum.turnoutPercent }}% so far · {{ quorum.reached ? 'Reached' : 'Not reached yet' }}
+                  @if (liveQuorumVotersNeeded(); as needed) {
+                    · {{ needed }}
+                  }
                 </p>
+              }
+              @if (openSeatLine(); as seats) {
+                <p class="m-0 text-xl font-semibold text-gray-300" data-testid="vote-presenter-seats">{{ seats }}</p>
               }
               @if (phase() === 'reconnecting') {
                 <p

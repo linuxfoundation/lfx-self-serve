@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CurrencyPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { startWith } from 'rxjs';
@@ -19,6 +19,9 @@ import { TravelFundExpenses } from '@lfx-one/shared/interfaces';
 })
 export class TravelExpensesFormComponent {
   private readonly fb = inject(NonNullableFormBuilder);
+
+  /** CNCF events list their own eligible expenses in the step description */
+  public readonly isCncfEvent = input(false);
 
   public readonly formValidityChange = output<boolean>();
   public readonly formChange = output<TravelFundExpenses>();

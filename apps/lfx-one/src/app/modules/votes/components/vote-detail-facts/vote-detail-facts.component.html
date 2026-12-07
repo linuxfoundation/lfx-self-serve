@@ -28,6 +28,12 @@
             <dd class="min-w-0 break-words text-right font-medium text-gray-900">{{ thresholdText() }}</dd>
           </div>
         }
+        @if (seatsText(); as seats) {
+          <div class="flex items-start justify-between gap-4 py-2" data-testid="vote-detail-facts-seats">
+            <dt class="shrink-0 text-gray-500">Seats to fill</dt>
+            <dd class="min-w-0 break-words text-right font-medium text-gray-900">{{ seats }}</dd>
+          </div>
+        }
         @if (closeDateText()) {
           <div class="flex items-start justify-between gap-4 py-2" data-testid="vote-detail-facts-close-date">
             <dt class="shrink-0 text-gray-500">Close date</dt>

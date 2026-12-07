@@ -89,6 +89,7 @@ import type {
 // Node-safe participation and result shaping live in their own files; re-exported so every existing import path is unchanged.
 export { computeVoteRowParticipation } from './vote-participation.utils';
 export {
+  buildMeekStvSeatNote,
   buildRankedOverviewOutcome,
   buildRankedQuestionViews,
   buildVoteResultsQuestions,
@@ -96,6 +97,7 @@ export {
   computeResultPercentage,
   computeParticipationSegments,
   computeVoteParticipationStats,
+  formatSeatCount,
   isRankedPollType,
   joinNames,
   rankedAnswerChoices,

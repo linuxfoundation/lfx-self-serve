@@ -13,6 +13,7 @@ import {
 import { UUID_REGEX } from '../constants/regex.constants';
 import type { LinkedInConfigKeyRefusal } from '../interfaces/campaign.interface';
 import { goTrimSpace, linkedInCreativeTextLength } from './campaign-linkedin.utils';
+import { utf8ByteLength } from './string.utils';
 
 /**
  * LinkedIn carousel ads (linuxfoundation/lfx-v2-campaign-service#665), mirroring campaign-service's checks
@@ -26,11 +27,6 @@ import { goTrimSpace, linkedInCreativeTextLength } from './campaign-linkedin.uti
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
-
-/** The UTF-8 length Go's `len` gives a string. */
-function byteLength(text: string): number {
-  return new TextEncoder().encode(text).length;
 }
 
 /**
@@ -52,7 +48,7 @@ export function linkedInCarouselDestinationProblem(raw: string): string | null {
   const queryAt = beforeFragment.indexOf('?');
   const query = queryAt === -1 ? '' : beforeFragment.slice(queryAt + 1);
   if (/%(?![0-9A-Fa-f]{2})/.test(query) || query.includes(';')) return 'has a malformed query string';
-  if (byteLength(url) > LINKEDIN_CAROUSEL_LIMITS.destinationBytes) return `can be at most ${LINKEDIN_CAROUSEL_LIMITS.destinationBytes} characters`;
+  if (utf8ByteLength(url) > LINKEDIN_CAROUSEL_LIMITS.destinationBytes) return `can be at most ${LINKEDIN_CAROUSEL_LIMITS.destinationBytes} characters`;
   return null;
 }
 

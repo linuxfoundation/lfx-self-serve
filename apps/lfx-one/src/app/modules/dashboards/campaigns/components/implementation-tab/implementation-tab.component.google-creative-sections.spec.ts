@@ -27,12 +27,10 @@ trackStateOnlyTests();
 /**
  * The Search-copy gate.
  *
- * Headlines and descriptions are required for the two channels whose ad IS that copy, and for no
- * others — a Performance Max or Display campaign carries its copy in its own creative object, and
- * an unconditional `Validators.required` here once made those campaigns unsubmittable.
- *
- * `demand-gen` is in the gate alongside `search` because the LEGACY in-process creator builds a
- * DEMAND GEN campaign for an unknown type, so that pair reaches the same ad-copy requirement.
+ * Headlines and descriptions are required only for Search, the one ad that IS that copy (#6543) —
+ * Demand Gen, Performance Max and Display carry their copy in their own creative objects, and an
+ * unconditional `Validators.required` here once made those campaigns unsubmittable. The rule
+ * itself is tested in the shared `googleSharedAdCopyApplies`; these tests check the wiring.
  */
 describe('ImplementationTabComponent google search-copy gate', () => {
   let fixture: ComponentFixture<ImplementationTabComponent>;
@@ -44,8 +42,8 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     await fixture.whenStable();
   });
 
-  it.each([['includeSearch'], ['includeDemandGen']])('asks for the ad copy on %s', STATE_ONLY, (control) => {
-    const c = seedChannel(fixture, { [control]: true });
+  it('asks for the ad copy on includeSearch', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
 
     expect(c['searchCopyApplies']()).toBe(true);
 
@@ -59,7 +57,7 @@ describe('ImplementationTabComponent google search-copy gate', () => {
    * The other direction, which is the regression this gate exists for. The same empty copy must
    * leave a Display campaign submittable — its ad lives in `displayCreative`.
    */
-  it.each([['includePerformanceMax'], ['includeDisplay']])('does not ask for the ad copy on %s', STATE_ONLY, (control) => {
+  it.each([['includeDemandGen'], ['includePerformanceMax'], ['includeDisplay']])('does not ask for the ad copy on %s', STATE_ONLY, (control) => {
     const c = seedChannel(fixture, { [control]: true });
     c['campaignForm'].controls.headlines.at(0).setValue('');
     c['campaignForm'].controls.descriptions.at(0).setValue('');
@@ -89,11 +87,11 @@ describe('ImplementationTabComponent google search-copy gate', () => {
     expect(c['campaignForm'].controls.headlines.invalid).toBe(true);
   });
 
-  // #6541: the headings name the Search ad, the only one that reads the shared copy, and follow a ticked type.
-  it('names the Search ad in the headlines and descriptions headings, and follows a ticked type', () => {
+  // #6541, #6543: the copy shows only once Search, its one reader, is ticked, and its headings name the Search ad.
+  it('shows the shared copy with Search ad headings only once Search is ticked', () => {
     const c = seedChannel(fixture, { includeDemandGen: true });
-    const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement).textContent?.trim();
-    expect(heading('implementation-headlines-heading')).toBe('Headlines');
+    const heading = (id: string) => (fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as HTMLElement | null)?.textContent?.trim();
+    expect(heading('implementation-headlines-heading')).toBeUndefined();
 
     c['campaignForm'].patchValue({ includeSearch: true });
     fixture.detectChanges();

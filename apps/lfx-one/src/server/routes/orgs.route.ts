@@ -27,13 +27,11 @@ import { OrgLensTrainingController } from '../controllers/org-lens-training.cont
 import { isOrgLensEmployeeViewEnabled } from '../helpers/org-lens-employee-view-flag.helper';
 import { cdpOverviewByOrgUidParam } from '../middleware/require-cdp-overview.middleware';
 import { requireOrgLensAccess } from '../middleware/require-org-lens-access.middleware';
-import { requireOrgLensRoiAudience } from '../middleware/require-org-lens-roi-audience.middleware';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which only preserves the real statusCode for BaseApiError
- * instances and would otherwise flatten this into a generic 500. Mirrors `profile.route.ts`'s
- * `handlePictureUploadParseError`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413. Mirrors
+ * `profile.route.ts`'s `handlePictureUploadParseError`.
  */
 function handleLogoUploadParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
@@ -268,24 +266,20 @@ function buildOrgsRouter(): Router {
   router.get('/:orgUid/lens/meetings/spend', (req, res, next) => orgLensMeetingsController.getSpend(req, res, next));
   router.get('/:orgUid/lens/meetings/influence', (req, res, next) => orgLensMeetingsController.getInfluence(req, res, next));
 
-  // LFXV2-2980 — Org Lens ROI Metrics. LF staff only (`requireOrgLensRoiAudience`), ahead of each handler.
+  // LFXV2-2980 — Org Lens ROI Metrics. `assertOrgLensRead` in each handler is the only gate (#6682).
   // Keep every literal /roi/* segment below ahead of any parameterized matcher added at the same
   // depth, or the literal gets captured as the parameter — the trap the /lens/projects/search
   // comment further down records.
-  router.get('/:orgUid/lens/roi/summary', requireOrgLensRoiAudience, (req, res, next) => orgLensRoiController.getSummary(req, res, next));
-  router.get('/:orgUid/lens/roi/coverage', requireOrgLensRoiAudience, (req, res, next) => orgLensRoiController.getCoverage(req, res, next));
-  router.get('/:orgUid/lens/roi/annual', requireOrgLensRoiAudience, (req, res, next) => orgLensRoiController.getAnnual(req, res, next));
-  router.get('/:orgUid/lens/roi/investment-breakdown', requireOrgLensRoiAudience, (req, res, next) =>
-    orgLensRoiController.getInvestmentBreakdown(req, res, next)
-  );
-  router.get('/:orgUid/lens/roi/value-drivers', requireOrgLensRoiAudience, (req, res, next) => orgLensRoiController.getValueDrivers(req, res, next));
-  router.get('/:orgUid/lens/roi/projects', requireOrgLensRoiAudience, (req, res, next) => orgLensRoiController.getProjects(req, res, next));
+  router.get('/:orgUid/lens/roi/summary', (req, res, next) => orgLensRoiController.getSummary(req, res, next));
+  router.get('/:orgUid/lens/roi/coverage', (req, res, next) => orgLensRoiController.getCoverage(req, res, next));
+  router.get('/:orgUid/lens/roi/annual', (req, res, next) => orgLensRoiController.getAnnual(req, res, next));
+  router.get('/:orgUid/lens/roi/investment-breakdown', (req, res, next) => orgLensRoiController.getInvestmentBreakdown(req, res, next));
+  router.get('/:orgUid/lens/roi/value-drivers', (req, res, next) => orgLensRoiController.getValueDrivers(req, res, next));
+  router.get('/:orgUid/lens/roi/projects', (req, res, next) => orgLensRoiController.getProjects(req, res, next));
   // Parameterized, so it stays below every literal above — `investment-breakdown` would otherwise
   // be captured as a project slug.
-  router.get('/:orgUid/lens/roi/projects/:projectSlug/annual', requireOrgLensRoiAudience, (req, res, next) =>
-    orgLensRoiController.getProjectAnnual(req, res, next)
-  );
-  router.get('/:orgUid/lens/roi/projects/:projectSlug', requireOrgLensRoiAudience, (req, res, next) => orgLensRoiController.getProjectDetail(req, res, next));
+  router.get('/:orgUid/lens/roi/projects/:projectSlug/annual', (req, res, next) => orgLensRoiController.getProjectAnnual(req, res, next));
+  router.get('/:orgUid/lens/roi/projects/:projectSlug', (req, res, next) => orgLensRoiController.getProjectDetail(req, res, next));
 
   // LFXV2-1894 — Org Lens Code Contributions page (KPI strip + repositories table + commits feed).
   router.get('/:orgUid/lens/contributions', (req, res, next) => orgLensContributionsController.getContributions(req, res, next));

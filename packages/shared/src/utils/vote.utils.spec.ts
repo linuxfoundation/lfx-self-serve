@@ -41,6 +41,7 @@ import {
   buildCreateVoteRequest,
   buildDraftUpdateVoteRequest,
   buildDraftVoteRequest,
+  buildMeekStvSeatNote,
   buildRankedOverviewOutcome,
   buildRankedQuestionViews,
   buildUpdateVoteRequest,
@@ -94,6 +95,7 @@ import {
   buildVoteAnswerSummary,
   buildVoteBasicsDefaults,
   formatMajorityRule,
+  formatSeatCount,
   getDefaultVoteCloseDate,
 } from './vote.utils';
 
@@ -1843,6 +1845,41 @@ describe('buildRankedQuestionViews', () => {
       const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: [] } })]), PollType.MEEK_STV);
       expect(view.outcome).toMatchObject({ kind: 'meek_stv', result: 'none', winnerTexts: [] });
     });
+
+    it.each([
+      [PollType.MEEK_STV, 3, 3],
+      [PollType.MEEK_STV, undefined, null],
+      [PollType.MEEK_STV, 0, null],
+      [PollType.INSTANT_RUNOFF_VOTE, 3, null],
+      [PollType.CONDORCET_IRV, 3, null],
+    ])('sets seatCount for %s with num_winners %j (#6669)', (pollType, numWinners, expected) => {
+      const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], {})]), pollType, numWinners);
+      expect(view.seatCount).toBe(expected);
+    });
+  });
+});
+
+describe('Meek STV seat display (#6669)', () => {
+  it.each([
+    [1, '1 seat'],
+    [3, '3 seats'],
+    [0, null],
+    [-1, null],
+    [null, null],
+    [undefined, null],
+  ])('formatSeatCount(%j) -> %j', (value, expected) => {
+    expect(formatSeatCount(value)).toBe(expected);
+  });
+
+  it.each([
+    [PollType.MEEK_STV, 3, '3 seats are being filled. Rank the options you want elected.'],
+    [PollType.MEEK_STV, 1, '1 seat is being filled. Rank the options you want elected.'],
+    [PollType.MEEK_STV, undefined, null],
+    [PollType.MEEK_STV, 0, null],
+    [PollType.INSTANT_RUNOFF_VOTE, 3, null],
+    [undefined, 3, null],
+  ])('buildMeekStvSeatNote(%j, %j) -> %j', (pollType, seats, expected) => {
+    expect(buildMeekStvSeatNote(pollType, seats)).toBe(expected);
   });
 });
 
@@ -1859,7 +1896,7 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null };
+    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null, seatCount: null };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -1917,6 +1954,18 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
       explanation: 'Elected using Meek STV proportional counting.',
       standings: [{ choiceId: 'c', rank: 3, detail: 'Not elected' }],
     });
+  });
+
+  it.each([
+    [2, 'Elected to fill 2 seats using Meek STV proportional counting.'],
+    [1, 'Elected to fill 1 seat using Meek STV proportional counting.'],
+  ])('names %s Meek STV seats in the explanation (#6669)', (seatCount, explanation) => {
+    const meek = { ...view(irv({ kind: 'meek_stv', winnerTexts: ['Option A'] })), seatCount };
+    expect(buildRankedOverviewOutcome(meek)?.explanation).toBe(explanation);
+  });
+
+  it('keeps IRV explanations unchanged when a seat count is present (#6669)', () => {
+    expect(buildRankedOverviewOutcome({ ...view(irv()), seatCount: 3 })?.explanation).toBe('Won a majority of continuing ballots in round 3.');
   });
 
   it('keeps a tie neutral and lists only the rows after the tied options', () => {
@@ -1981,6 +2030,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    seatCount: null,
     ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
       choiceId,

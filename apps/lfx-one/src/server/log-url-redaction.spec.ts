@@ -29,6 +29,13 @@ describe('server log metadata never carries a raw request URL', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('cuts every redacted url / originalUrl field at LOGGED_URL_MAX_LENGTH, as the request serializer does', () => {
+    const uncappedField = /\b(?:url|originalUrl)\s*:\s*redactLoggedUrl\([^)]*\)(?!\.slice\(0, LOGGED_URL_MAX_LENGTH\))/;
+    const offenders = sources.filter(({ source }) => uncappedField.test(source)).map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+
   it('does not redact a logged url / originalUrl for the invite token alone, which misses a meeting passcode', () => {
     const inviteOnlyField = /\b(?:url|originalUrl)\s*:\s*redactInviteToken\(/;
     const offenders = sources.filter(({ source }) => inviteOnlyField.test(source)).map(({ file }) => file);
