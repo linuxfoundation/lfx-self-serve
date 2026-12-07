@@ -4,7 +4,7 @@ description: View your reward points, claim incentives, and redeem coupons for L
 audience: [all]
 product_area: Trainings
 tags: [trainings, rewards, coupons, points, certifications]
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 intercom_collection: Trainings
 ---
 
@@ -29,18 +29,27 @@ The top of the tab shows your **Total Reward Points** and a progress bar toward 
 The **Available Incentives** column lists offers you may be eligible for. Each card shows the incentive, its status, and any eligibility details. Depending on the incentive, you can:
 
 - **Copy Code** — copy the coupon code shown on the card, or
-- **Claim** — claim the incentive to generate a code.
+- **Claim** — claim the incentive to generate a code. A confirmation dialog asks you to confirm with **Yes, claim coupon**. While the claim is in progress, the button reads **Claiming...**.
 
-If there are no offers right now, the column shows an empty state — check back later for new incentives.
+If there are no offers right now, the column shows **No available incentives right now. Check back soon for new offers.** If the incentives cannot be loaded, it shows **Available incentives are temporarily unavailable.**
 
 ### My Coupons
 
 The **My Coupons** column lists coupons available to you. Each card shows the coupon, its status, and a short description. Depending on the coupon, you can:
 
 - **Copy Code** — copy the coupon code to use at checkout, or
-- **Redeem** — redeem the coupon using your reward points. If you do not have enough points yet, the card shows how many more you need.
+- **Redeem** — redeem the coupon using your reward points. A confirmation dialog asks you to confirm with **Yes, redeem coupon**; a redemption cannot be undone. While the redemption is in progress, the button reads **Redeeming...**. If you do not have enough points yet, the card shows how many more you need.
 
-If you do not have any redeemable coupons yet, the column shows an empty state with a link to browse the training catalog and earn more points.
+If you do not have any redeemable coupons yet, the column shows an empty state with a **Browse training catalog** link to earn more points. If the coupons cannot be loaded, it shows **Coupons are temporarily unavailable.**
+
+## If the Rewards tab cannot load
+
+- **Unable to load rewards** — the tab could not load your rewards. The message under the heading gives the reason. Select **Try again** to reload the tab.
+- **Reward points are unavailable** — your points, progress, and program dates could not be verified. The card shows this warning in place of your **Total Reward Points**. Your incentives and coupons are still listed when they are available.
+
+## While impersonating another user
+
+When you view the Rewards tab while impersonating another user, it is read-only. A notice at the top says so. You can still copy existing coupon codes with **Copy Code**, but the **Claim** and **Redeem** buttons are disabled, with **Read-only while impersonating** shown next to them.
 
 ## Use a coupon code
 

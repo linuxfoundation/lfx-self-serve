@@ -10,6 +10,7 @@ import { PollStatus, PollType } from '@lfx-one/shared/enums';
 import { Vote } from '@lfx-one/shared/interfaces';
 import {
   formatMajorityRule,
+  formatSeatCount,
   formatVoteDeadline,
   getUserTimezone,
   getVoteEndedEarlyDetailTooltip,
@@ -23,7 +24,8 @@ import { TooltipModule } from 'primeng/tooltip';
 
 /**
  * "Vote details" side card of the vote detail page (#3913): created date, group, method, close date and countdown,
- * invited voters, the voting-question and comment-prompt counts (#5022), and a Majority vote's quorum and winning threshold (#6303).
+ * invited voters, the voting-question and comment-prompt counts (#5022), a Majority vote's quorum and winning threshold (#6303), and a
+ * Meek STV vote's seat count (#6669).
  * Presentational.
  */
 @Component({
@@ -65,6 +67,9 @@ export class VoteDetailFactsComponent {
   protected readonly isMajority: Signal<boolean> = computed(() => this.vote().poll_type === PollType.MAJORITY);
   protected readonly quorumText: Signal<string> = computed(() => formatMajorityRule(this.vote().quorum_percentage, 'quorum'));
   protected readonly thresholdText: Signal<string> = computed(() => formatMajorityRule(this.vote().winning_threshold_percentage, 'threshold'));
+  /** Meek STV votes (#6669) list their seat count after the method; hidden when none is stored (PCC-created votes may have none). */
+  protected readonly isMeekStv: Signal<boolean> = computed(() => this.vote().poll_type === PollType.MEEK_STV);
+  protected readonly seatsText: Signal<string | null> = computed(() => (this.isMeekStv() ? formatSeatCount(this.vote().num_winners) : null));
   /** The instant shown in the close date: the early end for a vote that ended, otherwise the scheduled deadline. */
   protected readonly closeTime: Signal<string | undefined> = computed(() => {
     const vote = this.vote();

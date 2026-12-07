@@ -877,6 +877,15 @@ describe('MeetingService project-lens meeting fetchers (#4964)', () => {
       expect(params().get('project_uids')).toBe('root');
     });
 
+    it('sends orderBy as sort, not order — the only sort param query-service reads', async () => {
+      get.mockReturnValue(of({ data: [], page_token: undefined }));
+
+      await firstValueFrom(service.getMeetingsByProjectPaginated('root', 'name_asc'));
+
+      expect(params().get('sort')).toBe('name_asc');
+      expect(params().has('order')).toBe(false);
+    });
+
     it('reads the saved project selection for a root, and treats a failed read as nothing saved', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       get.mockReturnValueOnce(of({ project_uids: ['a'] }));

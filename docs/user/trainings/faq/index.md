@@ -4,7 +4,7 @@ description: Frequently asked questions about training enrollments in LFX Self S
 audience: [all]
 product_area: Trainings
 tags: [trainings, faq, certifications, enrollments, exams, vouchers, refunds, invoices, certificate, name, name change]
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 intercom_collection: Trainings
 ---
 
@@ -45,7 +45,7 @@ A certification exam you are enrolled in appears on the **Enrolled Trainings** t
 
 ## How do I see my training completion certificates?
 
-Certificates earned through Linux Foundation training appear on the **Certifications** tab in LFX Self Serve. You can also access them directly from the LF Training Portal.
+Certificates of completion for Linux Foundation training courses appear under **Certificates of Completion** on the **Enrolled Trainings** tab in LFX Self Serve. Certifications you earn by passing an exam appear on the **Certifications** tab. You can also access both directly from the LF Training Portal. See [Manage Trainings](../manage-trainings/).
 
 ## The name on my certificate is wrong. How do I change it?
 
@@ -55,7 +55,7 @@ To have the name on a certificate corrected, for example if it is printed in a d
 
 ## Do training enrollments expire?
 
-Training enrollment expiry, if applicable, is shown in the LF Training Portal. Check your course details there for any time limits.
+Some can. In LFX Self Serve, a course or certification exam whose enrollment has expired is listed under **Expired Enrollments** on the **Enrolled Trainings** tab, with an **Expired** badge and an **Enroll Again** button (see [Manage Trainings](../manage-trainings/)). For the time limits on a course, check its details in the LF Training Portal.
 
 ## Can I earn a badge by completing a training course or certification?
 
