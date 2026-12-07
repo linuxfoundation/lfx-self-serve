@@ -285,15 +285,7 @@ describe('Org Lens roll-up routes', () => {
     ['legacy', org.children!],
     ['addressed', addressed.children!],
   ])('declares the unavailable page ahead of every page a roll-up cannot render yet (%s mount)', (_mount, children) => {
-    expect(gates(children).map((gate) => gate.path)).toEqual([
-      'overview',
-      'memberships/:foundationSlug',
-      'projects/:projectSlug',
-      'roi',
-      'people',
-      'meetings',
-      'groups',
-    ]);
+    expect(gates(children).map((gate) => gate.path)).toEqual(['overview', 'memberships/:foundationSlug', 'projects/:projectSlug', 'roi', 'meetings', 'groups']);
     for (const gate of gates(children)) {
       expect(children[children.indexOf(gate) + 1].path).toBe(gate.path);
     }
@@ -312,10 +304,10 @@ describe('Org Lens roll-up routes', () => {
   });
 
   it('lazy-loads the unavailable page for every address under a gated page', async () => {
-    const people = gates(addressed.children!).find((gate) => gate.path === 'people')!;
+    const meetings = gates(addressed.children!).find((gate) => gate.path === 'meetings')!;
 
-    expect(people.children?.map((child) => child.path)).toEqual(['**']);
-    expect(await people.children?.[0].loadComponent?.()).toBe(OrgRollUpUnavailableComponent);
+    expect(meetings.children?.map((child) => child.path)).toEqual(['**']);
+    expect(await meetings.children?.[0].loadComponent?.()).toBe(OrgRollUpUnavailableComponent);
   });
 
   it("sends a bare roll-up address to its Memberships page and an organization's to its overview", () => {
