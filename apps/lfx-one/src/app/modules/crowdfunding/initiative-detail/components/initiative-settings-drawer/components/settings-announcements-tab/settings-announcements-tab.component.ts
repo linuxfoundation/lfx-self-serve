@@ -44,8 +44,9 @@ export class SettingsAnnouncementsTabComponent {
   protected readonly titleTooLongMessage = CROWDFUNDING_ANNOUNCEMENT_TITLE_TOO_LONG_MESSAGE;
   protected readonly messageTooLongMessage = CROWDFUNDING_ANNOUNCEMENT_MESSAGE_TOO_LONG_MESSAGE;
 
-  // Same limits the server checks on the trimmed values: the title in UTF-8 bytes (the upstream
-  // service's cap), the message in characters of raw HTML.
+  // Same limits the server checks: the trimmed title in UTF-8 bytes (the upstream service's cap) and
+  // the message in characters of raw HTML. The server trims the message first; the editor adds no
+  // surrounding whitespace, so counting it untrimmed here changes nothing in practice.
   protected readonly addForm = new FormGroup({
     title: new FormControl('', [Validators.required, maxUtf8BytesValidator(CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES, { trim: true })]),
     description: new FormControl('', [htmlRequiredValidator(), Validators.maxLength(CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS)]),
@@ -149,6 +150,14 @@ export class SettingsAnnouncementsTabComponent {
     });
   }
 
+  /** True while `control` has `errorKey`. The control's validator decides; the form value only tells the signal when to look again. */
+  private initFieldError(formValue: Signal<unknown>, control: AbstractControl, errorKey: string): Signal<boolean> {
+    return computed(() => {
+      formValue();
+      return control.hasError(errorKey);
+    });
+  }
+
   private async runDelete(a: Announcement): Promise<void> {
     this.saving.set(true);
     try {
@@ -164,14 +173,6 @@ export class SettingsAnnouncementsTabComponent {
     } finally {
       this.saving.set(false);
     }
-  }
-
-  /** True while `control` has `errorKey`. The control's validator decides; the form value only tells the signal when to look again. */
-  private initFieldError(formValue: Signal<unknown>, control: AbstractControl, errorKey: string): Signal<boolean> {
-    return computed(() => {
-      formValue();
-      return control.hasError(errorKey);
-    });
   }
 
   private async loadAnnouncements(): Promise<void> {
