@@ -265,7 +265,7 @@ export class AllEmployeesComponent {
   // or every related organization's. Governance, events and training rows are not affected.
   protected readonly selectedOrgScope = signal<OrgScopeFilter>(this.initialOrgScope);
   private readonly pickedCompany = signal<string>(this.initialCompany);
-  private readonly rejectedCompany = signal<string>('');
+  private readonly rejectedCompany = signal<{ accountId: string; company: string } | null>(null);
   private readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => this.initOrganizations());
   private readonly selectedCompany: Signal<string> = computed(() => this.initCompany());
   private readonly requestedCompany = signal<string>('');
@@ -548,7 +548,7 @@ export class AllEmployeesComponent {
     controls.teamMembers.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onTeamMembersChange(value));
     controls.orgScope.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onOrgScopeChange(value));
     controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
-      if (value) this.rejectedCompany.set('');
+      if (value) this.rejectedCompany.set(null);
       this.onCompanyChange(value);
     });
     // URL changes, Clear filters, an account switch and the handlers write the signals; mirror them back without re-firing the handlers.
@@ -824,7 +824,8 @@ export class AllEmployeesComponent {
 
   private initCompany(): string {
     const picked = this.pickedCompany();
-    if (!this.isRollUp() || !picked || picked === this.rejectedCompany()) return '';
+    const rejected = this.rejectedCompany();
+    if (!this.isRollUp() || !picked || (rejected?.accountId === this.currentAccountId() && rejected?.company === picked)) return '';
     const organizations = this.organizations();
     if (!organizations) return picked;
     return organizations.some((organization) => organization.accountId === picked) ? picked : '';
@@ -1054,6 +1055,7 @@ export class AllEmployeesComponent {
           return this.dataService.getFormerEmployees(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
             take(1),
             catchError((error: unknown) => {
+              if (this.rejectCompany(orgUid, company, error)) return EMPTY;
               console.error('Failed to load former employees:', error);
               this.formerErrorState.set(true);
               return of(EMPTY_ORG_ALL_EMPLOYEES_RESPONSE);
@@ -1134,10 +1136,7 @@ export class AllEmployeesComponent {
         return of(res);
       }),
       catchError((error: unknown) => {
-        if (company && error instanceof HttpErrorResponse && error.status === 400) {
-          this.rejectedCompany.set(company);
-          return EMPTY;
-        }
+        if (this.rejectCompany(orgUid, company, error)) return EMPTY;
         console.error('Failed to load org people roster (Snowflake):', error);
         state.snowflake = 'failed';
         if (state.heldLive) return renderLive(state.heldLive);
@@ -1157,12 +1156,20 @@ export class AllEmployeesComponent {
         return renderLive(res);
       }),
       catchError((error: unknown) => {
+        if (this.rejectCompany(orgUid, company, error)) return EMPTY;
         console.error('Failed to load org people directory (live):', error);
         state.liveFailed = true;
         return state.snowflake === 'failed' ? bothFailed() : EMPTY;
       })
     );
     return merge(snowflake$, live$);
+  }
+
+  /** Records the server's refusal of a picked company (HTTP 400) for this account; any other error is a failed load. */
+  private rejectCompany(accountId: string, company: string, error: unknown): boolean {
+    if (!company || !(error instanceof HttpErrorResponse) || error.status !== 400) return false;
+    this.rejectedCompany.set({ accountId, company });
+    return true;
   }
 
   private loadDetailIfNeeded(row: OrgAllEmployeeRow): void {
