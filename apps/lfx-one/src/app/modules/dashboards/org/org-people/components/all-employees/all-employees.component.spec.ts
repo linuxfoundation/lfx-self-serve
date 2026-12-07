@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PLATFORM_ID, signal, type WritableSignal } from '@angular/core';
+import { computed, PLATFORM_ID, signal, type WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { FormControl, FormGroup } from '@angular/forms';
 import { By } from '@angular/platform-browser';
@@ -25,6 +25,7 @@ import type {
   OrgCodeFilterValues,
   OrgCommitFilters,
   OrgLensOrgScope,
+  OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgScopeFilter,
   OrgTeamMembersFilter,
@@ -43,6 +44,9 @@ import { AllEmployeesComponent } from './all-employees.component';
 
 const ORG = SYNTHETIC_ORG_ACCOUNT_ID;
 const OTHER_ORG = 'other-org-account-id';
+const ROLL_UP = 'family-001000000000000AAA';
+const ACME: OrgLensRowOrganization = { accountId: '001000000000000AAA', name: 'Acme' };
+const ACME_LABS: OrgLensRowOrganization = { accountId: '001000000000000BBB', name: 'Acme Labs' };
 const FILTERS: OrgCommitFilters = DEFAULT_ORG_COMMIT_FILTERS;
 
 function row(personKey: string, name: string, over: Partial<OrgAllEmployeeRow> = {}): OrgAllEmployeeRow {
@@ -131,7 +135,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       providers: [
         provideRouter([]),
         { provide: PLATFORM_ID, useValue: platformId },
-        { provide: AccountContextService, useValue: { selectedAccount } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: computed(() => selectedAccount().uid.startsWith('family-')) } },
         { provide: AllEmployeesService, useValue: { getAllEmployees, getFormerEmployees, getEmployeeDetail: vi.fn() } },
         { provide: OrgPeopleDirectoryStateService, useValue: { getDirectory, invalidate: vi.fn() } },
         { provide: PersonDetailDrawerService, useValue: { open: vi.fn() } },
@@ -2209,6 +2213,101 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
 
       expect(rowKeys()).toContain('org-people-all-employees-row-p-legacy');
       expect(el().querySelector('[data-testid="org-people-all-employees-key-contact-p-legacy"]')?.textContent?.trim()).toBe('\u2014');
+    });
+  });
+
+  describe('in a family roll-up (lfx-self-serve#6756)', () => {
+    const rollUpRowKeys = (): string[] => rowKeys().map((id) => id.replace('org-people-all-employees-row-', ''));
+
+    beforeEach(() => {
+      selectedAccount.set({ uid: ROLL_UP, accountName: 'Acme' });
+    });
+
+    it('narrows the current, live and former reads to the company in the URL', async () => {
+      await mount('browser', `/?company=${ACME_LABS.accountId}`);
+
+      expect(getAllEmployees).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+      expect(getDirectory).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+      expect(getFormerEmployees).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+    });
+
+    it('reads every company served when no company is picked', async () => {
+      await mount('browser');
+
+      expect(getAllEmployees).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+      expect(getFormerEmployees).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
+    });
+
+    it('lists someone current at one company and former at another as two rows, matched within each company only', async () => {
+      getFormerEmployees.mockImplementation(() =>
+        of(response([row('lfid-1', 'Ada Lovelace', { organization: ACME_LABS, lfUsername: 'ada', isFormer: true })], 0, ROLL_UP))
+      );
+      await mount('browser', '/?employment=all');
+
+      snowflake$.next(response([row('lfid-1', 'Ada Lovelace', { organization: ACME, lfUsername: 'ada', commitsCount: 3 })], 1, ROLL_UP));
+      snowflake$.complete();
+      await settle();
+
+      expect(rollUpRowKeys().sort()).toEqual([`${ACME.accountId}:lfid-1`, `${ACME_LABS.accountId}:lfid-1`]);
+      expect(formerTags()).toEqual([`org-people-all-employees-row-${ACME_LABS.accountId}:lfid-1-former`]);
+      expect(activeStat()).toContain('1');
+    });
+
+    it("expands each company's row on its own and reads it under that row's organization", async () => {
+      await mount('browser');
+      const service = TestBed.inject(AllEmployeesService) as unknown as { getEmployeeDetail: Mock };
+      service.getEmployeeDetail.mockImplementation((orgUid: string) => of({ personKey: 'lfid-1', orgUid }));
+      const component = fixture.componentInstance as unknown as {
+        toggleRow(row: object): void;
+        expansion(): Record<string, boolean>;
+        detailMap(): Record<string, unknown>;
+      };
+
+      component.toggleRow({ personKey: 'lfid-1', organization: ACME, sources: ['snowflake'] });
+      component.toggleRow({ personKey: 'lfid-1', organization: ACME_LABS, sources: ['snowflake'] });
+
+      expect(service.getEmployeeDetail).toHaveBeenCalledWith(ACME.accountId, 'lfid-1', '730d', FILTERS, 'exclude', 'insights');
+      expect(service.getEmployeeDetail).toHaveBeenCalledWith(ACME_LABS.accountId, 'lfid-1', '730d', FILTERS, 'exclude', 'insights');
+      expect(service.getEmployeeDetail).not.toHaveBeenCalledWith(
+        ROLL_UP,
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything()
+      );
+      expect(component.expansion()).toEqual({ [`${ACME.accountId}:lfid-1`]: true, [`${ACME_LABS.accountId}:lfid-1`]: true });
+      expect(Object.keys(component.detailMap()).sort()).toEqual([`${ACME.accountId}:lfid-1`, `${ACME_LABS.accountId}:lfid-1`]);
+
+      component.toggleRow({ personKey: 'lfid-1', organization: ACME, sources: ['snowflake'] });
+      expect(component.expansion()).toEqual({ [`${ACME_LABS.accountId}:lfid-1`]: true });
+    });
+
+    it("opens the person drawer under the row's own organization", async () => {
+      await mount('browser');
+      const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
+
+      (fixture.componentInstance as unknown as { onPersonClick(row: object): void }).onPersonClick({
+        personKey: 'lfid-1',
+        name: 'Ada',
+        initials: 'A',
+        organization: ACME_LABS,
+      });
+
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ personKey: 'lfid-1', organization: ACME_LABS }));
+    });
+  });
+
+  describe('for a single organization, with a company in the URL', () => {
+    it('ignores the company and opens the drawer under the selected organization', async () => {
+      await mount('browser', `/?company=${ACME.accountId}`);
+      const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
+
+      (fixture.componentInstance as unknown as { onPersonClick(row: object): void }).onPersonClick({ personKey: 'person-one', name: 'Ada', initials: 'A' });
+
+      expect(getAllEmployees).toHaveBeenCalledWith(ORG, '730d', FILTERS, 'exclude', 'insights');
+      expect(getDirectory).toHaveBeenCalledWith(ORG, '730d', FILTERS, 'exclude', 'insights');
+      expect(open.mock.calls[0][0]).not.toHaveProperty('organization');
     });
   });
 

@@ -209,11 +209,19 @@ export interface OrgAllEmployeeKeyContactOption {
   value: OrgAllEmployeeKeyContactFilter;
 }
 
+export interface OrgAllEmployeeRosterView {
+  showCurrent: boolean;
+  showFormer: boolean;
+  showUnclassified: boolean;
+}
+
 /** Pre-decorated All Employees row — wire shape plus per-row derivatives baked once so the template stays method-free. */
 export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
+  rowKey: string;
+  detailKey: string;
   initials: string;
   avatarColorClass: string;
-  /** Composite `personKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
+  /** Composite `rowKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
   avatarKey: string;
   /** Org Lens access for the current org, or `null` when the employee has no access record. Drives the access cell badge. */
   access: OrgAccessBadgeState | null;
