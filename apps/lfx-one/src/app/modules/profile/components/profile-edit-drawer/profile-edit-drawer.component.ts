@@ -4,7 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -111,6 +111,9 @@ export class ProfileEditDrawerComponent {
   public readonly saving = signal(false);
   public readonly hasChanges = signal(false);
   private readonly selectedCountrySignal = signal('');
+  // Observe each control: touching another field need not change the group's touched state.
+  protected readonly postalFormatError: Signal<boolean> = this.initFormatError('postal_code');
+  protected readonly phoneFormatError: Signal<boolean> = this.initFormatError('phone_number');
 
   // Live code-point count of the bio, backing the "x / max" counter. Seeded in populateForm
   // (patchValue uses emitEvent:false) and hard-capped at bioMaxLength by the valueChanges sub.
@@ -685,6 +688,15 @@ export class ProfileEditDrawerComponent {
         control.setValue(match.value, { emitEvent: false });
       }
     }
+  }
+
+  private initFormatError(field: 'postal_code' | 'phone_number'): Signal<boolean> {
+    const control = this.profileForm.controls[field];
+    const events = toSignal(control.events);
+    return computed(() => {
+      events();
+      return control.touched && control.hasError('pattern');
+    });
   }
 
   // Avoids a nested ternary in the template for the avatar-upload button's aria-label.

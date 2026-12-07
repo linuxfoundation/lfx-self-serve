@@ -451,6 +451,11 @@ describe('ProfileEditDrawerComponent — impersonation read-only rendering (#239
     await setup(false);
     const form = fixture.componentInstance.profileForm;
     form.patchValue({ phone_number: '123 ext 4', postal_code: '123@45' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
+
     form.markAllAsTouched();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -464,6 +469,36 @@ describe('ProfileEditDrawerComponent — impersonation read-only rendering (#239
 
     form.patchValue({ phone_number: '+1 (555) 123-4567', postal_code: 'SW1A 1AA' });
     fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
+    for (const id of ['drawer-edit-phone', 'drawer-edit-zipcode']) {
+      const input = document.getElementById(id);
+      expect(input?.getAttribute('aria-invalid')).not.toBe('true');
+      expect(input?.getAttribute('aria-describedby')).toBeNull();
+    }
+  });
+
+  it('updates each format error on touch alone and clears stale errors on reopen', async () => {
+    await setup(false);
+    const form = fixture.componentInstance.profileForm;
+    form.patchValue({ phone_number: '123 ext 4', postal_code: '123@45' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    form.controls['phone_number'].markAsTouched();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeTruthy();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
+
+    form.controls['postal_code'].markAsTouched();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeTruthy();
+
+    const drawer = TestBed.inject(ProfileEditDrawerService);
+    drawer.close();
+    await fixture.whenStable();
+    drawer.open({ ...PROFILE });
     await fixture.whenStable();
     expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
     expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();

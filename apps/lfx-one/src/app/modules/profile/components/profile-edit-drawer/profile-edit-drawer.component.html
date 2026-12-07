@@ -387,13 +387,11 @@
               id="drawer-edit-zipcode"
               placeholder="Enter your postal or zip code"
               styleClass="w-full"
-              [invalid]="profileForm.get('postal_code')!.touched && profileForm.get('postal_code')!.hasError('pattern')"
-              [describedBy]="
-                profileForm.get('postal_code')!.touched && profileForm.get('postal_code')!.hasError('pattern') ? 'drawer-postal-format-error' : null
-              "
+              [invalid]="postalFormatError()"
+              [describedBy]="postalFormatError() ? 'drawer-postal-format-error' : null"
               data-testid="profile-edit-drawer-zipcode">
             </lfx-input-text>
-            @if (profileForm.get('postal_code')!.touched && profileForm.get('postal_code')!.hasError('pattern')) {
+            @if (postalFormatError()) {
               <p id="drawer-postal-format-error" class="text-sm text-red-600 mt-1" role="alert" data-testid="profile-edit-drawer-postal-format-error">
                 Use letters, numbers, spaces and hyphens only.
               </p>
@@ -410,13 +408,11 @@
               id="drawer-edit-phone"
               placeholder="Enter your phone number"
               styleClass="w-full"
-              [invalid]="profileForm.get('phone_number')!.touched && profileForm.get('phone_number')!.hasError('pattern')"
-              [describedBy]="
-                profileForm.get('phone_number')!.touched && profileForm.get('phone_number')!.hasError('pattern') ? 'drawer-phone-format-error' : null
-              "
+              [invalid]="phoneFormatError()"
+              [describedBy]="phoneFormatError() ? 'drawer-phone-format-error' : null"
               data-testid="profile-edit-drawer-phone">
             </lfx-input-text>
-            @if (profileForm.get('phone_number')!.touched && profileForm.get('phone_number')!.hasError('pattern')) {
+            @if (phoneFormatError()) {
               <p id="drawer-phone-format-error" class="text-sm text-red-600 mt-1" role="alert" data-testid="profile-edit-drawer-phone-format-error">
                 Use numbers, spaces, hyphens, parentheses and periods, with an optional leading +. Extensions aren't supported.
               </p>
