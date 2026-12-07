@@ -785,6 +785,7 @@ import {
   twitterTweetTextError,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  utf8ByteLength,
 } from '@lfx-one/shared/utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
@@ -4063,7 +4064,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleSitelinkUrlBytesOver = computed(() => {
     const url = googleAdsTrimSpace(this.googleSitelinkDraft().finalUrl);
     if (url === '' || this.googleSitelinkUrlInvalid()) return 0;
-    const bytes = new TextEncoder().encode(url).length;
+    const bytes = utf8ByteLength(url);
     return bytes > GOOGLE_ADS_MAX_FINAL_URL_BYTES ? bytes : 0;
   });
 
@@ -7964,7 +7965,7 @@ export class ImplementationTabComponent implements OnInit {
     // Upstream treats a sitelink with no destination as UNSERVABLE, not as a lesser sitelink, and
     // refuses the whole create — so an empty URL is a refusal here, not an omitted optional field.
     if (!this.isServableDestination(finalUrl)) return false;
-    if (new TextEncoder().encode(finalUrl).length > GOOGLE_ADS_MAX_FINAL_URL_BYTES) return false;
+    if (utf8ByteLength(finalUrl) > GOOGLE_ADS_MAX_FINAL_URL_BYTES) return false;
 
     this.googleSitelinks.update((sitelinks) => [
       ...sitelinks,
