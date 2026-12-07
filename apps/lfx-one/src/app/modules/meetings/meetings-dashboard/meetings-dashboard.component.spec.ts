@@ -932,10 +932,7 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
       const expected = { includeSubProjects: true, projectUids: ['child'], committeeUid: 'wg', groupType: 'Working Group' };
       expect(component.meetingTypeFilter()).toBe('Technical');
       expect(component.isCalendarView()).toBe(true);
-      expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, ['meeting_type:Technical'], {
-        ...expected,
-        upcomingOnly: true,
-      });
+      expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, ['meeting_type:Technical'], expected);
       expect(meetings.getPastMeetingsCountByProject).toHaveBeenCalledWith('scope', expected);
       expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, undefined, undefined, undefined, { ...expected, pageSize: 1000 });
     });
@@ -1442,7 +1439,6 @@ describe('MeetingsDashboardComponent — cached consumers', () => {
     expect(meetings.getMeetingsByProjectPaginated).toHaveBeenCalledWith('scope', undefined, 'next', undefined, undefined, {
       includeSubProjects: true,
       rootOnly: true,
-      upcomingOnly: true,
     });
     component.viewMode.set('calendar');
     flush();

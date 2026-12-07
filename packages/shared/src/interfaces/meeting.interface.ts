@@ -2701,8 +2701,6 @@ export interface MeetingProjectQueryOptions {
   committeeUid?: string | null;
   /** With `includeSubProjects`: only meetings of groups with this category. */
   groupType?: string | null;
-  /** Scope the query to meetings that haven't started yet (series root `start_time` in the future). */
-  upcomingOnly?: boolean;
 }
 
 /**

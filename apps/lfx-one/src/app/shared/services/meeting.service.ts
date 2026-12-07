@@ -349,11 +349,6 @@ export class MeetingService {
     if (orderBy) {
       params = params.set('sort', orderBy);
     }
-    if (options.upcomingOnly) {
-      for (const [key, value] of Object.entries(this.upcomingDateFilterParams())) {
-        params = params.set(key, value);
-      }
-    }
     if (pageToken) {
       params = params.set('page_token', pageToken);
     }

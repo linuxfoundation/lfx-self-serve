@@ -661,10 +661,7 @@ export class MeetingsDashboardComponent {
         this.meetingsLoading.set(true);
         const filters = this.buildMeetingTypeFilters(meetingType);
         return this.meetingService
-          .getMeetingsByProjectPaginated(project.uid, undefined, undefined, searchQuery || undefined, filters, {
-            ...this.rollupQueryOptions(),
-            upcomingOnly: true,
-          })
+          .getMeetingsByProjectPaginated(project.uid, undefined, undefined, searchQuery || undefined, filters, this.rollupQueryOptions())
           .pipe(
             map((r): PageResult<Meeting> => ({ ...r, reset: true })),
             catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: true })),
@@ -684,15 +681,13 @@ export class MeetingsDashboardComponent {
         this.loadingMore.set(true);
         const searchName = this.debouncedSearchQuery() || undefined;
         const filters = this.buildMeetingTypeFilters(this.meetingTypeFilter());
-        return this.meetingService
-          .getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, { ...this.rollupQueryOptions(), upcomingOnly: true })
-          .pipe(
-            map((r): PageResult<Meeting> => ({ ...r, reset: false })),
-            catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
-            // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
-            filter(() => version === this.upcomingQueryVersion),
-            finalize(() => this.loadingMore.set(false))
-          );
+        return this.meetingService.getMeetingsByProjectPaginated(projectUid, undefined, pageToken, searchName, filters, this.rollupQueryOptions()).pipe(
+          map((r): PageResult<Meeting> => ({ ...r, reset: false })),
+          catchError(() => of<PageResult<Meeting>>({ data: [], page_token: undefined, reset: false })),
+          // After catchError, so a late failure for an older query is dropped too and cannot clear the new cursor.
+          filter(() => version === this.upcomingQueryVersion),
+          finalize(() => this.loadingMore.set(false))
+        );
       })
     );
 
@@ -903,10 +898,12 @@ export class MeetingsDashboardComponent {
   }
 
   private filterAndSortUpcomingMeetings(meetings: Meeting[]): Meeting[] {
-    // The project/foundation lens query (upcomingOnly) filters on the series' root start_time server-side,
-    // but that's not sufficient on its own: it misses a recurring meeting whose series began in the past but
-    // still has future occurrences, and HTTP SWR cache can serve responses up to ~150s old. Re-apply the
-    // occurrence-aware filter here as the authoritative client-side check (#6770).
+    // The project/foundation lens query has no server-side upcoming filter (query-service has no indexed
+    // field that is occurrence-aware for a recurring series — see upcomingDateFilterParams()'s doc comment
+    // and linuxfoundation/lfx-self-serve-ops#1471), so this client-side, occurrence-aware check is the only
+    // filter: it excludes a meeting once every occurrence (or the meeting itself, if non-recurring) has
+    // ended, and keeps a recurring series whose root start_time is in the past but that still has future
+    // occurrences (#6770).
     const activeMeetings = meetings.filter((meeting) => {
       if (meeting.occurrences && meeting.occurrences.length > 0) {
         return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));
