@@ -7,6 +7,7 @@ import type {
   CdpCompanySectionPayloads,
   CdpCompanySectionViewState,
   CdpCompanyShellState,
+  CdpDataSectionKey,
   CdpSectionKey,
   OrgLensEmptyStateName,
 } from '@lfx-one/shared/interfaces';
@@ -67,8 +68,6 @@ export function classifyCdpSectionError(error: unknown): CdpCompanySectionViewSt
   switch (errorCode(error)) {
     case CDP_COMPANY_ERROR_CODES.SECTION_OFF_BY_DESIGN:
       return 'off-by-design';
-    case CDP_COMPANY_ERROR_CODES.SECTION_NO_ACCESS:
-      return 'no-access';
     case CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY:
     case CDP_COMPANY_ERROR_CODES.ROLE_GRANTS_UNAVAILABLE:
       return 'could-not-verify';
@@ -77,13 +76,15 @@ export function classifyCdpSectionError(error: unknown): CdpCompanySectionViewSt
   }
 }
 
-/** True when a table section answered no rows. Dashboard, Profile and Training always have something to show. */
-export function isCdpSectionEmpty(data: CdpCompanySectionPayloads[CdpSectionKey]): boolean {
+/** True when a table section answered no rows. Profile and Training always have something to show. */
+export function isCdpSectionEmpty(data: CdpCompanySectionPayloads[CdpDataSectionKey]): boolean {
   return 'rows' in data && data.rows.length === 0;
 }
 
 /** The shared Company Lens empty state a shell state renders; null for `loading` and `ok`. */
-export function cdpCompanyShellEmptyState(state: CdpCompanyShellState): OrgLensEmptyStateName | null {
+export function cdpCompanyShellEmptyState(state: CdpCompanyShellState, routedSectionOff = false): OrgLensEmptyStateName | null {
+  // A routed page the server reports off (the Overview behind its flag) renders "off by design" in its place.
+  if (state === 'ok' && routedSectionOff) return 'off-by-design';
   switch (state) {
     case 'no-company':
       return 'no-company';
@@ -107,9 +108,6 @@ export function cdpCompanySectionEmptyState(state: CdpCompanySectionViewState): 
       return 'section-empty';
     case 'off-by-design':
       return 'off-by-design';
-    // `SECTION_NO_ACCESS` is only ever Meetings or Groups refused to a caller who is not LF staff.
-    case 'no-access':
-      return 'section-staff-only';
     case 'could-not-verify':
       return 'section-could-not-verify';
     case 'could-not-load':

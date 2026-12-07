@@ -7,17 +7,20 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { Router, RouterLink } from '@angular/router';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TooltipModule } from 'primeng/tooltip';
-import { AccountContextService } from '@services/account-context.service';
+import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PlausibleService } from '@services/plausible.service';
-import { catchError, combineLatest, map, of, skip, startWith, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, map, of, skip, startWith, switchMap, tap } from 'rxjs';
 
 import {
   ORG_COMMITS_DEFINITION,
   ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE,
   ORG_LENS_FOUNDATIONS_INITIAL_STATE,
+  ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG,
+  ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP,
   ORG_LF_MAINTAINER_ROLES_LABEL,
   ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION,
 } from '@lfx-one/shared/constants';
@@ -29,12 +32,12 @@ import { FoundationsStatStripComponent } from './components/foundations-stat-str
 /** Parent for Org Lens "Foundations and Projects" — owns fetch keyed on selected org, status signal, row expansion, retry, and first-render telemetry. */
 @Component({
   selector: 'lfx-org-overview-foundations-and-projects',
-  imports: [DecimalPipe, FoundationRowComponent, FoundationsStatStripComponent, RouterLink, SkeletonModule, TooltipModule],
+  imports: [DecimalPipe, FoundationRowComponent, FoundationsStatStripComponent, RouterLink, SkeletonModule, TagComponent, TooltipModule],
   templateUrl: './org-overview-foundations-and-projects.component.html',
   styleUrls: ['./org-overview-foundations-and-projects.component.scss'],
 })
 export class OrgOverviewFoundationsAndProjectsComponent {
-  private readonly accountContextService = inject(AccountContextService);
+  private readonly overviewCompany = inject(OrgOverviewCompanyService);
   private readonly foundationsService = inject(OrgLensFoundationsService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly viewMode = inject(OrgLensViewModeService);
@@ -48,8 +51,14 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   // Hoisted from the template: a method call there allocates a new command array on every change-detection pass (frontend-checklist §4).
   protected readonly membershipsLink: Signal<string[]> = computed(() => this.orgLens.orgLensLink('memberships'));
 
-  /** The Memberships page is hidden in the all employee view (epic #5845), so its link is not rendered there. */
-  protected readonly showMembershipsLink: Signal<boolean> = computed(() => !this.viewMode.isEmployeeView());
+  /** A CDP company (no linked company account): no Memberships or project page to open, and membership figures that are not known. */
+  protected readonly isCdp: Signal<boolean> = this.overviewCompany.isCdp;
+
+  /**
+   * The Memberships page is hidden in the all employee view (epic #5845) and a CDP company has none yet
+   * (lfx-self-serve#6609), so its link is not rendered there.
+   */
+  protected readonly showMembershipsLink: Signal<boolean> = computed(() => !this.viewMode.isEmployeeView() && !this.isCdp());
 
   /** The all employee view shows Board member and Committee member columns (yes or no) in place of the role, voting and governance columns. */
   protected readonly employeeView: Signal<boolean> = this.viewMode.isEmployeeView;
@@ -61,9 +70,16 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly maintainerRolesLabel = ORG_LF_MAINTAINER_ROLES_LABEL;
   protected readonly maintainerRolesDefinition = ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION;
 
-  protected readonly companyName = computed<string>(() => this.accountContextService.selectedAccount().accountName || 'Your Company');
+  protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
+  protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
 
-  private readonly orgUid$ = toObservable(this.accountContextService.selectedAccount).pipe(map((account) => account.uid));
+  protected readonly companyName = computed<string>(() => this.overviewCompany.company().name || 'Your Company');
+
+  /** The key the rows are read by: the org uid, or a CDP company's CDP id. */
+  private readonly orgUid$ = toObservable(this.overviewCompany.company).pipe(
+    map((company) => company.lensKey),
+    distinctUntilChanged()
+  );
   private readonly retryTrigger$ = toObservable(this.retryTrigger);
 
   /** Combined stream: re-fetches on selected-account change OR retry tick. `retryTrigger$` is signal-backed and emits its current value on subscribe, so no `startWith(0)` needed. */
@@ -97,16 +113,21 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly statStrip = computed(() => (this.state().data ?? ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE).statStrip);
   protected readonly rows = computed<OrgLensFoundationRow[]>(() => (this.state().data ?? ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE).rows);
 
+  /**
+   * False when the response says the membership figures are not known (a company with no linked account): the
+   * Foundations tile and the Company Role and Voting Status headers then carry the "Not available" tag. A response
+   * without the field (an account answer cached before it existed) reads as known.
+   */
+  protected readonly membershipAvailable = computed<boolean>(() => this.state().data?.membership?.available !== false);
+
   /** Boolean lookup map for the template — avoids isExpanded() method call in bindings. */
   protected readonly expansionMap = computed(() => this.expansionState());
 
   public constructor() {
     // Reset row expansion whenever the selected account actually changes (skip the initial emission so the empty map isn't overwritten on first mount).
-    toObservable(this.accountContextService.selectedAccount)
-      .pipe(skip(1), takeUntilDestroyed())
-      .subscribe(() => {
-        this.expansionState.set({});
-      });
+    this.orgUid$.pipe(skip(1), takeUntilDestroyed()).subscribe(() => {
+      this.expansionState.set({});
+    });
   }
 
   protected toggleExpansion(foundationId: string): void {
@@ -126,7 +147,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   }
 
   protected onRowClick(payload: { foundationName: string; isMember: boolean }): void {
-    const orgId = this.accountContextService.selectedAccount().accountId;
+    const orgId = this.telemetryOrgId();
+    if (!orgId) return;
     this.plausibleService.trackEvent('mfp_row_click', {
       orgId,
       foundationName: payload.foundationName,
@@ -135,7 +157,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   }
 
   protected onCaretToggle(payload: { foundationName: string; expanded: boolean }): void {
-    const orgId = this.accountContextService.selectedAccount().accountId;
+    const orgId = this.telemetryOrgId();
+    if (!orgId) return;
     this.plausibleService.trackEvent('mfp_caret_toggle', {
       orgId,
       foundationName: payload.foundationName,
@@ -144,7 +167,8 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   }
 
   protected onProjectClick(payload: { projectId: string; projectName: string }): void {
-    const orgId = this.accountContextService.selectedAccount().accountId;
+    const orgId = this.telemetryOrgId();
+    if (!orgId) return;
     this.plausibleService.trackEvent('mfp_project_row_click', {
       orgId,
       projectId: payload.projectId,
@@ -152,21 +176,32 @@ export class OrgOverviewFoundationsAndProjectsComponent {
     });
   }
 
+  /** A project row opens its Company Lens project page; a CDP company has none, so its rows are not links. */
+  protected projectOpens(project: OrgLensFoundationRow['projects'][number]): boolean {
+    return project.isLfProject && !this.isCdp();
+  }
+
   protected onProjectRowClick(project: OrgLensFoundationRow['projects'][number]): void {
-    if (!project.isLfProject) return;
+    if (!this.projectOpens(project)) return;
     this.onProjectClick({ projectId: project.projectId, projectName: project.projectName });
     void this.router.navigate(this.orgLens.orgLensLink('projects', project.projectSlug || project.projectId));
   }
 
   protected onProjectRowKeydown(event: KeyboardEvent, project: OrgLensFoundationRow['projects'][number]): void {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    if (!project.isLfProject) return;
+    if (!this.projectOpens(project)) return;
     event.preventDefault();
     this.onProjectRowClick(project);
   }
 
+  /** The company id product analytics may carry: an account company's only. A CDP company's id never leaves the page as telemetry. */
+  private telemetryOrgId(): string | null {
+    const company = this.overviewCompany.company();
+    return company.kind === 'account' ? company.key : null;
+  }
+
   private emitOverviewViewOnce(orgUid: string): void {
-    if (this.viewedOrgs.has(orgUid)) return;
+    if (this.isCdp() || this.viewedOrgs.has(orgUid)) return;
     this.viewedOrgs.add(orgUid);
     this.plausibleService.trackEvent('overview_view', { orgId: orgUid });
   }

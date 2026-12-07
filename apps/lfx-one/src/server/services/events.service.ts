@@ -10,10 +10,16 @@ import {
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
   MY_EVENT_STATUS,
+  TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_EVENTS_TABLE,
+  TRAVEL_FUND_ORG_FUNDING_OPTIONS,
+  TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
+  TRAVEL_FUND_PROJECT_IDS,
+  TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
   WHOLE_NUMBER_PATTERN,
+  YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -34,8 +40,10 @@ import {
   MyEventsResponse,
   MyEventStatus,
   OpenTravelFundEvent,
+  TravelFundAboutMe,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundProjectFlags,
   TravelFundRequestsResponse,
   OrgSearchResponse,
   RequestType,
@@ -473,7 +481,8 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = result.rows.map((row) => this.mapRowToEvent(row));
+    // projectId decides the project-specific questions (CNCF, PyTorch); only the travel fund picker carries it.
+    const data = result.rows.map((row) => ({ ...this.mapRowToEvent(row), ...(row.PROJECT_ID ? { projectId: row.PROJECT_ID } : {}) }));
 
     logger.debug(req, 'get_travel_fund_events', 'Fetched travel fund events', { count: data.length, total });
 
@@ -745,19 +754,22 @@ export class EventsService {
    */
   public async getOpenTravelFundEvent(req: Request, eventId: string): Promise<OpenTravelFundEvent | null> {
     const sql = `
-      SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT
+      SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID
       FROM ${TRAVEL_FUND_EVENTS_TABLE}
       WHERE ${this.travelFundEventIdMatchSql()}
         AND ${this.travelFundOpenEventSql()}
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ SALESFORCE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean }>(sql, [eventId, eventId]);
+    const result = await this.snowflakeService.execute<{ SALESFORCE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean; PROJECT_ID: string | null }>(sql, [
+      eventId,
+      eventId,
+    ]);
     const row = result.rows[0];
 
     logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', { event_id: eventId, found: !!row });
 
-    return row ? { salesforceEventId: row.SALESFORCE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT } : null;
+    return row ? { salesforceEventId: row.SALESFORCE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT, projectId: row.PROJECT_ID ?? null } : null;
   }
 
   /**
@@ -927,6 +939,8 @@ export class EventsService {
     const rawNights = String(aboutMe.accommodationNumberOfNights).trim();
     const accommodationNumberOfNights = WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN;
     const estimatedTotal = Number(expenses.estimatedTotal);
+    // Derived from the server-resolved event, never from the client
+    const projectFlags = this.getTravelFundProjectFlags(travelFundEvent);
 
     const validationErrors: string[] = [];
     if (!aboutMe.citizenshipCountry) validationErrors.push('citizenshipCountry');
@@ -936,6 +950,7 @@ export class EventsService {
       validationErrors.push('accommodationNumberOfNights');
     }
     if (!Number.isFinite(estimatedTotal) || estimatedTotal <= 0) validationErrors.push('estimatedTotal');
+    validationErrors.push(...this.validateTravelFundProjectQuestions(aboutMe, projectFlags));
     if (validationErrors.length > 0) {
       throw new MicroserviceError(`Invalid travel fund request fields: ${validationErrors.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_travel_fund_application',
@@ -967,16 +982,14 @@ export class EventsService {
       travelingFromCountry: aboutMe.travelFromCountry,
       userID: serverUserId,
       username: aboutMe.email,
-      attendingOnBehalfOfOrg: aboutMe.attendingForCompany === 'yes',
       isDiversityLGBTQIAPlus: aboutMe.isLgbtqia,
       isDiversityOther: aboutMe.isDiversityOther,
       isDiversityPersonWithDisability: aboutMe.isPersonWithDisability,
       isDiversityPreferNotToAnswer: aboutMe.preferNotToAnswer,
       isDiversityWoman: aboutMe.isWoman,
-      projectInvolvementDescription: aboutMe.openSourceInvolvement,
       publicProfileLink: aboutMe.profileLink,
-      receivedTravelFundingLast12Months: aboutMe.canReceiveFunds === 'yes',
       willingToWriteBlogOnEvent: aboutMe.willingToBlog === 'yes',
+      ...this.buildTravelFundProjectFields(aboutMe, projectFlags),
     };
 
     logger.info(req, 'submit_travel_fund_application', 'Calling API Gateway travel fund endpoint', {
@@ -984,6 +997,8 @@ export class EventsService {
       server_user_id: serverUserId,
       event_id: eventID,
       is_community_event: travelFundEvent.isCommunityEvent,
+      is_cncf_event: projectFlags.isCNCFEvent,
+      is_pytorch_event: projectFlags.isPyTorchEvent,
     });
 
     let upstream: Response;
@@ -1477,6 +1492,77 @@ export class EventsService {
       communityEventStartDate: `${community.startDate}T00:00:00Z`,
       communityEventEndDate: `${community.endDate}T00:00:00Z`,
       communityEventJustificationForFunding: payload.aboutMe.openSourceInvolvement,
+    };
+  }
+
+  /** CNCF and PyTorch events ask their own questions; the community event has no project and matches neither. */
+  private getTravelFundProjectFlags(travelFundEvent: OpenTravelFundEvent): TravelFundProjectFlags {
+    return {
+      isCNCFEvent: travelFundEvent.projectId === TRAVEL_FUND_PROJECT_IDS.CNCF,
+      isPyTorchEvent: travelFundEvent.projectId === TRAVEL_FUND_PROJECT_IDS.PYTORCH,
+    };
+  }
+
+  /** Fields that fail the event's funding, CNCF, PyTorch or generic question rules. Answers to questions the event didn't ask are not checked. */
+  private validateTravelFundProjectQuestions(aboutMe: TravelFundAboutMe, { isCNCFEvent, isPyTorchEvent }: TravelFundProjectFlags): string[] {
+    const errors: string[] = [];
+    const isYesNo = (value: string | undefined): boolean => YES_NO_OPTIONS.some((option) => option.value === value);
+    // The request body is untrusted JSON: a non-string would throw on trim() or slip past a length check as an array.
+    const isOptionalString = (value: unknown): boolean => value === undefined || typeof value === 'string';
+    const isFilledString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+    const fundingOptions = isCNCFEvent ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS;
+
+    if (!fundingOptions.some((option) => option.value === aboutMe.canReceiveFunds)) errors.push('fundingTypeFromOrganization');
+
+    // Asked only for Partial Assistance; otherwise it is replaced with '' rather than checked.
+    if (aboutMe.canReceiveFunds === 'partial_assistance' && !isOptionalString(aboutMe.companyPayDescription)) {
+      errors.push('fundingFromOrgPartialDescription');
+    }
+
+    if (isCNCFEvent) {
+      const { scholarshipReason, contributedCncfProjectsList } = aboutMe;
+      if (!isFilledString(scholarshipReason) || scholarshipReason.length > TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH) errors.push('scholarshipReason');
+      if (!isYesNo(aboutMe.receivedTravelFundingLast12Months)) errors.push('receivedTravelFundingLast12Months');
+      if (!isYesNo(aboutMe.isActiveKubernetesMaintainer)) errors.push('isActiveKubernetesMaintainer');
+      if (!isYesNo(aboutMe.isCncfAmbassador)) errors.push('isCNCFAmbassador');
+      if (!isYesNo(aboutMe.isActiveCncfProjectMaintainer)) errors.push('isActiveCNCFProjectMaintainer');
+      if (!isOptionalString(contributedCncfProjectsList) || (contributedCncfProjectsList ?? '').length > TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH) {
+        errors.push('contributedCNCFProjectsList');
+      }
+    } else {
+      if (!isFilledString(aboutMe.openSourceInvolvement)) errors.push('projectInvolvementDescription');
+      if (!isYesNo(aboutMe.attendingForCompany)) errors.push('attendingOnBehalfOfOrg');
+    }
+
+    if (isPyTorchEvent && !isYesNo(aboutMe.isActivePytorchContributorOrMaintainer)) errors.push('isActivePytorchProjectContributorOrMaintainer');
+
+    return errors;
+  }
+
+  /**
+   * User-service funding and project-specific fields. Every field is always sent; an answer to a question the
+   * event didn't ask is replaced with its default, so a crafted request can't set a CNCF flag on another event.
+   */
+  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): Record<string, unknown> {
+    const { isCNCFEvent, isPyTorchEvent } = projectFlags;
+    const isPartialFunding = aboutMe.canReceiveFunds === 'partial_assistance';
+
+    return {
+      fundingRequestOption: 'travel_funding_plus_complimentary_registration',
+      fundingTypeFromOrganization: aboutMe.canReceiveFunds,
+      fundedFromOrganization: isPartialFunding,
+      fundingFromOrgPartialDescription: isPartialFunding ? (aboutMe.companyPayDescription ?? '') : '',
+      scholarshipReason: isCNCFEvent ? (aboutMe.scholarshipReason ?? '') : '',
+      projectInvolvementDescription: isCNCFEvent ? '' : aboutMe.openSourceInvolvement,
+      receivedTravelFundingLast12Months: isCNCFEvent && aboutMe.receivedTravelFundingLast12Months === 'yes',
+      isActiveKubernetesMaintainer: isCNCFEvent && aboutMe.isActiveKubernetesMaintainer === 'yes',
+      isCNCFAmbassador: isCNCFEvent && aboutMe.isCncfAmbassador === 'yes',
+      isActiveCNCFProjectMaintainer: isCNCFEvent && aboutMe.isActiveCncfProjectMaintainer === 'yes',
+      isActivePytorchProjectContributorOrMaintainer: isPyTorchEvent && aboutMe.isActivePytorchContributorOrMaintainer === 'yes',
+      contributedCNCFProjectsList: isCNCFEvent ? (aboutMe.contributedCncfProjectsList ?? '') : '',
+      attendingOnBehalfOfOrg: !isCNCFEvent && aboutMe.attendingForCompany === 'yes',
+      isCNCFEvent,
+      isPyTorchEvent,
     };
   }
 

@@ -1655,3 +1655,51 @@ describe('OrgPeopleDirectoryService.merge — key-contact roles reach the row (K
     expect(result.rows[0].keyContactRoles).toEqual(['Legal Contact', 'Marketing Contact']);
   });
 });
+
+describe('OrgPeopleDirectoryService.readLive — whether the stored roster was read', () => {
+  const read = (): Promise<{ response: OrgAllEmployeesResponse; complete: boolean }> => new OrgPeopleDirectoryService().readLive(req, ACCOUNT, '365d', FILTERS);
+
+  it('is complete when the stored roster and the former employees were read', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow()]));
+
+    const { response, complete } = await read();
+
+    expect(complete).toBe(true);
+    expect(response.rows.map((row) => row.lfUsername)).toEqual(['dclarke']);
+  });
+
+  it.each([
+    ['the stored roster read fails', () => getAllEmployeesInternal.mockRejectedValue(new Error('warehouse down'))],
+    ['the organization scope read fails', () => resolveOrgScope.mockRejectedValue(new Error('warehouse down'))],
+    ['the former employees read fails', () => getFormerUsernames.mockRejectedValue(new Error('warehouse down'))],
+  ])('is incomplete when %s, and still serves the live sources', async (_label, fail) => {
+    fail();
+    getAccessPrincipals.mockResolvedValue([accessUser()]);
+
+    const { response, complete } = await read();
+
+    expect(complete).toBe(false);
+    expect(response.rows.map((row) => row.lfUsername)).toEqual(['dqualls']);
+  });
+
+  it('is complete on a cache hit, which only ever holds a complete roster', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow()]));
+    cache.serveHits = true;
+    await read();
+    getAllEmployeesInternal.mockRejectedValue(new Error('warehouse down'));
+
+    const { complete } = await read();
+
+    expect(complete).toBe(true);
+    expect(getAllEmployeesInternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves getLive the same response', async () => {
+    getAllEmployeesInternal.mockResolvedValue(baseResponse([storedRow()]));
+
+    const live = await run();
+    const { response } = await read();
+
+    expect(response).toEqual(live);
+  });
+});

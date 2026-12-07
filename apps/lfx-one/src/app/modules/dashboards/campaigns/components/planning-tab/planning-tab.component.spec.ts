@@ -64,6 +64,8 @@ describe('PlanningTabComponent brief read-back', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -312,7 +314,7 @@ describe('PlanningTabComponent brief read-back', () => {
   });
 
   describe('a brief stored under a year-suffixed slug (#5492)', () => {
-    const year = new Date().getFullYear();
+    const year = 2026; // The year the clock is pinned to (#6654): read at collection, before the pin.
     const loaded = (slug: string): CampaignBriefLoadResult => ({
       status: 'loaded',
       brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
@@ -368,6 +370,19 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()).toBeNull();
     });
 
+    it('skips a brief dated in an earlier year and keeps looking (#6654)', async () => {
+      const lastYears: CampaignBriefLoadResult = {
+        ...loaded('kubecon-cloudnativecon-europe'),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-cloudnativecon-europe', dates: `April 1-4, ${year - 1}` } },
+      } as CampaignBriefLoadResult;
+      campaignService.loadBrief.mockImplementation((slug: string) => of(slug === 'kubecon-cloudnativecon-europe' ? lastYears : none));
+
+      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
+
+      expect(lookedUpSlugs()).toEqual(['kubecon-cloudnativecon-europe', ...[2, 1, 0].map((n) => `kubecon-cloudnativecon-europe-${year + n}`)]);
+      expect(savedBrief()).toBeNull();
+    });
+
     it('reports a failed lookup as it is, without guessing further', async () => {
       campaignService.loadBrief.mockImplementation(() => throwError(() => new Error('upstream down')));
 
@@ -408,6 +423,195 @@ describe('PlanningTabComponent brief read-back', () => {
       component.handleSSEEvent({ type: 'done', data: null });
       fixture.detectChanges();
     }
+
+    it('keys a generated event brief with its edition year (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation(() => of(none));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+    });
+
+    it('keeps the key of a pre-edition brief for this edition when the url lookup answers after generation (#6654)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2027' } },
+        briefId: 'brief-legacy',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe');
+    });
+
+    it('finds a pre-edition brief for this edition under the page slug when it differs from the url, and keeps its key (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2027' } },
+                briefId: 'brief-legacy',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-eu/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      await fixture.whenStable();
+
+      expect(campaignService.loadBrief.mock.calls.map(([slug]) => slug).slice(-2)).toEqual(['kubecon-europe-2027', 'kubecon-europe']);
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe');
+    });
+
+    it('does not offer another edition when the url lookup answers after generation (#6654)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 20-23, 2028' } },
+        briefId: 'brief-2028',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+    });
+
+    it('still offers the edition that just ran to a post-event send when the url lookup answers after generation (#6654)', async () => {
+      fixture.componentRef.setInput('emailStage', 'Post-Event');
+      fixture.detectChanges();
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating;
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 23-26, 2026' } },
+        briefId: 'brief-2026',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()?.eventDetails.dates).toBe('March 23-26, 2026');
+    });
+
+    it('does not offer another edition when the url lookup answers while the brief is being regenerated (#6666)', async () => {
+      const pending = new Subject<CampaignBriefLoadResult>();
+      campaignService.loadBrief.mockImplementation((slug: string) => (slug === 'kubecon-europe' ? pending.asObservable() : of(none)));
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & { generate(): void; eventDetails(): { slug: string } | null };
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+      // Regenerate: the new stream has not sent its `event` yet, so the draft is off the page.
+      vi.spyOn(TestBed.inject(CampaignService), 'generateBrief').mockReturnValue(new Subject<SSEEvent<CampaignSSEEventType>>().asObservable());
+      component.generate();
+      expect(component.eventDetails()).toBeNull();
+
+      pending.next({
+        status: 'loaded',
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: 'kubecon-europe', dates: 'March 20-23, 2028' } },
+        briefId: 'brief-2028',
+        etag: 'W/"v1"',
+        approved: true,
+      } as CampaignBriefLoadResult);
+      pending.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('does not offer a later edition to a post-event send (#6666)', async () => {
+      fixture.componentRef.setInput('emailStage', 'Post-Event');
+      fixture.detectChanges();
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug, dates: 'March 23-26, 2027' } },
+                briefId: 'brief-2027',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      expect(savedBrief()).toBeNull();
+    });
+
+    it('moves the edition key, and drops the old edition offer, when the dates are corrected on the review step (#6654)', async () => {
+      campaignService.loadBrief.mockImplementation((slug: string) =>
+        of(
+          slug === 'kubecon-europe-2026'
+            ? ({
+                status: 'loaded',
+                brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug } },
+                briefId: 'brief-2026',
+                etag: 'W/"v1"',
+                approved: true,
+              } as CampaignBriefLoadResult)
+            : none
+        )
+      );
+      await typeEventUrl('https://events.example.com/kubecon-europe/');
+
+      const component = fixture.componentInstance as unknown as Generating & {
+        eventDetails(): { slug: string } | null;
+        emailEditForm: { controls: Record<string, { setValue(v: string): void }> };
+        enterEmailEditMode(): void;
+        saveEmailEdit(): void;
+      };
+      // A page slug that already names the year: kept as it is, and offered under that key.
+      component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2026', slug: 'kubecon-europe-2026' } });
+      component.handleSSEEvent({ type: 'done', data: null });
+      await fixture.whenStable();
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2026');
+      expect(savedBrief()?.eventDetails.slug).toBe('kubecon-europe-2026');
+
+      component.enterEmailEditMode();
+      component.emailEditForm.controls['dates'].setValue('March 23-26, 2027');
+      component.saveEmailEdit();
+      await fixture.whenStable();
+
+      expect(component.eventDetails()?.slug).toBe('kubecon-europe-2027');
+      expect(campaignService.loadBrief.mock.calls.map(([slug]) => slug)).toContain('kubecon-europe-2027');
+      expect(savedBrief()).toBeNull();
+    });
 
     it('looks the generated slug up when it differs from the url and offers what it finds on the review step', async () => {
       const generated = 'kubecon-europe-2031';
@@ -560,7 +764,7 @@ describe('PlanningTabComponent brief read-back', () => {
     });
 
     describe('a brief the year guess found under the generated slug', () => {
-      const year = new Date().getFullYear();
+      const year = 2026; // The year the clock is pinned to (#6654): read at collection, before the pin.
       const generated = `kubecon-europe-${year + 1}`;
 
       async function foundBeforeGenerating(result: CampaignBriefLoadResult): Promise<void> {
@@ -1404,6 +1608,8 @@ describe('PlanningTabComponent editing an existing brief', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {
@@ -1889,6 +2095,8 @@ describe('PlanningTabComponent delivery-type mode', () => {
   // scheduler stays real, so `whenStable()` behaves exactly as before.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    // Pinned so a fixture dated this year is not read as an earlier edition next year (#6654).
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
   });
 
   afterEach(() => {

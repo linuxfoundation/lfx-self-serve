@@ -195,7 +195,7 @@ describe('EventsController.submitTravelFundApplication', () => {
   });
 
   it('submits with the resolved Salesforce event', async () => {
-    const resolved = { salesforceEventId: 'sf-1', isCommunityEvent: false };
+    const resolved = { salesforceEventId: 'sf-1', isCommunityEvent: false, projectId: 'proj-1' };
     getOpenTravelFundEvent.mockResolvedValue(resolved);
     const next = vi.fn();
 
@@ -213,7 +213,7 @@ describe('EventsController.submitTravelFundApplication', () => {
     ['a start in the past', { ...communityEvent, startDate: '2020-01-01', endDate: '2020-01-02' }],
     ['an end before the start', { ...communityEvent, endDate: '2099-02-28' }],
   ])('rejects a community event application with %s', async (_label, community) => {
-    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
+    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
     const next = vi.fn();
 
     await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent: community }), buildRes(), next);
@@ -223,7 +223,7 @@ describe('EventsController.submitTravelFundApplication', () => {
   });
 
   it('accepts a complete community event application', async () => {
-    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
+    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
     const next = vi.fn();
 
     await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent }), buildRes(), next);

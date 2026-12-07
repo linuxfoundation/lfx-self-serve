@@ -32,7 +32,8 @@ export function toMajorityRules(vote: Pick<Vote, 'quorum_percentage' | 'winning_
  * Turnout against a Majority vote's quorum (#6392)
  * @description Turnout counts every response, abstentions included, against the invited electorate. The check uses the raw
  * ratio (`cast × 100 ≥ quorum × recipients`), never the display percentage, which caps an incomplete count at 99%. Zero
- * recipients never meet a quorum; no quorum always passes.
+ * recipients never meet a quorum; no quorum always passes. `votersNeeded` (#6486) is the smallest extra turnout that passes
+ * that same raw check, `ceil(quorum × recipients / 100) − cast`, never below 0, and 0 with no quorum or no recipients.
  * @param counts - `num_votes_cast` and `num_recipients` from `/results`, or the vote's live counts mapped onto them
  * @param rules - The vote's rules from {@link toMajorityRules}
  */
@@ -45,10 +46,51 @@ export function computeMajorityQuorumStatus(
   const turnoutPercent = recipients > 0 ? computeParticipationPercent(cast, recipients) : 0;
   const required = rules.quorumPercentage;
   if (required === null) {
-    return { required, turnoutPercent, met: true, reached: false };
+    return { required, turnoutPercent, met: true, reached: false, votersNeeded: 0 };
   }
   const reached = recipients > 0 && cast * 100 >= required * recipients;
-  return { required, turnoutPercent, met: reached, reached };
+  const votersNeeded = recipients > 0 ? Math.max(0, Math.ceil((required * recipients) / 100) - cast) : 0;
+  return { required, turnoutPercent, met: reached, reached, votersNeeded };
+}
+
+/**
+ * The voters-needed line under a live Majority quorum (#6486)
+ * @param count - `votersNeeded` from {@link computeMajorityQuorumStatus}
+ * @returns e.g. "4 more voters needed to reach quorum" / "1 more voter needed to reach quorum"
+ */
+export function formatMajorityVotersNeeded(count: number): string {
+  return `${count} more ${count === 1 ? 'voter' : 'voters'} needed to reach quorum`;
+}
+
+/**
+ * The live leader line per question of an open Majority vote (#6486)
+ * @description States the leading option's share of the votes cast for an option (abstentions excluded) against the
+ * threshold, without declaring a winner. Like {@link describeMajorityOutcome}, the Overview summary and the Majority
+ * result bars, it uses an option-votes-only base and names that denominator explicitly. A question with no option votes,
+ * or no outcome, gets no line. Lines carry a "Q1: " prefix only when the vote has several questions.
+ * @param questions - Views from `buildVoteResultsQuestions`, in API order
+ * @param outcomes - Outcomes by question id from {@link buildMajorityQuestionOutcomes}
+ * @returns e.g. ["Approve leads with 62% of votes cast for an option (needs 50% or more)"] or
+ * ["Q1: A and B are tied at 40% of votes cast for an option (most votes wins)", …]
+ */
+export function buildMajorityLeaderLines(questions: VoteResultsQuestion[], outcomes: ReadonlyMap<string, VoteMajorityQuestionOutcome>): string[] {
+  const lines: string[] = [];
+  questions.forEach((question, index) => {
+    const outcome = outcomes.get(question.questionId);
+    const names = question.options.filter((option) => option.isLeading).map((option) => option.text);
+    if (!outcome || outcome.leaderVotes === 0 || names.length === 0) return;
+
+    const optionVotes = question.options.reduce((sum, option) => sum + option.voteCount, 0);
+    // A rounded share can equal the threshold while the exact ratio still falls short (e.g. 2/3 against 67%).
+    const roundedAcrossThreshold =
+      outcome.threshold !== null && outcome.leaderShare >= outcome.threshold && outcome.leaderVotes * 100 < outcome.threshold * optionVotes;
+    const pending = roundedAcrossThreshold ? ', not met yet' : '';
+    const clause = outcome.threshold === null ? 'most votes wins' : `needs ${outcome.threshold}% or more${pending}`;
+    const standing = names.length > 1 ? `${joinNames(names)} are tied at` : `${names[0]} leads with`;
+    const prefix = questions.length > 1 ? `Q${index + 1}: ` : '';
+    lines.push(`${prefix}${standing} ${outcome.leaderShare}% of votes cast for an option (${clause})`);
+  });
+  return lines;
 }
 
 /**
@@ -105,17 +147,24 @@ export function buildMajorityQuestionOutcomes(results: VoteResultsResponse | nul
 /**
  * Re-marks plurality question views with the Majority verdict (#6392), so a Winner or Tied tag only appears when the option
  * met the rules. `isLeading` is kept for the live highlight.
+ * @description Also rebases every option's percentage onto the votes cast for an option (abstentions excluded), the same
+ * base and label rounding as the outcome's `leaderShare`. `barPercentage` preserves the unrounded share so rounding cannot
+ * move a bar onto the winning `thresholdPercent` marker (#6485). Applies to open and closed votes alike.
  * @param questions - Views from `buildVoteResultsQuestions`
  * @param outcomes - Outcomes from {@link buildMajorityQuestionOutcomes}
  */
 export function applyMajorityOutcomeToQuestions(questions: VoteResultsQuestion[], outcomes: VoteMajorityQuestionOutcome[]): VoteResultsQuestion[] {
   const byId = new Map(outcomes.map((outcome) => [outcome.questionId, outcome]));
   return questions.map((question) => {
-    const result = byId.get(question.questionId)?.result ?? 'none';
+    const outcome = byId.get(question.questionId);
+    const result = outcome?.result ?? 'none';
     return {
       ...question,
+      thresholdPercent: outcome?.threshold ?? null,
       options: question.options.map((option) => ({
         ...option,
+        percentage: question.totalVotes > 0 ? Math.round((option.voteCount / question.totalVotes) * 100) : 0,
+        barPercentage: question.totalVotes > 0 ? (option.voteCount / question.totalVotes) * 100 : 0,
         isWinner: result === 'winner' && option.isLeading,
         isTied: result === 'tie' && option.isLeading,
       })),
@@ -146,8 +195,8 @@ function noWinnerReason(outcome: VoteMajorityQuestionOutcome): string {
 }
 
 /**
- * The verdict sentence for a closed Majority question (#6392). It names its base, because the result bars show percentages
- * of all responses while the threshold counts only the votes cast for an option.
+ * The verdict sentence for a closed Majority question (#6392). It names its base, the votes cast for an option, which is
+ * also the base of the option's bar, so the share matches the bar (#6485).
  * @param outcome - An outcome from {@link buildMajorityQuestionOutcomes}
  * @returns e.g. "A won with 4 votes (67% of votes cast for an option), meeting the 50% threshold."
  */

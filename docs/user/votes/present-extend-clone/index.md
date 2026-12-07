@@ -4,7 +4,7 @@ description: How to present a vote on screen, extend its deadline, send the resu
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, present, extend, clone, summary, qr-code, deadline, majority]
-last_updated: 2026-11-30
+last_updated: 2026-12-04
 intercom_collection: Votes
 ---
 
@@ -23,7 +23,7 @@ You need permission to manage the vote. If you don't have it, **Present** isn't 
 
 ### While the vote is open
 
-The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet**, which changes to **Reached** once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable.
+The presenter shows the vote's title and description (with its paragraphs, line breaks, and lists kept; a long description scrolls inside its own area), a live count of how many people have voted out of how many are eligible, and when the vote closes. It does not show how the votes are splitting. Tallies stay hidden until the vote ends. A Majority vote with a quorum also shows a line such as **Quorum 50% · 30% so far · Not reached yet · 2 more voters needed to reach quorum**, which changes to **Reached**, without the count of voters needed, once enough voters have taken part. The line is hidden while the number of voters who have taken part, or the number eligible, is unavailable.
 
 Descriptions follow the same [formatting rules](../create-vote/#description-formatting) as the ballot and vote page, including a literal fallback for mixed unsupported placeholders and HTML.
 
@@ -51,7 +51,7 @@ If a ranked question's final results contain no rankings, it shows **Final resul
 
 For Condorcet IRV, the presenter and the vote's page use the same outcome interpretation. If the voting service returns every option without selecting a winner, both say no winner could be determined rather than marking every option **Tied**. A tie among only some options still names and marks those options **Tied**, including a service-selected option missing from the result tables. For instant-runoff fallback, both views order remaining non-winning options by final-round vote counts and use their head-to-head comparison when counts match. Configured option names are kept even if the service supplies different winner text.
 
-For a Majority vote with one question, the banner shows the verdict once the final results load: **Winner:** followed by the winning option and how it met the threshold, **Tied**, or **No winner** with the reason (**Quorum not met**, **Threshold not met**, **Quorum and threshold not met**, or **No votes were cast for an option**). Only a winning option's bar is green. A Majority vote with several questions keeps the **Vote ended** banner and shows each question's verdict under its heading. See [Majority results](../vote-results/#majority-results).
+For a Majority vote with one question, the banner shows the verdict once the final results load: **Winner:** followed by the winning option and how it met the threshold, **Tied**, or **No winner** with the reason (**Quorum not met**, **Threshold not met**, **Quorum and threshold not met**, or **No votes were cast for an option**). Only a winning option's bar is green. Each bar shows the option's share of the votes cast for an option, so it matches the verdict. When a winning threshold is set, each bar has a line at that threshold with a **Winning threshold: N% or more** note under the options. Bar widths use unrounded shares; the labels and verdict shares round to whole numbers. Near the threshold line, rely on the verdict, which uses exact vote counts. **Abstain** shows only the count, with no bar or percentage. A Majority vote with several questions keeps the **Vote ended** banner and shows each question's verdict under its heading. See [Majority results](../vote-results/#majority-results).
 
 If results are still being finalized, the presenter keeps tallies, abstentions, and turnout hidden and checks again for a limited time. A failed check during that wait does not interrupt the finalizing message or stop the remaining checks. If results are still unavailable after the automatic checks stop, exit and reopen the presenter to try again.
 

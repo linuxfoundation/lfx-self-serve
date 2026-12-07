@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-03
+last_updated: 2026-12-05
 intercom_collection: Votes
 ---
 
@@ -117,7 +117,7 @@ While loading, the cells show dashes and cannot be selected. A successfully load
 
 ## Project context
 
-Votes are scoped to a specific project or foundation. Use the lens switcher to change your active context and see votes for a different project.
+Votes are scoped to a specific project or foundation. To manage votes for a different project, use the lens switcher to change your active context. To vote, you don't need to switch: **Me → Votes** lists every vote you are invited to.
 
 ## Related sections
 

@@ -34,11 +34,39 @@ export interface OrgLensAccountContextResponse {
 }
 
 // Foundations and Projects section
-export type OrgLensRowKind = 'member' | 'non_member' | 'outside_lf';
+/**
+ * `lf_membership_unknown`: an LF foundation row of a company with no linked company account, so nothing says whether
+ * it is a member. Never rendered as "Non-member"; sorts like `non_member` rows. `outside_lf` says where the foundation
+ * sits, not membership.
+ */
+export type OrgLensRowKind = 'member' | 'non_member' | 'lf_membership_unknown' | 'outside_lf';
 export type OrgRoleBadge = 'Director' | 'Member' | 'Non-Member';
 export type VotingStatusBadge = 'Voting' | 'Observer' | '—';
 export type GovernanceParticipationBucket = 'Active' | 'Partial' | 'Inactive' | '—';
 export type ProjectInfluenceBucket = 'Leading' | 'Contributing' | 'Participating' | 'Silent';
+
+/**
+ * Whether the membership figures of an Overview response are known. They need a linked company account: a company
+ * without one answers `available: false` with the reason, and its membership fields are `null`, never a value that
+ * reads as "not a member".
+ */
+export interface OrgLensMembershipAvailability {
+  available: boolean;
+  reason?: 'no-linked-account';
+}
+
+/**
+ * The company the Company Lens Overview shows. `key` is what the `/api/analytics/org-*` rows are read by and `lensKey`
+ * what the `/api/orgs/:orgUid/lens/*` rows are: an account company's account id and org uid, or a CDP company's CDP id
+ * for both. Empty until the company is known.
+ */
+export interface OrgOverviewCompany {
+  kind: 'account' | 'cdp';
+  key: string;
+  lensKey: string;
+  name: string;
+  membershipTier: string | null;
+}
 
 /** One project row inside a foundation's inline-detail table; sorted by commits DESC on the wire. */
 export interface OrgLensFoundationProject {
@@ -68,8 +96,10 @@ export interface OrgLensFoundationRow {
   membershipTierDisplayName: string | null;
   projectCount: number;
   badges: {
-    orgRole: OrgRoleBadge;
-    votingStatus: VotingStatusBadge;
+    /** `null` when membership is not available for the company (see `OrgLensMembershipAvailability`). */
+    orgRole: OrgRoleBadge | null;
+    /** `null` when membership is not available for the company. */
+    votingStatus: VotingStatusBadge | null;
     governanceParticipation: GovernanceParticipationBucket;
     /** 0..1; null on outside-lf rows (no LF governance to participate in). */
     governanceAttendancePct: number | null;
@@ -84,7 +114,8 @@ export interface OrgLensFoundationRow {
 
 export interface OrgLensFoundationsStatStrip {
   foundations: {
-    total: number;
+    /** Foundations the company is a member of; `null` when membership is not available for the company. */
+    total: number | null;
     /** Zero buckets MUST be omitted on the wire. */
     breakdown: Partial<Record<MembershipTierClass, number>>;
   };
@@ -111,10 +142,13 @@ export interface OrgLensFoundationsStatStrip {
 }
 
 export interface OrgLensFoundationsAndProjectsResponse {
+  /** The company the rows are for: its account id, or the CDP id of a company with no linked account. */
   accountId: string;
   accountName: string;
+  /** Whether the membership figures (member-foundations count, Company Role, Voting Status) are known for the company. */
+  membership: OrgLensMembershipAvailability;
   statStrip: OrgLensFoundationsStatStrip;
-  /** Render-ordered: member tier-ranked → non-member by project count → outside-lf last. */
+  /** Render-ordered: member tier-ranked → non-member (and membership-unknown) by project count → outside-lf last. */
   rows: OrgLensFoundationRow[];
 }
 

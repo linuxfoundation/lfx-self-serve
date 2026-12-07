@@ -4,7 +4,7 @@ description: Frequently asked questions about crowdfunding initiatives and donat
 audience: [all]
 product_area: Crowdfunding
 tags: [crowdfunding, faq, initiatives, donations, recurring, refunds]
-last_updated: 2026-11-10
+last_updated: 2026-12-07
 intercom_collection: Crowdfunding
 ---
 
@@ -39,7 +39,7 @@ Yes. Choose to donate anonymously when you donate on LFX Crowdfunding, or change
 
 ## What if a charge on my recurring donation can't be processed?
 
-A charge fails when the linked payment method cannot be processed — for example, because the card is expired, declined, or has been removed from your account. To resolve it, check that your saved card is valid and up to date in the **Payment Methods** section of the **Crowdfunding → Donations** page. See [Manage Payment Methods](../manage-payment-methods/) for steps to add or update a card.
+A charge fails when the linked payment method cannot be processed — for example, because the card is expired, declined, or has been removed from your account. The recurring donation is then marked **Past due**, and the charge will be retried; if every retry fails, the subscription is canceled. To resolve it, check that your saved card is valid and up to date in the **Payment Methods** section of the **Crowdfunding → Donations** page. See [Manage Payment Methods](../manage-payment-methods/) for steps to add or update a card.
 
 ## Can I get a refund for a crowdfunding donation?
 

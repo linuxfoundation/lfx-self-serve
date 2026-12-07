@@ -1263,6 +1263,7 @@ describe('fromBriefResponse', () => {
       ...briefWithSlug('kubecon-eu-2026'),
       googleCallouts: ['Early bird pricing', 'Co-located events'],
       googleSitelinks: [{ text: 'Register', finalUrl: 'https://events.linuxfoundation.org/kubecon-eu-2026/register/' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     };
 
     await new CampaignServiceClient().saveBrief(req, original, 'kubecon-eu-2026', 'tlf', 'b-1');

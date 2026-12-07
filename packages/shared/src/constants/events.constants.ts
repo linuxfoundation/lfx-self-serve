@@ -14,6 +14,7 @@ import type {
   MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
+  TravelFundOrgFundingType,
   TravelFundRequestsResponse,
   VisaRequestsResponse,
   TravelFundStep,
@@ -170,6 +171,32 @@ export const ACCOMMODATION_PAID_BY_OPTIONS: { label: string; value: AttendeeAcco
   { label: 'The Linux Foundation', value: 'the_linux_foundation' },
   { label: 'CNCF', value: 'cncf' },
 ];
+
+/** Salesforce project IDs whose events ask project-specific travel fund questions (matched against TRAVEL_FUND_EVENTS.PROJECT_ID) */
+export const TRAVEL_FUND_PROJECT_IDS = {
+  CNCF: 'a0941000002wBz4AAE',
+  PYTORCH: 'a092M00001LkQdtQAF',
+} as const;
+
+/** "Can you receive funds…" options for every event except CNCF */
+export const TRAVEL_FUND_ORG_FUNDING_OPTIONS: { label: string; value: TravelFundOrgFundingType }[] = [
+  { label: 'No', value: 'no_funding' },
+  { label: 'Partial Assistance', value: 'partial_assistance' },
+];
+
+/** CNCF events also accept full funding from the applicant's company */
+export const TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: { label: string; value: TravelFundOrgFundingType }[] = [
+  { label: 'Yes', value: 'yes' },
+  { label: 'Partial Assistance', value: 'partial_assistance' },
+  { label: 'No', value: 'no_funding' },
+];
+
+/** Default organization funding answer; also what an event switch resets to */
+export const TRAVEL_FUND_DEFAULT_ORG_FUNDING: TravelFundOrgFundingType = 'no_funding';
+/** Max length of the CNCF scholarship reason */
+export const TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH = 750;
+/** Max length of the CNCF contributed projects list */
+export const TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH = 1000;
 
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];

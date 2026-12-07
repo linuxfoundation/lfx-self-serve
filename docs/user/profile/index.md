@@ -4,7 +4,7 @@ description: Manage your personal identity in LFX Self Serve — name, photo, Ab
 audience: [all]
 product_area: Profile
 tags: [profile, edit, about-me, photo, public-profile, visibility]
-last_updated: 2026-11-05
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
@@ -29,7 +29,7 @@ All authenticated users have a profile. Every user can view and edit their own p
 
 ### Navigation
 
-Go to **app.lfx.dev** and select [**Profile & Account**](/profile) from the left navigation sidebar. Your personal details are edited in the **Edit Profile** drawer — see [Edit your profile](./edit-profile/).
+Go to **app.lfx.dev** and select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar. Your personal details are edited in the **Edit Profile** drawer — see [Edit your profile](./edit-profile/).
 
 ### Your public profile
 

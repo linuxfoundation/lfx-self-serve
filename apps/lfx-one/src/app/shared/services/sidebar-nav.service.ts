@@ -332,7 +332,7 @@ export class SidebarNavService {
       ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
     ];
     const items: SidebarMenuItem[] = [
-      sectionItem('dashboard'),
+      sectionItem('overview'),
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },

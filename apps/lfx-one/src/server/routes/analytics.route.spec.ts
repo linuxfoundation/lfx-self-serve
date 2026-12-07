@@ -589,3 +589,76 @@ describe('analytics router — the all employee view is admitted only on the Ove
     }
   });
 });
+
+describe('analytics router — the Overview key resolver runs first on every Overview row', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const ACCOUNT_ID = '0014100000BetaAAAA';
+  interface RouteLayer {
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { name: string } }[] };
+  }
+
+  // Every Overview row follows the `/org-involvement-*` / `/org-foundation-*` naming, so a new one is enumerated here
+  // whether or not it mounts the resolver, and fails below if it does not.
+  const overviewPaths = (analyticsRouter.stack as RouteLayer[])
+    .map((layer) => layer.route)
+    .filter((route): route is NonNullable<RouteLayer['route']> => !!route?.methods['get'] && /^\/org-(involvement|foundation)-/.test(route.path))
+    .map((route) => route);
+
+  const askedForLfStaff = () =>
+    checkAccessStrict.mock.calls.some(([, resources]) =>
+      (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
+    );
+
+  beforeEach(() => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_OVERVIEW', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('finds the four Overview rows the page reads', () => {
+    expect(overviewPaths.map((route) => route.path).sort()).toEqual(
+      expect.arrayContaining([
+        '/org-foundation-coverage',
+        '/org-involvement-contributors-monthly',
+        '/org-involvement-event-attendance-monthly',
+        '/org-involvement-maintainers-monthly',
+      ])
+    );
+  });
+
+  it.each(overviewPaths.map((route) => [route.path, route] as const))('%s mounts the resolver as its first handler', (_path, route) => {
+    expect(route.stack[0]?.handle.name).toBe('cdpOverviewKeyResolver');
+  });
+
+  it.each(overviewPaths.map((route) => route.path))('%s refuses a CDP id to a caller who is not LF staff, before the account check', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${CDP_ID}`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
+    expect(askedForLfStaff()).toBe(true);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(overviewPaths.map((route) => route.path))('%s refuses a CDP id to a global org admin who is not LF staff', async (path) => {
+    // Admitted to every team but lf-staff: the former global org admins audience gains nothing.
+    checkAccessStrict.mockImplementation(
+      async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, r.id !== 'lf-staff']))
+    );
+
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${CDP_ID}`);
+
+    expect(res.status).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(overviewPaths.map((route) => route.path))('%s keeps the account check for an account id, without the LF-staff check', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ACCOUNT_ID}`);
+
+    expect(res.status).toBe(403);
+    expect(getAccessAwareOrgs).toHaveBeenCalled();
+    expect(askedForLfStaff()).toBe(false);
+  });
+});

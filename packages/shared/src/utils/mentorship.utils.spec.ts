@@ -477,6 +477,16 @@ describe('getMentorshipEnrollLogoError', () => {
   });
 });
 
+/** The standard Cover Letter's description as create and update send it. */
+const COVER_LETTER_SENT = [
+  'A letter to the program covering the following topics:',
+  '',
+  '- How did you find out about our mentorship program?',
+  '- Why are you interested in this program?',
+  '- What experience and knowledge/skills do you have that are applicable to this program?',
+  '- What do you hope to get out of this mentorship experience?',
+].join('\n');
+
 describe('toMentorshipEnrollCreateRequest', () => {
   const project: MentorshipLfProject = { id: 'proj-1', name: 'Acme Rocket', slug: 'acme-rocket', logoUrl: 'https://cdn.example/acme.png' };
 
@@ -596,6 +606,16 @@ describe('toMentorshipEnrollCreateRequest', () => {
     ]);
   });
 
+  it('sends the standard Cover Letter with the prompts the wizard lists under it, and the other standard rows as they are', () => {
+    const standard = createEmptyMentorshipEnrollForm().prerequisites;
+
+    const request = toMentorshipEnrollCreateRequest(validForm({ prerequisites: standard }), project);
+
+    expect(request.prerequisites.map((item) => item.description)).toEqual(
+      standard.map((item) => (item.id === 'prereq-cover' ? COVER_LETTER_SENT : item.description))
+    );
+  });
+
   it('sends custom as false for the standard prerequisites and true for an added card', () => {
     const standard = createEmptyMentorshipEnrollForm().prerequisites;
     const prerequisites = [...standard, { ...createEmptyCustomMentorshipPrerequisite(), name: 'Essay', description: 'Why you.' }];
@@ -676,6 +696,20 @@ describe('formFromMentorshipEnrollImport', () => {
 
     expect(form.prerequisites.find((item) => item.id === 'prereq-coding')).toMatchObject({ required: true, challengeUrl: 'https://challenge.example/task' });
     expect(form.prerequisites.some((item) => item.custom)).toBe(false);
+  });
+
+  it('selects the standard Cover Letter as create sends it, and as programs stored it before create sent its prompts', () => {
+    const cover = createEmptyMentorshipEnrollForm().prerequisites.find((item) => item.id === 'prereq-cover');
+
+    for (const description of [COVER_LETTER_SENT, 'A letter to the program covering the following topics:']) {
+      const form = formFromMentorshipEnrollImport('mp_1', {
+        ...imported,
+        prerequisites: [{ id: 'imported-0', name: 'Cover Letter', description, required: true, requireFile: true, custom: true }],
+      });
+
+      expect(form.prerequisites.find((item) => item.id === 'prereq-cover')).toEqual({ ...cover, required: true });
+      expect(form.prerequisites.some((item) => item.custom)).toBe(false);
+    }
   });
 
   it('reads the Coding Challenge URL only from a Challenge: line at the end of its description', () => {

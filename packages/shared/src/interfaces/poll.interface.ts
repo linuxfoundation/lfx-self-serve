@@ -1121,6 +1121,8 @@ export interface VoteMajorityQuorumStatus {
   met: boolean;
   /** A quorum is set and turnout has reached it — false when no quorum is set */
   reached: boolean;
+  /** Additional voters needed to reach the quorum (#6486); 0 when reached, when no quorum is set, or with no recipients */
+  votersNeeded: number;
 }
 
 /** Result of judging one Majority question (#6392). */
@@ -1158,8 +1160,10 @@ export interface VoteResultsOption {
   text: string;
   /** Number of votes received */
   voteCount: number;
-  /** Percentage of total votes (0-100) */
+  /** Share of all responses cast (0-100); on a Majority vote, share of the votes cast for an option, set by applyMajorityOutcomeToQuestions (#6485) */
   percentage: number;
+  /** Unrounded Majority share for bar geometry; other voting methods fall back to percentage. */
+  barPercentage?: number;
   /** Whether this option is the winner (highest votes, no tie) - only for closed votes */
   isWinner: boolean;
   /** Whether this option is tied for the lead - only for closed votes */
@@ -1179,8 +1183,10 @@ export interface VoteResultsQuestion {
   question: string;
   /** Processed options with vote counts and percentages */
   options: VoteResultsOption[];
-  /** Total votes cast for this question */
+  /** Sum of option votes for this question (abstentions excluded) */
   totalVotes: number;
+  /** Majority winning threshold for the bar marker (#6485); null or absent when none */
+  thresholdPercent?: number | null;
 }
 
 /**

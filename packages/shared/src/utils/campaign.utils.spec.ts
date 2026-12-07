@@ -374,6 +374,14 @@ describe('describeCampaignDispatchFailure', () => {
 });
 
 describe('briefSlugYearCandidates (#5492)', () => {
+  it('looks back, this year then last, never ahead, for a Post-Event send (#6654)', () => {
+    expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2027, true)).toEqual([
+      'kubecon-cloudnativecon-europe-2027',
+      'kubecon-cloudnativecon-europe-2026',
+    ]);
+    expect(briefSlugYearCandidates('open-source-summit-europe-2027', 2027, true)).toEqual([]);
+  });
+
   it('gives the slug with this year and each of the next two, latest first', () => {
     // Latest first: this year's edition has often already happened, and the first hit is offered.
     expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2026)).toEqual([

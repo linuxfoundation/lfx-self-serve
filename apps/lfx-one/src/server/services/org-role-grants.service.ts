@@ -3,9 +3,7 @@
 
 import {
   ACCESS_CHECK_BATCH_SIZE,
-  CDP_GLOBAL_ORG_ADMINS_TEAM_ID,
   LF_CONTRACTOR_TEAM_ID,
-  LF_STAFF_TEAM_ID,
   LF_TEAM_IDS,
   ORG_ACCESS_AWARE_CACHE_TTL_MS,
   ORG_ACCESS_AWARE_FAILED_STAFF_CHECK_CACHE_TTL_MS,
@@ -42,7 +40,6 @@ import { isFilterSafeIdentifier, isFilterSafeUsername } from '@lfx-one/shared/ut
 import { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 
-import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { AccessCheckService } from './access-check.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
@@ -59,18 +56,6 @@ import { cacheKeyNamespace, valkeyService } from './valkey.service';
  * lists, never this one.
  */
 const ORG_WIDE_READ_TEAM_IDS = [...LF_TEAM_IDS, ...ORG_ADMIN_TEAM_IDS] as const;
-
-/**
- * The CDP company audience: `lf-staff`, plus the one global org admins team while the
- * `OrgLensCdpGlobalOrgAdmins` server switch is on, and nothing else. Unlike `ORG_WIDE_READ_TEAM_IDS`
- * this IS a read gate (the gate of record for CDP companies, an ADR-0043 amendment): `requireCdpAudience` asks
- * the authorizer for `team:<id>#member` on exactly these ids in one strict batch. Composed from the dedicated
- * `CDP_GLOBAL_ORG_ADMINS_TEAM_ID` literal, never from `ORG_ADMIN_TEAM_IDS` or `LF_TEAM_IDS`, so a team added to
- * either source list (Org Lens search) never silently joins it; `global-org-auditors` is never in it.
- */
-export function cdpAudienceTeamIds(): readonly string[] {
-  return isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpGlobalOrgAdmins) ? [LF_STAFF_TEAM_ID, CDP_GLOBAL_ORG_ADMINS_TEAM_ID] : [LF_STAFF_TEAM_ID];
-}
 
 /** Loads caller role grants from b2b_org_settings (FR-018a "what can I see" pattern; spec 022 data-model.md). */
 export class OrgRoleGrantsService {
@@ -810,7 +795,7 @@ export class OrgRoleGrantsService {
    * `PersonaDetectionService.checkLFStaff` (`LF_STAFF_TEAM_ID`), with separate
    * consumers: that one gates non-Org-Lens surfaces, so widening either must not widen the other.
    * The CDP company read gate is the one team-membership read gate, and it uses neither:
-   * `resolveCdpAudience` runs its own strict batch over `cdpAudienceTeamIds()`.
+   * `resolveCdpAudience` runs its own strict check of `team:lf-staff#member`.
    *
    * No permission semantics live here: the relation is defined in the FGA model and this only reads the
    * authorizer's answer, which is why it does not conflict with the gateway-enforced-authorization

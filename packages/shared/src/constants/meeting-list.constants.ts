@@ -6,6 +6,8 @@ import { RECURRENCE_DAYS_OF_WEEK } from './meeting.constants';
 import type {
   MeetingCalendarTypeColor,
   MeetingDetailsFeature,
+  MeetingExportFormat,
+  MeetingExportFormatOption,
   MeetingGroupTypePattern,
   MeetingHomeArtifact,
   MeetingHomeAttendanceKind,
@@ -157,6 +159,29 @@ export const MEETING_DETAILS_FEATURES: readonly MeetingDetailsFeature[] = [
 
 /** Id the meeting details drawer registers with the app's open-overlay tracking while it is open. */
 export const MEETING_DETAILS_OVERLAY_ID = 'meeting-details-drawer';
+
+/** Analytics event sent when a meeting transcript or summary is downloaded. */
+export const MEETING_EXPORT_EVENT = 'meeting_export';
+
+/** Every Download menu item a meeting dialog can offer, by format. */
+export const MEETING_EXPORT_FORMAT_OPTIONS: Readonly<Record<MeetingExportFormat, MeetingExportFormatOption>> = {
+  txt: { format: 'txt', label: 'Plain text', icon: 'fa-light fa-file-lines', iconClass: 'text-gray-600', mimeType: 'text/plain' },
+  md: { format: 'md', label: 'Markdown', icon: 'fa-brands fa-markdown', iconClass: 'text-gray-900', mimeType: 'text/markdown' },
+  docx: {
+    format: 'docx',
+    label: 'Word document',
+    icon: 'fa-light fa-file-word',
+    iconClass: 'text-blue-700',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
+  pdf: { format: 'pdf', label: 'PDF', icon: 'fa-light fa-file-pdf', iconClass: 'text-red-600', mimeType: 'application/pdf' },
+};
+
+/** Transcript Download menu, in order; DOCX and PDF follow TXT once the server generates them. */
+export const MEETING_TRANSCRIPT_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [MEETING_EXPORT_FORMAT_OPTIONS.txt];
+
+/** AI summary Download menu, in order; PDF and DOCX follow MD once the server generates them. */
+export const MEETING_SUMMARY_EXPORT_FORMATS: readonly MeetingExportFormatOption[] = [MEETING_EXPORT_FORMAT_OPTIONS.md];
 
 /** Analytics event sent when the meeting details drawer opens, in place of a meeting page view. */
 export const MEETING_DETAILS_OPENED_EVENT = 'Meeting Details Opened';

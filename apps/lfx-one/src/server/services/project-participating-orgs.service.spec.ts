@@ -353,20 +353,17 @@ describe('ProjectParticipatingOrgsService.getOrgLensLinks CDP links follow the c
     filterAddressableCdpIds.mockResolvedValue([CDP_ID]);
   });
 
-  it.each([
-    [true, 'LF staff'],
-    [false, 'an audience member who is not LF staff'],
-  ])('asks for small groups only for the gate answer lfStaff=%s (%s)', async (lfStaff) => {
-    resolveCdpAudience.mockResolvedValue({ status: 'in', lfStaff });
+  it('asks the warehouse for the CDP ids of a caller in the audience, small groups included', async () => {
+    resolveCdpAudience.mockResolvedValue({ status: 'in' });
 
     const links = await service.getOrgLensLinks(req, query);
 
-    expect(filterAddressableCdpIds).toHaveBeenCalledWith([CDP_ID], lfStaff);
+    expect(filterAddressableCdpIds).toHaveBeenCalledWith([CDP_ID]);
     expect(links.cdpCompanyIds).toEqual([CDP_ID]);
   });
 
   it('gives no CDP link, and reads nothing, to a caller outside the audience', async () => {
-    resolveCdpAudience.mockResolvedValue({ status: 'out', lfStaff: false });
+    resolveCdpAudience.mockResolvedValue({ status: 'out' });
 
     const links = await service.getOrgLensLinks(req, query);
 

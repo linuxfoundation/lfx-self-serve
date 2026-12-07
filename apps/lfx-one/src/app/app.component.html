@@ -7,6 +7,11 @@
 @defer (when meetingComposer.isOpen(); prefetch when canPrefetchComposer()) {
   <lfx-meeting-composer-host />
 }
+@defer (when groupComposer.isOpen()) {
+  @if (groupComposer.isOpen()) {
+    <lfx-group-composer />
+  }
+}
 
 <router-outlet />
 

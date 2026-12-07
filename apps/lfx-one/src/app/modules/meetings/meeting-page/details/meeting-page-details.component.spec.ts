@@ -277,6 +277,14 @@ describe('MeetingPageDetailsComponent', () => {
     });
   });
 
+  describe('after the meeting is deleted', () => {
+    it('leaves for the meetings list, without a history entry', () => {
+      source().meetingDeleted?.();
+
+      expect(navigate).toHaveBeenCalledWith(['/meetings'], { replaceUrl: true });
+    });
+  });
+
   describe('after an edit is saved', () => {
     const save = (): void => {
       TestBed.createComponent(MeetingPageDetailsComponent);

@@ -4,7 +4,7 @@ description: Manage your email addresses, password, two-factor authentication, a
 audience: [all]
 product_area: Account
 tags: [account, settings, email, password, developer, api-token, security, meeting-invitations]
-last_updated: 2026-11-16
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -21,7 +21,7 @@ The Settings tab manages your account security and access credentials — email 
 ## Open Settings
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Profile & Account**](/profile) from the left navigation sidebar.
+2. Select [**Profile & Account**](https://app.lfx.dev/profile) from the left navigation sidebar.
 3. Open the **Settings** tab, or go directly to `/profile/settings`.
 
 ## Available settings

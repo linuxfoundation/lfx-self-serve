@@ -204,3 +204,4 @@ export * from './cdp-company.constants';
 export * from './cdp-company-view.constants';
 export * from './share-kit.constants';
 export * from './event-registration.constants';
+export * from './utm-log.constants';

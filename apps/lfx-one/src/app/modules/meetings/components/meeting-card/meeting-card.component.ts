@@ -84,6 +84,7 @@ import {
   getMeetingSelfRemovalMessage,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  canReviewPastMeetingSummary,
   isPastMeetingSummaryReadOnly,
   isSameOccurrenceId,
   retainConfirmedRsvp,
@@ -235,6 +236,11 @@ export class MeetingCardComponent implements OnInit {
 
   // Computed values for template
   public readonly summaryContent: Signal<string | null> = this.initSummaryContent();
+  /**
+   * Whether the viewer may review, edit and approve the past meeting's AI summary. Maps to the FGA relation
+   * `v1_past_meeting#summary_approver` (organizer or host), so Meeting Hosts qualify without being organizers.
+   */
+  public readonly canReviewSummary: Signal<boolean> = computed(() => canReviewPastMeetingSummary(this.meeting()));
   public readonly summaryApproved: Signal<boolean> = this.initSummaryApproved();
   public readonly summaryVisible: Signal<boolean> = this.initSummaryVisible();
   public readonly summaryAwaitingApproval: Signal<boolean> = this.initSummaryAwaitingApproval();
@@ -784,9 +790,9 @@ export class MeetingCardComponent implements OnInit {
         pastMeetingUid: getPastMeetingResourceId(this.meeting()),
         meetingTitle: this.meetingTitle(),
         approved: this.summaryApproved(),
-        // Read-only unless the viewer is an organizer with a summary uid to write
-        // to: Edit/Approve are only offered to the viewer the upstream write accepts,
-        // so a non-organizer who can view the summary never sees inert actions.
+        // Read-only unless the viewer can review the summary (summary_approver: organizer
+        // or host) and it has a uid to write to: Edit/Approve are only offered to the viewer
+        // the upstream write accepts, so a viewer who can only read never sees inert actions.
         readOnly: isPastMeetingSummaryReadOnly(this.meeting(), this.summary()),
         // Sync the card the moment an edit/approve succeeds — not on dialog close.
         // The dialog's onClose payload is only built by the "Close" button, so an
@@ -1302,7 +1308,7 @@ export class MeetingCardComponent implements OnInit {
     return computed(() => isPastMeetingSummaryVisible(this.summary()));
   }
 
-  // Drives the organizer-only review banner: requires approval and not yet approved.
+  // Drives the review banner shown to summary reviewers (organizers and hosts): requires approval and not yet approved.
   private initSummaryAwaitingApproval(): Signal<boolean> {
     return computed(() => isPastMeetingSummaryAwaitingApproval(this.summary()));
   }

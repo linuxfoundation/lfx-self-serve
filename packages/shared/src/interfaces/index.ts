@@ -103,6 +103,7 @@ export * from './account.interface';
 
 // Org Lens (per-account TLF membership tier + cdev org mapping) interfaces
 export * from './org-lens.interface';
+export * from './company-overview-foundations.internal.interface';
 
 // Org Lens Projects page (influence + health) interfaces
 export * from './org-lens-projects.interface';

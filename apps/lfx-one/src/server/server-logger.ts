@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { UTM_LOG_CREDENTIAL_PARAM_PATTERN, UTM_LOG_KEYS, UTM_LOG_VALUE_MAX_LENGTH } from '@lfx-one/shared/constants';
 // A deep import: the utils barrel reaches Angular, which specs that load the logger do not compile.
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import { trace } from '@opentelemetry/api';
@@ -13,19 +14,56 @@ import { customErrorSerializer, readLogField, scrubLogRecord } from './helpers/e
 import { SERVICE_NAME } from './server-tracer';
 
 /**
+ * The UTM tags a landing URL carries, as plain fields. Read from the URL after credential
+ * redaction and each value is redacted again, so a credential a caller nests in a tag
+ * (`utm_content=/meetings/m-1?password=…`, or an invite URL) is written as the marker, never in
+ * clear text; a value the shared redaction leaves untouched yet still naming a credential param is
+ * dropped. Values are capped, and only these four are ever emitted.
+ */
+function readUtmTags(redactedUrl: string): Record<string, string> | undefined {
+  let params: URLSearchParams;
+  try {
+    params = new URL(redactedUrl, 'http://localhost').searchParams;
+  } catch {
+    return undefined;
+  }
+
+  const tags: Record<string, string> = {};
+  for (const key of UTM_LOG_KEYS) {
+    const value = params.get(`utm_${key}`);
+    if (!value) {
+      continue;
+    }
+    const redactedValue = redactLoggedUrl(value, 'http://localhost');
+    // A credential param the shared redaction does not cover drops the value rather than logging it.
+    if (UTM_LOG_CREDENTIAL_PARAM_PATTERN.test(redactedValue)) {
+      continue;
+    }
+    tags[key] = redactedValue.slice(0, UTM_LOG_VALUE_MAX_LENGTH);
+  }
+
+  return Object.keys(tags).length > 0 ? tags : undefined;
+}
+
+/**
  * Whitelist-based request serializer.
  * Only emits known-safe fields — prevents accidental leakage of
  * authorization headers, cookies, API keys, or other sensitive data.
  */
 export function reqSerializer(req: IncomingMessage & { id?: string; originalUrl?: string; ip?: string }) {
+  // Invite pages carry a signed credential in `?token=` and meeting join links a passcode in
+  // `?password=`; only the base matters for parsing a relative URL.
+  const redactedUrl = redactLoggedUrl(req.originalUrl || req.url || '', 'http://localhost');
+  const utm = readUtmTags(redactedUrl);
+
   return {
     id: req.id,
     method: req.method,
-    // Invite pages carry a signed credential in `?token=` and meeting join links a passcode in
-    // `?password=`; only the base matters for parsing a relative URL.
-    url: redactLoggedUrl(req.originalUrl || req.url || '', 'http://localhost'),
+    url: redactedUrl,
     remoteAddress: req.ip || req.socket?.remoteAddress,
     userAgent: req.headers['user-agent'],
+    // Absent when the request carried no UTM tag, so an untagged arrival stays distinguishable.
+    ...(utm ? { utm } : {}),
   };
 }
 
