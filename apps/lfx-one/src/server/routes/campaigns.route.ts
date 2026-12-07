@@ -81,8 +81,9 @@ router.get('/monitor', requireGoogleMonitorAccess, (req, res, next) => campaignC
 
 // The approved paid briefs a campaign can be adopted into (Query Service). 404 unless campaign-service briefs are on.
 // Registered ahead of `router.use(requireCampaignManager)` so that a `?project=` given as a uid is resolved to
-// its slug BEFORE the guard runs: the guard and the brief index both key a project by slug, and the same
-// project must get the same authorization and the same briefs whichever identifier names it (#4507).
+// its slug BEFORE the guard runs: the guard keys a project by slug, and the same project must get the same
+// authorization whichever identifier names it (#4507). The brief index itself is keyed by project UID, which
+// the service resolves from that slug (#6777).
 router.get('/briefs', canonicalizeProjectQuery, requireCampaignManager, (req, res, next) => optimizeController.listAdoptableBriefs(req, res, next));
 
 // The enabled conversion actions on the Google Ads account a create uses, for the Implement tab's

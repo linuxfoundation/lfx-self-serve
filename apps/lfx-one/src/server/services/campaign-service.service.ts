@@ -174,7 +174,7 @@ import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-fea
 import { displayableErrorCode, upstreamAnswered } from './campaign-keyword-actions';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
-import { ProjectService } from './project.service';
+import type { ProjectService } from './project.service';
 
 /**
  * The 202 body from `POST /projects/{slug}/briefs/{brief_id}/campaigns`.
@@ -1407,7 +1407,13 @@ function toCreativeSlotGap(entry: CampaignServiceCreativeAssetPlan['gaps'][numbe
 
 export class CampaignServiceClient {
   private readonly microserviceProxy: MicroserviceProxyService;
-  private readonly projectService = new ProjectService();
+
+  /**
+   * The project lookup the campaign index reads resolve the slug with (#6777). Loaded on first use, not
+   * imported at module load: `project.service` pulls in modules that need Angular's compiler, and every
+   * spec that loads this file for real runs without it.
+   */
+  private projectService?: ProjectService;
 
   /**
    * Bounds on the lost-write reconciliation: how many times it reads, how long it waits between
@@ -1456,7 +1462,7 @@ export class CampaignServiceClient {
    * a short list from a complete one, and the missing campaigns are live and spending.
    */
   public async listBriefCampaigns(req: Request, projectSlug: string, briefId: string): Promise<CampaignListResult> {
-    const parent = projectSlug === '' || briefId === '' ? null : await campaignIndexParentForSlug(req, this.projectService, projectSlug);
+    const parent = projectSlug === '' || briefId === '' ? null : await campaignIndexParentForSlug(req, await this.getProjectService(), projectSlug);
     if (parent === null) {
       // Refused rather than defaulted: a query missing either scope would either fail
       // authorization or, worse, widen past the brief the caller asked about. A slug that names
@@ -5034,6 +5040,14 @@ export class CampaignServiceClient {
       throw error;
     }
   }
+
+  private readonly getProjectService = async (): Promise<ProjectService> => {
+    if (!this.projectService) {
+      const { ProjectService: Service } = await import('./project.service');
+      this.projectService = new Service();
+    }
+    return this.projectService;
+  };
 }
 
 /**

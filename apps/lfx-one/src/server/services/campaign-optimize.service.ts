@@ -65,7 +65,7 @@ import { upstreamAnswered } from './campaign-keyword-actions';
 import { asUnconfirmedWriteFailure, readEtag } from './campaign-service.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
-import { ProjectService } from './project.service';
+import type { ProjectService } from './project.service';
 
 /**
  * Proxies the Optimize tab's campaign-service reads and levers that the BFF did not reach before:
@@ -81,7 +81,12 @@ import { ProjectService } from './project.service';
  */
 export class CampaignOptimizeService {
   private readonly microserviceProxy = new MicroserviceProxyService();
-  private readonly projectService = new ProjectService();
+  /**
+   * The project lookup the campaign index reads resolve the slug with (#6777). Loaded on first use, not
+   * imported at module load: `project.service` pulls in modules that need Angular's compiler, and every
+   * spec that loads this file for real runs without it.
+   */
+  private projectService?: ProjectService;
 
   /**
    * One platform's audience demographics for the project's OWN campaigns.
@@ -353,7 +358,7 @@ export class CampaignOptimizeService {
       });
     }
     // Briefs are indexed under the project's UID, not its slug (#6777).
-    const parent = await campaignIndexParentForSlug(req, this.projectService, projectSlug);
+    const parent = await campaignIndexParentForSlug(req, await this.getProjectService(), projectSlug);
     if (parent === null) {
       logger.debug(req, 'list_adoptable_briefs', 'Project slug resolved to no project, so it has no briefs', { projectSlug });
       return [];
@@ -455,6 +460,14 @@ export class CampaignOptimizeService {
     }
     return response;
   }
+
+  private readonly getProjectService = async (): Promise<ProjectService> => {
+    if (!this.projectService) {
+      const { ProjectService: Service } = await import('./project.service');
+      this.projectService = new Service();
+    }
+    return this.projectService;
+  };
 }
 
 /**
