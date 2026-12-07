@@ -1,13 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { EMPTY_DONATION_STATS, EMPTY_MY_DONATIONS, EMPTY_RECURRING_DONATIONS } from '@lfx-one/shared/constants';
 import { FundType } from '@lfx-one/shared/enums';
 import { MyDonation, RecurringDonation } from '@lfx-one/shared/interfaces';
 import { CrowdfundingService } from '@app/shared/services/crowdfunding.service';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -130,14 +131,18 @@ describe('MyDonationsComponent donor anonymity (lfx-crowdfunding#466)', () => {
   });
 });
 
+/** Runs the real component's logic without its template, for the deep-link tests (which never read the component DOM). */
+@Component({ selector: 'lfx-my-donations-state-only', template: '', providers: [ConfirmationService] })
+class StateOnlyMyDonationsComponent extends MyDonationsComponent {}
+
 describe('MyDonationsComponent Payment Methods deep link (lfx-crowdfunding#512)', () => {
   let section: HTMLElement;
   let scrollIntoView: ReturnType<typeof vi.fn>;
   let donations$: Subject<typeof EMPTY_MY_DONATIONS>;
 
-  const create = async (fragment: string | null): Promise<ComponentFixture<MyDonationsComponent>> => {
+  const create = async (fragment: string | null): Promise<ComponentFixture<StateOnlyMyDonationsComponent>> => {
     await TestBed.configureTestingModule({
-      imports: [MyDonationsComponent],
+      imports: [StateOnlyMyDonationsComponent],
       providers: [
         {
           provide: CrowdfundingService,
@@ -152,10 +157,8 @@ describe('MyDonationsComponent Payment Methods deep link (lfx-crowdfunding#512)'
         { provide: Router, useValue: { navigate: vi.fn() } },
         { provide: ActivatedRoute, useValue: { fragment: of(fragment) } },
       ],
-    })
-      .overrideComponent(MyDonationsComponent, { set: { imports: [], template: '' } })
-      .compileComponents();
-    const fixture = TestBed.createComponent(MyDonationsComponent);
+    }).compileComponents();
+    const fixture = TestBed.createComponent(StateOnlyMyDonationsComponent);
     await fixture.whenStable();
     return fixture;
   };

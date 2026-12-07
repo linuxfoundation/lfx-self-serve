@@ -198,7 +198,6 @@ function warnOnUnknownSubscriptionStatuses(req: Request, operation: string, subs
   logger.warning(req, operation, 'Unrecognised subscription status shown as Inactive', {
     count: unknown.length,
     statuses: [...new Set(unknown.map((s) => String(s.status)))],
-    subscriptionIds: unknown.map((s) => s.id),
   });
 }
 
