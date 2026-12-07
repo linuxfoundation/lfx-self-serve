@@ -179,6 +179,9 @@ export const CROWDFUNDING_DESCRIPTION_MAX_HTML_CHARS = 1500;
 // above any rich-editor announcement (the editor has no embedded images).
 export const CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES = 255;
 export const CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS = 100_000;
+// Shown under the announcement form fields. The title cap is in bytes, which a reader knows as characters.
+export const CROWDFUNDING_ANNOUNCEMENT_TITLE_TOO_LONG_MESSAGE = `Shorten the title to ${CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES} characters or fewer. Accented letters, emoji and some other characters count as more than one.`;
+export const CROWDFUNDING_ANNOUNCEMENT_MESSAGE_TOO_LONG_MESSAGE = `Shorten the message to ${CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS.toLocaleString('en-US')} characters or fewer. Formatting counts toward the limit.`;
 
 // Choices in the Edit attribution dialog, in display order.
 export const CROWDFUNDING_ATTRIBUTION_TYPE_OPTIONS: { label: string; value: CrowdfundingAttributionType }[] = [
