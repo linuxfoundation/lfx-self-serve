@@ -12,7 +12,7 @@ import { EventsTableComponent } from './events-table.component';
 
 import type { EventsResponse, FoundationEvent } from '@lfx-one/shared/interfaces';
 
-const event = (id: string): FoundationEvent => ({
+const event = (id: string, hasWorkspace = false): FoundationEvent => ({
   id,
   name: `Event ${id}`,
   category: null,
@@ -23,13 +23,15 @@ const event = (id: string): FoundationEvent => ({
   status: 'Active',
   isPast: false,
   attendees: null,
+  hasWorkspace,
 });
 
 const CVENT = 'lfjF2pAJZ9AeKwPl9i';
 const GATEWAZE = 'gatewaze_0b6f2c1e-1111-2222-3333-444455556666';
 const COMMUNITY = '566_46_a092M00001JV3GBQA1';
 
-function render(options: { flag?: boolean; canView?: boolean; ids: string[]; isPast?: boolean }): HTMLElement {
+/** `withWorkspace` is what the server marked `hasWorkspace`; the table never guesses it from the id. */
+function render(options: { flag?: boolean; canView?: boolean; ids: string[]; isPast?: boolean; withWorkspace?: string[] }): HTMLElement {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -38,7 +40,12 @@ function render(options: { flag?: boolean; canView?: boolean; ids: string[]; isP
     ],
   });
   const fixture = TestBed.createComponent(EventsTableComponent);
-  const response: EventsResponse = { data: options.ids.map(event), total: options.ids.length, offset: 0, pageSize: 10 };
+  const response: EventsResponse = {
+    data: options.ids.map((id) => event(id, (options.withWorkspace ?? [CVENT]).includes(id))),
+    total: options.ids.length,
+    offset: 0,
+    pageSize: 10,
+  };
   fixture.componentRef.setInput('eventsResponse', response);
   fixture.componentRef.setInput('isPastEvents', options.isPast ?? false);
   fixture.detectChanges();
@@ -125,6 +132,15 @@ describe('EventsTableComponent row links', () => {
     expect(nameLink(el, CVENT).getAttribute('href')).toBe('https://example.org');
     expect(el.querySelector('[href*="/foundation/events/"]')).toBeNull();
     expect(actionButton(el, CVENT)?.textContent).toContain('Event page');
+  });
+
+  it('follows the server, not the id: an odd-looking id the server marked links in, a Cvent-shaped one it did not mark does not', () => {
+    const el = render({ ids: ['-5', CVENT], withWorkspace: ['-5'] });
+
+    expect(nameLink(el, '-5').getAttribute('href')).toContain('/foundation/events/-5');
+    expect(q(el, 'event-workspace-button--5')).not.toBeNull();
+    expect(nameLink(el, CVENT).getAttribute('href')).toBe('https://example.org');
+    expect(q(el, `event-workspace-button-${CVENT}`)).toBeNull();
   });
 
   it('never leads a click to the unavailable page: mixed rows link into the app only for the Cvent one', () => {

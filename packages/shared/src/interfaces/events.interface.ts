@@ -172,6 +172,8 @@ export interface FoundationEvent {
   isPast: boolean;
   /** Number of attendees (only populated for past events) */
   attendees: number | null;
+  /** True only when the event workspace can open for this row: the shared Health Metrics service holds a record for the event id, and the caller may see it. */
+  hasWorkspace: boolean;
 }
 
 /**
@@ -324,6 +326,8 @@ export interface GetEventsParams {
   status?: EventStatusFilter;
   /** Narrow to one event category (Conference or Project Event). */
   category?: EventTypeFilter;
+  /** The selected foundation's slug; with it the response marks which rows have an event workspace. */
+  foundationSlug?: string;
   sortField?: string;
   pageSize?: number;
   offset?: number;

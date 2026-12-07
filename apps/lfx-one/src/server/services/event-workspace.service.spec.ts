@@ -298,3 +298,27 @@ describe('EventWorkspaceService.getWorkspace', () => {
     expect(JSON.stringify(workspace)).not.toMatch(/email|firstName|lastName|@/i);
   });
 });
+
+describe('EventWorkspaceService.listWorkspaceEventIds', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getRevenue.mockResolvedValue({ periods: [], events: [revenueEvent(), revenueEvent({ eventId: '-5' })], eventsMeasured: true });
+  });
+
+  it('is the foundation’s Health Metrics event list, read once: the same list getWorkspace checks an id against', async () => {
+    const ids = await new EventWorkspaceService().listWorkspaceEventIds(req, 'acme');
+
+    expect(getRevenue).toHaveBeenCalledTimes(1);
+    expect(getRevenue).toHaveBeenCalledWith(req, { foundationSlug: 'acme' });
+    expect([...ids].sort()).toEqual(['-5', 'evt-2027']);
+  });
+
+  it('is empty, not an error, when the read fails, and says so in the log', async () => {
+    getRevenue.mockRejectedValue(new Error('snowflake down'));
+
+    const ids = await new EventWorkspaceService().listWorkspaceEventIds(req, 'acme');
+
+    expect(ids.size).toBe(0);
+    expect(warning).toHaveBeenCalled();
+  });
+});

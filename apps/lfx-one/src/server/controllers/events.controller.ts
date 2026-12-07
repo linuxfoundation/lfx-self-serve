@@ -5,6 +5,10 @@
 
 import { NextFunction, Request, Response } from 'express';
 
+import { getDashboardAccessReason } from '../helpers/dashboard-access.helper';
+import { EventWorkspaceService } from '../services/event-workspace.service';
+import { LaunchDarklyServerService } from '../services/launchdarkly-server.service';
+
 import { AuthenticationError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
@@ -16,6 +20,8 @@ import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
+  EVENT_WORKSPACE_FLAG,
+  HEALTH_METRICS_PROJECT_SLUG_PATTERN,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_EVENT_TYPE_VALUES,
@@ -49,6 +55,7 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
+  private readonly eventWorkspaceService = new EventWorkspaceService();
 
   /**
    * GET /api/events
@@ -158,6 +165,9 @@ export class EventsController {
       const status = rawStatus && VALID_EVENT_STATUS_VALUES.has(rawStatus) ? (rawStatus as EventStatusFilter) : undefined;
       const rawCategory = req.query['category'] ? String(req.query['category']) : undefined;
       const category = rawCategory && VALID_EVENT_TYPE_VALUES.has(rawCategory) ? (rawCategory as EventTypeFilter) : undefined;
+      const rawFoundationSlug = req.query['foundationSlug'];
+      const foundationSlug =
+        typeof rawFoundationSlug === 'string' && HEALTH_METRICS_PROJECT_SLUG_PATTERN.test(rawFoundationSlug) ? rawFoundationSlug : undefined;
       const sortField = req.query['sortField'] ? String(req.query['sortField']) : undefined;
 
       const sortOrder: EventSortOrder = VALID_EVENT_SORT_ORDERS.includes(rawSortOrder) ? rawSortOrder : 'ASC';
@@ -182,6 +192,8 @@ export class EventsController {
       };
 
       const response = await this.eventsService.getEvents(req, options);
+      const workspaceIds = await this.getWorkspaceEventIds(req, foundationSlug);
+      response.data = response.data.map((event) => ({ ...event, hasWorkspace: workspaceIds.has(event.id) }));
 
       logger.success(req, 'get_events', startTime, {
         result_count: response.data.length,
@@ -596,6 +608,26 @@ export class EventsController {
       res.json(response);
     } catch (error) {
       next(error);
+    }
+  }
+
+  /**
+   * The event ids a workspace can open for, for the page's foundation. One lookup per list page, never per row, and
+   * only when the workspace is on and the caller may see it (the guard Health Metrics uses, scoped to the foundation);
+   * otherwise no row has a workspace. Any failure reads as none.
+   */
+  private async getWorkspaceEventIds(req: Request, foundationSlug: string | undefined): Promise<ReadonlySet<string>> {
+    if (!foundationSlug) return new Set();
+
+    try {
+      if (!(await LaunchDarklyServerService.getInstance().isFlagEnabled(req, EVENT_WORKSPACE_FLAG, false))) return new Set();
+      const personas = await this.personaDetectionService.getPersonas(req);
+      if ((await getDashboardAccessReason(req, personas, foundationSlug.toLowerCase())) === 'none') return new Set();
+
+      return await this.eventWorkspaceService.listWorkspaceEventIds(req, foundationSlug);
+    } catch (error) {
+      logger.warning(req, 'get_events', 'Workspace availability could not be resolved; no row will link', { err: error });
+      return new Set();
     }
   }
 }

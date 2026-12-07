@@ -11,7 +11,6 @@ import { TagComponent } from '@components/tag/tag.component';
 import { EVENT_WORKSPACE_FLAG, FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
 import { FoundationEventStatus } from '@lfx-one/shared/enums';
 import { EventsResponse, FoundationEventWithActions, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
-import { hasEventWorkspace } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
 
@@ -70,9 +69,9 @@ export class EventsTableComponent {
     });
   });
 
-  /** Whether the viewer may open this row's workspace: the page's audience and flag, and a Cvent event (no other row has one). */
-  protected hasWorkspace(eventId: string): boolean {
-    return this.showWorkspaceLink() && hasEventWorkspace(eventId);
+  /** The server says which rows have a workspace; the page's audience and flag decide whether the link shows at all. */
+  protected hasWorkspace(event: { hasWorkspace: boolean }): boolean {
+    return this.showWorkspaceLink() && event.hasWorkspace;
   }
 
   protected onPageChange(event: { first: number; rows: number }): void {

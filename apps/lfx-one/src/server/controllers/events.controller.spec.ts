@@ -20,6 +20,10 @@ const {
   getAffiliatedProjectSlugs,
   generateVisaLetter,
   resolveEventRegistrant,
+  listWorkspaceEventIds,
+  isFlagEnabled,
+  getPersonas,
+  getDashboardAccessReason,
   logger,
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
@@ -34,6 +38,10 @@ const {
   getAffiliatedProjectSlugs: vi.fn(),
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
+  listWorkspaceEventIds: vi.fn(),
+  isFlagEnabled: vi.fn(),
+  getPersonas: vi.fn(),
+  getDashboardAccessReason: vi.fn(),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -66,8 +74,16 @@ vi.mock('../services/visa-letter.service', () => ({
 vi.mock('../services/persona-detection.service', () => ({
   PersonaDetectionService: class {
     public getAffiliatedProjectSlugs = getAffiliatedProjectSlugs;
+    public getPersonas = getPersonas;
   },
 }));
+vi.mock('../services/event-workspace.service', () => ({
+  EventWorkspaceService: class {
+    public listWorkspaceEventIds = listWorkspaceEventIds;
+  },
+}));
+vi.mock('../services/launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) } }));
+vi.mock('../helpers/dashboard-access.helper', () => ({ getDashboardAccessReason }));
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../services/user.service', () => ({ UserService: class {} }));
 vi.mock('../helpers/event-registrant.helper', () => ({ resolveEventRegistrant }));
@@ -381,6 +397,63 @@ describe('EventsController.getEvents Type filter', () => {
     await controller.getEvents(buildReq({ category: "Conference' OR 1=1" }), buildRes(), vi.fn());
 
     expect(getEvents.mock.calls[0][1].category).toBeUndefined();
+  });
+});
+
+describe('EventsController.getEvents workspace availability', () => {
+  const controller = new EventsController();
+  const rows = [
+    { id: 'lfjF2pAJZ9AeKwPl9i', name: 'AGNTCon + MCPCon North America 2027' },
+    { id: '-5', name: 'AGNTCon + MCPCon China 2026' },
+    { id: 'gatewaze_d2c287cc-1b99-48e8-9b', name: 'AGNTSummit Sydney' },
+  ];
+  const run = async (query: Record<string, unknown>) => {
+    const res = buildRes();
+    const next = vi.fn();
+    await controller.getEvents(buildReq(query), res, next);
+    expect(next).not.toHaveBeenCalled();
+    return (res.json as Mock).mock.calls[0][0].data as { id: string; hasWorkspace: boolean }[];
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEvents.mockImplementation(async () => ({ data: rows.map((row) => ({ ...row, hasWorkspace: false })), total: 3, pageSize: 10, offset: 0 }));
+    isFlagEnabled.mockResolvedValue(true);
+    getPersonas.mockResolvedValue({ personas: ['executive-director'] });
+    getDashboardAccessReason.mockResolvedValue('executive-director');
+    listWorkspaceEventIds.mockResolvedValue(new Set(['lfjF2pAJZ9AeKwPl9i', '-5']));
+  });
+
+  it('marks a row true only when the Health Metrics record exists for its id, whatever the id looks like', async () => {
+    const data = await run({ foundationSlug: 'agentic-ai-foundation' });
+
+    expect(data.map((row) => [row.id, row.hasWorkspace])).toEqual([
+      ['lfjF2pAJZ9AeKwPl9i', true],
+      ['-5', true],
+      ['gatewaze_d2c287cc-1b99-48e8-9b', false],
+    ]);
+  });
+
+  it('looks the ids up once for the whole page, not once per row', async () => {
+    await run({ foundationSlug: 'agentic-ai-foundation' });
+
+    expect(listWorkspaceEventIds).toHaveBeenCalledTimes(1);
+    expect(listWorkspaceEventIds.mock.calls[0][1]).toBe('agentic-ai-foundation');
+  });
+
+  it.each([
+    ['no foundation is named', {}, () => undefined],
+    ['the slug is malformed', { foundationSlug: "x'; DROP" }, () => undefined],
+    ['the flag is off', { foundationSlug: 'agentic-ai-foundation' }, () => isFlagEnabled.mockResolvedValue(false)],
+    ['the caller has no dashboard access', { foundationSlug: 'agentic-ai-foundation' }, () => getDashboardAccessReason.mockResolvedValue('none')],
+    ['the flag cannot be evaluated', { foundationSlug: 'agentic-ai-foundation' }, () => isFlagEnabled.mockRejectedValue(new Error('ld down'))],
+  ])('marks no row, and reads no Health Metrics ids, when %s', async (_label, query, arrange) => {
+    arrange();
+
+    const data = await run(query);
+
+    expect(data.every((row) => row.hasWorkspace === false)).toBe(true);
+    expect(listWorkspaceEventIds).not.toHaveBeenCalled();
   });
 });
 

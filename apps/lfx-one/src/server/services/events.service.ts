@@ -1395,6 +1395,8 @@ export class EventsService {
       status: row.EVENT_STATUS ?? null,
       isPast: row.IS_PAST_EVENT,
       attendees: row.ATTENDEES ?? null,
+      // Marked later by the controller, which alone knows the caller and the foundation.
+      hasWorkspace: false,
     };
   }
 

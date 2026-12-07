@@ -94,6 +94,7 @@ export class EventsService {
     if (params.searchQuery) httpParams = httpParams.set('searchQuery', params.searchQuery);
     if (params.status) httpParams = httpParams.set('status', params.status);
     if (params.category) httpParams = httpParams.set('category', params.category);
+    if (params.foundationSlug) httpParams = httpParams.set('foundationSlug', params.foundationSlug);
     if (params.sortField) httpParams = httpParams.set('sortField', params.sortField);
     if (params.pageSize) httpParams = httpParams.set('pageSize', String(params.pageSize));
     if (params.offset !== undefined) httpParams = httpParams.set('offset', String(params.offset));

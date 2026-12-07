@@ -38,6 +38,21 @@ function empty<T>(reason: EventWorkspaceBlockReason): EventWorkspaceBlock<T> {
 export class EventWorkspaceService {
   private readonly healthMetricsEventsService = new HealthMetricsEventsService();
 
+  /**
+   * The ids the workspace can open for, in one read: the foundation's event list in Health Metrics, the very list
+   * `getWorkspace` checks an id against, so a row marked here never opens the unavailable page. A failed read is
+   * an empty set (no row links), not an error for the events list.
+   */
+  public async listWorkspaceEventIds(req: Request, foundationSlug: string): Promise<ReadonlySet<string>> {
+    try {
+      const revenue = await this.healthMetricsEventsService.getRevenue(req, { foundationSlug });
+      return new Set(revenue.events.map((event) => event.eventId));
+    } catch (error) {
+      logger.warning(req, 'list_workspace_event_ids', 'The workspace event list could not be read; no row will link', { err: error });
+      return new Set();
+    }
+  }
+
   /** Read uncached, like Health Metrics > Events, so the two pages always show the same numbers. */
   public async getWorkspace(req: Request, query: EventWorkspaceQuery): Promise<EventWorkspace> {
     const { foundationSlug, eventId } = query;

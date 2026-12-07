@@ -7,6 +7,7 @@ import { EventsService } from '@app/shared/services/events.service';
 import { EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { of } from 'rxjs';
 import { signal } from '@angular/core';
@@ -30,6 +31,7 @@ async function setup(): Promise<{ getEvents: ReturnType<typeof vi.fn>; fixture: 
       MessageService,
       { provide: EventsService, useValue: { getEvents } },
       { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
+      { provide: ProjectContextService, useValue: { selectedFoundation: signal({ slug: 'agentic-ai-foundation' }) } },
       { provide: PersonaService, useValue: { canViewExecutiveDashboards: () => false } },
     ],
   });
@@ -70,5 +72,14 @@ describe('EventsListComponent Type filter', () => {
 
     expect(getEvents.mock.calls.length).toBe(3);
     for (const [params] of getEvents.mock.calls) expect(params.category).toBeUndefined();
+  });
+});
+
+describe('EventsListComponent workspace availability', () => {
+  it('names the selected foundation on every read, so the server can mark which rows have a workspace', async () => {
+    const { getEvents } = await setup();
+
+    expect(getEvents.mock.calls.length).toBe(3);
+    for (const [params] of getEvents.mock.calls) expect(params.foundationSlug).toBe('agentic-ai-foundation');
   });
 });

@@ -5,6 +5,7 @@ import { NgClass } from '@angular/common';
 import { Component, computed, inject, input, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
+import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { DEFAULT_EVENTS_PAGE_SIZE, EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
 import { EventStatusFilter, EventsResponse, EventTab, EventTabId, EventTypeFilter, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
@@ -19,6 +20,7 @@ import { EventsTableComponent } from '../events-table/events-table.component';
 export class EventsListComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
+  private readonly projectContextService = inject(ProjectContextService);
 
   public readonly foundation = input<string | null>(null);
   public readonly searchQuery = input<string>('');
@@ -181,13 +183,14 @@ export class EventsListComponent {
           searchQuery: this.searchQuery() || undefined,
           status: forcedStatus ?? ((this.status() ?? undefined) as EventStatusFilter | undefined),
           category: (this.category() ?? undefined) as EventTypeFilter | undefined,
+          foundationSlug: this.projectContextService.selectedFoundation()?.slug,
           sortField: sortFieldSignal(),
           sortOrder: sortOrderSignal(),
         }))
       ).pipe(
         debounceTime(0),
         tap(() => loadingSignal.set(true)),
-        switchMap(({ offset, pageSize, foundation, searchQuery, status, category, sortField, sortOrder }) =>
+        switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
           this.eventsService
             .getEvents({
               isPast,
@@ -197,6 +200,7 @@ export class EventsListComponent {
               searchQuery,
               status,
               category,
+              foundationSlug,
               sortField,
               sortOrder,
             })
