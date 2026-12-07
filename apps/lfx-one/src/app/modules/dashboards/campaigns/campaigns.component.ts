@@ -439,8 +439,10 @@ export class CampaignsComponent {
   private twitterCarryDiscarded = false;
 
   /**
-   * The extension lists of the brief last handed to Implementation, exactly as the GENERATOR
-   * produced them — before {@link briefWithCarriedExtensions} substituted anything into them.
+   * The extension lists the operator's current edits were typed over: at a Proceed, the incoming
+   * brief's lists exactly as Planning handed them over — before {@link briefWithCarriedExtensions}
+   * substituted anything into them; after Edit brief, the lists of the Implement brief it reopened,
+   * which may already hold a carried edit (`reopenImplementBrief`, #6745).
    *
    * This is the key the carry is decided on, and it exists because the event slug cannot answer
    * the question the carry actually asks. The invariant is: *the operator's extension edits may be
@@ -458,14 +460,17 @@ export class CampaignsComponent {
    * handed-over ones is what lets a SECOND refine carry: after the first carry the brief on screen
    * holds the operator's edits while Planning still holds the generator's originals, so a baseline
    * taken post-carry would never match again and the edits would be dropped on the next Proceed.
+   * Edit brief is the one exception, and for the same reason: Planning then opens on the carried
+   * lists and hands those back, so they become the baseline. A different saved brief (Open to edit,
+   * a re-read row) never does, since the edits were not typed over it.
    *
    * A re-generation that happens to produce byte-identical lists compares equal and carries. That
    * is the right outcome, not a hole: the edits were typed over exactly that text, so replaying
    * them loses nothing. Where the comparison is in any doubt it fails closed — no carry, and the
    * freshly generated lists are what the operator sees.
    *
-   * Not a signal: nothing reactive reads it. It is written at handover and cleared by
-   * {@link resetToPlanning}, alongside the draft whose validity it qualifies.
+   * Not a signal: nothing reactive reads it. It is written at handover and on Edit brief, and
+   * cleared by {@link resetToPlanning}, alongside the draft whose validity it qualifies.
    */
   private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> | null = null;
 
