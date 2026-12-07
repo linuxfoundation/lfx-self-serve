@@ -147,7 +147,10 @@
                 This series has {{ moved.length }} occurrence{{ moved.length === 1 ? '' : 's' }} that {{ moved.length === 1 ? 'was' : 'were' }} individually
                 moved to a different date. Saving the entire series may reset any of these whose date no longer fits the updated schedule back to their default
                 time.
-                <ul class="list-disc pl-4">
+                <!-- Capped and independently scrollable: this header stays pinned above the form, so
+                     with many moved occurrences it must not grow unbounded and cover the editor
+                     (PR #6759 review -- Cursor, lfx-one). -->
+                <ul class="max-h-[120px] list-disc overflow-y-auto pl-4">
                   @for (occurrence of moved; track occurrence.occurrenceId) {
                     <li>{{ occurrence.originalDate }} &rarr; {{ occurrence.currentDate }}</li>
                   }
