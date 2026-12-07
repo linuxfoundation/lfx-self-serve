@@ -57,6 +57,18 @@ describe('fitGoogleDescription (B2)', () => {
       'See you in Barcelona from Mar. 23 with talks on Kubernetes',
     ],
     [
+      'does not end a sentence at a month abbreviation mid-sentence (#6732)',
+      'Join the Aug. summit in Japan to meet maintainers and learn cloud native skills from industry experts.',
+      90,
+      'Join the Aug. summit in Japan to meet maintainers and learn cloud native skills',
+    ],
+    [
+      'falls back to the whole sentence when the cut removes the day after a month abbreviation (#6732)',
+      'Meet maintainers in Japan. Join us on Aug. 27 for hands-on labs and keynotes',
+      42,
+      'Meet maintainers in Japan.',
+    ],
+    [
       'does not treat dotted letters as a sentence end',
       'Meet the community in the U.S. this fall for talks on Kubernetes and security',
       60,
@@ -121,9 +133,12 @@ describe('hasDateOutsideEvent (B10)', () => {
     ['Join us Aug 25 and 27 to meet maintainers.', true],
     ['Join us Aug 25 and 27。', true],
     ['Aug 25 and 27 - Yokohama', true],
+    ['Join us Aug 25 and 26-hour hackathons', false],
     ['Aug 25 and 27 | Yokohama', true],
     ['Join us Aug 25 and 27: keynotes and labs', true],
     ['Join us Aug 25 and 26 may sell out', false],
+    ['Join us Aug 25 and 26 september', true],
+    ['Join us Aug 25 and 26 May', true],
     ['Doors open Sept 9:00 AM on Aug 25', false],
     ['Register before May', false],
     ['Over 300 sessions in 2 days', false],
@@ -178,6 +193,13 @@ describe('checkGoogleLinesAgainstEventDates (B10)', () => {
   it('reads a month abbreviation that ends a sentence as its end, keeping the next sentence', () => {
     expect(checkGoogleLinesAgainstEventDates(['Doors open 27 Aug. Meet the maintainers.', 'Register now.'], range, 2)).toEqual([
       'Meet the maintainers.',
+      'Register now.',
+    ]);
+  });
+
+  it('keeps a month abbreviation inside a sentence when a lower-case word follows it', () => {
+    expect(checkGoogleLinesAgainstEventDates(['Labs run from Mar. through June. Doors open Aug 27.', 'Register now.'], range, 2)).toEqual([
+      'Labs run from Mar. through June.',
       'Register now.',
     ]);
   });

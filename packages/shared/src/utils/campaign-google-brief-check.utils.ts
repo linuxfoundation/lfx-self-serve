@@ -44,11 +44,19 @@ const ABBREVIATION = /^(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|vs|etc|i
 
 /** Whether the full stop at `index` closes an abbreviation: the word right before it is one. */
 function closesAbbreviation(text: string, index: number): boolean {
+  return ABBREVIATION.test(text.slice(0, index).split(/\s/u).pop() ?? '');
+}
+
+/**
+ * {@link closesAbbreviation} for splitting a whole line into sentences, where nothing has been cut away: a month's
+ * full stop ends the sentence only before a capital letter or the end of the line, so "Doors open 27 Aug. Meet the
+ * maintainers." holds two sentences while "Aug. 27" and "from Mar. through June" hold one (#6732). Description fitting
+ * keeps the plain rule, because a cut can remove the day after "Aug." and "the Aug. summit" must not end there.
+ */
+function closesAbbreviationInLine(text: string, index: number): boolean {
+  if (!closesAbbreviation(text, index)) return false;
   const word = text.slice(0, index).split(/\s/u).pop() ?? '';
-  if (!ABBREVIATION.test(word)) return false;
-  // A month's full stop is part of a date only when a day follows it ("Aug. 27"). Before anything else it ends
-  // the sentence: "Doors open 27 Aug. Meet the maintainers." holds two (#6732).
-  return monthNumber(word) === 0 || /^\s?\d/u.test(text.slice(index + 1));
+  return monthNumber(word) === 0 || !/^(?:\s\p{Lu}|\s*$)/u.test(text.slice(index + 1));
 }
 
 /**
@@ -95,12 +103,13 @@ const DAY = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
 const RANGE_JOIN = String.raw`\s?[-–—]\s?|\s(?:to|through|thru)\s`;
 /**
  * What may follow the second day of " and 26" or " & 26" after a month and day (#6732): the end of the
- * line, punctuation (CJK sentence ends, dashes and pipes included), a year or a word that carries on a
+ * line, punctuation (CJK sentence ends included, and a dash or pipe after a space, so a glued "26-hour" stays a
+ * count), a year or a word that carries on a
  * date ("in", "at", "to"). Anything else makes the
  * number a count ("Aug 25 and 30 sessions") or the start of another date ("Aug 25 and 26 September"),
  * so "August 25 and 26" reads both days while those read the first day alone.
  */
-const PAIR_END = String.raw`(?=$|[,.!?;:)。！？|]|\s?[-–—|]|\s(?:(?:19|20)\d{2}|in|at|on|for|with|from|to)\b)`;
+const PAIR_END = String.raw`(?=$|[,.!?;:)。！？|]|\s[-–—|]|\s(?:(?:19|20)\d{2}|in|at|on|for|with|from|to)\b)`;
 /** A year after the date (", 2026", " 2026"), taken out with it. */
 const YEAR_TAIL = String.raw`(?:,?\s(?:19|20)\d{2}\b)?`;
 /** "Aug 27", "August 25-26", "Aug. 25 – 27", "Aug 25 to 26, 2026". */
@@ -164,9 +173,10 @@ function dateMentions(text: string): DateMention[] {
     if (inside(index)) {
       // The first day belongs to a month-first date. Its last day, with the month after it, is a date
       // of its own: "Aug 25 and 26 September" mentions September 26 too (#6732).
-      // Only a capitalised month counts here, so the verbs in "Aug 25 and 26 may sell out" stay verbs.
+      // "may" and "march" in lower case are verbs here ("Aug 25 and 26 may sell out"); every other month, and
+      // those two capitalised, is a date ("Aug 25 and 26 september").
       const tailAt = match.indices?.[2]?.[0];
-      if (tailAt === undefined || inside(tailAt) || !/^\p{Lu}/u.test(match[3])) continue;
+      if (tailAt === undefined || inside(tailAt) || /^(?:may|march)$/u.test(match[3])) continue;
       first = last;
       index = tailAt;
       length = end - tailAt;
@@ -246,7 +256,7 @@ function sentences(text: string): string[] {
   let start = 0;
   for (const match of text.matchAll(SENTENCE_END)) {
     const index = match.index ?? -1;
-    if (match[0] === '.' && closesAbbreviation(text, index)) continue;
+    if (match[0] === '.' && closesAbbreviationInLine(text, index)) continue;
     parts.push(text.slice(start, index + 1));
     start = index + 1;
   }
