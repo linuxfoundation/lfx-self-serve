@@ -135,6 +135,12 @@ already held. Counts stay intact: `GET /api/past-meetings/:uid` computes them be
 the public past-meeting response adds `participant_count`, `attended_count`, and
 `individual_registrants_count` for full-access viewers who are not organizers.
 
+`GET /api/past-meetings/:uid/transcript/export/:format` and `GET /api/past-meetings/:uid/summary/export/:format`
+read the transcript and summary with the viewer's token, so the query service applies the artifact visibility. The
+summary export adds a server-side gate the plain `GET /:uid/summary` leaves to the UI: a summary awaiting approval
+goes only to organizers (`v1_past_meeting#organizer` on the occurrence key), and a failed check counts as not an
+organizer. Missing, hidden and unapproved content all answer 404, so the response does not reveal which.
+
 ---
 
 ## Guidance for AI-assisted code review and security scanning

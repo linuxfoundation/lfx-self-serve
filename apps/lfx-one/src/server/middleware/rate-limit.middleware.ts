@@ -7,6 +7,7 @@ import {
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
+  MEETING_EXPORT_RATE_LIMIT_MAX,
   NEWSLETTER_GUEST_RATE_LIMIT_MAX,
   NEWSLETTER_GUEST_RATE_LIMIT_WINDOW_MS,
   NEWSLETTER_INVITE_COUNTED_LOCALS_KEY,
@@ -112,6 +113,24 @@ export const aiRateLimiter = rateLimit({
   max: 10, // limit each user (or IP, when anonymous) to 10 AI generations per window
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for past meeting transcript and summary exports.
+ *
+ * Applied per-route to `GET /api/past-meetings/:uid/{transcript,summary}/export/:format`. Each call lays out the
+ * whole PDF or DOCX synchronously on the event loop, so one user looping on a long transcript would slow every
+ * request on the pod. Keyed on the authenticated user, with the /56-masked IP key as the anonymous fallback.
+ * Per-pod MemoryStore like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const meetingExportRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: MEETING_EXPORT_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many downloads. Please wait a moment and try again.', code: 'RATE_LIMITED' },
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
 });
 

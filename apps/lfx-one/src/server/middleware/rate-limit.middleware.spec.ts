@@ -10,6 +10,7 @@ import {
   emailSendCodeTargetRateLimiter,
   emailSendCodeUserRateLimiter,
   impersonationSearchRateLimiter,
+  meetingExportRateLimiter,
   newsletterTestSendRateLimiter,
   publicApiRateLimiter,
   selfResendInviteRateLimiter,
@@ -17,6 +18,7 @@ import {
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
+import { MEETING_EXPORT_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-export-document.constants';
 import { SELF_RESEND_INVITE_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-registrant.constants';
 import { NEWSLETTER_TEST_SEND_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/newsletter.constants';
 import { EMAIL_SEND_CODE_TARGET_RATE_LIMIT_MAX, EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/profile.constants';
@@ -277,6 +279,41 @@ describe('emailSendCodeTargetRateLimiter', () => {
     expect(rejected.allowed).toBe(false);
     expect(rejected.statusCode).toBe(429);
     expect((await request({ sub: `${sub}-another-user`, email }, emailSendCodeTargetRateLimiter)).allowed).toBe(true);
+  });
+});
+
+describe('meetingExportRateLimiter', () => {
+  it('allows the per-window budget of exports per user, then rejects with the 429 envelope', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_EXPORT_RATE_LIMIT_MAX; attempt++) {
+      expect((await request({ sub }, meetingExportRateLimiter)).allowed, `export ${attempt}`).toBe(true);
+    }
+    const rejected = await request({ sub }, meetingExportRateLimiter);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.statusCode).toBe(429);
+    expect(rejected.headers['RateLimit-Policy']).toBe(`${MEETING_EXPORT_RATE_LIMIT_MAX};w=60`);
+    expect(rejected.body).toEqual({ error: 'Too many downloads. Please wait a moment and try again.', code: 'RATE_LIMITED' });
+  });
+
+  it('keys on the authenticated sub, so users behind one IP keep their own budgets', async () => {
+    const sharedIp = '198.51.100.42';
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_EXPORT_RATE_LIMIT_MAX; attempt++) {
+      await request({ sub, ip: sharedIp }, meetingExportRateLimiter);
+    }
+
+    expect((await request({ sub, ip: sharedIp }, meetingExportRateLimiter)).allowed).toBe(false);
+    expect((await request({ sub: `${sub}-another-user`, ip: sharedIp }, meetingExportRateLimiter)).allowed).toBe(true);
+  });
+
+  it('falls back to a /56-masked IP key for anonymous callers', async () => {
+    const prefix = testIpv6Prefix();
+    for (let attempt = 0; attempt < MEETING_EXPORT_RATE_LIMIT_MAX; attempt++) {
+      await request({ ip: `${prefix}:0001:0:0:0:1` }, meetingExportRateLimiter);
+    }
+
+    expect((await request({ ip: `${prefix}:00ff:0:0:0:9` }, meetingExportRateLimiter)).allowed).toBe(false);
+    expect((await request({ ip: `${prefix}:0100:0:0:0:1` }, meetingExportRateLimiter)).allowed).toBe(true);
   });
 });
 
