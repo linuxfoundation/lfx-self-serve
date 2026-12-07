@@ -4,7 +4,7 @@ description: How to see live and final results, abstentions, ranked questions, c
 audience: [all]
 product_area: Votes
 tags: [votes, results, abstain, comments, ranked, condorcet, tallies, voters, majority, quorum]
-last_updated: 2026-11-30
+last_updated: 2026-12-03
 intercom_collection: Votes
 ---
 
@@ -23,7 +23,7 @@ Managers and invited voters also see a **Vote details** card beside the tab cont
 - **Created**, when the vote was created.
 - **Group**, the group the vote belongs to.
 - **Voting method**, for example **Plurality vote**.
-- **Quorum** and **Winning threshold**, on a Majority vote. A rule that isn't set reads **No quorum** or **None (plurality)**.
+- **Quorum** and **Winning threshold**, on a Majority vote. A threshold reads, for example, **50% or more**, and a rule that isn't set reads **No quorum** or **No threshold (most votes wins)**.
 - **Close date**, when the vote closes or closed. Hover or focus it to see the full time zone name; screen readers announce the full time zone too.
 - **Time remaining**, on an active vote, for example **Closes in 4 days**.
 - **Ended early**, on a vote that was closed before its deadline, with the early-close date.
@@ -87,7 +87,7 @@ Below each question's options, the verdict reads, for example:
 - **Approve and Reject are tied with 3 votes each (50% of votes cast for an option).** Both options are marked **Tied**.
 - **No winner** followed by the reason: the required quorum was not met, no option reached the threshold, both, or no votes were cast for an option. No option is marked **Winner**.
 
-The **Overview** tab follows the same verdict: a one-question vote shows it under the bars, and a vote with several questions shows a **Winner**, **Tied** or **No winner** line per question. This holds even when no one voted: the Overview shows the **No winner** verdict rather than **No votes were submitted.** On a secret-ballot vote, the quorum card on both tabs shows only the rules until results are released. A Majority vote created before LFX could store its rules shows **No quorum** and **None (plurality)**, so the option with the most votes wins.
+The **Overview** tab follows the same verdict: a one-question vote shows it under the bars, and a vote with several questions shows a **Winner**, **Tied** or **No winner** line per question. This holds even when no one voted: the Overview shows the **No winner** verdict rather than **No votes were submitted.** On a secret-ballot vote, the quorum card on both tabs shows only the rules until results are released. A Majority vote created before LFX could store its rules shows **No quorum** and **No threshold (most votes wins)**, so the option with the most votes wins.
 
 ### Ranked questions
 
