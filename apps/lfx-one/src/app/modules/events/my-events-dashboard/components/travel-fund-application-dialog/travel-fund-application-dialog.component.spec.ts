@@ -6,10 +6,10 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
-import type { MyEvent } from '@lfx-one/shared/interfaces';
+import type { MyEvent, TravelFundAboutMe } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
@@ -99,5 +99,28 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(communityForm(fixture)).toBe(form);
     expect(communityForm(fixture)?.form.getRawValue().name).toBe('Example Meetup');
     expect(communityHost(fixture)?.classes['hidden']).toBeFalsy();
+  });
+
+  it('shows an error and re-enables submit when the submit request fails', async () => {
+    const fixture = await render();
+    const dialog = fixture.componentInstance;
+    const state = dialog as unknown as {
+      selectedEvent: { set(event: MyEvent): void };
+      aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
+      submitting(): boolean;
+      submitted(): boolean;
+    };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn(() => throwError(() => new Error('404')));
+    const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+
+    dialog.onSubmitApplication();
+
+    expect(eventsService.submitTravelFundApplication).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    expect(state.submitting()).toBe(false);
+    expect(state.submitted()).toBe(false);
   });
 });

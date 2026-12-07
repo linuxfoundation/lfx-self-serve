@@ -12,6 +12,8 @@ const {
   getTravelFundEvents,
   getOpenTravelFundEvent,
   submitTravelFundApplication,
+  getVisaRequestEventId,
+  submitVisaRequestApplication,
   getMyEvents,
   getEvents,
   getVisaRequests,
@@ -26,6 +28,8 @@ const {
   getTravelFundEvents: vi.fn(),
   getOpenTravelFundEvent: vi.fn(),
   submitTravelFundApplication: vi.fn(),
+  getVisaRequestEventId: vi.fn(),
+  submitVisaRequestApplication: vi.fn(),
   getMyEvents: vi.fn(),
   getEvents: vi.fn(),
   getVisaRequests: vi.fn(),
@@ -51,6 +55,8 @@ vi.mock('../services/events.service', () => ({
     public getTravelFundEvents = getTravelFundEvents;
     public getOpenTravelFundEvent = getOpenTravelFundEvent;
     public submitTravelFundApplication = submitTravelFundApplication;
+    public getVisaRequestEventId = getVisaRequestEventId;
+    public submitVisaRequestApplication = submitVisaRequestApplication;
     public getEvents = getEvents;
     public getVisaRequests = getVisaRequests;
     public getTravelFundRequests = getTravelFundRequests;
@@ -194,8 +200,8 @@ describe('EventsController.submitTravelFundApplication', () => {
     expect(submitTravelFundApplication).not.toHaveBeenCalled();
   });
 
-  it('submits with the resolved Salesforce event', async () => {
-    const resolved = { salesforceEventId: 'sf-1', isCommunityEvent: false, projectId: 'proj-1' };
+  it('submits with the resolved event', async () => {
+    const resolved = { userServiceEventId: 'platform-1', isCommunityEvent: false, projectId: 'proj-1' };
     getOpenTravelFundEvent.mockResolvedValue(resolved);
     const next = vi.fn();
 
@@ -213,7 +219,7 @@ describe('EventsController.submitTravelFundApplication', () => {
     ['a start in the past', { ...communityEvent, startDate: '2020-01-01', endDate: '2020-01-02' }],
     ['an end before the start', { ...communityEvent, endDate: '2099-02-28' }],
   ])('rejects a community event application with %s', async (_label, community) => {
-    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
+    getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
     const next = vi.fn();
 
     await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent: community }), buildRes(), next);
@@ -223,13 +229,53 @@ describe('EventsController.submitTravelFundApplication', () => {
   });
 
   it('accepts a complete community event application', async () => {
-    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
+    getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
     const next = vi.fn();
 
     await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent }), buildRes(), next);
 
     expect(next).not.toHaveBeenCalled();
     expect(submitTravelFundApplication).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EventsController.submitVisaRequestApplication', () => {
+  const controller = new EventsController();
+
+  function buildSubmitReq(): Request {
+    return {
+      params: {},
+      query: {},
+      path: '/test',
+      body: { eventId: 'sf-1', applicantInfo: { email: 'client@example.com' }, termsAccepted: true },
+    } as unknown as Request;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    submitVisaRequestApplication.mockResolvedValue({ success: true, message: 'ok' });
+  });
+
+  it('rejects an event the user may not apply for', async () => {
+    getVisaRequestEventId.mockResolvedValue(null);
+    const next = vi.fn();
+
+    await controller.submitVisaRequestApplication(buildSubmitReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+    expect(submitVisaRequestApplication).not.toHaveBeenCalled();
+  });
+
+  it('submits with the server-resolved event ID and the session email', async () => {
+    getVisaRequestEventId.mockResolvedValue('platform-1');
+    const next = vi.fn();
+
+    await controller.submitVisaRequestApplication(buildSubmitReq(), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getVisaRequestEventId.mock.calls[0][2]).toBe('sf-1');
+    expect(submitVisaRequestApplication.mock.calls[0][1].applicantInfo.email).toBe('user@example.com');
+    expect(submitVisaRequestApplication.mock.calls[0][2]).toBe('platform-1');
   });
 });
 
