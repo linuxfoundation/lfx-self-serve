@@ -21,6 +21,14 @@ describe('isOffGoalSitelinkUrl (B7)', () => {
     ['https://events.example/kubecon/attend/venue-travel/', false],
     ['https://events.example/kubecon/program/keynote-speakers/', false],
     ['https://events.example/kubecon/?ref=sponsor', false],
+    ['https://events.example/kubecon/sponsor%ZZ', true],
+    ['https://events.example/kubecon/sponsoring/', true],
+    ['https://events.example/kubecon/program/talk-submission/', true],
+    ['https://events.example/kubecon/program/talk_submissions/', true],
+    ['https://events.example/kubecon/#sponsor', true],
+    ['https://events.example/kubecon/#cfp', true],
+    ['https://events.example/kubecon/#schedule', false],
+    ['https://events.example/kubecon/attend/sponsor-hosted-co-located-events/', false],
     ['not a url', false],
   ])('%s → %s', (url, expected) => {
     expect(isOffGoalSitelinkUrl(url)).toBe(expected);

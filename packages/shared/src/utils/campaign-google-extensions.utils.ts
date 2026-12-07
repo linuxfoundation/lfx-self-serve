@@ -12,13 +12,26 @@ import {
 /**
  * Whether a sitelink destination is a page a brief never drafts (#6736, Google Ads reviewer B7): a sponsorship,
  * call-for-papers, talk-submission or volunteer page ({@link GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH}), judged on the URL's
- * path. `false` for anything that does not parse, which the callers' own URL checks refuse anyway.
+ * path and its fragment, since a single-page event site links `#sponsor` or `#cfp` as the destination. A part with a
+ * malformed percent-escape is still judged (each escape read as a word break) rather than skipped, so `sponsor%ZZ` is still caught. `false` for
+ * anything that does not parse, which the callers' own URL checks refuse anyway.
  */
 export function isOffGoalSitelinkUrl(url: string): boolean {
+  let parsed: URL;
   try {
-    return GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH.test(decodeURIComponent(new URL(url).pathname));
+    parsed = new URL(url);
   } catch {
     return false;
+  }
+  return [parsed.pathname, parsed.hash].some((part) => GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH.test(decodedOrRaw(part)));
+}
+
+/** The part decoded, or, when it holds a malformed escape, with every escape read as a word break. */
+function decodedOrRaw(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part.replace(/%[0-9a-f]{0,2}/gi, '/');
   }
 }
 

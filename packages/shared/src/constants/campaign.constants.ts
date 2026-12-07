@@ -3588,13 +3588,14 @@ export const GOOGLE_BRIEF_SITELINK_COUNT = 6;
 export const GOOGLE_BRIEF_CALLOUT_COUNT = 6;
 
 /**
- * Event pages a brief never drafts a sitelink to (#6736, B7), matched on the URL path: sponsorship, calls for papers,
- * proposals or speakers, talk submission and volunteering. None of them serves an attendee deciding to register,
- * and Japan's only sitelink was "Become a Sponsor". Matched on the path rather than trusted to the source key, so a
- * page the extraction step files under the wrong key is still left out.
+ * Event pages a brief never drafts a sitelink to (#6736, B7), matched on the URL path or fragment: sponsorship, calls
+ * for papers, proposals or speakers, talk or speaker submission and volunteering. None of them serves an attendee
+ * deciding to register, and Japan's only sitelink was "Become a Sponsor". Matched on the path rather than trusted to
+ * the source key, so a page the extraction step files under the wrong key is still left out. `sponsor-hosted` is
+ * exempt: that names an attendee page (sponsor-hosted co-located events), not a page selling sponsorship.
  */
 export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
-  /(?:^|[/_.-])(?:sponsor(?:s|ships?)?|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|speaker[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
+  /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
 
 /**
  * Upstream's per-sitelink link-text bound (`assets.go`'s `maxSitelinkTextRunes`), in RUNES.
