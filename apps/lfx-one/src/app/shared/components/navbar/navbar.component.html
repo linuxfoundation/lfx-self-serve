@@ -234,7 +234,30 @@
           }
         }
       </div>
+      <!-- Lens discovery can fail even when only Me/Company are available. Keep its retry outside the menu-state gate. -->
+      <div class="sr-only" role="status" data-testid="navbar-writer-summary-status">
+        @if (showWriterSummaryFailed()) {
+          {{ retryingWriterSummary() ? 'Checking available views…' : "Some views couldn't load." }}
+        }
+      </div>
       <div class="lfxn__menu" lfxScrollShadow [class.is-fade-top]="menuScroll()?.showTopShadow()" [class.is-fade-bottom]="menuScroll()?.showBottomShadow()">
+        @if (showWriterSummaryFailed()) {
+          <div class="lfxn__lookup-notice" data-testid="navbar-writer-summary-failed">
+            <i class="fa-light fa-triangle-exclamation lfxn__lookup-notice-icon" aria-hidden="true"></i>
+            <span class="lfxn__lookup-notice-text">Some views couldn't load</span>
+            <button
+              type="button"
+              class="lfxn__empty-action lfxn__lookup-notice-action"
+              [disabled]="retryingWriterSummary()"
+              [attr.aria-busy]="retryingWriterSummary() || null"
+              aria-label="Retry loading available views"
+              (click)="retryWriterSummary()"
+              data-testid="navbar-writer-summary-retry">
+              <i class="fa-light fa-arrow-rotate-right" [class.fa-spin]="retryingWriterSummary()" aria-hidden="true"></i>
+              <span>{{ retryingWriterSummary() ? 'Retrying…' : 'Retry' }}</span>
+            </button>
+          </div>
+        }
         @if (menuStateReady()) {
           @if (showNoAccessState(); as kind) {
             <!-- The message card overlaps a faded menu that emerges from beneath it. -->
