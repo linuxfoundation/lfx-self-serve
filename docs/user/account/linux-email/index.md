@@ -4,11 +4,11 @@ description: Purchase, claim, and manage your personal Linux.com email alias and
 audience: [all]
 product_area: Account
 tags: [account, linux-com-email, email-alias, forwarding, individual-supporter]
-last_updated: 2026-11-30
+last_updated: 2026-12-07
 intercom_collection: Account
 ---
 
-The **Linux.com email** page is where you set up a personal `@linux.com` address that forwards to an inbox you choose. The alias is a one-time add-on for Individual Supporters. It is part of **Account & Settings**, at `/account/linux-email`.
+The **Linux.com email** page is where you set up a personal `@linux.com` address that forwards to an inbox you choose. Email sent to your alias is only forwarded: there's no Linux.com mailbox to sign in to, and you can't send email from the alias. The alias is a one-time add-on for Individual Supporters. It is part of **Account & Settings**, at `/account/linux-email`.
 
 ## What you can do
 
@@ -26,7 +26,17 @@ The **Linux.com email** page is where you set up a personal `@linux.com` address
 
 If you haven't bought the add-on yet, the **Linux.com email** card shows **Get your own Linux.com email** with _Show your support for Linux and open source with a personal @linux.com address that forwards to any inbox. It’s a one-time purchase for Individual Supporters._
 
-Select **Purchase email** to complete the purchase in a new tab. When you return, reload the page to claim your alias. To become an Individual Supporter, see [Individual Enrollment](../individual-enrollment/).
+You need an active Individual Supporter membership before you can buy the add-on. To become an Individual Supporter, or to renew an expired membership, see [Individual Enrollment](../individual-enrollment/).
+
+Select **Purchase email** to open the **Lifetime Linux.com Email Alias** add-on checkout on the LFX enrollment site in a new tab. There you:
+
+1. Confirm your contact details.
+2. Review the order, enter your billing address and card details, accept the terms and conditions, and submit.
+3. See an order confirmation with your order number.
+
+The add-on is a one-time, lifetime purchase. It doesn't renew. When you return, reload the page to claim your alias.
+
+If you've never been an Individual Supporter, or your membership has expired, the checkout doesn't let you continue and points you to Individual Supporter enrollment instead. It also tells you if you already own the add-on.
 
 ## Claim your alias
 
@@ -45,6 +55,8 @@ Aliases use letters, numbers, dots, and hyphens, up to 64 characters. The **Alia
 - _Use letters, numbers, dots, and hyphens only._
 - _Aliases can be at most 64 characters._
 - _That alias is reserved. Please choose another._
+
+Aliases are first come, first served. If someone already has the alias you chose, LFX shows _That alias is already taken. Please choose another._ after you confirm the claim. Pick a different alias and select **Claim alias** again.
 
 > **Note:** You need at least one verified email address to forward to. If you don't have one, the card shows _You don’t have a verified email address to forward to yet. Add and verify an email address first, then return here to set up forwarding._ Add one on [Identities](../identities/#add-an-email-address) or [Email settings](../settings/#email-settings), then return here.
 
