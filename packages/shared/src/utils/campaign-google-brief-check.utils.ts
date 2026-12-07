@@ -74,37 +74,56 @@ export function fitGoogleDescription(text: string, maxWidth: number, charWidth?:
   return fitDescription(text, maxWidth, charWidth).text;
 }
 
+/** What {@link fitGoogleDescriptions} needs besides the lines. */
+export interface GoogleDescriptionFitOptions {
+  maxWidth: number;
+  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
+  minLines: number;
+  charWidth?: CharWidth;
+  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
+  eventDays?: GoogleEventDayRange | null;
+}
+
 /**
- * Fit a list of Google descriptions within `maxWidth`, as {@link fitGoogleDescription} fits each, and DROP a line the
- * fit could only cut at a word: one long sentence with no sentence end to fall back to, which would reach Google
- * mid-phrase ("…with hands-on sessions and expert", B2, #6794). A line is dropped only while the list keeps
- * `minLines` USABLE whole lines; below that, the earliest distinct usable word-cut lines are kept, so no ad loses a
- * slot it requires. A line counts as usable when it is not blank and is not a repeat under campaign-service's key
- * (Go `TrimSpace`, then lower case: the Implement tab drops such repeats before the request). Blank lines are
- * removed; order is kept, and a line that fits, or is cut back to a whole sentence, is never dropped here. Any check
- * that removes or repairs lines (the event-date check in `truncateAdCopy`) runs BEFORE this one.
+ * The Google descriptions an ad keeps: each fitted within `maxWidth` as {@link fitGoogleDescription} fits it, then chosen
+ * so the ad keeps `minLines` while dropping what reads badly (B2 and B10, #6794).
+ *
+ * Every line is fitted FIRST and judged as it would reach Google, so a date past the cut cannot condemn a line and a
+ * cut that turns "Aug 25 and 30 sessions" into "Aug 25 and 30" is checked as written. Then, in order of preference:
+ *
+ * 1. a whole line whose dates are the event's: always kept;
+ * 2. a whole line naming a day the event does not run on, with that date taken out ({@link withoutDates});
+ * 3. a line the fit could only cut mid-sentence ("…with hands-on sessions and expert");
+ * 4. such a cut line with its wrong date taken out.
+ *
+ * Lines from 2 to 4 are added, earliest first, only while the ad has fewer than `minLines`. Only a distinct, non-blank
+ * line counts toward that, distinct under campaign-service's key (Go `TrimSpace`, then lower case), as the Implement tab
+ * drops a repeat before the request. Anything that is not a string, and a blank line, is dropped. Order is kept.
  */
-export function fitGoogleDescriptions(lines: readonly string[], maxWidth: number, minLines: number, charWidth?: CharWidth): string[] {
-  const fitted = lines.map((line) => fitDescription(line, maxWidth, charWidth)).filter((line) => googleAdsTrimSpace(line.text) !== '');
-  const usableKeys = new Set<string>();
-  const usableKey = (text: string): string | null => {
-    const key = googleAdsToLower(googleAdsTrimSpace(text));
-    return usableKeys.has(key) ? null : key;
-  };
-  for (const line of fitted) {
-    const key = line.wordCut ? null : usableKey(line.text);
-    if (key !== null) usableKeys.add(key);
+export function fitGoogleDescriptions(lines: readonly unknown[], options: GoogleDescriptionFitOptions): string[] {
+  const { maxWidth, minLines, charWidth, eventDays = null } = options;
+  const candidates = lines
+    .filter((line): line is string => typeof line === 'string')
+    .map((line) => fitDescription(line, maxWidth, charWidth))
+    .filter((line) => googleAdsTrimSpace(line.text) !== '')
+    .map((line, index) => {
+      const offDate = eventDays !== null && hasDateOutsideEvent(line.text, eventDays);
+      const text = offDate && eventDays !== null ? withoutDates(line.text, eventDays) : line.text;
+      return { index, text, rank: (line.wordCut ? 2 : 0) + (offDate ? 1 : 0) };
+    });
+  const keyOf = (text: string): string => googleAdsToLower(googleAdsTrimSpace(text));
+  const kept = candidates.filter((line) => line.rank === 0);
+  const keys = new Set(kept.map((line) => keyOf(line.text)));
+  for (const rank of [1, 2, 3]) {
+    for (const line of candidates) {
+      if (keys.size >= minLines) break;
+      const key = keyOf(line.text);
+      if (line.rank !== rank || key === '' || keys.has(key)) continue;
+      keys.add(key);
+      kept.push(line);
+    }
   }
-  return fitted
-    .filter((line) => {
-      if (!line.wordCut) return true;
-      if (usableKeys.size >= minLines) return false;
-      const key = usableKey(line.text);
-      if (key === null) return false;
-      usableKeys.add(key);
-      return true;
-    })
-    .map((line) => line.text);
+  return kept.sort((a, b) => a.index - b.index).map((line) => line.text);
 }
 
 /** {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to). */
