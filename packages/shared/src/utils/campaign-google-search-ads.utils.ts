@@ -231,11 +231,20 @@ function isNegativeKeywordShape(keyword: unknown): boolean {
 }
 
 /**
+ * Whether the Implement tab's shared Headlines and Descriptions are read by any ticked Google type, so whether they are
+ * shown and required (#6543). Search is the only reader, on either create path: campaign-service builds Demand Gen's
+ * ad from its own Creative section, the legacy Demand Gen create (`createDemandGenCampaign`) makes no ad at all, and
+ * Performance Max, Display and Video carry their copy in their own creative objects.
+ */
+export function googleSharedAdCopyApplies(channels: readonly GoogleCampaignChannel[]): boolean {
+  return channels.includes('search');
+}
+
+/**
  * The ad the Implement tab's shared Headlines and Descriptions are the copy of, as their headings name it (#6541):
- * `'Search'` while Search is ticked, on either create path, and `''` otherwise, so the heading falls back to the bare
- * field name. Search is the only reader: campaign-service builds Demand Gen's ad from its own Creative section, and the
- * legacy Demand Gen create (`createDemandGenCampaign`) makes no ad at all.
+ * `'Search'` while the copy applies ({@link googleSharedAdCopyApplies}), and `''` otherwise, so the heading falls back
+ * to the bare field name.
  */
 export function googleSharedAdCopyLabel(channels: readonly GoogleCampaignChannel[]): string {
-  return channels.includes('search') ? GOOGLE_CAMPAIGN_CHANNEL_LABELS.search : '';
+  return googleSharedAdCopyApplies(channels) ? GOOGLE_CAMPAIGN_CHANNEL_LABELS.search : '';
 }

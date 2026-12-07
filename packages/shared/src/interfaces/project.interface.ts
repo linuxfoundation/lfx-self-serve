@@ -368,19 +368,26 @@ export interface PendingSurveyRow {
 }
 
 /**
- * Reduced boolean summary of the caller's DIRECT `writer` grants — whether at least one
- * directly-writable project satisfies `computeIsFoundation`, and whether at least one does not.
- * Powers `WriterGrantsService`'s bootstrap fast path (LFXV2-2857): produced by
- * `ProjectService.getWriterSummary`, which reduces `getDirectGrantProjects` (a
- * `filter_grants=direct` query-service pull, cheap) instead of `getProjects`'s unscoped
- * pagination + batch access-check (11-19s at scale). Direct-only under-reports a foundation
- * writer's *inherited* access to non-foundation children — `WriterGrantsService`'s deferred
- * background sweep of `getProjects()` independently OR-merges into these two booleans to
- * restore that coverage without blocking bootstrap.
+ * Reduced boolean summary of the caller's `writer` grants — whether at least one writable project
+ * satisfies `computeIsFoundation`, and whether at least one does not.
+ *
+ * `GET /api/projects/writer-summary` returns the complete answer for `WriterGrantsService`
+ * (#6419): `ProjectService.getCompleteWriterSummary` covers direct, inherited (one level below a
+ * direct grant) and global-team grants in one ROOT check, one check per direct grant (early exit)
+ * and a capped number of inherited checks, cached per user on the
+ * server. There is no client-side sweep. The gw-embed middleware still uses the direct-only
+ * `ProjectService.getWriterSummary` (LFXV2-2857), which reduces `getDirectGrantProjects`.
  */
 export interface WriterSummary {
   hasWriterFoundation: boolean;
   hasWriterProject: boolean;
+  /**
+   * Set on a `GET /api/projects/writer-summary` answer when a lookup step failed (the ROOT probe or
+   * an inherited-grant listing/check) while a boolean is still `false`, so that `false` is
+   * unconfirmed (#6419). The `true` values are still confirmed: `WriterGrantsService` keeps them and
+   * still offers a retry. Never set by the direct-only gw-embed summary.
+   */
+  incomplete?: boolean;
 }
 
 /**

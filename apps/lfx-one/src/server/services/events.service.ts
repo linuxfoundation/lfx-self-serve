@@ -719,65 +719,81 @@ export class EventsService {
   }
 
   /**
-   * Whether the user may apply for a visa letter / travel funding for an event, using the same rules as the step 1 event picker.
-   * Travel funding is event-level (no registration needed); visa letters need the user's accepted registration.
+   * The event ID to send user-service for a visa letter the user may apply for, using the same rules as the step 1 event picker
+   * (the user's accepted registration for an upcoming visa-eligible event), or null when they may not apply.
+   * The picker keys events on the Salesforce event ID, but user-service looks events up by `platform.event_view.sfid`,
+   * which is the platform EVENT_ID for a platform event; sending the Salesforce ID returns a 404. So this returns EVENT_ID.
    * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data.
    */
-  public async isEligibleForEventRequest(req: Request, registrant: EventRegistrantIdentity, eventId: string, requestType: RequestType): Promise<boolean> {
-    if (requestType === 'travel-fund') {
-      return (await this.getOpenTravelFundEvent(req, eventId)) !== null;
-    }
-
+  public async getVisaRequestEventId(req: Request, registrant: EventRegistrantIdentity, eventId: string): Promise<string | null> {
     const registrantFilter = registrantFilterSql(registrant);
 
+    // Two platform events can share a Salesforce event ID; order by EVENT_ID so the pick is stable.
     const sql = `
-      SELECT 1 AS ELIGIBLE
+      SELECT EVENT_ID
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
       WHERE ${registrantFilter.sql}
         AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
         AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
+      ORDER BY EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, [...registrantFilter.binds, eventId]);
-    const eligible = result.rows.length > 0;
+    const result = await this.snowflakeService.execute<{ EVENT_ID: string }>(sql, [...registrantFilter.binds, eventId]);
+    const userServiceEventId = result.rows[0]?.EVENT_ID ?? null;
 
-    logger.debug(req, 'check_event_request_eligibility', 'Checked event request eligibility', { event_id: eventId, request_type: requestType, eligible });
+    logger.debug(req, 'check_event_request_eligibility', 'Checked visa letter eligibility', {
+      event_id: eventId,
+      user_service_event_id: userServiceEventId,
+      eligible: userServiceEventId !== null,
+    });
 
-    return eligible;
+    return userServiceEventId;
   }
 
   /**
-   * The open travel fund event a platform or Salesforce event ID points to, or null. The user-service validates
-   * against Salesforce event IDs, so submits use the returned ID. Throws on a Snowflake failure, like the eligibility check.
+   * The open travel fund event a platform or Salesforce event ID points to, or null. Its `userServiceEventId` is the ID
+   * user-service looks the event up by (`platform.event_view.sfid`): the platform event ID when there is one, else the
+   * Salesforce event ID. Throws on a Snowflake failure, so a submit is never accepted or rejected on missing data.
    */
   public async getOpenTravelFundEvent(req: Request, eventId: string): Promise<OpenTravelFundEvent | null> {
     const sql = `
-      SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID
+      SELECT COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS USER_SERVICE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID
       FROM ${TRAVEL_FUND_EVENTS_TABLE}
       WHERE ${this.travelFundEventIdMatchSql()}
         AND ${this.travelFundOpenEventSql()}
+      ORDER BY USER_SERVICE_EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ SALESFORCE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean; PROJECT_ID: string | null }>(sql, [
+    const result = await this.snowflakeService.execute<{ USER_SERVICE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean; PROJECT_ID: string | null }>(sql, [
       eventId,
       eventId,
     ]);
     const row = result.rows[0];
 
-    logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', { event_id: eventId, found: !!row });
+    logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', {
+      event_id: eventId,
+      user_service_event_id: row?.USER_SERVICE_EVENT_ID,
+      found: !!row,
+    });
 
-    return row ? { salesforceEventId: row.SALESFORCE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT, projectId: row.PROJECT_ID ?? null } : null;
+    return row ? { userServiceEventId: row.USER_SERVICE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT, projectId: row.PROJECT_ID ?? null } : null;
   }
 
   /**
    * Submit a visa letter application to the API Gateway user-service.
+   * `userServiceEventId` is the server-resolved event ID from `getVisaRequestEventId`, never the client's.
    */
-  public async submitVisaRequestApplication(req: Request, payload: VisaRequestApplication): Promise<VisaRequestApplicationResponse> {
+  public async submitVisaRequestApplication(
+    req: Request,
+    payload: VisaRequestApplication,
+    userServiceEventId: string
+  ): Promise<VisaRequestApplicationResponse> {
     logger.debug(req, 'submit_visa_request_application', 'Submitting visa letter application', {
       event_id: payload.eventId,
+      user_service_event_id: userServiceEventId,
       event_name: payload.eventName,
     });
 
@@ -829,12 +845,12 @@ export class EventsService {
       });
     }
 
-    // The visa picker's event ID: the Salesforce event ID user-service validates, or EVENT_ID when the event has none.
-    let eventID = payload.eventId;
+    // The server-resolved platform EVENT_ID user-service looks the event up by, not the picker's Salesforce event ID.
+    let eventID = userServiceEventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_visa_request_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: payload.eventId,
+        original_event_id: userServiceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
@@ -864,7 +880,7 @@ export class EventsService {
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {
       target_url: targetUrl,
       server_user_id: serverUserId,
-      event_id: payload.eventId,
+      event_id: eventID,
     });
 
     const upstream = await fetch(targetUrl, {
@@ -886,7 +902,7 @@ export class EventsService {
     }
 
     logger.debug(req, 'submit_visa_request_application', 'Visa letter application submitted successfully', {
-      event_id: payload.eventId,
+      event_id: eventID,
     });
 
     return { success: true, message: 'Your visa letter application has been submitted successfully.' };
@@ -894,7 +910,7 @@ export class EventsService {
 
   /**
    * Submit a travel fund application.
-   * `travelFundEvent` is the server-resolved event; its Salesforce ID is what the user-service validates.
+   * `travelFundEvent` is the server-resolved event; its `userServiceEventId` is the ID user-service looks the event up by.
    */
   public async submitTravelFundApplication(
     req: Request,
@@ -958,11 +974,11 @@ export class EventsService {
       });
     }
 
-    let eventID = travelFundEvent.salesforceEventId;
+    let eventID = travelFundEvent.userServiceEventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_travel_fund_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: travelFundEvent.salesforceEventId,
+        original_event_id: travelFundEvent.userServiceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
@@ -1273,7 +1289,8 @@ export class EventsService {
 
   /**
    * The ID the visa letter flow keys an event on: its Salesforce event ID, or EVENT_ID when the event has none
-   * (Bevy, Gatewaze and unmatched events). The picker returns it, eligibility checks it and user-service receives it.
+   * (Bevy, Gatewaze and unmatched events). The picker returns it and eligibility matches on it. Submits instead send the
+   * platform EVENT_ID that `getVisaRequestEventId` resolves, because user-service looks events up by `platform.event_view.sfid`.
    */
   private visaEventIdSql(alias?: string): string {
     const prefix = alias ? `${alias}.` : '';
