@@ -4,6 +4,7 @@
 import express from 'express';
 
 import { PastMeetingController } from '../controllers/past-meeting.controller';
+import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = express.Router();
 const pastMeetingController = new PastMeetingController();
@@ -49,9 +50,7 @@ router.get('/:uid/attachments', (req, res, next) => pastMeetingController.getPas
 
 router.post('/:uid/attachments', (req, res, next) => pastMeetingController.createPastMeetingAttachment(req, res, next));
 
-router.post('/:uid/attachments/upload', express.raw({ type: '*/*', limit: '100mb' }), (req, res, next) =>
-  pastMeetingController.uploadPastMeetingAttachment(req, res, next)
-);
+router.post('/:uid/attachments/upload', uploadBodyParser, (req, res, next) => pastMeetingController.uploadPastMeetingAttachment(req, res, next));
 
 router.post('/:uid/attachments/presign', (req, res, next) => pastMeetingController.presignPastMeetingAttachment(req, res, next));
 
