@@ -19,9 +19,14 @@ import { Tokenizer } from 'htmlparser2';
 import { logger } from './logger.service';
 
 import { ServiceValidationError } from '../errors';
+import { MktgDocumentReadGate } from '../helpers/mktg-document-read-gate.helper';
 import { fetchSafeUrl } from '../helpers/url-validation';
 
-/** Bounded UTF-8 ingestion. Reuses the DNS-pinned, private-address-refusing HTTPS fetcher. */
+/**
+ * Bounded UTF-8 ingestion. Reuses the DNS-pinned, private-address-refusing HTTPS fetcher. HTML is read
+ * to text through the Marketing OS document read gate, so these reads share its per-user and
+ * per-process limits with the other document readers.
+ */
 export class LinkedinSourceService {
   public async ingest(
     answers: Record<string, unknown>,
@@ -57,7 +62,7 @@ export class LinkedinSourceService {
         logger.debug(req, 'linkedin_source_fetch', 'Public source returned an error status', { status: result.status });
         this.invalid('The page could not be fetched. Paste its text instead.');
       }
-      const text = result.contentType === 'text/html' || result.contentType === 'application/xhtml+xml' ? this.htmlToText(result.html) : result.html;
+      const text = result.contentType === 'text/html' || result.contentType === 'application/xhtml+xml' ? await this.readHtml(result.html, req) : result.html;
       return { content_source: source, content_url: url, content_text: this.checkedText(text) };
     }
     if (source === 'file') {
@@ -82,11 +87,22 @@ export class LinkedinSourceService {
       return {
         content_source: source,
         content_file_name: name,
-        content_text: this.checkedText(name.toLowerCase().endsWith('.html') ? this.htmlToText(decoded) : decoded),
+        content_text: this.checkedText(name.toLowerCase().endsWith('.html') ? await this.readHtml(decoded, req) : decoded),
       };
     }
     if (source === 'text') return { content_source: source, content_text: this.checkedText(answers['content_text']) };
     return this.invalid('Choose pasted text, a link or a file.');
+  }
+
+  /** Read HTML to text in one of the caller's read-gate slots, one parse at a time across the process. */
+  private async readHtml(html: string, req?: Request): Promise<string> {
+    const gate = MktgDocumentReadGate.marketing;
+    const text = await gate.withSlot(MktgDocumentReadGate.userKey(req), () => gate.parse(() => this.htmlToText(html)));
+    if (text === null) {
+      logger.debug(req, 'linkedin_source_read', 'Refused an HTML source read as busy: the user has too many waiting', {});
+      this.invalid('LFX One is still reading your other sources. Try again in a moment.');
+    }
+    return text;
   }
 
   private checkedText(value: unknown): string {
